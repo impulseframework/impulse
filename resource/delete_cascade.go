@@ -172,7 +172,7 @@ type TakenRows interface {
 // so does a remove on a token, which calls neither Count nor Check: Take for every kind
 // handed, in the order handed, whether or not the kind has rows, and a kind with none
 // answers that it took nothing and none are left. A Take that takes its rows one after
-// another asks DeleteSaveOver once it has taken a row and stops, saying rows are left,
+// another asks DeleteRemoveOver once it has taken a row and stops, saying rows are left,
 // where the remove has run for its time.
 type TakenKind interface {
 	// Words are what the question calls the kind's rows.
@@ -1098,11 +1098,11 @@ func removeClockFrom(ctx context.Context) (*removeClock, bool) {
 	return clock, ok
 }
 
-// DeleteSaveOver reports whether the remove a handed kind is taking rows in
+// DeleteRemoveOver reports whether the remove a handed kind is taking rows in
 // (TakenKind.Take) has run for its time limit, having taken something. A kind that takes
 // its rows one after another asks it between rows, stops where it is true and says rows
 // are left. It is false outside a remove.
-func DeleteSaveOver(ctx context.Context) bool {
+func DeleteRemoveOver(ctx context.Context) bool {
 	clock, ok := removeClockFrom(ctx)
 
 	return ok && clock.passed()
@@ -1594,7 +1594,7 @@ func (d *takingDelete) handedRows(handed []int64) []kindRows {
 // came back full, or a remove that is over (over), ends the round with the record left
 // standing; a round that reaches the end takes the record too, once each kind code handed
 // the delete has had what is left of the size (TakenKind.Take, takeAlso), in the order
-// handed, on a context that carries the remove's clock (DeleteSaveOver): one that says rows
+// handed, on a context that carries the remove's clock (DeleteRemoveOver): one that says rows
 // of it are left ends the round there. A round that can buffer nothing at all, neither a
 // row of the description's kinds nor a mutation of a handed kind, is an error: one row,
 // or a handed kind taken the only way it is taken, costs more than a remove holds.

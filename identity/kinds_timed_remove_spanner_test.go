@@ -78,7 +78,7 @@ func timedRemoveDatabase(t *testing.T) *spanner.Client {
 // whose Take takes its rows one after another, handed alone to the delete of a record in
 // a remove whose time limit has passed (resource.WithDeleteRemoveTime of a nanosecond): it
 // takes its first row, or the first row of a group too large for the remove, asks
-// resource.DeleteSaveOver before the next and stops, saying rows are left. The record
+// resource.DeleteRemoveOver before the next and stops, saying rows are left. The record
 // stands, and the remove answers the rows the kind counts as taken (resource.DeleteLeft).
 // Each case starts where the loop it holds is the one that runs.
 func TestManager_kindsInATimedRemove(t *testing.T) { //nolint:tparallel // the cases run one after another, as the comment at their loop says

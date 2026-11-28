@@ -649,7 +649,7 @@ func TestPatchSet_deleteTaken_roundsNestedToAnyDepth(t *testing.T) {
 }
 
 // pacedKind is a kind of row a test hands a delete (TakenKind) that takes its rows one
-// after another, asking DeleteSaveOver once it has taken one, as the library's kinds do.
+// after another, asking DeleteRemoveOver once it has taken one, as the library's kinds do.
 // Its rows are what the removes that committed left: the rows a remove takes go once its
 // commit has landed (AfterCommit), since the emulator may abort a remove's transaction and
 // run its function again, and what the aborted run took is still there.
@@ -671,7 +671,7 @@ func (*pacedKind) Check(context.Context, ReadWriteTransaction) error {
 
 func (k *pacedKind) Take(ctx context.Context, txn ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	for rows < k.rows {
-		if rows > 0 && DeleteSaveOver(ctx) {
+		if rows > 0 && DeleteRemoveOver(ctx) {
 			break
 		}
 		if mutations+1 > budget {
@@ -752,7 +752,7 @@ func deleteRemove[R Resourcer](t *testing.T, db *spanner.Client, id string, limi
 // another, at a limit of one nanosecond, loses the first page each remove reads, the two
 // nested tasks and then the three they were under, and goes in the third remove; with no
 // limit (below zero), and with the default, it goes in one remove. A handed kind that asks
-// DeleteSaveOver between its rows takes one a remove at the same limit. A remove whose time
+// DeleteRemoveOver between its rows takes one a remove at the same limit. A remove whose time
 // has passed before its first row takes the first page it reads rows from whole, on
 // code's word and asking nothing alike, a remove on code's word having asked every row
 // before it. A remove that reaches its first row within its time is ended by its time inside
@@ -830,7 +830,7 @@ func TestPatchSet_deleteTaken_removeTime(t *testing.T) {
 		})
 	}
 
-	t.Run("a handed kind that asks DeleteSaveOver takes one row a remove at a limit of one nanosecond", func(t *testing.T) {
+	t.Run("a handed kind that asks DeleteRemoveOver takes one row a remove at a limit of one nanosecond", func(t *testing.T) {
 		t.Parallel()
 
 		paced := &pacedKind{rows: 3}
