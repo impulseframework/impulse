@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/internal/spannertxn"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -226,5 +227,78 @@ func TestExecuteFuncWith_aTokenThatDoesNotHold(t *testing.T) {
 		if diff := cmp.Diff(roundState{record: true, tasks: 2, comments: 0}, readRoundState(t, db, tt.project), cmp.AllowUnexported(roundState{})); diff != "" {
 			t.Errorf("%s: the project (-want +got):\n%s", tt.project, diff)
 		}
+	}
+}
+
+// TestExecuteFuncWith_aJobsRemoves holds the loop the README gives a job that deletes in
+// code: a project with more tasks than one remove of a small size holds, on a context with
+// no session, deleted by a delete told to take what is under it, each remove in a
+// transaction of its own opened with ExecuteFuncWith at RepeatableRead, buffered again
+// until Left answers nil. Every remove's function is handed a transaction opened at
+// repeatable read, the loop takes more than one remove and ends, the tasks and the
+// project are gone, and no token is written.
+func TestExecuteFuncWith_aJobsRemoves(t *testing.T) {
+	t.Parallel()
+
+	db := cascadeDatabase(t, "job-removes")
+	staged := []*spanner.Mutation{spanner.InsertMap("CascadeProjects", map[string]any{"Id": "job"})}
+	for i := 1; i <= 5; i++ {
+		staged = append(staged, spanner.InsertMap("CascadeTasks", map[string]any{"Id": fmt.Sprintf("job-%d", i), "ProjectId": "job"}))
+	}
+	if _, err := db.Apply(t.Context(), staged); err != nil {
+		t.Fatalf("spanner.Client.Apply() error = %v", err)
+	}
+	// The record and two tasks, each task's delete with its change record.
+	source := eventsource.ProcessEvent("purge")
+	size := 1 + 2*(rowDeleteMutations+ChangeRecordMutations(source))
+
+	client := NewSpannerClient(db)
+	var levels []string
+	for removes := 1; ; removes++ {
+		if removes > 10 {
+			t.Fatalf("the loop has not ended after %d removes", removes-1)
+		}
+		var left *DeleteLeft
+		err := client.ExecuteFuncWith(t.Context(), RepeatableRead, func(ctx context.Context, txn ReadWriteTransaction) error {
+			wrapped, ok := txn.(*SpannerReadWriteTransaction)
+			if !ok {
+				return errors.Newf("the function was handed a %T", txn)
+			}
+			level := "serializable"
+			if wrapped.repeatableRead {
+				level = "at repeatable read"
+			}
+			levels = append(levels, level)
+			patch := NewPatchSet(NewMetadata[roundProject]()).SetPatchType(DeletePatchType).DeleteEverythingUnder()
+			patch.SetKey("ID", "job")
+			patch.deleteRemoveSize = size
+			if err := patch.Buffer(ctx, txn, source); err != nil {
+				return err
+			}
+			left = patch.DeleteLeft()
+
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("remove %d: error = %v", removes, err)
+		}
+		if left == nil {
+			if removes < 2 {
+				t.Errorf("the loop ended after %d remove, want more than one", removes)
+			}
+
+			break
+		}
+	}
+	for i, level := range levels {
+		if level != "at repeatable read" {
+			t.Errorf("run %d of the function was handed a transaction opened %s, want at repeatable read", i+1, level)
+		}
+	}
+	if diff := cmp.Diff(roundState{record: false, tasks: 0, comments: 0}, readRoundState(t, db, "job"), cmp.AllowUnexported(roundState{})); diff != "" {
+		t.Errorf("the project (-want +got):\n%s", diff)
+	}
+	if got := tokenRows(t, db); got != 0 {
+		t.Errorf("%d rows in DeleteTokens, want none", got)
 	}
 }

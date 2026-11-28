@@ -2053,6 +2053,36 @@ with nothing gone where it cannot be made whole:
   Such a remove is slower than one on a token by the question's own time, which runs
   inside its time limit: a job with no request deadline to keep sets the limit below
   zero on its client (`resource.WithDeleteRemoveTime`).
+
+  A job runs each remove in a transaction of its own and buffers the same delete again
+  until `Left()` answers nil. It opens that transaction with `Client.ExecuteFuncWith(ctx,
+  resource.RepeatableRead, f)`: when a transaction only deletes, a repeatable read is the
+  proper lightweight choice. What the remove reads is then not locked, so nobody else's
+  write waits for the job. Opened with `ExecuteFunc`, the same remove is serializable, and
+  every row it reads stays locked against other writers until it commits. A transaction
+  that reads and then writes on what it read stays on `ExecuteFunc`: at repeatable read a
+  second transaction that read the same rows at the same moment would commit too.
+
+  ```go
+  for {
+  	var left *resource.DeleteLeft
+  	err := client.ExecuteFuncWith(ctx, resource.RepeatableRead, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+  		patch := resources.NewClientDeletePatch(id).WithEverythingUnder()
+  		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent("purge")); err != nil {
+  			return err
+  		}
+  		left = patch.Left()
+
+  		return nil
+  	})
+  	if err != nil {
+  		return err
+  	}
+  	if left == nil {
+  		break
+  	}
+  }
+  ```
 - The rows are checked as the person the record's delete is armed against, and the
   sentences are written for that person, as the count of the part before is. A trusted
   delete (a patch that is not armed) checks no grant, runs each kind's rule, and is told
@@ -2080,21 +2110,22 @@ with nothing gone where it cannot be made whole:
   handler opens a request that holds nothing but removes that bring their tokens that way
   (`resource.RemovesIn` reads it from the body, and `Client.ExecuteFuncWith` takes
   `resource.RepeatableRead`), and so does the handler of an RPC that declares
-  `@deleteToken`, when the RPC is called with its token. What the remove reads is then not
-  locked: a write anywhere else in the application, in another tenant or in a table the
-  delete also reads, does not wait for the remove. Spanner still aborts the remove where
-  another transaction wrote a row the remove writes, and a foreign key still refuses a
-  commit that would leave a row naming a deleted one. Everything such a transaction does
-  runs at that level, the rest of an RPC's `Execute` with its delete: keep out of an RPC
-  that declares `@deleteToken` a write that decides by reading first. A request that mixes
-  a remove with any other operation is serializable, and so is every transaction opened
-  with `ExecuteFunc`. A delete of a record with nothing under it is among them, but for
-  one case. The level is fixed when the transaction is opened, from the request's body,
-  before any token is read: a request of nothing but removes that bring tokens is opened
-  at repeatable read whatever its removes take. So a remove in it of a record whose delete
-  takes no rows with it runs at that level too, as the delete of one row, and its token is
-  never read. A question gives a token only for a record with rows under it, so only a
-  request written by hand holds such a remove.
+  `@deleteToken`, when the RPC is called with its token. A job that deletes in code opens
+  each remove that way itself (the bullet on a delete made in code, above). What the
+  remove reads is then not locked: a write anywhere else in the application, in another
+  tenant or in a table the delete also reads, does not wait for the remove. Spanner still
+  aborts the remove where another transaction wrote a row the remove writes, and a foreign
+  key still refuses a commit that would leave a row naming a deleted one. Everything such
+  a transaction does runs at that level, the rest of an RPC's `Execute` with its delete:
+  keep out of an RPC that declares `@deleteToken` a write that decides by reading first. A
+  request that mixes a remove with any other operation is serializable, and so is every
+  transaction opened with `ExecuteFunc`. A delete of a record with nothing under it is
+  among them, but for one case. The level is fixed when the transaction is opened, from
+  the request's body, before any token is read: a request of nothing but removes that
+  bring tokens is opened at repeatable read whatever its removes take. So a remove in it
+  of a record whose delete takes no rows with it runs at that level too, as the delete of
+  one row, and its token is never read. A question gives a token only for a record with
+  rows under it, so only a request written by hand holds such a remove.
 - A delete reads only the rows under its record. Each statement it sends about a kind (a
   count, a page of rows, a read of whether there is any) starts from the record's key and
   follows, a step at a time, the foreign keys or interleaves that put the kind's rows
@@ -4316,23 +4347,25 @@ save (section 10, "A record that names a group or an account of the library's").
 A tenant that has such rows, or that an auth holds anything for, is not deleted by a
 request that does not say so. The remove is answered 428 with the question a person is
 asked first (`Delete this tenant and everything under it? This can't be undone.`), and
-nothing is gone; the request that goes ahead carries
-`"value": {"everythingUnder": true, "token": "…"}` on the remove operation, the token being
-the question's, and the library's delete dialog sends it when the person presses
-Delete at the question, and again after each round until the tenant is gone. The question
-counts every kind, whatever the person may list, since the one permission to delete a
-tenant answers for all of them (each kind under the tenant record is trusted,
-`DeleteKind.Trusted`), the application's kinds first: `Delete this tenant and everything
-under it: 3 projects, 12 tasks, 2 accounts, 5 roles held. This can't be undone.` A tenant with nothing under it and
-nothing held for it is deleted by the plain remove. A table of the application's that no
-resource describes is not a row the library can delete: its foreign key refuses the
-tenant's delete while its rows remain, so the application deletes them first, in code. An
-application that deletes a tenant in a transaction of its own buffers the record's
-generated delete patch with `WithEverythingUnder()`, handed each auth's
-`TenantKinds(domain)` (`DeleteAlso`), there, and a program that generates no auth's
-management removes the memberships itself. Nobody is asked a question for a delete made
-this way, so each remove of it counts and asks everything under the tenant again before it
-takes a row (section 10, "A delete that takes what is under the record").
+nothing is gone; the request that goes ahead carries `"value": {"everythingUnder": true,
+"token": "…"}` on the remove operation, the token being the question's, and the library's
+delete dialog sends it when the person presses Delete at the question, and again after
+each round until the tenant is gone. The question counts every kind, whatever the person
+may list, since the one permission to delete a tenant answers for all of them (each kind
+under the tenant record is trusted, `DeleteKind.Trusted`), the application's kinds first:
+`Delete this tenant and everything under it: 3 projects, 12 tasks, 2 accounts, 5 roles
+held. This can't be undone.` A tenant with nothing under it and nothing held for it is
+deleted by the plain remove. A table of the application's that no resource describes is
+not a row the library can delete: its foreign key refuses the tenant's delete while its
+rows remain, so the application deletes them first, in code. An application that deletes a
+tenant in a transaction of its own buffers the record's generated delete patch with
+`WithEverythingUnder()`, handed each auth's `TenantKinds(domain)` (`DeleteAlso`), there,
+and a program that generates no auth's management removes the memberships itself. Each
+such transaction is one remove of the delete: the application opens it with
+`Client.ExecuteFuncWith(ctx, resource.RepeatableRead, f)` and makes it again until the
+patch's `Left()` answers nil (section 10, the same part). Nobody is asked a question for a
+delete made this way, so each remove of it counts and asks everything under the tenant
+again before it takes a row (section 10, "A delete that takes what is under the record").
 
 Each thing the delete takes is an action of the class `access` when it is done alone (a
 role removed, a group deleted, an invitation withdrawn), so the generator gives the
@@ -4568,7 +4601,11 @@ which run the application's own statement.
 `resource.Serializable`, which is `ExecuteFunc`'s own, or `resource.RepeatableRead`, at
 which what the transaction reads is not locked and Spanner aborts it only where another
 transaction wrote a row it writes. The library opens the removes of a request's delete
-that way (section 10, "A delete that takes what is under the record").
+that way (section 10, "A delete that takes what is under the record"). When a transaction
+only deletes, a repeatable read is the proper lightweight choice, and a job that deletes
+in code opens each remove that way itself. A transaction that reads and then writes on
+what it read stays on `ExecuteFunc`: at repeatable read a second transaction that read the
+same rows at the same moment commits too, and a rule the read decided does not hold.
 
 ## 21. User management: an auth's management as generated code
 
