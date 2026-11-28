@@ -940,7 +940,7 @@ func Test_directoriesRecord_writes(t *testing.T) {
 	}
 
 	// A directories record whose delete takes rows under it records the removal in the
-	// save that deletes its row, and in none that leaves it standing.
+	// remove that deletes its row, and in none that leaves it standing.
 	taking := *directories
 	taking.deleteCascade = &deleteCascadeDecl{Taken: []string{"HarborDirectoryNote"}}
 	taking.DeleteTree = &deleteTree{Taken: []*deleteKind{{}}}

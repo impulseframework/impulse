@@ -40,7 +40,7 @@ type DeleteStaffGroup struct {
 }
 
 // DeleteStaffGroupResult is what a delete of a group with more under it than one
-// save holds left (resource.DeleteLeft): the records this request deleted. The group
+// remove holds left (resource.DeleteLeft): the records this request deleted. The group
 // stands until a request takes the last of them.
 type DeleteStaffGroupResult struct {
 	Deleted int64 `json:"deleted"`
@@ -53,7 +53,7 @@ func (*DeleteStaffGroupResult) HTTPStatus() int {
 
 // Execute asks the caller's grants of taking each member out of the group and each role
 // from it (mayEmpty), then buffers the delete into the caller's transaction. It answers
-// nothing (204) once the group is gone, and the rows one save deleted (202) while it
+// nothing (204) once the group is gone, and the rows one remove deleted (202) while it
 // stands.
 func (m *DeleteStaffGroup) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) (*DeleteStaffGroupResult, error) {
 	if err := m.mayEmpty(ctx, txn); err != nil {

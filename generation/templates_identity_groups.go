@@ -252,7 +252,7 @@ func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction,
 	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
-		// it, and asks where it does not hold. Anywhere else it is code's word: every save
+		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
 		// asks everything again.
 		if token, declared := resource.DeleteTokenFrom(ctx); declared {
 			patch = patch.WithDeleteToken(token)
@@ -1401,7 +1401,7 @@ type Delete{{ .Subject }}Group struct {
 }
 
 // Delete{{ .Subject }}GroupResult is what a delete of a group with more under it than one
-// save holds left (resource.DeleteLeft): the records this request deleted. The group
+// remove holds left (resource.DeleteLeft): the records this request deleted. The group
 // stands until a request takes the last of them.
 type Delete{{ .Subject }}GroupResult struct {
 	Deleted int64 ` + "`json:\"deleted\"`" + `
@@ -1414,7 +1414,7 @@ func (*Delete{{ .Subject }}GroupResult) HTTPStatus() int {
 
 // Execute asks the caller's grants of taking each member out of the group and each role
 // from it (mayEmpty), then buffers the delete into the caller's transaction. It answers
-// nothing (204) once the group is gone, and the rows one save deleted (202) while it
+// nothing (204) once the group is gone, and the rows one remove deleted (202) while it
 // stands.
 func (m *Delete{{ .Subject }}Group) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) (*Delete{{ .Subject }}GroupResult, error) {
 	if err := m.mayEmpty(ctx, txn); err != nil {

@@ -155,7 +155,7 @@ func (roundComment) Resource() accesstypes.Resource {
 }
 
 // deleteRound runs one request's delete of the record R with the id, told to take what
-// is under it, in a save that holds size mutations (DeleteMutationLimit for 0), handed
+// is under it, in a remove that holds size mutations (DeleteMutationLimit for 0), handed
 // source as who made the change, and returns the delete's answer (PatchSet.DeleteLeft).
 func deleteRound[R Resourcer](t *testing.T, db *spanner.Client, id string, size int, source eventsource.EventSource) (*DeleteLeft, error) {
 	t.Helper()
@@ -172,7 +172,7 @@ func deleteRoundRefused[R Resourcer](t *testing.T, db *spanner.Client, id string
 	err := NewSpannerClient(db).ExecuteFunc(t.Context(), func(ctx context.Context, txn ReadWriteTransaction) error {
 		record := NewPatchSet(NewMetadata[R]()).SetPatchType(DeletePatchType).DeleteEverythingUnder()
 		record.SetKey("ID", id)
-		record.deleteSaveSize = size
+		record.deleteRemoveSize = size
 		record.deleteRefuses = refuses
 		if err := record.Buffer(ctx, txn, source); err != nil {
 			return err
@@ -266,17 +266,17 @@ func readRoundState(t *testing.T, db *spanner.Client, project string) roundState
 }
 
 // TestPatchSet_deleteTaken_rounds holds, over the emulator, a delete larger than one
-// save. A project whose tasks sit three deep, every one holding the project, with keys
-// that put a task before the tasks under it, is deleted at a small save size: each
+// remove. A project whose tasks sit three deep, every one holding the project, with keys
+// that put a task before the tasks under it, is deleted at a small remove size: each
 // request takes what fits, the deepest first, says what it deleted, and
 // leaves the project standing, until the last takes the project too and says nothing.
 // After every commit no task or comment that is left names a task that is gone, and
-// every save stays within the size. Each task has the one change record of its delete.
+// every remove stays within the size. Each task has the one change record of its delete.
 // A rule that starts refusing between two rounds refuses the round, which commits
 // nothing, while what earlier rounds took stays gone, and the delete finishes once the
 // rule allows again; so does a refusing row that turns up between two rounds, for every
-// save of a delete code told to take the rows asks everything again. A delete that fits
-// one save deletes the record and says nothing.
+// remove of a delete code told to take the rows asks everything again. A delete that fits
+// one remove deletes the record and says nothing.
 func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 	t.Parallel()
 
@@ -317,7 +317,7 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 	const recordCost, commentCost = 1, 1
 	taskCost := rowDeleteMutations + ChangeRecordMutations(eventsource.ProcessEvent("test"))
 
-	t.Run("a delete larger than one save runs in rounds, the deepest first, and the record goes last", func(t *testing.T) {
+	t.Run("a delete larger than one remove runs in rounds, the deepest first, and the record goes last", func(t *testing.T) {
 		t.Parallel()
 
 		// The record, a comment and two tasks.
@@ -341,7 +341,7 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 				mutations += recordCost
 			}
 			if mutations > int64(size) {
-				t.Errorf("round %d: the save cost %d mutations, more than the %d it holds", i+1, mutations, size)
+				t.Errorf("round %d: the remove cost %d mutations, more than the %d it holds", i+1, mutations, size)
 			}
 			if got := roundCount(t, db, "SELECT COUNT(*) FROM CascadeTasks t WHERE t.ProjectId = @project AND t.ParentTaskId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM CascadeTasks p WHERE p.Id = t.ParentTaskId)", "big"); got != 0 {
 				t.Errorf("round %d: %d task(s) left name a task that is gone", i+1, got)
@@ -473,14 +473,14 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 		}
 	})
 
-	t.Run("a save is filled by what each task's change record costs, not by the most a record can cost", func(t *testing.T) {
+	t.Run("a remove is filled by what each task's change record costs, not by the most a record can cost", func(t *testing.T) {
 		t.Parallel()
 
 		// The record and both tasks at what their change records cost; counted at the most a
 		// record can cost, the same size holds the record and one task.
 		size := recordCost + 2*taskCost
 		if most := rowDeleteMutations + ChangeRecordMutations(); (size-recordCost)/most != 1 {
-			t.Fatalf("the save of %d holds %d tasks at %d a task, want 1", size, (size-recordCost)/most, most)
+			t.Fatalf("the remove of %d holds %d tasks at %d a task, want 1", size, (size-recordCost)/most, most)
 		}
 		if got, err := deleteRound[roundProject](t, db, "exact", size, eventsource.ProcessEvent("test")); err != nil || !cmp.Equal(got, &DeleteLeft{Deleted: 2}) {
 			t.Fatalf("the first round = %+v, %v, want {Deleted: 2}", got, err)
@@ -490,7 +490,7 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 		}
 	})
 
-	t.Run("a delete that fits one save deletes the record and says nothing is left", func(t *testing.T) {
+	t.Run("a delete that fits one remove deletes the record and says nothing is left", func(t *testing.T) {
 		t.Parallel()
 
 		got, err := deleteRound[roundProject](t, db, "small", 0, eventsource.ProcessEvent("test"))
@@ -507,13 +507,13 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 }
 
 // TestPatchSet_deleteTaken_roundsNestedToAnyDepth holds, over the emulator and through
-// PatchSet.Buffer, a delete larger than one save of a project whose tasks sit 25 deep in
+// PatchSet.Buffer, a delete larger than one remove of a project whose tasks sit 25 deep in
 // three chains, every one holding the project, with the tests' stand-in for the
 // database's refusal of a statement that joins too many tables (joinLimit) set so that
 // the record reads four levels itself: the question counts every task across the pages
 // it goes down from; the first round fills inside the deepest page and says what is
 // left; every round deletes only tasks with nothing under them; the rounds delete as
-// many as the question counted, and the record goes in the last. A save whose page at
+// many as the question counted, and the record goes in the last. A remove whose page at
 // the record's own levels is refused after it took the rows under a page answers what
 // it took, and the next request goes on.
 func TestPatchSet_deleteTaken_roundsNestedToAnyDepth(t *testing.T) {
@@ -605,14 +605,14 @@ func TestPatchSet_deleteTaken_roundsNestedToAnyDepth(t *testing.T) {
 		}
 	})
 
-	t.Run("a save whose page is refused after it took rows answers what it took", func(t *testing.T) {
+	t.Run("a remove whose page is refused after it took rows answers what it took", func(t *testing.T) {
 		t.Parallel()
 
 		db := chains(t, "late", 9)
 
-		// The record reads four levels; its own pages are refused, so the save takes the tasks
-		// under its frontier and stops at its deepest level. The save finds its bottom as a
-		// save on a token does: a one-row read of the comments three levels down joins too
+		// The record reads four levels; its own pages are refused, so the remove takes the tasks
+		// under its frontier and stops at its deepest level. The remove finds its bottom as a
+		// remove on a token does: a one-row read of the comments three levels down joins too
 		// many tables, so the record is cut at its second level, and the 18 tasks under the
 		// three tasks there are taken.
 		recordsPages := func(sql string) error {
@@ -649,9 +649,9 @@ func TestPatchSet_deleteTaken_roundsNestedToAnyDepth(t *testing.T) {
 }
 
 // pacedKind is a kind of row a test hands a delete (TakenKind) that takes its rows one
-// after another, asking DeleteSaveOver once it has taken one, as the library's kinds do.
-// Its rows are what the saves that committed left: the rows a save takes go once its
-// commit has landed (AfterCommit), since the emulator may abort a save's transaction and
+// after another, asking DeleteRemoveOver once it has taken one, as the library's kinds do.
+// Its rows are what the removes that committed left: the rows a remove takes go once its
+// commit has landed (AfterCommit), since the emulator may abort a remove's transaction and
 // run its function again, and what the aborted run took is still there.
 type pacedKind struct {
 	rows int64
@@ -671,7 +671,7 @@ func (*pacedKind) Check(context.Context, ReadWriteTransaction) error {
 
 func (k *pacedKind) Take(ctx context.Context, txn ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	for rows < k.rows {
-		if rows > 0 && DeleteSaveOver(ctx) {
+		if rows > 0 && DeleteRemoveOver(ctx) {
 			break
 		}
 		if mutations+1 > budget {
@@ -725,17 +725,17 @@ func (k *innerDelete) Take(ctx context.Context, txn ReadWriteTransaction, _ int,
 	return 1, 1, false, nil
 }
 
-// deleteSave runs one request's delete of the record R with the id, told to take what is
-// under it, in a save whose time is limit (PatchSet.deleteSaveTime; the transaction's for
+// deleteRemove runs one request's delete of the record R with the id, told to take what is
+// under it, in a remove whose time is limit (PatchSet.deleteRemoveTime; the transaction's for
 // 0), handed kinds, and returns the delete's answer (PatchSet.DeleteLeft).
-func deleteSave[R Resourcer](t *testing.T, db *spanner.Client, id string, limit time.Duration, kinds ...TakenKind) (*DeleteLeft, error) {
+func deleteRemove[R Resourcer](t *testing.T, db *spanner.Client, id string, limit time.Duration, kinds ...TakenKind) (*DeleteLeft, error) {
 	t.Helper()
 
 	var left *DeleteLeft
 	err := NewSpannerClient(db).ExecuteFunc(t.Context(), func(ctx context.Context, txn ReadWriteTransaction) error {
 		record := NewPatchSet(NewMetadata[R]()).SetPatchType(DeletePatchType).DeleteEverythingUnder().DeleteAlso(kinds...)
 		record.SetKey("ID", id)
-		record.deleteSaveTime = limit
+		record.deleteRemoveTime = limit
 		if err := record.Buffer(ctx, txn, eventsource.ProcessEvent("test")); err != nil {
 			return err
 		}
@@ -747,22 +747,22 @@ func deleteSave[R Resourcer](t *testing.T, db *spanner.Client, id string, limit 
 	return left, err
 }
 
-// TestPatchSet_deleteTaken_saveTime holds, over the emulator and through PatchSet.Buffer,
-// a save's time limit beside its budget. A project with five tasks, two of them under
-// another, at a limit of one nanosecond, loses the first page each save reads, the two
-// nested tasks and then the three they were under, and goes in the third save; with no
-// limit (below zero), and with the default, it goes in one save. A handed kind that asks
-// DeleteSaveOver between its rows takes one a save at the same limit. A save whose time
+// TestPatchSet_deleteTaken_removeTime holds, over the emulator and through PatchSet.Buffer,
+// a remove's time limit beside its budget. A project with five tasks, two of them under
+// another, at a limit of one nanosecond, loses the first page each remove reads, the two
+// nested tasks and then the three they were under, and goes in the third remove; with no
+// limit (below zero), and with the default, it goes in one remove. A handed kind that asks
+// DeleteRemoveOver between its rows takes one a remove at the same limit. A remove whose time
 // has passed before its first row takes the first page it reads rows from whole, on
-// code's word and asking nothing alike, a save on code's word having asked every row
-// before it. A save that reaches its first row within its time is ended by its time inside
+// code's word and asking nothing alike, a remove on code's word having asked every row
+// before it. A remove that reaches its first row within its time is ended by its time inside
 // that page, and so is a page read after the first: none of its rows is buffered once the
-// save is over; nor is a page read after the first taken whole where it comes back with
+// remove is over; nor is a page read after the first taken whole where it comes back with
 // the time passed. A delete buffered
-// inside a save, on the context a handed kind's Take is handed, runs on that save's
+// inside a remove, on the context a handed kind's Take is handed, runs on that remove's
 // clock: it takes its first page and says rows are left, where a clock of its own would
 // have let it take all five and the project. The default limit is pinned.
-func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
+func TestPatchSet_deleteTaken_removeTime(t *testing.T) {
 	t.Parallel()
 
 	db := cascadeDatabase(t, "delete-save-time")
@@ -786,7 +786,7 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 		t.Fatalf("spanner.Client.Apply() error = %v", err)
 	}
 
-	t.Run("at a limit of one nanosecond each save takes the first page it reads rows from, and the project goes in the third", func(t *testing.T) {
+	t.Run("at a limit of one nanosecond each remove takes the first page it reads rows from, and the project goes in the third", func(t *testing.T) {
 		t.Parallel()
 
 		for round, want := range []struct {
@@ -797,7 +797,7 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 			{left: &DeleteLeft{Deleted: 3}, state: roundState{record: true, tasks: 0, comments: 0}},
 			{left: nil, state: roundState{record: false, tasks: 0, comments: 0}},
 		} {
-			left, err := deleteSave[roundProject](t, db, "timed", time.Nanosecond)
+			left, err := deleteRemove[roundProject](t, db, "timed", time.Nanosecond)
 			if err != nil {
 				t.Fatalf("round %d: the delete error = %v", round+1, err)
 			}
@@ -815,13 +815,13 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 		project string
 		limit   time.Duration
 	}{
-		{name: "with no limit the project goes in one save", project: "unlimited", limit: -1},
-		{name: "with the default limit the project goes in one save", project: "default", limit: 0},
+		{name: "with no limit the project goes in one remove", project: "unlimited", limit: -1},
+		{name: "with the default limit the project goes in one remove", project: "default", limit: 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if left, err := deleteSave[roundProject](t, db, tt.project, tt.limit); err != nil || left != nil {
+			if left, err := deleteRemove[roundProject](t, db, tt.project, tt.limit); err != nil || left != nil {
 				t.Fatalf("the delete = %+v, %v, want nil", left, err)
 			}
 			if state := readRoundState(t, db, tt.project); state != (roundState{}) {
@@ -830,12 +830,12 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 		})
 	}
 
-	t.Run("a handed kind that asks DeleteSaveOver takes one row a save at a limit of one nanosecond", func(t *testing.T) {
+	t.Run("a handed kind that asks DeleteRemoveOver takes one row a remove at a limit of one nanosecond", func(t *testing.T) {
 		t.Parallel()
 
 		paced := &pacedKind{rows: 3}
 		for round, want := range []*DeleteLeft{{Deleted: 1}, {Deleted: 1}, nil} {
-			left, err := deleteSave[roundProject](t, db, "handed", time.Nanosecond, paced)
+			left, err := deleteRemove[roundProject](t, db, "handed", time.Nanosecond, paced)
 			if err != nil {
 				t.Fatalf("round %d: the delete error = %v", round+1, err)
 			}
@@ -848,12 +848,12 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 		}
 	})
 
-	t.Run("a save over once a handed kind took its last row leaves the next handed kind to the next save", func(t *testing.T) {
+	t.Run("a remove over once a handed kind took its last row leaves the next handed kind to the next remove", func(t *testing.T) {
 		t.Parallel()
 
 		first, next := &pacedKind{rows: 1}, &pacedKind{rows: 2}
 		for round, want := range []*DeleteLeft{{Deleted: 1}, {Deleted: 1}, nil} {
-			left, err := deleteSave[roundProject](t, db, "handed-two", time.Nanosecond, first, next)
+			left, err := deleteRemove[roundProject](t, db, "handed-two", time.Nanosecond, first, next)
 			if err != nil {
 				t.Fatalf("round %d: the delete error = %v", round+1, err)
 			}
@@ -861,7 +861,7 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 				t.Errorf("round %d: DeleteLeft() (-want +got):\n%s", round+1, diff)
 			}
 			if round == 0 && next.rows != 2 {
-				t.Errorf("after the first save the next kind has %d rows, want its 2: its Take was called after the save was over", next.rows)
+				t.Errorf("after the first remove the next kind has %d rows, want its 2: its Take was called after the remove was over", next.rows)
 			}
 		}
 		if first.rows != 0 || next.rows != 0 {
@@ -869,54 +869,54 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 		}
 	})
 
-	t.Run("a save on code's word at a limit of one nanosecond asks every row and takes the first page it reads rows from, and leaves the next page to the next save", func(t *testing.T) {
+	t.Run("a remove on code's word at a limit of one nanosecond asks every row and takes the first page it reads rows from, and leaves the next page to the next remove", func(t *testing.T) {
 		t.Parallel()
 
 		run := runTakingRefused(t, db, projectTree(), map[string]any{"Id": "asked"}, cascadeRows{asks: &takenAsks{question: true}}, true, 0, nil, takingHow{limit: time.Nanosecond})
 		if run.err != nil {
-			t.Fatalf("the save's error = %v", run.err)
+			t.Fatalf("the remove's error = %v", run.err)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted", "ID=asked-1 trusted", "ID=asked-2 trusted", "ID=asked-3 trusted"}, run.asked); diff != "" {
-			t.Errorf("the rows the save asked about (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove asked about (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted"}, run.made); diff != "" {
-			t.Errorf("the rows the save deleted (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove deleted (-want +got):\n%s", diff)
 		}
 		if run.round == nil || run.round.finished {
-			t.Errorf("the save's round = %+v, want one that did not finish", run.round)
+			t.Errorf("the remove's round = %+v, want one that did not finish", run.round)
 		}
 	})
 
-	t.Run("a save that asks nothing takes the first page it reads rows from at a limit of one nanosecond and does not finish", func(t *testing.T) {
+	t.Run("a remove that asks nothing takes the first page it reads rows from at a limit of one nanosecond and does not finish", func(t *testing.T) {
 		t.Parallel()
 
 		run := runTakingRefused(t, db, projectTree(), map[string]any{"Id": "unasked"}, cascadeRows{}, true, 0, nil, takingHow{unasked: true, limit: time.Nanosecond})
 		if run.err != nil {
-			t.Fatalf("the save's error = %v", run.err)
+			t.Fatalf("the remove's error = %v", run.err)
 		}
 		if diff := cmp.Diff([]string{"ID=unasked-4 trusted", "ID=unasked-5 trusted"}, run.made); diff != "" {
-			t.Errorf("the rows the save deleted (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove deleted (-want +got):\n%s", diff)
 		}
 		if run.round == nil || run.round.finished {
-			t.Errorf("the save's round = %+v, want one that did not finish", run.round)
+			t.Errorf("the remove's round = %+v, want one that did not finish", run.round)
 		}
 	})
 
-	t.Run("a save that reaches its first row within its time is ended by its time inside that page", func(t *testing.T) {
+	t.Run("a remove that reaches its first row within its time is ended by its time inside that page", func(t *testing.T) {
 		t.Parallel()
 
 		run := runTakingRefused(t, db, projectTree(), map[string]any{"Id": "asked"}, cascadeRows{asks: &takenAsks{question: true}}, true, 0, nil, takingHow{passesAt: "ID=asked-4 trusted"})
 		if run.err != nil {
-			t.Fatalf("the save's error = %v", run.err)
+			t.Fatalf("the remove's error = %v", run.err)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted", "ID=asked-1 trusted", "ID=asked-2 trusted", "ID=asked-3 trusted"}, run.asked); diff != "" {
-			t.Errorf("the rows the save asked about (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove asked about (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted"}, run.made); diff != "" {
-			t.Errorf("the rows the save deleted (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove deleted (-want +got):\n%s", diff)
 		}
 		if run.round == nil || run.round.finished {
-			t.Errorf("the save's round = %+v, want one that did not finish", run.round)
+			t.Errorf("the remove's round = %+v, want one that did not finish", run.round)
 		}
 	})
 
@@ -925,16 +925,16 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 
 		run := runTakingRefused(t, db, projectTree(), map[string]any{"Id": "asked"}, cascadeRows{asks: &takenAsks{question: true}}, true, 0, nil, takingHow{passesAt: "ID=asked-1 trusted"})
 		if run.err != nil {
-			t.Fatalf("the save's error = %v", run.err)
+			t.Fatalf("the remove's error = %v", run.err)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted", "ID=asked-1 trusted", "ID=asked-2 trusted", "ID=asked-3 trusted"}, run.asked); diff != "" {
-			t.Errorf("the rows the save asked about (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove asked about (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted", "ID=asked-1 trusted"}, run.made); diff != "" {
-			t.Errorf("the rows the save deleted (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove deleted (-want +got):\n%s", diff)
 		}
 		if run.round == nil || run.round.finished {
-			t.Errorf("the save's round = %+v, want one that did not finish", run.round)
+			t.Errorf("the remove's round = %+v, want one that did not finish", run.round)
 		}
 	})
 
@@ -943,24 +943,24 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 
 		run := runTakingRefused(t, db, projectTree(), map[string]any{"Id": "asked"}, cascadeRows{asks: &takenAsks{question: true}}, true, 0, nil, takingHow{passesAtPage: 4})
 		if run.err != nil {
-			t.Fatalf("the save's error = %v", run.err)
+			t.Fatalf("the remove's error = %v", run.err)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted", "ID=asked-1 trusted", "ID=asked-2 trusted", "ID=asked-3 trusted"}, run.asked); diff != "" {
-			t.Errorf("the rows the save asked about (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove asked about (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{"ID=asked-4 trusted", "ID=asked-5 trusted"}, run.made); diff != "" {
-			t.Errorf("the rows the save deleted (-want +got):\n%s", diff)
+			t.Errorf("the rows the remove deleted (-want +got):\n%s", diff)
 		}
 		if run.round == nil || run.round.finished {
-			t.Errorf("the save's round = %+v, want one that did not finish", run.round)
+			t.Errorf("the remove's round = %+v, want one that did not finish", run.round)
 		}
 	})
 
-	t.Run("a delete buffered inside a save runs on that save's clock", func(t *testing.T) {
+	t.Run("a delete buffered inside a remove runs on that remove's clock", func(t *testing.T) {
 		t.Parallel()
 
 		inner := &innerDelete{project: "inner"}
-		left, err := deleteSave[roundProject](t, db, "outer", time.Nanosecond, inner)
+		left, err := deleteRemove[roundProject](t, db, "outer", time.Nanosecond, inner)
 		if err != nil {
 			t.Fatalf("the delete error = %v", err)
 		}
@@ -968,10 +968,10 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 			t.Errorf("the inner delete's DeleteLeft() (-want +got):\n%s", diff)
 		}
 		if left == nil {
-			t.Error("the outer delete's DeleteLeft() = nil, want the rows its save took")
+			t.Error("the outer delete's DeleteLeft() = nil, want the rows its remove took")
 		}
 		if state := readRoundState(t, db, "inner"); !state.record || state.tasks != 3 {
-			t.Errorf("after the save the inner project is there = %t with %d tasks, want it there with 3", state.record, state.tasks)
+			t.Errorf("after the remove the inner project is there = %t with %d tasks, want it there with 3", state.record, state.tasks)
 		}
 	})
 
@@ -980,8 +980,8 @@ func TestPatchSet_deleteTaken_saveTime(t *testing.T) {
 
 		// The number was chosen from measurements of large deletes on the real service, and
 		// changes only on purpose.
-		if DefaultDeleteSaveTime != 30*time.Second {
-			t.Errorf("DefaultDeleteSaveTime = %s, want 30s", DefaultDeleteSaveTime)
+		if DefaultDeleteRemoveTime != 30*time.Second {
+			t.Errorf("DefaultDeleteRemoveTime = %s, want 30s", DefaultDeleteRemoveTime)
 		}
 	})
 }

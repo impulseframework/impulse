@@ -91,7 +91,19 @@ func (h *Handlers) DeleteMembersGroup() http.HandlerFunc {
 		if err != nil {
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
-		if err := h.ResourceClient().ExecuteDeleteFunc(ctx, resource.DeleteRunOfToken(p.Token), func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		// Called without its token, the method asks its delete's question first, with no
+		// read-write transaction open (resource.Executor.AskDeleteFunc). Called with it,
+		// the method is removing, and its whole transaction is opened at repeatable read
+		// (resource.Executor.ExecuteFuncWith): what it reads there is not locked against
+		// other writers.
+		execute := func(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+			if p.Token == "" {
+				return h.ResourceClient().AskDeleteFunc(ctx, f)
+			}
+
+			return h.ResourceClient().ExecuteFuncWith(ctx, resource.RepeatableRead, f)
+		}
+		if err := execute(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 			// Declared target: a row of the MembersListedGroup view.
 			// A view's row is one row of its query, so the gate locates it by
 			// the key and judges any row-referencing condition on the caller's

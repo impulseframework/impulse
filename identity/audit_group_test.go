@@ -386,8 +386,8 @@ func TestRememberLengthsAreTheLogsWords(t *testing.T) {
 	}
 }
 
-// TestDeleteGroup_recorded pins the row of a group's delete in two saves: none in the
-// save that leaves the group standing, and one in the save that deletes it, done to the
+// TestDeleteGroup_recorded pins the row of a group's delete in two removes: none in the
+// remove that leaves the group standing, and one in the remove that deletes it, done to the
 // group by its name, in the tenant it is kept in. Its members and its roles have no row of
 // their own.
 func TestDeleteGroup_recorded(t *testing.T) {
@@ -419,14 +419,14 @@ func TestDeleteGroup_recorded(t *testing.T) {
 	}
 
 	if left := round(t); left == nil {
-		t.Fatal("the first save's DeleteGroup() left nothing, want what the fake left")
+		t.Fatal("the first remove's DeleteGroup() left nothing, want what the fake left")
 	}
 	if len(store.audit) != 0 {
-		t.Fatalf("the save that left the group standing wrote %d audit rows (%s first), want none", len(store.audit), store.audit[0].Act)
+		t.Fatalf("the remove that left the group standing wrote %d audit rows (%s first), want none", len(store.audit), store.audit[0].Act)
 	}
 	store.groupLeft = nil
 	if left := round(t); left != nil {
-		t.Fatalf("the second save's DeleteGroup() left %+v, want the group gone", left)
+		t.Fatalf("the second remove's DeleteGroup() left %+v, want the group gone", left)
 	}
 	want := []auditlog.Record{{
 		Act: auditlog.ActGroupRemoved, Source: eventsource.ProcessEvent(auditlog.ProcessApplication), SubjectKind: auditlog.SubjectGroup,

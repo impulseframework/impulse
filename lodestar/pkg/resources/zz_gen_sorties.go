@@ -834,10 +834,10 @@ func NewSortieDeletePatch(id impulse.UUID) *SortieDeletePatch {
 // delete would delete it. It takes the kinds handed to the delete as well (DeleteAlso).
 // Without it, a delete of a Sortie that has such rows
 // deletes nothing and is answered with the question a person is asked first
-// (httpio.HasPreconditionRequired). Where the rows cost more than one save takes, the
-// delete takes what fits, deepest first, and Left answers the rows that save deleted:
+// (httpio.HasPreconditionRequired). Where the rows cost more than one remove takes, the
+// delete takes what fits, deepest first, and Left answers the rows that remove deleted:
 // buffer the delete again, in a transaction of its own, until Left answers nil.
-// It is for code that deletes outside a request, and every save of such a delete asks
+// It is for code that deletes outside a request, and every remove of such a delete asks
 // everything again before it takes a row: a request's delete goes on the token its
 // question gave (WithDeleteToken).
 func (p *SortieDeletePatch) WithEverythingUnder() *SortieDeletePatch {
@@ -856,7 +856,7 @@ func (p *SortieDeletePatch) WithDeleteToken(token string) *SortieDeletePatch {
 }
 
 // Left is what the delete says once it is buffered (resource.DeleteLeft): the rows the
-// save deleted where rows are left under the Sortie, which stands until a save
+// remove deleted where rows are left under the Sortie, which stands until a remove
 // takes the last of them; nil where the delete finished, the Sortie with it.
 func (p *SortieDeletePatch) Left() *resource.DeleteLeft {
 	return p.patchSet.DeleteLeft()

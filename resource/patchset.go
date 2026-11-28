@@ -66,12 +66,12 @@ type PatchSet[Resource Resourcer] struct {
 	underAnswered bool
 	// deleteLeft is what the delete the patch buffered left under its record (DeleteLeft).
 	deleteLeft *DeleteLeft
-	// deleteSaveSize is the most mutations one save of a delete that takes rows holds,
+	// deleteRemoveSize is the most mutations one remove of a delete that takes rows holds,
 	// DeleteMutationLimit where it is zero: a test makes it small.
-	deleteSaveSize int
-	// deleteSaveTime is how long one save of a delete that takes rows runs, the
+	deleteRemoveSize int
+	// deleteRemoveTime is how long one remove of a delete that takes rows runs, the
 	// transaction's where it is zero: a test makes it short.
-	deleteSaveTime time.Duration
+	deleteRemoveTime time.Duration
 	// deleteRefuses is asked about every statement a delete that takes rows sends, before
 	// it is sent, and what it answers is the statement's answer where it is not nil: a
 	// test's stand-in for the database's refusal of a statement that joins too many tables.
@@ -412,7 +412,7 @@ func (p *PatchSet[Resource]) Apply(ctx context.Context, client Client, eventSour
 // there (patch_fork.go), and then runs as the create or the update it decided on.
 func (p *PatchSet[Resource]) Buffer(ctx context.Context, txn ReadWriteTransaction, eventSource ...eventsource.EventSource) error {
 	// A question transaction runs a delete that asks first and nothing else
-	// (SpannerClient.ExecuteDeleteFunc).
+	// (SpannerClient.AskDeleteFunc).
 	if question, ok := txn.(*SpannerReadWriteTransaction); ok && question.asking() && p.patchType != DeletePatchType {
 		return nil
 	}
@@ -771,9 +771,9 @@ func (p *PatchSet[Resource]) checkDelete(ctx context.Context, txn ReadWriteTrans
 // answered with the question a person is asked first, a 428: "Delete this client and
 // everything under it: 2 client contacts. This can't be undone." It changes nothing for a
 // record that lists no rows to take. It is code's word, for a delete made outside a
-// request or inside another delete, and nobody was asked a question for it: every save of
+// request or inside another delete, and nobody was asked a question for it: every remove of
 // such a delete first asks everything the question asks (the counts, the refusals, each
-// kind's grant, and every row still under the record), and then takes its rows as a save
+// kind's grant, and every row still under the record), and then takes its rows as a remove
 // on a token does. A request's remove says "everythingUnder": true with the token its
 // question gave, and goes on the token (DeleteWithToken).
 func (p *PatchSet[Resource]) DeleteEverythingUnder() *PatchSet[Resource] {
@@ -821,14 +821,14 @@ func (p *PatchSet[Resource]) DeleteLibraryRowsAlone() *PatchSet[Resource] {
 
 // DeleteLeft is what the delete the patch carries left under its record once it is
 // buffered: nil for a delete that finished, the record's row with it; otherwise the rows
-// this save deleted, none where the save only made room for a later one. The record's own
-// row stands until a save takes the last of the rows under it.
+// this remove deleted, none where the remove only made room for a later one. The record's own
+// row stands until a remove takes the last of the rows under it.
 func (p *PatchSet[Resource]) DeleteLeft() *DeleteLeft {
 	return p.deleteLeft
 }
 
 // bufferDelete buffers the delete of the patch's row: the row's check, then the rows
-// the record's delete takes with it (deleteTaken), then the row itself, once a save
+// the record's delete takes with it (deleteTaken), then the row itself, once a remove
 // takes the last row under it.
 func (p *PatchSet[Resource]) bufferDelete(ctx context.Context, txn ReadWriteTransaction, eventSource ...eventsource.EventSource) error {
 	p.deleteLeft = nil
@@ -856,7 +856,7 @@ func (p *PatchSet[Resource]) bufferDelete(ctx context.Context, txn ReadWriteTran
 }
 
 // askDelete is the delete of the patch's row on a question transaction
-// (SpannerClient.ExecuteDeleteFunc), which buffers nothing. A delete told to take the
+// (SpannerClient.AskDeleteFunc), which buffers nothing. A delete told to take the
 // rows under its record is the read-write transaction's, and so is one deleteTaken does
 // not answer for (PatchSet.takes), and one whose token holds (DeleteWithToken), read
 // through the question transaction: it has nothing to ask, and its own check and the

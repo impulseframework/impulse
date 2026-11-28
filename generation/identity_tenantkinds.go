@@ -10,7 +10,7 @@ import (
 // What a tenant's delete costs its rows by in an auth's tables. The identity package
 // takes what the auth holds for a tenant as kinds of the tenant's delete
 // (identity.Manager.TenantKinds), each taking its rows while their cost fits what the
-// save has left; the generated store answers what one row of each table costs
+// remove has left; the generated store answers what one row of each table costs
 // (identity.Store.DeleteCosts) and what the database removes with a user's row
 // (identity.Store.RowsWithUser), both read off the schema here.
 

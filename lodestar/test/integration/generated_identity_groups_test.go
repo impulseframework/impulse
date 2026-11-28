@@ -297,7 +297,7 @@ func TestGeneratedIdentityGroups(t *testing.T) {
 // with two members and a role, is asked about by the Marshal and by the governor, each in
 // a session of their own. The Marshal's delete that says it takes what is under the group
 // with no token, and with the governor's token, is answered with the question again and
-// nothing goes. On her own token, over an App whose saves end at a time limit of a
+// nothing goes. On her own token, over an App whose removes end at a time limit of a
 // nanosecond, the group goes over several requests: each but the last answers 202 with
 // the rows it deleted, and the last 204.
 func TestGeneratedIdentityGroupDelete_onTheQuestionsToken(t *testing.T) {
@@ -351,30 +351,30 @@ func TestGeneratedIdentityGroupDelete_onTheQuestionsToken(t *testing.T) {
 		}
 	}
 
-	timed := withHandWrittenRoutes(app.New(&testConfigurer{db: w.db, access: w.engine, membersAccess: w.members, deleteSaveTime: time.Nanosecond}))
+	timed := withHandWrittenRoutes(app.New(&testConfigurer{db: w.db, access: w.engine, membersAccess: w.members, deleteRemoveTime: time.Nanosecond}))
 	onToken := fmt.Sprintf(`{"groupId":%q,"everythingUnder":true,"token":%q}`, group, token)
-	saves := 0
-	for ; saves < 20; saves++ {
+	removes := 0
+	for ; removes < 20; removes++ {
 		status, body = post(timed, "delete-crew-sector-group", onToken)
 		if status != http.StatusAccepted {
 			break
 		}
 		if deleted := cell[float64](t, decodeRow(t, body), "deleted"); deleted <= 0 {
-			t.Fatalf("save %d answered %s, want the rows it deleted", saves+1, body)
+			t.Fatalf("remove %d answered %s, want the rows it deleted", removes+1, body)
 		}
 		if n := rowsStanding(t, w, "SELECT COUNT(*) FROM CrewGroups WHERE Id = @group", map[string]any{"group": group}); n != 1 {
-			t.Fatalf("the group: %d row(s) after save %d, which left rows under it, want the one", n, saves+1)
+			t.Fatalf("the group: %d row(s) after remove %d, which left rows under it, want the one", n, removes+1)
 		}
 	}
 	assertStatus(t, status, http.StatusNoContent, body)
-	if saves == 0 {
-		t.Error("the group went in one request, want it over several saves")
+	if removes == 0 {
+		t.Error("the group went in one request, want it over several removes")
 	}
 	if members, roles := standing(); members != 0 || roles != 0 {
 		t.Errorf("the deleted group leaves %d members and %d roles, want none", members, roles)
 	}
 	if n := rowsStanding(t, w, "SELECT COUNT(*) FROM CrewGroups WHERE Id = @group", map[string]any{"group": group}); n != 0 {
-		t.Errorf("the group: %d row(s) after the last save, want none", n)
+		t.Errorf("the group: %d row(s) after the last remove, want none", n)
 	}
 }
 

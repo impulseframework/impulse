@@ -1549,7 +1549,7 @@ describe("identityPages, a tenant's side that removes a person from the tenant",
       await rest();
     };
     // One person's delete through the dialog the page opens: the first press is answered
-    // with the server's question, the second with what one save deleted, the third with the
+    // with the server's question, the second with what one remove deleted, the third with the
     // account gone.
     const deletes = async (
       rowMethods: ListViewConfig['rowMethods'],

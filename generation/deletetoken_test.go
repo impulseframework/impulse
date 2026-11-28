@@ -70,8 +70,9 @@ func TestResolveDeleteToken(t *testing.T) {
 
 // Test_rpcHandlerTemplate_deleteToken pins the token in the generated frame. A method
 // that declares one stamps the field into the context once the request is converted, and
-// runs its body through ExecuteDeleteFunc, asking first while the field is empty. A
-// method that declares none runs through ExecuteFunc as before.
+// runs its body through execute: AskDeleteFunc while the field is empty, and
+// ExecuteFuncWith at repeatable read once it brings a token. A method that declares none
+// runs through ExecuteFunc as before.
 func Test_rpcHandlerTemplate_deleteToken(t *testing.T) {
 	t.Parallel()
 
@@ -97,16 +98,27 @@ func Test_rpcHandlerTemplate_deleteToken(t *testing.T) {
 			method: inspect("Token"),
 			wantContains: []string{
 				"ctx = resource.WithDeleteToken(ctx, p.Token)",
-				`a.ResourceClient().ExecuteDeleteFunc(ctx, resource.DeleteRunOfToken(p.Token), func(ctx context.Context, txn resource.ReadWriteTransaction) error {`,
+				`if p.Token == "" {`,
+				"return a.ResourceClient().AskDeleteFunc(ctx, f)",
+				"return a.ResourceClient().ExecuteFuncWith(ctx, resource.RepeatableRead, f)",
+				"execute(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {",
 			},
 			wantNotContains: []string{"ExecuteFunc(ctx, func("},
-			wantOrder:       []string{"p := ", "ctx = resource.WithDeleteToken(ctx, p.Token)", "ExecuteDeleteFunc(", "p.Execute(ctx, txn, a.RPCClient())"},
+			wantOrder: []string{
+				"p := ",
+				"ctx = resource.WithDeleteToken(ctx, p.Token)",
+				`if p.Token == "" {`,
+				"return a.ResourceClient().AskDeleteFunc(ctx, f)",
+				"return a.ResourceClient().ExecuteFuncWith(ctx, resource.RepeatableRead, f)",
+				"execute(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {",
+				"p.Execute(ctx, txn, a.RPCClient())",
+			},
 		},
 		{
 			name:            "a method that declares none runs as before",
 			method:          inspect(""),
 			wantContains:    []string{"a.ResourceClient().ExecuteFunc(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {"},
-			wantNotContains: []string{"WithDeleteToken", "ExecuteDeleteFunc"},
+			wantNotContains: []string{"WithDeleteToken", "AskDeleteFunc", "ExecuteFuncWith"},
 		},
 	}
 	for _, tt := range tests {

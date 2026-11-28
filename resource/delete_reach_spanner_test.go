@@ -389,7 +389,7 @@ func TestTakingDelete_reachStatements(t *testing.T) {
 }
 
 // TestPatchSet_deleteTaken_withinReachRounds holds, over the emulator, an account's
-// delete in saves too small for its rows, for a caller checked in Acme: with one row of
+// delete in removes too small for its rows, for a caller checked in Acme: with one row of
 // another tenant the first request is refused, 409, and nothing goes; without it the
 // rounds go as any delete's do, each answering what it deleted, and the account goes last.
 func TestPatchSet_deleteTaken_withinReachRounds(t *testing.T) {
@@ -407,7 +407,7 @@ func TestPatchSet_deleteTaken_withinReachRounds(t *testing.T) {
 		err := NewSpannerClient(db).ExecuteFunc(t.Context(), func(ctx context.Context, txn ReadWriteTransaction) error {
 			record := NewPatchSet(NewMetadata[reachAccount]()).SetPatchType(DeletePatchType).DeleteEverythingUnder()
 			record.SetKey("ID", id)
-			record.deleteSaveSize = 2
+			record.deleteRemoveSize = 2
 			if err := record.Buffer(WithCaller(ctx, acme), txn, eventsource.ProcessEvent("test")); err != nil {
 				return err
 			}
@@ -614,7 +614,7 @@ func TestTakingDelete_reachOtherTenants(t *testing.T) {
 	}
 }
 
-// TestPatchSet_deleteTaken_reachOtherTenants holds, over the emulator, a real save of an
+// TestPatchSet_deleteTaken_reachOtherTenants holds, over the emulator, a real remove of an
 // account's delete under Acme's address by a person who may delete accounts in Borealis
 // too: told to take them, the assignments of both tenants go with the account; with the
 // permission denied in Borealis, nothing goes.

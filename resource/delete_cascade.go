@@ -38,7 +38,7 @@ import (
 // wherever those statements are refused in turn. A delete first counts every start
 // (takenStart), so the refusals, the grants and the question are answered for everything
 // under the record before anything goes. Then it walks the starts again, a start's
-// branches before the start's own levels, and asks or takes the rows deepest first. A save
+// branches before the start's own levels, and asks or takes the rows deepest first. A remove
 // shares one budget over the whole walk and ends where it is full.
 //
 // Before anything is deleted, the kinds are checked as their own deletes would check
@@ -47,23 +47,23 @@ import (
 // grant, a tenant the row must be found in, the kind's delete rule), each of its rows,
 // read a page at a time with the answers of the grant's conditions: every row by a delete
 // that asks, the rows it takes by a delete that takes them. A refusal says why. A delete
-// larger than one save runs in rounds: each request deletes what fits one save, deepest
+// larger than one remove runs in rounds: each request deletes what fits one remove, deepest
 // rows first, and answers 202 with the rows it deleted; the record goes last
 // (DeleteLeft). Each row goes through the delete of one row (bufferTaken), so each has its
 // change record, is announced to open pages, and has its stored files released. Nothing
 // is kept between rounds: a refusal that comes after rounds have run stops the delete
 // there, and what is left is a whole, smaller record.
 //
-// A delete that takes the rows has two kinds of save. A save that asks nothing
-// (takingDelete.unasked) is the save of a delete whose question asked everything already:
+// A delete that takes the rows has two kinds of remove. A remove that asks nothing
+// (takingDelete.unasked) is the remove of a delete whose question asked everything already:
 // it counts nothing, finds the deepest level by one-row reads, reads each kind's page at
-// each level from the deepest by its keys alone, and takes what it reads. A save of a
+// each level from the deepest by its keys alone, and takes what it reads. A remove of a
 // delete code told to take the rows (PatchSet.DeleteEverythingUnder) first asks all that
 // the question asks: the counts, the refusing kinds, a row the delete does not take, a
 // row beyond the caller's reach, each kind's grant, every row still under the record, and
-// the handed kinds' counts and checks; then it takes its round as a save that asks
+// the handed kinds' counts and checks; then it takes its round as a remove that asks
 // nothing does. Either ends at the budget or at its time limit, whichever comes first,
-// and says how many rows it deleted; a save whose time has passed before its first row
+// and says how many rows it deleted; a remove whose time has passed before its first row
 // takes the page it then reads whole (takeAt). A request's delete is the first, and only
 // on the token its question gave (PatchSet.DeleteWithToken); a request reaches the
 // second only through an application's own code.
@@ -87,7 +87,7 @@ import (
 // that would be refused.
 //
 // A request's question is asked with no read-write transaction open
-// (SpannerClient.ExecuteDeleteFunc): the record's own check, the counts, the refusals,
+// (SpannerClient.AskDeleteFunc): the record's own check, the counts, the refusals,
 // the grants' conditions and each row's check read the database as it stood at one
 // moment, and lock nothing. What is deleted in real use is not being written: a record
 // is closed long before it is deleted, or was made by mistake and never used, so the
@@ -110,7 +110,7 @@ func joinsRefused(err error) bool {
 // levelRefused is a page or a count by tenant the database refused for its joins
 // (joinsRefused) at a level above 0 of a start, after the start's counts were made: the
 // run reads no deeper than the level before it from every start and starts again
-// (takingDelete.run), or, in a save that has buffered a row, ends the save there.
+// (takingDelete.run), or, in a remove that has buffered a row, ends the remove there.
 type levelRefused struct {
 	level int
 	err   error
@@ -163,17 +163,17 @@ type TakenRows interface {
 // Count and Check are handed the transaction the delete reads on. For a request's
 // question that is a question transaction, which reads the database as it stood at one
 // moment, locks nothing and drops what is buffered through it. Take is always handed the
-// read-write transaction of a save.
+// read-write transaction of a remove.
 //
-// Count and Check are the question's. A save of a delete code told to take the rows
+// Count and Check are the question's. A remove of a delete code told to take the rows
 // (PatchSet.DeleteEverythingUnder) asks as the question does before it takes anything:
 // Count for every kind handed, and, where anything is under the record, Check for every
-// kind handed. Then it takes as a save that asks nothing does (takingDelete.unasked), and
-// so does a save on a token, which calls neither Count nor Check: Take for every kind
+// kind handed. Then it takes as a remove that asks nothing does (takingDelete.unasked), and
+// so does a remove on a token, which calls neither Count nor Check: Take for every kind
 // handed, in the order handed, whether or not the kind has rows, and a kind with none
 // answers that it took nothing and none are left. A Take that takes its rows one after
-// another asks DeleteSaveOver once it has taken a row and stops, saying rows are left,
-// where the save has run for its time.
+// another asks DeleteRemoveOver once it has taken a row and stops, saying rows are left,
+// where the remove has run for its time.
 type TakenKind interface {
 	// Words are what the question calls the kind's rows.
 	Words() DeleteWords
@@ -709,7 +709,7 @@ func (q *takenQuery) frontierPage(kind *DeleteKind, level, deepest int, carried 
 // exists is the read of whether a row of the kind is at the level, below the deepest
 // level: the count of the first such row alone, 0 or 1, at which the database stops. With
 // the deepest level the level itself it reads whether the level finds a row of the kind.
-// A save that asks nothing finds its deepest level by it, and tries its widest statement
+// A remove that asks nothing finds its deepest level by it, and tries its widest statement
 // by it (takingDelete.bottom). ok is false where the kind is not read there (rows).
 func (q *takenQuery) exists(kind *DeleteKind, level, deepest int) (rowsUnderStatement, bool) {
 	w := &rowsUnderWriter{dbType: SpannerDBType}
@@ -730,7 +730,7 @@ type countedKind struct {
 // takenLevels are the rows under where a start begins of each kind a delete counts,
 // level by level (rows, by kind, at each level from 0), and the deepest level that finds
 // a row of one of them. A cut start (cut) reads no deeper than its deepest level: the
-// rows under the rows at that level are read from their keys (takenStart). A save that
+// rows under the rows at that level are read from their keys (takenStart). A remove that
 // asks nothing counts nothing: its levels hold no rows (rows is nil), and each kind is
 // read at each level it has a way at (takenStart.holds).
 type takenLevels struct {
@@ -960,13 +960,13 @@ func (c *SpannerReadWriteTransaction) readPage(ctx context.Context, statement ro
 	return rows, nil
 }
 
-// DeleteLeft is what a delete that takes rows says when one save did not take them all:
-// the rows this save deleted. The record's own row stands until a save takes the last of
+// DeleteLeft is what a delete that takes rows says when one remove did not take them all:
+// the rows this remove deleted. The record's own row stands until a remove takes the last of
 // them. The same delete, sent again, goes on. How many are left is not said. The question
 // the delete asked first counted them (httpio.NewPreconditionRequiredRecords), and
-// whoever shows progress counts the saves down from that.
+// whoever shows progress counts the removes down from that.
 type DeleteLeft struct {
-	// Deleted is the rows this save deleted.
+	// Deleted is the rows this remove deleted.
 	Deleted int64 `json:"deleted"`
 }
 
@@ -976,9 +976,9 @@ type takenDelete struct {
 	row  takenRow
 }
 
-// takenRound is what one save of a delete that takes rows did: the rows the save
+// takenRound is what one remove of a delete that takes rows did: the rows the remove
 // buffered the delete of, and whether it took the last of them, so the record goes in the
-// same save.
+// same remove.
 type takenRound struct {
 	deleted  int64
 	finished bool
@@ -1026,7 +1026,7 @@ func (s *takenStart) total(kind *DeleteKind) int64 {
 }
 
 // holds reports whether the start may hold rows of the kind at the level: where its
-// levels were counted, the kind's count there is not zero; where they were not (a save
+// levels were counted, the kind's count there is not zero; where they were not (a remove
 // that asks nothing), the kind has a way at the level.
 func (s *takenStart) holds(kind *DeleteKind, level int) bool {
 	if s.levels.rows == nil {
@@ -1059,51 +1059,51 @@ func (walkEnded) Error() string {
 	return "the walk ended"
 }
 
-// saveClock is the time limit of one save of a delete that takes rows: when the save
+// removeClock is the time limit of one remove of a delete that takes rows: when the remove
 // began, and how long it may run, none where the limit is below zero. A delete buffered
-// inside a save, on the context the save hands a kind's Take (a group deleted with its
-// tenant), runs on that save's clock (saveClockFrom).
-type saveClock struct {
+// inside a remove, on the context the remove hands a kind's Take (a group deleted with its
+// tenant), runs on that remove's clock (removeClockFrom).
+type removeClock struct {
 	began time.Time
 	limit time.Duration
 }
 
-// newSaveClock starts the clock of a save that may run for the limit,
-// DefaultDeleteSaveTime where it is zero and none where it is below zero.
-func newSaveClock(limit time.Duration) *saveClock {
+// newRemoveClock starts the clock of a remove that may run for the limit,
+// DefaultDeleteRemoveTime where it is zero and none where it is below zero.
+func newRemoveClock(limit time.Duration) *removeClock {
 	if limit == 0 {
-		limit = DefaultDeleteSaveTime
+		limit = DefaultDeleteRemoveTime
 	}
 
-	return &saveClock{began: time.Now(), limit: limit}
+	return &removeClock{began: time.Now(), limit: limit}
 }
 
-// passed reports whether the save has run for its limit.
-func (c *saveClock) passed() bool {
+// passed reports whether the remove has run for its limit.
+func (c *removeClock) passed() bool {
 	return c.limit >= 0 && time.Since(c.began) >= c.limit
 }
 
-// saveClockKey is the context key a save's clock is handed to a kind's Take under.
-type saveClockKey struct{}
+// removeClockKey is the context key a remove's clock is handed to a kind's Take under.
+type removeClockKey struct{}
 
-// withSaveClock is the context a save hands a kind's Take: it carries the save's clock.
-func withSaveClock(ctx context.Context, clock *saveClock) context.Context {
-	return context.WithValue(ctx, saveClockKey{}, clock)
+// withRemoveClock is the context a remove hands a kind's Take: it carries the remove's clock.
+func withRemoveClock(ctx context.Context, clock *removeClock) context.Context {
+	return context.WithValue(ctx, removeClockKey{}, clock)
 }
 
-// saveClockFrom is the clock of the save the context was handed by, if any.
-func saveClockFrom(ctx context.Context) (*saveClock, bool) {
-	clock, ok := ctx.Value(saveClockKey{}).(*saveClock)
+// removeClockFrom is the clock of the remove the context was handed by, if any.
+func removeClockFrom(ctx context.Context) (*removeClock, bool) {
+	clock, ok := ctx.Value(removeClockKey{}).(*removeClock)
 
 	return clock, ok
 }
 
-// DeleteSaveOver reports whether the save a handed kind is taking rows in
+// DeleteRemoveOver reports whether the remove a handed kind is taking rows in
 // (TakenKind.Take) has run for its time limit, having taken something. A kind that takes
 // its rows one after another asks it between rows, stops where it is true and says rows
-// are left. It is false outside a save.
-func DeleteSaveOver(ctx context.Context) bool {
-	clock, ok := saveClockFrom(ctx)
+// are left. It is false outside a remove.
+func DeleteRemoveOver(ctx context.Context) bool {
+	clock, ok := removeClockFrom(ctx)
 
 	return ok && clock.passed()
 }
@@ -1124,7 +1124,7 @@ type takingDelete struct {
 	// byTenant counts a kind's rows by their tenant
 	// (SpannerReadWriteTransaction.countByTenant).
 	byTenant func(ctx context.Context, statement rowsUnderStatement) ([]tenantRows, error)
-	// size is the most mutations the save holds, DeleteMutationLimit where it is zero.
+	// size is the most mutations the remove holds, DeleteMutationLimit where it is zero.
 	size int
 	// also are the kinds code handed the delete (PatchSet.DeleteAlso), in the order
 	// handed.
@@ -1132,20 +1132,20 @@ type takingDelete struct {
 	// pageRows is the most rows one page of a frontier holds, takenPageRows where it is
 	// zero: a test makes it small.
 	pageRows int
-	// unasked marks a save that asks nothing, because the delete's question asked
+	// unasked marks a remove that asks nothing, because the delete's question asked
 	// everything under the record already: it counts nothing, asks no refusal, no grant
 	// and no row, and takes what it reads (run). deleteTaken sets it where the request's
 	// token holds (PatchSet.DeleteWithToken), and nothing else does.
 	unasked bool
-	// limit is how long one save runs before it stops taking rows, DefaultDeleteSaveTime
-	// where it is zero and none where it is below zero (WithDeleteSaveTime).
+	// limit is how long one remove runs before it stops taking rows, DefaultDeleteRemoveTime
+	// where it is zero and none where it is below zero (WithDeleteRemoveTime).
 	limit time.Duration
-	// clock is the save's time limit: run starts it, unless the delete is buffered inside
-	// another delete's save and runs on that save's clock (saveClockFrom).
-	clock *saveClock
+	// clock is the remove's time limit: run starts it, unless the delete is buffered inside
+	// another delete's remove and runs on that remove's clock (removeClockFrom).
+	clock *removeClock
 	// buffered says the delete has buffered a row, or a handed kind has buffered a
-	// mutation, in this save, and first is how long after the clock began the first
-	// was: a save that has buffered something is over once its time has passed (over).
+	// mutation, in this remove, and first is how long after the clock began the first
+	// was: a remove that has buffered something is over once its time has passed (over).
 	buffered bool
 	first    time.Duration
 }
@@ -1220,23 +1220,23 @@ func (d *takingDelete) rowsAt(ctx context.Context, query *takenQuery, kind *Dele
 	}
 }
 
-// run is the delete, each count statement run by count. The question, and a save of a
+// run is the delete, each count statement run by count. The question, and a remove of a
 // delete code told to take the rows, make the counts, the refusing kinds' refusal, the
 // refusal over a row straight under the record that the delete does not take, the
 // refusal over a row beyond the reach of whoever the delete is for, then the taken kinds'
 // grants, every row's check and the handed kinds' counts and checks (askAll): each
-// request asks them all again, so every round of such a delete larger than one save does.
-// The question then answers; the save takes its round as a save that asks nothing
+// request asks them all again, so every round of such a delete larger than one remove does.
+// The question then answers; the remove takes its round as a remove that asks nothing
 // (unasked) does, which makes none of them: it goes down to the bottom by one-row reads
 // and takes what it reads (descend), the rows of the description's kinds and then the
-// handed kinds' (round, save). Where the database refuses a page or a count by tenant for
+// handed kinds' (round, remove). Where the database refuses a page or a count by tenant for
 // its joins at a level above 0 of a start after the start's counts were made, and nothing
 // is buffered (levelRefused), the run reads no deeper than the level before it from any
 // start (its reach) and starts again. The reach is the run's alone: nothing of it is kept
-// for the next request. The save's clock starts here, unless it was handed one.
+// for the next request. The remove's clock starts here, unless it was handed one.
 func (d *takingDelete) run(ctx context.Context, count rowCounter, tracked map[accesstypes.Resource]bool, everythingUnder bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
 	if d.clock == nil {
-		d.clock = newSaveClock(d.limit)
+		d.clock = newRemoveClock(d.limit)
 	}
 	reach := -1
 	for {
@@ -1256,7 +1256,7 @@ func (d *takingDelete) run(ctx context.Context, count rowCounter, tracked map[ac
 // start, -1 for none.
 func (d *takingDelete) runWithin(ctx context.Context, count rowCounter, reach int, tracked map[accesstypes.Resource]bool, everythingUnder bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
 	if d.unasked {
-		return d.save(ctx, count, reach, tracked, eventSource...)
+		return d.remove(ctx, count, reach, tracked, eventSource...)
 	}
 	start, err := d.count(ctx, count, reach)
 	if err != nil {
@@ -1279,7 +1279,7 @@ func (d *takingDelete) runWithin(ctx context.Context, count rowCounter, reach in
 		return &takenRound{deleted: 0, finished: true}, nil
 	}
 	if everythingUnder {
-		return d.save(ctx, count, reach, tracked, eventSource...)
+		return d.remove(ctx, count, reach, tracked, eventSource...)
 	}
 	question, err := d.asked.question(ctx, start, d.handedRows(handed))
 	if err != nil {
@@ -1289,11 +1289,11 @@ func (d *takingDelete) runWithin(ctx context.Context, count rowCounter, reach in
 	return nil, httpio.NewPreconditionRequiredRecords(question, counted)
 }
 
-// save takes one round of the rows as a save that asks nothing does: it goes down each
+// remove takes one round of the rows as a remove that asks nothing does: it goes down each
 // start to its bottom by one-row reads, no deeper than the reach (descend), and takes
 // what it reads, the rows of the description's kinds and then every handed kind's
 // (round). It asks nothing of the rows it takes.
-func (d *takingDelete) save(ctx context.Context, count rowCounter, reach int, tracked map[accesstypes.Resource]bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
+func (d *takingDelete) remove(ctx context.Context, count rowCounter, reach int, tracked map[accesstypes.Resource]bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
 	return d.round(ctx, func(each func(at *takenStart) (bool, error)) (bool, error) {
 		return d.descend(ctx, count, d.query, reach, nil, each)
 	}, tracked, eventSource...)
@@ -1439,7 +1439,7 @@ func (d *takingDelete) frontier(ctx context.Context, start *takenStart, each fun
 // walk read it with, in the same order, and walks the branch counted for it with the
 // page's keys; a page that does not match the branch counted for it is an error. It holds
 // one page of keys for each start it is inside, and no more. It ends where each says it
-// is done, or where the save is over before a branch is opened (over), and reports
+// is done, or where the remove is over before a branch is opened (over), and reports
 // whether it did.
 func (d *takingDelete) walk(ctx context.Context, start *takenStart, each func(start *takenStart) (done bool, err error)) (bool, error) {
 	if start.levels.cut {
@@ -1490,7 +1490,7 @@ func (d *takingDelete) walk(ctx context.Context, start *takenStart, each func(st
 // where a taken kind with rows under the record asks its rows anything, and with none
 // that does askAll goes from the grants to the handed kinds' counts. It answers how many
 // rows are under the record, the handed kinds' among them, and each handed kind's count.
-// Both the question and a save of a delete code told to take the rows ask it all.
+// Both the question and a remove of a delete code told to take the rows ask it all.
 func (d *takingDelete) askAll(ctx context.Context, start *takenStart) (counted int64, handed []int64, err error) {
 	tree := d.query.tree
 	asks := make(map[*DeleteKind]*takenAsks, len(tree.Taken))
@@ -1585,19 +1585,19 @@ func (d *takingDelete) handedRows(handed []int64) []kindRows {
 	return counted
 }
 
-// round takes what fits one save, start by start as walk goes through them
+// round takes what fits one remove, start by start as walk goes through them
 // (takingDelete.descend), in each from the deepest level to level 0 and in the
-// description's order within a level. The save's size is d.size less what the record's
+// description's order within a level. The remove's size is d.size less what the record's
 // own row costs; for each kind that may hold rows at a level (takenStart.holds), the most
 // rows it may take is what is left of the size over what one of them costs, read in one
 // page by their keys alone and buffered, nothing asked of them. None left, a page that
-// came back full, or a save that is over (over), ends the round with the record left
+// came back full, or a remove that is over (over), ends the round with the record left
 // standing; a round that reaches the end takes the record too, once each kind code handed
 // the delete has had what is left of the size (TakenKind.Take, takeAlso), in the order
-// handed, on a context that carries the save's clock (DeleteSaveOver): one that says rows
+// handed, on a context that carries the remove's clock (DeleteRemoveOver): one that says rows
 // of it are left ends the round there. A round that can buffer nothing at all, neither a
 // row of the description's kinds nor a mutation of a handed kind, is an error: one row,
-// or a handed kind taken the only way it is taken, costs more than a save holds.
+// or a handed kind taken the only way it is taken, costs more than a remove holds.
 func (d *takingDelete) round(ctx context.Context, walk func(each func(at *takenStart) (bool, error)) (bool, error), tracked map[accesstypes.Resource]bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
 	tree := d.query.tree
 	size := d.size
@@ -1627,7 +1627,7 @@ func (d *takingDelete) round(ctx context.Context, walk func(each func(at *takenS
 				most := (size - tree.Mutations(taken, changeRecord)) / kind.Cost.Mutations(changeRecord(kind.Resource))
 				if most <= 0 {
 					if round.deleted == 0 {
-						return false, errors.Newf("the delete of a %s can take nothing in one save: one of its %s costs more than a save holds", tree.Words.One, kind.Words.Many)
+						return false, errors.Newf("the delete of a %s can take nothing in one remove: one of its %s costs more than a remove holds", tree.Words.One, kind.Words.Many)
 					}
 
 					return true, nil
@@ -1638,8 +1638,8 @@ func (d *takingDelete) round(ctx context.Context, walk func(each func(at *takenS
 				}
 				taken[kind.Resource] += rows
 				round.deleted += int64(rows)
-				// A page cut short at the save's time leaves rows of it for the next save,
-				// and a save that took its first page after its time had passed leaves the
+				// A page cut short at the remove's time leaves rows of it for the next remove,
+				// and a remove that took its first page after its time had passed leaves the
 				// next page to it.
 				if rows == most || d.over() {
 					return true, nil
@@ -1650,7 +1650,7 @@ func (d *takingDelete) round(ctx context.Context, walk func(each func(at *takenS
 		return false, nil
 	})
 	if refused := new(levelRefused); errors.As(err, &refused) && round.deleted > 0 {
-		// A save that has buffered rows cannot start again: it ends as one that filled.
+		// A remove that has buffered rows cannot start again: it ends as one that filled.
 		return round, nil
 	}
 	if err != nil {
@@ -1670,8 +1670,8 @@ func (d *takingDelete) round(ctx context.Context, walk func(each func(at *takenS
 
 // takeAlso calls the Take of each kind code handed the delete, in the order handed, after
 // the description's kinds have taken what the round took of them (spent, of size): every
-// kind, whether or not it has rows, with what is left of the budget and the save's
-// clock, until one says rows are left, the budget is spent or the save is over. It adds
+// kind, whether or not it has rows, with what is left of the budget and the remove's
+// clock, until one says rows are left, the budget is spent or the remove is over. It adds
 // what each took to the round, and reports whether every kind took the last of its rows.
 func (d *takingDelete) takeAlso(ctx context.Context, round *takenRound, size, spent int, eventSource ...eventsource.EventSource) (bool, error) {
 	tree := d.query.tree
@@ -1681,12 +1681,12 @@ func (d *takingDelete) takeAlso(ctx context.Context, round *takenRound, size, sp
 		if budget <= 0 || d.over() {
 			return false, nil
 		}
-		rows, mutations, more, err := kind.Take(withSaveClock(ctx, d.clock), d.txn, budget, eventSource...)
+		rows, mutations, more, err := kind.Take(withRemoveClock(ctx, d.clock), d.txn, budget, eventSource...)
 		if err != nil {
 			return false, errors.Wrapf(err, "deleting the %s under a %s", kind.Words().Many, tree.Words.One)
 		}
 		if more && rows == 0 && mutations == 0 && round.deleted == 0 && spent == before {
-			return false, errors.Newf("the delete of a %s can take nothing in one save: its %s cost more than a save holds, taken the only way they are taken", tree.Words.One, kind.Words().Many)
+			return false, errors.Newf("the delete of a %s can take nothing in one remove: its %s cost more than a remove holds, taken the only way they are taken", tree.Words.One, kind.Words().Many)
 		}
 		if rows > 0 || mutations > 0 {
 			d.bufferedOne()
@@ -1703,10 +1703,10 @@ func (d *takingDelete) takeAlso(ctx context.Context, round *takenRound, size, sp
 
 // takeAt takes at most most of the kind's rows at the level, below the deepest level, in
 // key order, read in one page by their keys alone, and buffers each, nothing asked of it.
-// Where the save's time passes (saveClock), no more of the page is buffered: rows not
-// buffered are left for the next save, and a save that has buffered nothing yet buffers
-// one row first. A page that comes back when the save's time has already passed and the
-// save has buffered nothing is taken whole: such a save would otherwise take one row, and
+// Where the remove's time passes (removeClock), no more of the page is buffered: rows not
+// buffered are left for the next remove, and a remove that has buffered nothing yet buffers
+// one row first. A page that comes back when the remove's time has already passed and the
+// remove has buffered nothing is taken whole: such a remove would otherwise take one row, and
 // a large delete a request for each. It reports how many it took.
 func (d *takingDelete) takeAt(ctx context.Context, query *takenQuery, kind *DeleteKind, level, deepest, most int, eventSource ...eventsource.EventSource) (int, error) {
 	fields, types, err := d.keyFields(kind)
@@ -1721,7 +1721,7 @@ func (d *takingDelete) takeAt(ctx context.Context, query *takenQuery, kind *Dele
 	if err != nil {
 		return 0, refusedAt(level, errors.Wrapf(err, "reading the %s under a %s", kind.Words.Many, d.query.tree.Words.One))
 	}
-	// late says the page came back with the save's time already passed and nothing
+	// late says the page came back with the remove's time already passed and nothing
 	// buffered: such a page is taken whole.
 	late := !d.buffered && d.clock.passed()
 	buffered := 0
@@ -1740,13 +1740,13 @@ func (d *takingDelete) takeAt(ctx context.Context, query *takenQuery, kind *Dele
 	return buffered, nil
 }
 
-// over reports whether the save is over: it has buffered something and its time has
+// over reports whether the remove is over: it has buffered something and its time has
 // passed.
 func (d *takingDelete) over() bool {
 	return d.buffered && d.clock.passed()
 }
 
-// bufferedOne notes that the save has buffered a row, or a handed kind a mutation, and
+// bufferedOne notes that the remove has buffered a row, or a handed kind a mutation, and
 // when it first did.
 func (d *takingDelete) bufferedOne() {
 	if !d.buffered {
@@ -1754,10 +1754,10 @@ func (d *takingDelete) bufferedOne() {
 	}
 }
 
-// logSave logs the one line of a save whose round returned: the rows it took, how long
+// logRemove logs the one line of a remove whose round returned: the rows it took, how long
 // it ran, how long before its first row, and what ended it, its end, its budget or its
 // time limit. It is the line that tells an operator why a delete is slow.
-func (d *takingDelete) logSave(ctx context.Context, round *takenRound) {
+func (d *takingDelete) logRemove(ctx context.Context, round *takenRound) {
 	ended := "its budget"
 	switch {
 	case round.finished:
@@ -1765,18 +1765,18 @@ func (d *takingDelete) logSave(ctx context.Context, round *takenRound) {
 	case d.over():
 		ended = "its time limit"
 	}
-	logger.FromCtx(ctx).Infof("resource: a save of the delete of a %s took %d rows in %s, the first after %s, and ended at %s",
+	logger.FromCtx(ctx).Infof("resource: a remove in the delete of a %s took %d rows in %s, the first after %s, and ended at %s",
 		d.query.tree.Words.One, round.deleted, time.Since(d.clock.began).Round(time.Millisecond), d.first.Round(time.Millisecond), ended)
 }
 
-// descend is the walk of a save that asks nothing (unasked), which no count went before:
+// descend is the walk of a remove that asks nothing (unasked), which no count went before:
 // it goes through the starts depth first, a start's branches before the start's own
 // levels, and calls each with every start, the record's last, on one budget and one
 // clock. For each start it finds the bottom and the start's cut (bottom). A cut start's
 // frontier pages are read as the first walk reads them (frontier), each page checked
 // against the pages the walk is inside, as countFrom checks it, and each page's branch
 // walked the same way before the next page is read; then the start's own levels. It ends
-// where each says it is done, or where the save is over before a branch is opened
+// where each says it is done, or where the remove is over before a branch is opened
 // (over), and reports whether it did.
 func (d *takingDelete) descend(ctx context.Context, count rowCounter, query *takenQuery, reach int, inside []*takenUnder, each func(start *takenStart) (done bool, err error)) (bool, error) {
 	levels, err := d.bottom(ctx, count, query, reach)
@@ -1816,7 +1816,7 @@ func (d *takingDelete) descend(ctx context.Context, count rowCounter, query *tak
 	return each(start)
 }
 
-// bottom is where a save that asks nothing reads the start the query writes to
+// bottom is where a remove that asks nothing reads the start the query writes to
 // (descend): its deepest level and whether it is cut there, with no rows counted. The
 // deepest level is found by one-row reads (found), level by level from level 1, of each
 // taken kind with a way at level 1, as countLevels finds it by counts: the level before
@@ -1955,7 +1955,7 @@ type takenRecord struct {
 
 // deleteTaken takes the rows the record's description lists as going with it, before
 // the record's own row is deleted: the whole procedure this file opens with. The round
-// says what the save took and whether it took the last row under the record, so the
+// says what the remove took and whether it took the last row under the record, so the
 // record goes too; nil says the rows under the record were not answered for here, and
 // are counted before the commit. It does nothing for a record that lists none, for a
 // description written before its kinds had their deletes (DeleteKind.Rows), and on a
@@ -1973,17 +1973,17 @@ type takenRecord struct {
 // it is (refusedBeyondReach); then a kind with rows under the record that the caller's
 // grants refuse; then the first row of a kind that asks anything of its rows that is
 // refused, each row asked as its own delete would ask it: every row by a delete that
-// asks, the rows the save takes by one that takes them; then a kind code handed the
+// asks, the rows the remove takes by one that takes them; then a kind code handed the
 // delete (DeleteAlso) that refuses. A row is checked as the person the record's own
 // delete is armed against, in that delete's scope, and runs trusted where the record's
 // delete does, or where its kind is trusted; a row of a kind marked AsCaller is checked
 // as whoever the delete is for (callerOf). The sentences are written for whoever asked
 // (deleteCaller).
 //
-// A save runs for its time limit: the patch's (deleteSaveTime), else the transaction's
-// (WithDeleteSaveTime), else DefaultDeleteSaveTime. A delete buffered on the context a
-// save hands a kind's Take (a group deleted with its tenant) is part of that save: it
-// runs on that save's clock and logs nothing. Every other save logs one line once its
+// A remove runs for its time limit: the patch's (deleteRemoveTime), else the transaction's
+// (WithDeleteRemoveTime), else DefaultDeleteRemoveTime. A delete buffered on the context a
+// remove hands a kind's Take (a group deleted with its tenant) is part of that remove: it
+// runs on that remove's clock and logs nothing. Every other remove logs one line once its
 // round returns: the rows it took, how long it ran, how long before its first row, and
 // what ended it.
 func (p *PatchSet[Resource]) deleteTaken(ctx context.Context, txn ReadWriteTransaction, eventSource ...eventsource.EventSource) (*takenRound, error) {
@@ -2021,19 +2021,19 @@ func (p *PatchSet[Resource]) deleteTaken(ctx context.Context, txn ReadWriteTrans
 	if err != nil {
 		return nil, err
 	}
-	size := p.deleteSaveSize
+	size := p.deleteRemoveSize
 	if token != "" {
 		if size == 0 {
 			size = DeleteMutationLimit
 		}
-		// The token's own write, in the save's commit (writeTokenAfterSave).
+		// The token's own write, in the remove's commit (writeTokenAfterRemove).
 		size -= tokenWriteMutations
 	}
-	limit := p.deleteSaveTime
+	limit := p.deleteRemoveTime
 	if limit == 0 {
-		limit = spannerTxn.deleteSaveTime
+		limit = spannerTxn.deleteRemoveTime
 	}
-	clock, inside := saveClockFrom(ctx)
+	clock, inside := removeClockFrom(ctx)
 	taking := &takingDelete{
 		asked:    &recordedDelete{tree: tree, key: key, caller: p.deleteCaller(ctx)},
 		query:    &takenQuery{tree: tree, key: key, under: nil},
@@ -2056,19 +2056,19 @@ func (p *PatchSet[Resource]) deleteTaken(ctx context.Context, txn ReadWriteTrans
 		return round, err
 	}
 	if token != "" {
-		if err := spannerTxn.writeTokenAfterSave(token, round.finished); err != nil {
+		if err := spannerTxn.writeTokenAfterRemove(token, round.finished); err != nil {
 			return nil, err
 		}
 	}
 	if (p.everythingUnder || token != "") && !inside {
-		taking.logSave(ctx, round)
+		taking.logRemove(ctx, round)
 	}
 
 	return round, nil
 }
 
-// tokenWriteMutations is what the write of a save's token costs in its commit: the
-// delete of its row, or the update of its expiry (writeTokenAfterSave).
+// tokenWriteMutations is what the write of a remove's token costs in its commit: the
+// delete of its row, or the update of its expiry (writeTokenAfterRemove).
 const tokenWriteMutations = 2
 
 // tokenHeld is the token the delete goes on in a read-write transaction: the patch's

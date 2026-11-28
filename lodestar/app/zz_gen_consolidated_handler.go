@@ -273,19 +273,27 @@ func (a *App) PatchResources() http.HandlerFunc {
 
 		// A remove that does not bring the token its question gave asks first: the request
 		// is then run with no read-write transaction open, and one is opened only where
-		// there was nothing to ask. A request that holds nothing but removes that bring
-		// their tokens is a save of a delete, and its transaction is opened at repeatable
-		// read (resource.Executor.ExecuteDeleteFunc).
-		deleteRun, err := resource.DeleteRunOf(r)
+		// there was nothing to ask (resource.Executor.AskDeleteFunc). Any other request is
+		// run in one transaction (resource.Executor.ExecuteFuncWith): at repeatable read
+		// where it holds nothing but removes that bring their tokens, which then lock
+		// nothing they read, and serializable otherwise.
+		asks, level, err := resource.RemovesIn(r)
 		if err != nil {
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
+		}
+		execute := func(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+			if asks {
+				return a.ResourceClient().AskDeleteFunc(ctx, f)
+			}
+
+			return a.ResourceClient().ExecuteFuncWith(ctx, level, f)
 		}
 
 		// The rows the transaction writes are collected for the live pages, published
 		// once the commit lands and before the answer, each under the domain its
 		// operation was decoded in.
 		ctx, touched := resource.CollectTouchedRows(ctx)
-		if err := a.ResourceClient().ExecuteDeleteFunc(ctx, deleteRun, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		if err := execute(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 			resp = response{}
 			tenantsWritten = false
 			left = nil
@@ -1334,7 +1342,7 @@ func (a *App) PatchResources() http.HandlerFunc {
 			}
 		}
 		if left != nil {
-			// A delete that took what fits one save answers the rows it deleted: the same
+			// A delete that took what fits one remove answers the rows it deleted: the same
 			// request, sent again, goes on.
 			return httpio.NewEncoder(w).StatusCodeWithBody(http.StatusAccepted, left)
 		}

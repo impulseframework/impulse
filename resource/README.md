@@ -89,7 +89,7 @@ type Ship struct { ... }
 | `@answers` | `@rpc` struct | `200, 409` | Declares the statuses the method may answer with; the result type carries `HTTPStatus() int` and chooses one per response. Allowed: `200`, `201`, `202`, `204`, and any 4xx except `401`, `403`, and `404`, which stay the frame's own refusals; at least one must be a 2xx. A 4xx answer is the method's refusal with its typed body: in the transaction form the transaction rolls back first, so nothing the body armed commits. `204` writes no body and requires a pointer result returned nil, or an answerless method, whose only permitted declaration is `@answers(204)`. A result declaring `HTTPStatus()` without `@answers`, or the reverse, is a generation error; an undeclared status at runtime answers 500. The TypeScript client resolves `{ status, result }` for a method with declared statuses and still throws on every undeclared 4xx. Example: [CompleteMission](../lodestar/pkg/rpc/complete_mission.go). |
 | `@upload` | `@rpc` struct | `max: 5MB`, and `store: S` for a named store | Declares the method as a multipart upload. Its `Execute` takes `resource.Files` third, `Execute(ctx, txn resource.ReadWriteTransaction, files resource.Files, client *Client)`, the transaction form only, since the transaction is what claims the files, and the declaration and the signature go together (either alone is a generation error). With `store: S`, the files go to the named store `S` (section 13) and `Execute` takes `resource.FilesIn[S]`, whose keys are `resource.Key[S]`; the declaration and the signature name one store or neither, and a mismatch is a generation error. The request is `multipart/form-data`: one part named `request` first, carrying the JSON the method's decoder reads exactly as for a JSON RPC, then one or more parts named `file`. `max` (a byte count or `KB`/`MB`/`GB`, 1024-based) bounds the whole body; over it is a 413 naming the maximum, no `file` part a 400, a body that is not multipart a 415. The frame streams each file to the method's store, read off the resource client, under a key it minted, runs the body with the files, and on any failure before commit deletes the objects it streamed and answers with the failure; after a commit nothing more happens, since the rows the body wrote claim the keys. The body records each key in a `@file` column of the same store, a `string` column for the default store and a `resource.Key[S]` column for `S`, whose generated setter takes the typed key, so a key of another store does not compile into it; a key recorded anywhere else is invisible to the release and is the orphaned-file cleanup's. An upload naming a store no `@file` column holds is refused at generation. Reading a file back is the `@file` route (section 13). A dry run streams nothing: the files describe the parts with empty keys. The TypeScript handle gains `upload(body, files)`, which refuses locally over the maximum. Examples: [AttachRefitPhoto](../lodestar/pkg/rpc/attach_refit_photo.go) on the default store, [AttachMissionDocument](../lodestar/pkg/rpc/attach_mission_document.go) on a named one. |
 | `@warning` | `@rpc` struct | none, or `typed: open` | Declares that the method warns before it runs (section 7): a person reads what the call will do, in the server's words, before the confirm button works; with `typed: open` they type the word first. The struct declares `Warning(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) (*resource.Warning, error)` beside `Execute`, and the declaration and the method go together (either alone is a generation error). A request that carries `X-Warning: true` is decoded and checked exactly as the call is, answers the `resource.Warning` in place of running the call, and saves nothing; a method that declares no warning refuses the header with 400. The typed word, where the method declares one, is one lowercase word of 2 to 24 letters, which the generated metadata carries (`warning: { typed }`; `warning: {}` without one). Refused on the client form of `Execute` (the warning is read inside the handler's transaction, which is rolled back), on an `@upload` method, with `@suppress`, and with `@schedule`. |
-| `@deleteToken` | field of an `@rpc` struct | none | Marks the field, named `Token`, that carries the token a delete's question gave. The method's handler asks the question with no read-write transaction open while the field is empty, and hands the token to the method's delete (`resource.DeleteTokenFrom`) once it is not. |
+| `@deleteToken` | field of an `@rpc` struct | none | Marks the field, named `Token`, that carries the token a delete's question gave. The method's handler asks the question with no read-write transaction open while the field is empty, and hands the token to the method's delete (`resource.DeleteTokenFrom`) once it is not. Called with the token, the method's whole transaction is opened at repeatable read (section 10, "A delete that takes what is under the record"): keep out of such a method a write that decides by reading first. |
 | `@schedule` | `@rpc` struct | the cron expression in quotes, `zone: "<IANA zone>"` (UTC when absent), and `log: onEvent`: `@schedule("30 3 * * *", zone: "America/Denver")` | Declares the method a scheduled route: Cloud Scheduler calls it on the schedule, read in the zone. The expression is five fields separated by single spaces (minute, hour, day of the month, month, day of the week), each a comma list of `*`, a value, or a range, the `*` and the range optionally stepped (`*/15`, `1-5/2`), months and days of the week also by name (`JAN`, `MON`); an expression outside that, a zone the time zone database does not know, and `Local` are generation errors. A scheduled method takes no input: no field, no `@upload`, no `@permissionScope` (a domain scope is a path parameter, and a scheduled method checks no permission), no `@target` or `@transition`, no `@outlet`, `@feature`, `@formerly` or `@suppress`, each refused naming the struct, and it needs `GenerateRouter`. It is served at `POST /_scheduled/<method in kebab case>` behind the scheduler's token check alone, never on an outlet, never in the permission collection or a TypeScript client. `log:` is the method's own request log word (`always`, `onEvent`, `sampled` with `fraction:`, `never`), set ahead of its handler as a route's is (section 8, request logs and traces); a scheduled method's spans follow the front end, so `trace:` is refused here and on its `@rpc`. Section 19. Example: [PruneDroidReports](../lodestar/pkg/rpc/prune_droid_reports.go). |
 | `@file` | field of a `@resource`, `@virtual`, or keyed `@computed` struct (the column holding the store key); or a keyed `@computed` struct | none, `segment`, on a field `name: Field`, `type: Field`, and `log: onEvent`, `trace: off` | A row says which stored object is its file, and the generator serves that file under the row's read route: `GET <read route>/content` answers the bytes with their type, name, size, time, and validator, gated by `Read` on the resource and a `Read` grant on `content`, the route's own field, which the Collection registers with no column behind it (`columns=content` on a read stays a 400; a grant naming it is accepted by `access.ValidateRoles`). On a field, the annotation marks the column holding the store key: `@file` bare serves under `content`, `@file(thumbnail)` under its own segment, and `name:` and `type:` name sibling columns carrying the file's name and media type (a struct may carry several, one per segment). The column's type says which store holds the file: `string` or `*string` is the default store, `resource.Key[S]` or `*resource.Key[S]` the named store `S`, a type the application declares by embedding `resource.Store` (section 13); both are `STRING` columns, and the generated `FileKeys()` names each column with its store. The key column goes off the wire in both directions: never returned on read or list, never accepted on create or update, absent from the TypeScript interface and metadata; a `NOT NULL` key means a row is added by the `@upload` method that stores its file, so `Create` is not registered and the patch handlers refuse a create op naming that way in, while a nullable key leaves `Create` ordinary. On a keyed `@computed` struct, `@file` or `@file(segment)` declares a rendered file: the computed package declares `<Name><Segment>(ctx, key…, qSet *resource.QuerySet[Name], client resource.Client, computedClient *Client) (*resource.Content, error)` beside `Read<Name>`, checked at generation as `Read<Name>`'s callers are, and a nil content is 404. Deleting a row that carries a key, or pointing it at another object, releases the old object: the patch machinery records the key on the transaction and the executor deletes it from the column's store, wired on the resource client (`resource.WithFileStore`, `resource.WithNamedFileStore[S]`), once the commit lands, from every transaction the application runs; one row owns one object, and a row the database deletes by cascade releases nothing (section 13). Under a suppressed read route the declaration serves nothing and still names the key column, so the release and the orphaned-file cleanup see its keys. `log:` and `trace:` are the file route's own request log word and trace setting, as on `@rpc` (section 8, request logs and traces), refused under a suppressed read route, where no route carries them. Refused at generation, naming the struct: a key-less struct, an unknown sibling, two declarations on one segment, a name or type field that is not a `string` or `*string`, a key field that is none of `string`, `*string`, `resource.Key[S]` and `*resource.Key[S]`, a `resource.Key[S]` column without the declaration, the struct-scope form on a table or view, a rendered file under a suppressed read route, and a content function that is missing or has another signature. Examples: [MissionDocument.StoreKey](../lodestar/pkg/resources/mission_documents.go), a stored file; [ExpenseManifest](../lodestar/pkg/computedresources/expense_manifests.go), a rendered one. |
 | `@subjectSet` | user-id field of a `@resource` struct; with a `who:` written, one of the fields the `who:` names | `name, value: Field`, the two optional parts `who: <tests>` and `where: <condition>`, on a global-scoped anchor `domain: Field` or `domain: Field.Path`, and in an application with several auths `auth: <the auth's name>` | Declares subject-side set vocabulary: `subject.<name>` in grant conditions is the set of `value:` values on this table's rows whose annotated column matches the requesting user (`crew IN subject.crews`). The annotation designates the user-id column — no separate marker — and is repeatable per anchor; `value:` names the sibling Go field the set yields, dotted to continue through foreign-key hops with the same many-to-one validation as `via:`; every set is drawn in the package's `zz_gen_bindings.dot`: the requester enters the anchor once naming its sets, a bare set is listed in the anchor's box and points at its table when the column is a foreign key, and a dotted value continues as edges (see `@domain`). **Tenancy:** the rendered subject subquery is tenant-filtered by the anchor resource's own `@domain` binding, so a domain-scoped anchor must declare one — generation rejects it otherwise, because without it `subject.<name>` matches the user's rows from every tenant (a membership held at tenant B would satisfy conditions evaluated at tenant A). A global-scoped anchor is the deliberately shared pattern — a certification earned once applies everywhere — and stays unfiltered. Where a global table's rows still belong to tenants, the set says where a row's tenant is found, `domain:`. Where the row carries its tenant's key itself, `domain:` names that column (`domain: TenantID`), and `zz_gen_bindings.dot` lists it under the set in the anchor's box (`subject.keys domain: TenantId`). Where a row belongs to a tenant through a parent (a person's place in a group, the group being kept in one tenant or in none), it names a foreign key of the row and then the path to the column that holds the tenant's key (`domain: GroupID.DomainID`), validated many-to-one as `via:` is, and drawn in `zz_gen_bindings.dot` as an `@domain` path is, dotted, under the set's name (`crewGroups domain: GroupId ⇒ DomainId`). In a request that has a tenant the set then holds that tenant's rows alone, and a row that names another tenant, or none, is left out; in a request that has no tenant it holds every row. Generation refuses a `domain:` on a domain-scoped anchor (its own `@domain` is the filter), on a `@subjectValue`, on a path that does not start at a foreign key of the row, and on a column or a path's end that is not text. Text is all a column's type says, so where generation knows which column of the table a `domain:` ends on holds its tenant, the end must be that column, and the refusal names it: on a domain-scoped table, the column its bare `@domain` sits on (a table that finds its tenant through `@domain(via: ...)` holds no tenant's key, so the path goes on through that foreign key); on the `@tenant` record, its key; on an auth's groups table, the store's `DomainId`. A global table that is none of these tells generation nothing of a tenant, so there the end is held to text alone, and that the column holds a tenant's key is the author's word. `NewGeneratedCollection` refuses a collection built by hand that gives a set a domain on a domain-scoped resource, or gives one to a subject value, so nothing takes the place of a resource's own tenant filter. Note the anchor's own binding is what counts: tenancy never arrives transitively from a domain-scoped parent table (see `@domain`). **Whose people:** a set describes the people of one auth: its user column holds that auth's people and the set is looked up by their ids, so an engine opened for another auth takes no grant that reads it: one in its role file is refused when the file is loaded (`access.WithDefaultRoles`, `access.ValidateRoles`), one written to a custom role is refused, and one found in the store is left out and reported. An application with one auth need not say, and every set is that auth's. An application with several says which on every set it writes, `auth: crew`, the auth's name as its package names it (`@subjectSet(squadrons, value: SquadronID, auth: crew)`), since nothing in a schema says whose ids a user column holds: a table one auth's staff keep about another auth's people is served to the first and names the second. Generation refuses a set that says none where the application has several auths, naming them, and a name that is no auth of the application; a `@subjectValue` takes none, and the set of a person's groups that the generator declares for an auth names that auth itself, in an application with one auth too. A set follows a person through sets of its own auth alone: generation refuses a `who:` that tests a set labeled for another auth, the set of another auth's groups included, since through that test the set would hold rows for people it does not describe. The generated collection carries the name (`SubjectBindingData.Auth`) and the names of the auths its run knew (`CollectionData.Auths`), which the permission engine holds the name a role file is handed over under to, and the role-file check of an auth looks at that auth's sets and at no other auth's (`access.UnreadSetWarning`; `GeneratedCollection.SubjectSets(auth)`). **Type:** the set's comparison type is derived from the `value:` column (the terminal of a dotted value) exactly as `@attribute`'s is, and a grant may test only an attribute of the same type for membership in it; `access.ValidateRoles` refuses the mismatch at deploy. **The two parts:** a set's definition may say two more things, each in the language grant conditions are written in ([`accesstypes/condition`](../accesstypes/condition), whose package documentation states the grammar of both) over the fields of the same struct, named as Go fields. Both are optional, and a set that writes neither is the set described above and generates as it always has. `who:` says which rows are the requester's: one test or several joined by `OR`, each tying a column of the row to the requester, `Field = subject` or `Field IN subject.<another set>`. Left out, it is the annotated column equal to the requester. `where:` says which of those rows count: a condition over the row's own columns compared to literals and to `now`, with the comparisons, `IN (…)`, `IS NULL`, `AND`, `OR` and `NOT`, judged as every condition is, so a row counts only where it is TRUE. One table then yields a set for each level it records, an expired row drops out at its hour, and a set follows a person through any table that declares a set of its own: `@subjectSet(hangarsRun, value: HangarID, who: UserID = subject OR SquadronID IN subject.squadrons, where: LevelID = 'run' AND (ExpiresAt IS NULL OR ExpiresAt > now))`, written on one line or continued over the comment's next lines. A role file does not change: a grant names the set (`hangar IN subject.hangarsRun`) and nothing of the table behind it. Sets build on sets to any depth, and each keeps its own tenant filter: a set on a tenant-scoped table reads the request's tenant, a set on a global table reads every row unless it writes a `domain:`, whichever of the two names the other, so a table kept outside every tenant answers the same in each. Both parts render inside the one `EXISTS` the set already is, the set a `who:` follows as that set's own `EXISTS` with the row's column where an attribute would stand. With a `who:` written the annotation sits on one of the fields the `who:` names, as every annotation that ties a row to the requester or the tenant sits on the column it reads. **Refused at generation**, naming the struct, the field and the set: a `who:` test that does not tie the row to the requester (a comparison to a literal, `!=`, a negated test, tests joined by `AND`), since a set of everyone's rows is one mistake away without it; a `who:` naming a field the struct does not have or one no condition can compare, comparing a column that is not a string to the requester, or writing one test twice; a `who:` naming a set no `@subjectSet` declares (the message lists the sets declared), a `@subjectValue`, or a set whose value type differs from the tested column's; a `who:` naming a set that describes another auth's people where both sets say whose they are, the generated set of another auth's groups included (the message names both auths and where each is said); sets that build on each other in a loop, a set on itself included, with the loop spelled out; the annotation on a field its `who:` does not name, with the fields it may sit on; a `where:` naming something that is not a field of the struct, or a field no condition can compare; a `where:` literal that does not fit the column it is compared to (a string against a number, a timestamp that is not RFC 3339, a date that is not `YYYY-MM-DD`, `now` against anything but a timestamp); a `where:` value that an enumerated column does not hold (a foreign key into an `@enumerate` table, or a field-scope `@enumerate` naming one), with the values it does hold; and a `where:` that names the requester (`subject`, `subject.<name>`) or a proposed value (`new.`), since the test that ties a row to the requester is the `who:` and a set's rows are read as the database holds them. **Index warning:** generation warns, and never refuses, when no index of the set's table serves the set's lookup, one warning for each column the `who:` names (the annotated column for a set that writes none), each naming the `CREATE INDEX` it wants: the tenant column first where the row carries one, then the column, then the value (section 9). **Strings:** a string literal in a `where:` is written in single quotes and holds any character, a comma or a parenthesis among them; a quote inside it is written twice (`Code = ':)'`, `Note != 'it''s'`). A string that is never closed is refused as an unclosed single quote, at the annotation. Examples: [SquadronMembership](../lodestar/pkg/resources/squadron_memberships.go), a set that writes neither part; [HangarPass](../lodestar/pkg/resources/hangar_passes.go), two sets on one table, each with both. **Impersonation:** the record decides what a person may do, so its generated write refuses the real person behind an impersonated session a row that names them, by the annotated column or a column a `who:` compares to the requester, before the write and after it (section 21, "The rules on who is asking"). |
@@ -1915,7 +1915,7 @@ with nothing gone where it cannot be made whole:
 | What stops it | Status | Message |
 | --- | --- | --- |
 | A row of a kind the record lists under `refusedBy` | 409 | `This client has 10 missions and 5 consignments, so it can't be deleted.` |
-| More rows than one save takes | 202 | `{"deleted": 6800}`: the rows this save deleted. Send the same remove again. |
+| More rows than one remove takes | 202 | `{"deleted": 6800}`: the rows this remove deleted. Send the same remove again. |
 | A row the person may not delete, of a kind they may list | 403 | `This mission has sortie expenses that you can't delete, so it can't be deleted.` |
 | A row the person may not delete, of a kind they may not list | 403 | `This mission has records under it that you can't delete, so it can't be deleted.` |
 | A row its delete rule refuses (`@validateDeleteType`) | the rule's | the rule's own sentence |
@@ -1933,17 +1933,17 @@ with nothing gone where it cannot be made whole:
   the depth faster than with the rows: a level's statement follows every level above it
   again, so a record whose rows sit twenty deep is asked about and deleted many times
   slower than one with as many rows three deep. The question counts everything under the
-  record before anything goes, however deep, and a save deletes the deepest rows first,
+  record before anything goes, however deep, and a remove deletes the deepest rows first,
   as everywhere. Rows of a kind that sit under each other in a ring are never found to
   end: the delete fails until the ring is broken. One ring is not found at all: where
   every row of the ring also holds the record's own key, its rows are at no level, so the
-  question does not count them and the delete does not take them. The save that takes
+  question does not count them and the delete does not take them. The remove that takes
   the record is then refused by their foreign key to it, or, where they have none, leaves
   them naming a record that is gone. A row belongs to the deepest level that finds it, so
   a row is deleted before the row it is under. A row that two levels find, with a level
   between them that does not find it, is counted at both, and the question's count comes
   out high by it.
-- A save is filled to Spanner's 80,000 mutations by what each row costs as the service
+- A remove is filled to Spanner's 80,000 mutations by what each row costs as the service
   counts it: one for the delete and one for each index of the row's table; for a kind that
   keeps a change history, one more for each column its change record sets (eleven for a
   person in a session); for an update the library makes in a delete (an invitation
@@ -2001,14 +2001,14 @@ with nothing gone where it cannot be made whole:
   tenant need hold no role in it. Each kind's delete rule is asked on every row all the
   same, with its change record and the release of its files (section 16, "Deleting a
   tenant").
-- A delete larger than one save runs in rounds: each request deletes what fits one save,
+- A delete larger than one remove runs in rounds: each request deletes what fits one remove,
   deepest rows first, and answers 202 with the rows it deleted; the record goes last. A
-  save ends at Spanner's 80,000 mutations or at its time limit, whichever comes first, and
-  always takes at least one row. Where a save's time has passed before it reaches its
+  remove ends at Spanner's 80,000 mutations or at its time limit, whichever comes first, and
+  always takes at least one row. Where a remove's time has passed before it reaches its
   first row, it takes the whole of the first page of rows it reads (the rows of one kind
   at one level, as many as the commit has room for), so that it does not take one row a
-  request; that save runs past its limit by its reads and that page. The limit is
-  the client's (`resource.WithDeleteSaveTime`; `resource.DefaultDeleteSaveTime` without
+  request; that remove runs past its limit by its reads and that page. The limit is
+  the client's (`resource.WithDeleteRemoveTime`; `resource.DefaultDeleteRemoveTime` without
   it, none where it is set below zero): keep it under the time the deployment gives a
   request. The 202 does not say how many rows are left: the question's answer (the 428)
   carries the count of everything under the record as `records`, and the dialog counts
@@ -2025,34 +2025,64 @@ with nothing gone where it cannot be made whole:
   with `everythingUnder`, and so does each request after it while the answer is 202. The
   delete takes rows only while the token's row is there, names the record, belongs to the
   caller's session and person, and has not expired; otherwise it is answered with the
-  question again and nothing is gone. So no request skips the question. A save on a token
-  asks nothing of the rows it takes: the question asked every one. Each save that leaves
-  rows moves the token's expiry on; the save that takes the record deletes the token in
-  the same commit; a save that fails deletes it too, and the person is asked again. An RPC
+  question again and nothing is gone. So no request skips the question. A remove on a token
+  asks nothing of the rows it takes: the question asked every one. Each remove that leaves
+  rows moves the token's expiry on; the remove that takes the record deletes the token in
+  the same commit; a remove that fails deletes it too, and the person is asked again. An RPC
   method that deletes declares the field that carries the token (`@deleteToken`).
-- A save that goes on a token reads only what it takes. It finds the deepest level by
+- A remove that goes on a token reads only what it takes. It finds the deepest level by
   reads of one row, then reads each kind's rows from the deepest level up, a page at a
   time by their keys, and takes them. It counts nothing and asks nothing: the question
   counted everything under the record and asked all of it (the refusing kinds, the rows
   the delete does not take, the rows beyond the reach of whoever deletes, the caller's
   grant on each kind, each row's tenant, the grant's conditions and the row's delete rule)
   before it gave the token. A kind handed to the delete in code (`PatchSet.DeleteAlso`)
-  has its `Take` called by every save, and its `Count` and `Check` by the question and by
-  each save of a delete made in code (the next bullet).
-- A delete made in code brings no token, and every save of it asks everything again.
+  has its `Take` called by every remove, and its `Count` and `Check` by the question and by
+  each remove of a delete made in code (the next bullet).
+- A delete made in code brings no token, and every remove of it asks everything again.
   Code that deletes outside a request says `WithEverythingUnder()`
   (`PatchSet.DeleteEverythingUnder`): a job in a transaction of its own, an RPC method of
   the application's that deletes a record in its own code, the library's own delete of
   an account or a group that goes with its tenant. Nobody was asked a question for such a
-  delete, so each save first does all that the question does: it counts everything under
+  delete, so each remove first does all that the question does: it counts everything under
   the record, refuses over a row of a refusing kind, over a row the delete does not take
   and over a row beyond the caller's reach, asks the caller's grant on each kind, and
   asks every row still under the record (its tenant, the grant's conditions, its delete
   rule), not only the rows it is about to take. Only then does it take its rows, as a
-  save on a token does. So a save takes nothing while any row under the record refuses.
-  Such a save is slower than one on a token by the question's own time, which runs
+  remove on a token does. So a remove takes nothing while any row under the record refuses.
+  Such a remove is slower than one on a token by the question's own time, which runs
   inside its time limit: a job with no request deadline to keep sets the limit below
-  zero on its client (`resource.WithDeleteSaveTime`).
+  zero on its client (`resource.WithDeleteRemoveTime`).
+
+  A job runs each remove in a transaction of its own and buffers the same delete again
+  until `Left()` answers nil. It opens that transaction with `Client.ExecuteFuncWith(ctx,
+  resource.RepeatableRead, f)`: when a transaction only deletes, a repeatable read is the
+  proper lightweight choice. What the remove reads is then not locked, so nobody else's
+  write waits for the job. Opened with `ExecuteFunc`, the same remove is serializable, and
+  every row it reads stays locked against other writers until it commits. A transaction
+  that reads and then writes on what it read stays on `ExecuteFunc`: at repeatable read a
+  second transaction that read the same rows at the same moment would commit too.
+
+  ```go
+  for {
+  	var left *resource.DeleteLeft
+  	err := client.ExecuteFuncWith(ctx, resource.RepeatableRead, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+  		patch := resources.NewProjectDeletePatch(id).WithEverythingUnder()
+  		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent("purge")); err != nil {
+  			return err
+  		}
+  		left = patch.Left()
+
+  		return nil
+  	})
+  	if err != nil {
+  		return err
+  	}
+  	if left == nil {
+  		break
+  	}
+  }
+  ```
 - The rows are checked as the person the record's delete is armed against, and the
   sentences are written for that person, as the count of the part before is. A trusted
   delete (a patch that is not armed) checks no grant, runs each kind's rule, and is told
@@ -2073,25 +2103,29 @@ with nothing gone where it cannot be made whole:
   what is deleted in real use: a record is closed long before it is deleted, or was made
   by mistake and never used. A delete rule (`@validateDeleteType`) the question asks of
   a row is handed a transaction that reads at the question's moment, and nothing it
-  buffers is written. In code, `Client.ExecuteDeleteFunc` with `resource.DeleteRunAsks`
-  runs a function this way; a delete buffered in a transaction opened another way
-  (`ExecuteFunc`, `Apply`, `resource.NewSpannerReadWriteTransaction`) asks inside that
-  transaction.
-- A save on a token runs at Spanner's repeatable read isolation level. A request that
-  holds nothing but removes that bring their tokens is opened that way
-  (`resource.DeleteRunOf` reads it from the body, and `Client.ExecuteDeleteFunc` takes
-  it). What the save reads is then not locked: a write anywhere else in the application,
-  in another tenant or in a table the delete also reads, does not wait for the save.
-  Spanner still aborts the save where another transaction wrote a row the save writes,
-  and a foreign key still refuses a commit that would leave a row naming a deleted one.
-  Every other transaction of the library stays serializable. A delete of a record with
-  nothing under it is among them, but for one case. The level is fixed when the
-  transaction is opened, from the request's body, before any token is read: a request of
-  nothing but removes that bring tokens is opened at repeatable read whatever its
-  removes take. So a remove in it of a record whose delete takes no rows with it runs at
-  that level too, as the delete of one row, and its token is never read. A question
-  gives a token only for a record with rows under it, so only a request written by hand
-  holds such a remove.
+  buffers is written. In code, `Client.AskDeleteFunc` runs a function this way; a delete
+  buffered in a transaction opened another way (`ExecuteFunc`, `ExecuteFuncWith`, `Apply`,
+  `resource.NewSpannerReadWriteTransaction`) asks inside that transaction.
+- A remove on a token runs at Spanner's repeatable read isolation level. A generated
+  handler opens a request that holds nothing but removes that bring their tokens that way
+  (`resource.RemovesIn` reads it from the body, and `Client.ExecuteFuncWith` takes
+  `resource.RepeatableRead`), and so does the handler of an RPC that declares
+  `@deleteToken`, when the RPC is called with its token. A job that deletes in code opens
+  each remove that way itself (the bullet on a delete made in code, above). What the
+  remove reads is then not locked: a write anywhere else in the application, in another
+  tenant or in a table the delete also reads, does not wait for the remove. Spanner still
+  aborts the remove where another transaction wrote a row the remove writes, and a foreign
+  key still refuses a commit that would leave a row naming a deleted one. Everything such
+  a transaction does runs at that level, the rest of an RPC's `Execute` with its delete:
+  keep out of an RPC that declares `@deleteToken` a write that decides by reading first. A
+  request that mixes a remove with any other operation is serializable, and so is every
+  transaction opened with `ExecuteFunc`. A delete of a record with nothing under it is
+  among them, but for one case. The level is fixed when the transaction is opened, from
+  the request's body, before any token is read: a request of nothing but removes that
+  bring tokens is opened at repeatable read whatever its removes take. So a remove in it
+  of a record whose delete takes no rows with it runs at that level too, as the delete of
+  one row, and its token is never read. A question gives a token only for a record with
+  rows under it, so only a request written by hand holds such a remove.
 - A delete reads only the rows under its record. Each statement it sends about a kind (a
   count, a page of rows, a read of whether there is any) starts from the record's key and
   follows, a step at a time, the foreign keys or interleaves that put the kind's rows
@@ -2177,9 +2211,9 @@ says what to write.
   save that deletes the rows that name a group or an account and then the group or the
   account itself is refused over those rows where their column says nothing: the rows are
   deleted in an earlier save, or the column says `@deletedWith`.
-- **The save that takes the account's row** also ends the person's sessions and removes
-  their sign-ins, their roles and their places in groups, and the size of a save does not
-  count those writes. An account whose last rows fill that save to within them is refused
+- **The remove that takes the account's row** also ends the person's sessions and removes
+  their sign-ins, their roles and their places in groups, and the size of a remove does not
+  count those writes. An account whose last rows fill that remove to within them is refused
   by the database at the commit, at every try, for holding too many changes; it is deleted
   once a few of its rows are deleted first.
 - **The application's resources package must not import the auth's generated packages.**
@@ -4291,7 +4325,7 @@ management the program generates (`<Auth>Identity().TenantKinds`,
 `identity.Manager.TenantKinds`): an account taken goes with its identity links, its
 sessions ended; a group goes with its members and its roles; the custom roles go with
 their grants; an invitation is withdrawn; the roles held on the tenant's records go. A role
-held in every tenant is no one tenant's and stays. The permission engine is told once a save
+held in every tenant is no one tenant's and stays. The permission engine is told once a remove
 that took any of them has committed. A record a role can be held on hands its own generated
 delete the roles held on it the same way (`<Auth>Identity().RecordKinds`, section 25).
 
@@ -4313,23 +4347,25 @@ save (section 10, "A record that names a group or an account of the library's").
 A tenant that has such rows, or that an auth holds anything for, is not deleted by a
 request that does not say so. The remove is answered 428 with the question a person is
 asked first (`Delete this tenant and everything under it? This can't be undone.`), and
-nothing is gone; the request that goes ahead carries
-`"value": {"everythingUnder": true, "token": "…"}` on the remove operation, the token being
-the question's, and the library's delete dialog sends it when the person presses
-Delete at the question, and again after each round until the tenant is gone. The question
-counts every kind, whatever the person may list, since the one permission to delete a
-tenant answers for all of them (each kind under the tenant record is trusted,
-`DeleteKind.Trusted`), the application's kinds first: `Delete this tenant and everything
-under it: 3 projects, 12 tasks, 2 accounts, 5 roles held. This can't be undone.` A tenant with nothing under it and
-nothing held for it is deleted by the plain remove. A table of the application's that no
-resource describes is not a row the library can delete: its foreign key refuses the
-tenant's delete while its rows remain, so the application deletes them first, in code. An
-application that deletes a tenant in a transaction of its own buffers the record's
-generated delete patch with `WithEverythingUnder()`, handed each auth's
-`TenantKinds(domain)` (`DeleteAlso`), there, and a program that generates no auth's
-management removes the memberships itself. Nobody is asked a question for a delete made
-this way, so each save of it counts and asks everything under the tenant again before it
-takes a row (section 10, "A delete that takes what is under the record").
+nothing is gone; the request that goes ahead carries `"value": {"everythingUnder": true,
+"token": "…"}` on the remove operation, the token being the question's, and the library's
+delete dialog sends it when the person presses Delete at the question, and again after
+each round until the tenant is gone. The question counts every kind, whatever the person
+may list, since the one permission to delete a tenant answers for all of them (each kind
+under the tenant record is trusted, `DeleteKind.Trusted`), the application's kinds first:
+`Delete this tenant and everything under it: 3 projects, 12 tasks, 2 accounts, 5 roles
+held. This can't be undone.` A tenant with nothing under it and nothing held for it is
+deleted by the plain remove. A table of the application's that no resource describes is
+not a row the library can delete: its foreign key refuses the tenant's delete while its
+rows remain, so the application deletes them first, in code. An application that deletes a
+tenant in a transaction of its own buffers the record's generated delete patch with
+`WithEverythingUnder()`, handed each auth's `TenantKinds(domain)` (`DeleteAlso`), there,
+and a program that generates no auth's management removes the memberships itself. Each
+such transaction is one remove of the delete: the application opens it with
+`Client.ExecuteFuncWith(ctx, resource.RepeatableRead, f)` and makes it again until the
+patch's `Left()` answers nil. Nobody is asked a question for a delete made this way, so
+each remove of it counts and asks everything under the tenant again before it takes a row
+(section 10, "A delete that takes what is under the record").
 
 Each thing the delete takes is an action of the class `access` when it is done alone (a
 role removed, a group deleted, an invitation withdrawn), so the generator gives the
@@ -4545,20 +4581,31 @@ level names that seam in one comment. Lodestar
 ([data.go](../lodestar/pkg/config/data.go), [site.go](../lodestar/pkg/config/site.go)) and
 the skeleton candidates are the examples.
 
-**The isolation level on Spanner.** Every read-write transaction the library runs on
-the Spanner client names the serializable isolation level: the resource client's
+**The isolation level on Spanner.** Every read-write transaction the library runs on the
+Spanner client names its isolation level, and names the serializable level unless its
+caller asked for another (the next paragraph): the resource client's
 (`SpannerClient.ExecuteFunc`, and so every generated handler and every `@rpc` method in
-the transaction form), the session store's, the permission store's, the persona store's
-and the migration runner's DML groups. The library decides its rules by reading before
-it writes: a sign-in reads the user's row and inserts a session, a delete counts the
-rows under the record, taking the role from an auth's last super administrator reads who
-else holds it. Each holds only while Spanner serializes the read with what another
-transaction writes at the same moment. At repeatable read only two writes of one row
-conflict, and two such transactions would both commit. So a level set for the client
-(`spanner.ClientConfig.TransactionOptions`) reaches none of the library's transactions.
-It applies to the transactions the application opens on the client itself
+the transaction form, but for the removes of a delete), the session store's, the
+permission store's, the persona store's and the migration runner's DML groups. The library
+decides its rules by reading before it writes: a sign-in reads the user's row and inserts
+a session, a delete counts the rows under the record, taking the role from an auth's last
+super administrator reads who else holds it. Each holds only while Spanner serializes the
+read with what another transaction writes at the same moment. At repeatable read only two
+writes of one row conflict, and two such transactions would both commit. So a level set
+for the client (`spanner.ClientConfig.TransactionOptions`) reaches none of the library's
+transactions. It applies to the transactions the application opens on the client itself
 (`Driver.SpannerClient`), and to `spxscan.UpdateAndGet` and `spxscan.UpdateAndSelect`,
 which run the application's own statement.
+
+`Client.ExecuteFuncWith(ctx, level, f)` is `ExecuteFunc` with the level named:
+`resource.Serializable`, which is `ExecuteFunc`'s own, or `resource.RepeatableRead`, at
+which what the transaction reads is not locked and Spanner aborts it only where another
+transaction wrote a row it writes. The library opens the removes of a request's delete
+that way (section 10, "A delete that takes what is under the record"). When a transaction
+only deletes, a repeatable read is the proper lightweight choice, and a job that deletes
+in code opens each remove that way itself. A transaction that reads and then writes on
+what it read stays on `ExecuteFunc`: at repeatable read a second transaction that read the
+same rows at the same moment commits too, and a rule the read decided does not hold.
 
 ## 21. User management: an auth's management as generated code
 
@@ -5361,7 +5408,7 @@ holding some of them is refused at generation.
   deleted." and the same of roles), and the rules of the removal, so nobody deletes a
   group that gives them the last administrator's role of a tenant. A member or a role
   whose period has ended is asked nothing: the question counts it and it goes with the
-  rest. A group with more under it than one save
+  rest. A group with more under it than one remove
   holds answers 202 with the rows it deleted, and the same delete, sent again, goes on. The
   lists of groups say what each holds (`people`, `roles`). The roles people hold in the
   tenant, its groups, its custom roles, its invitations and the accounts that belonged to

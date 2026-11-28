@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/internal/spannertxn"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -18,7 +19,7 @@ import (
 )
 
 // TestRepeatableRead_onTheEmulator runs a transaction at repeatable read on the emulator
-// every test of a save runs on: it reads a row by a query and buffers the insert of
+// every test of a remove runs on: it reads a row by a query and buffers the insert of
 // another, and both rows are there after the commit.
 func TestRepeatableRead_onTheEmulator(t *testing.T) {
 	t.Parallel()
@@ -110,11 +111,11 @@ func TestRepeatableRead_aForeignKeyStillRefuses(t *testing.T) {
 	}
 }
 
-// TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead holds which runs of a request's
-// function are handed a transaction opened at repeatable read: the run of a save
-// (DeleteRunSave) is; a plain run, both runs of a request that asks and finds nothing to
-// ask, and ExecuteFunc's run are not.
-func TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead(t *testing.T) {
+// TestExecuteFuncWith_theLevel holds which runs of a request's function are handed a
+// transaction opened at repeatable read: the run of ExecuteFuncWith at RepeatableRead is;
+// its run at Serializable and at a level that is neither, both runs of AskDeleteFunc that
+// finds nothing to ask, and ExecuteFunc's run are not.
+func TestExecuteFuncWith_theLevel(t *testing.T) {
 	t.Parallel()
 
 	client := NewSpannerClient(cascadeDatabase(t, "save-repeatable-read"))
@@ -124,23 +125,30 @@ func TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "a save",
+			name: "ExecuteFuncWith at RepeatableRead",
 			run: func(f func(context.Context, ReadWriteTransaction) error) error {
-				return client.ExecuteDeleteFunc(t.Context(), DeleteRunSave, f)
+				return client.ExecuteFuncWith(t.Context(), RepeatableRead, f)
 			},
 			want: []string{"in the save, at repeatable read"},
 		},
 		{
-			name: "a plain run",
+			name: "ExecuteFuncWith at Serializable",
 			run: func(f func(context.Context, ReadWriteTransaction) error) error {
-				return client.ExecuteDeleteFunc(t.Context(), DeleteRunPlain, f)
+				return client.ExecuteFuncWith(t.Context(), Serializable, f)
 			},
 			want: []string{"in the save, serializable"},
 		},
 		{
-			name: "a request that asks, with nothing to ask",
+			name: "ExecuteFuncWith at a level that is neither",
 			run: func(f func(context.Context, ReadWriteTransaction) error) error {
-				return client.ExecuteDeleteFunc(t.Context(), DeleteRunAsks, f)
+				return client.ExecuteFuncWith(t.Context(), IsolationLevel(7), f)
+			},
+			want: []string{"in the save, serializable"},
+		},
+		{
+			name: "AskDeleteFunc, with nothing to ask",
+			run: func(f func(context.Context, ReadWriteTransaction) error) error {
+				return client.AskDeleteFunc(t.Context(), f)
 			},
 			want: []string{"read-only, serializable", "in the save, serializable"},
 		},
@@ -176,10 +184,11 @@ func TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead(t *testing.T) {
 	}
 }
 
-// TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold holds a save (DeleteRunSave) whose
-// token does not hold to what a plain run's is: the save's transaction ends, the request
-// is asked, and the answer is the question with a new token; nothing is deleted.
-func TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold(t *testing.T) {
+// TestExecuteFuncWith_aTokenThatDoesNotHold holds a remove whose token does not hold, run
+// by ExecuteFuncWith at each of the two levels: its transaction ends, the request is
+// asked (AskDeleteFunc), and the answer is the question with a new token; nothing is
+// deleted.
+func TestExecuteFuncWith_aTokenThatDoesNotHold(t *testing.T) {
 	t.Parallel()
 
 	db := cascadeDatabase(t, "save-token-refused")
@@ -200,12 +209,12 @@ func TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold(t *testing.T) {
 	const want = "Delete this project and everything under it: 2 tasks. This can't be undone."
 	for _, tt := range []struct {
 		project string
-		run     DeleteRun
+		level   IsolationLevel
 	}{
-		{project: "saved", run: DeleteRunSave},
-		{project: "plain", run: DeleteRunPlain},
+		{project: "saved", level: RepeatableRead},
+		{project: "plain", level: Serializable},
 	} {
-		run := runTokenDeletes[roundProject](t, db, ctx, tt.run, false, tokenDelete{id: tt.project, token: "no-such-token"})
+		run := runTokenDeletes[roundProject](t, db, ctx, openAt(tt.level), false, tokenDelete{id: tt.project, token: "no-such-token"})
 		if statusOf(run.err) != http.StatusPreconditionRequired || httpio.Message(run.err) != want {
 			t.Errorf("%s: the answer = %v (%q), want a 428 saying %q", tt.project, run.err, httpio.Message(run.err), want)
 		}
@@ -218,5 +227,78 @@ func TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold(t *testing.T) {
 		if diff := cmp.Diff(roundState{record: true, tasks: 2, comments: 0}, readRoundState(t, db, tt.project), cmp.AllowUnexported(roundState{})); diff != "" {
 			t.Errorf("%s: the project (-want +got):\n%s", tt.project, diff)
 		}
+	}
+}
+
+// TestExecuteFuncWith_aJobsRemoves holds the loop the README gives a job that deletes in
+// code: a project with more tasks than one remove of a small size holds, on a context with
+// no session, deleted by a delete told to take what is under it, each remove in a
+// transaction of its own opened with ExecuteFuncWith at RepeatableRead, buffered again
+// until Left answers nil. Every remove's function is handed a transaction opened at
+// repeatable read, the loop takes more than one remove and ends, the tasks and the
+// project are gone, and no token is written.
+func TestExecuteFuncWith_aJobsRemoves(t *testing.T) {
+	t.Parallel()
+
+	db := cascadeDatabase(t, "job-removes")
+	staged := []*spanner.Mutation{spanner.InsertMap("CascadeProjects", map[string]any{"Id": "job"})}
+	for i := 1; i <= 5; i++ {
+		staged = append(staged, spanner.InsertMap("CascadeTasks", map[string]any{"Id": fmt.Sprintf("job-%d", i), "ProjectId": "job"}))
+	}
+	if _, err := db.Apply(t.Context(), staged); err != nil {
+		t.Fatalf("spanner.Client.Apply() error = %v", err)
+	}
+	// The record and two tasks, each task's delete with its change record.
+	source := eventsource.ProcessEvent("purge")
+	size := 1 + 2*(rowDeleteMutations+ChangeRecordMutations(source))
+
+	client := NewSpannerClient(db)
+	var levels []string
+	for removes := 1; ; removes++ {
+		if removes > 10 {
+			t.Fatalf("the loop has not ended after %d removes", removes-1)
+		}
+		var left *DeleteLeft
+		err := client.ExecuteFuncWith(t.Context(), RepeatableRead, func(ctx context.Context, txn ReadWriteTransaction) error {
+			wrapped, ok := txn.(*SpannerReadWriteTransaction)
+			if !ok {
+				return errors.Newf("the function was handed a %T", txn)
+			}
+			level := "serializable"
+			if wrapped.repeatableRead {
+				level = "at repeatable read"
+			}
+			levels = append(levels, level)
+			patch := NewPatchSet(NewMetadata[roundProject]()).SetPatchType(DeletePatchType).DeleteEverythingUnder()
+			patch.SetKey("ID", "job")
+			patch.deleteRemoveSize = size
+			if err := patch.Buffer(ctx, txn, source); err != nil {
+				return err
+			}
+			left = patch.DeleteLeft()
+
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("remove %d: error = %v", removes, err)
+		}
+		if left == nil {
+			if removes < 2 {
+				t.Errorf("the loop ended after %d remove, want more than one", removes)
+			}
+
+			break
+		}
+	}
+	for i, level := range levels {
+		if level != "at repeatable read" {
+			t.Errorf("run %d of the function was handed a transaction opened %s, want at repeatable read", i+1, level)
+		}
+	}
+	if diff := cmp.Diff(roundState{record: false, tasks: 0, comments: 0}, readRoundState(t, db, "job"), cmp.AllowUnexported(roundState{})); diff != "" {
+		t.Errorf("the project (-want +got):\n%s", diff)
+	}
+	if got := tokenRows(t, db); got != 0 {
+		t.Errorf("%d rows in DeleteTokens, want none", got)
 	}
 }

@@ -94,7 +94,7 @@ export function openDeleteMethodDialog(
     delete: async (options?: RemoveOptions): Promise<DeleteLeft | undefined> => {
       const answer = await handle.execute(deleteBody(body, options));
       // A method that declares its statuses answers { status, result }: the records a
-      // save deleted ride a 202's result.
+      // remove deleted ride a 202's result.
       return deleteLeftOf(
         answer && typeof answer === 'object' && 'status' in answer ? (answer as { result?: unknown }).result : answer,
       );

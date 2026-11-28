@@ -24,7 +24,7 @@ import (
 // it was written and when it expires. The delete that takes the rows under the record
 // brings the id back, and takes them only while the row is there, names the record, the
 // session and the person, and has not expired. The row is deleted in the commit that takes
-// the record, and after a save that failed; the second statement has Spanner remove a row
+// the record, and after a remove that failed; the second statement has Spanner remove a row
 // a day after it expired. There are statements for Spanner alone.
 func DeleteTokensDDL(dbType DBType) []string {
 	switch dbType {
@@ -48,7 +48,7 @@ func DeleteTokensDDL(dbType DBType) []string {
 }
 
 // DeleteTokenLife is how long a delete's token holds from when the question wrote it, and
-// from each save that goes on it.
+// from each remove that goes on it.
 const DeleteTokenLife = 5 * time.Minute
 
 // deleteTokensTable is the table the tokens are kept in (DeleteTokensDDL), and
@@ -58,13 +58,13 @@ const (
 	deleteTokenID     = "Id"
 )
 
-// deleteTokenWrite is how long the delete of the tokens of a save that failed may run,
+// deleteTokenWrite is how long the delete of the tokens of a remove that failed may run,
 // detached from the request's cancellation (SpannerClient.ExecuteFunc).
 const deleteTokenWrite = 5 * time.Second
 
 // errDeleteTokenRefused ends a read-write transaction whose delete brought a token that
 // does not hold: the executor then asks the delete's question with no read-write
-// transaction open (SpannerClient.ExecuteDeleteFunc).
+// transaction open (SpannerClient.ExecuteFuncWith, which then runs AskDeleteFunc).
 var errDeleteTokenRefused = errors.New("the delete's token does not hold: the delete is asked first")
 
 // tokenHolder is whom a token is given to: a session, by its id, and who that session's
@@ -162,10 +162,10 @@ func (c *SpannerReadWriteTransaction) honorToken(id string) {
 	}
 }
 
-// writeTokenAfterSave buffers the write of the token a save went on, in the save's own
-// commit: its row is deleted where the save takes the record, and otherwise its expiry is
+// writeTokenAfterRemove buffers the write of the token a remove went on, in the remove's own
+// commit: its row is deleted where the remove takes the record, and otherwise its expiry is
 // moved on to DeleteTokenLife from now.
-func (c *SpannerReadWriteTransaction) writeTokenAfterSave(id string, finished bool) error {
+func (c *SpannerReadWriteTransaction) writeTokenAfterRemove(id string, finished bool) error {
 	mutation := spanner.Delete(deleteTokensTable, spanner.Key{id})
 	if !finished {
 		mutation = spanner.UpdateMap(deleteTokensTable, map[string]any{deleteTokenID: id, "ExpiresAt": time.Now().Add(DeleteTokenLife)})
@@ -212,7 +212,7 @@ func (c *SpannerClient) giveToken(ctx context.Context, question *askedQuestion, 
 	return id, nil
 }
 
-// dropTokens deletes the rows of the tokens a save that failed went on, in a short
+// dropTokens deletes the rows of the tokens a remove that failed went on, in a short
 // transaction of its own, detached from the request's cancellation and for
 // deleteTokenWrite at most: the person is asked again. A failure is logged and changes
 // nothing in what the request answers; the token expires by itself.
@@ -229,7 +229,7 @@ func (c *SpannerClient) dropTokens(ctx context.Context, ids []string) {
 	if _, err := spannertxn.Serializable(ctx, c.spanner, func(_ context.Context, txn *spanner.ReadWriteTransaction) error {
 		return bufferWrite(txn, deletes...)
 	}); err != nil {
-		logger.FromCtx(ctx).Errorf("resource: the delete token of a save that failed could not be deleted; it expires by itself: %v", err)
+		logger.FromCtx(ctx).Errorf("resource: the delete token of a remove that failed could not be deleted; it expires by itself: %v", err)
 	}
 }
 
