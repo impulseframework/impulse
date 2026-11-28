@@ -17,11 +17,11 @@ import (
 	"github.com/impulseframework/impulse/resource"
 )
 
-// timedSaveEmulatorVersion pins the emulator image the timed save test runs against: the
+// timedRemoveEmulatorVersion pins the emulator image the timed remove test runs against: the
 // version the resource package's tests pin.
-const timedSaveEmulatorVersion = "1.5.56"
+const timedRemoveEmulatorVersion = "1.5.56"
 
-// savedRecord is a record of the timed save test's own table whose description lists
+// savedRecord is a record of the timed remove test's own table whose description lists
 // nothing under it: what its delete takes is the kind the test hands it.
 type savedRecord struct {
 	ID string `spanner:"Id"`
@@ -35,15 +35,15 @@ func (savedRecord) DeleteTree() *resource.DeleteTree {
 	return &resource.DeleteTree{Record: "SavedRecords", Words: resource.DeleteWords{One: "record", Many: "records"}, Key: []string{"Id"}}
 }
 
-// timedSaveDatabase is a database of the fixture's table on an emulator of the test's own,
+// timedRemoveDatabase is a database of the fixture's table on an emulator of the test's own,
 // both gone when the test ends.
-func timedSaveDatabase(t *testing.T) *spanner.Client {
+func timedRemoveDatabase(t *testing.T) *spanner.Client {
 	t.Helper()
 
 	if testing.Short() {
 		t.Skip("requires the Spanner emulator")
 	}
-	container, err := initiator.NewSpannerContainer(context.Background(), timedSaveEmulatorVersion)
+	container, err := initiator.NewSpannerContainer(context.Background(), timedRemoveEmulatorVersion)
 	if err != nil {
 		t.Fatalf("initiator.NewSpannerContainer() error = %v", err)
 	}
@@ -74,18 +74,18 @@ func timedSaveDatabase(t *testing.T) *spanner.Client {
 	return db.Client
 }
 
-// TestManager_kindsInATimedSave holds, over the emulator, each kind of the auth's rows
+// TestManager_kindsInATimedRemove holds, over the emulator, each kind of the auth's rows
 // whose Take takes its rows one after another, handed alone to the delete of a record in
-// a save whose time limit has passed (resource.WithDeleteSaveTime of a nanosecond): it
-// takes its first row, or the first row of a group too large for the save, asks
+// a remove whose time limit has passed (resource.WithDeleteRemoveTime of a nanosecond): it
+// takes its first row, or the first row of a group too large for the remove, asks
 // resource.DeleteSaveOver before the next and stops, saying rows are left. The record
-// stands, and the save answers the rows the kind counts as taken (resource.DeleteLeft).
+// stands, and the remove answers the rows the kind counts as taken (resource.DeleteLeft).
 // Each case starts where the loop it holds is the one that runs.
-func TestManager_kindsInATimedSave(t *testing.T) { //nolint:tparallel // the cases run one after another, as the comment at their loop says
+func TestManager_kindsInATimedRemove(t *testing.T) { //nolint:tparallel // the cases run one after another, as the comment at their loop says
 	t.Parallel()
 
-	db := timedSaveDatabase(t)
-	client := resource.NewSpannerClient(db, resource.WithDeleteSaveTime(time.Nanosecond))
+	db := timedRemoveDatabase(t)
+	client := resource.NewSpannerClient(db, resource.WithDeleteRemoveTime(time.Nanosecond))
 
 	staffAuditsAlpha := access.NewGroupRoleKey(GroupID(staffID), alphaScope, "Auditor")
 	nightAuditsAlpha := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Auditor")
@@ -175,7 +175,7 @@ func TestManager_kindsInATimedSave(t *testing.T) { //nolint:tparallel // the cas
 			wantWrites: []string{"delete group " + nightID.String() + " with its tenant"},
 		},
 		{
-			name: "a group too large for the save, taken in part, its members: ben, of ben and cara",
+			name: "a group too large for the remove, taken in part, its members: ben, of ben and cara",
 			store: func() *fakeStore {
 				store := alphaStore()
 				store.costs = TenantDeleteCosts{Group: 30000, GroupMember: 30000, GroupRole: 1}
@@ -186,7 +186,7 @@ func TestManager_kindsInATimedSave(t *testing.T) { //nolint:tparallel // the cas
 			wantWrites: []string{"delete group member " + nightID.String() + " " + benID.String()},
 		},
 		{
-			name: "a group too large for the save, taken in part, its roles: its Auditor, of its two",
+			name: "a group too large for the remove, taken in part, its roles: its Auditor, of its two",
 			store: func() *fakeStore {
 				store := alphaStore()
 				store.groupMembers = map[access.GroupMemberKey]bool{}
@@ -199,7 +199,7 @@ func TestManager_kindsInATimedSave(t *testing.T) { //nolint:tparallel // the cas
 			wantWrites: []string{"delete group role " + groupRoleText(&nightAuditsAlpha)},
 		},
 		{
-			name: "a group too large for the save, taken in part, its roles on records: on p1, of its two",
+			name: "a group too large for the remove, taken in part, its roles on records: on p1, of its two",
 			store: func() *fakeStore {
 				store := alphaStore()
 				store.groupMembers = map[access.GroupMemberKey]bool{}
@@ -259,13 +259,13 @@ func TestManager_kindsInATimedSave(t *testing.T) { //nolint:tparallel // the cas
 
 				return nil
 			}); err != nil {
-				t.Fatalf("the save: error = %v", err)
+				t.Fatalf("the remove: error = %v", err)
 			}
 			if diff := cmp.Diff(&resource.DeleteLeft{Deleted: tt.wantTaken}, left); diff != "" {
 				t.Errorf("DeleteLeft() (-want +got):\n%s", diff)
 			}
 			if diff := cmp.Diff(tt.wantWrites, store.writes); diff != "" {
-				t.Errorf("the save's writes (-want +got):\n%s", diff)
+				t.Errorf("the remove's writes (-want +got):\n%s", diff)
 			}
 			row, err := db.Single().ReadRow(t.Context(), "SavedRecords", spanner.Key{id}, []string{"Id"})
 			if err != nil || row == nil {

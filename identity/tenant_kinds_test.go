@@ -430,8 +430,8 @@ func deletedRowMutations(t *testing.T, m *Manager) int {
 	return mutations
 }
 
-// TestManager_TenantKinds_takeInRounds pins the accounts kind in a save with room for one
-// account: it takes the first whole and says accounts are left. The next save, once the
+// TestManager_TenantKinds_takeInRounds pins the accounts kind in a remove with room for one
+// account: it takes the first whole and says accounts are left. The next remove, once the
 // first has committed, counts the two left and takes the next.
 func TestManager_TenantKinds_takeInRounds(t *testing.T) {
 	t.Parallel()
@@ -451,12 +451,12 @@ func TestManager_TenantKinds_takeInRounds(t *testing.T) {
 			return errors.Wrap(err, "resource.TakenKind.Take()")
 		}
 		if got, want := (takenRows{Rows: rows, Mutations: mutations, More: more}), (takenRows{Rows: 1, Mutations: budget, More: true}); got != want {
-			t.Errorf("the first save's Take() = %+v, want %+v", got, want)
+			t.Errorf("the first remove's Take() = %+v, want %+v", got, want)
 		}
 
 		return nil
 	}); err != nil {
-		t.Fatalf("the first save: %v", err)
+		t.Fatalf("the first remove: %v", err)
 	}
 	wantFirst := []string{
 		"delete membership " + membershipText(&annaAlpha),
@@ -464,7 +464,7 @@ func TestManager_TenantKinds_takeInRounds(t *testing.T) {
 		"delete user " + annaID.String() + " with its tenant",
 	}
 	if diff := cmp.Diff(wantFirst, first.writes); diff != "" {
-		t.Errorf("the first save's writes (-want +got):\n%s", diff)
+		t.Errorf("the first remove's writes (-want +got):\n%s", diff)
 	}
 
 	// ben costs his membership, his place, his user and his row of the audit log, and
@@ -479,19 +479,19 @@ func TestManager_TenantKinds_takeInRounds(t *testing.T) {
 			return errors.Wrap(err, "resource.TakenKind.Count()")
 		}
 		if count != 2 {
-			t.Errorf("the next save's Count() = %d, want the 2 accounts left", count)
+			t.Errorf("the next remove's Count() = %d, want the 2 accounts left", count)
 		}
 		rows, mutations, more, err := accounts.Take(ctx, txn, budget)
 		if err != nil {
 			return errors.Wrap(err, "resource.TakenKind.Take()")
 		}
 		if got, want := (takenRows{Rows: rows, Mutations: mutations, More: more}), (takenRows{Rows: 1, Mutations: 3 + deletedRowMutations(t, m), More: true}); got != want {
-			t.Errorf("the next save's Take() = %+v, want %+v", got, want)
+			t.Errorf("the next remove's Take() = %+v, want %+v", got, want)
 		}
 
 		return nil
 	}); err != nil {
-		t.Fatalf("the next save: %v", err)
+		t.Fatalf("the next remove: %v", err)
 	}
 	wantNext := []string{
 		"delete membership " + membershipText(&benAlpha),
@@ -499,14 +499,14 @@ func TestManager_TenantKinds_takeInRounds(t *testing.T) {
 		"delete user " + benID.String() + " with its tenant",
 	}
 	if diff := cmp.Diff(wantNext, next.writes); diff != "" {
-		t.Errorf("the next save's writes (-want +got):\n%s", diff)
+		t.Errorf("the next remove's writes (-want +got):\n%s", diff)
 	}
 }
 
-// TestManager_TenantKinds_otherKindsInRounds pins the other kinds where the save has less
+// TestManager_TenantKinds_otherKindsInRounds pins the other kinds where the remove has less
 // room than they need: each takes what fits in key order and says rows are left, the
 // custom roles go together or not at all, and a group its own delete could not take in
-// one save leaves the kind with rows.
+// one remove leaves the kind with rows.
 func TestManager_TenantKinds_otherKindsInRounds(t *testing.T) {
 	t.Parallel()
 
@@ -628,9 +628,9 @@ func TestManager_TenantKinds_sessionsCost(t *testing.T) {
 }
 
 // TestManager_TenantKinds_aGroupInParts pins the groups kind with a group that costs more
-// than a save has room for: each save takes what fits of it, its members and then its
+// than a remove has room for: each remove takes what fits of it, its members and then its
 // role, one at a time, answering no row, the mutations spent and that rows are left, and
-// the engine is told at each commit; the save in which what is left of the group fits
+// the engine is told at each commit; the remove in which what is left of the group fits
 // deletes it through the store's delete of a group that goes with its tenant
 // (DeleteGroupWithTenant), once, and says nothing is left. No member or role is deleted
 // twice.
@@ -641,7 +641,7 @@ func TestManager_TenantKinds_aGroupInParts(t *testing.T) {
 	store.costs = TenantDeleteCosts{Group: 1, GroupMember: 1, GroupRole: 1}
 	m, engine := newManager(t, store, engineRoles)
 	var got []takenRows
-	for save := 1; save <= 5; save++ {
+	for remove := 1; remove <= 5; remove++ {
 		before := len(store.writes)
 		var more bool
 		if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
@@ -654,12 +654,12 @@ func TestManager_TenantKinds_aGroupInParts(t *testing.T) {
 
 			return nil
 		}); err != nil {
-			t.Fatalf("save %d: Take() error = %v", save, err)
+			t.Fatalf("remove %d: Take() error = %v", remove, err)
 		}
-		if engine.changed != save {
-			t.Errorf("save %d: the engine was told the policy changed %d time(s), want %d", save, engine.changed, save)
+		if engine.changed != remove {
+			t.Errorf("remove %d: the engine was told the policy changed %d time(s), want %d", remove, engine.changed, remove)
 		}
-		// What the save wrote is gone once it commits.
+		// What the remove wrote is gone once it commits.
 		for _, write := range store.writes[before:] {
 			for key := range store.groupMembers {
 				if write == "delete group member "+string(key.Group)+" "+string(key.User) {
@@ -684,7 +684,7 @@ func TestManager_TenantKinds_aGroupInParts(t *testing.T) {
 		{Rows: 1, Mutations: 1},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Take() by save (-want +got):\n%s", diff)
+		t.Errorf("Take() by remove (-want +got):\n%s", diff)
 	}
 	wantWrites := []string{
 		"delete group member " + nightID.String() + " " + benID.String(),

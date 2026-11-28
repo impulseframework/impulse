@@ -301,9 +301,9 @@ func TestAccountActsRecorded_unlinkedDirectory(t *testing.T) {
 	}
 }
 
-// TestDeleteUser_recordedOnce pins the row of an account's delete in two saves: none in
-// the save that leaves the account standing, and one, done to the account by its
-// username, in the save that deletes its row.
+// TestDeleteUser_recordedOnce pins the row of an account's delete in two removes: none in
+// the remove that leaves the account standing, and one, done to the account by its
+// username, in the remove that deletes its row.
 func TestDeleteUser_recordedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -329,14 +329,14 @@ func TestDeleteUser_recordedOnce(t *testing.T) {
 	}
 
 	if left := round(t); left == nil {
-		t.Fatal("the first save's DeleteUser() left nothing, want what the fake left")
+		t.Fatal("the first remove's DeleteUser() left nothing, want what the fake left")
 	}
 	if len(store.audit) != 0 {
-		t.Fatalf("the save that left the account standing wrote %d audit rows (%s first), want none", len(store.audit), store.audit[0].Act)
+		t.Fatalf("the remove that left the account standing wrote %d audit rows (%s first), want none", len(store.audit), store.audit[0].Act)
 	}
 	store.userLeft = nil
 	if left := round(t); left != nil {
-		t.Fatalf("the second save's DeleteUser() left %+v, want the account gone", left)
+		t.Fatalf("the second remove's DeleteUser() left %+v, want the account gone", left)
 	}
 	want := []auditlog.Record{{
 		Act: auditlog.ActAccountDeleted, Source: eventsource.ProcessEvent(auditlog.ProcessApplication),

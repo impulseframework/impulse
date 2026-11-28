@@ -134,7 +134,7 @@ type fakeStore struct {
 	withUser map[impulse.UUID]int
 	// userAsks marks a user row with rows of the application's that go with it, so the
 	// row's delete not told everythingUnder asks first, and userLeft is what the row's
-	// delete told everythingUnder answers one save deleted, nil for a delete that took
+	// delete told everythingUnder answers one remove deleted, nil for a delete that took
 	// everything.
 	userAsks bool
 	userLeft *resource.DeleteLeft
@@ -353,7 +353,7 @@ const fakeUserQuestion = "Delete this account and everything under it: 7 task as
 // DeleteUser buffers the user row's delete as the generated store does: told
 // everythingUnder, the delete takes the application's rows that go with the account, and
 // not told, an account with such rows (userAsks) is asked about (428) and nothing is
-// written. What one save told everythingUnder left is f.userLeft.
+// written. What one remove told everythingUnder left is f.userLeft.
 func (f *fakeStore) DeleteUser(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
 	if err := f.fail("DeleteUser"); err != nil {
 		return nil, err

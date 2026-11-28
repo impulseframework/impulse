@@ -70,7 +70,7 @@ func TestManager_RecordKinds_counts(t *testing.T) {
 	}
 }
 
-// TestManager_RecordKinds_take pins the kind's Take within a save's budget: the people's
+// TestManager_RecordKinds_take pins the kind's Take within a remove's budget: the people's
 // roles on the record in key order, then the groups', while the next one's cost fits,
 // answering the rows taken, their cost and whether rows are left; nothing on another
 // record is taken. The permission engine is told once, after the commit, where any row

@@ -569,7 +569,7 @@ nothing is gone. The delete carries the
 class `access`, so a person who acts as the governor under the `act` kind is refused it
 (`TestImpersonation_sectorDeletedActingAsAPerson`). The sector's rows go with
 it, and the delete takes them in code: every row under the sector, in the transaction
-that deletes the sector where they fit one save and in rounds where they do not, each
+that deletes the sector where they fit one remove and in rounds where they do not, each
 through its resource's own delete, so a kind that keeps a change
 record keeps one of the row that went. A sector with rows under it is asked first
 ("Delete this sector and everything under it: 1 consignment, 1 distress call, 1 hangar, 1
@@ -616,7 +616,7 @@ sortie expense. This can't be undone."), which counts each kind the person may l
 says "and records you can't see" of the rest. The same delete saying so, with the token
 the question's answer carries (the remove operation's value
 `{"everythingUnder": true, "token": "…"}`), deletes the rows and then the record, in
-one request where they fit one save and in rounds where they do not; the delete dialog asks the server's question in place of its own and sends
+one request where they fit one remove and in rounds where they do not; the delete dialog asks the server's question in place of its own and sends
 that at the next press. Each row goes by its own resource's delete, so the person needs
 Delete on every kind taken ("This mission has sortie expenses that you can't delete, so
 it can't be deleted."), each kind's own delete rule is asked, a row whose kind tracks

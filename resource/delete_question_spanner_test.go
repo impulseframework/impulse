@@ -482,16 +482,16 @@ func (failingKind) Take(context.Context, ReadWriteTransaction, int, ...eventsour
 
 // tokenDelete is one delete of a request run through ExecuteDeleteFunc: of the project id,
 // on the token (DeleteWithToken; empty for a delete that asks), or on code's word, handed
-// the kind where there is one, with the save's size and time and the stand-in for the
+// the kind where there is one, with the remove's size and time and the stand-in for the
 // database's refusal (PatchSet.deleteRefuses) where the test sets them.
 type tokenDelete struct {
-	id       string
-	token    string
-	code     bool
-	kind     TakenKind
-	size     int
-	saveTime time.Duration
-	refuses  func(sql string) error
+	id         string
+	token      string
+	code       bool
+	kind       TakenKind
+	size       int
+	removeTime time.Duration
+	refuses    func(sql string) error
 }
 
 // tokenRun is what a request's deletes answered: where each run of its function read
@@ -524,7 +524,7 @@ func runTokenDeletes[R Resourcer](t *testing.T, db *spanner.Client, ctx context.
 				record.DeleteWithToken(d.token)
 			}
 			record.SetKey("ID", d.id)
-			record.deleteSaveSize, record.deleteSaveTime, record.deleteRefuses = d.size, d.saveTime, d.refuses
+			record.deleteRemoveSize, record.deleteRemoveTime, record.deleteRefuses = d.size, d.removeTime, d.refuses
 			if err := record.Buffer(ctx, txn, eventsource.ProcessEvent("test")); err != nil {
 				return err
 			}
@@ -598,10 +598,10 @@ func tokenRows(t *testing.T, db *spanner.Client) int64 {
 // and deletes the token; a delete with no token, and one whose token does not hold (of
 // another session, another person, a role, another project, expired, used, or none), is
 // answered with the question again and a new token, and nothing is gone, or with the
-// rule's refusal where a rule refuses. Several saves go on one token, its expiry moved on
-// by each, across descents and at a time limit too; a save that fails deletes the token,
+// rule's refusal where a rule refuses. Several removes go on one token, its expiry moved on
+// by each, across descents and at a time limit too; a remove that fails deletes the token,
 // a dry run keeps it. A context with no session is given no token. A delete on code's
-// word goes as it always did, asking everything in every save, and reads or writes no
+// word goes as it always did, asking everything in every remove, and reads or writes no
 // token. Two deletes in one request, one on its token, ask the other's question alone.
 func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case after another, each over the one database
 	t.Parallel()
@@ -780,51 +780,51 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	check(name, readRoundState(t, db, "refused"), untouched("refused"), "the project")
 	tokenRule.reset(false)
 
-	// 6. Several saves on one token.
-	name = "several saves on one token"
+	// 6. Several removes on one token.
+	name = "several removes on one token"
 	token = ask(ada, "several", nil)
-	// The token's write, the record and two tasks, a mutation short of three: a save that
+	// The token's write, the record and two tasks, a mutation short of three: a remove that
 	// did not take the token's write off its budget would hold a third.
 	size := tokenWriteMutations + recordCost + 3*taskCost - 1
 	expires := readToken(t, db, token).ExpiresAt
-	for save, want := range []*DeleteLeft{{Deleted: 2}, {Deleted: 2}, nil} {
+	for remove, want := range []*DeleteLeft{{Deleted: 2}, {Deleted: 2}, nil} {
 		run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "several", token: token, size: size})
 		if run.err != nil {
-			t.Fatalf("%s: save %d: error = %v", name, save+1, run.err)
+			t.Fatalf("%s: remove %d: error = %v", name, remove+1, run.err)
 		}
-		check(name, run.lefts, []*DeleteLeft{want}, fmt.Sprintf("what save %d left", save+1))
+		check(name, run.lefts, []*DeleteLeft{want}, fmt.Sprintf("what remove %d left", remove+1))
 		if want == nil {
 			break
 		}
 		stored := readToken(t, db, token)
 		if stored == nil {
-			t.Fatalf("%s: save %d deleted the token with the project standing", name, save+1)
+			t.Fatalf("%s: remove %d deleted the token with the project standing", name, remove+1)
 		}
 		if !stored.ExpiresAt.After(expires) {
-			t.Errorf("%s: save %d left the token expiring at %s, want after %s", name, save+1, stored.ExpiresAt, expires)
+			t.Errorf("%s: remove %d left the token expiring at %s, want after %s", name, remove+1, stored.ExpiresAt, expires)
 		}
 		expires = stored.ExpiresAt
 	}
 	check(name, readRoundState(t, db, "several"), gone, "the project")
 	if readToken(t, db, token) != nil {
-		t.Errorf("%s: the token's row is there, want it deleted in the last save", name)
+		t.Errorf("%s: the token's row is there, want it deleted in the last remove", name)
 	}
 
-	// 7. A save that fails.
-	name = "a save that fails"
+	// 7. A remove that fails.
+	name = "a remove that fails"
 	token = ask(ada, "fails", failingKind{})
 	size = tokenWriteMutations + recordCost + 2*taskCost
 	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
 	if run.err != nil {
-		t.Fatalf("%s: the first save: error = %v", name, run.err)
+		t.Fatalf("%s: the first remove: error = %v", name, run.err)
 	}
 	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
 	if run.err == nil || !strings.Contains(run.err.Error(), "the notes cannot be taken") {
-		t.Errorf("%s: the second save's error = %v, want the kind's", name, run.err)
+		t.Errorf("%s: the second remove's error = %v, want the kind's", name, run.err)
 	}
-	check(name, readRoundState(t, db, "fails"), roundState{record: true, tasks: 1, comments: 0}, "the project after the failed save")
+	check(name, readRoundState(t, db, "fails"), roundState{record: true, tasks: 1, comments: 0}, "the project after the failed remove")
 	if readToken(t, db, token) != nil {
-		t.Errorf("%s: the token's row is there, want it deleted after the failed save", name)
+		t.Errorf("%s: the token's row is there, want it deleted after the failed remove", name)
 	}
 	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
 	asked(name+", sent again", "Delete this project and everything under it: 1 task, 1 note. This can't be undone.", run.err)
@@ -877,7 +877,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 		before = tokenRows(t, db)
 		kind = &notingKind{rows: 1, calls: nil}
 		size = recordCost + 1*taskCost
-		for save := 1; save <= 3; save++ {
+		for remove := 1; remove <= 3; remove++ {
 			tokenRule.reset(false)
 			counted := 0
 			for _, call := range kind.calls {
@@ -887,7 +887,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 			}
 			run = runTokenDeletes[tokenProject](t, db, tt.ctx, DeleteRunPlain, false, tokenDelete{id: tt.project, code: true, kind: kind, size: size})
 			if run.err != nil {
-				t.Fatalf("%s: save %d: error = %v", name, save, run.err)
+				t.Fatalf("%s: remove %d: error = %v", name, remove, run.err)
 			}
 			got := 0
 			for _, call := range kind.calls {
@@ -895,10 +895,10 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 					got++
 				}
 			}
-			check(name, got-counted, 1, fmt.Sprintf("the handed kind's counts in save %d", save))
-			if save < 3 {
-				// Each save asks every task still under the project: two, then one.
-				check(name, len(tokenRule.noted()), 3-save, fmt.Sprintf("the times the rule was asked in save %d", save))
+			check(name, got-counted, 1, fmt.Sprintf("the handed kind's counts in remove %d", remove))
+			if remove < 3 {
+				// Each remove asks every task still under the project: two, then one.
+				check(name, len(tokenRule.noted()), 3-remove, fmt.Sprintf("the times the rule was asked in remove %d", remove))
 			}
 		}
 		check(name, readRoundState(t, db, tt.project), gone, "the project")
@@ -930,31 +930,31 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	token = ask(ada, "timed", nil)
 	expires = readToken(t, db, token).ExpiresAt
 	for i, want := range []*DeleteLeft{{Deleted: 2}, {Deleted: 3}, nil} {
-		save := i + 1
-		run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "timed", token: token, saveTime: time.Nanosecond})
+		remove := i + 1
+		run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "timed", token: token, removeTime: time.Nanosecond})
 		if run.err != nil {
-			t.Fatalf("%s: save %d: error = %v", name, save, run.err)
+			t.Fatalf("%s: remove %d: error = %v", name, remove, run.err)
 		}
-		check(name, run.lefts, []*DeleteLeft{want}, fmt.Sprintf("what save %d left", save))
-		if save < 3 {
+		check(name, run.lefts, []*DeleteLeft{want}, fmt.Sprintf("what remove %d left", remove))
+		if remove < 3 {
 			stored := readToken(t, db, token)
 			if stored == nil || !stored.ExpiresAt.After(expires) {
-				t.Fatalf("%s: save %d left the token %+v, want it there and expiring after %s", name, save, stored, expires)
+				t.Fatalf("%s: remove %d left the token %+v, want it there and expiring after %s", name, remove, stored, expires)
 			}
 			expires = stored.ExpiresAt
 		}
 	}
 	check(name, readRoundState(t, db, "timed"), gone, "the project")
 	if readToken(t, db, token) != nil {
-		t.Errorf("%s: the token's row is there, want it deleted in the third save", name)
+		t.Errorf("%s: the token's row is there, want it deleted in the third remove", name)
 	}
 }
 
-// TestExecuteDeleteFunc_tokenAcrossDescents holds, over the emulator, several saves on one
+// TestExecuteDeleteFunc_tokenAcrossDescents holds, over the emulator, several removes on one
 // token of a project whose tasks sit 25 deep in three chains, with the tests' stand-in for
 // the database's refusal of a statement that joins too many tables (joinLimit): the
-// question counts every task and gives the token; every save on it deletes only tasks
-// with nothing under them; the saves delete as many as the question counted, and the
+// question counts every task and gives the token; every remove on it deletes only tasks
+// with nothing under them; the removes delete as many as the question counted, and the
 // record and the token go in the last.
 func TestExecuteDeleteFunc_tokenAcrossDescents(t *testing.T) {
 	t.Parallel()
@@ -988,33 +988,33 @@ func TestExecuteDeleteFunc_tokenAcrossDescents(t *testing.T) {
 
 	// The token's write, the record and ten tasks.
 	size := tokenWriteMutations + 1 + 10*(rowDeleteMutations+ChangeRecordMutations(eventsource.ProcessEvent("test")))
-	for save := 1; save <= 20; save++ {
+	for remove := 1; remove <= 20; remove++ {
 		run = runTokenDeletes[roundProject](t, db, ctx, DeleteRunSave, false, tokenDelete{id: "tall", token: token, size: size, refuses: limit})
 		if run.err != nil {
-			t.Fatalf("save %d: error = %v", save, run.err)
+			t.Fatalf("remove %d: error = %v", remove, run.err)
 		}
 		if got := roundCount(t, db, "SELECT COUNT(*) FROM CascadeTasks t WHERE t.ProjectId = @project AND t.ParentTaskId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM CascadeTasks p WHERE p.Id = t.ParentTaskId)", "tall"); got != 0 {
-			t.Errorf("save %d: %d task(s) left name a task that is gone", save, got)
+			t.Errorf("remove %d: %d task(s) left name a task that is gone", remove, got)
 		}
 		state := readRoundState(t, db, "tall")
 		left := run.lefts[0]
 		if left == nil {
 			if state.record || state.tasks != 0 {
-				t.Errorf("save %d, the last: the record is there = %t with %d tasks, want both gone", save, state.record, state.tasks)
+				t.Errorf("remove %d, the last: the record is there = %t with %d tasks, want both gone", remove, state.record, state.tasks)
 			}
 			if readToken(t, db, token) != nil {
-				t.Error("the token's row is there, want it deleted in the last save")
+				t.Error("the token's row is there, want it deleted in the last remove")
 			}
 
 			return
 		}
 		remaining -= left.Deleted
 		if !state.record || state.tasks != remaining {
-			t.Errorf("save %d: the record is there = %t with %d tasks, want it there with the %d the question counted less what the saves deleted", save, state.record, state.tasks, remaining)
+			t.Errorf("remove %d: the record is there = %t with %d tasks, want it there with the %d the question counted less what the removes deleted", remove, state.record, state.tasks, remaining)
 		}
 		if readToken(t, db, token) == nil {
-			t.Fatalf("save %d: the token's row is gone with the record standing", save)
+			t.Fatalf("remove %d: the token's row is gone with the record standing", remove)
 		}
 	}
-	t.Error("twenty saves did not finish the delete")
+	t.Error("twenty removes did not finish the delete")
 }

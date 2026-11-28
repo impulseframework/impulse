@@ -222,7 +222,7 @@ func TestManager_RenameUser_rolesStay(t *testing.T) {
 // session is ended or any identity link, membership or place goes; where it goes, the
 // sessions are ended, the identity links removed, every membership held under the
 // account's id removed with them and the engine told. Where the row's delete asks first,
-// or a save leaves rows of the application's under the account, nothing else is
+// or a remove leaves rows of the application's under the account, nothing else is
 // buffered and the engine is not told. Nobody deletes themselves, and a user that does
 // not exist is not found, before the row's delete is asked.
 func TestManager_DeleteUser(t *testing.T) {
@@ -256,7 +256,7 @@ func TestManager_DeleteUser(t *testing.T) {
 		{name: "a person who holds no role: the engine is not told", caller: erin, noRoles: true, wantWrites: whole[:3]},
 		{name: "told everything under, the row's delete takes what goes with the account", caller: erin, everythingUnder: true, wantWrites: append([]string{taking}, rest...), wantChanged: 1},
 		{name: "rows that go with the account are asked about first, and nothing is buffered", caller: erin, asks: true, wantErr: httpio.HasPreconditionRequired},
-		{name: "a save that leaves rows answers what it deleted, and nothing else is buffered", caller: erin, everythingUnder: true, left: left, wantLeft: left, wantWrites: []string{taking}},
+		{name: "a remove that leaves rows answers what it deleted, and nothing else is buffered", caller: erin, everythingUnder: true, left: left, wantLeft: left, wantWrites: []string{taking}},
 		{name: "the caller's own account is refused: the caller carries the account's id", caller: dana, wantErr: httpio.HasForbidden},
 		{name: "a user that does not exist is not found", caller: erin, missing: true, wantErr: httpio.HasNotFound},
 	}

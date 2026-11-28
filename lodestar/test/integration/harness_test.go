@@ -312,10 +312,10 @@ type testConfigurer struct {
 	// builds one of its own (servedOptions.oneTenantPerPerson); nil runs the one the
 	// crew auth built.
 	crewIdentity *crewidentity.Client
-	// deleteSaveTime is the time limit of a save of a delete that takes rows
-	// (resource.WithDeleteSaveTime), for a suite that has a delete take its rows over
-	// several saves; zero leaves the library's.
-	deleteSaveTime time.Duration
+	// deleteRemoveTime is the time limit of a remove of a delete that takes rows
+	// (resource.WithDeleteRemoveTime), for a suite that has a delete take its rows over
+	// several removes; zero leaves the library's.
+	deleteRemoveTime time.Duration
 }
 
 // invitationLog holds the invitations the suites without a session manager handed
@@ -550,8 +550,8 @@ func (c *testConfigurer) CursorKey() *resource.CursorKey { return testCursorKey 
 // field is sealed with the keys.
 func (c *testConfigurer) ResourceClient() resource.Client {
 	options := append(c.Stores().options(), resource.WithSecretKeys(testSecretKeys))
-	if c.deleteSaveTime != 0 {
-		options = append(options, resource.WithDeleteSaveTime(c.deleteSaveTime))
+	if c.deleteRemoveTime != 0 {
+		options = append(options, resource.WithDeleteRemoveTime(c.deleteRemoveTime))
 	}
 
 	return resource.NewSpannerClient(c.db.Client, options...)
@@ -1232,9 +1232,9 @@ type servedOptions struct {
 	// the suite that proves the library refuses a portal request asked of another auth's
 	// engine.
 	crewEngineAsMembers bool
-	// deleteSaveTime is the time limit of a save of a delete that takes rows
-	// (testConfigurer.deleteSaveTime), zero for the library's.
-	deleteSaveTime time.Duration
+	// deleteRemoveTime is the time limit of a remove of a delete that takes rows
+	// (testConfigurer.deleteRemoveTime), zero for the library's.
+	deleteRemoveTime time.Duration
 	// crewNotAdministered configures the crew auth's Workspace as one the fleet does not
 	// administer (auth.Directory.Administered false), so a sign-in through it carries no
 	// second factor of its own, for the suite that proves a sector's word for its
@@ -1398,20 +1398,20 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 		}
 	}
 	a := app.New(&testConfigurer{
-		db:             db,
-		access:         crewAuth.Access(),
-		membersAccess:  membersEngine,
-		crewAuth:       crewAuth,
-		membersAuth:    membersAuth,
-		stores:         stores,
-		live:           fake,
-		version:        version,
-		scheduler:      scheduled.NewGuard(schedulerInvoker, keys),
-		jobs:           starter,
-		tenants:        roster,
-		declarations:   roster.Declarations,
-		crewIdentity:   crewIdentity,
-		deleteSaveTime: opts.deleteSaveTime,
+		db:               db,
+		access:           crewAuth.Access(),
+		membersAccess:    membersEngine,
+		crewAuth:         crewAuth,
+		membersAuth:      membersAuth,
+		stores:           stores,
+		live:             fake,
+		version:          version,
+		scheduler:        scheduled.NewGuard(schedulerInvoker, keys),
+		jobs:             starter,
+		tenants:          roster,
+		declarations:     roster.Declarations,
+		crewIdentity:     crewIdentity,
+		deleteRemoveTime: opts.deleteRemoveTime,
 	})
 	server.Config.Handler = router.New(a, router.AppHooks(a))
 	server.Start()

@@ -265,7 +265,7 @@ func (k *tenantAccounts) Check(ctx context.Context, txn resource.ReadWriteTransa
 }
 
 // Take asks every account what Check asks before any is taken, then takes them in key
-// order while the next one's cost fits the budget and the save has time
+// order while the next one's cost fits the budget and the remove has time
 // (resource.DeleteSaveOver, asked once an account is taken): the person's memberships in
 // the tenant, their places in its groups, then the account with its identity links, its
 // sessions ended first (deleteAccount).
@@ -428,7 +428,7 @@ func (k *tenantRolesHeld) Check(context.Context, resource.ReadWriteTransaction) 
 }
 
 // Take takes the memberships, then the groups' roles, while the next one's cost fits the
-// budget and the save has time (resource.DeleteSaveOver, asked once a row is taken): one
+// budget and the remove has time (resource.DeleteSaveOver, asked once a row is taken): one
 // row of its table each.
 func (k *tenantRolesHeld) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	held, roles, err := k.rolesHeld(ctx, txn)
@@ -510,7 +510,7 @@ func (k *tenantRecordRoles) Check(context.Context, resource.ReadWriteTransaction
 }
 
 // Take takes the people's roles, then the groups', while the next one's cost fits the
-// budget and the save has time (takeRecordRoles): one row of its table each.
+// budget and the remove has time (takeRecordRoles): one row of its table each.
 func (k *tenantRecordRoles) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	people, roles, err := k.rolesHeld(ctx, txn)
 	if err != nil {
@@ -548,9 +548,9 @@ func (k *tenantGroups) Check(context.Context, resource.ReadWriteTransaction) err
 }
 
 // Take deletes the groups in key order while the next one's cost fits the budget and the
-// save has time (resource.DeleteSaveOver, asked once a group is taken), each by the
-// store's delete of a group with everything under it, which runs on the save's clock. A
-// group its own delete could not take in one save leaves rows of the kind. A group whose
+// remove has time (resource.DeleteSaveOver, asked once a group is taken), each by the
+// store's delete of a group with everything under it, which runs on the remove's clock. A
+// group its own delete could not take in one remove leaves rows of the kind. A group whose
 // cost does not fit what the round has left is taken in part, its members, then its roles
 // and then its roles on records, one at a time while the next fits, and goes in the round
 // in which the rest of it fits. The store's delete leaves the application's rows out
@@ -614,7 +614,7 @@ type groupRows struct {
 
 // takeInPart deletes what fits the budget of a group too large for it: its members in key
 // order, then its roles in key order, then its roles on records in key order, one row
-// each, while the next one's cost fits and the save has time (resource.DeleteSaveOver,
+// each, while the next one's cost fits and the remove has time (resource.DeleteSaveOver,
 // asked once a row is taken). The group's own row stays for a later round. It reports the
 // rows it deleted and their cost.
 func (k *tenantGroups) takeInPart(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, rows *groupRows, budget int) (taken int64, mutations int, err error) {
@@ -735,7 +735,7 @@ func (k *tenantInvitations) Check(context.Context, resource.ReadWriteTransaction
 }
 
 // Take withdraws the invitations in key order while the next one's cost fits the budget
-// and the save has time (resource.DeleteSaveOver, asked once one is withdrawn).
+// and the remove has time (resource.DeleteSaveOver, asked once one is withdrawn).
 func (k *tenantInvitations) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	store := k.manager.store
 	invitations, err := store.TenantInvitations(ctx, txn, k.domain)

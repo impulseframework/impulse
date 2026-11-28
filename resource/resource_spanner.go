@@ -31,24 +31,24 @@ type SpannerClient struct {
 	// secrets are the application's secret keys, which every transaction of the client
 	// seals a patch's secret fields with; nil when the client was built with none.
 	secrets *SecretKeys
-	// deleteSaveTime is how long one save of a delete that takes rows runs
-	// (WithDeleteSaveTime), DefaultDeleteSaveTime where it is zero.
-	deleteSaveTime time.Duration
+	// deleteRemoveTime is how long one remove of a delete that takes rows runs
+	// (WithDeleteRemoveTime), DefaultDeleteRemoveTime where it is zero.
+	deleteRemoveTime time.Duration
 }
 
 // NewSpannerClient creates a new Client. WithFileStore and WithNamedFileStore hand it
 // the stores the frames drive and a committed transaction's released file objects are
 // deleted from; a store wired twice, or two stores on one location, panics here.
 // WithSecretKeys hands it the keys its transactions seal a patch's secret fields with.
-// WithDeleteSaveTime sets how long one save of a delete that takes rows runs.
+// WithDeleteRemoveTime sets how long one remove of a delete that takes rows runs.
 func NewSpannerClient(db *spanner.Client, opts ...ClientOption) *SpannerClient {
-	stores, secrets, deleteSaveTime := applyClientOptions(opts)
+	stores, secrets, deleteRemoveTime := applyClientOptions(opts)
 
 	return &SpannerClient{
-		spanner:        db,
-		stores:         stores,
-		secrets:        secrets,
-		deleteSaveTime: deleteSaveTime,
+		spanner:          db,
+		stores:           stores,
+		secrets:          secrets,
+		deleteRemoveTime: deleteRemoveTime,
 	}
 }
 
@@ -135,7 +135,7 @@ func (c *SpannerClient) executeFunc(ctx context.Context, refusesOutside, repeata
 		honored = &honoredTokens{ids: nil}
 		funcFailed = false
 		wrapped := newSpannerReadWriteTransaction(txn, buffered, released, touched, committed).WithSecretKeys(c.secrets)
-		wrapped.deleteSaveTime = c.deleteSaveTime
+		wrapped.deleteRemoveTime = c.deleteRemoveTime
 		wrapped.refusesOutside = refusesOutside
 		wrapped.repeatableRead = repeatableRead
 		wrapped.honored = honored
@@ -575,10 +575,10 @@ type SpannerReadWriteTransaction struct {
 	// a transaction that writes. A question transaction has no read-write transaction
 	// (txn is nil): what is buffered through it is dropped.
 	snapshot *spanner.ReadOnlyTransaction
-	// deleteSaveTime is how long one save of a delete that takes rows runs in the
-	// transaction, the client's (WithDeleteSaveTime); DefaultDeleteSaveTime where it is
+	// deleteRemoveTime is how long one remove of a delete that takes rows runs in the
+	// transaction, the client's (WithDeleteRemoveTime); DefaultDeleteRemoveTime where it is
 	// zero, as on a transaction wrapped by hand.
-	deleteSaveTime time.Duration
+	deleteRemoveTime time.Duration
 	// question notes the question a delete asked on a question transaction, nil where none
 	// did: the token a passed question gives names its record (SpannerClient.ask).
 	question *askedQuestion
@@ -629,7 +629,7 @@ func newSpannerReadWriteTransaction(txn *spanner.ReadWriteTransaction, buffered 
 		deleted:          newTransactionDeletes(),
 		rows:             newTransactionRows(),
 		snapshot:         nil,
-		deleteSaveTime:   0,
+		deleteRemoveTime: 0,
 		question:         nil,
 		refusesOutside:   false,
 		repeatableRead:   false,

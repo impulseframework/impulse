@@ -1915,7 +1915,7 @@ with nothing gone where it cannot be made whole:
 | What stops it | Status | Message |
 | --- | --- | --- |
 | A row of a kind the record lists under `refusedBy` | 409 | `This client has 10 missions and 5 consignments, so it can't be deleted.` |
-| More rows than one save takes | 202 | `{"deleted": 6800}`: the rows this save deleted. Send the same remove again. |
+| More rows than one remove takes | 202 | `{"deleted": 6800}`: the rows this remove deleted. Send the same remove again. |
 | A row the person may not delete, of a kind they may list | 403 | `This mission has sortie expenses that you can't delete, so it can't be deleted.` |
 | A row the person may not delete, of a kind they may not list | 403 | `This mission has records under it that you can't delete, so it can't be deleted.` |
 | A row its delete rule refuses (`@validateDeleteType`) | the rule's | the rule's own sentence |
@@ -1933,17 +1933,17 @@ with nothing gone where it cannot be made whole:
   the depth faster than with the rows: a level's statement follows every level above it
   again, so a record whose rows sit twenty deep is asked about and deleted many times
   slower than one with as many rows three deep. The question counts everything under the
-  record before anything goes, however deep, and a save deletes the deepest rows first,
+  record before anything goes, however deep, and a remove deletes the deepest rows first,
   as everywhere. Rows of a kind that sit under each other in a ring are never found to
   end: the delete fails until the ring is broken. One ring is not found at all: where
   every row of the ring also holds the record's own key, its rows are at no level, so the
-  question does not count them and the delete does not take them. The save that takes
+  question does not count them and the delete does not take them. The remove that takes
   the record is then refused by their foreign key to it, or, where they have none, leaves
   them naming a record that is gone. A row belongs to the deepest level that finds it, so
   a row is deleted before the row it is under. A row that two levels find, with a level
   between them that does not find it, is counted at both, and the question's count comes
   out high by it.
-- A save is filled to Spanner's 80,000 mutations by what each row costs as the service
+- A remove is filled to Spanner's 80,000 mutations by what each row costs as the service
   counts it: one for the delete and one for each index of the row's table; for a kind that
   keeps a change history, one more for each column its change record sets (eleven for a
   person in a session); for an update the library makes in a delete (an invitation
@@ -2001,14 +2001,14 @@ with nothing gone where it cannot be made whole:
   tenant need hold no role in it. Each kind's delete rule is asked on every row all the
   same, with its change record and the release of its files (section 16, "Deleting a
   tenant").
-- A delete larger than one save runs in rounds: each request deletes what fits one save,
+- A delete larger than one remove runs in rounds: each request deletes what fits one remove,
   deepest rows first, and answers 202 with the rows it deleted; the record goes last. A
-  save ends at Spanner's 80,000 mutations or at its time limit, whichever comes first, and
-  always takes at least one row. Where a save's time has passed before it reaches its
+  remove ends at Spanner's 80,000 mutations or at its time limit, whichever comes first, and
+  always takes at least one row. Where a remove's time has passed before it reaches its
   first row, it takes the whole of the first page of rows it reads (the rows of one kind
   at one level, as many as the commit has room for), so that it does not take one row a
-  request; that save runs past its limit by its reads and that page. The limit is
-  the client's (`resource.WithDeleteSaveTime`; `resource.DefaultDeleteSaveTime` without
+  request; that remove runs past its limit by its reads and that page. The limit is
+  the client's (`resource.WithDeleteRemoveTime`; `resource.DefaultDeleteRemoveTime` without
   it, none where it is set below zero): keep it under the time the deployment gives a
   request. The 202 does not say how many rows are left: the question's answer (the 428)
   carries the count of everything under the record as `records`, and the dialog counts
@@ -2025,34 +2025,34 @@ with nothing gone where it cannot be made whole:
   with `everythingUnder`, and so does each request after it while the answer is 202. The
   delete takes rows only while the token's row is there, names the record, belongs to the
   caller's session and person, and has not expired; otherwise it is answered with the
-  question again and nothing is gone. So no request skips the question. A save on a token
-  asks nothing of the rows it takes: the question asked every one. Each save that leaves
-  rows moves the token's expiry on; the save that takes the record deletes the token in
-  the same commit; a save that fails deletes it too, and the person is asked again. An RPC
+  question again and nothing is gone. So no request skips the question. A remove on a token
+  asks nothing of the rows it takes: the question asked every one. Each remove that leaves
+  rows moves the token's expiry on; the remove that takes the record deletes the token in
+  the same commit; a remove that fails deletes it too, and the person is asked again. An RPC
   method that deletes declares the field that carries the token (`@deleteToken`).
-- A save that goes on a token reads only what it takes. It finds the deepest level by
+- A remove that goes on a token reads only what it takes. It finds the deepest level by
   reads of one row, then reads each kind's rows from the deepest level up, a page at a
   time by their keys, and takes them. It counts nothing and asks nothing: the question
   counted everything under the record and asked all of it (the refusing kinds, the rows
   the delete does not take, the rows beyond the reach of whoever deletes, the caller's
   grant on each kind, each row's tenant, the grant's conditions and the row's delete rule)
   before it gave the token. A kind handed to the delete in code (`PatchSet.DeleteAlso`)
-  has its `Take` called by every save, and its `Count` and `Check` by the question and by
-  each save of a delete made in code (the next bullet).
-- A delete made in code brings no token, and every save of it asks everything again.
+  has its `Take` called by every remove, and its `Count` and `Check` by the question and by
+  each remove of a delete made in code (the next bullet).
+- A delete made in code brings no token, and every remove of it asks everything again.
   Code that deletes outside a request says `WithEverythingUnder()`
   (`PatchSet.DeleteEverythingUnder`): a job in a transaction of its own, an RPC method of
   the application's that deletes a record in its own code, the library's own delete of
   an account or a group that goes with its tenant. Nobody was asked a question for such a
-  delete, so each save first does all that the question does: it counts everything under
+  delete, so each remove first does all that the question does: it counts everything under
   the record, refuses over a row of a refusing kind, over a row the delete does not take
   and over a row beyond the caller's reach, asks the caller's grant on each kind, and
   asks every row still under the record (its tenant, the grant's conditions, its delete
   rule), not only the rows it is about to take. Only then does it take its rows, as a
-  save on a token does. So a save takes nothing while any row under the record refuses.
-  Such a save is slower than one on a token by the question's own time, which runs
+  remove on a token does. So a remove takes nothing while any row under the record refuses.
+  Such a remove is slower than one on a token by the question's own time, which runs
   inside its time limit: a job with no request deadline to keep sets the limit below
-  zero on its client (`resource.WithDeleteSaveTime`).
+  zero on its client (`resource.WithDeleteRemoveTime`).
 - The rows are checked as the person the record's delete is armed against, and the
   sentences are written for that person, as the count of the part before is. A trusted
   delete (a patch that is not armed) checks no grant, runs each kind's rule, and is told
@@ -2177,9 +2177,9 @@ says what to write.
   save that deletes the rows that name a group or an account and then the group or the
   account itself is refused over those rows where their column says nothing: the rows are
   deleted in an earlier save, or the column says `@deletedWith`.
-- **The save that takes the account's row** also ends the person's sessions and removes
-  their sign-ins, their roles and their places in groups, and the size of a save does not
-  count those writes. An account whose last rows fill that save to within them is refused
+- **The remove that takes the account's row** also ends the person's sessions and removes
+  their sign-ins, their roles and their places in groups, and the size of a remove does not
+  count those writes. An account whose last rows fill that remove to within them is refused
   by the database at the commit, at every try, for holding too many changes; it is deleted
   once a few of its rows are deleted first.
 - **The application's resources package must not import the auth's generated packages.**
@@ -4291,7 +4291,7 @@ management the program generates (`<Auth>Identity().TenantKinds`,
 `identity.Manager.TenantKinds`): an account taken goes with its identity links, its
 sessions ended; a group goes with its members and its roles; the custom roles go with
 their grants; an invitation is withdrawn; the roles held on the tenant's records go. A role
-held in every tenant is no one tenant's and stays. The permission engine is told once a save
+held in every tenant is no one tenant's and stays. The permission engine is told once a remove
 that took any of them has committed. A record a role can be held on hands its own generated
 delete the roles held on it the same way (`<Auth>Identity().RecordKinds`, section 25).
 
@@ -4328,7 +4328,7 @@ application that deletes a tenant in a transaction of its own buffers the record
 generated delete patch with `WithEverythingUnder()`, handed each auth's
 `TenantKinds(domain)` (`DeleteAlso`), there, and a program that generates no auth's
 management removes the memberships itself. Nobody is asked a question for a delete made
-this way, so each save of it counts and asks everything under the tenant again before it
+this way, so each remove of it counts and asks everything under the tenant again before it
 takes a row (section 10, "A delete that takes what is under the record").
 
 Each thing the delete takes is an action of the class `access` when it is done alone (a
@@ -5361,7 +5361,7 @@ holding some of them is refused at generation.
   deleted." and the same of roles), and the rules of the removal, so nobody deletes a
   group that gives them the last administrator's role of a tenant. A member or a role
   whose period has ended is asked nothing: the question counts it and it goes with the
-  rest. A group with more under it than one save
+  rest. A group with more under it than one remove
   holds answers 202 with the rows it deleted, and the same delete, sent again, goes on. The
   lists of groups say what each holds (`people`, `roles`). The roles people hold in the
   tenant, its groups, its custom roles, its invitations and the accounts that belonged to

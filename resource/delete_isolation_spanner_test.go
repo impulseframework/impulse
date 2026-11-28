@@ -18,7 +18,7 @@ import (
 )
 
 // TestRepeatableRead_onTheEmulator runs a transaction at repeatable read on the emulator
-// every test of a save runs on: it reads a row by a query and buffers the insert of
+// every test of a remove runs on: it reads a row by a query and buffers the insert of
 // another, and both rows are there after the commit.
 func TestRepeatableRead_onTheEmulator(t *testing.T) {
 	t.Parallel()

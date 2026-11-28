@@ -68,7 +68,7 @@ type cascadeRun struct {
 // record, each costing cost mutations, and what its check answers. It notes its check
 // with the rows asked about, its count with the kinds counted and what it took with the
 // rows deleted. A kind that drains has fewer rows once it has taken some, as a committed
-// save leaves it. A kind with an answer takes what the answer gives, whatever its rows
+// remove leaves it. A kind with an answer takes what the answer gives, whatever its rows
 // and the budget.
 type handedKind struct {
 	words   DeleteWords
@@ -134,7 +134,7 @@ func runTaking(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[strin
 	return runTakingAlso(t, db, tree, key, rows, everythingUnder, 0)
 }
 
-// runTakingAlso is runTaking in a save of the given size (DeleteMutationLimit for 0),
+// runTakingAlso is runTaking in a remove of the given size (DeleteMutationLimit for 0),
 // with kinds handed to the delete.
 func runTakingAlso(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[string]any, rows cascadeRows, everythingUnder bool, size int, handed ...*handedKind) *cascadeRun {
 	t.Helper()
@@ -150,8 +150,8 @@ func runTakingFor(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[st
 	return runTakingRefused(t, db, tree, key, rows, everythingUnder, size, asked, takingHow{}, handed...)
 }
 
-// runUnasked is runTakingAlso for a save that asks nothing (takingDelete.unasked), as a
-// save on the token its question gave runs.
+// runUnasked is runTakingAlso for a remove that asks nothing (takingDelete.unasked), as a
+// remove on the token its question gave runs.
 func runUnasked(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[string]any, rows cascadeRows, size int, handed ...*handedKind) *cascadeRun {
 	t.Helper()
 
@@ -160,11 +160,11 @@ func runUnasked(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[stri
 
 // takingHow is how a test's delete runs beyond its record and its caller: each statement
 // asked of refuses before it is sent (joinLimit), nil asking nothing; a frontier read
-// pageRows rows a page (takingDelete.pageRows), the delete's own where it is zero; a save
-// that asks nothing (takingDelete.unasked); the save's time limit (takingDelete.limit),
+// pageRows rows a page (takingDelete.pageRows), the delete's own where it is zero; a remove
+// that asks nothing (takingDelete.unasked); the remove's time limit (takingDelete.limit),
 // the default where it is zero; and the row at whose buffering (passesAt), or the page at
 // whose reading (passesAtPage, 1 for the first the delete reads, a page its asking reads
-// among them), the save's time passes: each run of the function then hands its delete a
+// among them), the remove's time passes: each run of the function then hands its delete a
 // clock of its own with an hour to run, whose limit becomes a nanosecond as the row of
 // that name is buffered or that page is read.
 type takingHow struct {
@@ -209,7 +209,7 @@ func runTakingRefused(t *testing.T, db *spanner.Client, tree *DeleteTree, key ma
 	// clock is the clock of the run of the function going, where how names a row or a page
 	// at which its time passes: the emulator may abort a transaction and run the function
 	// again, and a clock already passed would be passed before the first page.
-	var clock *saveClock
+	var clock *removeClock
 	if how.passesAt != "" {
 		rows.onMade = func(name string) {
 			if name == how.passesAt {
@@ -265,7 +265,7 @@ func runTakingRefused(t *testing.T, db *spanner.Client, tree *DeleteTree, key ma
 			limit:    how.limit,
 		}
 		if how.passesAt != "" || how.passesAtPage != 0 {
-			clock = newSaveClock(time.Hour)
+			clock = newRemoveClock(time.Hour)
 			taking.clock = clock
 		}
 		tracked, _ := takenTracked(tree, false)
@@ -300,9 +300,9 @@ func runTakingRefused(t *testing.T, db *spanner.Client, tree *DeleteTree, key ma
 // its rows is counted and never read; a row a condition of the grant refuses refuses the
 // whole delete, its page read by one statement; and a row a rule refuses refuses the
 // whole delete in the rule's sentence, asked or taken alike. Nothing is deleted where
-// the delete is refused. A save that asks nothing (unasked) reads only what it takes:
+// the delete is refused. A remove that asks nothing (unasked) reads only what it takes:
 // it counts nothing but one row at a time, reads no refusing kind and no page's terms,
-// asks no row, deletes the rows in the order a save on code's word deletes them, and is
+// asks no row, deletes the rows in the order a remove on code's word deletes them, and is
 // refused neither by a refusing row nor by a row's rule.
 func TestTakingDelete(t *testing.T) {
 	t.Parallel()
@@ -387,7 +387,7 @@ func TestTakingDelete(t *testing.T) {
 		wantFirstMade []string
 		// wantPages is the page statements the delete sent; -1 is not checked.
 		wantPages int
-		// unasked runs the delete as a save that asks nothing (takingDelete.unasked).
+		// unasked runs the delete as a remove that asks nothing (takingDelete.unasked).
 		unasked bool
 	}{
 		{
@@ -472,37 +472,37 @@ func TestTakingDelete(t *testing.T) {
 			wantPages: 1,
 		},
 		{
-			name: "an unasked save deletes nested tasks that hold no project as a save on code's word does, asking nothing", tree: projectTree(), key: project("deep"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
+			name: "an unasked remove deletes nested tasks that hold no project as a remove on code's word does, asking nothing", tree: projectTree(), key: project("deep"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
 			wantMade:  []string{"ID=deep-c3 trusted", "ID=deep-t3 trusted", "ID=deep-t2 trusted", "ID=deep-t1 trusted"},
 			wantPages: -1,
 		},
 		{
-			name: "an unasked save deletes nested tasks that hold the project as a save on code's word does, asking nothing", tree: projectTree(), key: project("keyed"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
+			name: "an unasked remove deletes nested tasks that hold the project as a remove on code's word does, asking nothing", tree: projectTree(), key: project("keyed"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
 			wantMade:  []string{"ID=keyed-t3 trusted", "ID=keyed-t2 trusted", "ID=keyed-t1 trusted"},
 			wantPages: -1,
 		},
 		{
-			name: "an unasked save deletes nested tasks the top two of which hold the project as a save on code's word does, asking nothing", tree: projectTree(), key: project("mixed"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
+			name: "an unasked remove deletes nested tasks the top two of which hold the project as a remove on code's word does, asking nothing", tree: projectTree(), key: project("mixed"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
 			wantMade:  []string{"ID=mixed-t3 trusted", "ID=mixed-t2 trusted", "ID=mixed-t1 trusted"},
 			wantPages: -1,
 		},
 		{
-			name: "an unasked save deletes a nested task that holds the project under one that does not before the task it is under, asking nothing", tree: projectTree(), key: project("gap"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
+			name: "an unasked remove deletes a nested task that holds the project under one that does not before the task it is under, asking nothing", tree: projectTree(), key: project("gap"), rows: cascadeRows{asks: asksEveryRow}, unasked: true,
 			wantFirstMade: []string{"ID=gap-t3 trusted", "ID=gap-t2 trusted", "ID=gap-t1 trusted"},
 			wantPages:     -1,
 		},
 		{
-			name: "an unasked save deletes a folder in a folder, the deepest first, asking nothing", tree: cascadeFolderTree(), key: map[string]any{"Id": "f1"}, rows: cascadeRows{asks: asksEveryRow}, unasked: true,
+			name: "an unasked remove deletes a folder in a folder, the deepest first, asking nothing", tree: cascadeFolderTree(), key: map[string]any{"Id": "f1"}, rows: cascadeRows{asks: asksEveryRow}, unasked: true,
 			wantMade:  []string{"ID=f3 trusted", "ID=f2 trusted"},
 			wantPages: -1,
 		},
 		{
-			name: "an unasked save asks no refusal: the tasks over an invoice are deleted", tree: invoicedTree(), key: project("deep"), unasked: true,
+			name: "an unasked remove asks no refusal: the tasks over an invoice are deleted", tree: invoicedTree(), key: project("deep"), unasked: true,
 			wantMade:  []string{"ID=deep-c3 trusted", "ID=deep-t3 trusted", "ID=deep-t2 trusted", "ID=deep-t1 trusted"},
 			wantPages: -1,
 		},
 		{
-			name: "an unasked save asks no row's rule: a task a rule refuses is deleted", tree: projectTree(), key: project("plain"), unasked: true,
+			name: "an unasked remove asks no row's rule: a task a rule refuses is deleted", tree: projectTree(), key: project("plain"), unasked: true,
 			rows:      cascadeRows{asks: &takenAsks{rule: true}, refused: map[string]cascadeRefusal{"plain-t2": {byRule: true, err: httpio.NewBadRequestMessage("A task that is being worked on can't be deleted.")}}},
 			wantMade:  []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted"},
 			wantPages: -1,
@@ -557,7 +557,7 @@ func TestTakingDelete(t *testing.T) {
 	}
 }
 
-// readsOnlyWhatItTakes holds what a save that asks nothing sends (takingDelete.unasked):
+// readsOnlyWhatItTakes holds what a remove that asks nothing sends (takingDelete.unasked):
 // each count is of one row at most, no statement names a table of the refusing kinds, and
 // no page carries a term. Its round finished.
 func readsOnlyWhatItTakes(t *testing.T, run *cascadeRun, tree *DeleteTree) {
@@ -565,19 +565,19 @@ func readsOnlyWhatItTakes(t *testing.T, run *cascadeRun, tree *DeleteTree) {
 
 	for _, sql := range run.statements {
 		if strings.HasPrefix(sql, "SELECT COUNT(*)") && !strings.HasSuffix(sql, " LIMIT 1)") {
-			t.Errorf("an unasked save counted more than one row:\n%s", sql)
+			t.Errorf("an unasked remove counted more than one row:\n%s", sql)
 		}
 		for i := range tree.RefusedBy {
 			if refusing := &tree.RefusedBy[i]; strings.Contains(sql, string(refusing.Resource)) {
-				t.Errorf("an unasked save read the refusing %s:\n%s", refusing.Words.Many, sql)
+				t.Errorf("an unasked remove read the refusing %s:\n%s", refusing.Words.Many, sql)
 			}
 		}
 		if termed.MatchString(sql) {
-			t.Errorf("an unasked save read a page's terms:\n%s", sql)
+			t.Errorf("an unasked remove read a page's terms:\n%s", sql)
 		}
 	}
 	if run.err == nil && (run.round == nil || !run.round.finished) {
-		t.Errorf("the unasked save's round = %+v, want one that finished", run.round)
+		t.Errorf("the unasked remove's round = %+v, want one that finished", run.round)
 	}
 }
 
@@ -633,7 +633,7 @@ func deepestFirst(rows, want []string, under map[string]string) string {
 // first level is the error it is, and a page refused where its count was not starts the
 // run again from its first count. The cases that take the rows of the two chains of
 // tasks, the folders, the sections, the replies, the two tables that nest and the wide
-// frontier are run once more as a save that asks nothing (unasked), with the limit: it
+// frontier are run once more as a remove that asks nothing (unasked), with the limit: it
 // finds each start's bottom and cut by one-row reads, every row is made once and after
 // every row under it, and the ring fails it as it fails the question.
 func TestTakingDelete_nestedToAnyDepth(t *testing.T) { //nolint:tparallel // the cases run one after another, as the comment at their loop says
@@ -912,7 +912,7 @@ func TestTakingDelete_nestedToAnyDepth(t *testing.T) { //nolint:tparallel // the
 		pageRows int
 		// check holds what else the case asks of the run, with the limit or not.
 		check func(t *testing.T, run *cascadeRun, limited bool)
-		// unasked runs the case once more as a save that asks nothing, with the limit.
+		// unasked runs the case once more as a remove that asks nothing, with the limit.
 		unasked bool
 	}{
 		{
@@ -1125,23 +1125,23 @@ func TestTakingDelete_nestedToAnyDepth(t *testing.T) { //nolint:tparallel // the
 				run := runTakingRefused(t, databases[id], tt.tree, tt.key, tt.rows, true, 0, tt.asked, takingHow{refuses: refuses, pageRows: tt.pageRows, unasked: true})
 				if tt.wantError != "" {
 					if run.err == nil || !strings.Contains(run.err.Error(), tt.wantError) {
-						t.Errorf("the unasked save's error = %v, want one that says %q", run.err, tt.wantError)
+						t.Errorf("the unasked remove's error = %v, want one that says %q", run.err, tt.wantError)
 					}
 
 					return
 				}
 				if run.err != nil {
-					t.Fatalf("the unasked save's error = %v, want none", run.err)
+					t.Fatalf("the unasked remove's error = %v, want none", run.err)
 				}
 				readsOnlyWhatItTakes(t, run, tt.tree)
 				if wrong := deepestFirst(run.made, rows[tt.wantMade], under); wrong != "" {
-					t.Errorf("the rows the unasked save deleted: %s", wrong)
+					t.Errorf("the rows the unasked remove deleted: %s", wrong)
 				}
 				if len(run.asked) > 0 {
-					t.Errorf("the rows the unasked save asked about = %v, want none", run.asked)
+					t.Errorf("the rows the unasked remove asked about = %v, want none", run.asked)
 				}
 				if fromIDs := slices.DeleteFunc(slices.Clone(run.statements), func(sql string) bool { return !strings.Contains(sql, "FROM UNNEST(@ids) AS pg") }); len(fromIDs) < 3 {
-					t.Errorf("%d statements of the unasked save started from a page's ids, want at least 3", len(fromIDs))
+					t.Errorf("%d statements of the unasked remove started from a page's ids, want at least 3", len(fromIDs))
 				}
 			})
 		}
@@ -1235,10 +1235,10 @@ func TestTakingDelete_nestedToAnyDepth(t *testing.T) { //nolint:tparallel // the
 // handed, two with the same words as one, once each is checked, and its answer carries
 // the count of every record, the handed kinds' among them; a handed kind's check refuses
 // the asking delete with nothing gone; and a round takes them after the description's
-// kinds with what is left of the save's size, a kind with rows left leaving the record
-// standing, and the record going once the last is taken. A save on code's word counts
+// kinds with what is left of the remove's size, a kind with rows left leaving the record
+// standing, and the record going once the last is taken. A remove on code's word counts
 // and checks each handed kind and takes every one in the order handed, a kind with none
-// among them, a check that refuses ending it before anything is taken; a save that asks
+// among them, a check that refuses ending it before anything is taken; a remove that asks
 // nothing (unasked) counts and checks none, and takes every one in the order handed.
 func TestTakingDelete_handedKinds(t *testing.T) {
 	t.Parallel()
@@ -1322,7 +1322,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			everythingUnder: true,
 			// The record alone.
 			size:        1,
-			wantError:   "the delete of a project can take nothing in one save: one of its comments costs more than a save holds",
+			wantError:   "the delete of a project can take nothing in one remove: one of its comments costs more than a remove holds",
 			wantRecords: -1,
 		},
 		{
@@ -1335,7 +1335,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			wantRecords: -1,
 		},
 		{
-			name:   "a save on code's word counts each handed kind, checks each, and takes every one in the order handed, one with no rows among them",
+			name:   "a remove on code's word counts each handed kind, checks each, and takes every one in the order handed, one with no rows among them",
 			handed: []*handedKind{roles(2), invitations(0), roles(1)}, everythingUnder: true,
 			wantAsked:   []string{"roles checked", "invitations checked", "roles checked"},
 			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "2 roles of 79997 mutations", "0 invitations of 79995 mutations", "1 roles of 79995 mutations"},
@@ -1344,7 +1344,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			wantRecords: -1,
 		},
 		{
-			name: "a handed kind's check refuses a save on code's word before anything is taken",
+			name: "a handed kind's check refuses a remove on code's word before anything is taken",
 			handed: func() []*handedKind {
 				refusing := invitations(1)
 				refusing.refused = httpio.NewForbiddenMessage("You can't withdraw these invitations.")
@@ -1358,14 +1358,14 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			wantRecords: -1,
 		},
 		{
-			name:   "an unasked save counts no handed kind and takes every one in the order handed, one with no rows among them",
+			name:   "an unasked remove counts no handed kind and takes every one in the order handed, one with no rows among them",
 			handed: []*handedKind{roles(2), invitations(0), roles(1)}, unasked: true,
 			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "2 roles of 79997 mutations", "0 invitations of 79995 mutations", "1 roles of 79995 mutations"},
 			wantRound:   &takenRound{deleted: 5, finished: true},
 			wantRecords: -1,
 		},
 		{
-			name:   "an unasked save with rows of a handed kind left leaves the record",
+			name:   "an unasked remove with rows of a handed kind left leaves the record",
 			handed: []*handedKind{roles(10), invitations(1)}, unasked: true,
 			// The record, the two tasks and five roles.
 			size:        1 + 2 + 5,
@@ -1421,14 +1421,14 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 	}
 }
 
-// TestTakingDelete_madeInCode holds, over the emulator, a save of a delete made in code
+// TestTakingDelete_madeInCode holds, over the emulator, a remove of a delete made in code
 // (PatchSet.DeleteEverythingUnder): it asks everything the question asks, every row still
-// under the record among it, before it takes anything, and then takes as a save on a
-// token does. A delete larger than one save with a row a rule refuses among the rows a
-// later save would reach is refused by the first save, in the rule's sentence, and takes
+// under the record among it, before it takes anything, and then takes as a remove on a
+// token does. A delete larger than one remove with a row a rule refuses among the rows a
+// later remove would reach is refused by the first remove, in the rule's sentence, and takes
 // nothing. A kind that asks of its rows has every row asked, in the question's order,
 // and the rows are then taken by pages that carry no term. A record with nothing under it
-// finishes in one save, and no handed kind is checked or taken.
+// finishes in one remove, and no handed kind is checked or taken.
 func TestTakingDelete_madeInCode(t *testing.T) {
 	t.Parallel()
 
@@ -1448,14 +1448,14 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		t.Fatalf("spanner.Client.Apply() error = %v", err)
 	}
 
-	t.Run("a row a rule refuses that a later save would reach refuses the first save, and nothing is taken", func(t *testing.T) {
+	t.Run("a row a rule refuses that a later remove would reach refuses the first remove, and nothing is taken", func(t *testing.T) {
 		t.Parallel()
 
 		rows := cascadeRows{asks: &takenAsks{rule: true}, refused: map[string]cascadeRefusal{"ruled-t3": {byRule: true, err: httpio.NewBadRequestMessage("A task that is being worked on can't be deleted.")}}}
 		// The record and one task.
 		run := runTakingAlso(t, db, projectTree(), map[string]any{"Id": "ruled"}, rows, true, 1+rowDeleteMutations)
 		if want := "A task that is being worked on can't be deleted."; statusOf(run.err) != http.StatusBadRequest || httpio.Message(run.err) != want {
-			t.Errorf("the first save's error = %v (%q), want a 400 saying %q", run.err, httpio.Message(run.err), want)
+			t.Errorf("the first remove's error = %v (%q), want a 400 saying %q", run.err, httpio.Message(run.err), want)
 		}
 		if diff := cmp.Diff([]string{"ID=ruled-t1 trusted", "ID=ruled-t2 trusted", "ID=ruled-t3 trusted"}, run.asked); diff != "" {
 			t.Errorf("the rows asked about (-want +got):\n%s", diff)
@@ -1471,7 +1471,7 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		rows := cascadeRows{asks: &takenAsks{groups: [][]accesstypes.Resource{{"CascadeTasks"}, {"CascadeComments"}}, terms: []string{"(TRUE)"}}}
 		run := runTakingAlso(t, db, projectTree(), map[string]any{"Id": "asks"}, rows, true, 0)
 		if run.err != nil {
-			t.Fatalf("the save's error = %v, want none", run.err)
+			t.Fatalf("the remove's error = %v, want none", run.err)
 		}
 		order := []string{"ID=asks-c3 trusted", "ID=asks-t3 trusted", "ID=asks-t2 trusted", "ID=asks-t1 trusted"}
 		if diff := cmp.Diff(order, run.asked); diff != "" {
@@ -1483,29 +1483,29 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		if run.round == nil || !run.round.finished {
 			t.Errorf("the round = %+v, want one that finished", run.round)
 		}
-		// The save's own reads begin with its first one-row read (takingDelete.bottom):
+		// The remove's own reads begin with its first one-row read (takingDelete.bottom):
 		// every page with a term was read before it, and none after.
 		saved := slices.IndexFunc(run.statements, func(sql string) bool { return strings.HasSuffix(sql, " LIMIT 1)") })
 		if saved < 0 {
-			t.Fatalf("the save sent no one-row read:\n%s", strings.Join(run.statements, "\n"))
+			t.Fatalf("the remove sent no one-row read:\n%s", strings.Join(run.statements, "\n"))
 		}
 		if !slices.ContainsFunc(run.statements[:saved], termed.MatchString) {
-			t.Errorf("no page before the save's reads carried a term:\n%s", strings.Join(run.statements[:saved], "\n"))
+			t.Errorf("no page before the remove's reads carried a term:\n%s", strings.Join(run.statements[:saved], "\n"))
 		}
 		for _, sql := range run.statements[saved:] {
 			if termed.MatchString(sql) {
-				t.Errorf("a statement of the save after the rows were asked carries a term:\n%s", sql)
+				t.Errorf("a statement of the remove after the rows were asked carries a term:\n%s", sql)
 			}
 		}
 	})
 
-	t.Run("a record with nothing under it finishes in one save, and no handed kind is checked or taken", func(t *testing.T) {
+	t.Run("a record with nothing under it finishes in one remove, and no handed kind is checked or taken", func(t *testing.T) {
 		t.Parallel()
 
 		roles := &handedKind{words: DeleteWords{One: "role", Many: "roles"}, rows: 0, cost: 1}
 		run := runTakingAlso(t, db, projectTree(), map[string]any{"Id": "empty"}, cascadeRows{}, true, 0, roles)
 		if run.err != nil {
-			t.Fatalf("the save's error = %v, want none", run.err)
+			t.Fatalf("the remove's error = %v, want none", run.err)
 		}
 		if diff := cmp.Diff(&takenRound{deleted: 0, finished: true}, run.round, cmp.AllowUnexported(takenRound{})); diff != "" {
 			t.Errorf("the round (-want +got):\n%s", diff)
@@ -2037,7 +2037,7 @@ func (bareForkRow) DeleteTree() *DeleteTree {
 // TestPatchSet_DeleteAlso holds, over the emulator, a record whose description lists
 // nothing under it and that code hands a kind with rows: its delete asks first, naming
 // the kind, and deletes nothing; told to take what is under it, it takes the kind's rows
-// and the record. Where the kind's rows cost more than one save takes, the record
+// and the record. Where the kind's rows cost more than one remove takes, the record
 // stands, the delete says what the kind took, and sent again it goes on
 // until the kind has nothing left, and the record goes.
 func TestPatchSet_DeleteAlso(t *testing.T) {
@@ -2063,7 +2063,7 @@ func TestPatchSet_DeleteAlso(t *testing.T) {
 				record.DeleteEverythingUnder()
 			}
 			record.SetKey("ID", id)
-			record.deleteSaveSize = size
+			record.deleteRemoveSize = size
 			if err := record.Buffer(ctx, txn, eventsource.ProcessEvent("test")); err != nil {
 				return err
 			}
@@ -2103,7 +2103,7 @@ func TestPatchSet_DeleteAlso(t *testing.T) {
 		t.Errorf("the record is still there: %+v", row)
 	}
 
-	// The record and two notes a save.
+	// The record and two notes a remove.
 	many := &handedKind{words: DeleteWords{One: "note", Many: "notes"}, rows: 5, cost: 1, drains: true, asked: &asked, made: &made}
 	for i, want := range []*DeleteLeft{{Deleted: 2}, {Deleted: 2}, nil} {
 		left, err := deleteRecordOf("r2", many, true, 1+2)
@@ -2118,41 +2118,41 @@ func TestPatchSet_DeleteAlso(t *testing.T) {
 		}
 	}
 
-	// A save that only made room for a later one, deleting no row, still answers what it
-	// deleted, none, and the record stands; the save that finishes takes it.
+	// A remove that only made room for a later one, deleting no row, still answers what it
+	// deleted, none, and the record stands; the remove that finishes takes it.
 	roomy := &handedKind{words: DeleteWords{One: "note", Many: "notes"}, rows: 2, answer: &handedTake{mutations: 3, more: true}, asked: &asked, made: &made}
 	left, err = deleteRecordOf("r3", roomy, true, 0)
 	if err != nil {
-		t.Fatalf("the save that makes room: error = %v", err)
+		t.Fatalf("the remove that makes room: error = %v", err)
 	}
 	if diff := cmp.Diff(&DeleteLeft{Deleted: 0}, left); diff != "" {
-		t.Errorf("the save that makes room: DeleteLeft() (-want +got):\n%s", diff)
+		t.Errorf("the remove that makes room: DeleteLeft() (-want +got):\n%s", diff)
 	}
 	if readForkRow(t, db, "r3") == nil {
-		t.Error("the save that makes room deleted the record")
+		t.Error("the remove that makes room deleted the record")
 	}
 	left, err = deleteRecordOf("r3", &handedKind{words: DeleteWords{One: "note", Many: "notes"}, rows: 2, cost: 1, asked: &asked, made: &made}, true, 0)
 	if err != nil {
-		t.Fatalf("the save that finishes: error = %v", err)
+		t.Fatalf("the remove that finishes: error = %v", err)
 	}
 	if left != nil {
-		t.Errorf("the save that finishes: DeleteLeft() = %+v, want nil", left)
+		t.Errorf("the remove that finishes: DeleteLeft() = %+v, want nil", left)
 	}
 	if row := readForkRow(t, db, "r3"); row != nil {
-		t.Errorf("the save that finishes left the record: %+v", row)
+		t.Errorf("the remove that finishes left the record: %+v", row)
 	}
 
-	// A save that can take nothing at all is an error, and buffers nothing.
+	// A remove that can take nothing at all is an error, and buffers nothing.
 	stuck := &handedKind{words: DeleteWords{One: "note", Many: "notes"}, rows: 2, answer: &handedTake{more: true}, asked: &asked, made: &made}
 	left, err = deleteRecordOf("r4", stuck, true, 0)
-	if want := "the delete of a row can take nothing in one save: its notes cost more than a save holds, taken the only way they are taken"; err == nil || errors.Cause(err).Error() != want || statusOf(err) != 0 {
-		t.Errorf("the save that can take nothing: error = %v (status %d), want a plain error %q", err, statusOf(err), want)
+	if want := "the delete of a row can take nothing in one remove: its notes cost more than a remove holds, taken the only way they are taken"; err == nil || errors.Cause(err).Error() != want || statusOf(err) != 0 {
+		t.Errorf("the remove that can take nothing: error = %v (status %d), want a plain error %q", err, statusOf(err), want)
 	}
 	if left != nil {
-		t.Errorf("the save that can take nothing: DeleteLeft() = %+v, want nil", left)
+		t.Errorf("the remove that can take nothing: DeleteLeft() = %+v, want nil", left)
 	}
 	if readForkRow(t, db, "r4") == nil {
-		t.Error("the save that can take nothing deleted the record")
+		t.Error("the remove that can take nothing deleted the record")
 	}
 }
 

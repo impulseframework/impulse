@@ -184,7 +184,7 @@ linters:
           - paralleltest
         path: test/integration/impersonation_(mask|access)_skipauth_test\.go
         text: TestImpersonationMask_((credential|access)Methods|creatingASector)
-      # So does the delete in rounds: the first round's save, of about 80,000 mutations,
+      # So does the delete in rounds: the first round's remove, of about 80,000 mutations,
       # holds up the reads of every database of the emulator the suite shares.
       - linters:
           - paralleltest

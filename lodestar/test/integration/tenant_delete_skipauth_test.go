@@ -756,19 +756,19 @@ func TestTenantDelete_theAccountsThatGoAndThatStay(t *testing.T) {
 	}
 }
 
-// TestTenantDelete_overSeveralSavesOnOneToken proves a sector whose rows take more than
-// one save is deleted over several requests on the one token its question gave, on the
-// served stack. The stack's saves end at a time limit of a nanosecond, so each takes the
+// TestTenantDelete_overSeveralRemovesOnOneToken proves a sector whose rows take more than
+// one remove is deleted over several requests on the one token its question gave, on the
+// served stack. The stack's removes end at a time limit of a nanosecond, so each takes the
 // first page of rows it reads, or one row of a kind the library hands the delete, and no
 // more: every request but the last answers 202 with the rows it deleted, and the sector
 // stands until the last, which answers 200, takes it, and deletes the token. The token's
-// row stands while the sector does, and the saves before the last delete no more records
+// row stands while the sector does, and the removes before the last delete no more records
 // than the question counted.
-func TestTenantDelete_overSeveralSavesOnOneToken(t *testing.T) {
+func TestTenantDelete_overSeveralRemovesOnOneToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{deleteSaveTime: time.Nanosecond})
+	s := newServedWith(ctx, t, servedOptions{deleteRemoveTime: time.Nanosecond})
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
 
@@ -817,8 +817,8 @@ func TestTenantDelete_overSeveralSavesOnOneToken(t *testing.T) {
 
 	onToken := []byte(`[{"op":"remove","path":"/sectors/` + slag + `","value":{"everythingUnder":true,"token":"` + asked.Token + `"}}]`)
 	var deleted int64
-	saves := 0
-	for ; saves < 100; saves++ {
+	removes := 0
+	for ; removes < 100; removes++ {
 		status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", onToken)
 		if status != http.StatusAccepted {
 			break
@@ -827,33 +827,33 @@ func TestTenantDelete_overSeveralSavesOnOneToken(t *testing.T) {
 			Deleted int64 `json:"deleted"`
 		}
 		if err := json.Unmarshal(body, &left); err != nil || left.Deleted <= 0 {
-			t.Fatalf("save %d answered %s (%v), want the rows it deleted", saves+1, body, err)
+			t.Fatalf("remove %d answered %s (%v), want the rows it deleted", removes+1, body, err)
 		}
 		deleted += left.Deleted
 		if n := rowsWhere(ctx, t, s, "Sectors", "Id", slag); n != 1 {
-			t.Fatalf("Slag holds %d row(s) after save %d, which left rows under it, want the one", n, saves+1)
+			t.Fatalf("Slag holds %d row(s) after remove %d, which left rows under it, want the one", n, removes+1)
 		}
 		if n := rowsWhere(ctx, t, s, "DeleteTokens", "Id", asked.Token); n != 1 {
-			t.Fatalf("the token's row: %d after save %d, want it standing while the sector does", n, saves+1)
+			t.Fatalf("the token's row: %d after remove %d, want it standing while the sector does", n, removes+1)
 		}
 	}
 	assertStatus(t, status, http.StatusOK, body)
-	if saves == 0 {
-		t.Error("Slag went in one request, want it over several saves")
+	if removes == 0 {
+		t.Error("Slag went in one request, want it over several removes")
 	}
 	if n := rowsWhere(ctx, t, s, "Sectors", "Id", slag); n != 0 {
-		t.Errorf("Slag holds %d row(s) after the last save, want none", n)
+		t.Errorf("Slag holds %d row(s) after the last remove, want none", n)
 	}
 	for _, table := range []string{"Wings", "Hangars"} {
 		if n := sectorRows(ctx, t, s, table, slag); n != 0 {
-			t.Errorf("%s holds %d row(s) of Slag after the last save, want none", table, n)
+			t.Errorf("%s holds %d row(s) of Slag after the last remove, want none", table, n)
 		}
 	}
 	if n := rowsWhere(ctx, t, s, "DeleteTokens", "Id", asked.Token); n != 0 {
 		t.Errorf("the token's row: %d after the sector went, want it deleted with the sector", n)
 	}
 	if deleted > asked.Records {
-		t.Errorf("the saves that left rows deleted %d records, more than the %d the question counted", deleted, asked.Records)
+		t.Errorf("the removes that left rows deleted %d records, more than the %d the question counted", deleted, asked.Records)
 	}
 }
 

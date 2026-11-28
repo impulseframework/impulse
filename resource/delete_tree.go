@@ -16,12 +16,12 @@ const (
 	// (PatchSet.DeleteLeft); the same delete sent again takes the next part.
 	DeleteMutationLimit = 80_000
 
-	// DefaultDeleteSaveTime is how long one save of a delete that takes rows runs where
-	// the client was given no WithDeleteSaveTime. Thirty seconds was chosen from large
+	// DefaultDeleteRemoveTime is how long one remove of a delete that takes rows runs where
+	// the client was given no WithDeleteRemoveTime. Thirty seconds was chosen from large
 	// deletes measured on the real service with the application beside its database: a
-	// full save there ended at the mutation limit well before thirty seconds, so the time
-	// limit ends only a save whose rows are slow to take.
-	DefaultDeleteSaveTime = 30 * time.Second
+	// full remove there ended at the mutation limit well before thirty seconds, so the time
+	// limit ends only a remove whose rows are slow to take.
+	DefaultDeleteRemoveTime = 30 * time.Second
 
 	// rowDeleteMutations is what the delete of one row costs by itself: Spanner counts a
 	// delete once, whatever the row's columns.
