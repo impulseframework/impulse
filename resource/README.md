@@ -2067,7 +2067,7 @@ with nothing gone where it cannot be made whole:
   for {
   	var left *resource.DeleteLeft
   	err := client.ExecuteFuncWith(ctx, resource.RepeatableRead, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
-  		patch := resources.NewClientDeletePatch(id).WithEverythingUnder()
+  		patch := resources.NewProjectDeletePatch(id).WithEverythingUnder()
   		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent("purge")); err != nil {
   			return err
   		}
@@ -4363,9 +4363,9 @@ tenant in a transaction of its own buffers the record's generated delete patch w
 and a program that generates no auth's management removes the memberships itself. Each
 such transaction is one remove of the delete: the application opens it with
 `Client.ExecuteFuncWith(ctx, resource.RepeatableRead, f)` and makes it again until the
-patch's `Left()` answers nil (section 10, the same part). Nobody is asked a question for a
-delete made this way, so each remove of it counts and asks everything under the tenant
-again before it takes a row (section 10, "A delete that takes what is under the record").
+patch's `Left()` answers nil. Nobody is asked a question for a delete made this way, so
+each remove of it counts and asks everything under the tenant again before it takes a row
+(section 10, "A delete that takes what is under the record").
 
 Each thing the delete takes is an action of the class `access` when it is done alone (a
 role removed, a group deleted, an invitation withdrawn), so the generator gives the

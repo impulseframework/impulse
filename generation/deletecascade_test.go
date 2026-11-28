@@ -428,8 +428,7 @@ func Test_patchTemplates_deleteLeft(t *testing.T) {
 			for _, want := range []string{
 				"var left *resource.DeleteLeft",
 				"asks, level, err := resource.RemovesIn(r) if err != nil { return httpio.NewEncoder(w).ClientMessage(ctx, err) }",
-				"return a.ResourceClient().AskDeleteFunc(ctx, f)",
-				"return a.ResourceClient().ExecuteFuncWith(ctx, level, f)",
+				"if asks { return a.ResourceClient().AskDeleteFunc(ctx, f) } return a.ResourceClient().ExecuteFuncWith(ctx, level, f)",
 				"execute(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {",
 				"left = nil",
 				"patch := resources.New" + name + "DeletePatchFromPatchSet(id, patchSet) if err := patch.Buffer(ctx, txn, eventSource); err != nil {",
