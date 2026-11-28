@@ -240,24 +240,49 @@ type ReadOnlyTransactionCloser interface {
 	Close()
 }
 
+// IsolationLevel is the isolation level a read-write transaction of the client is opened
+// at (Executor.ExecuteFuncWith).
+type IsolationLevel int
+
+const (
+	// Serializable is the level of ExecuteFunc, and of every transaction the library runs
+	// unless its caller names another: Spanner serializes what the transaction reads with
+	// what other transactions write at the same moment, so a rule the transaction decides
+	// by reading before it writes holds, and every row it reads stays locked against other
+	// writers until it commits. It is the zero value, and a level that is neither of the
+	// two runs as it.
+	Serializable IsolationLevel = iota
+	// RepeatableRead is the level for a transaction that only deletes: a remove of a
+	// delete that takes the rows under a record. Its reads see the database as it stood at
+	// one moment and lock nothing, so no other writer waits for it; Spanner aborts it only
+	// where another transaction wrote a row it writes, and a foreign key still refuses a
+	// commit that would leave a row naming a deleted one. A rule decided by reading before
+	// writing does not hold at this level against a transaction that writes at the same
+	// moment: a transaction that reads and then writes on what it read stays serializable.
+	RepeatableRead
+)
+
 // Executor interface exposes ability to run a function inside a transaction.
 type Executor interface {
 	ExecuteFunc(ctx context.Context, f func(ctx context.Context, txn ReadWriteTransaction) error) error
-	// ExecuteDeleteFunc is ExecuteFunc for a request that may hold the delete of a record
-	// with rows under it. Where run is DeleteRunAsks, f is first run on a question
-	// transaction: every read made through it goes to one read-only transaction, which
-	// reads the database as it stood at one moment and locks nothing; nothing buffered
-	// through it is written; and of the patches f buffers only a delete that asks first is
-	// run (PatchSet.Buffer does nothing there for any other). An error f returns there, a
-	// refusal or the question a person is asked first, is the answer, and no read-write
-	// transaction was opened. Where f returns none, nothing was asked, and f is run again
-	// as ExecuteFunc runs it: the delete then reads and checks inside its own transaction.
-	// Where run is DeleteRunPlain it is ExecuteFunc. Where run is DeleteRunSave it is
-	// ExecuteFunc with the transaction opened at the repeatable read isolation level (the
-	// request is a save of a delete): its reads lock nothing, and Spanner aborts it only
-	// where another transaction wrote a row it writes. f must start each run from nothing,
-	// as it must for ExecuteFunc, which runs it again when Spanner aborts the transaction.
-	ExecuteDeleteFunc(ctx context.Context, run DeleteRun, f func(ctx context.Context, txn ReadWriteTransaction) error) error
+	// ExecuteFuncWith is ExecuteFunc with the transaction opened at the isolation level
+	// given. Everything f does runs at that level. A delete in f that brings a token
+	// (PatchSet.DeleteWithToken) which does not hold ends the transaction without a
+	// commit, and f is then run by AskDeleteFunc: the person is asked again. f must start
+	// each run from nothing, as it must for ExecuteFunc.
+	ExecuteFuncWith(ctx context.Context, level IsolationLevel, f func(ctx context.Context, txn ReadWriteTransaction) error) error
+	// AskDeleteFunc runs a request that holds a delete which asks first: the delete of a
+	// record that may have rows under it, sent without the token its question gave. f is
+	// first run on a question transaction: every read made through it goes to one
+	// read-only transaction, which reads the database as it stood at one moment and locks
+	// nothing; nothing buffered through it is written; and of the patches f buffers only a
+	// delete that asks first is run (PatchSet.Buffer does nothing there for any other). An
+	// error f returns there, a refusal or the question a person is asked first, is the
+	// answer, and no read-write transaction was opened. Where f returns none, nothing was
+	// asked, and f is run again as ExecuteFunc runs it: the delete then reads and checks
+	// inside its own transaction. f must start each run from nothing, as it must for
+	// ExecuteFunc, which runs it again when Spanner aborts the transaction.
+	AskDeleteFunc(ctx context.Context, f func(ctx context.Context, txn ReadWriteTransaction) error) error
 }
 
 // Reader is an interface that wraps methods for reading resources from a database.

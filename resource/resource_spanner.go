@@ -87,7 +87,7 @@ func (c *SpannerClient) SpannerReadOnlyTransaction() spxapi.Querier {
 // A delete buffered in f that has not been told to take the rows under its record
 // (PatchSet.DeleteEverythingUnder) asks inside this transaction, and what it reads stays
 // locked until f returns. A request that may hold such a delete is run with
-// ExecuteDeleteFunc, which asks before a read-write transaction is opened.
+// AskDeleteFunc, which asks before a read-write transaction is opened.
 //
 // Before the commit, a delete of a record with rows under it is refused as a 409 that
 // says what is in the way ("This ship has 3 sorties. Delete them first."), from one
@@ -107,9 +107,10 @@ func (c *SpannerClient) ExecuteFunc(ctx context.Context, f func(ctx context.Cont
 }
 
 // executeFunc is ExecuteFunc, with a delete whose token does not hold ending the
-// transaction where refusesOutside is set (SpannerReadWriteTransaction.refusesOutside),
-// and the transaction opened at repeatable read where repeatableRead is set, for a save of
-// a delete (spannertxn.RepeatableRead), serializable elsewhere (spannertxn.Serializable).
+// transaction where refusesOutside is set (SpannerReadWriteTransaction.refusesOutside), as
+// ExecuteFuncWith sets it, and the transaction opened at repeatable read where
+// repeatableRead is set, for ExecuteFuncWith at RepeatableRead (spannertxn.RepeatableRead),
+// serializable elsewhere (spannertxn.Serializable).
 // A commit refused at either level is answered alike (translateCommitError). Where the
 // transaction does not commit, the tokens its last attempt's deletes went on are deleted
 // (dropTokens), unless it ended for a reason that keeps them (keepsToken).
@@ -176,35 +177,48 @@ func (c *SpannerClient) executeFunc(ctx context.Context, refusesOutside, repeata
 	return nil
 }
 
-// ExecuteDeleteFunc is ExecuteFunc for a request that may hold the delete of a record
-// with rows under it. Where run is DeleteRunAsks, f is first run on a question
-// transaction: every read made through it goes to one read-only transaction, which reads
-// the database as it stood at one moment and locks nothing; nothing buffered through it
-// is written; and of the patches f buffers only a delete that asks first is run
-// (PatchSet.Buffer does nothing there for any other). An error f returns there, a refusal
-// or the question a person is asked first, is the answer, and no read-write transaction
-// was opened. Where f returns none, or ends a dry run there (ErrDryRun), nothing was
-// asked, and f is run again as ExecuteFunc runs it: the delete then reads and checks
-// inside its own transaction, and a dry run makes every write's own checks before it is
-// rolled back. Where run is DeleteRunPlain it is ExecuteFunc. Where run is DeleteRunSave
-// it is ExecuteFunc with the transaction opened at the repeatable read isolation level
-// (the request is a save of a delete): its reads lock nothing, and Spanner aborts it only
-// where another transaction wrote a row it writes. f must start each run from nothing, as
-// it must for ExecuteFunc, which runs it again when Spanner aborts the transaction.
+// ExecuteFuncWith is ExecuteFunc with the transaction opened at the isolation level given:
+// Serializable, which is ExecuteFunc's own, or RepeatableRead (spannertxn.RepeatableRead),
+// at which what the transaction reads is not locked and Spanner aborts it only where
+// another transaction wrote a row it writes. A level that is neither runs serializable.
+// RepeatableRead is for a transaction that only deletes, a remove of a delete that takes
+// the rows under a record: a generated handler opens a request of nothing but removes that
+// bring their tokens this way (RemovesIn), and the handler of an RPC that declares its
+// delete's token opens this way when it is called with the token. Everything f does runs
+// at the level, so a transaction that reads and then writes on what it read stays on
+// ExecuteFunc. A commit refused at either level is answered alike.
 //
-// A delete that brings a token (PatchSet.DeleteWithToken) is not asked first: its request
-// says DeleteRunSave or DeleteRunPlain, and the token is read inside the read-write
-// transaction. Where it does not hold, that transaction ends without a commit and f is run
-// as a request that asks. A question that passes on the question transaction writes its
-// token in a short transaction of its own, and the answer carries it
-// (httpio.NewPreconditionRequiredToken). Where a save that went on a token fails, the
-// token is deleted: the person is asked again.
-func (c *SpannerClient) ExecuteDeleteFunc(ctx context.Context, run DeleteRun, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
-	if run != DeleteRunAsks {
-		if err := c.executeFunc(ctx, true, run == DeleteRunSave, f); !errors.Is(err, errDeleteTokenRefused) {
-			return err
-		}
+// A delete that brings a token (PatchSet.DeleteWithToken) has it read inside this
+// transaction. Where the token does not hold, the transaction ends without a commit and f
+// is run by AskDeleteFunc, so the person is asked again with no read-write transaction
+// open; in ExecuteFunc such a delete asks inside the transaction. Where a remove that went
+// on a token fails, the token is deleted: the person is asked again.
+func (c *SpannerClient) ExecuteFuncWith(ctx context.Context, level IsolationLevel, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
+	if err := c.executeFunc(ctx, true, level == RepeatableRead, f); !errors.Is(err, errDeleteTokenRefused) {
+		return err
 	}
+
+	return c.AskDeleteFunc(ctx, f)
+}
+
+// AskDeleteFunc runs a request that holds a delete which asks first: the delete of a
+// record that may have rows under it, sent without the token its question gave. f is
+// first run on a question transaction: every read made through it goes to one read-only
+// transaction, which reads the database as it stood at one moment and locks nothing;
+// nothing buffered through it is written; and of the patches f buffers only a delete that
+// asks first is run (PatchSet.Buffer does nothing there for any other). An error f returns
+// there, a refusal or the question a person is asked first, is the answer, and no
+// read-write transaction was opened. Where f returns none, or ends a dry run there
+// (ErrDryRun), nothing was asked, and f is run again as ExecuteFunc runs it: the delete
+// then reads and checks inside its own transaction, and a dry run makes every write's own
+// checks before it is rolled back. f must start each run from nothing, as it must for
+// ExecuteFunc, which runs it again when Spanner aborts the transaction.
+//
+// A question that passes on the question transaction writes its token in a short
+// transaction of its own, and the answer carries it (httpio.NewPreconditionRequiredToken).
+// A delete in f that brings a token is asked nothing there where the token holds, and is
+// asked again where it does not.
+func (c *SpannerClient) AskDeleteFunc(ctx context.Context, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
 	if err := c.ask(ctx, f); err != nil && !errors.Is(err, ErrDryRun) {
 		return err
 	}
@@ -584,11 +598,12 @@ type SpannerReadWriteTransaction struct {
 	question *askedQuestion
 	// refusesOutside says a delete whose token does not hold ends the transaction
 	// (errDeleteTokenRefused), so the executor asks its question with no read-write
-	// transaction open: the first run of SpannerClient.ExecuteDeleteFunc. Elsewhere such a
-	// delete asks inside the transaction.
+	// transaction open: SpannerClient.ExecuteFuncWith sets it. Elsewhere such a delete asks
+	// inside the transaction.
 	refusesOutside bool
-	// repeatableRead notes that the transaction was opened at repeatable read, as a save of
-	// a delete (DeleteRunSave); the tests read it, and no code branches on it.
+	// repeatableRead notes that the transaction was opened at repeatable read
+	// (SpannerClient.ExecuteFuncWith with RepeatableRead); the tests read it, and no code
+	// branches on it.
 	repeatableRead bool
 	// honored notes the tokens the transaction's deletes went on, which the executor
 	// deletes where the transaction does not commit; nil on a transaction with no executor.
@@ -608,7 +623,7 @@ type SpannerReadWriteTransaction struct {
 // error. And it has no client to take the application's secret keys from: a
 // transaction whose patches set a secret field is given them with WithSecretKeys. A
 // delete that asks first on it reads its question inside the transaction: only
-// ExecuteDeleteFunc asks outside one.
+// AskDeleteFunc asks outside one.
 func NewSpannerReadWriteTransaction(txn *spanner.ReadWriteTransaction) *SpannerReadWriteTransaction {
 	return newSpannerReadWriteTransaction(txn, newBufferedPatches(), newReleasedKeys(), newTouchedRows(), newAfterCommit())
 }
@@ -659,7 +674,7 @@ func (c *SpannerReadWriteTransaction) reads() spxapi.Querier {
 
 // asking reports a question transaction: the one a request that may hold a delete that
 // asks first is run on before any read-write transaction is opened
-// (SpannerClient.ExecuteDeleteFunc). It reads the database as it stood at one moment,
+// (SpannerClient.AskDeleteFunc). It reads the database as it stood at one moment,
 // locks nothing and writes nothing.
 func (c *SpannerReadWriteTransaction) asking() bool {
 	return c.snapshot != nil

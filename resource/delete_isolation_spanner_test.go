@@ -110,11 +110,11 @@ func TestRepeatableRead_aForeignKeyStillRefuses(t *testing.T) {
 	}
 }
 
-// TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead holds which runs of a request's
-// function are handed a transaction opened at repeatable read: the run of a save
-// (DeleteRunSave) is; a plain run, both runs of a request that asks and finds nothing to
-// ask, and ExecuteFunc's run are not.
-func TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead(t *testing.T) {
+// TestExecuteFuncWith_theLevel holds which runs of a request's function are handed a
+// transaction opened at repeatable read: the run of ExecuteFuncWith at RepeatableRead is;
+// its run at Serializable and at a level that is neither, both runs of AskDeleteFunc that
+// finds nothing to ask, and ExecuteFunc's run are not.
+func TestExecuteFuncWith_theLevel(t *testing.T) {
 	t.Parallel()
 
 	client := NewSpannerClient(cascadeDatabase(t, "save-repeatable-read"))
@@ -124,23 +124,30 @@ func TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "a save",
+			name: "ExecuteFuncWith at RepeatableRead",
 			run: func(f func(context.Context, ReadWriteTransaction) error) error {
-				return client.ExecuteDeleteFunc(t.Context(), DeleteRunSave, f)
+				return client.ExecuteFuncWith(t.Context(), RepeatableRead, f)
 			},
 			want: []string{"in the save, at repeatable read"},
 		},
 		{
-			name: "a plain run",
+			name: "ExecuteFuncWith at Serializable",
 			run: func(f func(context.Context, ReadWriteTransaction) error) error {
-				return client.ExecuteDeleteFunc(t.Context(), DeleteRunPlain, f)
+				return client.ExecuteFuncWith(t.Context(), Serializable, f)
 			},
 			want: []string{"in the save, serializable"},
 		},
 		{
-			name: "a request that asks, with nothing to ask",
+			name: "ExecuteFuncWith at a level that is neither",
 			run: func(f func(context.Context, ReadWriteTransaction) error) error {
-				return client.ExecuteDeleteFunc(t.Context(), DeleteRunAsks, f)
+				return client.ExecuteFuncWith(t.Context(), IsolationLevel(7), f)
+			},
+			want: []string{"in the save, serializable"},
+		},
+		{
+			name: "AskDeleteFunc, with nothing to ask",
+			run: func(f func(context.Context, ReadWriteTransaction) error) error {
+				return client.AskDeleteFunc(t.Context(), f)
 			},
 			want: []string{"read-only, serializable", "in the save, serializable"},
 		},
@@ -176,10 +183,11 @@ func TestExecuteDeleteFunc_theSaveRunsAtRepeatableRead(t *testing.T) {
 	}
 }
 
-// TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold holds a save (DeleteRunSave) whose
-// token does not hold to what a plain run's is: the save's transaction ends, the request
-// is asked, and the answer is the question with a new token; nothing is deleted.
-func TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold(t *testing.T) {
+// TestExecuteFuncWith_aTokenThatDoesNotHold holds a remove whose token does not hold, run
+// by ExecuteFuncWith at each of the two levels: its transaction ends, the request is
+// asked (AskDeleteFunc), and the answer is the question with a new token; nothing is
+// deleted.
+func TestExecuteFuncWith_aTokenThatDoesNotHold(t *testing.T) {
 	t.Parallel()
 
 	db := cascadeDatabase(t, "save-token-refused")
@@ -200,12 +208,12 @@ func TestExecuteDeleteFunc_aSaveOnATokenThatDoesNotHold(t *testing.T) {
 	const want = "Delete this project and everything under it: 2 tasks. This can't be undone."
 	for _, tt := range []struct {
 		project string
-		run     DeleteRun
+		level   IsolationLevel
 	}{
-		{project: "saved", run: DeleteRunSave},
-		{project: "plain", run: DeleteRunPlain},
+		{project: "saved", level: RepeatableRead},
+		{project: "plain", level: Serializable},
 	} {
-		run := runTokenDeletes[roundProject](t, db, ctx, tt.run, false, tokenDelete{id: tt.project, token: "no-such-token"})
+		run := runTokenDeletes[roundProject](t, db, ctx, openAt(tt.level), false, tokenDelete{id: tt.project, token: "no-such-token"})
 		if statusOf(run.err) != http.StatusPreconditionRequired || httpio.Message(run.err) != want {
 			t.Errorf("%s: the answer = %v (%q), want a 428 saying %q", tt.project, run.err, httpio.Message(run.err), want)
 		}

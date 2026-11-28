@@ -412,7 +412,7 @@ func (p *PatchSet[Resource]) Apply(ctx context.Context, client Client, eventSour
 // there (patch_fork.go), and then runs as the create or the update it decided on.
 func (p *PatchSet[Resource]) Buffer(ctx context.Context, txn ReadWriteTransaction, eventSource ...eventsource.EventSource) error {
 	// A question transaction runs a delete that asks first and nothing else
-	// (SpannerClient.ExecuteDeleteFunc).
+	// (SpannerClient.AskDeleteFunc).
 	if question, ok := txn.(*SpannerReadWriteTransaction); ok && question.asking() && p.patchType != DeletePatchType {
 		return nil
 	}
@@ -856,7 +856,7 @@ func (p *PatchSet[Resource]) bufferDelete(ctx context.Context, txn ReadWriteTran
 }
 
 // askDelete is the delete of the patch's row on a question transaction
-// (SpannerClient.ExecuteDeleteFunc), which buffers nothing. A delete told to take the
+// (SpannerClient.AskDeleteFunc), which buffers nothing. A delete told to take the
 // rows under its record is the read-write transaction's, and so is one deleteTaken does
 // not answer for (PatchSet.takes), and one whose token holds (DeleteWithToken), read
 // through the question transaction: it has nothing to ask, and its own check and the

@@ -64,7 +64,7 @@ const deleteTokenWrite = 5 * time.Second
 
 // errDeleteTokenRefused ends a read-write transaction whose delete brought a token that
 // does not hold: the executor then asks the delete's question with no read-write
-// transaction open (SpannerClient.ExecuteDeleteFunc).
+// transaction open (SpannerClient.ExecuteFuncWith, which then runs AskDeleteFunc).
 var errDeleteTokenRefused = errors.New("the delete's token does not hold: the delete is asked first")
 
 // tokenHolder is whom a token is given to: a session, by its id, and who that session's

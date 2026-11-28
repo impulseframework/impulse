@@ -59,7 +59,7 @@ type DeleteMembersSectorUser struct {
 }
 
 // DeleteMembersSectorUserResult is what a delete of an account with more under it than
-// one save holds left (resource.DeleteLeft): the records this request deleted. The account
+// one remove holds left (resource.DeleteLeft): the records this request deleted. The account
 // stands until a request takes the last of them.
 type DeleteMembersSectorUserResult struct {
 	Deleted int64 `json:"deleted"`
@@ -71,7 +71,7 @@ func (*DeleteMembersSectorUserResult) HTTPStatus() int {
 }
 
 // Execute buffers the removal into the caller's transaction. It answers nothing (204)
-// once the account is gone, and the rows one save deleted (202) while it stands.
+// once the account is gone, and the rows one remove deleted (202) while it stands.
 func (m *DeleteMembersSectorUser) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) (*DeleteMembersSectorUserResult, error) {
 	// A tenant's method acts for a request made under the tenant's address.
 	if _, err := client.manager.Tenant(ctx); err != nil {

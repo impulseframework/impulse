@@ -10,13 +10,15 @@
 // conflict, so two such transactions that read the same rows and write different ones both
 // commit.
 //
-// One kind of transaction is opened at repeatable read instead (RepeatableRead): a save of
-// a delete that takes the rows under a record. What such a save reads is a record nobody
-// uses any more, so it gains nothing from having its reads serialized with other writers,
-// and at the serializable level every row it reads stays locked against them until it
-// commits. At repeatable read its reads lock nothing. Spanner still aborts it where
-// another transaction has written a row it writes, and a foreign key still refuses a
-// commit that would leave a row naming a row it deleted.
+// A transaction is opened at repeatable read instead (RepeatableRead) only where its
+// caller asks for that level by name (resource.Executor.ExecuteFuncWith with
+// resource.RepeatableRead). It is the level for a transaction that only deletes: a remove
+// of a delete that takes the rows under a record. What such a transaction reads is a
+// record nobody uses any more, so it gains nothing from having its reads serialized with
+// other writers, and at the serializable level every row it reads stays locked against
+// them until it commits. At repeatable read its reads lock nothing. Spanner still aborts
+// it where another transaction has written a row it writes, and a foreign key still
+// refuses a commit that would leave a row naming a row it deleted.
 //
 // The Spanner client runs a read-write transaction that names no level at the level the
 // application set for the client (spanner.ClientConfig.TransactionOptions). So the library
@@ -50,10 +52,10 @@ func Serializable(ctx context.Context, client *spanner.Client, f func(context.Co
 // isolation level, whatever level the application set for the client, and returns the
 // commit time. Its reads see the database as it stood at one moment and lock nothing;
 // Spanner aborts it at the commit where another transaction wrote a row it writes, and the
-// client then runs f again. It is for a request the resource client runs as a save of a
-// delete (resource.DeleteRunSave), and nothing else opens one. The level is fixed here,
-// before the request's function has read anything: a delete in such a request that turns
-// out to take no rows runs at this level too. The error is the client's own, not
+// client then runs f again. The resource client opens one where its caller names the level
+// (resource.Executor.ExecuteFuncWith with resource.RepeatableRead), and nothing else does.
+// The level is fixed here, before f has read anything: everything f does runs at it, a
+// delete that turns out to take no rows among it. The error is the client's own, not
 // wrapped, as Serializable's is.
 func RepeatableRead(ctx context.Context, client *spanner.Client, f func(context.Context, *spanner.ReadWriteTransaction) error) (time.Time, error) {
 	var options spanner.TransactionOptions

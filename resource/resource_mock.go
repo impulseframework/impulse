@@ -106,9 +106,13 @@ func (c *MockClient) ExecuteFunc(ctx context.Context, f func(ctx context.Context
 	return nil
 }
 
-// ExecuteDeleteFunc is ExecuteFunc whatever run says: a mock holds no rows to ask about,
-// and no isolation level.
-func (c *MockClient) ExecuteDeleteFunc(ctx context.Context, _ DeleteRun, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
+// ExecuteFuncWith is ExecuteFunc whatever the level: a mock holds no isolation level.
+func (c *MockClient) ExecuteFuncWith(ctx context.Context, _ IsolationLevel, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
+	return c.ExecuteFunc(ctx, f)
+}
+
+// AskDeleteFunc is ExecuteFunc: a mock holds no rows to ask about.
+func (c *MockClient) AskDeleteFunc(ctx context.Context, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
 	return c.ExecuteFunc(ctx, f)
 }
 

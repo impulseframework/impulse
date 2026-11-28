@@ -9,10 +9,12 @@ import (
 // A method that deletes a record with rows under it on a person's word declares the field
 // that carries the token the delete's question gave: @deleteToken on a field named Token,
 // of type string, of an @rpc struct whose Execute runs in the transaction form. Its
-// generated handler asks the delete's question before it opens the transaction while the
-// field is empty (resource.SpannerClient.ExecuteDeleteFunc), and stamps the field into the
-// context (resource.WithDeleteToken), where the method's delete reads it
-// (resource.DeleteTokenFrom) and hands it to its patch (resource.PatchSet.DeleteWithToken).
+// generated handler asks the delete's question before it opens a transaction while the
+// field is empty (resource.SpannerClient.AskDeleteFunc), opens its transaction at
+// repeatable read once the field brings a token (resource.SpannerClient.ExecuteFuncWith),
+// and stamps the field into the context (resource.WithDeleteToken), where the method's
+// delete reads it (resource.DeleteTokenFrom) and hands it to its patch
+// (resource.PatchSet.DeleteWithToken).
 
 // deleteTokenFieldName is the name of the field that carries a delete's token: the delete
 // dialog sends the token back as "token". deleteTokenFieldType is its type: the token is

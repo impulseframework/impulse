@@ -371,8 +371,13 @@ func (ranTwice) ExecuteFunc(ctx context.Context, f func(ctx context.Context, txn
 	return fakeDatabase{}.ExecuteFunc(ctx, f)
 }
 
-// ExecuteDeleteFunc is ExecuteFunc whatever run says.
-func (d ranTwice) ExecuteDeleteFunc(ctx context.Context, _ resource.DeleteRun, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+// ExecuteFuncWith is ExecuteFunc whatever the level.
+func (d ranTwice) ExecuteFuncWith(ctx context.Context, _ resource.IsolationLevel, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+	return d.ExecuteFunc(ctx, f)
+}
+
+// AskDeleteFunc is ExecuteFunc.
+func (d ranTwice) AskDeleteFunc(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
 	return d.ExecuteFunc(ctx, f)
 }
 

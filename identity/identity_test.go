@@ -78,8 +78,13 @@ func (fakeDatabase) ExecuteFunc(ctx context.Context, f func(ctx context.Context,
 	return nil
 }
 
-// ExecuteDeleteFunc is ExecuteFunc whatever run says, as the mock client's is.
-func (d fakeDatabase) ExecuteDeleteFunc(ctx context.Context, _ resource.DeleteRun, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+// ExecuteFuncWith is ExecuteFunc whatever the level, as the mock client's is.
+func (d fakeDatabase) ExecuteFuncWith(ctx context.Context, _ resource.IsolationLevel, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+	return d.ExecuteFunc(ctx, f)
+}
+
+// AskDeleteFunc is ExecuteFunc, as the mock client's is.
+func (d fakeDatabase) AskDeleteFunc(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
 	return d.ExecuteFunc(ctx, f)
 }
 

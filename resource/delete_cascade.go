@@ -87,7 +87,7 @@ import (
 // that would be refused.
 //
 // A request's question is asked with no read-write transaction open
-// (SpannerClient.ExecuteDeleteFunc): the record's own check, the counts, the refusals,
+// (SpannerClient.AskDeleteFunc): the record's own check, the counts, the refusals,
 // the grants' conditions and each row's check read the database as it stood at one
 // moment, and lock nothing. What is deleted in real use is not being written: a record
 // is closed long before it is deleted, or was made by mistake and never used, so the

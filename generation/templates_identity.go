@@ -1427,7 +1427,7 @@ func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, 
 	patch := {{ .ResourcesPackage }}.New{{ .User }}DeletePatch(id)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
-		// it, and asks where it does not hold. Anywhere else it is code's word: every save
+		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
 		// asks everything again.
 		if token, declared := resource.DeleteTokenFrom(ctx); declared {
 			patch = patch.WithDeleteToken(token)
@@ -2808,7 +2808,7 @@ type Delete{{ .Subject }}User struct {
 }
 
 // Delete{{ .Subject }}UserResult is what a delete of an account with more under it than
-// one save holds left (resource.DeleteLeft): the records this request deleted. The account
+// one remove holds left (resource.DeleteLeft): the records this request deleted. The account
 // stands until a request takes the last of them.
 type Delete{{ .Subject }}UserResult struct {
 	Deleted int64 ` + "`json:\"deleted\"`" + `
@@ -2839,7 +2839,7 @@ func (m *Delete{{ .Subject }}User) Warning(ctx context.Context, txn resource.Rea
 {{- end }}
 
 // Execute buffers the removal into the caller's transaction. It answers nothing (204)
-// once the account is gone, and the rows one save deleted (202) while it stands.
+// once the account is gone, and the rows one remove deleted (202) while it stands.
 func (m *Delete{{ .Subject }}User) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) (*Delete{{ .Subject }}UserResult, error) {` + identityTenantGuardAnswering + `
 	left, err := client.manager.DeleteUser(ctx, txn, m.UserID, m.EverythingUnder)
 	if err != nil {

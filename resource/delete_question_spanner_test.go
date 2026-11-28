@@ -166,7 +166,7 @@ func readsAt(t *testing.T, reads spxapi.Querier) (string, *spanner.ReadOnlyTrans
 	}
 }
 
-// TestExecuteDeleteFunc_asksFirst holds, over the emulator, a request that may hold a
+// TestAskDeleteFunc_asksFirst holds, over the emulator, a request that may hold a
 // delete that asks first. Run asking, a delete of a project with rows under it is
 // answered the question from one run on a transaction that reads read-only: the rule its
 // taken rows ask and the Count and Check of a kind code handed it each read there, through
@@ -179,7 +179,7 @@ func readsAt(t *testing.T, reads spxapi.Querier) (string, *spanner.ReadOnlyTrans
 // A delete of a row that takes nothing with it asks nothing in the first run: its own
 // rule is asked in the save alone. A write buffered straight on the transaction of the
 // first run is dropped.
-func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
+func TestAskDeleteFunc_asksFirst(t *testing.T) {
 	t.Parallel()
 
 	db := cascadeDatabase(t, "delete-asks-first")
@@ -230,10 +230,10 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 
 		return record.Buffer(ctx, txn, eventsource.ProcessEvent("test"))
 	}
-	// deleteThrough runs deleteOf through ExecuteDeleteFunc, and answers where each run of
+	// deleteThrough runs deleteOf as run says, and answers where each run of
 	// the function read.
-	deleteThrough := func(run DeleteRun, id string, kind *notingKind, everythingUnder bool, created string) (runs []string, err error) {
-		err = NewSpannerClient(db).ExecuteDeleteFunc(t.Context(), run, func(ctx context.Context, txn ReadWriteTransaction) error {
+	deleteThrough := func(run requestRun, id string, kind *notingKind, everythingUnder bool, created string) (runs []string, err error) {
+		err = run(t.Context(), NewSpannerClient(db), func(ctx context.Context, txn ReadWriteTransaction) error {
 			at, _ := readsAt(t, txn.SpannerReadOnlyTransaction())
 			runs = append(runs, at)
 
@@ -289,7 +289,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	name := "a delete that asks of a project with rows under it"
 	questionRule.reset(false)
 	kind := &notingKind{rows: 1, calls: nil}
-	runs, err := deleteThrough(DeleteRunAsks, "asks", kind, false, "")
+	runs, err := deleteThrough(askFirst, "asks", kind, false, "")
 	asked(name, err)
 	rule, calls, snapshots := where(kind)
 	check(name, runs, []string{"read-only"}, "where each run of the function read")
@@ -304,7 +304,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	name = "a delete that asks of a project with nothing under it"
 	questionRule.reset(false)
 	kind = &notingKind{rows: 0, calls: nil}
-	runs, err = deleteThrough(DeleteRunAsks, "empty", kind, false, "")
+	runs, err = deleteThrough(askFirst, "empty", kind, false, "")
 	if err != nil {
 		t.Errorf("%s error = %v, want the project deleted", name, err)
 	}
@@ -319,7 +319,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	questionRule.reset(true)
 	kind = &notingKind{rows: 1, calls: nil}
 	const refusal = "A task that is being worked on can't be deleted."
-	runs, err = deleteThrough(DeleteRunAsks, "refused", kind, false, "")
+	runs, err = deleteThrough(askFirst, "refused", kind, false, "")
 	if statusOf(err) != http.StatusBadRequest || httpio.Message(err) != refusal {
 		t.Errorf("%s = %v (%q), want a 400 saying %q", name, err, httpio.Message(err), refusal)
 	}
@@ -334,7 +334,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	name = "a delete told to take the rows, run asking"
 	questionRule.reset(false)
 	kind = &notingKind{rows: 1, calls: nil}
-	runs, err = deleteThrough(DeleteRunAsks, "takes", kind, true, "")
+	runs, err = deleteThrough(askFirst, "takes", kind, true, "")
 	if err != nil {
 		t.Errorf("%s error = %v, want the rows taken", name, err)
 	}
@@ -348,7 +348,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	name = "a create beside a delete that asks of a project with rows under it"
 	questionRule.reset(false)
 	besideRule.reset(false)
-	runs, err = deleteThrough(DeleteRunAsks, "beside", &notingKind{rows: 1, calls: nil}, false, "beside-new")
+	runs, err = deleteThrough(askFirst, "beside", &notingKind{rows: 1, calls: nil}, false, "beside-new")
 	asked(name, err)
 	check(name, runs, []string{"read-only"}, "where each run of the function read")
 	if at := readAt(besideRule); len(at) != 0 {
@@ -360,7 +360,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	}
 	name = "a create beside a delete that asks of a project with nothing under it"
 	besideRule.reset(false)
-	runs, err = deleteThrough(DeleteRunAsks, "beside-empty", &notingKind{rows: 0, calls: nil}, false, "beside-empty-new")
+	runs, err = deleteThrough(askFirst, "beside-empty", &notingKind{rows: 0, calls: nil}, false, "beside-empty-new")
 	if err != nil {
 		t.Errorf("%s error = %v, want the project deleted and the other made", name, err)
 	}
@@ -375,7 +375,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	name = "a delete that asks of a project with rows under it, run without asking first"
 	questionRule.reset(false)
 	kind = &notingKind{rows: 1, calls: nil}
-	runs, err = deleteThrough(DeleteRunPlain, "inside", kind, false, "")
+	runs, err = deleteThrough(openAt(Serializable), "inside", kind, false, "")
 	asked(name, err)
 	rule, calls, _ = where(kind)
 	check(name, runs, []string{"in the save"}, "where each run of the function read")
@@ -400,7 +400,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 	name = "a delete of a task, which takes nothing with it, run asking"
 	plainRule := &questionRuleNotes{}
 	runs = nil
-	err = NewSpannerClient(db).ExecuteDeleteFunc(t.Context(), DeleteRunAsks, func(ctx context.Context, txn ReadWriteTransaction) error {
+	err = NewSpannerClient(db).AskDeleteFunc(t.Context(), func(ctx context.Context, txn ReadWriteTransaction) error {
 		at, _ := readsAt(t, txn.SpannerReadOnlyTransaction())
 		runs = append(runs, at)
 		task := NewPatchSet(NewMetadata[roundTask]()).SetPatchType(DeletePatchType)
@@ -420,7 +420,7 @@ func TestExecuteDeleteFunc_asksFirst(t *testing.T) {
 
 	// 9. A write buffered straight on the transaction of the first run.
 	name = "a write buffered straight on the transaction of the first run"
-	err = NewSpannerClient(db).ExecuteDeleteFunc(t.Context(), DeleteRunAsks, func(_ context.Context, txn ReadWriteTransaction) error {
+	err = NewSpannerClient(db).AskDeleteFunc(t.Context(), func(_ context.Context, txn ReadWriteTransaction) error {
 		direct := NewPatchSet(NewMetadata[questionProject]()).SetPatchType(CreatePatchType)
 		direct.SetKey("ID", "direct-new")
 		if err := txn.BufferMap(direct, map[string]any{"Id": "direct-new"}); err != nil {
@@ -480,7 +480,7 @@ func (failingKind) Take(context.Context, ReadWriteTransaction, int, ...eventsour
 	return 0, 0, false, errors.New("the notes cannot be taken")
 }
 
-// tokenDelete is one delete of a request run through ExecuteDeleteFunc: of the project id,
+// tokenDelete is one delete of a request run by runTokenDeletes: of the project id,
 // on the token (DeleteWithToken; empty for a delete that asks), or on code's word, handed
 // the kind where there is one, with the remove's size and time and the stand-in for the
 // database's refusal (PatchSet.deleteRefuses) where the test sets them.
@@ -502,14 +502,30 @@ type tokenRun struct {
 	err   error
 }
 
-// runTokenDeletes runs the deletes in one function through ExecuteDeleteFunc on the
-// context, run as how says (DeleteRunOf); dryRun ends the function with ErrDryRun once it
-// buffered them.
-func runTokenDeletes[R Resourcer](t *testing.T, db *spanner.Client, ctx context.Context, how DeleteRun, dryRun bool, deletes ...tokenDelete) *tokenRun {
+// requestRun is how a test runs a request's function on the client, as a generated
+// handler chooses (RemovesIn): by AskDeleteFunc where a remove asks, or by ExecuteFuncWith
+// at a level.
+type requestRun func(ctx context.Context, client *SpannerClient, f func(ctx context.Context, txn ReadWriteTransaction) error) error
+
+// askFirst runs a request's function by AskDeleteFunc.
+func askFirst(ctx context.Context, client *SpannerClient, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
+	return client.AskDeleteFunc(ctx, f)
+}
+
+// openAt runs a request's function by ExecuteFuncWith at the level.
+func openAt(level IsolationLevel) requestRun {
+	return func(ctx context.Context, client *SpannerClient, f func(ctx context.Context, txn ReadWriteTransaction) error) error {
+		return client.ExecuteFuncWith(ctx, level, f)
+	}
+}
+
+// runTokenDeletes runs the deletes in one function on the context, as how says (askFirst,
+// or openAt a level); dryRun ends the function with ErrDryRun once it buffered them.
+func runTokenDeletes[R Resourcer](t *testing.T, db *spanner.Client, ctx context.Context, how requestRun, dryRun bool, deletes ...tokenDelete) *tokenRun {
 	t.Helper()
 
 	run := &tokenRun{runs: nil, lefts: nil, err: nil}
-	run.err = NewSpannerClient(db).ExecuteDeleteFunc(ctx, how, func(ctx context.Context, txn ReadWriteTransaction) error {
+	run.err = how(ctx, NewSpannerClient(db), func(ctx context.Context, txn ReadWriteTransaction) error {
 		at, _ := readsAt(t, txn.SpannerReadOnlyTransaction())
 		run.runs = append(run.runs, at)
 		run.lefts = nil
@@ -591,7 +607,7 @@ func tokenRows(t *testing.T, db *spanner.Client) int64 {
 	return roundCount(t, db, "SELECT COUNT(*) FROM DeleteTokens WHERE @project = @project", "")
 }
 
-// TestExecuteDeleteFunc_token holds, over the emulator, a request's delete of a project
+// TestAskDeleteFunc_token holds, over the emulator, a request's delete of a project
 // that goes on the token its question gave (PatchSet.DeleteWithToken). The question,
 // asked on a context that carries a session, writes the token's row and answers it beside
 // its count; a delete on the token takes everything with no rule, count or check asked
@@ -603,7 +619,7 @@ func tokenRows(t *testing.T, db *spanner.Client) int64 {
 // a dry run keeps it. A context with no session is given no token. A delete on code's
 // word goes as it always did, asking everything in every remove, and reads or writes no
 // token. Two deletes in one request, one on its token, ask the other's question alone.
-func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case after another, each over the one database
+func TestAskDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case after another, each over the one database
 	t.Parallel()
 
 	db := cascadeDatabase(t, "delete-token")
@@ -665,7 +681,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	}
 	ask := func(ctx context.Context, project string, kind TakenKind) string {
 		t.Helper()
-		run := runTokenDeletes[tokenProject](t, db, ctx, DeleteRunAsks, false, tokenDelete{id: project, kind: kind})
+		run := runTokenDeletes[tokenProject](t, db, ctx, askFirst, false, tokenDelete{id: project, kind: kind})
 		notes := 0
 		if kind != nil {
 			notes = 1
@@ -688,7 +704,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	name := "the question"
 	tokenRule.reset(false)
 	kind := &notingKind{rows: 1, calls: nil}
-	run := runTokenDeletes[tokenProject](t, db, ada, DeleteRunAsks, false, tokenDelete{id: "asked", kind: kind})
+	run := runTokenDeletes[tokenProject](t, db, ada, askFirst, false, tokenDelete{id: "asked", kind: kind})
 	token := asked(name, question(2, 1), run.err)
 	check(name, questionRecords(t, run.err), int64(3), "the records the question counted")
 	check(name, run.runs, []string{"read-only"}, "where each run of the function read")
@@ -709,7 +725,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	name = "a delete on the token"
 	tokenRule.reset(false)
 	kind.calls = nil
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "asked", token: token, kind: kind})
+	run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "asked", token: token, kind: kind})
 	if run.err != nil {
 		t.Fatalf("%s: error = %v", name, run.err)
 	}
@@ -729,7 +745,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	// 3. No token.
 	name = "a delete with no token"
 	tokenRule.reset(false)
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunAsks, false, tokenDelete{id: "none"})
+	run = runTokenDeletes[tokenProject](t, db, ada, askFirst, false, tokenDelete{id: "none"})
 	asked(name, question(2, 0), run.err)
 	check(name, run.runs, []string{"read-only"}, "where each run of the function read")
 	rule := tokenRule.noted()
@@ -762,7 +778,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 		{name: "an id no row has", token: "no-such-token"},
 	} {
 		name = "a delete on " + tt.name + " token"
-		run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "four", token: tt.token})
+		run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "four", token: tt.token})
 		if next := asked(name, question(2, 0), run.err); next == tt.token {
 			t.Errorf("%s: the question gave the token again, want a new one", name)
 		}
@@ -773,7 +789,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	// 5. A token that does not hold, while the rule refuses.
 	name = "a delete on a token that does not hold, refused by its rule"
 	tokenRule.reset(true)
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "refused", token: "no-such-token"})
+	run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "refused", token: "no-such-token"})
 	if want := "A task that is being worked on can't be deleted."; statusOf(run.err) != http.StatusBadRequest || httpio.Message(run.err) != want {
 		t.Errorf("%s = %v (%q), want a 400 saying %q", name, run.err, httpio.Message(run.err), want)
 	}
@@ -788,7 +804,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	size := tokenWriteMutations + recordCost + 3*taskCost - 1
 	expires := readToken(t, db, token).ExpiresAt
 	for remove, want := range []*DeleteLeft{{Deleted: 2}, {Deleted: 2}, nil} {
-		run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "several", token: token, size: size})
+		run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "several", token: token, size: size})
 		if run.err != nil {
 			t.Fatalf("%s: remove %d: error = %v", name, remove+1, run.err)
 		}
@@ -814,11 +830,11 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	name = "a remove that fails"
 	token = ask(ada, "fails", failingKind{})
 	size = tokenWriteMutations + recordCost + 2*taskCost
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
+	run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
 	if run.err != nil {
 		t.Fatalf("%s: the first remove: error = %v", name, run.err)
 	}
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
+	run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
 	if run.err == nil || !strings.Contains(run.err.Error(), "the notes cannot be taken") {
 		t.Errorf("%s: the second remove's error = %v, want the kind's", name, run.err)
 	}
@@ -826,13 +842,13 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	if readToken(t, db, token) != nil {
 		t.Errorf("%s: the token's row is there, want it deleted after the failed remove", name)
 	}
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
+	run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "fails", token: token, kind: failingKind{}, size: size})
 	asked(name+", sent again", "Delete this project and everything under it: 1 task, 1 note. This can't be undone.", run.err)
 
 	// 8. A dry run.
 	name = "a dry run on a token"
 	token = ask(ada, "dry", nil)
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, true, tokenDelete{id: "dry", token: token})
+	run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), true, tokenDelete{id: "dry", token: token})
 	if !errors.Is(run.err, ErrDryRun) {
 		t.Errorf("%s: error = %v, want ErrDryRun", name, run.err)
 	}
@@ -843,7 +859,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 
 	// A dry run of a request that asks and has nothing to ask runs in the save too.
 	name = "a dry run that asks about a project with nothing under it"
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunAsks, true, tokenDelete{id: "bare"})
+	run = runTokenDeletes[tokenProject](t, db, ada, askFirst, true, tokenDelete{id: "bare"})
 	if !errors.Is(run.err, ErrDryRun) {
 		t.Errorf("%s: error = %v, want ErrDryRun", name, run.err)
 	}
@@ -853,12 +869,12 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	// 9. No session.
 	name = "a question with no session"
 	before := tokenRows(t, db)
-	run = runTokenDeletes[tokenProject](t, db, t.Context(), DeleteRunAsks, false, tokenDelete{id: "nosession"})
+	run = runTokenDeletes[tokenProject](t, db, t.Context(), askFirst, false, tokenDelete{id: "nosession"})
 	if statusOf(run.err) != http.StatusPreconditionRequired || tokenOf(t, run.err) != "" {
 		t.Errorf("%s = %v with the token %q, want a 428 with none", name, run.err, tokenOf(t, run.err))
 	}
 	check(name, tokenRows(t, db), before, "the rows of DeleteTokens")
-	run = runTokenDeletes[tokenProject](t, db, t.Context(), DeleteRunSave, false, tokenDelete{id: "nosession", token: ask(ada, "nosession", nil)})
+	run = runTokenDeletes[tokenProject](t, db, t.Context(), openAt(RepeatableRead), false, tokenDelete{id: "nosession", token: ask(ada, "nosession", nil)})
 	if statusOf(run.err) != http.StatusPreconditionRequired || tokenOf(t, run.err) != "" {
 		t.Errorf("%s, a delete on a token = %v with the token %q, want a 428 with none", name, run.err, tokenOf(t, run.err))
 	}
@@ -885,7 +901,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 					counted++
 				}
 			}
-			run = runTokenDeletes[tokenProject](t, db, tt.ctx, DeleteRunPlain, false, tokenDelete{id: tt.project, code: true, kind: kind, size: size})
+			run = runTokenDeletes[tokenProject](t, db, tt.ctx, openAt(Serializable), false, tokenDelete{id: tt.project, code: true, kind: kind, size: size})
 			if run.err != nil {
 				t.Fatalf("%s: remove %d: error = %v", name, remove, run.err)
 			}
@@ -905,7 +921,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 		check(name, tokenRows(t, db), before, "the rows of DeleteTokens")
 	}
 	name = "code's word, with an invoice under the project"
-	run = runTokenDeletes[invoicedRoundProject](t, db, ada, DeleteRunPlain, false, tokenDelete{id: "invoiced", code: true})
+	run = runTokenDeletes[invoicedRoundProject](t, db, ada, openAt(Serializable), false, tokenDelete{id: "invoiced", code: true})
 	if want := "This project has 1 invoice, so it can't be deleted."; statusOf(run.err) != http.StatusConflict || httpio.Message(run.err) != want {
 		t.Errorf("%s = %v (%q), want a 409 saying %q", name, run.err, httpio.Message(run.err), want)
 	}
@@ -915,7 +931,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	name = "a delete on its token beside one that asks"
 	token = ask(ada, "pair-a", nil)
 	tokenRule.reset(false)
-	run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunAsks, false, tokenDelete{id: "pair-a", token: token}, tokenDelete{id: "pair-b"})
+	run = runTokenDeletes[tokenProject](t, db, ada, askFirst, false, tokenDelete{id: "pair-a", token: token}, tokenDelete{id: "pair-b"})
 	given := asked(name, question(3, 0), run.err)
 	if stored := readToken(t, db, given); stored == nil || stored.RowKey != rowMatchKey(KeySet{}.Add("ID", "pair-b")) {
 		t.Errorf("%s: the token given is %+v, want one for the project that asks", name, stored)
@@ -931,7 +947,7 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	expires = readToken(t, db, token).ExpiresAt
 	for i, want := range []*DeleteLeft{{Deleted: 2}, {Deleted: 3}, nil} {
 		remove := i + 1
-		run = runTokenDeletes[tokenProject](t, db, ada, DeleteRunSave, false, tokenDelete{id: "timed", token: token, removeTime: time.Nanosecond})
+		run = runTokenDeletes[tokenProject](t, db, ada, openAt(RepeatableRead), false, tokenDelete{id: "timed", token: token, removeTime: time.Nanosecond})
 		if run.err != nil {
 			t.Fatalf("%s: remove %d: error = %v", name, remove, run.err)
 		}
@@ -950,13 +966,13 @@ func TestExecuteDeleteFunc_token(t *testing.T) { //nolint:maintidx // one case a
 	}
 }
 
-// TestExecuteDeleteFunc_tokenAcrossDescents holds, over the emulator, several removes on one
+// TestAskDeleteFunc_tokenAcrossDescents holds, over the emulator, several removes on one
 // token of a project whose tasks sit 25 deep in three chains, with the tests' stand-in for
 // the database's refusal of a statement that joins too many tables (joinLimit): the
 // question counts every task and gives the token; every remove on it deletes only tasks
 // with nothing under them; the removes delete as many as the question counted, and the
 // record and the token go in the last.
-func TestExecuteDeleteFunc_tokenAcrossDescents(t *testing.T) {
+func TestAskDeleteFunc_tokenAcrossDescents(t *testing.T) {
 	t.Parallel()
 
 	db := cascadeDatabase(t, "delete-token-deep")
@@ -979,7 +995,7 @@ func TestExecuteDeleteFunc_tokenAcrossDescents(t *testing.T) {
 	})
 	limit := joinLimit(8, false)
 
-	run := runTokenDeletes[roundProject](t, db, ctx, DeleteRunAsks, false, tokenDelete{id: "tall", refuses: limit})
+	run := runTokenDeletes[roundProject](t, db, ctx, askFirst, false, tokenDelete{id: "tall", refuses: limit})
 	if want := "Delete this project and everything under it: 75 tasks. This can't be undone."; statusOf(run.err) != http.StatusPreconditionRequired || httpio.Message(run.err) != want {
 		t.Fatalf("the question = %v (%q), want a 428 saying %q", run.err, httpio.Message(run.err), want)
 	}
@@ -989,7 +1005,7 @@ func TestExecuteDeleteFunc_tokenAcrossDescents(t *testing.T) {
 	// The token's write, the record and ten tasks.
 	size := tokenWriteMutations + 1 + 10*(rowDeleteMutations+ChangeRecordMutations(eventsource.ProcessEvent("test")))
 	for remove := 1; remove <= 20; remove++ {
-		run = runTokenDeletes[roundProject](t, db, ctx, DeleteRunSave, false, tokenDelete{id: "tall", token: token, size: size, refuses: limit})
+		run = runTokenDeletes[roundProject](t, db, ctx, openAt(RepeatableRead), false, tokenDelete{id: "tall", token: token, size: size, refuses: limit})
 		if run.err != nil {
 			t.Fatalf("remove %d: error = %v", remove, run.err)
 		}

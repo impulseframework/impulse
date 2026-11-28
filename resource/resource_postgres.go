@@ -67,9 +67,14 @@ func (c *PostgresClient) ExecuteFunc(_ context.Context, _ func(ctx context.Conte
 	panic("ExecuteFunc() not implemented for PostgresClient")
 }
 
-// ExecuteDeleteFunc panics, as ExecuteFunc does: PostgreSQL has no write path.
-func (c *PostgresClient) ExecuteDeleteFunc(_ context.Context, _ DeleteRun, _ func(ctx context.Context, _ ReadWriteTransaction) error) error {
-	panic("ExecuteDeleteFunc() not implemented for PostgresClient")
+// ExecuteFuncWith panics, as ExecuteFunc does: PostgreSQL has no write path.
+func (c *PostgresClient) ExecuteFuncWith(_ context.Context, _ IsolationLevel, _ func(ctx context.Context, _ ReadWriteTransaction) error) error {
+	panic("ExecuteFuncWith() not implemented for PostgresClient")
+}
+
+// AskDeleteFunc panics, as ExecuteFunc does: PostgreSQL has no write path.
+func (c *PostgresClient) AskDeleteFunc(_ context.Context, _ func(ctx context.Context, _ ReadWriteTransaction) error) error {
+	panic("AskDeleteFunc() not implemented for PostgresClient")
 }
 
 // ReadOnlyTransaction returns a ReadOnlyTransaction that can be used for multiple reads from the database.

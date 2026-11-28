@@ -892,10 +892,10 @@ func (p *{{ .Resource.Name }}DeletePatch) registerValidateFunc() {
 // record written and its files released. It takes the kinds handed to the delete as well
 // (DeleteAlso). The grant to delete the {{ .Resource.Name }} answers for them all. Without it, a delete of a {{ .Resource.Name }} that has such rows deletes
 // nothing and is answered with the question a person is asked first
-// (httpio.HasPreconditionRequired). Where the rows cost more than one save takes, the
-// delete takes what fits, deepest first, and Left answers the rows that save deleted:
+// (httpio.HasPreconditionRequired). Where the rows cost more than one remove takes, the
+// delete takes what fits, deepest first, and Left answers the rows that remove deleted:
 // buffer the delete again, in a transaction of its own, until Left answers nil.
-// It is for code that deletes outside a request, and every save of such a delete asks
+// It is for code that deletes outside a request, and every remove of such a delete asks
 // everything again before it takes a row: a request's delete goes on the token its
 // question gave (WithDeleteToken).
 {{- else if .Resource.ApplicationCanName }}
@@ -905,10 +905,10 @@ func (p *{{ .Resource.Name }}DeletePatch) registerValidateFunc() {
 // the kinds handed to the delete as well (DeleteAlso). Without it, a delete of a
 // {{ .Resource.Name }} that has such rows deletes nothing and is answered with the question a
 // person is asked first (httpio.HasPreconditionRequired). Where the rows cost more than
-// one save takes, the delete takes what fits, deepest first, and Left answers the rows
-// that save deleted: buffer the delete again, in a transaction of its own, until Left
+// one remove takes, the delete takes what fits, deepest first, and Left answers the rows
+// that remove deleted: buffer the delete again, in a transaction of its own, until Left
 // answers nil.
-// It is for code that deletes outside a request, and every save of such a delete asks
+// It is for code that deletes outside a request, and every remove of such a delete asks
 // everything again before it takes a row: a request's delete goes on the token its
 // question gave (WithDeleteToken).
 {{- else }}
@@ -917,10 +917,10 @@ func (p *{{ .Resource.Name }}DeletePatch) registerValidateFunc() {
 // delete would delete it. It takes the kinds handed to the delete as well (DeleteAlso).
 // Without it, a delete of a {{ .Resource.Name }} that has such rows
 // deletes nothing and is answered with the question a person is asked first
-// (httpio.HasPreconditionRequired). Where the rows cost more than one save takes, the
-// delete takes what fits, deepest first, and Left answers the rows that save deleted:
+// (httpio.HasPreconditionRequired). Where the rows cost more than one remove takes, the
+// delete takes what fits, deepest first, and Left answers the rows that remove deleted:
 // buffer the delete again, in a transaction of its own, until Left answers nil.
-// It is for code that deletes outside a request, and every save of such a delete asks
+// It is for code that deletes outside a request, and every remove of such a delete asks
 // everything again before it takes a row: a request's delete goes on the token its
 // question gave (WithDeleteToken).
 {{- end }}
@@ -940,7 +940,7 @@ func (p *{{ .Resource.Name }}DeletePatch) WithDeleteToken(token string) *{{ .Res
 }
 
 // Left is what the delete says once it is buffered (resource.DeleteLeft): the rows the
-// save deleted where rows are left under the {{ .Resource.Name }}, which stands until a save
+// remove deleted where rows are left under the {{ .Resource.Name }}, which stands until a remove
 // takes the last of them; nil where the delete finished, the {{ .Resource.Name }} with it.
 func (p *{{ .Resource.Name }}DeletePatch) Left() *resource.DeleteLeft {
 	return p.patchSet.DeleteLeft()
@@ -1072,7 +1072,7 @@ const (
 		}`
 
 	// deleteLeftKept is spliced into the delete of a record that takes rows, after the
-	// delete patch (patch, which the splice's place sets) is buffered: the rows its save
+	// delete patch (patch, which the splice's place sets) is buffered: the rows its remove
 	// deleted where rows are left under its record (DeletePatch.Left) are added to those of
 	// the request's other deletes (left, declared before the transaction), which the
 	// handler answers 202 with.
@@ -1087,7 +1087,7 @@ const (
 	// open pages are told: a request with a delete that left rows under its record
 	// answers 202 with the rows its deletes took (deleteLeftKept).
 	deleteLeftAnswered = `if left != nil {
-			// A delete that took what fits one save answers the rows it deleted: the same
+			// A delete that took what fits one remove answers the rows it deleted: the same
 			// request, sent again, goes on.
 			return httpio.NewEncoder(w).StatusCodeWithBody(http.StatusAccepted, left)
 		}`
@@ -1158,7 +1158,7 @@ const (
 	// whose management opens a tenant to its directory's people records the tenant's
 	// sign-in acts (resourceGenerator.directoryRemovalRecorder): the removal is recorded
 	// in that auth's audit log, in the delete's transaction, as the record's other write
-	// paths record theirs. A delete that takes rows under the record records it in the save
+	// paths record theirs. A delete that takes rows under the record records it in the remove
 	// that deletes the row (patch.Left nil). The splice reads the accessor of the auth's
 	// identity client as its dot, and the receiver as $.ReceiverName.
 	directoryRemovalRecorded = `// The directory's removal is recorded in the audit log of the auth whose people
@@ -3953,19 +3953,27 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ Pluralize .Resource.Name }
 
 		// A remove that does not bring the token its question gave asks first: the request
 		// is then run with no read-write transaction open, and one is opened only where
-		// there was nothing to ask. A request that holds nothing but removes that bring
-		// their tokens is a save of a delete, and its transaction is opened at repeatable
-		// read (resource.Executor.ExecuteDeleteFunc).
-		deleteRun, err := resource.DeleteRunOf(r)
+		// there was nothing to ask (resource.Executor.AskDeleteFunc). Any other request is
+		// run in one transaction (resource.Executor.ExecuteFuncWith): at repeatable read
+		// where it holds nothing but removes that bring their tokens, which then lock
+		// nothing they read, and serializable otherwise.
+		asks, level, err := resource.RemovesIn(r)
 		if err != nil {
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
+		}
+		execute := func(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+			if asks {
+				return {{ .ReceiverName }}.ResourceClient().AskDeleteFunc(ctx, f)
+			}
+
+			return {{ .ReceiverName }}.ResourceClient().ExecuteFuncWith(ctx, level, f)
 		}
 		{{- end }}
 
 		// The rows the transaction writes are collected for the live pages, published
 		// once the commit lands and before the answer.
 		ctx, touched := resource.CollectTouchedRows(ctx)
-		if err := {{ .ReceiverName }}.ResourceClient().{{ if .Resource.TakesRowsUnder }}ExecuteDeleteFunc(ctx, deleteRun, {{ else }}ExecuteFunc(ctx, {{ end }}func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		if err := {{ if .Resource.TakesRowsUnder }}execute(ctx, {{ else }}{{ .ReceiverName }}.ResourceClient().ExecuteFunc(ctx, {{ end }}func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 			{{- if $PrimaryKeyIsGeneratedUUID }}
 			resp = response{}
 			{{- end }}
@@ -4226,12 +4234,20 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .HandlerName }}() http.Han
 
 		// A remove that does not bring the token its question gave asks first: the request
 		// is then run with no read-write transaction open, and one is opened only where
-		// there was nothing to ask. A request that holds nothing but removes that bring
-		// their tokens is a save of a delete, and its transaction is opened at repeatable
-		// read (resource.Executor.ExecuteDeleteFunc).
-		deleteRun, err := resource.DeleteRunOf(r)
+		// there was nothing to ask (resource.Executor.AskDeleteFunc). Any other request is
+		// run in one transaction (resource.Executor.ExecuteFuncWith): at repeatable read
+		// where it holds nothing but removes that bring their tokens, which then lock
+		// nothing they read, and serializable otherwise.
+		asks, level, err := resource.RemovesIn(r)
 		if err != nil {
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
+		}
+		execute := func(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+			if asks {
+				return {{ .ReceiverName }}.ResourceClient().AskDeleteFunc(ctx, f)
+			}
+
+			return {{ .ReceiverName }}.ResourceClient().ExecuteFuncWith(ctx, level, f)
 		}
 		{{- end }}
 
@@ -4239,7 +4255,7 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .HandlerName }}() http.Han
 		// once the commit lands and before the answer, each under the domain its
 		// operation was decoded in.
 		ctx, touched := resource.CollectTouchedRows(ctx)
-		if err := {{ .ReceiverName }}.ResourceClient().{{ if .TakesRowsUnder }}ExecuteDeleteFunc(ctx, deleteRun, {{ else }}ExecuteFunc(ctx, {{ end }}func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		if err := {{ if .TakesRowsUnder }}execute(ctx, {{ else }}{{ .ReceiverName }}.ResourceClient().ExecuteFunc(ctx, {{ end }}func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 			resp = response{}
 			{{- if .HasTenant }}
 			tenantsWritten = false
@@ -6517,7 +6533,21 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .RPCMethod.Name }}() http.
 			if err != nil {
 				return httpio.NewEncoder(w).ClientMessage(ctx, err)
 			}
-			if err := {{ $.ReceiverName }}.ResourceClient().{{ if .RPCMethod.DeleteToken }}ExecuteDeleteFunc(ctx, resource.DeleteRunOfToken(p.{{ .RPCMethod.DeleteToken }}), {{ else }}ExecuteFunc(ctx, {{ end }}func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+			{{- if .RPCMethod.DeleteToken }}
+			// Called without its token, the method asks its delete's question first, with no
+			// read-write transaction open (resource.Executor.AskDeleteFunc). Called with it,
+			// the method is removing, and its whole transaction is opened at repeatable read
+			// (resource.Executor.ExecuteFuncWith): what it reads there is not locked against
+			// other writers.
+			execute := func(ctx context.Context, f func(ctx context.Context, txn resource.ReadWriteTransaction) error) error {
+				if p.{{ .RPCMethod.DeleteToken }} == "" {
+					return {{ $.ReceiverName }}.ResourceClient().AskDeleteFunc(ctx, f)
+				}
+
+				return {{ $.ReceiverName }}.ResourceClient().ExecuteFuncWith(ctx, resource.RepeatableRead, f)
+			}
+			{{- end }}
+			if err := {{ if .RPCMethod.DeleteToken }}execute(ctx, {{ else }}{{ $.ReceiverName }}.ResourceClient().ExecuteFunc(ctx, {{ end }}func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 				{{- template "rpcTargetFrame" $ }}
 				{{- template "rpcReadWarning" $ }}
 				{{- if .RPCMethod.Answers -}}
