@@ -459,7 +459,7 @@ component renders the sentence with the wait, "Too many attempts. Try again in 1
 leaves the form, or the pending step, where it is for the retry. A pending step, entered with `?pending=` or answered
 to a password sign-in, is read from the pending status route and takes the list's place: for a
 confirmation, the password form of the user the sign-in matched, posting to the confirmation route,
-with a cancel that returns to the list and emits `cancelled` (where the list names no confirmation
+with a cancel that returns to the list and emits `canceled` (where the list names no confirmation
 route, as on a server with no password sign-in, the step shows one sentence saying the sign-in
 cannot be finished here and the cancel, and no form); a step the server names a page for
 (a pending hook's `redirectUrl`) sends the browser there. A step that has expired returns to the
@@ -622,7 +622,7 @@ until the reads have answered, so a person found signed in goes straight on to w
 for (the address confirmed, the invitation to accept as they are, the pending step), or with
 nothing in the URL is offered Continue and Sign out, and is never shown a form to fill in; the form
 shows only to a person the session read finds signed out.
-Canceling the account form or the sign-up shows the list again and emits `cancelled`.
+Canceling the account form or the sign-up shows the list again and emits `canceled`.
 
 ## Signing out
 
