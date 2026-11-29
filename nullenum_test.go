@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"cloud.google.com/go/spanner"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -121,8 +122,52 @@ func TestNullEnum_DecodeSpanner_int(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "Invalid type",
-			input:   "123",
+			name:    "digits in a string, as the client hands an INT64",
+			input:   "44",
+			want:    NullEnum[namedType]{Value: 44, Valid: true},
+			wantErr: false,
+		},
+		{
+			name:    "a negative number in a string",
+			input:   "-7",
+			want:    NullEnum[namedType]{Value: -7, Valid: true},
+			wantErr: false,
+		},
+		{
+			name:    "a nil *string, as the client hands a NULL INT64",
+			input:   (*string)(nil),
+			want:    NullEnum[namedType]{Value: 0, Valid: false},
+			wantErr: false,
+		},
+		{
+			name:    "a *string to digits",
+			input:   new("44"),
+			want:    NullEnum[namedType]{Value: 44, Valid: true},
+			wantErr: false,
+		},
+		{
+			name:    "a string that is no number",
+			input:   "abc",
+			wantErr: true,
+		},
+		{
+			name:    "an empty string",
+			input:   "",
+			wantErr: true,
+		},
+		{
+			name:    "a string with a fraction",
+			input:   "4.5",
+			wantErr: true,
+		},
+		{
+			name:    "a string past int64",
+			input:   "9223372036854775808",
+			wantErr: true,
+		},
+		{
+			name:    "a type it does not take",
+			input:   true,
 			wantErr: true,
 		},
 	}
@@ -198,8 +243,52 @@ func TestNullEnum_DecodeSpanner_int64(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "Invalid type",
-			input:   "123",
+			name:    "digits in a string, as the client hands an INT64",
+			input:   "44",
+			want:    NullEnum[namedType]{Value: 44, Valid: true},
+			wantErr: false,
+		},
+		{
+			name:    "a negative number in a string",
+			input:   "-7",
+			want:    NullEnum[namedType]{Value: -7, Valid: true},
+			wantErr: false,
+		},
+		{
+			name:    "a nil *string, as the client hands a NULL INT64",
+			input:   (*string)(nil),
+			want:    NullEnum[namedType]{Value: 0, Valid: false},
+			wantErr: false,
+		},
+		{
+			name:    "a *string to digits",
+			input:   new("44"),
+			want:    NullEnum[namedType]{Value: 44, Valid: true},
+			wantErr: false,
+		},
+		{
+			name:    "a string that is no number",
+			input:   "abc",
+			wantErr: true,
+		},
+		{
+			name:    "an empty string",
+			input:   "",
+			wantErr: true,
+		},
+		{
+			name:    "a string with a fraction",
+			input:   "4.5",
+			wantErr: true,
+		},
+		{
+			name:    "a string past int64",
+			input:   "9223372036854775808",
+			wantErr: true,
+		},
+		{
+			name:    "a type it does not take",
+			input:   true,
 			wantErr: true,
 		},
 	}
@@ -274,6 +363,97 @@ func TestNullEnum_DecodeSpanner_float64(t *testing.T) {
 			}
 			if !tt.wantErr && !reflect.DeepEqual(n, tt.want) {
 				t.Errorf("DecodeSpanner() = %+v, want %+v", n, tt.want)
+			}
+		})
+	}
+}
+
+// TestNullEnum_DecodeSpanner_spannerClient reads a NullEnum column through the
+// Spanner client's own row decoder, the one a list and a read of a resource use,
+// for a named type over each kind a NullEnum takes: a value written by
+// EncodeSpanner reads back valid, and the client's NULL of the column's type
+// reads back not valid.
+func TestNullEnum_DecodeSpanner_spannerClient(t *testing.T) {
+	t.Parallel()
+
+	type namedString string
+	type namedInt int
+	type namedInt64 int64
+	type namedFloat64 float64
+	type stringRecord struct{ Level NullEnum[namedString] }
+	type intRecord struct{ Level NullEnum[namedInt] }
+	type int64Record struct{ Level NullEnum[namedInt64] }
+	type float64Record struct{ Level NullEnum[namedFloat64] }
+
+	tests := []struct {
+		name   string
+		column any
+		dest   any
+		want   any
+	}{
+		{
+			name:   "a named string holding a value",
+			column: NullEnum[namedString]{Value: "active", Valid: true},
+			dest:   &stringRecord{},
+			want:   &stringRecord{Level: NullEnum[namedString]{Value: "active", Valid: true}},
+		},
+		{
+			name:   "a named string, NULL",
+			column: spanner.NullString{},
+			dest:   &stringRecord{},
+			want:   &stringRecord{},
+		},
+		{
+			name:   "a named int holding a value",
+			column: NullEnum[namedInt]{Value: 44, Valid: true},
+			dest:   &intRecord{},
+			want:   &intRecord{Level: NullEnum[namedInt]{Value: 44, Valid: true}},
+		},
+		{
+			name:   "a named int, NULL",
+			column: spanner.NullInt64{},
+			dest:   &intRecord{},
+			want:   &intRecord{},
+		},
+		{
+			name:   "a named int64 holding a value",
+			column: NullEnum[namedInt64]{Value: 44, Valid: true},
+			dest:   &int64Record{},
+			want:   &int64Record{Level: NullEnum[namedInt64]{Value: 44, Valid: true}},
+		},
+		{
+			name:   "a named int64, NULL",
+			column: spanner.NullInt64{},
+			dest:   &int64Record{},
+			want:   &int64Record{},
+		},
+		{
+			name:   "a named float64 holding a value",
+			column: NullEnum[namedFloat64]{Value: 44.2, Valid: true},
+			dest:   &float64Record{},
+			want:   &float64Record{Level: NullEnum[namedFloat64]{Value: 44.2, Valid: true}},
+		},
+		{
+			name:   "a named float64, NULL",
+			column: spanner.NullFloat64{},
+			dest:   &float64Record{},
+			want:   &float64Record{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			row, err := spanner.NewRow([]string{"Level"}, []any{tt.column})
+			if err != nil {
+				t.Fatalf("spanner.NewRow() error = %v", err)
+			}
+			if err := row.ToStruct(tt.dest); err != nil {
+				t.Fatalf("spanner.Row.ToStruct() error = %v", err)
+			}
+			if !reflect.DeepEqual(tt.dest, tt.want) {
+				t.Errorf("spanner.Row.ToStruct() = %+v, want %+v", tt.dest, tt.want)
 			}
 		})
 	}
