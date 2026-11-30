@@ -20,15 +20,16 @@ import (
 
 func (a *App) Sorties() http.HandlerFunc {
 	type sortie struct {
-		ID          impulse.UUID `json:"id"          index:"true"       perm:"-"`
-		MissionID   impulse.UUID `json:"missionId"   index:"true"`
-		ShipID      impulse.UUID `json:"shipId"      index:"true"`
-		PilotUserID string       `json:"pilotUserId"`
-		LaunchedAt  time.Time    `json:"launchedAt"`
-		ReturnedAt  *time.Time   `json:"returnedAt"`
-		Debrief     *string      `json:"debrief"`
-		MissionName *string      `json:"missionName" nameof:"MissionID" allow_filter:"true" search:"token=Title_Search;index=MissionsSearch;role=text;contains"`
-		ShipName    *string      `json:"shipName"    nameof:"ShipID"`
+		ID            impulse.UUID `json:"id"            index:"true"         perm:"-"`
+		MissionID     impulse.UUID `json:"missionId"     index:"true"`
+		ShipID        impulse.UUID `json:"shipId"        index:"true"`
+		PilotUserID   string       `json:"pilotUserId"`
+		LaunchedAt    time.Time    `json:"launchedAt"`
+		ReturnedAt    *time.Time   `json:"returnedAt"`
+		Debrief       *string      `json:"debrief"`
+		MissionName   *string      `json:"missionName"   nameof:"MissionID"   allow_filter:"true" search:"token=Title_Search;index=MissionsSearch;role=text;contains"`
+		ShipName      *string      `json:"shipName"      nameof:"ShipID"`
+		PilotUserName *string      `json:"pilotUserName" nameof:"PilotUserID"`
 	}
 
 	type response []map[string]any
@@ -128,15 +129,16 @@ func (a *App) Sorties() http.HandlerFunc {
 
 func (a *App) Sortie() http.HandlerFunc {
 	type response struct {
-		ID          impulse.UUID `json:"id"          index:"true"       perm:"-"`
-		MissionID   impulse.UUID `json:"missionId"`
-		ShipID      impulse.UUID `json:"shipId"`
-		PilotUserID string       `json:"pilotUserId"`
-		LaunchedAt  time.Time    `json:"launchedAt"`
-		ReturnedAt  *time.Time   `json:"returnedAt"`
-		Debrief     *string      `json:"debrief"`
-		MissionName *string      `json:"missionName" nameof:"MissionID"`
-		ShipName    *string      `json:"shipName"    nameof:"ShipID"`
+		ID            impulse.UUID `json:"id"            index:"true"         perm:"-"`
+		MissionID     impulse.UUID `json:"missionId"`
+		ShipID        impulse.UUID `json:"shipId"`
+		PilotUserID   string       `json:"pilotUserId"`
+		LaunchedAt    time.Time    `json:"launchedAt"`
+		ReturnedAt    *time.Time   `json:"returnedAt"`
+		Debrief       *string      `json:"debrief"`
+		MissionName   *string      `json:"missionName"   nameof:"MissionID"`
+		ShipName      *string      `json:"shipName"      nameof:"ShipID"`
+		PilotUserName *string      `json:"pilotUserName" nameof:"PilotUserID"`
 	}
 
 	decoder := NewQueryDecoder[resources.Sortie, response](a, accesstypes.Read)
@@ -215,15 +217,16 @@ func (a *App) Sortie() http.HandlerFunc {
 // SortieChangeHistory answers a page of one sortie's change records, newest first, to whoever may read the record, with the fields they may see on it. It answers 404 while the resource does not track its changes.
 func (a *App) SortieChangeHistory() http.HandlerFunc {
 	type response struct {
-		ID          impulse.UUID `json:"id"          index:"true"       perm:"-"`
-		MissionID   impulse.UUID `json:"missionId"`
-		ShipID      impulse.UUID `json:"shipId"`
-		PilotUserID string       `json:"pilotUserId"`
-		LaunchedAt  time.Time    `json:"launchedAt"`
-		ReturnedAt  *time.Time   `json:"returnedAt"`
-		Debrief     *string      `json:"debrief"`
-		MissionName *string      `json:"missionName" nameof:"MissionID"`
-		ShipName    *string      `json:"shipName"    nameof:"ShipID"`
+		ID            impulse.UUID `json:"id"            index:"true"         perm:"-"`
+		MissionID     impulse.UUID `json:"missionId"`
+		ShipID        impulse.UUID `json:"shipId"`
+		PilotUserID   string       `json:"pilotUserId"`
+		LaunchedAt    time.Time    `json:"launchedAt"`
+		ReturnedAt    *time.Time   `json:"returnedAt"`
+		Debrief       *string      `json:"debrief"`
+		MissionName   *string      `json:"missionName"   nameof:"MissionID"`
+		ShipName      *string      `json:"shipName"      nameof:"ShipID"`
+		PilotUserName *string      `json:"pilotUserName" nameof:"PilotUserID"`
 	}
 
 	decoder := NewQueryDecoder[resources.Sortie, response](a, accesstypes.Read)

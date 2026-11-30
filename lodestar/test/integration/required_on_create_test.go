@@ -21,7 +21,11 @@ import (
 func TestFlightLeadAddsASortie(t *testing.T) {
 	t.Parallel()
 
-	_, _, h := demoWorld(t)
+	ctx, db, h := demoWorld(t)
+	// A sortie's pilot is picked from Anvil's people (CrewSectorUsers), so the lead is made
+	// one of them in this database: their FlightLead's role in Anvil.
+	pilot := account(t, "lead")
+	seatInSector(ctx, t, db, pilot, "FlightLead", anvil)
 
 	provesGrant(t, crew.Roles(), "FlightLead", "Create", "Sorties", "state = 'underway'")
 
@@ -39,7 +43,7 @@ func TestFlightLeadAddsASortie(t *testing.T) {
 		return len(decodeRows(t, body))
 	}
 
-	const sortie = `{"missionId":%q,"shipId":"` + shipKingfisherID + `","pilotUserId":"lead","launchedAt":"2027-03-01T08:00:00Z"}`
+	sortie := `{"missionId":%q,"shipId":"` + shipKingfisherID + `","pilotUserId":"` + string(pilot) + `","launchedAt":"2027-03-01T08:00:00Z"}`
 
 	// The convoy is underway: the lead adds a sortie to it, with everything a sortie
 	// must be given.
@@ -63,7 +67,7 @@ func TestFlightLeadAddsASortie(t *testing.T) {
 
 	// Without the launch time the create cannot be completed, whoever sends it: the
 	// column takes no NULL and nothing fills it.
-	status, body = add(missionConvoyID, `{"missionId":%q,"shipId":"`+shipKingfisherID+`","pilotUserId":"lead"}`)
+	status, body = add(missionConvoyID, `{"missionId":%q,"shipId":"`+shipKingfisherID+`","pilotUserId":"`+string(pilot)+`"}`)
 	if status == http.StatusOK {
 		t.Errorf("a sortie with no launch time was created: %s", body)
 	}

@@ -1065,6 +1065,7 @@ export interface Sorties {
   debrief?: string;
   missionName?: string;
   shipName?: string;
+  pilotUserName?: string;
 }
 
 export interface SortieExpenses {
@@ -2896,12 +2897,12 @@ const resourceMap = defineResourceMap({
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'missionId', displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', enumeratedResource: Resources.Missions },
       { fieldName: 'shipId', displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', enumeratedResource: Resources.Ships },
-      { fieldName: 'pilotUserId', displayType: 'string', required: true, isIndex: false, maxLength: 36 },
+      { fieldName: 'pilotUserId', displayType: 'enumerated', required: true, isIndex: false, maxLength: 36, enumeratedResource: Resources.CrewSectorUsers },
       { fieldName: 'launchedAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'returnedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'debrief', displayType: 'string', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'missionName', of: 'missionId', filterable: 'withIndexed', search: ['contains'] }, { fieldName: 'shipName', of: 'shipId' }],
+    nameFields: [{ fieldName: 'missionName', of: 'missionId', filterable: 'withIndexed', search: ['contains'] }, { fieldName: 'shipName', of: 'shipId' }, { fieldName: 'pilotUserName', of: 'pilotUserId' }],
   },
   [Resources.SortieExpenses]: {
     route: 'sectors/{sectorID}/sortie-expenses',
