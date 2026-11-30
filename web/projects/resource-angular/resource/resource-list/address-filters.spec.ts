@@ -1,16 +1,104 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router, UrlTree } from '@angular/router';
 import { ColumnFilter } from '@impulseframework/resource-angular/grid';
 
 import {
+  entryFilters,
   filterQueryParams,
+  fragmentFilters,
   readAddressFilter,
   sameFilters,
   standingFilters,
+  withFragmentFilters,
   writeAddressFilter,
 } from './address-filters';
 
-// A list page's column filters as its address carries them: one `filter` query parameter a
-// filter, read back into the grid's filters, and of those the filters the list can show
-// the person, so a link never applies a filter nobody could see or clear.
+// A list page's column filters as its address carries them: one `filter=` part of the
+// fragment a filter, and a filter on a PII field in the page's history entry alone, read
+// back into the grid's filters, and of those the filters the list can show the person, so
+// a link never applies a filter nobody could see or clear.
+
+describe('fragmentFilters', () => {
+  const cases: { fragment: string | null; want: string[] }[] = [
+    { fragment: null, want: [] },
+    { fragment: '', want: [] },
+    { fragment: 'filter=status:eq:open', want: ['status:eq:open'] },
+    {
+      fragment: 'filter=status:eq:open&filter=dueOn:lt:2026-12-15T09:30',
+      want: ['status:eq:open', 'dueOn:lt:2026-12-15T09:30'],
+    },
+    { fragment: 'top&filter=status:eq:open', want: ['status:eq:open'] },
+    { fragment: 'filter=name:contains:Smith %26 Sons', want: ['name:contains:Smith & Sons'] },
+    { fragment: 'filter=rate:eq:5%25', want: ['rate:eq:5%'] },
+    { fragment: 'filter=code:eq:a%2526b', want: ['code:eq:a%26b'] },
+    { fragment: 'filter=note:eq:a=b', want: ['note:eq:a=b'] },
+    { fragment: 'filter=', want: [''] },
+    { fragment: 'filters=x&status:eq:open', want: [] },
+  ];
+  for (const tt of cases) {
+    it(`reads ${JSON.stringify(tt.fragment)}`, () => {
+      expect(fragmentFilters(tt.fragment)).toEqual(tt.want);
+    });
+  }
+
+  it('reads nothing from undefined', () => {
+    expect(fragmentFilters(undefined)).toEqual([]);
+  });
+});
+
+describe('withFragmentFilters', () => {
+  const cases: { fragment: string | null; texts: string[]; want: string | null }[] = [
+    { fragment: null, texts: [], want: null },
+    { fragment: '', texts: [], want: null },
+    { fragment: null, texts: ['status:eq:open'], want: 'filter=status:eq:open' },
+    { fragment: 'filter=a:eq:1', texts: ['b:eq:2', 'c:isnull'], want: 'filter=b:eq:2&filter=c:isnull' },
+    { fragment: 'top&filter=a:eq:1', texts: [], want: 'top' },
+    { fragment: 'top', texts: ['a:eq:1'], want: 'top&filter=a:eq:1' },
+    { fragment: null, texts: ['name:contains:Smith & Sons'], want: 'filter=name:contains:Smith %26 Sons' },
+    { fragment: null, texts: ['code:eq:a%26b'], want: 'filter=code:eq:a%2526b' },
+  ];
+  for (const tt of cases) {
+    it(`writes ${JSON.stringify(tt.texts)} into ${JSON.stringify(tt.fragment)}`, () => {
+      expect(withFragmentFilters(tt.fragment, tt.texts)).toBe(tt.want);
+    });
+  }
+
+  it('reads back through the router each text it writes', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const router = TestBed.inject(Router);
+    const texts = [
+      'name:contains:Smith & Sons',
+      'rate:eq:5%',
+      'code:eq:a%26b',
+      'note:eq:a=b',
+      'tag:eq:#7',
+      'sum:eq:1+1',
+      'title:contains:two words',
+      'quote:eq:"x"',
+    ];
+    const url = router.serializeUrl(new UrlTree(undefined, {}, withFragmentFilters(null, texts)));
+    expect(fragmentFilters(router.parseUrl(url).fragment)).toEqual(texts);
+  });
+});
+
+describe('entryFilters', () => {
+  const cases: { name: string; state: unknown; want: string[] }[] = [
+    { name: 'no state', state: undefined, want: [] },
+    { name: 'a null state', state: null, want: [] },
+    { name: 'a state without the key', state: {}, want: [] },
+    { name: 'a state whose key holds a string', state: { impulseListFilters: 'a:eq:1' }, want: [] },
+    {
+      name: 'a state whose key holds an array, its strings alone',
+      state: { impulseListFilters: ['a:eq:1', 7, 'b:isnull'] },
+      want: ['a:eq:1', 'b:isnull'],
+    },
+  ];
+  for (const tt of cases) {
+    it(`reads ${tt.name}`, () => {
+      expect(entryFilters(tt.state)).toEqual(tt.want);
+    });
+  }
+});
 
 describe('readAddressFilter', () => {
   const read: { text: string; want: ColumnFilter }[] = [
