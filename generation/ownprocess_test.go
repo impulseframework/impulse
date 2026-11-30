@@ -45,6 +45,10 @@ var ownProcessStartDir, ownProcessStartDirErr = os.Getwd()
 // calls it, and in the process started for the test the subtests run one after
 // another, in its one working directory.
 //
+// The go command keeps a passed run and shows it again, marked (cached), while the files
+// the test process read are unchanged, and it does not see what a process started here
+// reads. After changing a fixture that only such a test loads, run with -count=1.
+//
 // To step through such a test in a debugger, set IMPULSE_TEST_OWN_PROCESS to the
 // test's name: it then runs in the process the debugger started.
 func ownProcess(t *testing.T) bool {
