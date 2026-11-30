@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// newStore makes a database with the shipped migrations and returns the store over it
+// newStore makes a database with the shipped migration and returns the store over it
 // with the client the test reads behind the store's back.
 func newStore(ctx context.Context, t *testing.T) (*spannerstore.Store, *spanner.Client) {
 	t.Helper()

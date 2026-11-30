@@ -9,7 +9,7 @@ import (
 // Store keeps the module's own state between requests: the registrations, the sign-in
 // requests and their codes, the access tokens the userinfo endpoint answers for, the
 // signing keys, and the log. The Spanner implementation is in the spannerstore package;
-// its tables are the migrations under schema/spanner/migrations.
+// its tables are created by the migration under schema/spanner/migrations.
 type Store interface {
 	// PutRegistration writes a registration, replacing one under the same client ID.
 	PutRegistration(ctx context.Context, reg *Registration) error

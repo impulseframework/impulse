@@ -1,8 +1,8 @@
 -- Lodestar's schema as one migration. It grew through sixty migrations until 2026-11-02;
 -- on a real Cloud Spanner instance each was a schema operation of its own, so they were
 -- folded into this file. Each table carries every column and constraint it had gained, and
--- what a later migration had dropped is gone. Schema changes from here append files after
--- this one.
+-- what a later migration had dropped is gone. A schema change edits this file, and a database
+-- made from an earlier state of it is made again.
 
 -- The change history: one record for every create, update and delete of a tracked row.
 -- The key puts a row's records together, newest first, so reading a page of one record's
@@ -88,7 +88,7 @@ CREATE TABLE CrewSessionUsers (
   -- relies on one requires the time. An operator may put an address on a user by hand,
   -- unverified, which reserves it: uniqueness holds among every address held, verified or
   -- not. No address is required, and the address is held apart from the username (the
-  -- session library's SessionUserEmail migration, under the auth's prefix).
+  -- session library's auth set, under the auth's prefix).
   Email STRING(MAX),
   NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
   EmailVerifiedAt TIMESTAMP OPTIONS (allow_commit_timestamp = true),
@@ -258,7 +258,7 @@ CREATE TABLE MembersSessionUsers (
   -- relies on one requires the time. An operator may put an address on a user by hand,
   -- unverified, which reserves it: uniqueness holds among every address held, verified or
   -- not. No address is required, and the address is held apart from the username (the
-  -- session library's SessionUserEmail migration, under the auth's prefix).
+  -- session library's auth set, under the auth's prefix).
   Email STRING(MAX),
   NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
   EmailVerifiedAt TIMESTAMP OPTIONS (allow_commit_timestamp = true),
@@ -1298,7 +1298,7 @@ ALTER TABLE MembersSessionPendingSignIns ADD ROW DELETION POLICY (OLDER_THAN(Exp
 
 -- The crew's sign-in attempts: the password method's attempt limiter counts the failed
 -- attempts on one name, known or not, within a window, and the lock those failures
--- earned (the session library's SessionSignInAttempts migration, under the auth's
+-- earned (the session library's auth set, under the auth's
 -- prefix). The row is keyed by the submitted name as the users table normalizes
 -- usernames, never by the user row, so an unknown name is counted exactly as a known
 -- one. Failures counts in the window ending at WindowEndsAt; LockedUntil is set once
@@ -1323,7 +1323,7 @@ ALTER TABLE CrewSessionSignInAttempts ADD ROW DELETION POLICY (OLDER_THAN(EndsAt
 
 -- The crew's sign-in methods: what an administrator chose, in the running application,
 -- for one sign-in method of the auth, keyed by the name the method is registered under
--- (the session library's SessionSignInMethods migration, under the auth's prefix).
+-- (the session library's auth set, under the auth's prefix).
 -- OpenSignUp says the method admits a person who holds no account and no invitation,
 -- and OpenedFor whom the method admitted when it was opened, as its registration spells
 -- its audience: the row opens the method for that audience alone, so a registration
@@ -1344,7 +1344,7 @@ CREATE TABLE CrewSessionSignInMethods (
 ) PRIMARY KEY (Name);
 
 -- The crew's sign-in settings: what an administrator chose, in the running application,
--- for the whole auth (the session library's SessionSignInSettings migration, under the
+-- for the whole auth (the session library's auth set, under the
 -- auth's prefix). The table holds at most one row, under the one name it takes ('auth').
 -- RequireSecondFactor says everyone is asked for a second factor when they sign in, and
 -- RememberBrowserDays for how many days a browser a person asked to be remembered skips
@@ -1360,7 +1360,7 @@ CREATE TABLE CrewSessionSignInSettings (
 ) PRIMARY KEY (Name);
 
 -- The crew's audit log: one row for each act that changes an account, who holds what, or
--- how people sign in (the session library's SessionAuditRecords migration, under the
+-- how people sign in (the session library's auth set, under the
 -- auth's prefix). A row holds parts and no sentence: when, the act by its fixed name, who
 -- acted, whom or what it was done to, the tenant it was done in, the role, the group, the
 -- old and new value and the period where the act has them, and the reason where there was
@@ -1419,7 +1419,7 @@ CREATE UNIQUE NULL_FILTERED INDEX CrewSessionUsersByNormalizedEmail ON CrewSessi
 CREATE UNIQUE INDEX CrewSessionUsersByUsername ON CrewSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
 
 -- The crew's mail links: the single-use links the auth mails (the session library's
--- SessionMailLinks migration, under the auth's prefix). A row is one link: an invitation
+-- auth set, under the auth's prefix). A row is one link: an invitation
 -- to an address, carrying the roles its acceptance gives, the place they are held in
 -- (TenantId for one sector, EveryTenant for every sector, neither for the whole
 -- application: the acceptance gives each role there and nowhere else) and who sent it,
@@ -1480,7 +1480,7 @@ ALTER TABLE CrewSessionMailLinks ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, 
 
 -- The members' sign-in attempts: the password method's attempt limiter counts the failed
 -- attempts on one name, known or not, within a window, and the lock those failures
--- earned (the session library's SessionSignInAttempts migration, under the auth's
+-- earned (the session library's auth set, under the auth's
 -- prefix). The row is keyed by the submitted name as the users table normalizes
 -- usernames, never by the user row, so an unknown name is counted exactly as a known
 -- one. Failures counts in the window ending at WindowEndsAt; LockedUntil is set once
@@ -1505,7 +1505,7 @@ ALTER TABLE MembersSessionSignInAttempts ADD ROW DELETION POLICY (OLDER_THAN(End
 
 -- The members' sign-in methods: what an administrator chose, in the running application,
 -- for one sign-in method of the auth, keyed by the name the method is registered under
--- (the session library's SessionSignInMethods migration, under the auth's prefix).
+-- (the session library's auth set, under the auth's prefix).
 -- OpenSignUp says the method admits a person who holds no account and no invitation,
 -- and OpenedFor whom the method admitted when it was opened, as its registration spells
 -- its audience: the row opens the method for that audience alone, so a registration
@@ -1526,7 +1526,7 @@ CREATE TABLE MembersSessionSignInMethods (
 ) PRIMARY KEY (Name);
 
 -- The members' sign-in settings: what an administrator chose, in the running application,
--- for the whole auth (the session library's SessionSignInSettings migration, under the
+-- for the whole auth (the session library's auth set, under the
 -- auth's prefix). The table holds at most one row, under the one name it takes ('auth').
 -- RequireSecondFactor says everyone is asked for a second factor when they sign in, and
 -- RememberBrowserDays for how many days a browser a person asked to be remembered skips
@@ -1542,7 +1542,7 @@ CREATE TABLE MembersSessionSignInSettings (
 ) PRIMARY KEY (Name);
 
 -- The members's audit log: one row for each act that changes an account, who holds what,
--- or how people sign in (the session library's SessionAuditRecords migration, under the
+-- or how people sign in (the session library's auth set, under the
 -- auth's prefix). A row holds parts and no sentence: when, the act by its fixed name, who
 -- acted, whom or what it was done to, the tenant it was done in, the role, the group, the
 -- old and new value and the period where the act has them, and the reason where there was
@@ -1601,7 +1601,7 @@ CREATE UNIQUE NULL_FILTERED INDEX MembersSessionUsersByNormalizedEmail ON Member
 CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
 
 -- The members' mail links: the single-use links the auth mails (the session library's
--- SessionMailLinks migration, under the auth's prefix). A row is one link: an invitation
+-- auth set, under the auth's prefix). A row is one link: an invitation
 -- to an address, carrying the roles its acceptance gives, the place they are held in
 -- (TenantId for one sector, EveryTenant for every sector, neither for the whole
 -- application: the acceptance gives each role there and nowhere else) and who sent it,
@@ -1661,7 +1661,7 @@ CREATE NULL_FILTERED INDEX MembersSessionMailLinksByTenantId ON MembersSessionMa
 ALTER TABLE MembersSessionMailLinks ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 30 DAY));
 
 -- The crew's tokens: the bearer credentials of the droids outlet (the session library's
--- SessionTokens migration, under the auth's prefix). A row is one credential: an
+-- auth set, under the auth's prefix). A row is one credential: an
 -- application token a crew member issued to a program of their own, the droid service
 -- account's configured key seeded as one, or the access or refresh token of a device
 -- grant a command-line client obtained with a crew member's approval; the client holds
@@ -1704,7 +1704,7 @@ CREATE INDEX CrewSessionTokensByFamilyId ON CrewSessionTokens(FamilyId, RevokedA
 ALTER TABLE CrewSessionTokens ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 30 DAY));
 
 -- The crew's device codes: the device authorizations command-line clients start for
--- the droids outlet (RFC 8628; the session library's SessionDeviceCodes migration,
+-- the droids outlet (RFC 8628; the session library's auth set,
 -- under the auth's prefix). The client holds the opaque device code and the row keeps
 -- its hash; the crew member is shown the user code, normalized here. A row is pending
 -- until a signed-in crew member approves it (ApprovedAt, UserId) or denies it
@@ -1737,7 +1737,7 @@ CREATE INDEX CrewSessionDeviceCodesByUserCode ON CrewSessionDeviceCodes(UserCode
 -- was approved, denied or never decided.
 ALTER TABLE CrewSessionDeviceCodes ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 1 DAY));
 
--- The crew's second factor (the session library's SessionFactors migration, under the
+-- The crew's second factor (the session library's auth set, under the
 -- auth's prefix): the sign-in codes and the trusted devices. A factor code is one code
 -- mailed for a pending sign-in (PendingId): the mail carries the code and the row keeps
 -- its hash; the row is live while it is not consumed and not expired, Attempts counts the
@@ -1786,10 +1786,10 @@ CREATE INDEX CrewSessionTrustedDevicesByUser ON CrewSessionTrustedDevices(UserId
 -- A trusted device's row is removed 30 days after it expired (ExpiresAt), revoked or not.
 ALTER TABLE CrewSessionTrustedDevices ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 30 DAY));
 
--- The members' second factor (the session library's SessionFactors migration, under the
+-- The members' second factor (the session library's auth set, under the
 -- auth's prefix): the sign-in codes mailed for a pending sign-in and the browsers a
--- member asked to be remembered after one, shaped as the crew's
--- (000058_CrewSessionFactors). A member whose company directory attests for them is
+-- member asked to be remembered after one, shaped as the crew's.
+-- A member whose company directory attests for them is
 -- never mailed a code, so these tables fill only where the fleet does not administer
 -- the directory.
 CREATE TABLE MembersSessionFactorCodes (

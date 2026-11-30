@@ -153,9 +153,8 @@ func TestMigrations_rowDeletionPolicies(t *testing.T) {
 }
 
 // TestMigrations_signInSettings holds the sign-in settings table beside the sign-in
-// methods table: the session library's SessionSignInSettings migration under the auth's
-// prefix, its one name held by its CHECK, and its DROP directly before the methods
-// table's.
+// methods table: the session library's sign-in settings table under the auth's prefix,
+// its one name held by its CHECK, and its DROP directly before the methods table's.
 func TestMigrations_signInSettings(t *testing.T) {
 	t.Parallel()
 
@@ -217,8 +216,8 @@ func TestMigrations_auditRecords(t *testing.T) {
 }
 
 // TestMigrations_withdrawnLinks holds the column a mail link that was taken back is
-// marked in: the session library's SessionWithdrawnLinks migration, in the mail links
-// table under the auth's prefix, where the generator asks for it.
+// marked in: the session library's WithdrawnAt column, in the mail links table under the
+// auth's prefix, where the generator asks for it.
 func TestMigrations_withdrawnLinks(t *testing.T) {
 	t.Parallel()
 
