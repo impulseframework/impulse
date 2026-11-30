@@ -42,7 +42,10 @@ import { FlightDeckComponent } from './flight-deck.component';
 /** Anvil's id: a sector's key is an id its create generates, and the name is a field. */
 const anvilID = 'a1111111-1111-4111-8111-111111111111';
 
-/** The Marshal's grants in Anvil: the board, what hangs under a mission, and the edges. */
+/**
+ * The Marshal's grants in Anvil: the board, what hangs under a mission, the edges, and the
+ * sector's people, whom a launch and a new sortie pick their pilot from.
+ */
 const marshal: PermissionDigest = {
   Missions: { List: 'granted', Create: 'granted', Update: 'granted', Delete: 'granted' },
   Sorties: { List: 'granted', Create: 'granted' },
@@ -50,6 +53,7 @@ const marshal: PermissionDigest = {
   MissionDocuments: { List: 'granted' },
   Squadrons: { List: 'granted' },
   Ships: { List: 'granted' },
+  CrewSectorUsers: { List: 'granted' },
   ClaimMission: { Execute: 'granted' },
   StandDownMission: { Execute: 'granted' },
   AttachMissionDocument: { Execute: 'granted' },
@@ -97,6 +101,8 @@ interface World {
    * is the one sortie of the board's mission, no expense and no document.
    */
   kept?: { sorties?: Kept[]; expenses?: Kept[]; documents?: Kept[] };
+  /** The sector's people, in the order the server lists them; one person, Cass, when not given. */
+  people?: Kept[];
 }
 
 /** A row the scripted server keeps. */
@@ -235,6 +241,8 @@ function answerFor(world: World): (request: TransportRequest) => TransportRespon
         return { status: 200, body: world.noSquadrons ? [] : [{ id: 's-1', name: 'Kestrel Flight' }] };
       case `${sector}/ships`:
         return { status: 200, body: [{ id: 'sh-1', name: 'Tug Brava' }] };
+      case `${sector}/crew-sector-users`:
+        return { status: 200, body: world.people ?? [{ id: 'u-cadet', displayName: 'Cass' }] };
       case `${environment.apiUrl}/clients`:
         return { status: 200, body: [{ id: 'c-1', name: 'Anvil Freight' }] };
       case `${environment.apiUrl}/pilots`:
@@ -868,6 +876,20 @@ describe('FlightDeckComponent', () => {
     ]);
   });
 
+  it("a launch by a person who may not list the sector's people asks no people and is not checked ahead", async () => {
+    const grants: PermissionDigest = Object.fromEntries(
+      Object.entries(marshal).filter(([resource]) => resource !== 'CrewSectorUsers'),
+    );
+    await pageFor({ grants, capabilities: { Execute: ['ClaimMission', 'LaunchMission'] } });
+    await openMission();
+
+    expect(reads('crew-sector-users')).toBe(0);
+    expect(texts('.detail-card .edges .edge')).toEqual([
+      'Claim The server would accept this now.',
+      'Launch Not checked ahead: it takes a ship and a pilot, and there is none you can see to try it with.',
+    ]);
+  });
+
   it('a method the row offers that is no edge of the workflow is not drawn among the edges, and every edge drawn has its verdict', async () => {
     await pageFor({ grants: marshal });
     await openMission();
@@ -1156,6 +1178,70 @@ describe('FlightDeckComponent', () => {
       },
     ]);
     expect(dialogOpen()).toBe(false);
+  });
+
+  it("the pilot is picked from the sector's people, every one the list holds, in the order of their names", async () => {
+    await pageFor({
+      grants: marshal,
+      capabilities: { ...everything, Execute: ['LaunchMission'] },
+      people: [
+        { id: 'u-vela', displayName: 'Vela' },
+        { id: 'u-cadet', displayName: 'Cass' },
+      ],
+    });
+    await openMission();
+
+    const asked = transport.requests
+      .filter(
+        (r) => r.method === 'GET' && r.url.startsWith(`${environment.apiUrl}/sectors/${anvilID}/crew-sector-users?`),
+      )
+      .map((r) => new URL(r.url, 'http://lodestar.test').searchParams.get('limit'));
+    expect(asked).toEqual(['200']);
+
+    /**
+     * The options of the open dialog's picker, as a person sees them when it opens: its
+     * panel is the newest the overlay holds.
+     */
+    const options = async (name: string): Promise<string[]> => {
+      inDialog(`mat-select[name="${name}"] .mat-mdc-select-trigger`)?.click();
+      await settle();
+      const panels = document.querySelectorAll('.cdk-overlay-container .mat-mdc-select-panel');
+      return Array.from(panels[panels.length - 1]?.querySelectorAll('mat-option') ?? []).map(text);
+    };
+    for (const [button, picker] of [
+      ['Launch', 'launchPilot'],
+      ['Add sortie', 'sortiePilot'],
+    ] as const) {
+      await press(button);
+
+      expect(await options(picker)).toEqual(['Cass', 'Vela']);
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+      await cancel();
+    }
+    expect(writes()).toEqual([]);
+    expect(fired('launch-mission')).toEqual([]);
+  });
+
+  it("a sortie's line names its pilot by the name the sector's people give, and by the registry's where the row carries none", async () => {
+    await pageFor({
+      grants: marshal,
+      kept: {
+        sorties: [
+          { ...sortie('so-named', 'm-1', '2030-12-30T08:00:00Z'), pilotUserName: 'Cadet Cass' },
+          sortie('so-registry', 'm-1', '2030-12-29T08:00:00Z'),
+          { ...sortie('so-unknown', 'm-1', '2030-12-28T08:00:00Z'), pilotUserId: 'u-gone' },
+        ],
+      },
+    });
+    await openMission();
+
+    expect(sortieRows().map((row) => row.replace(/ launched .*$/, ''))).toEqual([
+      'Cadet Cass',
+      'Cass',
+      'not in the registry',
+    ]);
   });
 
   it('shows a mission every sortie of its own and no other mission’s, in a sector that keeps more than a page of them', async () => {

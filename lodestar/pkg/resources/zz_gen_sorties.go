@@ -25,12 +25,13 @@ func (Sortie) DefaultConfig() resource.Config {
 }
 
 // NamedRows names the columns that name a row of another resource the application lists
-// (MissionID, ShipID): a create or an update sets one only to a row its caller can list, so the
+// (MissionID, ShipID, PilotUserID): a create or an update sets one only to a row its caller can list, so the
 // library answers any other as a row that is not there.
 func (Sortie) NamedRows() []resource.NamedRow {
 	return []resource.NamedRow{
 		{Field: "MissionID", Resource: "Missions", Table: "Missions", KeyColumn: "Id", TenantColumn: "SectorId"},
 		{Field: "ShipID", Resource: "Ships", Table: "Ships", KeyColumn: "Id", TenantColumn: "HangarId", TenantPath: []resource.BindingHop{{Table: "Hangars", JoinColumn: "Id", Column: "SectorId"}}},
+		{Field: "PilotUserID", Resource: "CrewSectorUsers", Table: "CrewSectorUsers", KeyColumn: "Id", TenantColumn: "DomainId", View: true},
 	}
 }
 
@@ -97,6 +98,7 @@ func (Sortie) NameFields() []resource.NameField {
 	return []resource.NameField{
 		{Field: "MissionName", Key: "MissionID", Resource: "Missions", Tag: "title", Table: "Missions", KeyColumn: "Id", NameColumn: "Title", TenantColumn: "SectorId"},
 		{Field: "ShipName", Key: "ShipID", Resource: "Ships", Tag: "name", Table: "Ships", KeyColumn: "Id", NameColumn: "Name", TenantColumn: "HangarId", TenantPath: []resource.BindingHop{{Table: "Hangars", JoinColumn: "Id", Column: "SectorId"}}},
+		{Field: "PilotUserName", Key: "PilotUserID", Resource: "CrewSectorUsers", Tag: "displayName", Table: "CrewSectorUsers", KeyColumn: "Id", NameColumn: "DisplayName", View: true, TenantColumn: "DomainId"},
 	}
 }
 
@@ -108,6 +110,7 @@ func (Sortie) RecordedNames() []resource.NameField {
 	return []resource.NameField{
 		{Field: "", Key: "MissionID", Resource: "Missions", Tag: "title", Table: "Missions", KeyColumn: "Id", NameColumn: "Title", TenantColumn: "SectorId"},
 		{Field: "", Key: "ShipID", Resource: "Ships", Tag: "name", Table: "Ships", KeyColumn: "Id", NameColumn: "Name", TenantColumn: "HangarId", TenantPath: []resource.BindingHop{{Table: "Hangars", JoinColumn: "Id", Column: "SectorId"}}},
+		{Field: "", Key: "PilotUserID", Resource: "CrewSectorUsers", Tag: "username", Table: "CrewSessionUsers", KeyColumn: "Id", NameColumn: "Username", TenantColumn: "", GrantInTenant: true},
 	}
 }
 
