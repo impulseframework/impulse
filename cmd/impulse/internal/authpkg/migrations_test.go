@@ -89,7 +89,7 @@ func TestMigrations_listIndexes(t *testing.T) {
 func TestMigrations_normalizedUsername(t *testing.T) {
 	t.Parallel()
 
-	file := filepath.Join("..", "..", "..", "..", "session", "schema", "spanner", "migrations", "000002_SessionUsers.up.sql")
+	file := filepath.Join("..", "..", "..", "..", "session", "schema", "spanner", "migrations", "000001_Sessions.up.sql")
 	library, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatalf("os.ReadFile(%s) error = %v", file, err)
