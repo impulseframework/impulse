@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"cloud.google.com/go/spanner/apiv1/spannerpb"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/generation/parser"
 )
@@ -13,8 +14,9 @@ import (
 // Test_spannerClientColumnReads holds the Spanner client to what columnReadRefusal says
 // of it: it reads an integer column into int64 alone, refusing every other integer kind,
 // a pointer to one, a slice of one, and a named type over one; behind a pointer it reads
-// the plain types and refuses a named type over one; and it reads impulse.NullEnum over
-// a named string and over a named int, NULL included. Each row decodes one column of a
+// the plain types and refuses a named type over one; it reads impulse.NullEnum over a
+// named string and over a named int, NULL included; and it reads a protocol buffer enum,
+// plain and in a slice, and not behind a pointer. Each row decodes one column of a
 // row built by spanner.NewRow, through the decoder a list and a read use. When a refused
 // row decodes, the client has learned the type, and the rule's list changes with it.
 func Test_spannerClientColumnReads(t *testing.T) {
@@ -46,9 +48,12 @@ func Test_spannerClientColumnReads(t *testing.T) {
 		{name: "a named type over int is refused", column: int64(7), dest: new(level), wantErr: "type *generation.level cannot be used for decoding INT64"},
 		{name: "a pointer to a named type over string is refused", column: "x", dest: new(*status), wantErr: "type **generation.status cannot be used for decoding STRING"},
 		{name: "a pointer to a named type over int64 is refused", column: int64(7), dest: new(*tally), wantErr: "type **generation.tally cannot be used for decoding INT64"},
+		{name: "a pointer to a protocol buffer enum is refused", column: int64(7), dest: new(*spannerpb.TypeCode), wantErr: "type **spannerpb.TypeCode cannot be used for decoding INT64"},
 		{name: "int64 reads", column: int64(7), dest: new(int64), want: int64(7)},
 		{name: "a named type over int64 reads", column: int64(7), dest: new(tally), want: tally(7)},
 		{name: "[]int64 reads", column: []int64{7}, dest: new([]int64), want: []int64{7}},
+		{name: "a protocol buffer enum reads", column: int64(7), dest: new(spannerpb.TypeCode), want: spannerpb.TypeCode(7)},
+		{name: "a slice of protocol buffer enums reads", column: []int64{7}, dest: new([]spannerpb.TypeCode), want: []spannerpb.TypeCode{7}},
 		{name: "*int64 reads a value", column: int64(7), dest: new(*int64), want: new(int64(7))},
 		{name: "*int64 reads NULL as nil", column: spanner.NullInt64{}, dest: new(*int64), want: (*int64)(nil)},
 		{name: "*bool reads a value", column: true, dest: new(*bool), want: new(true)},
@@ -165,6 +170,7 @@ func Test_columnReadRefusal(t *testing.T) {
 			{name: "a pointer to a named type over int", field: "LevelPtr", columnType: "INT64", want: "*readfixture.Level cannot be read by the Spanner client (type **readfixture.Level cannot be used for decoding INT64); the client reads NULL through a pointer to a plain type alone, not to a named one: type the column impulse.NullEnum[readfixture.Level], which reads NULL as not valid"},
 			{name: "a pointer to a named type over bool", field: "Flag", columnType: "BOOL", want: "*readfixture.Flag cannot be read by the Spanner client (type **readfixture.Flag cannot be used for decoding BOOL); the client reads NULL through a pointer to a plain type alone, not to a named one: type the column *bool"},
 			{name: "a pointer to a named type over int32", field: "Rank", columnType: "INT64", want: "*readfixture.Rank cannot be read by the Spanner client (type **readfixture.Rank cannot be used for decoding INT64); the client reads NULL through a pointer to a plain type alone, not to a named one: type the column *int64"},
+			{name: "a pointer to a protocol buffer enum", field: "CodePtr", columnType: "INT64", want: "*spannerpb.TypeCode cannot be read by the Spanner client (type **spannerpb.TypeCode cannot be used for decoding INT64); the client reads NULL through a pointer to a plain type alone, not to a named one: type the column *int64"},
 			{name: "int64", field: "Total", columnType: "INT64"},
 			{name: "*int64", field: "TotalPtr", columnType: "INT64"},
 			{name: "[]int64", field: "Totals", columnType: "ARRAY<INT64>"},
@@ -183,6 +189,8 @@ func Test_columnReadRefusal(t *testing.T) {
 			{name: "a pointer to a named type over int that declares DecodeSpanner", field: "ScorePtr", columnType: "INT64"},
 			{name: "a pointer to a slice, the column typing's", field: "Pinned", columnType: "ARRAY<INT64>"},
 			{name: "a struct", field: "Point", columnType: "JSON"},
+			{name: "a protocol buffer enum", field: "Code", columnType: "INT64"},
+			{name: "a slice of protocol buffer enums", field: "Codes", columnType: "ARRAY<INT64>"},
 		}
 
 		for _, tt := range tests {

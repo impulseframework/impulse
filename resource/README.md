@@ -2564,9 +2564,11 @@ and `[]` for a squadron that flies silent.
 client straight into its field, and the client reads fewer Go types than Go has. It reads
 an integer as `int64` alone, so a field typed `int`, a sized or unsigned integer (`int32`,
 `uint8`), a pointer to one, a slice of one, or a named type declared over one
-(`type Level int`) fails generation, naming `int64`. Behind a pointer it reads the plain
-types (`*string`, `*bool`, `*int64`, `*float64`, `*float32`), the date and time types, and
-a type that declares `DecodeSpanner`, and not a type named over a plain one: `*Status`,
+(`type Level int`) fails generation, naming `int64`. A named integer type the client reads
+through the type's own methods is left alone: one that declares `DecodeSpanner`, and a
+protocol buffer enum, plain or in a slice. Behind a pointer it reads the plain types
+(`*string`, `*bool`, `*int64`, `*float64`, `*float32`), the date and time types, and a
+type that declares `DecodeSpanner`, and not a type named over a plain one: `*Status`,
 where `type Status string`, fails generation, naming `impulse.NullEnum[Status]`, which
 reads NULL as not valid. The refusal is printed beside the field when the struct is read,
 for every table and view, and on a table it quotes the client's own words for the

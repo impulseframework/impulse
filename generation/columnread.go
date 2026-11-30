@@ -14,11 +14,13 @@ import (
 // value. A slice's element is judged, unless the slice is behind a pointer (the column
 // typing refuses that, refusePointerToSlice), declares DecodeSpanner, or holds pointers;
 // an array is not judged. A named type that declares DecodeSpanner is read through the
-// method, behind a pointer too. columnType is the column's declared type where the
-// schema knows it (a table), and the refusal then quotes the client's own words; a view
-// has no schema type and the quote is left out. ok is false for every type the client
-// reads. A computed resource's fields and a method's are not judged: their rows come
-// from a Go function or from JSON, never from the client's row decoder.
+// method, behind a pointer too. A protocol buffer enum is read through its own methods,
+// plain and as a slice's element, and not behind a pointer (isProtoEnum). columnType is
+// the column's declared type where the schema knows it (a table), and the refusal then
+// quotes the client's own words; a view has no schema type and the quote is left out.
+// ok is false for every type the client reads. A computed resource's fields and a
+// method's are not judged: their rows come from a Go function or from JSON, never from
+// the client's row decoder.
 func columnReadRefusal(t types.Type, columnType string) (refusal string, ok bool) {
 	elem := types.Unalias(t)
 	p, pointer := elem.(*types.Pointer)
@@ -51,7 +53,7 @@ func columnReadRefusal(t types.Type, columnType string) (refusal string, ok bool
 
 	named, isNamed := judged.(*types.Named)
 	if isNamed {
-		if hasMethod(named, "DecodeSpanner") {
+		if hasMethod(named, "DecodeSpanner") || (!pointer && isProtoEnum(named)) {
 			return "", false
 		}
 		declaration = named
@@ -114,4 +116,19 @@ func isUnreadInteger(kind types.BasicKind) bool {
 	default:
 		return false
 	}
+}
+
+// isProtoEnum reports whether the named type is a protocol buffer enum, a type named
+// over int32 that the Spanner client reads an INT64 column into through the type's own
+// methods, and a slice of which it reads an ARRAY<INT64> column into. Every generated
+// enum declares the three methods of protoreflect.Enum, and it is told by their names,
+// as a type the client decodes is told by DecodeSpanner.
+func isProtoEnum(named *types.Named) bool {
+	for _, method := range []string{"Descriptor", "Type", "Number"} {
+		if !hasMethod(named, method) {
+			return false
+		}
+	}
+
+	return true
 }

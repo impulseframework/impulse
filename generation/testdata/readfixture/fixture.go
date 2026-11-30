@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"cloud.google.com/go/spanner/apiv1/spannerpb"
 	"github.com/impulseframework/impulse"
 )
 
@@ -74,6 +75,7 @@ type (
 		LevelPtr *Level
 		Flag     *Flag
 		Rank     *Rank
+		CodePtr  *spannerpb.TypeCode
 
 		Total    int64
 		TotalPtr *int64
@@ -93,6 +95,8 @@ type (
 		ScorePtr *Score
 		Pinned   *[]int
 		Point    Point
+		Code     spannerpb.TypeCode
+		Codes    []spannerpb.TypeCode
 	}
 
 	// Reading is a table-backed resource holding fields the client cannot read: a plain
