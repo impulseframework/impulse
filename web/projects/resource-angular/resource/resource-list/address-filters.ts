@@ -21,8 +21,8 @@ import { piiFieldNames } from '../search-box/search-fields';
 // A list page's column filters in its address: the list a page is built on writes each
 // filter the person commits into the address's fragment, one `filter=` part a filter, and
 // reads them back when the page is opened, reloaded, or reached by Back, so a link can open
-// a list filtered. A browser sends a fragment to no server, so no request and no request
-// log holds them. A filter on a field or a name field the metadata marks PII is never
+// a list filtered. A browser sends a fragment to no server, so the request for the page
+// holds no filter. A filter on a field or a name field the metadata marks PII is never
 // written into the address: the list keeps it in the page's history entry, as the
 // navigation's state (entryFiltersState), which a reload, Back and Forward bring back and
 // a copied link, a bookmark and a link opened in a new tab do not carry. Each filter is one

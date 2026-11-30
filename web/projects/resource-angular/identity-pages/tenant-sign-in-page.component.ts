@@ -38,7 +38,10 @@ import {
 /** What each of the tenant's methods on the page is, by its name in the route's list. */
 type SignInMethod = keyof TenantSignIn['methods'];
 
-/** A link to a page of the tenant's people at the people directory only keeps out: the page's address, and what filterLink answers for the filter. */
+/**
+ * A link to a page of the tenant's people, opened at the people directory only keeps out:
+ * the page's address, and what filterLink answers for that filter.
+ */
 type KeptOutLink = FilterLink & { route: string };
 
 /**
