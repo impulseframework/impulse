@@ -67,6 +67,9 @@ func ownProcess(t *testing.T) bool {
 		t.Fatalf("os.Getwd() error = %v", ownProcessStartDirErr)
 	}
 
+	// The program is this test binary, run again for one of its own tests, with flags this
+	// file writes: nothing from outside the test reaches it.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(t.Context(), program, ownProcessArgs(t)...)
 	cmd.Dir = ownProcessStartDir
 	cmd.Env = append(os.Environ(), ownProcessVariable+"="+name)
