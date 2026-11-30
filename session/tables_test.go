@@ -114,7 +114,7 @@ func TestAuditRecordsSchema(t *testing.T) {
 		},
 		{
 			name: "PostgreSQL",
-			file: filepath.Join("schema", "postgresql", "auth", "migrations", "000022_SessionAuditRecords.up.sql"),
+			file: filepath.Join("schema", "postgresql", "auth", "migrations", "000001_Auth.up.sql"),
 			want: auditlog.PostgresDDL(DefaultTables().AuditRecords),
 		},
 	}
