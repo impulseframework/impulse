@@ -1245,7 +1245,9 @@ world name the persona by. On the pages nobody types an id: the roster's "view a
 the sector's people by username, and a record that names an account declares a picker
 over the auth's people (`@enumerate(CrewSessionUsers)` on a pilot's account, the crew's
 accounts; `@enumerate(CrewSectorUsers)` on a squadron member and on a sortie's pilot, the
-sector's people), which whoever may add the record may list. The marshal views the console as the cadet with
+sector's people), which every role that adds the record lists but the one held on a
+single mission: a mission's lead picks a sortie's pilot by a second role, held in the
+sector (`MusterClerk`). The marshal views the console as the cadet with
 `POST /console/api/impersonate` and
 `{"kind":"view","principal":"f0000000-0000-4000-8000-000000000003"}`, the id of the
 cadet's account (a username there is refused, 400); the session route and the watch
