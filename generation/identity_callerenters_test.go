@@ -390,6 +390,10 @@ func Test_identityRoleTemplates_administeredTenants(t *testing.T) {
 // struct answers TenantsToEnter; the tenant's two carry nothing of it. Written for a
 // record that declares no switch, the tree says nothing of it.
 func Test_prepareIdentity_callerEnters(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

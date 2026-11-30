@@ -18,7 +18,11 @@ import (
 // the tree names the annotation. The citadel's tree is written for a tenant record that
 // declares the directory-only switch, so the methods that disable and delete carry
 // @callerEnters too; the ship's is written for one that declares none.
-func Test_prepareIdentity_notOnOwnAccount(t *testing.T) {
+func Test_prepareIdentity_notOnOwnAccount(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	note := "\n//\n// The person's own row does not offer it (@notOnOwnAccount): nobody disables or deletes\n" +
 		"// themselves, and the method refuses the call.\n//\n"

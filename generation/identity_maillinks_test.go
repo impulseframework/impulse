@@ -28,6 +28,10 @@ const mailLinkStateSQL = "  CASE\n" +
 // first. Withdraw and Send again name a row of it, and the description names it for the
 // invitations. A tenant's list of its invitations says the same of each.
 func Test_prepareIdentity_listedMailLinks(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -92,6 +96,10 @@ var mailLinksByTenantColumns = []string{"Id", "TenantId", "Kind", "CreatedAt", "
 // query reads is one the index holds, so a page of the list reads its rows from the
 // index and no row of the table.
 func Test_prepareIdentity_tenantMailLinksReadTheIndex(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

@@ -113,7 +113,11 @@ func recordRoleFiles(t *testing.T) []string {
 // though the schema holds the tables, and its store reads nothing and refuses a write,
 // saying what is missing; one that holds records and keeps no groups refuses a group's
 // role on a record as it refuses every group's write.
-func Test_prepareIdentity_recordRoles(t *testing.T) {
+func Test_prepareIdentity_recordRoles(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -334,7 +338,11 @@ func sharingFiles(t *testing.T) []string {
 // who holds what on a voyage, over both tables. The generated grants answer the list's
 // question for the two give methods. An instance whose role file holds no role on the
 // record writes none of it, and one that keeps no groups writes no group pair.
-func Test_prepareIdentity_recordSharing(t *testing.T) {
+func Test_prepareIdentity_recordSharing(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -650,7 +658,11 @@ func Test_placeTargetRoot(t *testing.T) {
 // manages an account of the tenants the person holds a role of their own on a record of,
 // as a tenant's list reads them. The lists of an auth whose role file holds no role on a
 // record read none of it, and a kind that declares no name gives none.
-func Test_prepareIdentity_recordPeople(t *testing.T) {
+func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -749,6 +761,10 @@ func Test_prepareIdentity_recordPeople(t *testing.T) {
 // reads none, and a kind no role is held on is an error. An auth whose role file holds no
 // role on a record refuses the read, as it refuses every write.
 func Test_prepareIdentity_recordNamed(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
