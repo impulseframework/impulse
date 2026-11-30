@@ -131,7 +131,7 @@ func TestAuditStatement(t *testing.T) {
 			wantParams: map[string]any{"c0": at, "c1": id, "fetch": int64(26)},
 		},
 		{
-			name: "a first page by role, with no hint", query: AuditQuery{Order: byRole}, page: auditPage{paged: true, boundary: nil, fetch: 2},
+			name: "a first page by role", query: AuditQuery{Order: byRole}, page: auditPage{paged: true, boundary: nil, fetch: 2},
 			wantSQL: auditSelect + auditTable + " ORDER BY RoleName ASC, Id ASC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(2)},
 		},
 		{

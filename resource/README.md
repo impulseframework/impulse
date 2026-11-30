@@ -4990,7 +4990,8 @@ Three costs are worth knowing. A filter on one of the person's facts (`heldElsew
 whose condition reads one and so holds every row to it, costs index reads for each
 person of the tenant (the person's own memberships, places in groups and roles on
 records, each a lookup by the user, which the permission store's index by user answers
-together with the period the check tests, and the person's identities besides for who manages them; seconds at 50,000 people
+together with the period the check tests, and the person's identities besides for who
+manages them; seconds at 50,000 people
 on 2026-11-15, when the facts were two such reads; a condition on a field costs them for
 the page's rows alone). The whole application's two lists pay the same for each account:
 sorted or filtered by `managedByTenant`, `managingTenant` or `managingTenantName`, or read

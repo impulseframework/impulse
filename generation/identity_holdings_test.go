@@ -495,8 +495,7 @@ func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) {
 		people string
 		// reads are the reads of one person's rows that people holds.
 		reads []string
-		// alone are the reads each file of the four lists holds that select a tenant's
-		// people.
+		// alone are the reads a tenant's two lists hold that select the tenant's people.
 		alone map[string][]string
 	}{
 		{
@@ -513,10 +512,8 @@ func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) {
 			people: "internal/crewresources/crew_ship_users.go",
 			reads:  []string{"FROM CrewUserRoles o\n", "FROM CrewGroupMembers gm\n", "FROM CrewRecordUserRoles o\n"},
 			alone: map[string][]string{
-				"internal/crewresources/crew_ship_users.go":        append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
-				"internal/crewresources/crew_ship_identities.go":   append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
-				"internal/crewresources/crew_listed_users.go":      nil,
-				"internal/crewresources/crew_listed_identities.go": nil,
+				"internal/crewresources/crew_ship_users.go":      append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
+				"internal/crewresources/crew_ship_identities.go": append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
 			},
 		},
 		{
@@ -533,8 +530,6 @@ func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) {
 				// and reads the members by their group: the keys find the rows.
 				"internal/crewresources/crew_citadel_users.go":      append(slices.Clone(selected), "FROM CrewUserRoles ta\n", "JOIN CrewGroupMembers tm ON tm.GroupId = tr.GroupId"),
 				"internal/crewresources/crew_citadel_identities.go": selected,
-				"internal/crewresources/crew_listed_users.go":       nil,
-				"internal/crewresources/crew_listed_identities.go":  nil,
 			},
 		},
 	}
