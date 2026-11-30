@@ -272,7 +272,10 @@ func periodOf(start, end spanner.NullTime) accesstypes.Period {
 // migration file; the tests execute exactly these statements, so the shipped
 // DDL is the tested DDL. Kind is checked in the database against the three
 // values the store writes, so a row can never claim a partition the store
-// does not read.
+// does not read. The indexes that lead with the user, and the group roles'
+// index by where a role is held, store each row's period (StartsAt, EndsAt),
+// so a read of what one person holds, or of who holds a role, can be answered
+// from the index without a row of the table.
 func (s *Store) DDL() []string {
 	n := s.names
 	kindCheck := func(table string) string {
@@ -301,7 +304,7 @@ func (s *Store) DDL() []string {
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
   %s,
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, UserId)`, n.userRoles, kindCheck(n.userRoles)),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, Kind, Axis, DomainId)`, n.userIndex, n.userRoles),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt)`, n.userIndex, n.userRoles),
 		fmt.Sprintf(`CREATE TABLE %s (
   Kind STRING(16) NOT NULL,
   Axis STRING(128) NOT NULL,

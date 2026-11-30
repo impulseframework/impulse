@@ -61,7 +61,7 @@ func (s *Store) recordDDL() []string {
   EndsAt TIMESTAMP,
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId)`, n.recordUserRoles),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, Axis, DomainId)`, n.recordUserIndex, n.recordUserRoles),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, Axis, DomainId) STORING (StartsAt, EndsAt)`, n.recordUserIndex, n.recordUserRoles),
 		fmt.Sprintf(`CREATE TABLE %s (
   Axis STRING(128) NOT NULL,
   DomainId STRING(128) NOT NULL,

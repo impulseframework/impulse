@@ -122,7 +122,7 @@ func (s *Store) groupDDL() []string {
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
   CONSTRAINT %sGroup FOREIGN KEY (GroupId) REFERENCES %s (Id),
 ) PRIMARY KEY (GroupId, UserId)`, n.groupMembers, n.groupMembers, n.groups),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, GroupId)`, n.groupMembersIndex, n.groupMembers),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, GroupId) STORING (StartsAt, EndsAt)`, n.groupMembersIndex, n.groupMembers),
 		fmt.Sprintf(`CREATE TABLE %s (
   GroupId STRING(36) NOT NULL,
   Kind STRING(16) NOT NULL,
@@ -135,7 +135,7 @@ func (s *Store) groupDDL() []string {
   CONSTRAINT %sKind CHECK (Kind IN ('%s', '%s', '%s')),
   CONSTRAINT %sGroup FOREIGN KEY (GroupId) REFERENCES %s (Id),
 ) PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role)`, n.groupRoles, n.groupRoles, policy.KindGlobal, policy.KindDomain, policy.KindEvery, n.groupRoles, n.groups),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (Kind, Axis, DomainId, Role)`, n.groupRolesIndex, n.groupRoles),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt)`, n.groupRolesIndex, n.groupRoles),
 	}
 }
 

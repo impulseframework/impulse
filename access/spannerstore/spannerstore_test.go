@@ -240,7 +240,7 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessUserRolesKind CHECK (Kind IN ('global', 'domain', 'every'))",
 			"PRIMARY KEY (Kind, Axis, DomainId, Role, UserId)",
 		}},
-		{name: "user roles by user", stmt: 2, want: []string{"CREATE INDEX AccessUserRolesByUserId ON AccessUserRoles (UserId, Kind, Axis, DomainId)"}},
+		{name: "user roles by user", stmt: 2, want: []string{"CREATE INDEX AccessUserRolesByUserId ON AccessUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt)"}},
 		{name: "role grants interleaved in roles", stmt: 3, want: []string{
 			"Kind STRING(16) NOT NULL", "Axis STRING(128) NOT NULL",
 			"CONSTRAINT AccessRoleGrantsKind CHECK (Kind IN ('global', 'domain', 'every'))",
@@ -257,19 +257,19 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, UserId)",
 		}},
-		{name: "group members by user", stmt: 7, want: []string{"CREATE INDEX AccessGroupMembersByUserId ON AccessGroupMembers (UserId, GroupId)"}},
+		{name: "group members by user", stmt: 7, want: []string{"CREATE INDEX AccessGroupMembersByUserId ON AccessGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt)"}},
 		{name: "a group's role needs the group", stmt: 8, want: []string{
 			"CONSTRAINT AccessGroupRolesKind CHECK (Kind IN ('global', 'domain', 'every'))",
 			"CONSTRAINT AccessGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role)",
 		}},
-		{name: "group roles by where they are held", stmt: 9, want: []string{"CREATE INDEX AccessGroupRolesByScope ON AccessGroupRoles (Kind, Axis, DomainId, Role)"}},
+		{name: "group roles by where they are held", stmt: 9, want: []string{"CREATE INDEX AccessGroupRolesByScope ON AccessGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt)"}},
 		{name: "a person's roles on a record lead with the record", stmt: 10, want: []string{
 			"CREATE TABLE AccessRecordUserRoles (",
 			"Resource STRING(128) NOT NULL", "RecordId STRING(MAX) NOT NULL", "UserId STRING(320) NOT NULL",
 			"PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId)",
 		}},
-		{name: "a person's roles on records by user", stmt: 11, want: []string{"CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId)"}},
+		{name: "a person's roles on records by user", stmt: 11, want: []string{"CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt)"}},
 		{name: "a group's role on a record needs the group", stmt: 12, want: []string{
 			"CREATE TABLE AccessRecordGroupRoles (",
 			"GroupId STRING(36) NOT NULL",
