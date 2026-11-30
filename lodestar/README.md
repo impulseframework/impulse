@@ -406,9 +406,10 @@ How it is wired:
   `test/authz/zz_gen_features_test.go`, every gated route and field driven in both states;
   the TypeScript descriptor and metadata carry `feature: 'commendations'` and the client
   file declares the `Feature` union and constants.
-- The table and the seed. Migration `000043` creates the desk's table, which ships whether
-  or not the flag is on, with three seeded citations; migration `000042` carries the
-  library's `FeatureFlags` and `FeatureFlagChanges` tables. The bootstrap and the deploy's
+- The table and the seed. The schema (`schema/migrations/000001_Baseline`) creates the
+  desk's table, which ships whether or not the flag is on, with three seeded citations,
+  and carries the library's `FeatureFlags` and `FeatureFlagChanges` tables. The bootstrap
+  and the deploy's
   migrate step call `deploy.MigrateFeatures`, which writes the declared flag off where the
   table has no row and keeps the state where it has one, so a fresh stack starts with the
   desk dark and a release never flips anything.
@@ -772,12 +773,12 @@ section 25). A write, and a method's picked field, names only a row its sender c
 (section 26), and a role held on one mission lists nothing of the sector's own. So what a
 lead picks from the sector's lists she picks by a second role, held in the sector: a
 sortie's ship with a role that lists the ships (`Harbormaster` lists them and gives
-nothing else), a group to share the mission with from the groups she is in herself
-(`SectorCrew`), and a person to share it with, or any other group of the sector, with
-`MusterClerk`, which lists the sector's people and its groups and gives nothing else.
-Harbormaster Hollis (`harbormaster`) holds all three: give her **MissionLead** on a
-mission from its Sharing list, as the Marshal, and she shares it with any person of the
-sector. The lead's role sets neither the mission's client nor its briefing sheet, and
+nothing else), a sortie's pilot and a person to share the mission with from the sector's
+people, which `MusterClerk` lists with the sector's groups and nothing else, and a group
+to share it with from the groups she is in herself (`SectorCrew`) or, with `MusterClerk`,
+any group of the sector. Harbormaster Hollis (`harbormaster`) holds all three: give her
+**MissionLead** on a mission from its Sharing list, as the Marshal, and she shares it with
+any person of the sector. The lead's role sets neither the mission's client nor its briefing sheet, and
 holding nothing else a lead points her mission at no squadron but the one it names. Every
 list pages at the size its `@page` annotation declares, and the seed is deep enough that
 every list of consequence has a second page.
@@ -905,9 +906,11 @@ person's username as it was when the row was written (`resources.CurrentUserName
 written by the server alone and granted for reading wherever the column beside it is. A
 record that anchors a person carries its own name (`Pilots.DisplayName`,
 `ClientContacts.DisplayName`), and the purser's expense sheet names a sortie's pilot from
-the pilot's record. A method that gives or takes a role names the person by `userId`
-(`assign-crew-role`, `remove-crew-role`, and the sector's pair), and a role is given to
-an account: an id no account holds is refused. A record's history says who made each
+the pilot's record. A list of sorties shows the pilot's name beside the id
+(`pilotUserName`), read from the sector's people for whoever may list their names. A
+method that gives or takes a role names the person by `userId` (`assign-crew-role`,
+`remove-crew-role`, and the sector's pair), and a role is given to an account: an id no
+account holds is refused. A record's history says who made each
 change as one sentence: the username (`booking`), the method where an RPC method made the
 change (`lead, through the RPC CompleteMission`), and for a session acting as someone
 else the real person first (`marshal, acting as cadet`, `governor, acting as the role
@@ -1242,8 +1245,10 @@ the id, not the login, that a role method, a view-as session and the rows of the
 world name the persona by. On the pages nobody types an id: the roster's "view as" lists
 the sector's people by username, and a record that names an account declares a picker
 over the auth's people (`@enumerate(CrewSessionUsers)` on a pilot's account, the crew's
-accounts; `@enumerate(CrewSectorUsers)` on a squadron member, the sector's people), which
-whoever may add the record may list. The marshal views the console as the cadet with
+accounts; `@enumerate(CrewSectorUsers)` on a squadron member and on a sortie's pilot, the
+sector's people), which every role that adds the record lists but the one held on a
+single mission: a mission's lead picks a sortie's pilot by a second role, held in the
+sector (`MusterClerk`). The marshal views the console as the cadet with
 `POST /console/api/impersonate` and
 `{"kind":"view","principal":"f0000000-0000-4000-8000-000000000003"}`, the id of the
 cadet's account (a username there is refused, 400); the session route and the watch

@@ -18,11 +18,11 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
-// The user's email address, in two states (see the auth set's SessionUserEmail
-// migration). The address is matched without regard to the case of its ASCII letters
-// through the normalized column, which the database derives; on a store whose usernames
-// are the addresses the database derives the address itself from the username, so the
-// driver writes the username where it would write the address and never writes Email.
+// The user's email address, in two states (see the auth set). The address is matched
+// without regard to the case of its ASCII letters through the normalized column, which
+// the database derives; on a store whose usernames are the addresses the database derives
+// the address itself from the username, so the driver writes the username where it would
+// write the address and never writes Email.
 
 // addressFold is the form the normalized column holds, over operand (the column's
 // source or a parameter), which every lookup by address compares the column with: the

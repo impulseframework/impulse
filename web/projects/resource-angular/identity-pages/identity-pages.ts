@@ -8,7 +8,7 @@ import {
 } from '@impulseframework/resource';
 import { AuthorizationGuard } from '@impulseframework/resource-angular/auth-authorization-guard';
 import { Page, page, pageRoute } from '@impulseframework/resource-angular/auth-frame';
-import { articleFor, filterQueryParams } from '@impulseframework/resource-angular/resource';
+import { articleFor, filterLink } from '@impulseframework/resource-angular/resource';
 import { resourcePage, resourceRoutes } from '@impulseframework/resource-angular/resource-route-generator';
 import {
   ChildResourceConfig,
@@ -1932,7 +1932,7 @@ class SideBuilder {
         return {
           label: `All of ${username}'s sessions`,
           route: sessionsPage,
-          queryParams: filterQueryParams([{ field: 'username', operator: 'eq', value: username }]),
+          ...filterLink([{ field: 'username', operator: 'eq', value: username }], this.resourceMeta(resource)),
         };
       },
       rowMethods: this.onSession(),

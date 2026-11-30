@@ -3385,6 +3385,12 @@
                 "assignedSquadronId"
               ],
               "condition": "assignedSquadron IN subject.squadrons"
+            },
+            {
+              "resource": "CrewSectorUsers",
+              "fields": [
+                "displayName"
+              ]
             }
           ],
           "Read": [

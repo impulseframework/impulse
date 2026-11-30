@@ -70,10 +70,10 @@ router.Mount("/persona", svc.Handler())
 
 ### The store
 
-The Spanner store needs the tables under `schema/spanner/migrations`. Copy the
-migrations into the host's migration set as they are; the names are
-`PersonaRegistrations`, `PersonaRequests`, `PersonaTokens`, `PersonaKeys` and
-`PersonaSignIns`. Another store implements `persona.Store`.
+The Spanner store needs the tables of `schema/spanner/migrations`: one migration that
+holds the schema as it stands. Copy it into the host's migration set under the host's
+next number; the tables are `PersonaRegistrations`, `PersonaRequests`, `PersonaTokens`,
+`PersonaKeys` and `PersonaSignIns`. Another store implements `persona.Store`.
 
 The signing keys live in the store so every instance publishes the same key set and
 signs with a key from it. The first key is made once: of two instances that start

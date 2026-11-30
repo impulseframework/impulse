@@ -1,16 +1,106 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router, UrlTree } from '@angular/router';
+import { ResourceMeta } from '@impulseframework/resource';
 import { ColumnFilter } from '@impulseframework/resource-angular/grid';
 
 import {
-  filterQueryParams,
+  entryFilters,
+  FilterLink,
+  filterLink,
+  fragmentFilters,
   readAddressFilter,
   sameFilters,
   standingFilters,
+  withFragmentFilters,
   writeAddressFilter,
 } from './address-filters';
 
-// A list page's column filters as its address carries them: one `filter` query parameter a
-// filter, read back into the grid's filters, and of those the filters the list can show
-// the person, so a link never applies a filter nobody could see or clear.
+// A list page's column filters as its address carries them: one `filter=` part of the
+// fragment a filter, and a filter on a PII field in the page's history entry alone, read
+// back into the grid's filters, and of those the filters the list can show the person, so
+// a link never applies a filter nobody could see or clear.
+
+describe('fragmentFilters', () => {
+  const cases: { fragment: string | null; want: string[] }[] = [
+    { fragment: null, want: [] },
+    { fragment: '', want: [] },
+    { fragment: 'filter=status:eq:open', want: ['status:eq:open'] },
+    {
+      fragment: 'filter=status:eq:open&filter=dueOn:lt:2026-12-15T09:30',
+      want: ['status:eq:open', 'dueOn:lt:2026-12-15T09:30'],
+    },
+    { fragment: 'top&filter=status:eq:open', want: ['status:eq:open'] },
+    { fragment: 'filter=name:contains:Smith %26 Sons', want: ['name:contains:Smith & Sons'] },
+    { fragment: 'filter=rate:eq:5%25', want: ['rate:eq:5%'] },
+    { fragment: 'filter=code:eq:a%2526b', want: ['code:eq:a%26b'] },
+    { fragment: 'filter=note:eq:a=b', want: ['note:eq:a=b'] },
+    { fragment: 'filter=', want: [''] },
+    { fragment: 'filters=x&status:eq:open', want: [] },
+  ];
+  for (const tt of cases) {
+    it(`reads ${JSON.stringify(tt.fragment)}`, () => {
+      expect(fragmentFilters(tt.fragment)).toEqual(tt.want);
+    });
+  }
+
+  it('reads nothing from undefined', () => {
+    expect(fragmentFilters(undefined)).toEqual([]);
+  });
+});
+
+describe('withFragmentFilters', () => {
+  const cases: { fragment: string | null; texts: string[]; want: string | null }[] = [
+    { fragment: null, texts: [], want: null },
+    { fragment: '', texts: [], want: null },
+    { fragment: null, texts: ['status:eq:open'], want: 'filter=status:eq:open' },
+    { fragment: 'filter=a:eq:1', texts: ['b:eq:2', 'c:isnull'], want: 'filter=b:eq:2&filter=c:isnull' },
+    { fragment: 'top&filter=a:eq:1', texts: [], want: 'top' },
+    { fragment: 'top', texts: ['a:eq:1'], want: 'top&filter=a:eq:1' },
+    { fragment: null, texts: ['name:contains:Smith & Sons'], want: 'filter=name:contains:Smith %26 Sons' },
+    { fragment: null, texts: ['code:eq:a%26b'], want: 'filter=code:eq:a%2526b' },
+  ];
+  for (const tt of cases) {
+    it(`writes ${JSON.stringify(tt.texts)} into ${JSON.stringify(tt.fragment)}`, () => {
+      expect(withFragmentFilters(tt.fragment, tt.texts)).toBe(tt.want);
+    });
+  }
+
+  it('reads back through the router each text it writes', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const router = TestBed.inject(Router);
+    const texts = [
+      'name:contains:Smith & Sons',
+      'rate:eq:5%',
+      'code:eq:a%26b',
+      'note:eq:a=b',
+      'tag:eq:#7',
+      'sum:eq:1+1',
+      'title:contains:two words',
+      'quote:eq:"x"',
+    ];
+    const url = router.serializeUrl(new UrlTree(undefined, {}, withFragmentFilters(null, texts)));
+    expect(fragmentFilters(router.parseUrl(url).fragment)).toEqual(texts);
+  });
+});
+
+describe('entryFilters', () => {
+  const cases: { name: string; state: unknown; want: string[] }[] = [
+    { name: 'no state', state: undefined, want: [] },
+    { name: 'a null state', state: null, want: [] },
+    { name: 'a state without the key', state: {}, want: [] },
+    { name: 'a state whose key holds a string', state: { impulseListFilters: 'a:eq:1' }, want: [] },
+    {
+      name: 'a state whose key holds an array, its strings alone',
+      state: { impulseListFilters: ['a:eq:1', 7, 'b:isnull'] },
+      want: ['a:eq:1', 'b:isnull'],
+    },
+  ];
+  for (const tt of cases) {
+    it(`reads ${tt.name}`, () => {
+      expect(entryFilters(tt.state)).toEqual(tt.want);
+    });
+  }
+});
 
 describe('readAddressFilter', () => {
   const read: { text: string; want: ColumnFilter }[] = [
@@ -55,19 +145,68 @@ describe('readAddressFilter', () => {
   });
 });
 
-describe('filterQueryParams', () => {
-  it('names no parameter for no filter', () => {
-    expect(filterQueryParams([])).toEqual({});
-  });
+describe('filterLink', () => {
+  /** A list's metadata that marks these fields, and these name fields, PII, and nothing else. */
+  const marking = (fields: string[], names: string[] = []): ResourceMeta =>
+    ({
+      route: 'missions',
+      fields: fields.map((fieldName) => ({
+        fieldName,
+        displayType: 'string',
+        required: false,
+        isIndex: false,
+        pii: true,
+      })),
+      nameFields: names.map((fieldName) => ({ fieldName, of: `${fieldName}Id`, pii: true })),
+    }) as ResourceMeta;
+  const status: ColumnFilter = { field: 'status', operator: 'eq', value: 'open' };
+  const ssn: ColumnFilter = { field: 'ssn', operator: 'eq', value: '123' };
 
-  it('carries one value a filter, in order', () => {
-    expect(
-      filterQueryParams([
-        { field: 'status', operator: 'eq', value: 'open' },
-        { field: 'endedAt', operator: 'isnull', value: '' },
-      ]),
-    ).toEqual({ filter: ['status:eq:open', 'endedAt:isnull'] });
-  });
+  const cases: { name: string; filters: ColumnFilter[]; meta: ResourceMeta | undefined; want: FilterLink }[] = [
+    { name: 'no filter, nothing', filters: [], meta: marking(['ssn']), want: {} },
+    {
+      name: 'filters on fields the metadata does not mark, in the fragment, in order',
+      filters: [status, { field: 'endedAt', operator: 'isnull', value: '' }],
+      meta: marking([]),
+      want: { fragment: 'filter=status:eq:open&filter=endedAt:isnull' },
+    },
+    {
+      name: 'a filter on a field the metadata marks PII, in the state alone',
+      filters: [ssn],
+      meta: marking(['ssn']),
+      want: { state: { impulseListFilters: ['ssn:eq:123'] } },
+    },
+    {
+      name: 'a filter on a field the metadata does not mark beside one it marks, each where it goes',
+      filters: [status, ssn],
+      meta: marking(['ssn']),
+      want: { fragment: 'filter=status:eq:open', state: { impulseListFilters: ['ssn:eq:123'] } },
+    },
+    {
+      name: 'a filter on a name field the metadata marks PII, in the state alone',
+      filters: [{ field: 'builderName', operator: 'eq', value: 'Ada' }],
+      meta: marking([], ['builderName']),
+      want: { state: { impulseListFilters: ['builderName:eq:Ada'] } },
+    },
+    {
+      name: 'a value holding a "&", escaped in the fragment',
+      filters: [{ field: 'name', operator: 'contains', value: 'Smith & Sons' }],
+      meta: marking([]),
+      want: { fragment: 'filter=name:contains:Smith %26 Sons' },
+    },
+    {
+      name: 'filters with no metadata, all in the fragment',
+      filters: [status, ssn],
+      meta: undefined,
+      want: { fragment: 'filter=status:eq:open&filter=ssn:eq:123' },
+    },
+  ];
+
+  for (const tt of cases) {
+    it(tt.name, () => {
+      expect(filterLink(tt.filters, tt.meta)).toStrictEqual(tt.want);
+    });
+  }
 });
 
 describe('sameFilters', () => {

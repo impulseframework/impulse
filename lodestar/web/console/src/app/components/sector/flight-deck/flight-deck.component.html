@@ -137,7 +137,7 @@
         @for (sortie of sortiesOf(mission); track sortie.id) {
           <div class="sortie">
             <div>
-              <b>{{ pilotName(sortie.pilotUserId) }}</b> launched {{ sortie.launchedAt | date: 'medium' }}
+              <b>{{ pilotName(sortie) }}</b> launched {{ sortie.launchedAt | date: 'medium' }}
               @if (sortie.returnedAt) {
                 · returned {{ sortie.returnedAt | date: 'medium' }}
               }
@@ -281,8 +281,8 @@
               <mat-form-field appearance="outline">
                 <mat-label>Pilot</mat-label>
                 <mat-select name="launchPilot" [(ngModel)]="launchPilotUserId" required>
-                  @for (pilot of pilots.value(); track pilot.id) {
-                    <mat-option [value]="pilot.userId">{{ pilot.displayName }}</mat-option>
+                  @for (person of pilotChoices(); track person.id) {
+                    <mat-option [value]="person.id">{{ person.displayName }}</mat-option>
                   }
                 </mat-select>
               </mat-form-field>
@@ -441,8 +441,8 @@
         <mat-form-field appearance="outline">
           <mat-label>Pilot</mat-label>
           <mat-select name="sortiePilot" [(ngModel)]="newSortiePilot" required>
-            @for (pilot of pilots.value(); track pilot.id) {
-              <mat-option [value]="pilot.userId">{{ pilot.displayName }}</mat-option>
+            @for (person of pilotChoices(); track person.id) {
+              <mat-option [value]="person.id">{{ person.displayName }}</mat-option>
             }
           </mat-select>
         </mat-form-field>

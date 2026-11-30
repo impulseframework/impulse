@@ -94,10 +94,11 @@ func TestDefaultTables(t *testing.T) {
 	}
 }
 
-// TestAuditRecordsSchema holds each schema set's audit records migration to the auditlog
-// package's statements for the table, comments, blank lines and the PostgreSQL
-// transaction's BEGIN and COMMIT aside: the files are what an application that applies
-// the library's schema sets gets, and the functions are what every other carrier copies.
+// TestAuditRecordsSchema holds each auth schema set's statements for the audit records
+// table to the auditlog package's statements for the table, comments, blank lines and the
+// PostgreSQL transaction's BEGIN and COMMIT aside: the files are what an application that
+// applies the library's schema sets gets, and the functions are what every other carrier
+// copies.
 func TestAuditRecordsSchema(t *testing.T) {
 	t.Parallel()
 
@@ -108,12 +109,12 @@ func TestAuditRecordsSchema(t *testing.T) {
 	}{
 		{
 			name: "Spanner",
-			file: filepath.Join("schema", "spanner", "auth", "migrations", "000023_SessionAuditRecords.up.sql"),
+			file: filepath.Join("schema", "spanner", "auth", "migrations", "000001_Auth.up.sql"),
 			want: auditlog.SpannerDDL(DefaultTables().AuditRecords, auditlog.KeepForever()),
 		},
 		{
 			name: "PostgreSQL",
-			file: filepath.Join("schema", "postgresql", "auth", "migrations", "000022_SessionAuditRecords.up.sql"),
+			file: filepath.Join("schema", "postgresql", "auth", "migrations", "000001_Auth.up.sql"),
 			want: auditlog.PostgresDDL(DefaultTables().AuditRecords),
 		},
 	}
@@ -121,7 +122,13 @@ func TestAuditRecordsSchema(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if diff := cmp.Diff(tt.want, migrationStatements(t, tt.file)); diff != "" {
+			var got []string
+			for _, statement := range migrationStatements(t, tt.file) {
+				if strings.Contains(statement, DefaultTables().AuditRecords) {
+					got = append(got, statement)
+				}
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("%s (-auditlog +file):\n%s", tt.file, diff)
 			}
 		})

@@ -233,16 +233,27 @@ export class FlightDeckComponent {
   squadrons = this.sectors.sectorList((sector) => sector.squadrons);
   ships = this.sectors.sectorList((sector) => sector.ships);
   clients = this.sectors.globalList((api) => api.clients);
-  // The registry whole: the launch picker offers every pilot, and a sortie names its pilot
-  // by the id of their account, which the registry gives the name for.
+  // The registry whole: a sortie's line names its pilot from it where the row carries no
+  // name from the sector's people.
   pilots = this.sectors.globalList((api) => api.pilots, { limit: 'all' });
+  // The sector's people: the launch and the new sortie pick their pilot from them, as the
+  // server holds both to.
+  people = this.sectors.sectorList((sector) => sector.crewSectorUsers, { limit: 200 });
+  /**
+   * The sector's people as the two pilot pickers offer them, in the alphabetical order of
+   * their names: the list's own order is by username, which a flight lead is not given, so
+   * her list comes in the order of the ids.
+   */
+  pilotChoices = computed(() =>
+    [...this.people.value()].sort((a, b) => (a.displayName ?? '').localeCompare(b.displayName ?? '')),
+  );
 
   /**
    * Whether the deck knows what it will draw: the grants are in and every list it reads
    * has answered. Until then the deck draws nothing, and then it draws whole.
    */
   ready = computed(() =>
-    this.sectors.settled(this.missionsPage, this.squadrons, this.ships, this.clients, this.pilots),
+    this.sectors.settled(this.missionsPage, this.squadrons, this.ships, this.clients, this.pilots, this.people),
   );
 
   /** The open sector's name, as the session's sector list carries it. */
@@ -577,14 +588,14 @@ export class FlightDeckComponent {
   /**
    * What an edge is tried ahead with, the mission being its target: a body the server can
    * run. An edge that asks for something is tried with a stand-in the sector really has
-   * (its first squadron, its first ship, the registry's first pilot, the first reason), so
+   * (its first squadron, its first ship, the first of its people, the first reason), so
    * the answer is the server's for a real choice. Where the sector has no such thing to
    * try with, the edge cannot be tried ahead, and the answer is the sentence that says so.
    */
   private trialBody(mission: Missions, method: Method): Record<string, unknown> | string {
     const squadron = this.squadrons.value()[0]?.id;
     const ship = this.ships.value()[0]?.id;
-    const pilot = this.pilots.value()[0]?.userId;
+    const pilot = this.people.value()[0]?.id;
     const reason = this.failReasons[0]?.id;
     switch (method) {
       case Methods.ClaimMission:
@@ -705,9 +716,16 @@ export class FlightDeckComponent {
     return fields === undefined || fields.includes(field);
   }
 
-  /** The name of the pilot a sortie names by the id of their account. */
-  pilotName(userId: string | undefined): string {
-    return this.pilots.value().find((p) => p.userId === userId)?.displayName ?? 'not in the registry';
+  /**
+   * The name of the pilot a sortie names by the id of their account: the name the sector's
+   * people give where the row carries it, and otherwise the registry's.
+   */
+  pilotName(sortie: Sorties): string {
+    return (
+      sortie.pilotUserName ??
+      this.pilots.value().find((p) => p.userId === sortie.pilotUserId)?.displayName ??
+      'not in the registry'
+    );
   }
 
   sortiesOf(mission: Missions): Sorties[] {
