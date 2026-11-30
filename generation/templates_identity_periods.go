@@ -87,7 +87,7 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 	user := accesstypes.User(userID.String())
 	var memberships []access.MembershipKey
 	held := spanner.Statement{
-		SQL:    "SELECT Kind, Axis, DomainId, Role FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
+		SQL:    "SELECT Kind, Axis, DomainId, Role FROM {{ .Policy.UserRoles }} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
 		Params: map[string]any{"user": string(user)},
 	}
 	if err := txn.SpannerReadOnlyTransaction().Query(ctx, held).Do(func(row *spanner.Row) error {
@@ -106,7 +106,7 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 	var places []access.GroupMemberKey
 	{{- if .KeepsGroups }}
 	in := spanner.Statement{
-		SQL:    "SELECT GroupId FROM {{ .Policy.GroupMembers }}@{FORCE_INDEX={{ .Policy.GroupMembersByUserID }}} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
+		SQL:    "SELECT GroupId FROM {{ .Policy.GroupMembers }} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
 		Params: map[string]any{"user": string(user)},
 	}
 	if err := txn.SpannerReadOnlyTransaction().Query(ctx, in).Do(func(row *spanner.Row) error {

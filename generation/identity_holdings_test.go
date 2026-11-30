@@ -27,13 +27,13 @@ func losingSQL() string {
 		"     AND " + countingSQL("r"),
 		"     AND " + gives("g", "r"),
 		"     AND NOT EXISTS (",
-		"       SELECT 1 FROM CrewUserRoles@{FORCE_INDEX=CrewUserRolesByUserId} lo",
+		"       SELECT 1 FROM CrewUserRoles lo",
 		"       WHERE lo.UserId = lm.UserId AND lo.Role = r.Role",
 		"         AND " + countingSQL("lo"),
 		"         AND " + where("lo"),
 		"     )",
 		"     AND NOT EXISTS (",
-		"       SELECT 1 FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} lp",
+		"       SELECT 1 FROM CrewGroupMembers lp",
 		"       JOIN CrewGroupRoles lr ON lr.GroupId = lp.GroupId",
 		"       JOIN CrewGroups lg ON lg.Id = lp.GroupId",
 		"       WHERE lp.UserId = lm.UserId AND lr.Role = r.Role",
@@ -372,12 +372,12 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) {
 	wrapped := "const crewListedUserQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  u.Id AS Id,\n"
 	held := "      FROM (\n" +
 		"        SELECT mm.DomainId AS DomainId\n" +
-		"        FROM CrewUserRoles@{FORCE_INDEX=CrewUserRolesByUserId} mm\n" +
+		"        FROM CrewUserRoles mm\n" +
 		"        WHERE mm.UserId = u.Id AND mm.Kind = 'domain' AND mm.Axis = ''\n" +
 		"          AND " + countingSQL("mm") + "\n" +
 		"        UNION DISTINCT\n" +
 		"        SELECT mg AS DomainId\n" +
-		"        FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} mp, UNNEST(ARRAY(\n" +
+		"        FROM CrewGroupMembers mp, UNNEST(ARRAY(\n" +
 		"          SELECT g.DomainId FROM CrewGroups g\n" +
 		"          WHERE g.Id = mp.GroupId AND g.Kind = 'domain' AND g.Axis = ''\n" +
 		"        )) AS mg\n" +
@@ -473,24 +473,15 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) {
 	})
 }
 
-// Test_prepareIdentity_personReadsNameTheIndexByUser pins how the four lists that say
-// what a person holds (a tenant's people and identities, the whole application's
-// accounts and identities) read one person's rows of the permission store: each read of
-// the person's memberships, places in groups and roles on records names the table's
-// index by user in the statement, so the database does not read a tenant's whole
-// membership by the table's key for every person. The reads the table's key finds, and
-// the ones a tenant's people are selected by, are left to the database.
-func Test_prepareIdentity_personReadsNameTheIndexByUser(t *testing.T) {
-	unhinted := []string{
-		"FROM CrewUserRoles o\n", "FROM CrewUserRoles g\n", "FROM CrewUserRoles mm\n", "FROM CrewUserRoles sa\n",
-		"FROM CrewRecordUserRoles o\n", "FROM CrewRecordUserRoles mr\n",
-		"FROM CrewGroupMembers gm\n", "FROM CrewGroupMembers gm JOIN", "FROM CrewGroupMembers gm,", "FROM CrewGroupMembers mp,",
-	}
+// Test_prepareIdentity_statementsNameNoIndex pins that no statement generated for the two
+// fixtures names an index of the permission store, and that the reads of one person's
+// memberships, places in groups and roles on records are still written: the tenant's list
+// of its people holds each of them, plain. The reads a tenant's people are selected by
+// are as they were.
+func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) {
+	named := []string{"@{FORCE_INDEX=Crew", "@{FORCE_INDEX=Members"}
 	// The reads a tenant's people are selected by: by the tenant, not by the person.
 	selected := []string{"FROM CrewUserRoles m\n", "FROM CrewUserRoles@{FORCE_INDEX=_BASE_TABLE} m\n"}
-	userRoles := "CrewUserRoles@{FORCE_INDEX=CrewUserRolesByUserId}"
-	groupMembers := "CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId}"
-	recordUserRoles := "CrewRecordUserRoles@{FORCE_INDEX=CrewRecordUserRolesByUserId}"
 	withGroups := func(r *resourceGenerator) {
 		for _, table := range crewGroupTables {
 			r.tableMap[table] = &tableMetadata{}
@@ -502,8 +493,10 @@ func Test_prepareIdentity_personReadsNameTheIndexByUser(t *testing.T) {
 		// people is the tenant's list of its people, which reads every table the fixture
 		// keeps for one person.
 		people string
-		hinted []string
-		// alone are the reads each file of the four lists holds that stay unhinted.
+		// reads are the reads of one person's rows that people holds.
+		reads []string
+		// alone are the reads each file of the four lists holds that select a tenant's
+		// people.
 		alone map[string][]string
 	}{
 		{
@@ -518,7 +511,7 @@ func Test_prepareIdentity_personReadsNameTheIndexByUser(t *testing.T) {
 				return sharingGenerator(t)
 			},
 			people: "internal/crewresources/crew_ship_users.go",
-			hinted: []string{userRoles, groupMembers, recordUserRoles},
+			reads:  []string{"FROM CrewUserRoles o\n", "FROM CrewGroupMembers gm\n", "FROM CrewRecordUserRoles o\n"},
 			alone: map[string][]string{
 				"internal/crewresources/crew_ship_users.go":        append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
 				"internal/crewresources/crew_ship_identities.go":   append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
@@ -534,7 +527,7 @@ func Test_prepareIdentity_personReadsNameTheIndexByUser(t *testing.T) {
 				return citadelGenerator(t, citadelTenantSource, withGroups)
 			},
 			people: "internal/crewresources/crew_citadel_users.go",
-			hinted: []string{userRoles, groupMembers},
+			reads:  []string{"FROM CrewUserRoles o\n", "FROM CrewGroupMembers gm\n"},
 			alone: map[string][]string{
 				// The tenant's own administrator's check fixes kind, axis, tenant and role,
 				// and reads the members by their group: the keys find the rows.
@@ -553,10 +546,13 @@ func Test_prepareIdentity_personReadsNameTheIndexByUser(t *testing.T) {
 			if err := tt.generate(t).prepareIdentity(); err != nil {
 				t.Fatalf("prepareIdentity() error = %v", err)
 			}
-			for file, alone := range tt.alone {
-				assertContains(t, file, readTreeFile(t, file), alone, unhinted)
+			for _, file := range identityTreeFiles(t, "pkg/identity") {
+				assertContains(t, file, readTreeFile(t, file), nil, named)
 			}
-			assertContains(t, tt.people, readTreeFile(t, tt.people), tt.hinted, nil)
+			assertContains(t, tt.people, readTreeFile(t, tt.people), tt.reads, nil)
+			for file, alone := range tt.alone {
+				assertContains(t, file, readTreeFile(t, file), alone, nil)
+			}
 		})
 	}
 }
