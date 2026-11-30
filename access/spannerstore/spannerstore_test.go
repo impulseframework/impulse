@@ -2,6 +2,8 @@ package spannerstore
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -287,5 +289,43 @@ func TestDDL_keys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStatements_nameNoIndex holds that no statement the store sends carries a
+// hint: the database chooses how to read each one. It reads every string the
+// Store holds, and every string of its statement sets, by reflection, so a
+// statement added later is covered without a change here.
+func TestStatements_nameNoIndex(t *testing.T) {
+	t.Parallel()
+
+	store, err := New(nil)
+	if err != nil {
+		t.Fatalf("New(): %v", err)
+	}
+
+	seen := 0
+	var walk func(path string, v reflect.Value)
+	walk = func(path string, v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			seen++
+			if strings.Contains(v.String(), "@{") {
+				t.Errorf("%s carries a hint:\n%s", path, v.String())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(fmt.Sprintf("%s[%d]", path, i), v.Index(i))
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				walk(path+"."+v.Type().Field(i).Name, v.Field(i))
+			}
+		default:
+		}
+	}
+	walk("Store", reflect.ValueOf(store).Elem())
+	if seen == 0 {
+		t.Fatal("found no statement in Store")
 	}
 }

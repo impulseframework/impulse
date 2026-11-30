@@ -50,7 +50,7 @@ The `access.Store` interface the two subpackages implement is sealed: only this 
 - `ReadPolicy` reads the custom roles, their grants, the memberships, the groups with their members and roles, and the roles held on records, with one consistent view of the store, for the snapshot to compile.
 - Inserting an existing row and deleting an absent one are no-ops, and list results are sorted.
 
-The library never runs DDL — applications own their schema lifecycle. `DDL()` returns the canonical schema rendered with the configured names; copy it into your migration file. The library's own test suites execute exactly these statements, so the shipped DDL is the tested DDL.
+The library never runs DDL — applications own their schema lifecycle. `DDL()` returns the canonical schema rendered with the configured names; copy it into your migration file. The library's own test suites execute exactly these statements, so the shipped DDL is the tested DDL. The Spanner store's statements name no index: the database chooses how to read each one, and the indexes `DDL()` renders hold what the reads of one person and of one role test. A schema that leaves one of them out, or keeps it as an earlier release rendered it, still answers every read and may read many more rows to do it.
 
 ### PostgreSQL
 
