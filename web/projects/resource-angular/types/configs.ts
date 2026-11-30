@@ -1060,13 +1060,16 @@ export const switchParamsDefaults = {
 
 /**
  * A link a list draws under its rows (ListViewConfigOptions.more): the words, the page it
- * opens, by the route that page's config names (routeData.route), and the query parameters
- * it opens with, such as the column filters filterQueryParams answers.
+ * opens, by the route that page's config names (routeData.route), and what it opens the
+ * page with: query parameters, and the fragment and navigation state filterLink answers
+ * for the column filters the page's list opens with.
  */
 export interface ListLink {
   label: string;
   route: string;
   queryParams?: Record<string, string | string[]>;
+  fragment?: string;
+  state?: Record<string, unknown>;
 }
 
 export interface ListViewConfigOptions extends BaseConfigOptions {

@@ -762,14 +762,21 @@ export class ResourceListComponent implements OnInit {
   /**
    * The link the list draws under its rows (ListViewConfigOptions.more), asked with the row
    * the list is under: its words, the page it opens with the tenant put in as a row's link
-   * has it, and its query parameters. Nothing where the page names none or it answers none.
+   * has it, its query parameters, and its fragment and navigation state (filterLink).
+   * Nothing where the page names none or it answers none.
    */
   moreLink = computed(() => {
     const link = this.config().more?.(this.relatedData());
     if (!link) {
       return undefined;
     }
-    return { label: link.label, route: '/' + this.resolvePageRoute(link.route), queryParams: link.queryParams ?? {} };
+    return {
+      label: link.label,
+      route: '/' + this.resolvePageRoute(link.route),
+      queryParams: link.queryParams ?? {},
+      fragment: link.fragment,
+      state: link.state,
+    };
   });
 
   /**

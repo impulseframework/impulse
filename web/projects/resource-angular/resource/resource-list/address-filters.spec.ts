@@ -1,10 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, UrlTree } from '@angular/router';
+import { ResourceMeta } from '@impulseframework/resource';
 import { ColumnFilter } from '@impulseframework/resource-angular/grid';
 
 import {
   entryFilters,
-  filterQueryParams,
+  FilterLink,
+  filterLink,
   fragmentFilters,
   readAddressFilter,
   sameFilters,
@@ -143,19 +145,68 @@ describe('readAddressFilter', () => {
   });
 });
 
-describe('filterQueryParams', () => {
-  it('names no parameter for no filter', () => {
-    expect(filterQueryParams([])).toEqual({});
-  });
+describe('filterLink', () => {
+  /** A list's metadata that marks these fields, and these name fields, PII, and nothing else. */
+  const marking = (fields: string[], names: string[] = []): ResourceMeta =>
+    ({
+      route: 'missions',
+      fields: fields.map((fieldName) => ({
+        fieldName,
+        displayType: 'string',
+        required: false,
+        isIndex: false,
+        pii: true,
+      })),
+      nameFields: names.map((fieldName) => ({ fieldName, of: `${fieldName}Id`, pii: true })),
+    }) as ResourceMeta;
+  const status: ColumnFilter = { field: 'status', operator: 'eq', value: 'open' };
+  const ssn: ColumnFilter = { field: 'ssn', operator: 'eq', value: '123' };
 
-  it('carries one value a filter, in order', () => {
-    expect(
-      filterQueryParams([
-        { field: 'status', operator: 'eq', value: 'open' },
-        { field: 'endedAt', operator: 'isnull', value: '' },
-      ]),
-    ).toEqual({ filter: ['status:eq:open', 'endedAt:isnull'] });
-  });
+  const cases: { name: string; filters: ColumnFilter[]; meta: ResourceMeta | undefined; want: FilterLink }[] = [
+    { name: 'no filter, nothing', filters: [], meta: marking(['ssn']), want: {} },
+    {
+      name: 'filters on fields the metadata does not mark, in the fragment, in order',
+      filters: [status, { field: 'endedAt', operator: 'isnull', value: '' }],
+      meta: marking([]),
+      want: { fragment: 'filter=status:eq:open&filter=endedAt:isnull' },
+    },
+    {
+      name: 'a filter on a field the metadata marks PII, in the state alone',
+      filters: [ssn],
+      meta: marking(['ssn']),
+      want: { state: { impulseListFilters: ['ssn:eq:123'] } },
+    },
+    {
+      name: 'a filter on a field the metadata does not mark beside one it marks, each where it goes',
+      filters: [status, ssn],
+      meta: marking(['ssn']),
+      want: { fragment: 'filter=status:eq:open', state: { impulseListFilters: ['ssn:eq:123'] } },
+    },
+    {
+      name: 'a filter on a name field the metadata marks PII, in the state alone',
+      filters: [{ field: 'builderName', operator: 'eq', value: 'Ada' }],
+      meta: marking([], ['builderName']),
+      want: { state: { impulseListFilters: ['builderName:eq:Ada'] } },
+    },
+    {
+      name: 'a value holding a "&", escaped in the fragment',
+      filters: [{ field: 'name', operator: 'contains', value: 'Smith & Sons' }],
+      meta: marking([]),
+      want: { fragment: 'filter=name:contains:Smith %26 Sons' },
+    },
+    {
+      name: 'filters with no metadata, all in the fragment',
+      filters: [status, ssn],
+      meta: undefined,
+      want: { fragment: 'filter=status:eq:open&filter=ssn:eq:123' },
+    },
+  ];
+
+  for (const tt of cases) {
+    it(tt.name, () => {
+      expect(filterLink(tt.filters, tt.meta)).toStrictEqual(tt.want);
+    });
+  }
 });
 
 describe('sameFilters', () => {

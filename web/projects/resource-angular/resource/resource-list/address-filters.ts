@@ -1,3 +1,4 @@
+import { ResourceMeta } from '@impulseframework/resource';
 import {
   ColumnFilter,
   ColumnFilterability,
@@ -15,6 +16,8 @@ import {
   withoutOrphanedCompanions,
 } from '@impulseframework/resource-angular/grid';
 
+import { piiFieldNames } from '../search-box/search-fields';
+
 // A list page's column filters in its address: the list a page is built on writes each
 // filter the person commits into the address's fragment, one `filter=` part a filter, and
 // reads them back when the page is opened, reloaded, or reached by Back, so a link can open
@@ -25,9 +28,6 @@ import {
 // a copied link, a bookmark and a link opened in a new tab do not carry. Each filter is one
 // condition of the server's grammar, `field:operator` or `field:operator:value`, with the
 // value as the grid holds it.
-
-/** The query parameter a list page carries its column filters in, one value a filter. */
-export const filterParam = 'filter';
 
 /**
  * The key of the navigation state a list sets on its own write of the page's address, so
@@ -146,15 +146,37 @@ export function entryFilters(state: unknown): string[] {
 }
 
 /**
- * The query parameters that open a list page with these column filters: none for no
- * filter, otherwise one `filter` value a filter, in order. A page links to a filtered list
- * by handing these to the link's `queryParams`.
+ * What a link hands the router to open a list page filtered (filterLink): the address's
+ * fragment, and the navigation state, each absent where it says nothing.
  */
-export function filterQueryParams(filters: readonly ColumnFilter[]): Record<string, string[]> {
-  if (filters.length === 0) {
-    return {};
+export interface FilterLink {
+  fragment?: string;
+  state?: Record<string, unknown>;
+}
+
+/**
+ * What a link to a list page hands the router to open the list with these column filters,
+ * told apart by the metadata of the resource the page lists: the fragment holds each
+ * filter on a field the metadata does not mark PII, and the navigation state
+ * (entryFiltersState) each on a field or a name field it marks, so that filter's value is
+ * in no address. Each is left out where it holds no filter, so no filter gives nothing. A
+ * page binds the two to the link's `fragment` and `state`.
+ */
+export function filterLink(filters: readonly ColumnFilter[], meta: ResourceMeta | undefined): FilterLink {
+  const pii = piiFieldNames(meta);
+  const link: FilterLink = {};
+  const fragment = withFragmentFilters(
+    null,
+    filters.filter((filter) => !pii.has(filter.field)).map(writeAddressFilter),
+  );
+  if (fragment !== null) {
+    link.fragment = fragment;
   }
-  return { [filterParam]: filters.map(writeAddressFilter) };
+  const kept = filters.filter((filter) => pii.has(filter.field)).map(writeAddressFilter);
+  if (kept.length > 0) {
+    link.state = { [entryFiltersState]: kept };
+  }
+  return link;
 }
 
 /** Whether two lists of column filters are the same filters in the same order: field, operator and value, place by place. */

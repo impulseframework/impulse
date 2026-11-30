@@ -22,10 +22,10 @@ import {
 import { TenantService } from '@impulseframework/resource-angular/auth-frame';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { askInDialog } from '@impulseframework/resource-angular/dialogs';
-import { filterQueryParams, openMethodDialog } from '@impulseframework/resource-angular/resource';
+import { FilterLink, filterLink, openMethodDialog } from '@impulseframework/resource-angular/resource';
 import { RESOURCE_CLIENT, storeSignal } from '@impulseframework/resource-angular/resource-client';
 import { pageRouteResolver, resourcePageRoute } from '@impulseframework/resource-angular/resource-nav';
-import { METHOD_META, MethodPresentation } from '@impulseframework/resource-angular/types';
+import { METHOD_META, MethodPresentation, RESOURCE_META } from '@impulseframework/resource-angular/types';
 import { firstValueFrom } from 'rxjs';
 import {
   TenantSignIn,
@@ -37,6 +37,9 @@ import {
 
 /** What each of the tenant's methods on the page is, by its name in the route's list. */
 type SignInMethod = keyof TenantSignIn['methods'];
+
+/** A link to a page of the tenant's people at the people directory only keeps out: the page's address, and what filterLink answers for the filter. */
+type KeptOutLink = FilterLink & { route: string };
 
 /**
  * A tenant's Sign-in settings page: how people enter the tenant, and what the person
@@ -82,6 +85,7 @@ export class TenantSignInPageComponent {
   private readonly auth = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly metaOf = inject(METHOD_META);
+  private readonly resourceMeta = inject(RESOURCE_META);
   private readonly resolvePage = pageRouteResolver();
   /** The names the route carries: the tenant word, the directories record, the record of the tenant's people and the tenant's methods. */
   readonly signIn = inject(ActivatedRoute).snapshot.data[tenantSignInKey] as TenantSignIn;
@@ -320,7 +324,8 @@ export class TenantSignInPageComponent {
   });
 
   /**
-   * The address of the tenant's People page, which the people line opens, or undefined: it
+   * The link to the tenant's People page that the people line is, or undefined: its
+   * address and the kept-out filter it opens the page at (keptOutPage). It
    * is drawn only where the read counts somebody directory only keeps out, the application
    * mounts a page of the tenant's people, the digest grants List on them in the tenant, and
    * the list will filter by the mark the link opens it at (the List names no field, so
@@ -330,7 +335,7 @@ export class TenantSignInPageComponent {
    * are among them, each auth's share has a line and a link of its own (shareLines). A link
    * is drawn only where it will open what it says.
    */
-  readonly peopleLink = computed((): string | undefined => {
+  readonly peopleLink = computed((): KeptOutLink | undefined => {
     const people = this.signIn.people;
     if (!people || !this.facts()?.people?.outside || !this.ownShareIsAll()) {
       return undefined;
@@ -360,7 +365,7 @@ export class TenantSignInPageComponent {
    * application mounts a page of the share's record, the digest grants List on it in the
    * tenant, and the list will filter by the mark.
    */
-  readonly shareLines = computed((): { text: string; link?: string }[] => {
+  readonly shareLines = computed((): { text: string; link?: KeptOutLink }[] => {
     const people = this.facts()?.people;
     if (!people?.outside || this.ownShareIsAll()) {
       return [];
@@ -372,9 +377,6 @@ export class TenantSignInPageComponent {
         return link ? { text: tenantShareLine(share), link } : { text: tenantShareLine(share) };
       });
   });
-
-  /** The People page's filter the people line opens it at: the people directory only keeps out. */
-  readonly keptOutFilter = filterQueryParams([{ field: 'outsideDirectory', operator: 'eq', value: 'true' }]);
 
   /** What turning directory only takes of the person reading that they do not meet, in the server's sentences. */
   readonly unmet = computed((): TenantSignInCondition[] =>
@@ -551,16 +553,21 @@ export class TenantSignInPageComponent {
   }
 
   /**
-   * The address of a page of the tenant's people that the kept-out filter opens, or
-   * undefined: the application mounts a page of the record, the digest grants List on it in
-   * the tenant, and the reader's list of it filters by the mark.
+   * The link to a page of the tenant's people at the filter by the mark, the people
+   * directory only keeps out: the page's address, and the fragment or navigation state
+   * filterLink answers for the filter over the record's metadata. Undefined unless the
+   * application mounts a page of the record, the digest grants List on it in the tenant,
+   * and the reader's list of it filters by the mark.
    */
-  private keptOutPage(people: Resource): string | undefined {
+  private keptOutPage(people: Resource): KeptOutLink | undefined {
     const route = resourcePageRoute(people);
     if (route === undefined || !this.allows(ListPermission, people) || !this.filtersByMark(people)) {
       return undefined;
     }
-    return '/' + this.resolvePage(route);
+    return {
+      route: '/' + this.resolvePage(route),
+      ...filterLink([{ field: 'outsideDirectory', operator: 'eq', value: 'true' }], this.resourceMeta(people)),
+    };
   }
 
   /** Whether the digest grants the permission in the tenant, asked again when a digest loads. */
