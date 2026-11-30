@@ -68,13 +68,13 @@ SELECT
      AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
      AND r.Role != 'SuperAdministrator' AND (g.Kind = 'global' OR (r.Kind = g.Kind AND r.Axis = g.Axis AND r.DomainId = g.DomainId))
      AND NOT EXISTS (
-       SELECT 1 FROM CrewUserRoles@{FORCE_INDEX=CrewUserRolesByUserId} lo
+       SELECT 1 FROM CrewUserRoles lo
        WHERE lo.UserId = lm.UserId AND lo.Role = r.Role
          AND (lo.StartsAt IS NULL OR lo.StartsAt <= CURRENT_TIMESTAMP()) AND (lo.EndsAt IS NULL OR lo.EndsAt > CURRENT_TIMESTAMP())
          AND lo.Axis = r.Axis AND ((lo.Kind = r.Kind AND lo.DomainId = r.DomainId) OR (r.Kind = 'domain' AND lo.Kind = 'every'))
      )
      AND NOT EXISTS (
-       SELECT 1 FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} lp
+       SELECT 1 FROM CrewGroupMembers lp
        JOIN CrewGroupRoles lr ON lr.GroupId = lp.GroupId
        JOIN CrewGroups lg ON lg.Id = lp.GroupId
        WHERE lp.UserId = lm.UserId AND lr.Role = r.Role
