@@ -24,7 +24,7 @@ func TestSchemaSetDown(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
-	database := newSchemaDatabase(ctx, t, "down", schemaSet)
+	database := newSchemaDatabase(ctx, t, schemaSet)
 	if err := database.MigrateDown(schemaSet); err != nil {
 		t.Fatalf("SpannerDB.MigrateDown() error = %v", err)
 	}
@@ -49,13 +49,12 @@ func TestSchemaSetDown(t *testing.T) {
 	}
 }
 
-// newSchemaDatabase makes a database for the test, named after the test and name, applies
-// the sources to it in order, and drops it when the test ends: a test that compares two
-// databases makes each under its own name.
-func newSchemaDatabase(ctx context.Context, t *testing.T, name string, sourceURL ...string) *db.SpannerDB {
+// newSchemaDatabase makes a database for the test, named after the test, applies the
+// sources to it in order, and drops it when the test ends.
+func newSchemaDatabase(ctx context.Context, t *testing.T, sourceURL ...string) *db.SpannerDB {
 	t.Helper()
 
-	sum := sha256.Sum256([]byte(t.Name() + "/" + name))
+	sum := sha256.Sum256([]byte(t.Name()))
 	database, err := container.CreateDatabase(ctx, "t"+hex.EncodeToString(sum[:])[:24])
 	if err != nil {
 		t.Fatalf("SpannerContainer.CreateDatabase() error = %v", err)
