@@ -406,9 +406,10 @@ How it is wired:
   `test/authz/zz_gen_features_test.go`, every gated route and field driven in both states;
   the TypeScript descriptor and metadata carry `feature: 'commendations'` and the client
   file declares the `Feature` union and constants.
-- The table and the seed. Migration `000043` creates the desk's table, which ships whether
-  or not the flag is on, with three seeded citations; migration `000042` carries the
-  library's `FeatureFlags` and `FeatureFlagChanges` tables. The bootstrap and the deploy's
+- The table and the seed. The schema (`schema/migrations/000001_Baseline`) creates the
+  desk's table, which ships whether or not the flag is on, with three seeded citations,
+  and carries the library's `FeatureFlags` and `FeatureFlagChanges` tables. The bootstrap
+  and the deploy's
   migrate step call `deploy.MigrateFeatures`, which writes the declared flag off where the
   table has no row and keeps the state where it has one, so a fresh stack starts with the
   desk dark and a release never flips anything.
