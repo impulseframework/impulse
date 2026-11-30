@@ -139,7 +139,7 @@ the key a change record is filed under. A view's key is in the order its struct 
 
 | Tag | Where | Effect |
 | --- | --- | --- |
-| `spanner:"ColumnName"` | every field of `@resource`/`@virtual` structs | Maps the field to its Spanner column. Required — a missing tag or unknown column is a generation error, and field nullability must match the column's: a pointer or a Null wrapper on a nullable column, a plain value on a NOT NULL one. A slice-typed field follows the column's nullability, since a Go slice has one form: the Spanner client reads NULL into a nil slice and writes nil as NULL, so `[]byte` types a nullable `BYTES` column and a NOT NULL one alike, as `[]T` does an `ARRAY<T>` (section 12, nullable slices). A pointer to a slice is refused. |
+| `spanner:"ColumnName"` | every field of `@resource`/`@virtual` structs | Maps the field to its Spanner column. Required — a missing tag or unknown column is a generation error, and field nullability must match the column's: a pointer or a Null wrapper on a nullable column, a plain value on a NOT NULL one. A slice-typed field follows the column's nullability, since a Go slice has one form: the Spanner client reads NULL into a nil slice and writes nil as NULL, so `[]byte` types a nullable `BYTES` column and a NOT NULL one alike, as `[]T` does an `ARRAY<T>` (section 12, nullable slices). A pointer to a slice is refused, and so is a type the Spanner client cannot read: an integer type other than `int64`, and a pointer to a named type (section 12, types the client cannot read). |
 | `conditions:"…"` | resource fields | Comma-separated list of field conditions, see below. Values match exactly (no spaces); a value the generator does not recognize is refused, with the nearest recognized one suggested. |
 | `default_create_fn:"pkg.Func"` | resource fields | The generated create path calls the referenced function to populate the field when the request doesn't supply it. A field with a default function is not treated as required. |
 | `output_only_update_fn:"pkg.Func"` | resource fields | The generated update path sets the field by calling the referenced function on **every** update; implies output-only. This is the *mechanical enforcement stamp* — a field whose meaning is "this row was updated", like `UpdatedAt`. A timestamp with domain meaning (a "last serviced" written by one business transition) is not an update function: it is an explicit update in the code that owns the business event — see [Ship.LastRefitAt](../lodestar/pkg/resources/ships.go). Declaring an update function on any field also gives the resource a generated `New<Resource>Touch(keys…)`: an update carried entirely by the update functions, running the full update pipeline (permission check, stamps, write conditions, change events) with no caller-set fields — the only way to express "bump the row" (an update patch with no fields set is a silent no-op). Example: [Ship.UpdatedAt](../lodestar/pkg/resources/ships.go) using `resource.CommitTimestampPtr`. |
@@ -2559,6 +2559,27 @@ Element nullability is not carried: an `ARRAY<INT64>` row holding a NULL element
 read into a `[]int64`. Example: [Squadron.Callsigns](../lodestar/pkg/resources/squadrons.go),
 an `ARRAY<STRING(16)>` column that is NULL until the marshal files the squadron's callsigns
 and `[]` for a squadron that flies silent.
+
+**Types the Spanner client cannot read.** A table or view column is read by the Spanner
+client straight into its field, and the client reads fewer Go types than Go has. It reads
+an integer as `int64` alone, so a field typed `int`, a sized or unsigned integer (`int32`,
+`uint8`), a pointer to one, a slice of one, or a named type declared over one
+(`type Level int`) fails generation, naming `int64`. Behind a pointer it reads the plain
+types (`*string`, `*bool`, `*int64`, `*float64`, `*float32`), the date and time types, and
+a type that declares `DecodeSpanner`, and not a type named over a plain one: `*Status`,
+where `type Status string`, fails generation, naming `impulse.NullEnum[Status]`, which
+reads NULL as not valid. The refusal is printed beside the field when the struct is read,
+for every table and view, and on a table it quotes the client's own words for the
+column's type (a view has no schema type, so there the quote is left out):
+
+- `int cannot be read by the Spanner client (type *int cannot be used for decoding INT64); the
+  client reads an integer as int64 alone: use int64 in place of int`
+- `*resources.Status cannot be read by the Spanner client (type **resources.Status cannot be used
+  for decoding STRING); the client reads NULL through a pointer to a plain type alone, not to a
+  named one: type the column impulse.NullEnum[resources.Status], which reads NULL as not valid`
+
+A computed resource's rows come from a Go function and a method's fields from JSON, so neither is
+held to this rule.
 
 **The display-type vocabulary.** Beside its interface type, every field carries a display
 type in the generated metadata (`FieldMeta.displayType`, `RPCFieldMeta.displayType`): the
