@@ -145,6 +145,10 @@ var identityMethodStruct = regexp.MustCompile(`(?m)^\s*(?:type\s+)?(\w+) struct 
 // give or take away what someone may do carry the class access, and no method carries a
 // class it is not listed with.
 func Test_prepareIdentity_classedMethods(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

@@ -12,6 +12,10 @@ import (
 // generated list of the mail links reads it. An auth whose schema keeps no mail links
 // is asked for nothing.
 func Test_prepareIdentity_mailFailedColumn(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

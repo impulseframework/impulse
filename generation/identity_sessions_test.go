@@ -18,6 +18,10 @@ import (
 // past its time; it is written once and the state reads it. The auth's identity client
 // tells the list the timeout where it is built, from the session library.
 func Test_prepareIdentity_listedSessions(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -247,7 +251,11 @@ func Test_resourceGenerator_sessionListSources(t *testing.T) {
 // settings table; nothing where it holds no trusted devices table. Each case holds the
 // query from the roles to its FROM, so the columns are one statement with and without
 // the lock before them.
-func Test_prepareIdentity_trustedDevices(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+func Test_prepareIdentity_trustedDevices(t *testing.T) { //nolint:paralleltest,tparallel // t.Chdir: the working directory belongs to the whole process; ownProcess: the subtests run one after another in the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	count := func(table, days string) string {
 		return "  (SELECT COUNT(*) FROM " + table + " td\n" +
 			"   WHERE td.UserId = u.Id AND td.RevokedAt IS NULL\n" +

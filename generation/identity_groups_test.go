@@ -56,6 +56,10 @@ func readTreeFile(t *testing.T, file string) string {
 // its roles keeps none, whatever tables the schema holds: nothing of groups is written
 // for it, and its store answers that nobody is in a group.
 func Test_prepareIdentity_groups(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -218,6 +222,10 @@ func Test_prepareIdentity_groups(t *testing.T) {
 // nothing of groups is written, its store says so, and the lists a tenant keeps of its
 // people read no group table.
 func Test_prepareIdentity_groups_absent(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -250,6 +258,10 @@ func Test_prepareIdentity_groups_absent(t *testing.T) {
 // group) and its seven methods, each of the tenant's scope and naming a row of one of the
 // lists; and the tenant's list of people, which holds who a group puts there.
 func Test_prepareIdentity_groups_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -420,6 +432,10 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 // read from the view. The two lists are written as the run writes them, then read back as
 // the run reads the auth's resources.
 func Test_prepareIdentity_tenantRowNames(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	module, err := os.Getwd()
 	if err != nil {
@@ -474,6 +490,10 @@ func Test_prepareIdentity_tenantRowNames(t *testing.T) {
 // the store's reads the rules of a group ask. An auth that keeps no groups is written
 // none of it.
 func Test_prepareIdentity_grants(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -546,6 +566,10 @@ func Test_prepareIdentity_grants(t *testing.T) {
 // a person is one of the tenant's people from the tenant's own list, the store of an auth
 // that keeps no groups among them.
 func Test_prepareIdentity_grants_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

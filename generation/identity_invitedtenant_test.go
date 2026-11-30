@@ -407,6 +407,10 @@ func citadelGenerator(t *testing.T, source string, mutate func(r *resourceGenera
 // method that withdraws one; and the client, which is not built without what makes the
 // tenant. A secret, a write-only field and a field the server owns are in none of them.
 func Test_prepareIdentity_invitedTenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -557,7 +561,11 @@ func Test_prepareIdentity_invitedTenant(t *testing.T) {
 // that marks less, and which auths carry them at all: the one whose people the tenant
 // record's outlets sign in, where the application gives its roles and the schema keeps
 // its invitations and its memberships.
-func Test_prepareIdentity_invitedTenant_shapes(t *testing.T) {
+func Test_prepareIdentity_invitedTenant_shapes(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: each case's working directory is the process's, no
 	// t.Parallel.
 	oldClient := "func NewClient(controller access.Controller, sessions identity.SessionAPI, opts ...identity.Option) (*Client, error) {"
@@ -674,6 +682,10 @@ func Test_prepareIdentity_invitedTenant_shapes(t *testing.T) {
 // sends them, with the statement that adds it, before any source is written; an auth
 // that sends none is asked for nothing.
 func Test_prepareIdentity_newTenantColumn(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -701,6 +713,10 @@ func Test_prepareIdentity_newTenantColumn(t *testing.T) {
 // mail links: the generated store writes the column on every invitation. An auth whose
 // schema keeps no mail links is asked for nothing.
 func Test_prepareIdentity_everyTenantColumn(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

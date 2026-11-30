@@ -179,7 +179,11 @@ func Test_retiredGrantsIn(t *testing.T) {
 // tenant, stops the run in words that name what took the method's place; and a method
 // the application declares itself under one of those names is its own, so its grant
 // stands while the other is refused.
-func Test_extractAndGenerateRPC_retiredGrants(t *testing.T) {
+func Test_extractAndGenerateRPC_retiredGrants(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// The fixtures are loaded before the working directory moves: a package is resolved
 	// from the module the test runs in. own declares CreateCrewUser as the application's
 	// method, and none marks no struct as a method, as an auth's generated methods
