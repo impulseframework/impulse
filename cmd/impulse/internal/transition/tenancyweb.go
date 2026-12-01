@@ -427,10 +427,10 @@ func referenceText(candidate, rel string) (string, error) {
 }
 
 // The anchors the menu edit works from: the menu function's opening and its array, and
-// the System menu the record's menu goes ahead of, the tenant's side goes into and the
-// record's own menu goes after. The Feature flags page the System menu places needs no
-// edit: its address has no tenant in it, which makes it a page of the place outside every
-// tenant once there are tenants.
+// the System menu the record's menu and the record's own menu go ahead of and the
+// tenant's side goes into. The Feature flags page the System menu places needs no edit:
+// its address has no tenant in it, which makes it a page of the place outside every tenant
+// once there are tenants.
 var (
 	menuFunctionRE  = regexp.MustCompile(`export function appMenus\(\): Menu\[\] \{`)
 	menuReturnRE    = regexp.MustCompile(`\n(\s*)return \[\n`)
@@ -448,12 +448,11 @@ const (
 )
 
 // editMenus writes the tenant menus into the menu file, as the reference's menu file has
-// them, with the imports they need: the record's menu (All) ahead of its other menus, the
+// them, with the imports they need: the record's menu (All) and, where a tenant can have a
+// directory, the record's own menu (Sign-in settings) ahead of its other menus, and the
 // tenant's side of the auth's people in the System menu, after the whole application's,
-// and, where a tenant can have a directory, the record's own menu (Sign-in settings) after
-// the other menus, each showing in its place only. Staff bring a tenant in from the
-// record's list, which lists the invitations still waiting above the tenants. It reports
-// whether it wrote them.
+// each showing in its place only. Staff bring a tenant in from the record's list, which
+// lists the invitations still waiting above the tenants. It reports whether it wrote them.
 func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) (bool, error) {
 	rel := path.Join(source, appMenusFile)
 	data, mode, err := readFile(a, rel)
@@ -503,7 +502,7 @@ func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) (bool, 
 		return tn.inRecordWords(appMenusFile, forAuth(menus, auth))
 	}
 
-	edited := text[:opening[1]] + body[:first] + inWords(ref.ahead) + body[first:globalEnd] + inWords(ref.side) + body[globalEnd:closing] + inWords(ref.after) + body[closing:]
+	edited := text[:opening[1]] + body[:first] + inWords(ref.ahead) + body[first:globalEnd] + inWords(ref.side) + body[globalEnd:]
 	edited = addImports(edited, importStatement.FindAllString(inWords(ref.text), -1))
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
 		return false, errors.Wrap(err, "os.WriteFile()")
@@ -513,7 +512,7 @@ func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) (bool, 
 
 		return true, nil
 	}
-	ch.didf("%s: the tenant menus, as the reference's: %s (All %s, in the place outside every %s) ahead of the others, the %s's side of the auth's people in the System menu, after the whole application's, and %s (Sign-in settings) after the others, each showing in its place only; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.oneLower(), tn.one(), tn.oneLower())
+	ch.didf("%s: the tenant menus, as the reference's: %s (All %s, in the place outside every %s) and %s (Sign-in settings) ahead of the others, and the %s's side of the auth's people in the System menu, after the whole application's, each showing in its place only; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.one(), tn.oneLower(), tn.oneLower())
 
 	return true, nil
 }
@@ -525,7 +524,7 @@ func (tn Tenancy) tenantMenusNamed() string {
 		return fmt.Sprintf("the %s menu (All %s) ahead of the others and the %s's side of the auth's people in the System menu", tn.many(), tn.manyLower(), tn.oneLower())
 	}
 
-	return fmt.Sprintf("the %s menu (All %s) ahead of the others, the %s's side of the auth's people in the System menu, and %s (Sign-in settings) after the others", tn.many(), tn.manyLower(), tn.oneLower(), tn.one())
+	return fmt.Sprintf("the %s menu (All %s) and %s (Sign-in settings) ahead of the others, and the %s's side of the auth's people in the System menu", tn.many(), tn.manyLower(), tn.one(), tn.oneLower())
 }
 
 // menuArray finds the array literal a menu function returns: where its first menu starts,
@@ -695,13 +694,13 @@ func (tn Tenancy) editDialogsSpec(a *app.App, source, auth string, ch *Change) e
 }
 
 // menuParts is the reference's menu file as the transition writes it (forTenants), with
-// the three parts the menu edit takes from it: the menus ahead of its System menu, the
-// tenant's side in it, and the menus after it.
+// the two parts the menu edit takes from it: the menus ahead of its System menu and the
+// tenant's side in it.
 type menuParts struct {
-	text, ahead, side, after string
+	text, ahead, side string
 }
 
-// referenceMenus reads the reference's menu file and the three parts the menu edit takes
+// referenceMenus reads the reference's menu file and the two parts the menu edit takes
 // from it, the tenant's side indented as indent.
 func (tn Tenancy) referenceMenus(indent string) (menuParts, error) {
 	text, err := referenceText(tenancyAdminCandidate, appMenusFile)
@@ -719,16 +718,12 @@ func (tn Tenancy) referenceMenus(indent string) (menuParts, error) {
 	if err != nil {
 		return menuParts{}, err
 	}
-	after, err := menusAfterSystem(text)
-	if err != nil {
-		return menuParts{}, err
-	}
 
-	return menuParts{text: text, ahead: ahead, side: side, after: after}, nil
+	return menuParts{text: text, ahead: ahead, side: side}, nil
 }
 
-// tenantMenus is the reference's tenant menus: the text of its menu array ahead of the
-// System menu.
+// tenantMenus is the reference's menus ahead of its System menu: the record's menu and,
+// unless forTenants cut it, the record's own menu.
 func tenantMenus(reference string) (string, error) {
 	ret := menuReturnRE.FindStringIndex(reference)
 	system := strings.Index(reference, referenceSystemOpening)
@@ -761,18 +756,6 @@ func tenantSide(reference, indent string) (string, error) {
 	}
 
 	return b.String(), nil
-}
-
-// menusAfterSystem is the reference's menus after its System menu, up to the line that
-// closes its array: the record's own menu, or nothing where forTenants cut it.
-func menusAfterSystem(reference string) (string, error) {
-	_, systemEnd, ok := referenceSystem(reference)
-	if !ok {
-		return "", errors.New("the reference's menu file has no System menu closed ahead of the line that closes its menus")
-	}
-	_, closing, _ := menuArray(reference)
-
-	return reference[systemEnd:closing], nil
 }
 
 // referenceSystem returns where the reference's System menu starts and where the line

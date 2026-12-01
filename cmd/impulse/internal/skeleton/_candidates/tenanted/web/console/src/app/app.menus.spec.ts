@@ -53,4 +53,10 @@ describe('the menu file', () => {
       { resource: Methods.InviteStaffTenant, permission: 'Execute' },
     ]);
   });
+
+  it("puts the tenant's own menu ahead of System: Tenants, Tenant, System", () => {
+    // The frame draws the menus in the file's order, each in its place: Configuration shows
+    // Tenants and System, and a tenant shows Tenant and System.
+    expect(menus().map((menu) => menu.label)).toEqual(['Tenants', 'Tenant', 'System']);
+  });
 });

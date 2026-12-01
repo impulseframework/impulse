@@ -21,8 +21,8 @@ describe('the menu file', () => {
     expect(unplacedPages(routes, menus()).map((page) => page.label)).toEqual([]);
   });
 
-  it("places a sector's pages in System, each auth's in its group after the whole service's, and has no People menu", () => {
-    expect(menus().map((menu) => menu.label)).toEqual(['Records', 'Operations', 'Decks', 'System', 'Sector']);
+  it("places a sector's pages in System, the last menu, each auth's in its group after the whole service's, and has no People menu", () => {
+    expect(menus().map((menu) => menu.label)).toEqual(['Records', 'Operations', 'Decks', 'Sector', 'System']);
     const system = menus().find((menu) => menu.label === 'System');
     expect((system?.groups ?? []).map((group) => group.label)).toEqual(['Crew', 'Members', undefined]);
     // The library answers the same page objects for the same request, so the entries are the

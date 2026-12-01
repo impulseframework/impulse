@@ -381,6 +381,7 @@ func TestTenancyMeaning_tenantDirectories(t *testing.T) {
 		"Who may enter a tenant is the record's declaration, data of the application rather than deploy configuration:",
 		"The declaration. Grants: the tenant's administrator role",
 		"`tenantSignInPage`",
+		" and Tenant (Sign-in settings, `tenantSignInPage`) ahead of the others, and the tenant's side of the auth's people in the System menu, after the whole application's",
 		"its standing invitations and the accounts that belonged to it alone, whether it is directory only or not, and its directory is then free for another tenant",
 		"Execute on the six generated methods of the tenant's own:",
 		"gets Execute on `Take<Record>Directory`, the method that takes the directory (which takes nothing from the request:",

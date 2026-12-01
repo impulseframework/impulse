@@ -43,6 +43,10 @@ export function appMenus(): Menu[] {
       ],
     },
     {
+      label: 'Tenant',
+      groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: 'Staff' })] }],
+    },
+    {
       label: 'System',
       groups: [
         {
@@ -65,10 +69,6 @@ export function appMenus(): Menu[] {
           ],
         },
       ],
-    },
-    {
-      label: 'Tenant',
-      groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: 'Staff' })] }],
     },
   ];
 }

@@ -1304,14 +1304,15 @@ generated code as `TenantRoster()` and `TenantDeclarations()` and hands the rost
 `Configurer`, `App` and `UserPermissions` edits); and the browser app takes the tenant's
 shape: the tenant's Sign-in settings page is the library's, which the routes and the menu
 file place where a tenant can have a directory, the menu file gains the tenant menus
-(Tenants with All tenants and Invite a tenant… ahead of its others, the tenant's side of
-the auth's people in the System menu, which shows each place its own entries, and, where
-a tenant can have a directory, Tenant with Sign-in settings after the others; staff
-bring a tenant in from the tenants page (All tenants), which lists the invitations still
-waiting above the tenants), the menu file's test of a page no menu places is written
-again as the reference's where it is the base skeleton's (the base's takes the System
-menu away, which now places a tenant's pages too), the frame's configuration names the place outside every tenant (Configuration, with a gear),
-routes still as the skeleton rendered them are written in the tenant shape, and the test
+(Tenants with All tenants and Invite a tenant… and, where a tenant can have a directory,
+Tenant with Sign-in settings, both ahead of its others, and the tenant's side of the
+auth's people in the System menu, which shows each place its own entries; staff bring a
+tenant in from the tenants page (All tenants), which lists the invitations still waiting
+above the tenants), the menu file's test of a page no menu places is written again as the
+reference's where it is the base skeleton's (the base's takes the System menu away, which
+now places a tenant's pages too), the frame's configuration names the place outside every
+tenant (Configuration, with a gear), routes still as the skeleton rendered them are
+written in the tenant shape, and the test
 of the dialogs (`app/app.dialogs.spec.ts`) still as the skeleton rendered it is written
 again as the tenanted skeleton's, which has no test of the dialog that invites a person
 (the base's expects that dialog to ask for no place, and it now asks for the tenant),

@@ -99,6 +99,10 @@ export function appMenus(): Menu[] {
       ],
     },
     {
+      label: 'Sector',
+      groups: [{ entries: [sectorSignInPage] }],
+    },
+    {
       label: 'System',
       groups: [
         {
@@ -144,10 +148,6 @@ export function appMenus(): Menu[] {
           ],
         },
       ],
-    },
-    {
-      label: 'Sector',
-      groups: [{ entries: [sectorSignInPage] }],
     },
   ];
 }
