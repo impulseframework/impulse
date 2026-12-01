@@ -343,6 +343,21 @@ describe('AppGridComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('tr.impulse-row').length).toBe(2);
   });
+
+  it('draws the first fifty rows of a long list under virtual scroll, and no spacer, where nothing is laid out', async () => {
+    await create(
+      Array.from({ length: 60 }, (_, place) => ({ section: `Section ${place}` })),
+      undefined,
+    );
+    fixture.componentRef.setInput('enableVirtualScroll', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelectorAll('tr.impulse-row').length).toBe(50);
+    expect(element.querySelectorAll('tr.virtual-scroll-spacer').length).toBe(0);
+  });
 });
 
 // The filter menu's value control follows the column's field: a date control on a date
@@ -1706,8 +1721,8 @@ describe('a list and the width of its frame', () => {
     };
   }
 
-  /** The frames a ResizeObserver was asked to watch, each with the call that reports a new size. */
-  let watched: { frame: Element; report: () => void }[];
+  /** The frames a ResizeObserver was asked to watch, each with the call that reports a new size, and the observer. */
+  let watched: { frame: Element; report: () => void; by: FrameObserver }[];
   let element: HTMLElement;
   let detect: () => void;
   /** Hands the plain list an input, as its page would. */
@@ -1717,10 +1732,18 @@ describe('a list and the width of its frame', () => {
   const ground = document.body.style.backgroundColor;
 
   class FrameObserver {
-    constructor(private readonly report: () => void) {}
+    constructor(private readonly report: (entries: { target: Element; contentRect: DOMRectReadOnly }[]) => void) {}
 
+    /** Watches the element: a report hands the observer the element's box as it is laid out then. */
     observe(frame: Element): void {
-      watched.push({ frame, report: this.report });
+      watched.push({
+        frame,
+        report: (): void => {
+          const contentRect = { width: frame.clientWidth, height: frame.clientHeight } as DOMRectReadOnly;
+          this.report([{ target: frame, contentRect }]);
+        },
+        by: this,
+      });
     }
 
     unobserve(): void {
@@ -1728,7 +1751,7 @@ describe('a list and the width of its frame', () => {
     }
 
     disconnect(): void {
-      watched = watched.filter((entry) => entry.report !== this.report);
+      watched = watched.filter((entry) => entry.by !== this);
     }
   }
 
@@ -2431,6 +2454,172 @@ describe('a list and the width of its frame', () => {
         control?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
         expect(outer.scrollLeft).toBe(300);
       }
+    });
+  });
+
+  // A list that draws only the rows in view keeps the height of each row it has drawn, by
+  // its place in the list, and leaves exactly that room where the row was once it scrolls
+  // out. jsdom lays nothing out, so each case says how tall the frame is and each row, by
+  // its place; the body's rows lie one under another, a spacer as tall as its style says,
+  // and every box is handed back as drawn, at the scale the list is drawn at.
+  describe('a list that draws only the rows in view', () => {
+    /** How tall the frame is laid out. */
+    let frameHeight: number;
+    /** How tall the row at each place is laid out. */
+    let heightAt: (place: number) => number;
+    /** How much larger or smaller than it is laid out the list is drawn: 1 unless a case says. */
+    let drawnAt: number;
+    let fixture: ComponentFixture<AppGridComponent>;
+    /** The length the list's stylesheet gives its scale rule. */
+    const ruleLength = 100;
+    /** 40 high at each even place and 80 at each odd one. */
+    const evenAndOdd = (place: number): number => (place % 2 === 0 ? 40 : 80);
+    /** A row's place in the list: the number its first cell says. */
+    const placeOf = (row: Element): number => Number((row as HTMLTableRowElement).cells[0].textContent?.trim());
+    /** Where each row of a body is laid out: one under another from the body's top. */
+    const laidOutRows = (body: HTMLTableSectionElement): Map<Element, { top: number; height: number }> => {
+      const laid = new Map<Element, { top: number; height: number }>();
+      let top = 0;
+      for (const row of Array.from(body.rows)) {
+        const height = row.classList.contains('impulse-row')
+          ? heightAt(placeOf(row))
+          : parseFloat(row.style.height) || 0;
+        laid.set(row, { top, height });
+        top += height;
+      }
+      return laid;
+    };
+    /** A box as the browser hands back what it draws: at the scale the list is drawn at. */
+    const asDrawn = (top: number, height: number): DOMRect => {
+      return {
+        top: top * drawnAt,
+        bottom: (top + height) * drawnAt,
+        height: height * drawnAt,
+        left: 0,
+        right: 0,
+        width: 0,
+      } as DOMRect;
+    };
+
+    beforeEach(() => {
+      frameHeight = 400;
+      heightAt = evenAndOdd;
+      drawnAt = 1;
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element): number {
+        return this.classList.contains('impulse-grid-scroll') ? frameHeight : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement): number {
+        return this.classList.contains('scale-rule') ? ruleLength : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ): DOMRect {
+        if (this.classList.contains('scale-rule')) {
+          return { left: 0, right: ruleLength * drawnAt, width: ruleLength * drawnAt, top: 0, bottom: 0 } as DOMRect;
+        }
+        if (this instanceof HTMLTableSectionElement && this.tagName === 'TBODY') {
+          const rows = Array.from(laidOutRows(this).values());
+          const last = rows.at(-1);
+          return asDrawn(0, last ? last.top + last.height : 0);
+        }
+        const body = this.parentElement;
+        if (
+          this instanceof HTMLTableRowElement &&
+          body instanceof HTMLTableSectionElement &&
+          body.tagName === 'TBODY'
+        ) {
+          const laid = laidOutRows(body).get(this) ?? { top: 0, height: 0 };
+          return asDrawn(laid.top, laid.height);
+        }
+        return asDrawn(0, 0);
+      });
+    });
+
+    /** A list of rows numbered by their place, drawing only the rows in view. */
+    const virtual = async (count: number): Promise<void> => {
+      fixture = TestBed.createComponent(AppGridComponent);
+      fixture.componentRef.setInput(
+        'rowData',
+        Array.from({ length: count }, (_, place) => ({ place: String(place), name: `Row ${place}` })),
+      );
+      fixture.componentRef.setInput('columnDefs', [{ id: 'place' }, { id: 'name' }]);
+      fixture.componentRef.setInput('enableVirtualScroll', true);
+      element = fixture.nativeElement as HTMLElement;
+      detect = (): void => fixture.detectChanges();
+      leave = (): void => fixture.destroy();
+      fixture.detectChanges();
+      // A frame scrolled by the browser: jsdom keeps no scroll place of its own.
+      Object.defineProperty(frame(), 'scrollTop', { configurable: true, writable: true, value: 0 });
+      await settle(fixture);
+    };
+    /** The frame is scrolled to `top`, and the list hears it and draws. */
+    const scrollTo = async (top: number): Promise<void> => {
+      frame().scrollTop = top;
+      frame().dispatchEvent(new Event('scroll'));
+      await settle(fixture);
+    };
+    /** The table reports a new size, and the list draws. */
+    const tableReports = async (): Promise<void> => {
+      const reports = watched.filter((entry) => entry.frame === table());
+      expect(reports.length).toBeGreaterThan(0);
+      reports.forEach((entry) => entry.report());
+      await settle(fixture);
+    };
+    /** The places of the rows drawn, in order. */
+    const drawnPlaces = (): number[] => {
+      return Array.from(element.querySelectorAll('tr.impulse-row')).map(placeOf);
+    };
+    /** How tall the spacer over the rows and the one under them are drawn, '' for one that is not. */
+    const spacers = (): [string, string] => {
+      const rows = Array.from(element.querySelectorAll<HTMLTableRowElement>('tbody > tr'));
+      const heightOf = (row: HTMLTableRowElement | undefined): string => {
+        return row?.classList.contains('virtual-scroll-spacer') ? row.style.height : '';
+      };
+      return [heightOf(rows[0]), heightOf(rows.length > 1 ? rows.at(-1) : undefined)];
+    };
+    const body = (): HTMLElement => {
+      return element.querySelector('tbody') as HTMLElement;
+    };
+
+    it('says in its body which row is its first', async () => {
+      await plain();
+      expect(body().hasAttribute('data-first-row-index')).toBe(false);
+      leave();
+
+      await virtual(60);
+      expect(body().getAttribute('data-first-row-index')).toBe('0');
+      await scrollTo(600);
+      expect(body().getAttribute('data-first-row-index')).toBe('5');
+    });
+
+    it('leaves exactly the room of the rows it does not draw', async () => {
+      await virtual(60);
+      // Ten rows of the shortest, 40, and five more. Under them the rest of the fifty first
+      // drawn, as read, and ten at the average of those, 60.
+      expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
+      expect(spacers()).toEqual(['', '2720px']);
+
+      await scrollTo(600);
+      expect(drawnPlaces()).toEqual(Array.from({ length: 20 }, (_, index) => 5 + index));
+      expect(spacers()).toEqual(['280px', '2120px']);
+    });
+
+    it('reads its rows again when the table reports a new size', async () => {
+      await virtual(60);
+      // A font arrives, say, and every row is laid out 60 high.
+      heightAt = (): number => 60;
+      await tableReports();
+
+      expect(drawnPlaces()).toEqual(Array.from({ length: 12 }, (_, place) => place));
+      expect(spacers()).toEqual(['', '2880px']);
+    });
+
+    it('reads its rows as the page lays them out, however large it is drawn', async () => {
+      drawnAt = 0.8;
+      await virtual(60);
+
+      expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
+      expect(spacers()).toEqual(['', '2720px']);
     });
   });
 

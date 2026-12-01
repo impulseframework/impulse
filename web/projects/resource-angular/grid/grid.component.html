@@ -216,7 +216,7 @@
             }
           </tr>
         </thead>
-        <tbody #tableBody>
+        <tbody #tableBody [attr.data-first-row-index]="firstRowIndex()">
           @if (rowData().length === 0) {
             <tr class="no-records-row">
               <td [attr.colspan]="totalColumnCount()">

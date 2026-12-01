@@ -652,6 +652,13 @@ export class AppGridComponent {
     return this.rowData().slice(start, end);
   });
 
+  /**
+   * The place of the first row drawn, which the body carries (`data-first-row-index`) so
+   * that the rows read after a drawing are known by their places as drawn; none where the
+   * list is not virtual.
+   */
+  firstRowIndex = computed(() => (this.enableVirtualScroll() ? this.virtualScroll.range().start : null));
+
   virtualTopPadding = computed(() => (this.enableVirtualScroll() ? this.virtualScroll.topPadding() : 0));
   virtualBottomPadding = computed(() => (this.enableVirtualScroll() ? this.virtualScroll.bottomPadding() : 0));
 
@@ -674,22 +681,40 @@ export class AppGridComponent {
       this.nextFrame?.view.cancelAnimationFrame(this.nextFrame.id);
     });
 
-    // Falls back to a measured rowHeight from the initial probe batch (INITIAL_PROBE_ROW_COUNT)
-    afterRenderEffect(() => {
-      if (!this.enableVirtualScroll() || this.virtualScroll.rowHeight() !== undefined) {
+    // A list that draws only the rows in view keeps the height of each row it has drawn
+    // (VirtualScrollState). The rows drawn are read after every drawing that may have drawn
+    // one at another height: new rows, other columns, a width a column was given, the list
+    // shown once it was held back or has loaded.
+    afterRenderEffect({
+      read: () => {
+        this.enableVirtualScroll();
+        this.visibleRows();
+        this.columnDefs();
+        this.needs();
+        this.wholes();
+        this.frameWidth();
+        this.columnWidths();
+        this.heldBack();
+        this.loading();
+        untracked(() => this.readRows());
+      },
+    });
+
+    // A row's height can change with no drawing of the list's own: a font arrives, a style
+    // of the page changes. While the list is virtual the table is watched, and each change
+    // of its size reads the rows again. An environment with no ResizeObserver (a spec under
+    // jsdom) watches nothing.
+    afterRenderEffect((onCleanup) => {
+      if (!this.enableVirtualScroll()) {
         return;
       }
-      const rows = this.visibleRows();
-      const body = this.tableBody()?.nativeElement;
-      if (!body || !rows.length) {
+      const table = this.table()?.nativeElement;
+      if (!table || typeof ResizeObserver === 'undefined') {
         return;
       }
-      const sampleRows = Array.from(body.querySelectorAll<HTMLTableRowElement>('tr.impulse-row'));
-      if (!sampleRows.length) {
-        return;
-      }
-      const average = sampleRows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0) / sampleRows.length;
-      this.virtualScroll.measureRowHeight(average);
+      const observer = new ResizeObserver(() => this.readRows());
+      observer.observe(table);
+      onCleanup(() => observer.disconnect());
     });
 
     afterRenderEffect((onCleanup) => {
@@ -800,6 +825,42 @@ export class AppGridComponent {
         this.expandedIds.set(new Set());
       }
     });
+  }
+
+  /**
+   * Reads how tall each row drawn is laid out, and tells the model of the list that draws
+   * only the rows in view (`VirtualScrollState.read`). A row's height is from its top to
+   * the top of what comes after it in the body, the next row or the spacer under the rows,
+   * and for the body's last row to the body's end: rows fill the body from one top to the
+   * next in every browser, however each splits the line two rows share. Each height is
+   * brought back to what the page lays out (`laidOut`). Nothing is read where the list is
+   * not virtual, has drawn no row or is drawn at no size, and the model is told nothing
+   * where no row is laid out at any height (a spec under jsdom).
+   */
+  private readRows(): void {
+    if (!this.enableVirtualScroll()) {
+      return;
+    }
+    const frame = this.scrollContainer()?.nativeElement;
+    const body = this.tableBody()?.nativeElement;
+    if (!frame || !body || body.querySelector(':scope > tr.impulse-row') === null) {
+      return;
+    }
+    const scale = this.drawnScale();
+    const first = Number(body.dataset['firstRowIndex']);
+    if (scale === undefined || !Number.isInteger(first)) {
+      return;
+    }
+    const rows = Array.from(body.rows);
+    const tops = rows.map((row) => row.getBoundingClientRect().top);
+    const end = body.getBoundingClientRect().bottom;
+    const heights = rows.flatMap((row, index) => {
+      return row.classList.contains('impulse-row') ? [laidOut((tops[index + 1] ?? end) - tops[index], scale)] : [];
+    });
+    if (!heights.some((height) => height > 0)) {
+      return;
+    }
+    this.virtualScroll.read(first, heights, frame.scrollTop);
   }
 
   onScroll(event: Event): void {

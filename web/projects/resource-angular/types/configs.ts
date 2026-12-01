@@ -1098,10 +1098,12 @@ export interface ListViewConfigOptions extends BaseConfigOptions {
   enableRowExpansion?: boolean;
   rowExpansionConfig?: ChildResourceConfig;
   /**
-   * Whether the grid renders the rows in view alone and scrolls the rest, measuring the
-   * row height from the first rows drawn. For a page served whole (a key-less resource,
-   * whose page is the whole list) it is what keeps a long list light; row expansion is
-   * switched off while it is on.
+   * Whether the grid renders the rows in view alone and scrolls the rest. Its rows may
+   * differ in height (a value that wraps): the grid keeps the height of each row it has
+   * drawn and takes a row it has not drawn yet at the average of those, so the scrollbar's
+   * length and place are approximate for the part of the list not drawn yet. For a page
+   * served whole (a key-less resource, whose page is the whole list) it is what keeps a long
+   * list light; row expansion is switched off while it is on.
    */
   enableVirtualScroll?: boolean;
   listColumns: ColumnConfig[];
