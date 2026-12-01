@@ -519,7 +519,7 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "crewresources.CrewUserRoleCreatePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		if _, err := createDomainUser(ctx, txn, &row); err != nil {
 			return false, err
 		}
@@ -535,7 +535,7 @@ func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "crewresources.CrewUserRoleDeletePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		return deleteDomainUser(ctx, txn, &row)
 	}
 
@@ -1907,7 +1907,7 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "crewresources.CrewUserRoleUpdatePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, period); ok {
+	if row, ok := access.DomainUserOf(key, period); ok {
 		return setDomainUser(ctx, txn, &row)
 	}
 
@@ -2002,7 +2002,7 @@ func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction,
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "crewresources.CrewUserRoleDeletePatch.Buffer()")
 		}
-		if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 			if err := deleteDomainUser(ctx, txn, &row); err != nil {
 				return err
 			}
@@ -2112,7 +2112,7 @@ func (store) GroupPeriods(ctx context.Context, txn resource.ReadOnlyTransaction,
 // leaves its change event under the caller. The person's row of CrewDomainUsers
 // is written the same way first (access.DomainUserOnRecord).
 func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey, period accesstypes.Period) error {
-	row := access.DomainUserOnRecord(*key, period)
+	row := access.DomainUserOnRecord(key, period)
 	if err := setDomainUser(ctx, txn, &row); err != nil {
 		return err
 	}
@@ -2142,7 +2142,7 @@ func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTran
 // with it. A role the person does not hold there is no error: the delete stays buffered,
 // as on a table that keeps no change records, and no change record is written.
 func (store) DeleteRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey) error {
-	row := access.DomainUserOnRecord(*key, accesstypes.Period{})
+	row := access.DomainUserOnRecord(key, accesstypes.Period{})
 	if err := deleteDomainUser(ctx, txn, &row); err != nil {
 		return err
 	}
@@ -2481,7 +2481,7 @@ func (s store) placeDomainUsers(ctx context.Context, txn resource.ReadWriteTrans
 		return nil, err
 	}
 
-	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, *key, period, periods.Roles), nil
+	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, key, period, periods.Roles), nil
 }
 
 // groupRoleDomainUsers answers the rows of CrewDomainUsers a group's role writes
@@ -2494,7 +2494,7 @@ func (s store) groupRoleDomainUsers(ctx context.Context, txn resource.ReadWriteT
 		return nil, err
 	}
 
-	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, *key, period, periods.Members), nil
+	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, key, period, periods.Members), nil
 }
 
 // groupDomainUserRows reads the rows of CrewDomainUsers that name the group, by

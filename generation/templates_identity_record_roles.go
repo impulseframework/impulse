@@ -136,7 +136,7 @@ func ({{ .RecordGroupRole }}) Config() resource.Config {
 // leaves its change event under the caller. The person's row of {{ .Policy.DomainUsers }}
 // is written the same way first (access.DomainUserOnRecord).
 func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey, period accesstypes.Period) error {
-	row := access.DomainUserOnRecord(*key, period)
+	row := access.DomainUserOnRecord(key, period)
 	if err := setDomainUser(ctx, txn, &row); err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTran
 // with it. A role the person does not hold there is no error: the delete stays buffered,
 // as on a table that keeps no change records, and no change record is written.
 func (store) DeleteRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey) error {
-	row := access.DomainUserOnRecord(*key, accesstypes.Period{})
+	row := access.DomainUserOnRecord(key, accesstypes.Period{})
 	if err := deleteDomainUser(ctx, txn, &row); err != nil {
 		return err
 	}

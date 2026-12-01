@@ -128,7 +128,7 @@ func (s *domainUsersRun) scripted() {
 		{"the custom roles are made", func() error {
 			for _, r := range duCustomRoles {
 				if err := s.store.InsertRole(ctx, r.Scope, r.Name, "A role of the sequence."); err != nil {
-					return err
+					return errors.Wrap(err, "access.Store.InsertRole()")
 				}
 			}
 
@@ -137,7 +137,7 @@ func (s *domainUsersRun) scripted() {
 		{"the groups are made", func() error {
 			for i := range duGroups {
 				if _, err := s.store.InsertGroup(ctx, &duGroups[i]); err != nil {
-					return err
+					return errors.Wrap(err, "access.Store.InsertGroup()")
 				}
 			}
 
@@ -172,7 +172,7 @@ func (s *domainUsersRun) scripted() {
 		}},
 		{"the roles are made again", func() error {
 			if err := s.store.InsertRole(ctx, north, clerk, "A role of the sequence."); err != nil {
-				return err
+				return errors.Wrap(err, "access.Store.InsertRole()")
 			}
 
 			return s.store.InsertRole(ctx, everyDomain, support, "A role of the sequence.")
@@ -200,11 +200,13 @@ func (s *domainUsersRun) scripted() {
 		}},
 		{"the group deleted with its members and its roles", func() error {
 			if _, err := s.store.DeleteGroup(ctx, supportCrew); err != nil {
-				return err
+				return errors.Wrap(err, "access.Store.DeleteGroup()")
 			}
-			_, err := s.store.InsertGroup(ctx, &duGroups[2])
+			if _, err := s.store.InsertGroup(ctx, &duGroups[2]); err != nil {
+				return errors.Wrap(err, "access.Store.InsertGroup()")
+			}
 
-			return err
+			return nil
 		}},
 	}
 	for _, step := range steps {
@@ -219,7 +221,7 @@ func (s *domainUsersRun) scripted() {
 func (s *domainUsersRun) deleted(scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	deleted, err := s.store.DeleteRole(s.t.Context(), scope, role)
 	if err != nil {
-		return err
+		return errors.Wrap(err, "access.Store.DeleteRole()")
 	}
 	if !deleted {
 		return errors.Newf("DeleteRole(%s, %q) deleted no row", scope, role)
@@ -228,20 +230,46 @@ func (s *domainUsersRun) deleted(scope accesstypes.PolicyScope, role accesstypes
 	return nil
 }
 
+// duPicks is what one random change of the sequence may name, picked before the change is.
+type duPicks struct {
+	user   accesstypes.User
+	group  policy.GroupRow
+	period accesstypes.Period
+	scope  accesstypes.PolicyScope
+	role   accesstypes.Role
+	record accesstypes.RecordScope
+	// held is where a role given to the group is held.
+	held accesstypes.PolicyScope
+}
+
 // change makes one random change through the store and says what it was. The error is
 // the store's: a refusal the store makes by its contract (a group or a role that is not
 // there, a role still held) is one the sequence expects.
 func (s *domainUsersRun) change(rng *rand.Rand) (string, error) {
-	ctx := s.t.Context()
-	user := pick(rng, duUsers)
-	group := pick(rng, duGroups)
-	period := pick(rng, []accesstypes.Period{{}, s.periods.ended, s.periods.upcoming, s.periods.current, {End: s.periods.current.End}, {Start: s.periods.upcoming.Start}})
-	scope := pick(rng, duScopes)
-	role := pick(rng, duRoles)
-	record := pick(rng, duRecords)
-	held := s.groupScope(rng, group)
+	c := &duPicks{}
+	c.user = pick(rng, duUsers)
+	c.group = pick(rng, duGroups)
+	c.period = pick(rng, []accesstypes.Period{{}, s.periods.ended, s.periods.upcoming, s.periods.current, {End: s.periods.current.End}, {Start: s.periods.upcoming.Start}})
+	c.scope = pick(rng, duScopes)
+	c.role = pick(rng, duRoles)
+	c.record = pick(rng, duRecords)
+	c.held = s.groupScope(rng, &c.group)
 
-	switch rng.IntN(17) {
+	n := rng.IntN(17)
+	if n < 10 {
+		return s.changeHeld(rng, c, n)
+	}
+
+	return s.changeRoleOrRecord(rng, c, n)
+}
+
+// changeHeld makes change n of the first ten: a person's role, a group, a place in a group
+// or a group's role, given or taken.
+func (s *domainUsersRun) changeHeld(rng *rand.Rand, c *duPicks, n int) (string, error) {
+	ctx := s.t.Context()
+	user, group, period, scope, role, held := c.user, &c.group, c.period, c.scope, c.role, c.held
+
+	switch n {
 	case 0:
 		return fmt.Sprintf("InsertUserRole(%s, %s, %s)", scope, user, role), s.store.InsertUserRole(ctx, scope, user, role, period, "", nil)
 	case 1:
@@ -254,7 +282,7 @@ func (s *domainUsersRun) change(rng *rand.Rand) (string, error) {
 
 		return fmt.Sprintf("DeleteUserRole(%s, %s, %s)", m.Scope, m.Member.Name, m.Role), s.store.DeleteUserRole(ctx, m.Scope, accesstypes.User(m.Member.Name), m.Role, nil)
 	case 3:
-		_, err := s.store.InsertGroup(ctx, &group)
+		_, err := s.store.InsertGroup(ctx, group)
 
 		return fmt.Sprintf("InsertGroup(%s)", group.Name), err
 	case 4:
@@ -274,13 +302,23 @@ func (s *domainUsersRun) change(rng *rand.Rand) (string, error) {
 		return fmt.Sprintf("InsertGroupRole(%s, %s, %s)", group.Name, held, role), s.store.InsertGroupRole(ctx, group.ID, held, role, period)
 	case 8:
 		return fmt.Sprintf("InsertCustomGroupRole(%s, %s, %s)", group.Name, held, role), s.store.InsertCustomGroupRole(ctx, group.ID, held, role, period)
-	case 9:
+	default:
 		m, ok := pickHeld(rng, s.last.Memberships, policy.SubjectGroup)
 		if !ok {
 			return "DeleteGroupRole() of none", nil
 		}
 
 		return fmt.Sprintf("DeleteGroupRole(%s, %s, %s)", m.Member.Name, m.Scope, m.Role), s.store.DeleteGroupRole(ctx, accesstypes.Group(m.Member.Name), m.Scope, m.Role)
+	}
+}
+
+// changeRoleOrRecord makes change n of the last seven: a custom role made or deleted, or a
+// role on a record given or taken, one at a time or all the record's together.
+func (s *domainUsersRun) changeRoleOrRecord(rng *rand.Rand, c *duPicks, n int) (string, error) {
+	ctx := s.t.Context()
+	user, period, record := c.user, c.period, c.record
+
+	switch n {
 	case 10:
 		r := pick(rng, duCustomRoles)
 
@@ -320,7 +358,7 @@ func (s *domainUsersRun) change(rng *rand.Rand) (string, error) {
 
 // groupScope answers where the group's role is held: a group kept in one tenant holds
 // roles there alone, and an application-wide group anywhere.
-func (s *domainUsersRun) groupScope(rng *rand.Rand, group policy.GroupRow) accesstypes.PolicyScope {
+func (s *domainUsersRun) groupScope(rng *rand.Rand, group *policy.GroupRow) accesstypes.PolicyScope {
 	if _, oneDomain := group.Scope.Domain(); oneDomain {
 		return group.Scope
 	}
@@ -340,7 +378,7 @@ func (s *domainUsersRun) check(after string) {
 	s.last = records
 	want := domainUsersOf(s.t, records)
 	got := s.rows(s.t)
-	slices.SortFunc(got, compareDomainUsers)
+	sortDomainUsers(got)
 	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		s.t.Fatalf("after %s, the table of each domain's users (-want +got):\n%s", after, diff)
 	}
@@ -363,10 +401,11 @@ func domainUsersOf(t *testing.T, records *policy.Records) []access.DomainUser {
 	}
 	roles := make(map[accesstypes.Group]map[access.GroupRoleKey]accesstypes.Period)
 	var want []access.DomainUser
-	for _, m := range records.Memberships {
+	for i := range records.Memberships {
+		m := &records.Memberships[i]
 		switch m.Member.Kind {
 		case policy.SubjectUser:
-			if row, ok := access.DomainUserOf(access.NewMembershipKey(m.Scope, accesstypes.User(m.Member.Name), m.Role), m.Period); ok {
+			if row, ok := access.DomainUserOf(new(access.NewMembershipKey(m.Scope, accesstypes.User(m.Member.Name), m.Role)), m.Period); ok {
 				want = append(want, row)
 			}
 		case policy.SubjectGroup:
@@ -380,30 +419,38 @@ func domainUsersOf(t *testing.T, records *policy.Records) []access.DomainUser {
 	}
 	for _, place := range records.GroupMembers {
 		c := kept[place.Group]
-		want = append(want, access.DomainUsersOfPlace(c.kind, c.axis, c.domain, access.GroupMemberKey{Group: place.Group, User: place.User}, place.Period, roles[place.Group])...)
+		want = append(want, access.DomainUsersOfPlace(c.kind, c.axis, c.domain, &access.GroupMemberKey{Group: place.Group, User: place.User}, place.Period, roles[place.Group])...)
 	}
-	for _, rm := range records.RecordMemberships {
-		if rm.Member.Kind == policy.SubjectUser {
-			want = append(want, access.DomainUserOnRecord(access.NewRecordMembershipKey(rm.Scope, accesstypes.User(rm.Member.Name), rm.Role), rm.Period))
+	for i := range records.RecordMemberships {
+		if rm := &records.RecordMemberships[i]; rm.Member.Kind == policy.SubjectUser {
+			want = append(want, access.DomainUserOnRecord(new(access.NewRecordMembershipKey(rm.Scope, accesstypes.User(rm.Member.Name), rm.Role)), rm.Period))
 		}
 	}
-	slices.SortFunc(want, compareDomainUsers)
+	sortDomainUsers(want)
 
 	return want
 }
 
-// compareDomainUsers orders rows by the table's key.
-func compareDomainUsers(a, b access.DomainUser) int {
-	for _, c := range [][2]string{
-		{a.Kind, b.Kind}, {a.Axis, b.Axis}, {a.Domain, b.Domain}, {string(a.User), string(b.User)},
-		{string(a.Group), string(b.Group)}, {string(a.Role), string(b.Role)}, {a.Resource, b.Resource}, {a.Record, b.Record},
-	} {
-		if n := strings.Compare(c[0], c[1]); n != 0 {
-			return n
+// sortDomainUsers puts rows in the order of the table's key.
+func sortDomainUsers(rows []access.DomainUser) {
+	slices.SortFunc(rows, func(a, b access.DomainUser) int {
+		for _, c := range [][2]string{
+			{a.Kind, b.Kind},
+			{a.Axis, b.Axis},
+			{a.Domain, b.Domain},
+			{string(a.User), string(b.User)},
+			{string(a.Group), string(b.Group)},
+			{string(a.Role), string(b.Role)},
+			{a.Resource, b.Resource},
+			{a.Record, b.Record},
+		} {
+			if n := strings.Compare(c[0], c[1]); n != 0 {
+				return n
+			}
 		}
-	}
 
-	return 0
+		return 0
+	})
 }
 
 // isRefusal reports whether err is a refusal the store makes by its contract.
@@ -426,9 +473,9 @@ func pick[T any](rng *rand.Rand, values []T) T {
 // there is none.
 func pickHeld(rng *rand.Rand, memberships []policy.Membership, kind policy.SubjectKind) (policy.Membership, bool) {
 	var held []policy.Membership
-	for _, m := range memberships {
-		if m.Member.Kind == kind {
-			held = append(held, m)
+	for i := range memberships {
+		if memberships[i].Member.Kind == kind {
+			held = append(held, memberships[i])
 		}
 	}
 	if len(held) == 0 {
@@ -442,9 +489,9 @@ func pickHeld(rng *rand.Rand, memberships []policy.Membership, kind policy.Subje
 // random, false where there is none.
 func pickHeldOnRecord(rng *rand.Rand, memberships []policy.RecordMembership, kind policy.SubjectKind) (policy.RecordMembership, bool) {
 	var held []policy.RecordMembership
-	for _, m := range memberships {
-		if m.Member.Kind == kind {
-			held = append(held, m)
+	for i := range memberships {
+		if memberships[i].Member.Kind == kind {
+			held = append(held, memberships[i])
 		}
 	}
 	if len(held) == 0 {

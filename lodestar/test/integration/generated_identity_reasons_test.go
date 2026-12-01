@@ -68,7 +68,7 @@ func endNow(t *testing.T, db *initiator.SpannerDB, table string, key map[string]
 			Kind: cell[string](t, key, "Kind"), Axis: cell[string](t, key, "Axis"), Domain: cell[string](t, key, "DomainId"),
 			Role: accesstypes.Role(cell[string](t, key, "Role")), User: accesstypes.User(cell[string](t, key, "UserId")),
 		}
-		if own, ok := access.DomainUserOf(membership, period); ok {
+		if own, ok := access.DomainUserOf(&membership, period); ok {
 			mutations = append(mutations, domainUser(&own))
 		}
 	}

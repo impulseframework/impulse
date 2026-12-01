@@ -42,25 +42,25 @@ func Test_prepareIdentity_domainUsers(t *testing.T) {
 		// takes the role's period, and goes with it. A role held across the application
 		// has none.
 		"return false, errors.Wrap(err, \"crewresources.CrewUserRoleCreatePatch.Buffer()\")\n\t}\n" +
-			"\tif row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {\n" +
+			"\tif row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {\n" +
 			"\t\tif _, err := createDomainUser(ctx, txn, &row); err != nil {\n\t\t\treturn false, err\n\t\t}\n\t}\n\n\treturn !patch.RowSkipped(), nil",
 		"return errors.Wrap(err, \"crewresources.CrewUserRoleUpdatePatch.Buffer()\")\n\t}\n" +
-			"\tif row, ok := access.DomainUserOf(*key, period); ok {\n\t\treturn setDomainUser(ctx, txn, &row)\n\t}",
+			"\tif row, ok := access.DomainUserOf(key, period); ok {\n\t\treturn setDomainUser(ctx, txn, &row)\n\t}",
 		"func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) error {\n" +
 			"\tpatch := crewresources.NewCrewUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))\n" +
 			"\tif err := patch.Buffer(ctx, txn); err != nil {\n\t\treturn errors.Wrap(err, \"crewresources.CrewUserRoleDeletePatch.Buffer()\")\n\t}\n" +
-			"\tif row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {\n\t\treturn deleteDomainUser(ctx, txn, &row)\n\t}",
+			"\tif row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {\n\t\treturn deleteDomainUser(ctx, txn, &row)\n\t}",
 		// A role that ended by itself takes its row with it.
 		"if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {\n" +
 			"\t\t\treturn errors.Wrap(err, \"crewresources.CrewUserRoleDeletePatch.Buffer()\")\n\t\t}\n" +
-			"\t\tif row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {\n" +
+			"\t\tif row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {\n" +
 			"\t\t\tif err := deleteDomainUser(ctx, txn, &row); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}",
 		// A role on a record: the row is written with the role's period, and goes with
 		// the role.
 		"func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey, period accesstypes.Period) error {\n" +
-			"\trow := access.DomainUserOnRecord(*key, period)\n\tif err := setDomainUser(ctx, txn, &row); err != nil {\n\t\treturn err\n\t}",
+			"\trow := access.DomainUserOnRecord(key, period)\n\tif err := setDomainUser(ctx, txn, &row); err != nil {\n\t\treturn err\n\t}",
 		"func (store) DeleteRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey) error {\n" +
-			"\trow := access.DomainUserOnRecord(*key, accesstypes.Period{})\n\tif err := deleteDomainUser(ctx, txn, &row); err != nil {\n\t\treturn err\n\t}",
+			"\trow := access.DomainUserOnRecord(key, accesstypes.Period{})\n\tif err := deleteDomainUser(ctx, txn, &row); err != nil {\n\t\treturn err\n\t}",
 	}), nil)
 
 	assertContains(t, "the crew's groups", readIdentityFile(t, "crewidentity/store.go"), squashEach([]string{
@@ -70,8 +70,8 @@ func Test_prepareIdentity_domainUsers(t *testing.T) {
 		"func (s store) groupKept(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*identity.Group, *identity.GroupPeriods, bool, error) {\n" +
 			"\tgroup, found, err := s.Group(ctx, txn, id)",
 		"if keptForTheApplication(group) {\n\t\tif periods, err = s.GroupPeriods(ctx, txn, id); err != nil {",
-		"return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, *key, period, periods.Roles), nil",
-		"return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, *key, period, periods.Members), nil",
+		"return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, key, period, periods.Roles), nil",
+		"return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, key, period, periods.Members), nil",
 		// The group's rows, by the index by group, one person's where a user is named.
 		"clause := crewresources.NewCrewDomainUserQueryClause().GroupID().Equal(id.String())\n\tif user != \"\" {\n\t\tclause = clause.And().UserID().Equal(string(user))\n\t}",
 		// A place: its rows are created with it where it is created, take its period, and
@@ -112,7 +112,7 @@ func Test_prepareIdentity_domainUsers(t *testing.T) {
 	// table's declaration.
 	assertContains(t, "the members' store", readIdentityFile(t, "membersidentity/store.go"), squashEach([]string{
 		"patch := membersresources.NewMembersDomainUserCreatePatch" + rowKey + ".",
-		"if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {\n\t\tif _, err := createDomainUser(ctx, txn, &row); err != nil {",
-		"if row, ok := access.DomainUserOf(*key, period); ok {\n\t\treturn setDomainUser(ctx, txn, &row)\n\t}",
+		"if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {\n\t\tif _, err := createDomainUser(ctx, txn, &row); err != nil {",
+		"if row, ok := access.DomainUserOf(key, period); ok {\n\t\treturn setDomainUser(ctx, txn, &row)\n\t}",
 	}), []string{"access.DomainUserOnRecord(", "groupDomainUsers", "keptForTheApplication"})
 }

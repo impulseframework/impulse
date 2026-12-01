@@ -150,7 +150,7 @@ func Test_DomainUsersOfPlace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := DomainUsersOfPlace(tt.kind, tt.axis, tt.domain, GroupMember{Group: group, User: "maria", Period: tt.place}, tt.roles)
+			got := DomainUsersOfPlace(tt.kind, tt.axis, tt.domain, &GroupMember{Group: group, User: "maria", Period: tt.place}, tt.roles)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("DomainUsersOfPlace() (-want +got):\n%s", diff)
 			}
@@ -205,7 +205,7 @@ func Test_DomainUsersOfGroupRole(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := DomainUsersOfGroupRole(tt.kind, tt.axis, tt.domain, tt.role, members)
+			got := DomainUsersOfGroupRole(tt.kind, tt.axis, tt.domain, &tt.role, members)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("DomainUsersOfGroupRole() (-want +got):\n%s", diff)
 			}
@@ -232,11 +232,11 @@ func Test_DomainUsers_GroupBothWays(t *testing.T) {
 
 	var byPlace []DomainUser
 	for _, place := range members {
-		byPlace = append(byPlace, DomainUsersOfPlace(KindGlobal, "", "", place, roles)...)
+		byPlace = append(byPlace, DomainUsersOfPlace(KindGlobal, "", "", &place, roles)...)
 	}
 	var byRole []DomainUser
 	for _, role := range roles {
-		byRole = append(byRole, DomainUsersOfGroupRole(KindGlobal, "", "", role, members)...)
+		byRole = append(byRole, DomainUsersOfGroupRole(KindGlobal, "", "", &role, members)...)
 	}
 	sortDomainUsers(byPlace)
 	sortDomainUsers(byRole)

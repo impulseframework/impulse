@@ -40,7 +40,7 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}UpdatePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, period); ok {
+	if row, ok := access.DomainUserOf(key, period); ok {
 		return setDomainUser(ctx, txn, &row)
 	}
 
@@ -139,7 +139,7 @@ func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction,
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}DeletePatch.Buffer()")
 		}
-		if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 			if err := deleteDomainUser(ctx, txn, &row); err != nil {
 				return err
 			}

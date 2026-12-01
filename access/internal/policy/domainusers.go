@@ -67,7 +67,7 @@ func DomainUserOf(kind, axis, domain string, user accesstypes.User, role accesst
 // place's period. A place in an application-wide group is one row for each role the group
 // holds in one domain or in every domain, with the period in which the role and the place
 // both count; its global roles write none.
-func DomainUsersOfPlace(kind, axis, domain string, place GroupMember, roles []GroupRoleRow) []DomainUser {
+func DomainUsersOfPlace(kind, axis, domain string, place *GroupMember, roles []GroupRoleRow) []DomainUser {
 	if kind == KindDomain {
 		return []DomainUser{{Kind: kind, Axis: axis, Domain: domain, User: place.User, Group: place.Group, Period: place.Period}}
 	}
@@ -75,8 +75,8 @@ func DomainUsersOfPlace(kind, axis, domain string, place GroupMember, roles []Gr
 		return nil
 	}
 	var rows []DomainUser
-	for _, role := range roles {
-		if row, ok := throughGroupRole(role, place); ok {
+	for i := range roles {
+		if row, ok := throughGroupRole(&roles[i], place); ok {
 			rows = append(rows, row)
 		}
 	}
@@ -91,13 +91,13 @@ func DomainUsersOfPlace(kind, axis, domain string, place GroupMember, roles []Gr
 // each member, with the period in which the role and the member's place both count. A
 // global role writes none, and so does a group kept in one domain, whose members are its
 // domain's users by their places.
-func DomainUsersOfGroupRole(kind, axis, domain string, role GroupRoleRow, members []GroupMember) []DomainUser {
+func DomainUsersOfGroupRole(kind, axis, domain string, role *GroupRoleRow, members []GroupMember) []DomainUser {
 	if kind != KindGlobal {
 		return nil
 	}
 	var rows []DomainUser
-	for _, place := range members {
-		if row, ok := throughGroupRole(role, place); ok {
+	for i := range members {
+		if row, ok := throughGroupRole(role, &members[i]); ok {
 			rows = append(rows, row)
 		}
 	}
@@ -116,7 +116,7 @@ func DomainUserOnRecord(axis, domain, resource, record string, user accesstypes.
 // throughGroupRole answers the row a place in an application-wide group writes for one
 // role the group holds: the role's scope, the group and the role named, and the period in
 // which the role and the place both count. A global role writes none.
-func throughGroupRole(role GroupRoleRow, place GroupMember) (DomainUser, bool) {
+func throughGroupRole(role *GroupRoleRow, place *GroupMember) (DomainUser, bool) {
 	if !makesDomainUsers(role.Kind) {
 		return DomainUser{}, false
 	}

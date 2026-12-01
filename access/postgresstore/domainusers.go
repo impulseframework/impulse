@@ -158,7 +158,7 @@ func (s *Store) placeDomainUsers(group accesstypes.Group, user accesstypes.User,
 			}
 		}
 
-		return policy.DomainUsersOfPlace(kind, axis, domain, policy.GroupMember{Group: group, User: user, Period: period}, roles), nil
+		return policy.DomainUsersOfPlace(kind, axis, domain, &policy.GroupMember{Group: group, User: user, Period: period}, roles), nil
 	}
 }
 
@@ -180,7 +180,7 @@ func (s *Store) groupRoleDomainUsers(group accesstypes.Group, scope accesstypes.
 		roleKind, roleAxis, roleDomain := policy.ScopeColumns(scope)
 		held := policy.GroupRoleRow{Group: group, Kind: roleKind, Axis: roleAxis, Domain: roleDomain, Role: role, Period: period}
 
-		return policy.DomainUsersOfGroupRole(kind, axis, domain, held, members), nil
+		return policy.DomainUsersOfGroupRole(kind, axis, domain, &held, members), nil
 	}
 }
 

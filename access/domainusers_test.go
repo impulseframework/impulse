@@ -23,7 +23,7 @@ func TestDomainUsers(t *testing.T) {
 	t.Run("a person's own role", func(t *testing.T) {
 		t.Parallel()
 
-		got, ok := DomainUserOf(NewMembershipKey(acme, "maria", "Editor"), accesstypes.Period{Start: feb})
+		got, ok := DomainUserOf(new(NewMembershipKey(acme, "maria", "Editor")), accesstypes.Period{Start: feb})
 		want := DomainUser{Kind: policy.KindDomain, Domain: "acme", User: "maria", Role: "Editor", Period: accesstypes.Period{Start: feb}}
 		if !ok {
 			t.Fatal("DomainUserOf() wrote no row for a role in one domain")
@@ -31,7 +31,7 @@ func TestDomainUsers(t *testing.T) {
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("DomainUserOf() (-want +got):\n%s", diff)
 		}
-		if _, ok := DomainUserOf(NewMembershipKey(accesstypes.GlobalPolicyScope(), "maria", "Auditor"), accesstypes.Period{}); ok {
+		if _, ok := DomainUserOf(new(NewMembershipKey(accesstypes.GlobalPolicyScope(), "maria", "Auditor")), accesstypes.Period{}); ok {
 			t.Error("DomainUserOf() wrote a row for a global role")
 		}
 	})
@@ -44,7 +44,7 @@ func TestDomainUsers(t *testing.T) {
 			NewGroupRoleKey(group, acme, "Editor"):                                  {End: mar},
 			NewGroupRoleKey(group, accesstypes.GlobalPolicyScope(), "Auditor"):      {},
 		}
-		got := DomainUsersOfPlace(policy.KindGlobal, "", "", GroupMemberKey{Group: group, User: "maria"}, accesstypes.Period{Start: feb}, roles)
+		got := DomainUsersOfPlace(policy.KindGlobal, "", "", &GroupMemberKey{Group: group, User: "maria"}, accesstypes.Period{Start: feb}, roles)
 		want := []DomainUser{
 			{Kind: policy.KindDomain, Domain: "acme", User: "maria", Group: group, Role: "Editor", Period: accesstypes.Period{Start: feb, End: mar}},
 			{Kind: policy.KindEvery, User: "maria", Group: group, Role: "Support", Period: accesstypes.Period{Start: feb}},
@@ -57,7 +57,7 @@ func TestDomainUsers(t *testing.T) {
 	t.Run("a place in a group kept in one domain", func(t *testing.T) {
 		t.Parallel()
 
-		got := DomainUsersOfPlace(policy.KindDomain, "", "acme", GroupMemberKey{Group: group, User: "maria"}, accesstypes.Period{End: mar}, nil)
+		got := DomainUsersOfPlace(policy.KindDomain, "", "acme", &GroupMemberKey{Group: group, User: "maria"}, accesstypes.Period{End: mar}, nil)
 		want := []DomainUser{{Kind: policy.KindDomain, Domain: "acme", User: "maria", Group: group, Period: accesstypes.Period{End: mar}}}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("DomainUsersOfPlace() (-want +got):\n%s", diff)
@@ -68,7 +68,7 @@ func TestDomainUsers(t *testing.T) {
 		t.Parallel()
 
 		members := map[accesstypes.User]accesstypes.Period{"bo": {}, "ann": {Start: feb}, "cy": {}}
-		got := DomainUsersOfGroupRole(policy.KindGlobal, "", "", NewGroupRoleKey(group, acme, "Editor"), accesstypes.Period{End: mar}, members)
+		got := DomainUsersOfGroupRole(policy.KindGlobal, "", "", new(NewGroupRoleKey(group, acme, "Editor")), accesstypes.Period{End: mar}, members)
 		want := []DomainUser{
 			{Kind: policy.KindDomain, Domain: "acme", User: "ann", Group: group, Role: "Editor", Period: accesstypes.Period{Start: feb, End: mar}},
 			{Kind: policy.KindDomain, Domain: "acme", User: "bo", Group: group, Role: "Editor", Period: accesstypes.Period{End: mar}},
@@ -83,7 +83,7 @@ func TestDomainUsers(t *testing.T) {
 		t.Parallel()
 
 		key := NewRecordMembershipKey(accesstypes.NewRecordScope("acme", "projects", "p1"), "maria", "Reviewer")
-		got := DomainUserOnRecord(key, accesstypes.Period{Start: feb})
+		got := DomainUserOnRecord(&key, accesstypes.Period{Start: feb})
 		want := DomainUser{Kind: policy.KindDomain, Domain: "acme", User: "maria", Role: "Reviewer", Resource: "projects", Record: "p1", Period: accesstypes.Period{Start: feb}}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("DomainUserOnRecord() (-want +got):\n%s", diff)

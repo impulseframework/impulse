@@ -460,7 +460,7 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "membersresources.MembersUserRoleCreatePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		if _, err := createDomainUser(ctx, txn, &row); err != nil {
 			return false, err
 		}
@@ -476,7 +476,7 @@ func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersUserRoleDeletePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		return deleteDomainUser(ctx, txn, &row)
 	}
 
@@ -1743,7 +1743,7 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersUserRoleUpdatePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, period); ok {
+	if row, ok := access.DomainUserOf(key, period); ok {
 		return setDomainUser(ctx, txn, &row)
 	}
 
@@ -1838,7 +1838,7 @@ func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction,
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "membersresources.MembersUserRoleDeletePatch.Buffer()")
 		}
-		if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 			if err := deleteDomainUser(ctx, txn, &row); err != nil {
 				return err
 			}
@@ -2071,7 +2071,7 @@ func (s store) placeDomainUsers(ctx context.Context, txn resource.ReadWriteTrans
 		return nil, err
 	}
 
-	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, *key, period, periods.Roles), nil
+	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, key, period, periods.Roles), nil
 }
 
 // groupRoleDomainUsers answers the rows of MembersDomainUsers a group's role writes
@@ -2084,7 +2084,7 @@ func (s store) groupRoleDomainUsers(ctx context.Context, txn resource.ReadWriteT
 		return nil, err
 	}
 
-	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, *key, period, periods.Members), nil
+	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, key, period, periods.Members), nil
 }
 
 // groupDomainUserRows reads the rows of MembersDomainUsers that name the group, by

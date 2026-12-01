@@ -1618,7 +1618,7 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}CreatePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		if _, err := createDomainUser(ctx, txn, &row); err != nil {
 			return false, err
 		}
@@ -1634,7 +1634,7 @@ func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}DeletePatch.Buffer()")
 	}
-	if row, ok := access.DomainUserOf(*key, accesstypes.Period{}); ok {
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		return deleteDomainUser(ctx, txn, &row)
 	}
 

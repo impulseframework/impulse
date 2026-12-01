@@ -506,7 +506,7 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	// mo is a Cadet at Anvil from an hour from now, and holds nothing else.
 	w.seat(ctx, t, "mo", "Cadet", anvil)
 	later := time.Now().UTC().Add(time.Hour)
-	inAnvil, _ := access.DomainUserOf(access.NewMembershipKey(accesstypes.DomainPolicyScope(anvil), accesstypes.User(w.ids["mo"]), "Cadet"), accesstypes.Period{Start: later})
+	inAnvil, _ := access.DomainUserOf(new(access.NewMembershipKey(accesstypes.DomainPolicyScope(anvil), accesstypes.User(w.ids["mo"]), "Cadet")), accesstypes.Period{Start: later})
 	if _, err := w.db.Apply(ctx, []*spanner.Mutation{spanner.UpdateMap("CrewUserRoles", map[string]any{
 		"Kind": "domain", "Axis": "", "DomainId": anvil, "Role": "Cadet", "UserId": w.ids["mo"], "StartsAt": later,
 	}), domainUser(&inAnvil)}); err != nil {

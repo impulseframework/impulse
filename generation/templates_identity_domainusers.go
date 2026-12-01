@@ -155,7 +155,7 @@ func (s store) placeDomainUsers(ctx context.Context, txn resource.ReadWriteTrans
 		return nil, err
 	}
 
-	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, *key, period, periods.Roles), nil
+	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, key, period, periods.Roles), nil
 }
 
 // groupRoleDomainUsers answers the rows of {{ .Policy.DomainUsers }} a group's role writes
@@ -168,7 +168,7 @@ func (s store) groupRoleDomainUsers(ctx context.Context, txn resource.ReadWriteT
 		return nil, err
 	}
 
-	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, *key, period, periods.Members), nil
+	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, key, period, periods.Members), nil
 }
 
 // groupDomainUserRows reads the rows of {{ .Policy.DomainUsers }} that name the group, by
