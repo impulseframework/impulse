@@ -21,7 +21,8 @@ import (
 // commit, in mutations, as resource.DeleteCost counts one (Store.DeleteCosts). A table
 // the schema does not hold costs nothing: no row of it is deleted.
 type TenantDeleteCosts struct {
-	// Membership is a row of the memberships table.
+	// Membership is a row of the memberships table, with the person's row of the table
+	// of each domain's users the store removes with it.
 	Membership int
 	// Group, GroupMember and GroupRole are a row of each of the group tables.
 	Group       int
@@ -29,7 +30,8 @@ type TenantDeleteCosts struct {
 	GroupRole   int
 	// RecordMembership and RecordGroupRole are a row of each of the tables of the roles
 	// held on one record, a person's and a group's, with the change record its removal
-	// writes.
+	// writes; a person's, with their row of the table of each domain's users the store
+	// removes with it too.
 	RecordMembership int
 	RecordGroupRole  int
 	// Role is a row of the roles table, a custom role. Its grants go by the database's

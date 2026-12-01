@@ -65,3 +65,54 @@ type (
 func (d *identitySourceData) DomainUser() string {
 	return d.auth + domainUserSuffix
 }
+
+// identityDomainUserStore is the part of the instance's implementation of identity.Store
+// (identityStoreTemplate) over the table of each domain's users: the buffered writes of
+// one row beside the row it follows. The methods that write those rows work each one
+// out by the access package's rules (access.DomainUserOf and its siblings), which the
+// permission stores follow too.
+const identityDomainUserStore = `{{ if .Has "domainUsers" }}
+// createDomainUser buffers a row of {{ .Policy.DomainUsers }} unless it is there,
+// committed or written earlier in this transaction, as the row it follows is created: a
+// row that is there keeps its period. It reports whether it created the row.
+func createDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) (bool, error) {
+	patch := {{ .ResourcesPackage }}.New{{ .DomainUser }}CreatePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record).
+		SetStartsAt(row.Period.StartPtr()).
+		SetEndsAt(row.Period.EndPtr()).
+		OrSkip()
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return false, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .DomainUser }}CreatePatch.Buffer()")
+	}
+
+	return !patch.RowSkipped(), nil
+}
+
+// setDomainUser buffers a row of {{ .Policy.DomainUsers }} with its period, as the row it
+// follows is given one: a row that is not there is created, and one that is takes the
+// period.
+func setDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) error {
+	created, err := createDomainUser(ctx, txn, row)
+	if err != nil || created {
+		return err
+	}
+	patch := {{ .ResourcesPackage }}.New{{ .DomainUser }}UpdatePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record).
+		SetStartsAt(row.Period.StartPtr()).
+		SetEndsAt(row.Period.EndPtr())
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .DomainUser }}UpdatePatch.Buffer()")
+	}
+
+	return nil
+}
+
+// deleteDomainUser buffers the removal of a row of {{ .Policy.DomainUsers }}, as the row
+// it follows is removed.
+func deleteDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) error {
+	patch := {{ .ResourcesPackage }}.New{{ .DomainUser }}DeletePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record)
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .DomainUser }}DeletePatch.Buffer()")
+	}
+
+	return nil
+}
+{{ end }}`

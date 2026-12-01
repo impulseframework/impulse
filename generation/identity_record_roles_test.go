@@ -257,14 +257,18 @@ func Test_prepareIdentity_recordRoles(t *testing.T) { //nolint:tparallel // ownP
 
 // Test_identityDeleteCosts_recordRoles pins what the delete of a row of each table of the
 // roles held on a record costs: the delete, an entry out of each index besides the key,
-// and the change record the declarations write. The group's table costs nothing for an
-// instance that keeps no groups.
+// and the change record the declarations write; a person's with the delete of their row
+// of the table of each domain's users. The group's table costs nothing for an instance
+// that keeps no groups.
 func Test_identityDeleteCosts_recordRoles(t *testing.T) {
 	t.Parallel()
 
 	r := identityFixtureGenerator(t, slices.Concat(crewIdentityTables, crewGroupTables, membersIdentityTables,
 		[]string{"CrewRecordUserRoles", "CrewRecordGroupRoles", "MembersRecordUserRoles", "MembersRecordGroupRoles"})...)
-	for table, indexes := range map[string]int{"CrewRecordUserRoles": 1, "CrewRecordGroupRoles": 1, "MembersRecordUserRoles": 1, "MembersRecordGroupRoles": 1} {
+	for table, indexes := range map[string]int{
+		"CrewRecordUserRoles": 1, "CrewRecordGroupRoles": 1, "MembersRecordUserRoles": 1, "MembersRecordGroupRoles": 1,
+		"CrewDomainUsers": 1, "MembersDomainUsers": 1,
+	} {
 		r.tableMap[table].Indexes = []indexMeta{{Name: "PRIMARY_KEY", PrimaryKey: true}}
 		for range indexes {
 			r.tableMap[table].Indexes = append(r.tableMap[table].Indexes, indexMeta{Name: table + "ByUserId"})
@@ -276,11 +280,11 @@ func Test_identityDeleteCosts_recordRoles(t *testing.T) {
 	}
 	want := map[string][]identityDeleteCost{
 		"Crew": {
-			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
+			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 			{Field: "RecordGroupRole", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
 		},
 		"Members": {
-			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
+			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		},
 	}
 	for _, inst := range instances {

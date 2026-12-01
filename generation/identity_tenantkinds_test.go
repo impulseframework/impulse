@@ -82,7 +82,8 @@ func tenantCostTables() map[string]*tableMetadata {
 
 // Test_identityDeleteCosts pins what the store's DeleteCosts says a row of each of the
 // auth's tables a tenant's delete takes costs: the delete and an entry of each index
-// besides the key, with no change record; the withdrawal of an invitation, a session's
+// besides the key, with no change record; a membership's with the delete of the person's
+// row of the table of each domain's users; the withdrawal of an invitation, a session's
 // end and an impersonation record's end what an update of the columns each writes costs.
 // A table the schema does not hold has no field.
 func Test_identityDeleteCosts(t *testing.T) {
@@ -90,9 +91,11 @@ func Test_identityDeleteCosts(t *testing.T) {
 
 	c := &client{tableMap: tenantCostTables()}
 	every := crewTablesInstance(t, identityUsers, identitySessions, identityIdentities, identityMailLinks, identityMemberships, identityRoles,
-		identityGroups, identityGroupMembers, identityGroupRoles, identityImpersonations)
+		identityGroups, identityGroupMembers, identityGroupRoles, identityImpersonations, identityDomainUser)
 	want := []identityDeleteCost{
-		{Field: "Membership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
+		// The membership's row and its index entry, then the person's row of the table of
+		// each domain's users and its entry in the index by group.
+		{Field: "Membership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		{Field: "Group", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		{Field: "GroupMember", Cost: "resource.DeleteCost{IndexEntries: 2}.Mutations(0)"},
 		{Field: "GroupRole", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},

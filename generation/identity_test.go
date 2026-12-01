@@ -715,6 +715,8 @@ func Test_prepareIdentity_noMemberships(t *testing.T) {
 			wantNot: []string{
 				"func (store) Memberships(context.Context, resource.ReadWriteTransaction, string)",
 				"membersresources.NewMembersUserRoleQuery",
+				// Nor the table of each domain's users, which goes with the memberships.
+				"DomainUser",
 			},
 		},
 		{
