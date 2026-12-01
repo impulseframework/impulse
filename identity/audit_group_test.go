@@ -186,6 +186,9 @@ func TestGroupActsRecorded(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
+			// The periods are fixed from start; the manager's clock is held there, so the
+			// checks that compare a period with now read the instant the rows are pinned at.
+			m.now = func() time.Time { return start }
 			if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 				return tt.act(ctx, txn, m)
 			}); err != nil {
