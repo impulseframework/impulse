@@ -4,6 +4,7 @@
       class="impulse-grid-scroll"
       #scrollContainer
       [class.holds-first-column]="holdsFirstColumn()"
+      [class.scrolls-virtually]="enableVirtualScroll()"
       [style.--impulse-grid-expand-left.px]="expandColumnLeft()"
       [style.--impulse-grid-first-left.px]="firstColumnLeft()"
       [style.--impulse-grid-ground]="ground()"

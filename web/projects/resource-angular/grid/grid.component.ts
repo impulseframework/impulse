@@ -461,6 +461,11 @@ export class AppGridComponent {
   private unlaid = true;
   /** How far the frame was scrolled sideways when it last scrolled. */
   private lastScrollLeft = 0;
+  /**
+   * Whether a list that draws only the rows in view was scrolled as far down as its frame
+   * goes when it last scrolled: it then stays at its end while its last rows are read.
+   */
+  private scrolledToEnd = false;
   /** Whether the pointer was just pressed on the list: the focus that follows a press is the pointer's, not the keyboard's. */
   private pressed = false;
   /** The filter each open menu is editing, before it commits; keyed by column id. */
@@ -860,12 +865,30 @@ export class AppGridComponent {
     if (!heights.some((height) => height > 0)) {
       return;
     }
-    this.virtualScroll.read(first, heights, frame.scrollTop);
+    const scrollTop = frame.scrollTop;
+    const { changed, moved } = this.virtualScroll.read(first, heights, scrollTop);
+    // The list alone moves its scroll place (the frame's anchoring is off): a list at its end
+    // stays at its end, and rows over the row in view first that turned out taller or
+    // shorter than they were taken to be move the frame by as much, so the rows in view stay
+    // where they are. What they changed is already on the page.
+    if (!changed || (!this.scrolledToEnd && moved === 0)) {
+      return;
+    }
+    frame.scrollTop = this.scrolledToEnd ? frame.scrollHeight - frame.clientHeight : scrollTop + moved;
+    this.virtualScroll.setScrollTop(frame.scrollTop);
   }
 
   onScroll(event: Event): void {
     const frame = event.target as HTMLElement;
     this.virtualScroll.setScrollTop(frame.scrollTop);
+    if (this.enableVirtualScroll()) {
+      // Not for a list that does not scroll or is at its top: a short list scrolled sideways
+      // is heard here too, and must not go to its end when its rows grow.
+      this.scrolledToEnd =
+        frame.scrollHeight > frame.clientHeight &&
+        frame.scrollTop > 0 &&
+        frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1;
+    }
     if (this.holdsFirstColumn() && frame.scrollLeft !== this.lastScrollLeft) {
       this.readGround(frame);
     }

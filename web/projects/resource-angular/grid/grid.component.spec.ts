@@ -2548,8 +2548,18 @@ describe('a list and the width of its frame', () => {
       detect = (): void => fixture.detectChanges();
       leave = (): void => fixture.destroy();
       fixture.detectChanges();
-      // A frame scrolled by the browser: jsdom keeps no scroll place of its own.
+      // A frame scrolled by the browser: jsdom keeps no scroll place of its own, and lays out
+      // nothing it could scroll over: the frame scrolls over the rows of its body.
       Object.defineProperty(frame(), 'scrollTop', { configurable: true, writable: true, value: 0 });
+      Object.defineProperty(frame(), 'scrollHeight', {
+        configurable: true,
+        get: (): number => {
+          return Array.from(laidOutRows(body() as HTMLTableSectionElement).values()).reduce(
+            (sum, row) => sum + row.height,
+            0,
+          );
+        },
+      });
       await settle(fixture);
     };
     /** The frame is scrolled to `top`, and the list hears it and draws. */
@@ -2620,6 +2630,94 @@ describe('a list and the width of its frame', () => {
 
       expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
       expect(spacers()).toEqual(['', '2720px']);
+    });
+
+    describe('where rows turn out taller or shorter than it took them to be', () => {
+      /** The first fifty places 40 high, and every other place 100. */
+      const shortThenTall = (place: number): number => (place < 50 ? 40 : 100);
+      /** The places from `from` up to but not including `to`. */
+      const places = (from: number, to: number): number[] => {
+        return Array.from({ length: to - from }, (_, index) => from + index);
+      };
+
+      it('moves its scroll place alone: the browser does not anchor it', async () => {
+        await plain();
+        expect(frame().classList.contains('scrolls-virtually')).toBe(false);
+        leave();
+        await virtual(60);
+        expect(frame().classList.contains('scrolls-virtually')).toBe(true);
+
+        expect(declares(['impulse-grid-scroll', 'scrolls-virtually'])).toContain('overflow-anchor: none');
+        const sheet = Array.from(document.querySelectorAll('style'))
+          .map((style) => style.textContent ?? '')
+          .join('\n');
+        const anchoring = Array.from(sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)).filter(([, , declarations]) => {
+          return declarations.includes('overflow-anchor');
+        });
+        expect(anchoring.map(([, selector]) => selector.includes('scrolls-virtually'))).toEqual([true]);
+      });
+
+      it('keeps the rows in view where they are while rows over them are read taller', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        expect(frame().scrollTop).toBe(0);
+        await scrollTo(4000);
+
+        // Places 95 to 99, over the row at 4000, are each 60 taller than they were taken to be.
+        expect(frame().scrollTop).toBe(4300);
+        expect(drawnPlaces()).toEqual(places(95, 115));
+        expect(spacers()[0]).toBe('3800px');
+
+        await settle(fixture);
+        expect(frame().scrollTop).toBe(4300);
+        expect(drawnPlaces()).toEqual(places(95, 115));
+        expect(spacers()[0]).toBe('3800px');
+      });
+
+      it('keeps them where they are while rows over them are read again', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        await scrollTo(4000);
+        heightAt = (place): number => (place >= 95 && place < 100 ? 120 : shortThenTall(place));
+        await tableReports();
+
+        expect(frame().scrollTop).toBe(4400);
+      });
+
+      it('is moved by no row under the row in view first, and by nothing at its first drawing', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        expect(frame().scrollTop).toBe(0);
+        await scrollTo(4000);
+        heightAt = (place): number => (place >= 105 && place < 115 ? 120 : shortThenTall(place));
+        await tableReports();
+
+        expect(frame().scrollTop).toBe(4300);
+      });
+
+      it('stays at its end while its last rows are read', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        // As far as the frame goes while every place counts at 40.
+        expect(frame().scrollHeight).toBe(8000);
+        await scrollTo(7600);
+
+        expect(drawnPlaces()).toEqual(places(185, 200));
+        expect(frame().scrollHeight).toBe(8900);
+        expect(frame().scrollTop).toBe(8900 - 400);
+      });
+
+      it('is not at its end where it is not scrolled', async () => {
+        frameHeight = 800;
+        heightAt = (): number => 40;
+        await virtual(10);
+        // Scrolled sideways.
+        await scrollTo(0);
+        heightAt = (): number => 100;
+        await tableReports();
+
+        expect(frame().scrollTop).toBe(0);
+      });
     });
   });
 

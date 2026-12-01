@@ -46,6 +46,13 @@
   isolation: isolate;
 }
 
+// A list that draws only the rows in view moves its scroll place itself where rows over the
+// view turn out taller or shorter than it took them to be; the browser's own anchoring
+// would move it a second time.
+.impulse-grid-scroll.scrolls-virtually {
+  overflow-anchor: none;
+}
+
 // A list that is held back, because its columns have not been read (its first load, a
 // font its page asked for that is on its way, or a moment in which something around it
 // draws it at no size), is not drawn: nothing of its headings, its rows and its pager, and
