@@ -57,6 +57,9 @@ const (
 	// The audit log, the whole log on the whole application's side and a tenant's rows on
 	// a tenant's (identity_auditlog.go).
 	identityListAuditLog = "auditLog"
+	// A person's tokens, where the application issues the auth's people tokens
+	// (identity_tokens.go).
+	identityListTokens = "tokens"
 )
 
 // identityPart is one list or method of a side: the key a page knows it by and the name
@@ -133,7 +136,8 @@ type tsAPIRecordSharing struct {
 // a tenant record, and the declaration over the table where it has none. A tenant's side
 // also names the directories record, where the application declares one, for the page of
 // a tenant's sign-in settings. The sessions are the list that says which of them are live
-// (identity_sessions.go).
+// (identity_sessions.go), and the tokens, where the application issues the auth's people
+// tokens, the list that says the same of them (identity_tokens.go).
 func (i *identityInstance) pageLists(tenant bool) []identityPart {
 	data := &identitySourceData{identityInstance: i}
 	if tenant {
@@ -192,6 +196,9 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 		{identityListTakenRoles, data.TakenRole()},
 		{identityListAuditLog, data.ListedAuditRecord()},
 	}
+	if i.issuesTokens {
+		parts = append(parts, identityPart{identityListTokens, data.ListedToken()})
+	}
 	if i.invitesTenants() {
 		parts = append(parts, identityPart{identityListInvitedTenants, i.invitedTenantName()})
 	}
@@ -207,7 +214,8 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 // auth's for the whole application and the auth's with the tenant record's name for a
 // tenant. The methods that end one session and unlock a sign-in are the whole
 // application's alone, and the one that removes a person from a tenant is a tenant's
-// alone. A tenant's side of an application that declares a directories
+// alone. The method that revokes a token is named where the application issues the
+// auth's people tokens. A tenant's side of an application that declares a directories
 // record also names the tenant record's methods that take its directory and set how the
 // tenant's people enter (tenantdirectorytake.go, tenantdirectoryrole.go,
 // tenantdirectoryonly.go, tenantdirectoryfactor.go).
@@ -252,6 +260,9 @@ func (i *identityInstance) pageMethods(tenant bool) []identityPart {
 			identityPart{"setRememberedBrowsers", "Set" + i.auth + "RememberedBrowsers"},
 			identityPart{identityMethodTakeRole, i.takeRoleMethod()},
 		)
+		if i.issuesTokens {
+			parts = append(parts, identityPart{"revokeToken", "Revoke" + data.Token()})
+		}
 		if i.invitesTenants() {
 			parts = append(parts,
 				identityPart{"inviteTenant", i.inviteTenantMethod()},

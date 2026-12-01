@@ -413,6 +413,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"internal/crewresources/crew_listed_mail_links.go",
 		"internal/crewresources/crew_listed_sessions.go",
 		"internal/crewresources/crew_listed_sign_in_attempts.go",
+		"internal/crewresources/crew_listed_tokens.go",
 		"internal/crewresources/crew_listed_users.go",
 		"internal/crewresources/crew_role_grants.go",
 		"internal/crewresources/crew_roles.go",
