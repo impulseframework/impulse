@@ -190,4 +190,54 @@ describe('a list that draws only the rows in view', () => {
 
     expect(drawn()).toEqual({ start: 24995, end: 25015, top: 999800, bottom: 999400 });
   });
+
+  it('reads a long list first far from its top as one read from its top', () => {
+    listOf(50000);
+    list.read(0, of(50, 40), 0);
+    list.setScrollTop(1000000);
+    // Places 24995 to 24999 are over the row in view first, each 20 taller than taken.
+    expect(list.read(24995, of(20, 60), 1000000)).toEqual({ changed: true, moved: 100 });
+
+    // The average stands at 40: places 50 to 24994 hold nothing.
+    list.setScrollTop(1000100);
+    expect(drawn()).toEqual({ start: 24995, end: 25015, top: 999800, bottom: 999400 });
+  });
+
+  it('counts a place whose height was forgotten as not read', () => {
+    listOf(200);
+    list.read(0, of(50, 40), 0);
+    // Laid out anew: places 10 to 49 are forgotten.
+    list.read(0, of(10, 56), 0);
+    expect(list.read(30, of(10, 100), 0)).toEqual({ changed: true, moved: 0 });
+
+    // The average stands at 56: places 10 to 29 hold nothing over the first row drawn.
+    expect(drawn()).toEqual({ start: 0, end: 13, top: 0, bottom: 10912 });
+  });
+
+  it('takes its average of the rows it has', () => {
+    listOf(60);
+    list.read(0, of(10, 40), 0);
+    list.read(40, of(10, 100), 0);
+    rows.set(30);
+    list.read(10, of(10, 60), 0);
+    // The average is 50, of places 0 to 19 alone.
+    expect(drawn()).toEqual({ start: 0, end: 15, top: 0, bottom: 800 });
+
+    rows.set(60);
+    // Places 40 to 49 still hold their 100.
+    expect(drawn()).toEqual({ start: 0, end: 15, top: 0, bottom: 2800 });
+    list.read(20, of(10, 60), 0);
+    // The average is 65, of the forty places that hold a height.
+    expect(drawn()).toEqual({ start: 0, end: 15, top: 0, bottom: 3200 });
+  });
+
+  it('keeps the heights it has read when it has more rows', () => {
+    listOf(60);
+    list.read(0, evenAndOdd(), 0);
+    rows.set(200);
+    expect(drawn()).toEqual({ start: 0, end: 15, top: 0, bottom: 11120 });
+
+    expect(list.read(60, of(10, 100), 0)).toEqual({ changed: true, moved: 0 });
+    expect(drawn()).toEqual({ start: 0, end: 15, top: 0, bottom: 11520 });
+  });
 });

@@ -9,6 +9,9 @@ export const INITIAL_PROBE_ROW_COUNT = 50;
 /** How far a height read may be from the one a place holds and still be the same, in pixels. */
 const SAME_HEIGHT = 0.01;
 
+/** The layout count of a place that holds no height. */
+const NONE_READ = -1;
+
 export interface VirtualRange {
   start: number;
   end: number;
@@ -35,17 +38,36 @@ interface Layout {
  * places they stand for. Before anything is read and with no `rowHeight`, the first
  * INITIAL_PROBE_ROW_COUNT rows are rendered and read.
  *
- * Where the places are is worked out in one pass, kept until a read takes a height, the
- * assumed height changes or the row count changes; a scroll alone finds its place by
- * halving, and walks nothing.
+ * The heights are kept in typed arrays by place (NaN where a place holds none), as long as
+ * the most rows the list has had, so they are dense wherever the list was first read; the
+ * sum and the number of the heights held, and the lowest place that holds none, are kept
+ * beside them as heights are taken, and the average is taken from them. So a scroll alone
+ * finds its place by halving and walks nothing; a read that takes nothing changes nothing; a
+ * read that takes heights does work for each height taken, and the places are walked once,
+ * for their tops, when the tops are next asked for. A new layout walks them once more, as
+ * does the first read that takes a height after the row count changes, and the arrays are
+ * copied where they grow.
  */
 export class VirtualScrollState {
   private readonly scrollTop = signal(0);
   private readonly viewportHeight = signal(0);
-  /** The height each place was last read at, by place; nothing where it has not been read or was forgotten. */
-  private readonly heights: (number | undefined)[] = [];
-  /** The layout count each place's height was read under, by place. */
-  private readonly readUnder: number[] = [];
+  /**
+   * The height each place was last read at, by place; NaN where it has not been read or was
+   * forgotten, and a place past its length holds none. Made longer by `read`, never shorter.
+   */
+  private heights = new Float64Array(0);
+  /** The layout count each place's height was read under, by place; NONE_READ where it holds none. */
+  private readUnder = new Int32Array(0);
+  /** The sum of the heights the places under `heldFor` hold. */
+  private heldSum = 0;
+  /** How many places under `heldFor` hold a height. */
+  private heldCount = 0;
+  /** The row count the sum and the number of the heights held were last worked out for. */
+  private heldFor = 0;
+  /** The lowest place that holds no height: the arrays' length where every place they have holds one. */
+  private lowestNone = 0;
+  /** The tops of the places, kept and made longer as the row count asks, in place of a new array at every pass. */
+  private tops = new Float64Array(1);
   /** How many times the rows have been laid out anew (`read`). */
   private layoutCount = 0;
   /** Goes up whenever a place takes a height or forgets one, so that what is worked out from them is again. */
@@ -70,15 +92,28 @@ export class VirtualScrollState {
     if (!assumed || !count) {
       return undefined;
     }
-    const tops = new Float64Array(count + 1);
+    if (this.tops.length < count + 1) {
+      this.tops = new Float64Array(count + 1);
+    }
+    const tops = this.tops;
+    const heights = this.heights;
+    const known = Math.min(count, heights.length);
     let shortest = Infinity;
-    for (let place = 0; place < count; place++) {
-      const held = this.heights[place];
-      if (held !== undefined && held < shortest) {
+    for (let place = 0; place < known; place++) {
+      const held = heights[place];
+      if (Number.isNaN(held)) {
+        tops[place + 1] = tops[place] + assumed;
+        continue;
+      }
+      if (held < shortest) {
         shortest = held;
       }
-      tops[place + 1] = tops[place] + (held ?? assumed);
+      tops[place + 1] = tops[place] + held;
     }
+    for (let place = known; place < count; place++) {
+      tops[place + 1] = tops[place] + assumed;
+    }
+    // A new object each time, so that what reads the layout hears that the tops changed.
     return { tops, shortest: shortest === Infinity ? assumed : shortest };
   });
 
@@ -137,7 +172,8 @@ export class VirtualScrollState {
     const assumedBefore = this.assumed();
     const layoutBefore = this.layout();
     const inView = layoutBefore === undefined ? undefined : placeAt(layoutBefore.tops, count, scrollTop);
-    const takes: { place: number; height: number; was: number | undefined }[] = [];
+    this.holdUpTo(count);
+    const takes: { place: number; height: number; was: number }[] = [];
     let anew = false;
     heights.forEach((height, index) => {
       const place = first + index;
@@ -145,9 +181,9 @@ export class VirtualScrollState {
         return;
       }
       const held = this.heights[place];
-      if (held === undefined || Math.abs(held - height) > SAME_HEIGHT) {
+      if (Number.isNaN(held) || Math.abs(held - height) > SAME_HEIGHT) {
         takes.push({ place, height, was: held });
-        anew ||= held !== undefined && this.readUnder[place] === this.layoutCount;
+        anew ||= !Number.isNaN(held) && this.readUnder[place] === this.layoutCount;
       }
     });
     if (anew) {
@@ -162,46 +198,73 @@ export class VirtualScrollState {
     if (takes.length === 0) {
       return { changed: false, moved: 0 };
     }
+    // The sum and the number are kept by each take, and worked out afresh where the row count
+    // is not the one they were worked out for, or after a new layout's forgetting.
+    const afresh = anew || count !== this.heldFor;
     let moved = 0;
     for (const { place, height, was } of takes) {
       this.heights[place] = height;
+      if (!afresh) {
+        this.heldSum += Number.isNaN(was) ? height : height - was;
+        this.heldCount += Number.isNaN(was) ? 1 : 0;
+      }
       // Over the row in view first, a place that held nothing counted at the assumed height.
-      const counted = was ?? assumedBefore;
+      const counted = Number.isNaN(was) ? assumedBefore : was;
       if (inView !== undefined && place < inView && counted !== undefined) {
         moved += height - counted;
       }
     }
     if (anew) {
-      this.heights.length = Math.min(this.heights.length, first + heights.length);
-      this.readUnder.length = Math.min(this.readUnder.length, first + heights.length);
+      const forgetFrom = first + heights.length;
+      this.heights.fill(NaN, forgetFrom);
+      this.readUnder.fill(NONE_READ, forgetFrom);
+      this.lowestNone = Math.min(this.lowestNone, forgetFrom);
     }
-    if (this.config().rowHeight === undefined) {
-      this.takeAverage(first, count);
+    if (afresh) {
+      this.sumHeld(count);
+    }
+    while (this.lowestNone < this.heights.length && !Number.isNaN(this.heights[this.lowestNone])) {
+      this.lowestNone++;
+    }
+    // Every place before `first` holds a height exactly where the lowest that holds none is at
+    // or past it.
+    if (this.config().rowHeight === undefined && this.heldCount > 0) {
+      if (this.average() === undefined || this.lowestNone >= first) {
+        this.average.set(this.heldSum / this.heldCount);
+      }
     }
     this.taken.update((times) => times + 1);
     return { changed: true, moved };
   }
 
-  /**
-   * Takes the average of the heights the places under the row count hold, where none has
-   * been taken yet or every place before `first` holds a height.
-   */
-  private takeAverage(first: number, count: number): void {
+  /** Makes the arrays as long as `count` where they are shorter, keeping what they hold; the new places hold none. */
+  private holdUpTo(count: number): void {
+    if (count <= this.heights.length) {
+      return;
+    }
+    const heights = new Float64Array(count).fill(NaN);
+    heights.set(this.heights);
+    const readUnder = new Int32Array(count).fill(NONE_READ);
+    readUnder.set(this.readUnder);
+    this.heights = heights;
+    this.readUnder = readUnder;
+  }
+
+  /** Works out the sum and the number of the heights the places under `count` hold, in one pass. */
+  private sumHeld(count: number): void {
     let sum = 0;
     let held = 0;
-    let allBefore = true;
-    for (let place = 0; place < count; place++) {
+    const end = Math.min(count, this.heights.length);
+    for (let place = 0; place < end; place++) {
       const height = this.heights[place];
-      if (height === undefined) {
-        allBefore &&= place >= first;
-        continue;
+      if (!Number.isNaN(height)) {
+        sum += height;
+        held++;
       }
-      sum += height;
-      held++;
     }
-    if (held > 0 && (this.average() === undefined || allBefore)) {
-      this.average.set(sum / held);
-    }
+    this.heldSum = sum;
+    this.heldCount = held;
+    this.heldFor = count;
   }
 }
 
