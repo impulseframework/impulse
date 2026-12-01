@@ -697,7 +697,6 @@ export namespace MembersSectorUsers {
     cannotEnter: 'cannotEnter' as FieldName,
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    displayName: 'displayName' as FieldName,
     domainId: 'domainId' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
@@ -715,6 +714,7 @@ export namespace MembersSectorUsers {
     roles: 'roles' as FieldName,
   };
   export const piiFieldName = {
+    displayName: 'displayName' as FieldName,
     email: 'email' as FieldName,
     username: 'username' as FieldName,
   };

@@ -30,7 +30,7 @@ type membersSectorUserRead struct {
 	DomainID                  string       `json:"domainId"`
 	Username                  string       `json:"username"                  pii:"true"`
 	Name                      *string      `json:"name"`
-	DisplayName               string       `json:"displayName"`
+	DisplayName               string       `json:"displayName"               pii:"true"`
 	Email                     *string      `json:"email"                     pii:"true"`
 	EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 	Disabled                  bool         `json:"disabled"`

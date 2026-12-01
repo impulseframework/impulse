@@ -18,10 +18,12 @@ import (
 // emulator): every field of type string or *string whose tag names a column carries
 // conditions:"pii" where it is named Username or ends in Username, is named Email or
 // EmailAtLink, is the Subject of a list of failed sign-ins, or is the SubjectName of an
-// audit log list, the last two holding a username or an address. A list the generator
+// audit log list, the last two holding a username or an address, or is the DisplayName of
+// a tenant's people, the username of a person with no name. A list the generator
 // gains later is held to it the day it is regenerated. The walk must meet such a field in
 // the users table's declaration of both auths, the Sessions list, a sector's people, the
-// mailed links, the failed sign-ins and the audit log, which proves it reads the tree.
+// mailed links, the failed sign-ins, the audit log and a sector's people's names, which
+// proves it reads the tree.
 func TestGeneratedIdentityMarksPersonalData(t *testing.T) {
 	t.Parallel()
 
@@ -74,6 +76,7 @@ func TestGeneratedIdentityMarksPersonalData(t *testing.T) {
 		"internal/crewresources/crew_listed_mail_links.go Email",
 		"internal/crewresources/crew_listed_sign_in_attempts.go Subject",
 		"crewidentity/crew_listed_audit_records.go SubjectName",
+		"internal/crewresources/crew_sector_users.go DisplayName",
 	} {
 		if !found[want] {
 			t.Errorf("%s: no such field found there, so the walk did not read the generated declarations", want)
@@ -92,6 +95,8 @@ func personalData(path, name string) string {
 	case name == "Subject" && strings.HasSuffix(path, "_listed_sign_in_attempts.go"),
 		name == "SubjectName" && strings.HasSuffix(path, "_audit_records.go"):
 		return "a username or an address"
+	case name == "DisplayName" && strings.HasSuffix(path, "_sector_users.go"):
+		return "the username of a person with no name"
 	default:
 		return ""
 	}

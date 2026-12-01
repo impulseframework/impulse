@@ -1016,7 +1016,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 			"Username string  `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			// What a list that points to a person shows them by: their name, or their
 			// username when they have none.
-			"// @name\n\t\tDisplayName            string     `spanner:\"DisplayName\"            allow_filter:\"true\"`",
+			"// @name\n\t\tDisplayName            string     `spanner:\"DisplayName\"            allow_filter:\"true\" conditions:\"pii\"`",
 			"  u.Name AS Name,\n  COALESCE(NULLIF(u.Name, ''), u.Username) AS DisplayName,\n  u.Email AS Email,\n",
 			"const crewShipUserQuery = `",
 			"WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''\n      AND " + standingSQL("o") + "\n  ) OR EXISTS (",

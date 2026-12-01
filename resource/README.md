@@ -5591,9 +5591,12 @@ grants each like any resource.
   `userName`), shown to a reader who holds List on `username` there, asked for the whole
   application. The username is personal data, so that name field is too: a filter by
   `userName` travels in the request's body, and a list page keeps it in its history
-  entry, never in its address. A tenant's roles hold nothing for the whole application,
-  so a tenant's record that should show a person to the tenant's own people picks from
-  the tenant's list (`@enumerate(CrewSectorUsers)`), whose name is granted in the tenant.
+  entry, never in its address. The name a tenant's list shows a person by
+  (`displayName`) is the username of a person with no name, so it and the name fields
+  read from it are personal data too. A tenant's roles hold nothing for the whole
+  application, so a tenant's record that should show a person to the tenant's own people
+  picks from the tenant's list (`@enumerate(CrewSectorUsers)`), whose name is granted in
+  the tenant.
   `CrewListedUsers` declares no name: a field that should show the username points at
   `CrewSessionUsers`.
 - `CrewListedIdentities` is the sign-in identities with who manages each account,

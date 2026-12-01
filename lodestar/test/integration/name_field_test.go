@@ -252,13 +252,15 @@ func walkByName(t *testing.T, h http.Handler, user accesstypes.User, sector, lis
 }
 
 // filteredIDs is the ids of one of Anvil's lists under a filter, as the marshal reads
-// it, held to the rows given, sorted.
+// it, held to the rows given, sorted. The filter is posted in the request's body, as the
+// browser library sends one that reaches personal data.
 func filteredIDs(t *testing.T, h http.Handler, list, filter string, rows []namedRow) []string {
 	t.Helper()
 
-	target := sectorPath(anvil, list+"?columns=id&limit=200&filter="+url.QueryEscape(heldTo(rows)+","+filter))
+	status, body := doRequestAs(t, h, "marshal", http.MethodPost, sectorPath(anvil, list+"?columns=id&limit=200"), postedFilter(t, heldTo(rows)+","+filter))
+	assertStatus(t, status, http.StatusOK, body)
 
-	return idsOf(t, listRows(t, h, "marshal", target))
+	return idsOf(t, decodeRows(t, body))
 }
 
 // idsWhere is the ids of the rows that hold, sorted.
@@ -377,7 +379,8 @@ func createPassAs(t *testing.T, h http.Handler, user accesstypes.User, value str
 // every pass shows its person's name as the sector's people list gives it, the nameless
 // person's being the username, and its group's name as the sector's groups list gives
 // it; the list sorts by each name both ways; and each name filters by the whole name
-// beside the ids.
+// beside the ids. A person's name is personal data, since it is the username of a person
+// with no name: the list filtered by it in the URL is refused.
 func TestNameField_passesByPersonAndGroup(t *testing.T) {
 	t.Parallel()
 
@@ -405,8 +408,9 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 		idField, nameField string
 		names              map[string]string
 		accepted           []string
+		personal           bool // a filter by the name is refused in the URL
 	}{
-		{idField: "userId", nameField: "userName", names: people, accepted: []string{username}},
+		{idField: "userId", nameField: "userName", names: people, accepted: []string{username}, personal: true},
 		{idField: "groupId", nameField: "groupName", names: groups},
 	} {
 		passes := namedRows(t, w.h, "marshal", sectorPath(anvil, "hangar-passes?columns=id,"+tt.idField+","+tt.nameField+"&sort=id&limit=200"), tt.idField, tt.nameField)
@@ -436,6 +440,15 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 			if got := filteredIDs(t, w.h, "hangar-passes", filter, passes); !slices.Equal(got, want) {
 				t.Errorf("%s = %v, want %v", filter, got, want)
 			}
+		}
+		if !tt.personal {
+			continue
+		}
+		byName := heldTo(passes) + "," + fmt.Sprintf("%s:eq:%q", tt.nameField, username)
+		status, body := doRequestAs(t, w.h, "marshal", http.MethodGet, sectorPath(anvil, "hangar-passes?columns=id&limit=200&filter="+url.QueryEscape(byName)), "")
+		assertStatus(t, status, http.StatusBadRequest, body)
+		if want := "cannot filter on sensitive field in URL: " + tt.nameField; !strings.Contains(string(body), want) {
+			t.Errorf("the refusal = %s, want it to say %q", body, want)
 		}
 	}
 }
@@ -987,8 +1000,10 @@ func TestNameField_aPersonsNameSortedAndFilteredTwice(t *testing.T) {
 	first := names[0]
 	want := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == first })
 	filter := fmt.Sprintf("userId:isnotnull,userName:isnotnull,userName:ne:%q", first)
+	status, body := doRequestAs(t, w.h, "marshal", http.MethodPost, sectorPath(anvil, list+"&sort=userName"), postedFilter(t, filter))
+	assertStatus(t, status, http.StatusOK, body)
 	var got []string
-	for _, row := range listRows(t, w.h, "marshal", sectorPath(anvil, list+"&sort=userName&filter="+url.QueryEscape(filter))) {
+	for _, row := range decodeRows(t, body) {
 		got = append(got, cell[string](t, row, "userName"))
 	}
 	if !slices.Equal(got, want) {

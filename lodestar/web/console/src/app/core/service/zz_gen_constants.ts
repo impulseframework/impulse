@@ -1395,7 +1395,6 @@ export namespace CrewSectorUsers {
     cannotEnter: 'cannotEnter' as FieldName,
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    displayName: 'displayName' as FieldName,
     domainId: 'domainId' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
@@ -1416,6 +1415,7 @@ export namespace CrewSectorUsers {
     roles: 'roles' as FieldName,
   };
   export const piiFieldName = {
+    displayName: 'displayName' as FieldName,
     email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
@@ -1984,10 +1984,12 @@ export namespace HangarPasses {
     userId: 'userId' as FieldName,
     sectorName: 'sectorName' as FieldName,
     hangarName: 'hangarName' as FieldName,
-    userName: 'userName' as FieldName,
     squadronName: 'squadronName' as FieldName,
     groupName: 'groupName' as FieldName,
     levelName: 'levelName' as FieldName,
+  };
+  export const piiFieldName = {
+    userName: 'userName' as FieldName,
   };
   export const resourceName = {
     expiresAt: 'HangarPasses.expiresAt' as Resource,
@@ -2532,7 +2534,6 @@ export namespace MembersSectorUsers {
     cannotEnter: 'cannotEnter' as FieldName,
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    displayName: 'displayName' as FieldName,
     domainId: 'domainId' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
@@ -2550,6 +2551,7 @@ export namespace MembersSectorUsers {
     roles: 'roles' as FieldName,
   };
   export const piiFieldName = {
+    displayName: 'displayName' as FieldName,
     email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
@@ -3232,6 +3234,8 @@ export namespace Sorties {
     shipId: 'shipId' as FieldName,
     missionName: 'missionName' as FieldName,
     shipName: 'shipName' as FieldName,
+  };
+  export const piiFieldName = {
     pilotUserName: 'pilotUserName' as FieldName,
   };
   export const resourceName = {
@@ -3250,6 +3254,8 @@ export namespace SquadronMemberships {
     squadronId: 'squadronId' as FieldName,
     userId: 'userId' as FieldName,
     squadronName: 'squadronName' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {

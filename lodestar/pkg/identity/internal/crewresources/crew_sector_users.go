@@ -46,7 +46,9 @@ type (
 	// them under a condition at no cost to a page. DisplayName is what a list that points
 	// to a person shows them by: their name, or their username when they have none. It is
 	// the view's name (@name), so a field of another resource that holds a person's id
-	// gets a name field read from it.
+	// gets a name field read from it. It is personal data, since it is the username of a
+	// person with no name: a filter by it, and by a name field read from it, travels in the
+	// request's body, never in a URL.
 	//
 	// Roles (roles) is what the person holds in this tenant itself: the name of each role
 	// once, in alphabetical order, of the roles CrewSectorHeldRole lists for the person
@@ -107,7 +109,7 @@ type (
 		Username string  `spanner:"Username" index:"true" conditions:"pii"`
 		Name     *string `spanner:"Name"`
 		// @name
-		DisplayName            string     `spanner:"DisplayName"            allow_filter:"true"`
+		DisplayName            string     `spanner:"DisplayName"            allow_filter:"true" conditions:"pii"`
 		Email                  *string    `spanner:"Email"                  conditions:"pii"`
 		EmailVerifiedAt        *time.Time `spanner:"EmailVerifiedAt"`
 		Disabled               bool       `spanner:"Disabled"`

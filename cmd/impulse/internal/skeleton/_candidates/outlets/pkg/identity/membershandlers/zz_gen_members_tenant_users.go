@@ -24,7 +24,7 @@ func (h *Handlers) MembersTenantUsers() http.HandlerFunc {
 		DomainID                  string       `json:"domainId"                  index:"true"`
 		Username                  string       `json:"username"                  index:"true"        pii:"true"`
 		Name                      *string      `json:"name"`
-		DisplayName               string       `json:"displayName"               allow_filter:"true"`
+		DisplayName               string       `json:"displayName"               allow_filter:"true" pii:"true"`
 		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
@@ -195,7 +195,7 @@ func (h *Handlers) MembersTenantUser() http.HandlerFunc {
 		DomainID                  string       `json:"domainId"`
 		Username                  string       `json:"username"                  pii:"true"`
 		Name                      *string      `json:"name"`
-		DisplayName               string       `json:"displayName"`
+		DisplayName               string       `json:"displayName"               pii:"true"`
 		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
