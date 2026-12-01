@@ -314,10 +314,11 @@ func (d *identitySourceData) UserCascades() []identityUserCascade {
 
 // TenantHoldingsSQL is the statement the store's TenantHoldings reads a tenant's people
 // by, as a Go string literal, "" where the instance keeps no table a person holds
-// something in a tenant by. The people come from the tenant's key, one branch of a union
-// for each way to hold something there: a membership under the tenant's scope, a place in
-// a group kept in the tenant, a role on one of its records, and a sign-in identity that
-// came through its directory. Each person's holdings are a column each, reached by its
+// something in a tenant by. The people come from the tenant's key, their ids read distinct
+// from one branch for each way to hold something there, so a person who holds two things
+// one way is one of the people once: a membership under the tenant's scope, a place in a
+// group kept in the tenant, a role on one of its records, and a sign-in identity that came
+// through its directory. Each person's holdings are a column each, reached by its
 // table's column of the user, which the table has an index on: the username, every
 // membership, every place with its group, every role on a record with its end, and every
 // identity link with the tenants whose directory it came through. No read names an
@@ -360,7 +361,7 @@ func (d *identitySourceData) TenantHoldingsSQL() string {
 		return ""
 	}
 
-	return strconv.Quote("SELECT " + strings.Join(columns, ", ") + " FROM (" + strings.Join(people, " UNION DISTINCT ") + ") p ORDER BY p.UserId")
+	return strconv.Quote("SELECT " + strings.Join(columns, ", ") + " FROM (SELECT DISTINCT q.UserId FROM (" + strings.Join(people, " UNION ALL ") + ") q) p ORDER BY p.UserId")
 }
 
 // TenantHoldingsSessionsSQL is the second statement the store's TenantHoldings reads by,

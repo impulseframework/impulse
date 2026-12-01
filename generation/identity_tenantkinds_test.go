@@ -451,7 +451,7 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector", directory: directory},
 				[]identityUserCascade{identities}, append(every, identityImpersonations)...),
 			wantSQL: "SELECT p.UserId, " + strings.Join([]string{username, memberships, places, roles, links}, ", ") +
-				" FROM (" + strings.Join([]string{heldHere, inGroups, onRecords, through}, " UNION DISTINCT ") + ") p ORDER BY p.UserId",
+				" FROM (SELECT DISTINCT q.UserId FROM (" + strings.Join([]string{heldHere, inGroups, onRecords, through}, " UNION ALL ") + ") q) p ORDER BY p.UserId",
 			wantSessionsSQL: sessions + records + ownRows + held + withUser + overThem,
 			wantContains: []string{
 				signature, "type tenantHoldingsMembership struct {", "type tenantHoldingsPlace struct {", "type tenantHoldingsRecordRole struct {",
@@ -466,7 +466,7 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 			name: "every table but the impersonations, a tenant record with no directory, no rule on the users",
 			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}, nil, every...),
 			wantSQL: "SELECT p.UserId, " + strings.Join([]string{username, memberships, places, roles, plainLinks}, ", ") +
-				" FROM (" + strings.Join([]string{heldHere, inGroups, onRecords}, " UNION DISTINCT ") + ") p ORDER BY p.UserId",
+				" FROM (SELECT DISTINCT q.UserId FROM (" + strings.Join([]string{heldHere, inGroups, onRecords}, " UNION ALL ") + ") q) p ORDER BY p.UserId",
 			wantSessionsSQL: sessions + ownRows + overThem,
 			wantContains:    []string{signature, "type tenantHoldingsLink struct {", "type tenantHoldingsSession struct {"},
 			wantNotContains: []string{
@@ -479,7 +479,7 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 			name: "the identities alone, a tenant record with a directory",
 			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector", directory: directory},
 				nil, identityUsers, identitySessions, identityIdentities),
-			wantSQL:         "SELECT p.UserId, " + username + ", " + links + " FROM (" + through + ") p ORDER BY p.UserId",
+			wantSQL:         "SELECT p.UserId, " + username + ", " + links + " FROM (SELECT DISTINCT q.UserId FROM (" + through + ") q) p ORDER BY p.UserId",
 			wantSessionsSQL: sessions + ownRows + overThem,
 			wantContains:    []string{signature, "Tenants []string `spanner:\"Tenants\"`", `stmt.Params["tenant"] = string(domain)`},
 			wantNotContains: []string{stub, "tenantHoldingsMembership", "tenantHoldingsPlace", "tenantHoldingsRecordRole", `stmt.Params["kind"]`},
