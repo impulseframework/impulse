@@ -163,13 +163,13 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 			"Id": key.String(), "TokenHash": hash[:], "Kind": "application", "UserId": userID, "Outlet": "default", "Name": name + "'s script",
 			"CreatedAt": spanner.CommitTimestamp, "ExpiresAt": time.Now().Add(time.Hour),
 		}))
-		session, err := impulse.NewUUID()
+		sessionID, err := impulse.NewUUID()
 		if err != nil {
 			t.Fatalf("impulse.NewUUID() error = %v", err)
 		}
-		sessions[name] = session.String()
+		sessions[name] = sessionID.String()
 		linkRows = append(linkRows, spanner.InsertMap("StaffSessions", map[string]any{
-			"Id": session.String(), "Username": name, "UserId": userID, "Expired": false,
+			"Id": sessionID.String(), "Username": name, "UserId": userID, "Expired": false,
 			"AuthenticatedAt": spanner.CommitTimestamp, "CreatedAt": spanner.CommitTimestamp, "UpdatedAt": spanner.CommitTimestamp,
 		}))
 	}

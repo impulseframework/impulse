@@ -28,12 +28,12 @@ import (
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
 
-// The routes of the crew's two lists of its tokens.
+// The routes of the crew's two lists of its tokens, the API keys a person's page lists.
 const (
-	// crewListedTokensPath is the whole application's list.
-	crewListedTokensPath = "crew-listed-tokens"
-	// crewSectorTokensPath is a sector's list, under the sector.
-	crewSectorTokensPath = "crew-sector-tokens"
+	// crewListedKeysPath is the whole application's list.
+	crewListedKeysPath = "crew-listed-tokens"
+	// crewSectorKeysPath is a sector's list, under the sector.
+	crewSectorKeysPath = "crew-sector-tokens"
 )
 
 // writtenToken is a token a test writes straight to the crew's tokens table: the
@@ -83,7 +83,7 @@ func writeCrewTokens(ctx context.Context, t *testing.T, db *initiator.SpannerDB,
 func listedTokens(ctx context.Context, t *testing.T, b *browser, filter string) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedTokensPath+"?limit=200&filter="+url.QueryEscape(filter), nil)
+	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedKeysPath+"?limit=200&filter="+url.QueryEscape(filter), nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return rowsByID(t, decodeRows(t, body), "id")
@@ -167,7 +167,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 
 	// The rows offer headquarters the methods: one token on its row, every token on the
 	// person's row of the accounts.
-	if offered := offeredOn(ctx, t, hq, crewListedTokensPath+"/"+live); !slices.Contains(offered, any("RevokeCrewSessionToken")) {
+	if offered := offeredOn(ctx, t, hq, crewListedKeysPath+"/"+live); !slices.Contains(offered, any("RevokeCrewSessionToken")) {
 		t.Errorf("the pilot's live token offers headquarters %v, want RevokeCrewSessionToken among them", offered)
 	}
 	if offered := offeredOn(ctx, t, hq, crewListedAccountsPath+"/"+pilotID); !slices.Contains(offered, any("RevokeCrewUserTokens")) {
@@ -176,12 +176,12 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 
 	// A token of an account a sector manages is the sector's to revoke: its row says who
 	// manages the account, offers headquarters no revoke, and the call is refused.
-	t.Run("a token of an account a sector manages", func(t *testing.T) {
+	{
 		row := listedTokens(ctx, t, hq, "userId:eq:"+bosunID)[bosuns]
 		if row == nil || row["managedByTenant"] != true || text(row, "managingTenant") != bastion {
 			t.Fatalf("bosun's token = %v, want managedByTenant = true and Bastion in managingTenant", row)
 		}
-		if offered := offeredOn(ctx, t, hq, crewListedTokensPath+"/"+bosuns); slices.Contains(offered, any("RevokeCrewSessionToken")) {
+		if offered := offeredOn(ctx, t, hq, crewListedKeysPath+"/"+bosuns); slices.Contains(offered, any("RevokeCrewSessionToken")) {
 			t.Errorf("bosun's token offers headquarters %v, want no RevokeCrewSessionToken while Bastion manages the account", offered)
 		}
 		if status, body := hq.do(ctx, http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"`+bosuns+`"}`)); status != http.StatusForbidden {
@@ -190,7 +190,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 		if row := listedTokens(ctx, t, hq, "userId:eq:"+bosunID)[bosuns]; row == nil || cell[bool](t, row, "live") != true {
 			t.Errorf("bosun's token after the refused call = %v, want it live", row)
 		}
-	})
+	}
 
 	// A token of a device authorization takes its pair with it, and the log says a token
 	// was revoked, under the pilot.
@@ -267,7 +267,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 		name, method, path string
 		body               []byte
 	}{
-		{"the list", http.MethodGet, consoleAPI + "/" + crewListedTokensPath + "?limit=200", nil},
+		{"the list", http.MethodGet, consoleAPI + "/" + crewListedKeysPath + "?limit=200", nil},
 		{"revoke-crew-session-token", http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"` + cadets + `"}`)},
 		{"revoke-crew-user-tokens", http.MethodPost, crewMethod("revoke-crew-user-tokens"), []byte(`{"userId":"` + cadetID + `"}`)},
 	} {
@@ -306,7 +306,7 @@ func TestGeneratedIdentitySectorTokens(t *testing.T) {
 	)
 	adas, adasOther, bos, dis := written[0], written[1], written[2], written[3]
 
-	listed := sectorList(t, w.h, "marshal", anvil, crewSectorTokensPath)
+	listed := sectorList(t, w.h, "marshal", anvil, crewSectorKeysPath)
 	if row := listed[adas]; row == nil || row["managedHere"] != true || cell[string](t, row, "userId") != w.ids["ada"] {
 		t.Errorf("ada's token on Anvil's list = %v, want ada's row, managedHere = true", row)
 	}

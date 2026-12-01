@@ -2499,7 +2499,7 @@ import (
 // request that carries it is refused. A token of a device authorization takes every
 // token of the authorization with it. A token that is revoked or expired already is
 // answered as one that does not exist.{{ if not .ForTenant }} It names the token by its row of
-// {{ .ListedToken }}, the list a page shows, so a row of that list offers it.{{ end }}` + identityTenantTokenNote + `
+// {{ .ListedToken }}, the list a page shows, so a row of that list offers it.{{ end }}` + identityTenantRevokeNote + `
 //
 // @rpc` + identityTenantScope + `
 // @outlet({{ .Outlets }})

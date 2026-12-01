@@ -47,6 +47,8 @@ const (
 	accountUser = "User"
 	// accountSet opens the name of a method that writes one thing on the person's account.
 	accountSet = "Set"
+	// accountRevoke opens the name of a method that revokes what the person's account holds.
+	accountRevoke = "Revoke"
 )
 
 // tenantAccountActs are the generated tenant methods that act on a person's account (the
@@ -65,9 +67,9 @@ var tenantAccountActs = []struct{ before, after string }{
 	{"Require", "PasswordChange"},
 	{"End", "Session"},
 	{"End", "UserSessions"},
-	{"Revoke", "UserTrustedDevices"},
-	{"Revoke", "UserTokens"},
-	{"Revoke", "SessionToken"},
+	{accountRevoke, "UserTrustedDevices"},
+	{accountRevoke, "UserTokens"},
+	{accountRevoke, "SessionToken"},
 	{"Unlink", "SessionIdentity"},
 	{"Remove", "Password"},
 	{"Send", "UserPasswordResetLink"},

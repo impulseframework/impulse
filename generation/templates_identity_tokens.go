@@ -185,9 +185,9 @@ func ({{ .TenantToken }}) Subquery() (query string, params map[string]any) {
 }
 `
 
-	// identityTenantTokenNote is the paragraph a tenant's method that names a token adds
+	// identityTenantRevokeNote is the paragraph a tenant's method that names a token adds
 	// to its comment.
-	identityTenantTokenNote = `
+	identityTenantRevokeNote = `
 {{- if .ForTenant }}
 //
 // It is a tenant's method: served under the address of one {{ .TenantName }}, it names a
