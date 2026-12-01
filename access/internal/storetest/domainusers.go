@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/access/internal/policy"
 	"github.com/impulseframework/impulse/accesstypes"
@@ -329,7 +330,7 @@ func (s *domainUsersRun) check(after string) {
 	want := domainUsersOf(s.t, records)
 	got := s.rows(s.t)
 	slices.SortFunc(got, compareDomainUsers)
-	if diff := cmp.Diff(want, got); diff != "" {
+	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		s.t.Fatalf("after %s, the table of each domain's users (-want +got):\n%s", after, diff)
 	}
 }

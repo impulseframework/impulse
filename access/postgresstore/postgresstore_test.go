@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/access/internal/policy"
 	"github.com/impulseframework/impulse/access/internal/storetest"
 	"github.com/impulseframework/impulse/accesstypes"
@@ -275,6 +276,14 @@ func TestDDL_keys(t *testing.T) {
 			`PRIMARY KEY ("Axis", "DomainId", "Resource", "RecordId", "Role", "GroupId")`,
 		}},
 		{name: "a group's roles on records by group", stmt: 13, want: []string{`CREATE INDEX "AccessRecordGroupRolesByGroupId" ON "AccessRecordGroupRoles" ("GroupId")`}},
+		{name: "a domain's users lead with the domain, then the user", stmt: 14, want: []string{
+			`CREATE TABLE "AccessDomainUsers" (`,
+			`"UserId" TEXT NOT NULL`, `"GroupId" TEXT NOT NULL`, `"Role" TEXT NOT NULL`, `"Resource" TEXT NOT NULL`, `"RecordId" TEXT NOT NULL`,
+			`"StartsAt" TIMESTAMPTZ,`, `"EndsAt" TIMESTAMPTZ,`,
+			`PRIMARY KEY ("Kind", "Axis", "DomainId", "UserId", "GroupId", "Role", "Resource", "RecordId")`,
+			`CONSTRAINT "AccessDomainUsersKind" CHECK ("Kind" IN ('domain', 'every'))`,
+		}},
+		{name: "a domain's users by group", stmt: 15, want: []string{`CREATE INDEX "AccessDomainUsersByGroupId" ON "AccessDomainUsers" ("GroupId", "UserId")`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -285,6 +294,84 @@ func TestDDL_keys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStore_domainUsers runs the shared sequence of the table of each domain's users on
+// PostgreSQL, reading the table straight from the database.
+func TestStore_domainUsers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, database := prepareStore(ctx, t)
+	storetest.RunDomainUsers(t, store, func(t *testing.T) []access.DomainUser {
+		t.Helper()
+		rows, err := database.Query(t.Context(), `select "Kind", "Axis", "DomainId", "UserId", "GroupId", "Role", "Resource", "RecordId", "StartsAt", "EndsAt" from `+store.names.domainUsers)
+		if err != nil {
+			t.Fatalf("read the domain users: %v", err)
+		}
+		users, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (access.DomainUser, error) {
+			var r access.DomainUser
+			var start, end *time.Time
+			if err := row.Scan(&r.Kind, &r.Axis, &r.Domain, &r.User, &r.Group, &r.Role, &r.Resource, &r.Record, &start, &end); err != nil {
+				return access.DomainUser{}, errors.Wrap(err, "pgx.CollectableRow.Scan()")
+			}
+			r.Period = periodOf(start, end)
+
+			return r, nil
+		})
+		if err != nil {
+			t.Fatalf("read the domain users: %v", err)
+		}
+
+		return users
+	})
+}
+
+// TestStore_domainUsers_placeAndRoleAtOnce pins that the two writers that work the rows
+// of the table of each domain's users out from a group's other rows take turns on the
+// group's row: a person put in an application-wide group and a role given to the group
+// in one tenant, from two goroutines at once, many times, leave the pair's row every
+// time. Writers that read the group's row for key share alone would each read the other's
+// row before it committed, and neither would write the pair's row.
+func TestStore_domainUsers_placeAndRoleAtOnce(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, database := prepareStore(ctx, t)
+	const staff = accesstypes.Group("7f2f6a52-6c63-4a7a-9c1e-0000000000a2")
+	group := &policy.GroupRow{Group: policy.Group{ID: staff, Scope: accesstypes.GlobalPolicyScope()}, Name: "Staff", Description: "The application's own people."}
+	if taken, err := store.InsertGroup(ctx, group); err != nil || taken {
+		t.Fatalf("InsertGroup() = (%v, %v), want it written", taken, err)
+	}
+
+	for i := range 100 {
+		user := accesstypes.User(fmt.Sprintf("person-%d", i))
+		tenant := fmt.Sprintf("tenant-%d", i)
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		go func() {
+			<-start
+			errs <- store.InsertGroupMember(ctx, staff, user, accesstypes.Period{})
+		}()
+		go func() {
+			<-start
+			errs <- store.InsertGroupRole(ctx, staff, accesstypes.DomainPolicyScope(accesstypes.Domain(tenant)), "Editor", accesstypes.Period{})
+		}()
+		close(start)
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: the write error = %v", i, err)
+			}
+		}
+		var rows int
+		err := database.QueryRow(ctx, `select count(*) from `+store.names.domainUsers+` where "Kind" = 'domain' and "Axis" = '' and "DomainId" = $1 and "UserId" = $2 and "GroupId" = $3 and "Role" = 'Editor'`,
+			tenant, user, staff).Scan(&rows)
+		if err != nil {
+			t.Fatalf("round %d: read the pair's row: %v", i, err)
+		}
+		if rows != 1 {
+			t.Fatalf("round %d: the table holds %d rows of %s in %s through the group's role, want 1", i, rows, user, tenant)
+		}
 	}
 }
 

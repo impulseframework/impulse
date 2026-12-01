@@ -73,6 +73,8 @@ CREATE TABLE AccessDomainUsers (
 CREATE INDEX AccessDomainUsersByGroupId ON AccessDomainUsers (GroupId, UserId);
 ```
 
+PostgreSQL's `DDL()` renders the same table in its own types.
+
 ### PostgreSQL
 
 ```go
