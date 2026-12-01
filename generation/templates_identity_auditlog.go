@@ -44,6 +44,8 @@ import (
 // SubjectName and Role, which the table holds, sorts by At and by Role, and shows no
 // total. The role file grants it like any resource.
 //
+// ActorUsername is personal data: a filter by it travels in the request's body, never in a URL.
+//
 // No field holds a password, a token, a code or a link, and nothing writes the list.
 //
 // @computed
@@ -60,7 +62,7 @@ type {{ .ListedAuditRecord }} struct {
 	Who           string       ` + "`spanner:\"Who\"`" + `
 	What          string       ` + "`spanner:\"What\"`" + `
 	DoneTo        string       ` + "`spanner:\"DoneTo\"`" + `
-	ActorUsername *string      ` + "`spanner:\"ActorUsername\" allow_filter:\"true\"`" + `
+	ActorUsername *string      ` + "`spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`" + `
 	SubjectKind   string       ` + "`spanner:\"SubjectKind\"`" + `
 	SubjectName   *string      ` + "`spanner:\"SubjectName\" allow_filter:\"true\"`" + `
 	{{- if .Has "users" }}
@@ -185,6 +187,8 @@ import (
 // SubjectName and Role, which the table holds, sorts by At and by Role, and shows no
 // total. The role file grants it like any resource.
 //
+// ActorUsername is personal data: a filter by it travels in the request's body, never in a URL.
+//
 // No field holds a password, a token, a code or a link, and nothing writes the list.
 //
 // @computed` + identityTenantScope + `
@@ -201,7 +205,7 @@ type {{ .TenantAuditRecord }} struct {
 	Who           string       ` + "`spanner:\"Who\"`" + `
 	What          string       ` + "`spanner:\"What\"`" + `
 	DoneTo        string       ` + "`spanner:\"DoneTo\"`" + `
-	ActorUsername *string      ` + "`spanner:\"ActorUsername\" allow_filter:\"true\"`" + `
+	ActorUsername *string      ` + "`spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`" + `
 	SubjectKind   string       ` + "`spanner:\"SubjectKind\"`" + `
 	SubjectName   *string      ` + "`spanner:\"SubjectName\" allow_filter:\"true\"`" + `
 	{{- if .Has "users" }}
