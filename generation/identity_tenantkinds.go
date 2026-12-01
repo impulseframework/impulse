@@ -57,44 +57,60 @@ var (
 // a tenant's delete takes costs, for the tables the schema holds: the delete and an entry
 // out of each of the table's indexes besides its key, with no change record, since the
 // instance's declarations write none (defaultConfig), but for the roles held on a record,
-// whose declarations write one. An invitation's withdrawal, a session's end and an
+// whose declarations write one. A membership's delete, a person's role on a record's and
+// a place's each take the person's row of the table of each domain's users with them, and
+// cost its delete too: a place a tenant's delete takes is in one of the tenant's groups,
+// which writes one row a place. An invitation's withdrawal, a session's end and an
 // impersonation record's end each cost what an update of the columns they write costs
 // (updateMutations).
 func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCost {
+	// withRow is what the delete of the row of the table of each domain's users a
+	// membership, a person's role on a record or a place takes with it adds to the row's
+	// cost.
+	withRow := ""
+	if table, ok := c.tableMap[inst.tableName(identityDomainUser)]; ok && inst.has(identityDomainUser) {
+		withRow = fmt.Sprintf(" + resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())
+	}
 	var costs []identityDeleteCost
 	for _, field := range []struct {
-		name string
-		kind identityTable
+		name    string
+		kind    identityTable
+		withRow string
 	}{
-		{"Membership", identityMemberships},
-		{"Group", identityGroups},
-		{"GroupMember", identityGroupMembers},
-		{"GroupRole", identityGroupRoles},
-		{"Role", identityRoles},
-		{"Identity", identityIdentities},
-		{"User", identityUsers},
+		{"Membership", identityMemberships, withRow},
+		{"Group", identityGroups, ""},
+		{"GroupMember", identityGroupMembers, withRow},
+		{"GroupRole", identityGroupRoles, ""},
+		{"Role", identityRoles, ""},
+		{"Identity", identityIdentities, ""},
+		{"User", identityUsers, ""},
+		{"DomainUser", identityDomainUser, ""},
 	} {
 		table, ok := c.tableMap[inst.tableName(field.kind)]
 		if !ok || !inst.has(field.kind) {
 			continue
 		}
-		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())})
+		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes()) + field.withRow})
 	}
 	// The declarations of the roles held on a record write a change record with each write
 	// (identityRecordUserRolesTemplate), so a row's delete costs its change record too,
 	// counted at the most a record can cost: the generated store decides who it names.
 	for _, field := range []struct {
-		name string
-		kind identityTable
+		name    string
+		kind    identityTable
+		withRow string
 	}{
-		{"RecordMembership", identityRecordUserRoles},
-		{"RecordGroupRole", identityRecordGroupRoles},
+		{"RecordMembership", identityRecordUserRoles, withRow},
+		{"RecordGroupRole", identityRecordGroupRoles, ""},
 	} {
 		table, ok := c.tableMap[inst.tableName(field.kind)]
 		if !ok || !inst.has(field.kind) {
 			continue
 		}
-		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(resource.ChangeRecordMutations())", table.secondaryIndexes())})
+		costs = append(costs, identityDeleteCost{
+			Field: field.name,
+			Cost:  fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(resource.ChangeRecordMutations())", table.secondaryIndexes()) + field.withRow,
+		})
 	}
 	for _, field := range []struct {
 		name    string

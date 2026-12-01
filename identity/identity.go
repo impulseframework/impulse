@@ -455,7 +455,8 @@ type Manager struct {
 	// (AnnounceWith), nil until one is handed over.
 	announcer atomic.Pointer[announceFunc]
 	// now is the application's clock, which the session library holds a deadline
-	// against (a token's expiry).
+	// against (a token's expiry) and every check of a period against the present
+	// reads.
 	now func() time.Time
 }
 

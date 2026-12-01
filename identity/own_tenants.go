@@ -284,7 +284,7 @@ func (m *Manager) readTenantHolds(ctx context.Context, txn resource.ReadWriteTra
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := m.now()
 	own, places := rows.standingAt(now)
 
 	return &tenantHolds{rows: rows, own: own, places: places, now: now}, nil

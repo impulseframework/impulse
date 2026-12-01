@@ -20,8 +20,8 @@ var (
 
 // Tables names the tables one policy store keeps: the custom roles, the memberships and
 // the custom roles' grants, with the index the memberships are listed by user through,
-// the groups of people with their members and the roles each group holds, and the roles
-// held on one record of a tenant, a person's and a group's.
+// the groups of people with their members and the roles each group holds, the roles
+// held on one record of a tenant, a person's and a group's, and each domain's users.
 type Tables struct {
 	Roles      string
 	UserRoles  string
@@ -48,16 +48,20 @@ type Tables struct {
 	RecordGroupRoles          string
 	RecordUserRolesByUserID   string
 	RecordGroupRolesByGroupID string
+	// DomainUsers holds one row for each way a person belongs to a domain, with the
+	// period that way counts in (DomainUser).
+	DomainUsers string
 }
 
 // TablesWithPrefix answers the names of the policy store kept under prefix and store:
 // {prefix}{store}Roles, {prefix}{store}UserRoles and {prefix}{store}RoleGrants, and
 // {prefix}{store}Groups, {prefix}{store}GroupMembers and {prefix}{store}GroupRoles, and
-// {prefix}{store}RecordUserRoles and {prefix}{store}RecordGroupRoles. It is the
-// one rule both stores name their tables by, exported so whatever else names them (an
-// application's migrations, the code generator declaring the management resources over
-// them) cannot spell them another way. An application with several independent policy
-// stores in one database gives each its own store name; the default is the empty name.
+// {prefix}{store}RecordUserRoles and {prefix}{store}RecordGroupRoles, and
+// {prefix}{store}DomainUsers. It is the one rule both stores name their tables by,
+// exported so whatever else names them (an application's migrations, the code generator
+// declaring the management resources over them) cannot spell them another way. An
+// application with several independent policy stores in one database gives each its own
+// store name; the default is the empty name.
 func TablesWithPrefix(prefix, store string) (Tables, error) {
 	if !tablePrefixPattern.MatchString(prefix) {
 		return Tables{}, errors.Newf("invalid table prefix %q: must match %s", prefix, tablePrefixPattern)
@@ -84,5 +88,7 @@ func TablesWithPrefix(prefix, store string) (Tables, error) {
 		RecordGroupRoles:          base + "RecordGroupRoles",
 		RecordUserRolesByUserID:   base + "RecordUserRolesByUserId",
 		RecordGroupRolesByGroupID: base + "RecordGroupRolesByGroupId",
+
+		DomainUsers: base + "DomainUsers",
 	}, nil
 }

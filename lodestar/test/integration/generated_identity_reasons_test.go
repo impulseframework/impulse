@@ -49,16 +49,30 @@ func text(row map[string]any, key string) string {
 }
 
 // endNow writes an end that is over already on a row of one of the permission store's
-// tables, straight into the database: the methods refuse a period that is over, and the
-// lists read the tables, so this is how a test has a row that has ended and still stands.
+// tables, straight into the database, and on a membership's row of the crew's table of
+// each sector's people with it: the methods refuse a period that is over, and the lists
+// read the tables, so this is how a test has a row that has ended and still stands.
 func endNow(t *testing.T, db *initiator.SpannerDB, table string, key map[string]any) {
 	t.Helper()
 
-	row := map[string]any{"StartsAt": time.Now().UTC().Add(-2 * time.Hour), "EndsAt": time.Now().UTC().Add(-time.Hour)}
+	period := accesstypes.Period{Start: time.Now().UTC().Add(-2 * time.Hour), End: time.Now().UTC().Add(-time.Hour)}
+	row := map[string]any{"StartsAt": period.Start, "EndsAt": period.End}
 	for column, value := range key {
 		row[column] = value
 	}
-	if _, err := db.Apply(t.Context(), []*spanner.Mutation{spanner.UpdateMap(table, row)}); err != nil {
+	mutations := []*spanner.Mutation{spanner.UpdateMap(table, row)}
+	if table == "CrewUserRoles" {
+		// A membership's row of the crew's table of each sector's people ends with it, as
+		// the store writes the two together.
+		membership := access.MembershipKey{
+			Kind: cell[string](t, key, "Kind"), Axis: cell[string](t, key, "Axis"), Domain: cell[string](t, key, "DomainId"),
+			Role: accesstypes.Role(cell[string](t, key, "Role")), User: accesstypes.User(cell[string](t, key, "UserId")),
+		}
+		if own, ok := access.DomainUserOf(&membership, period); ok {
+			mutations = append(mutations, domainUser(&own))
+		}
+	}
+	if _, err := db.Apply(t.Context(), mutations); err != nil {
 		t.Fatalf("ending the row %v of %s: %v", key, table, err)
 	}
 }

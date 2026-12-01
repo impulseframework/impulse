@@ -96,8 +96,8 @@ const (
 	// one that has not begun among them, and, where the auth keeps groups, the roles that
 	// come through a group (identityGroupPersonRoles). The column is written over the
 	// tables and does not take that list's query in: the query joins tables, six where the
-	// auth keeps groups, and the statement a page reads the people by already holds the
-	// twenty Spanner allows (identityTenantThroughDirectory). The person's memberships are
+	// auth keeps groups, each a join more in the statement a page reads the people by, of
+	// the twenty Spanner allows (identityTenantThroughDirectory). The person's memberships are
 	// read by the store's index by user, as the facts read them (identityTenantPersonFacts),
 	// and each period by the test the lists of roles apply (identitySourceData.Standing). A
 	// served test holds the column to the list.
@@ -120,12 +120,12 @@ const (
 	// identities are read by the identities table's index on the user, which stores the
 	// method and the connection, and a directory by its table's index on the two. It is
 	// written with EXISTS alone and joins no table: Spanner refuses a statement of more
-	// than twenty joins of tables, and the list of a tenant's people holds eighteen where
+	// than twenty joins of tables, and the list of a tenant's people holds eleven where
 	// the record declares the directory-only switch and the auth has the password method
 	// and keeps groups (identityGroupPersonHere). A page reads the list with the methods
 	// each row offers, and for a session that does not enter some tenant the statement
 	// adds the query of the tenants a person administers (TenantsToEnter), two joins
-	// more where the auth keeps groups: twenty.
+	// more where the auth keeps groups: thirteen.
 	identityTenantThroughDirectory = `EXISTS (
     SELECT 1 FROM {{ .Tables.Identities }} li
     WHERE li.UserId = u.Id AND EXISTS (
@@ -238,51 +238,31 @@ const (
   WHERE mt.ManagedHere) AS ManagingTenant`
 
 	// identityTenantPeopleFrom selects the people of every tenant, t the tenant and the
-	// name and u the account: who holds a role in a tenant (one tenant's memberships, and
-	// the memberships held in every tenant once per row of the tenant record's table),
-	// joined to the account. A membership names its person by the id of their account,
-	// and the join is on the users table's key: a page reads one row of the table for
-	// each person. The memberships held in every tenant are read by the
-	// table's key (the hint), where they are one short range; left to choose, the database
-	// ranged over the index by user when a page continued from a cursor. Where the auth
-	// keeps groups, the people a tenant holds through one join them
-	// (identityTenantGroupPeople), and where it keeps the roles held on a record, the people
-	// who hold one on a record of the tenant (identityTenantRecordPeople).
+	// person and u the account, from the table of each domain's users (identityDomainUser),
+	// which every write of a role, a place in a group, a group's role and a role on a record
+	// keeps beside its own row: a row of one tenant counts for that tenant, and a row of
+	// every tenant counts for each row of the tenant record's table, read as the array of
+	// such people beside the tenant's row, which Spanner counts as no join. The one join
+	// is the account's, on the users table's key: a page reads one row of the table for
+	// each person.
 	//
-	// A person is one of a tenant's people by what they hold at the moment: a membership
-	// outside its period, ended or not yet begun, puts nobody in the list, whether or not
-	// its row still stands in the table (identitySourceData.Counting). Where the tenant
-	// record declares a directory and the auth keeps identities, a person who signs in
-	// through a tenant's directory is one of its people whatever they hold
-	// (identityTenantDirectoryPeople).
+	// A person is one of a tenant's people by what they hold at the moment: a row outside
+	// its period, ended or not yet begun, puts nobody in the list, whether or not it still
+	// stands in the table (identitySourceData.Counting). Where the tenant record declares a
+	// directory and the auth keeps identities, a person who signs in through a tenant's
+	// directory is one of its people whatever they hold (identityTenantDirectoryPeople).
 	identityTenantPeopleFrom = `FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM {{ .Policy.UserRoles }} m
-  WHERE m.Kind = {{ .KindDomain }} AND m.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "m" }}
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM {{ .Policy.DomainUsers }} p
+  WHERE p.Kind = {{ .KindDomain }} AND p.Axis = {{ .ScopeAxis }} AND {{ .Counting "p" }}
   UNION DISTINCT
-  SELECT s.{{ .TenantKey }} AS DomainId, m.UserId AS UserId
-  FROM {{ .Policy.UserRoles }}@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN {{ .TenantTable }} s
-  WHERE m.Kind = {{ .KindEvery }} AND m.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "m" }}` + identityTenantGroupPeople + identityTenantRecordPeople + identityTenantDirectoryPeople + `
+  SELECT s.{{ .TenantKey }} AS DomainId, eu AS UserId
+  FROM {{ .TenantTable }} s, UNNEST(ARRAY(
+    SELECT e.UserId FROM {{ .Policy.DomainUsers }} e
+    WHERE e.Kind = {{ .KindEvery }} AND e.Axis = {{ .ScopeAxis }} AND {{ .Counting "e" }}
+  )) AS eu` + identityTenantDirectoryPeople + `
 ) t
 JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
-
-	// identityTenantRecordPeople are the people a tenant's list holds because they hold a
-	// role on one of the tenant's records, as a branch of the union the people are selected
-	// from (identityTenantPeopleFrom), where the auth keeps the roles held on a record: the
-	// rows of the people's table, each under its record's tenant. A role on a record counts
-	// inside its period alone, as a membership does (identitySourceData.Counting). A person
-	// who holds one through a group of the tenant is a member of the group, whom the group's
-	// branch lists already. The branch reads one table and joins none.
-	identityTenantRecordPeople = `{{- if .HoldsRecordRoles }}
-  UNION DISTINCT
-  SELECT rr.DomainId AS DomainId, rr.UserId AS UserId
-  FROM {{ .Policy.RecordUserRoles }} rr
-  WHERE rr.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "rr" }}
-{{- end }}`
 
 	// identityTenantRecordsHeldOn is the records of the tenant a person of its list of
 	// people holds a role on, as a column of the list's select after the roles, where the
@@ -335,15 +315,15 @@ JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
 
 	// identityTenantDirectoryPeople are the people a tenant's list holds because they
 	// sign in through the tenant's directory, as a branch of the union the people are
-	// selected from (identityTenantPeopleFrom), after the group branches, where the
+	// selected from (identityTenantPeopleFrom), after the table's, where the
 	// tenant record declares a directory and the auth keeps identities: every account
 	// with an identity under the method and the connection of a row of the directories
 	// table, the directory's tenant as the row's tenant. The tenant that manages the
 	// account so finds it, whether or not the person holds anything there. The
 	// identities are read by the table's index on the method, the connection and the
 	// subject, as the array of a directory's accounts unnested beside the directory's
-	// row: Spanner counts that as no join, and a join here would bring the statement a
-	// page reads the list by past the twenty it allows (identityTenantThroughDirectory).
+	// row, which Spanner counts as no join, as it counts the people of every tenant read
+	// beside a tenant's row.
 	identityTenantDirectoryPeople = `{{- if and .TenantDirectory .HasIdentities }}
   UNION DISTINCT
   SELECT dr.{{ .TenantDirectory.TenantColumn }} AS DomainId, du AS UserId
@@ -468,7 +448,7 @@ import (
 
 type (
 	// {{ .TenantUser }} is one person of the {{ .Auth }} auth as one {{ .TenantName }} sees
-	// them: a row for each person who holds a role in the tenant or in every tenant{{ if and .TenantDirectory .HasIdentities }},
+	// them: a row for each person who holds something in the tenant{{ if and .TenantDirectory .HasIdentities }},
 	// and for each person who signs in through the tenant's directory{{ end }}, with
 	// the columns of {{ .User }}. A person is one account for the whole application, so
 	// the same person is a row in each tenant they hold a role in: the account's id is the
@@ -608,12 +588,11 @@ type (
 	}
 )
 
-// {{ GoCamel .TenantUser }}Query selects the people of every tenant: who holds a role in a
-// tenant ({{ .Policy.UserRoles }}, one tenant's memberships, and the memberships held in
-// every tenant once per row of {{ .TenantTable }}){{ if .HoldsRecordRoles }}, who holds a role on one of its records
-// ({{ .Policy.RecordUserRoles }}){{ end }}{{ if and .TenantDirectory .HasIdentities }}, and who signs in through a tenant's
+// {{ GoCamel .TenantUser }}Query selects the people of every tenant: who holds something in a
+// tenant as the table of each domain's users says ({{ .Policy.DomainUsers }}, one tenant's rows, and the
+// rows of every tenant once per row of {{ .TenantTable }}){{ if and .TenantDirectory .HasIdentities }}, and who signs in through a tenant's
 // directory ({{ .TenantDirectory.Table }} and {{ .Tables.Identities }}){{ end }}, joined to the account by the id a
-// membership names its person by. Who manages each account is read over the columns of
+// row names its person by. Who manages each account is read over the columns of
 // that select, so where the person holds roles is read once for a row.
 const {{ GoCamel .TenantUser }}Query = ` + "`" + `
 SELECT

@@ -469,7 +469,7 @@ func (m *Manager) refuseLastAdministrator(ctx context.Context, txn resource.Read
 // is not read: its holder is no administrator of the tenant's own
 // (access.AdministersTenant).
 func (m *Manager) administratorHoldings(ctx context.Context, txn resource.ReadWriteTransaction, scope accesstypes.PolicyScope) ([]administratorHolding, error) {
-	now := time.Now()
+	now := m.now()
 	var holdings []administratorHolding
 	for _, role := range m.administrators.domain {
 		at := access.NewMembershipKey(scope, "", role)
