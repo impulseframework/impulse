@@ -92,7 +92,7 @@ func Test_refuseEnded_inWords(t *testing.T) {
 	t.Parallel()
 
 	end := time.Date(2020, time.March, 4, 5, 6, 7, 0, time.UTC)
-	err := refuseEnded(accesstypes.Period{End: end}, "the place in the group")
+	err := refuseEnded(accesstypes.Period{End: end}, end.Add(time.Hour), "the place in the group")
 	saidPlainly(t, err, httpio.HasBadRequest,
 		"The period has already ended, so the place in the group would count for nothing. Give a later end, or take it away to end it now.",
 		end.Format(time.RFC3339),
