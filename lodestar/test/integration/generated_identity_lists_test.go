@@ -221,10 +221,13 @@ func (w *tenantListsWorld) managedPeople(ctx context.Context, t *testing.T) {
 //	w7  a place in Anvil's group that has ended, and a Cadet at Bastion
 //	w8  through Cinder's directory and through Anvil's, and holds nothing
 //	w9  through Cinder's directory, a Cadet at Anvil and at Bastion, and a place in the fleet's group
+//	w10 a Cadet at Anvil now, and a place in Bastion's group from an hour from now
+//	w11 a Cadet at Anvil now, and a place in the fleet's group from an hour from now
+//	w12 a Cadet at Bastion, and a Cadet at Anvil whose role has ended, written as lu's is
 func (w *tenantListsWorld) moreManagedPeople(ctx context.Context, t *testing.T) {
 	t.Helper()
 
-	for _, name := range []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9"} {
+	for _, name := range []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11", "w12"} {
 		w.ids[name] = string(makeCrewAccount(ctx, t, w.db, accesstypes.User(name)))
 	}
 	post := func(path, body string) (int, []byte) {
@@ -268,6 +271,13 @@ func (w *tenantListsWorld) moreManagedPeople(ctx context.Context, t *testing.T) 
 	w.giveCrewRole(ctx, t, "w9", "Cadet", crewScope(t, anvil, false))
 	w.giveCrewRole(ctx, t, "w9", "Cadet", crewScope(t, bastion, false))
 	place("w9", inspectors, time.Time{})
+	w.giveCrewRole(ctx, t, "w10", "Cadet", crewScope(t, anvil, false))
+	place("w10", bridge, later)
+	w.giveCrewRole(ctx, t, "w11", "Cadet", crewScope(t, anvil, false))
+	place("w11", inspectors, later)
+	w.giveCrewRole(ctx, t, "w12", "Cadet", crewScope(t, anvil, false))
+	w.giveCrewRole(ctx, t, "w12", "Cadet", crewScope(t, bastion, false))
+	endNow(t, w.db, "CrewUserRoles", map[string]any{"Kind": "domain", "Axis": "", "DomainId": anvil, "Role": "Cadet", "UserId": w.ids["w12"]})
 
 	// Anvil's directory, and the sign-in identities: w8's under Cinder's directory and
 	// Anvil's, w9's under Cinder's.
@@ -635,15 +645,16 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	// under the fleet connection, no sector's directory; Cinder manages everyone who signs
 	// in through its directory, whatever they hold. A place in a sector's own group holds
 	// the person there as a role does (w1, and w5, whose role there has not begun); a place
-	// that has ended holds nobody (w7, Bastion's); a person who signs in through two
-	// sectors' directories is the lower key's (w8, Anvil's). Everyone else is the fleet's
-	// own administrators' to manage: a person of two sectors (bo, w3, and w6, whose role at
-	// Bastion has not begun), a role in every sector or for the whole fleet beside a
-	// sector's, a place in the fleet's group beside one (w2), a role that has ended (lu)
-	// and a role or a place that has not begun (mo, w4).
+	// or a role that has ended holds nobody (w7 and w12, Bastion's); a person who signs in
+	// through two sectors' directories is the lower key's (w8, Anvil's). Everyone else is
+	// the fleet's own administrators' to manage: a person of two sectors (bo, w3, and w6 and
+	// w10, whose role or place at Bastion has not begun), a role in every sector or for the
+	// whole fleet beside a sector's, a place in the fleet's group beside one (w2, and w11,
+	// whose place has not begun), a role that has ended (lu) and a role or a place that has
+	// not begun, with nothing else (mo, w4).
 	want := map[string]string{
 		"ada": anvil, "kit": anvil, "gil": cinder, "hal": cinder, "ivy": cinder, "jo": cinder,
-		"w1": anvil, "w5": anvil, "w7": bastion, "w8": anvil, "w9": cinder,
+		"w1": anvil, "w5": anvil, "w7": bastion, "w8": anvil, "w9": cinder, "w12": bastion,
 	}
 	accounts := listedAccounts(t, w.h, "governor", "")
 	for name := range w.ids {

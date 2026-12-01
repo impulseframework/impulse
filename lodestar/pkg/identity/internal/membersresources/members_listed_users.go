@@ -75,10 +75,7 @@ type (
 // membersListedUserQuery selects the accounts, each with the lines of the roles
 // it holds and until when its sign-in is locked, and
 // who manages it. The lines are read over the tables, from the person's own
-// memberships and the roles of the groups the person has a place in, and do not take
-// membersHeldRoleQuery in: written over that query, the database read every group's
-// roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
-// lines that list makes for the person, and a served test holds the two to each other.
+// memberships, and are the lines membersHeldRoleQuery makes for the person.
 const membersListedUserQuery = `
 SELECT
   *,

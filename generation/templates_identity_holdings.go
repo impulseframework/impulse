@@ -474,10 +474,10 @@ type (
 // {{ GoCamel .ListedUser }}Query selects the accounts, each with the lines of the roles
 // it holds{{ if .CountsFailedSignIns }} and until when its sign-in is locked{{ end }}{{ if .HasTenant }}, and
 // who manages it{{ end }}. The lines are read over the tables, from the person's own
-// memberships and the roles of the groups the person has a place in, and do not take
+// memberships{{ if .KeepsGroups }} and the roles of the groups the person has a place in, and do not take
 // {{ GoCamel .HeldRole }}Query in: written over that query, the database read every group's
 // roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
-// lines that list makes for the person, and a served test holds the two to each other.
+// lines that list makes for the person, and a served test holds the two to each other.{{ else }}, and are the lines {{ GoCamel .HeldRole }}Query makes for the person.{{ end }}
 const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}
 SELECT
   *,

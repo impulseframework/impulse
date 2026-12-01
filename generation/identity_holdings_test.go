@@ -307,6 +307,11 @@ func Test_prepareIdentity_holdings_noGroups(t *testing.T) {
 		strings.Contains(column, "UNION ALL") || strings.Contains(column, "GroupMembers") {
 		t.Errorf("the Crew auth's accounts read their lines through a group, and the auth keeps none:\n%s", column)
 	}
+	// The comment of the accounts' query says the same, and speaks of no group.
+	if listed := readTreeFile(t, "internal/crewresources/crew_listed_users.go"); !strings.Contains(listed, "// memberships, and are the lines crewHeldRoleQuery makes for the person.\nconst crewListedUserQuery = `") ||
+		strings.Contains(listed, "groups the person has a place in") {
+		t.Errorf("the comment of the Crew auth's accounts' query speaks of groups, and the auth keeps none:\n%s", listed)
+	}
 	requireLines(t, map[string][]string{
 		"internal/crewresources/crew_held_roles.go": {"  m.Reason AS Reason\nFROM CrewUserRoles m\nJOIN CrewSessionUsers u ON u.Id = m.UserId\nWHERE " + standingSQL("m") + "\n`"},
 		"crewidentity/take_crew_role.go":            {"Reason string `validate:\"required\"`\n}"},
