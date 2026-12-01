@@ -790,15 +790,19 @@ func TestTenancy_Apply_readsWhoManagesEachAccount(t *testing.T) {
 	for _, permission := range []string{"List", "Read"} {
 		listed := grantOn(was, permission, "StaffListedUsers")
 		tokens := grantOn(was, permission, "StaffListedTokens")
+		sessions := grantOn(was, permission, "StaffListedSessions")
 		identities := grantOn(was, permission, "StaffSessionIdentities")
-		if len(listed.Fields) == 0 || len(tokens.Fields) == 0 || len(identities.Fields) == 0 {
-			t.Fatalf("the base's Administrator holds no %s on StaffListedUsers, StaffListedTokens and StaffSessionIdentities, so this proves nothing", permission)
+		if len(listed.Fields) == 0 || len(tokens.Fields) == 0 || len(sessions.Fields) == 0 || len(identities.Fields) == 0 {
+			t.Fatalf("the base's Administrator holds no %s on StaffListedUsers, StaffListedTokens, StaffListedSessions and StaffSessionIdentities, so this proves nothing", permission)
 		}
 		if diff := cmp.Diff(slices.Concat(listed.Fields, facts), grantOn(administrator, permission, "StaffListedUsers").Fields); diff != "" {
 			t.Errorf("%s on StaffListedUsers does not read who manages each account beside its own fields (-want +got):\n%s", permission, diff)
 		}
 		if diff := cmp.Diff(slices.Concat(tokens.Fields, facts), grantOn(administrator, permission, "StaffListedTokens").Fields); diff != "" {
 			t.Errorf("%s on StaffListedTokens does not read who manages each account beside its own fields (-want +got):\n%s", permission, diff)
+		}
+		if diff := cmp.Diff(slices.Concat(sessions.Fields, facts), grantOn(administrator, permission, "StaffListedSessions").Fields); diff != "" {
+			t.Errorf("%s on StaffListedSessions does not read who manages each account beside its own fields (-want +got):\n%s", permission, diff)
 		}
 		if diff := cmp.Diff(slices.Concat(identities.Fields, facts), grantOn(administrator, permission, "StaffListedIdentities").Fields); diff != "" {
 			t.Errorf("%s on StaffListedIdentities is not the grant on StaffSessionIdentities with the two facts (-want +got):\n%s", permission, diff)
@@ -813,9 +817,11 @@ func TestTenancy_Apply_readsWhoManagesEachAccount(t *testing.T) {
 	if got := unserved(t, a, file); len(got) != 0 {
 		t.Errorf("the role file grants what the application does not serve: %q", got)
 	}
-	want := roles + ": each global role that lists or reads the application's accounts, their tokens or their sign-in identities now reads who manages each account there (" +
-		"Administrator: List on StaffListedUsers (managedByTenant, managingTenant); Administrator: List on StaffListedTokens (managedByTenant, managingTenant); Administrator: List on StaffListedIdentities; " +
-		"Administrator: Read on StaffListedUsers (managedByTenant, managingTenant); Administrator: Read on StaffListedTokens (managedByTenant, managingTenant); Administrator: Read on StaffListedIdentities)"
+	want := roles + ": each global role that lists or reads the application's accounts, their tokens, their sessions or their sign-in identities now reads who manages each account there (" +
+		"Administrator: List on StaffListedUsers (managedByTenant, managingTenant); Administrator: List on StaffListedSessions (managedByTenant, managingTenant); " +
+		"Administrator: List on StaffListedTokens (managedByTenant, managingTenant); Administrator: List on StaffListedIdentities; " +
+		"Administrator: Read on StaffListedUsers (managedByTenant, managingTenant); Administrator: Read on StaffListedSessions (managedByTenant, managingTenant); " +
+		"Administrator: Read on StaffListedTokens (managedByTenant, managingTenant); Administrator: Read on StaffListedIdentities)"
 	if got := linesWith(ch.Did, roles+": each global role that lists or reads", nil); !slices.Equal(got, []string{want}) {
 		t.Errorf("the change says %q of who manages each account, want once %q", got, want)
 	}

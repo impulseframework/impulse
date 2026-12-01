@@ -64,6 +64,7 @@ export const Resources = {
   StaffTenantIdentities: 'StaffTenantIdentities' as Resource,
   StaffTenantInvitations: 'StaffTenantInvitations' as Resource,
   StaffTenantRoles: 'StaffTenantRoles' as Resource,
+  StaffTenantSessions: 'StaffTenantSessions' as Resource,
   StaffTenantSignInWays: 'StaffTenantSignInWays' as Resource,
   StaffTenantTokens: 'StaffTenantTokens' as Resource,
   StaffTenantUserGroupRoles: 'StaffTenantUserGroupRoles' as Resource,
@@ -93,6 +94,7 @@ export const Methods = {
   EnableStaffTenantUser: 'EnableStaffTenantUser' as Method,
   EnableStaffUser: 'EnableStaffUser' as Method,
   EndStaffSession: 'EndStaffSession' as Method,
+  EndStaffTenantSession: 'EndStaffTenantSession' as Method,
   EndStaffTenantUserSessions: 'EndStaffTenantUserSessions' as Method,
   EndStaffUserSessions: 'EndStaffUserSessions' as Method,
   GiveStaffGroupRole: 'GiveStaffGroupRole' as Method,
@@ -551,6 +553,8 @@ export namespace StaffListedSessions {
     expired: 'expired' as FieldName,
     id: 'id' as FieldName,
     live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
     name: 'name' as FieldName,
     signedInWith: 'signedInWith' as FieldName,
     state: 'state' as FieldName,
@@ -565,6 +569,8 @@ export namespace StaffListedSessions {
     expired: 'StaffListedSessions.expired' as Resource,
     id: 'StaffListedSessions.id' as Resource,
     live: 'StaffListedSessions.live' as Resource,
+    managedByTenant: 'StaffListedSessions.managedByTenant' as Resource,
+    managingTenant: 'StaffListedSessions.managingTenant' as Resource,
     name: 'StaffListedSessions.name' as Resource,
     signedInWith: 'StaffListedSessions.signedInWith' as Resource,
     state: 'StaffListedSessions.state' as Resource,
@@ -1263,6 +1269,39 @@ export namespace StaffTenantRoles {
   };
 }
 
+export namespace StaffTenantSessions {
+  export const fieldName = {
+    authenticatedAt: 'authenticatedAt' as FieldName,
+    browser: 'browser' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    signedInWith: 'signedInWith' as FieldName,
+    updatedAt: 'updatedAt' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    authenticatedAt: 'StaffTenantSessions.authenticatedAt' as Resource,
+    browser: 'StaffTenantSessions.browser' as Resource,
+    createdAt: 'StaffTenantSessions.createdAt' as Resource,
+    domainId: 'StaffTenantSessions.domainId' as Resource,
+    heldElsewhere: 'StaffTenantSessions.heldElsewhere' as Resource,
+    heldGlobally: 'StaffTenantSessions.heldGlobally' as Resource,
+    id: 'StaffTenantSessions.id' as Resource,
+    live: 'StaffTenantSessions.live' as Resource,
+    managedByAnotherDirectory: 'StaffTenantSessions.managedByAnotherDirectory' as Resource,
+    managedHere: 'StaffTenantSessions.managedHere' as Resource,
+    signedInWith: 'StaffTenantSessions.signedInWith' as Resource,
+    updatedAt: 'StaffTenantSessions.updatedAt' as Resource,
+    userId: 'StaffTenantSessions.userId' as Resource,
+  };
+}
+
 export namespace StaffTenantSignInWays {
   export const fieldName = {
     connection: 'connection' as FieldName,
@@ -1650,6 +1689,12 @@ export namespace EnableStaffUser {
 }
 
 export namespace EndStaffSession {
+  export const fieldName = {
+    sessionId: 'sessionId' as FieldName,
+  };
+}
+
+export namespace EndStaffTenantSession {
   export const fieldName = {
     sessionId: 'sessionId' as FieldName,
   };

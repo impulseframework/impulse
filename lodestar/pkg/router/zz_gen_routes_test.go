@@ -231,6 +231,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations/testCrewSectorInvitationID", method: http.MethodGet},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations/testCrewSectorInvitationID", method: http.MethodPost},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions", method: http.MethodGet},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions", method: http.MethodPost},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions/testCrewSectorSessionID", method: http.MethodGet},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions/testCrewSectorSessionID", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens", method: http.MethodGet},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens/testCrewSectorTokenID", method: http.MethodGet},
@@ -340,6 +344,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-invitations", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-invitations/testMembersSectorInvitationID", method: http.MethodGet},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-invitations/testMembersSectorInvitationID", method: http.MethodPost},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions", method: http.MethodGet},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions", method: http.MethodPost},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions/testMembersSectorSessionID", method: http.MethodGet},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions/testMembersSectorSessionID", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-users", method: http.MethodGet},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-users", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-users/testMembersSectorUserID", method: http.MethodGet},
@@ -547,10 +555,12 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/droids/enable-crew-user", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/enable-members-sector-user", method: http.MethodPost},
 		{url: "/droids/enable-members-user", method: http.MethodPost},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/end-crew-sector-session", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/end-crew-sector-user-sessions", method: http.MethodPost},
 		{url: "/droids/end-crew-session", method: http.MethodPost},
 		{url: "/droids/end-crew-session-impersonation", method: http.MethodPost},
 		{url: "/droids/end-crew-user-sessions", method: http.MethodPost},
+		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/end-members-sector-session", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/end-members-sector-user-sessions", method: http.MethodPost},
 		{url: "/droids/end-members-session", method: http.MethodPost},
 		{url: "/droids/end-members-user-sessions", method: http.MethodPost},
@@ -718,6 +728,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations/testCrewSectorInvitationID", method: http.MethodGet},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations/testCrewSectorInvitationID", method: http.MethodPost},
+		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions", method: http.MethodGet},
+		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions", method: http.MethodPost},
+		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions/testCrewSectorSessionID", method: http.MethodGet},
+		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions/testCrewSectorSessionID", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens", method: http.MethodGet},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens/testCrewSectorTokenID", method: http.MethodGet},
@@ -935,6 +949,7 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/portal/api/disable-crew-user", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/enable-crew-sector-user", method: http.MethodPost},
 		{url: "/portal/api/enable-crew-user", method: http.MethodPost},
+		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/end-crew-sector-session", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/end-crew-sector-user-sessions", method: http.MethodPost},
 		{url: "/portal/api/end-crew-session", method: http.MethodPost},
 		{url: "/portal/api/end-crew-session-impersonation", method: http.MethodPost},
@@ -1144,6 +1159,7 @@ func generatedRouteParameters() []string {
 		"crewSectorGroupUserUserID",
 		"crewSectorIdentityID",
 		"crewSectorInvitationID",
+		"crewSectorSessionID",
 		"crewSectorTokenID",
 		"crewSectorUserID",
 		"crewSectorUserGroupRoleUserID",
@@ -1175,6 +1191,7 @@ func generatedRouteParameters() []string {
 		"membersListedUserID",
 		"membersSectorIdentityID",
 		"membersSectorInvitationID",
+		"membersSectorSessionID",
 		"membersSectorUserID",
 		"membersSectorUserRoleUserID",
 		"membersSectorUserRoleRole",
@@ -1811,6 +1828,26 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-invitations/testCrewSectorInvitationID", method: http.MethodPost,
 			handlerFunc: "CrewSectorInvitation",
 			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "crewSectorInvitationID": "testCrewSectorInvitationID"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions", method: http.MethodGet,
+			handlerFunc: "CrewSectorSessions",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions", method: http.MethodPost,
+			handlerFunc: "CrewSectorSessions",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions/testCrewSectorSessionID", method: http.MethodGet,
+			handlerFunc: "CrewSectorSession",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "crewSectorSessionID": "testCrewSectorSessionID"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-sessions/testCrewSectorSessionID", method: http.MethodPost,
+			handlerFunc: "CrewSectorSession",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "crewSectorSessionID": "testCrewSectorSessionID"},
 		},
 		{
 			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/crew-sector-tokens", method: http.MethodGet,
@@ -2606,6 +2643,46 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-invitations/testMembersSectorInvitationID", method: http.MethodPost,
 			handlerFunc: "MembersSectorInvitation",
 			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "membersSectorInvitationID": "testMembersSectorInvitationID"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions", method: http.MethodGet,
+			handlerFunc: "MembersSectorSessions",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions", method: http.MethodPost,
+			handlerFunc: "MembersSectorSessions",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions/testMembersSectorSessionID", method: http.MethodGet,
+			handlerFunc: "MembersSectorSession",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "membersSectorSessionID": "testMembersSectorSessionID"},
+		},
+		{
+			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions/testMembersSectorSessionID", method: http.MethodPost,
+			handlerFunc: "MembersSectorSession",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "membersSectorSessionID": "testMembersSectorSessionID"},
+		},
+		{
+			url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions", method: http.MethodGet,
+			handlerFunc: "MembersSectorSessions",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions", method: http.MethodPost,
+			handlerFunc: "MembersSectorSessions",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions/testMembersSectorSessionID", method: http.MethodGet,
+			handlerFunc: "MembersSectorSession",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "membersSectorSessionID": "testMembersSectorSessionID"},
+		},
+		{
+			url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-sessions/testMembersSectorSessionID", method: http.MethodPost,
+			handlerFunc: "MembersSectorSession",
+			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "membersSectorSessionID": "testMembersSectorSessionID"},
 		},
 		{
 			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/members-sector-users", method: http.MethodGet,
@@ -4454,6 +4531,14 @@ func (s *generatedHandlersStub) CrewSectorRoles() http.HandlerFunc {
 	return s.record("CrewSectorRoles")
 }
 
+func (s *generatedHandlersStub) CrewSectorSessions() http.HandlerFunc {
+	return s.record("CrewSectorSessions")
+}
+
+func (s *generatedHandlersStub) CrewSectorSession() http.HandlerFunc {
+	return s.record("CrewSectorSession")
+}
+
 func (s *generatedHandlersStub) CrewSectorSignInWays() http.HandlerFunc {
 	return s.record("CrewSectorSignInWays")
 }
@@ -4738,6 +4823,10 @@ func (s *generatedHandlersStub) EnableMembersUser() http.HandlerFunc {
 	return s.record("EnableMembersUser")
 }
 
+func (s *generatedHandlersStub) EndCrewSectorSession() http.HandlerFunc {
+	return s.record("EndCrewSectorSession")
+}
+
 func (s *generatedHandlersStub) EndCrewSectorUserSessions() http.HandlerFunc {
 	return s.record("EndCrewSectorUserSessions")
 }
@@ -4752,6 +4841,10 @@ func (s *generatedHandlersStub) EndCrewSessionImpersonation() http.HandlerFunc {
 
 func (s *generatedHandlersStub) EndCrewUserSessions() http.HandlerFunc {
 	return s.record("EndCrewUserSessions")
+}
+
+func (s *generatedHandlersStub) EndMembersSectorSession() http.HandlerFunc {
+	return s.record("EndMembersSectorSession")
 }
 
 func (s *generatedHandlersStub) EndMembersSectorUserSessions() http.HandlerFunc {
@@ -4968,6 +5061,14 @@ func (s *generatedHandlersStub) MembersSectorInvitations() http.HandlerFunc {
 
 func (s *generatedHandlersStub) MembersSectorInvitation() http.HandlerFunc {
 	return s.record("MembersSectorInvitation")
+}
+
+func (s *generatedHandlersStub) MembersSectorSessions() http.HandlerFunc {
+	return s.record("MembersSectorSessions")
+}
+
+func (s *generatedHandlersStub) MembersSectorSession() http.HandlerFunc {
+	return s.record("MembersSectorSession")
 }
 
 func (s *generatedHandlersStub) MembersSectorUsers() http.HandlerFunc {

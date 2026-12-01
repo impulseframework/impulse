@@ -244,7 +244,7 @@ func TestTenancy_Apply_leavesTheAdministratorWhereTheTestDoesNotProveIt(t *testi
 					})
 				})
 			},
-			wantCount: 13,
+			wantCount: 14,
 			wantWhy:   []string{`the test proves Execute on DisableStaffUser under "managedByTenant = false", which the role would not carry`, "They are Execute on EnableStaffUser, "},
 			wantProof: true,
 		},
@@ -263,7 +263,7 @@ func TestTenancy_Apply_leavesTheAdministratorWhereTheTestDoesNotProveIt(t *testi
 				})
 			},
 			wantHeld:  []string{`Execute on DisableStaffUser under "disabled = false"`},
-			wantCount: 13,
+			wantCount: 14,
 			wantWhy:   []string{`the test proves Execute on DisableStaffUser under "managedByTenant = false", which the role would not carry`, "They are Execute on EnableStaffUser, "},
 			wantProof: true,
 		},
@@ -283,7 +283,7 @@ func TestTenancy_Apply_leavesTheAdministratorWhereTheTestDoesNotProveIt(t *testi
 					t.Fatal(err)
 				}
 			},
-			wantCount: 14,
+			wantCount: 15,
 			wantWhy:   []string{"the role a tenant's administrator holds was there already, and the command writes the test only with that role", "They are Execute on DisableStaffUser, "},
 		},
 	}
@@ -380,10 +380,10 @@ func TestTenancy_Apply_provesTheConditionsWithNoPassword(t *testing.T) {
 				t.Fatalf("%s has no domain role TenantAdministrator; the change skipped %q", roles, ch.Skipped)
 			}
 			held := conditionsOf(role)
-			if len(held) != 19 || slices.ContainsFunc(held, func(grant string) bool {
+			if len(held) != 22 || slices.ContainsFunc(held, func(grant string) bool {
 				return strings.Contains(grant, "Password") || strings.Contains(grant, "SignInWays")
 			}) {
-				t.Errorf("the role holds %d grant(s) under a condition, want the reference's 19 that ask nothing of a password: %q", len(held), held)
+				t.Errorf("the role holds %d grant(s) under a condition, want the reference's 22 that ask nothing of a password: %q", len(held), held)
 			}
 			administrator := roleNamed(file.Roles.Global, "Administrator")
 			if administrator == nil {
@@ -426,7 +426,7 @@ func TestTenancy_Apply_provesTheConditionsWithNoPassword(t *testing.T) {
 					t.Errorf("%s contains %q, and the members auth has no password sign-in", tenantPeopleTest, never)
 				}
 			}
-			if got := linesWith(ch.Did, tenantPeopleTest+": the test that proves each of the 19 condition(s)", []string{"the members auth has no password sign-in, so the test signs people in through the simulated directory (the session library's skipAuth build tag)", "under the default build it is skipped, and says so"}); len(got) != 1 {
+			if got := linesWith(ch.Did, tenantPeopleTest+": the test that proves each of the 22 condition(s)", []string{"the members auth has no password sign-in, so the test signs people in through the simulated directory (the session library's skipAuth build tag)", "under the default build it is skipped, and says so"}); len(got) != 1 {
 				t.Errorf("the change does not say once that it wrote the test, and how it signs people in: %q", ch.Did)
 			}
 			if got := linesWith(ch.Did, roles+": the role Administrator changes an account from the whole application's side only where no tenant manages it: "+strconv.Itoa(len(tt.wantAccounts))+" grant(s)", nil); len(got) != min(len(tt.wantAccounts), 1) {

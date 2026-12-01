@@ -56,6 +56,7 @@ const (
 	MembersTenantGroupUserUserID      httpio.ParamType = "membersTenantGroupUserUserID"
 	MembersTenantIdentityID           httpio.ParamType = "membersTenantIdentityID"
 	MembersTenantInvitationID         httpio.ParamType = "membersTenantInvitationID"
+	MembersTenantSessionID            httpio.ParamType = "membersTenantSessionID"
 	MembersTenantTokenID              httpio.ParamType = "membersTenantTokenID"
 	MembersTenantUserID               httpio.ParamType = "membersTenantUserID"
 	MembersTenantUserGroupRoleUserID  httpio.ParamType = "membersTenantUserGroupRoleUserID"
@@ -93,6 +94,7 @@ const (
 	StaffTenantGroupUserUserID        httpio.ParamType = "staffTenantGroupUserUserID"
 	StaffTenantIdentityID             httpio.ParamType = "staffTenantIdentityID"
 	StaffTenantInvitationID           httpio.ParamType = "staffTenantInvitationID"
+	StaffTenantSessionID              httpio.ParamType = "staffTenantSessionID"
 	StaffTenantTokenID                httpio.ParamType = "staffTenantTokenID"
 	StaffTenantUserID                 httpio.ParamType = "staffTenantUserID"
 	StaffTenantUserGroupRoleUserID    httpio.ParamType = "staffTenantUserGroupRoleUserID"
@@ -181,6 +183,8 @@ type GeneratedHandlers interface {
 	EnableStaffUser() http.HandlerFunc
 
 	EndStaffSession() http.HandlerFunc
+
+	EndStaffTenantSession() http.HandlerFunc
 
 	EndStaffTenantUserSessions() http.HandlerFunc
 
@@ -379,6 +383,9 @@ type GeneratedHandlers interface {
 
 	StaffTenantRoles() http.HandlerFunc
 
+	StaffTenantSessions() http.HandlerFunc
+	StaffTenantSession() http.HandlerFunc
+
 	StaffTenantSignInWays() http.HandlerFunc
 
 	StaffTenantTokens() http.HandlerFunc
@@ -519,6 +526,8 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	asked.Post("/console/api/enable-staff-user", h.EnableStaffUser())
 
 	asked.Post("/console/api/end-staff-session", h.EndStaffSession())
+
+	asked.Post("/console/api/tenants/{tenantID}/end-staff-tenant-session", domainGuard(h.EndStaffTenantSession()))
 
 	asked.Post("/console/api/tenants/{tenantID}/end-staff-tenant-user-sessions", domainGuard(h.EndStaffTenantUserSessions()))
 
@@ -878,6 +887,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-roles", staffTenantRolesHandler)
 	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-roles", staffTenantRolesHandler)
 
+	staffTenantSessionsHandler := domainGuard(h.StaffTenantSessions())
+	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-sessions", staffTenantSessionsHandler)
+	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-sessions", staffTenantSessionsHandler)
+
+	staffTenantSessionHandler := domainGuard(h.StaffTenantSession())
+	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-sessions/{staffTenantSessionID}", staffTenantSessionHandler)
+	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-sessions/{staffTenantSessionID}", staffTenantSessionHandler)
+
 	staffTenantSignInWaysHandler := domainGuard(h.StaffTenantSignInWays())
 	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-sign-in-ways", staffTenantSignInWaysHandler)
 	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-sign-in-ways", staffTenantSignInWaysHandler)
@@ -1029,6 +1046,8 @@ type GeneratedPortalHandlers interface {
 
 	EndMembersSession() http.HandlerFunc
 
+	EndMembersTenantSession() http.HandlerFunc
+
 	EndMembersTenantUserSessions() http.HandlerFunc
 
 	EndMembersUserSessions() http.HandlerFunc
@@ -1150,6 +1169,9 @@ type GeneratedPortalHandlers interface {
 	MembersTenantInvitation() http.HandlerFunc
 
 	MembersTenantRoles() http.HandlerFunc
+
+	MembersTenantSessions() http.HandlerFunc
+	MembersTenantSession() http.HandlerFunc
 
 	MembersTenantTokens() http.HandlerFunc
 	MembersTenantToken() http.HandlerFunc
@@ -1303,6 +1325,8 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 	asked.Post("/portal/api/enable-members-user", h.EnableMembersUser())
 
 	asked.Post("/portal/api/end-members-session", h.EndMembersSession())
+
+	asked.Post("/portal/api/tenants/{tenantID}/end-members-tenant-session", domainGuard(h.EndMembersTenantSession()))
 
 	asked.Post("/portal/api/tenants/{tenantID}/end-members-tenant-user-sessions", domainGuard(h.EndMembersTenantUserSessions()))
 
@@ -1573,6 +1597,14 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 	membersTenantRolesHandler := domainGuard(h.MembersTenantRoles())
 	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-roles", membersTenantRolesHandler)
 	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-roles", membersTenantRolesHandler)
+
+	membersTenantSessionsHandler := domainGuard(h.MembersTenantSessions())
+	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-sessions", membersTenantSessionsHandler)
+	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-sessions", membersTenantSessionsHandler)
+
+	membersTenantSessionHandler := domainGuard(h.MembersTenantSession())
+	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-sessions/{membersTenantSessionID}", membersTenantSessionHandler)
+	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-sessions/{membersTenantSessionID}", membersTenantSessionHandler)
 
 	membersTenantTokensHandler := domainGuard(h.MembersTenantTokens())
 	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-tokens", membersTenantTokensHandler)

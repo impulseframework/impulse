@@ -11,11 +11,12 @@ type Method interface {
 		CreateStaffGroup | CreateStaffTenantGroup | DeleteStaffGroup | DeleteStaffTenantGroup |
 		DeleteStaffTenantUser | DeleteStaffUser | DescribeStaffGroup | DescribeStaffTenantGroup |
 		DisableStaffTenantUser | DisableStaffUser | EnableStaffTenantUser | EnableStaffUser |
-		EndStaffSession | EndStaffTenantUserSessions | EndStaffUserSessions | GiveStaffGroupRole |
-		GiveStaffTenantGroupRole | InviteStaffTenant | InviteStaffTenantUser | InviteStaffUser |
-		MakeStaffInviteOnly | OpenStaffSignUp | RemoveStaffGroupMember | RemoveStaffPassword |
-		RemoveStaffRole | RemoveStaffTenantGroupMember | RemoveStaffTenantPassword |
-		RemoveStaffTenantRole | RemoveStaffTenantUser | RenameStaffTenantUser | RenameStaffUser |
+		EndStaffSession | EndStaffTenantSession | EndStaffTenantUserSessions |
+		EndStaffUserSessions | GiveStaffGroupRole | GiveStaffTenantGroupRole | InviteStaffTenant |
+		InviteStaffTenantUser | InviteStaffUser | MakeStaffInviteOnly | OpenStaffSignUp |
+		RemoveStaffGroupMember | RemoveStaffPassword | RemoveStaffRole |
+		RemoveStaffTenantGroupMember | RemoveStaffTenantPassword | RemoveStaffTenantRole |
+		RemoveStaffTenantUser | RenameStaffTenantUser | RenameStaffUser |
 		RequireStaffPasswordChange | RequireStaffSecondFactor |
 		RequireStaffTenantPasswordChange | ResendStaffInvitation | ResendStaffTenantInvitation |
 		RevokeStaffSessionToken | RevokeStaffTenantSessionToken | RevokeStaffTenantUserTokens |

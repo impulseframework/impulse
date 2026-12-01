@@ -60,6 +60,9 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantTokens", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantTokens", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantSessionToken", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantSessions", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantSessions", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EndStaffTenantSession", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EnableStaffTenantUser", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DeleteStaffTenantUser", "managedHere = true")
@@ -137,10 +140,11 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	if status, body := tenantPost(ctx, member, south, "disable-staff-tenant-user", map[string]any{"userId": ids["sam"]}); status != http.StatusNotFound {
 		t.Fatalf("north's administrator calling a method of south's: status %d, want 404: %s", status, body)
 	}
-	// One identity link each, written as a directory sign-in writes one, and one API key
-	// each, written as the application issues one.
-	links, keys := map[string]string{}, map[string]string{}
-	linkRows := make([]*spanner.Mutation, 0, 2*len(ids))
+	// One identity link each, written as a directory sign-in writes one, one API key each,
+	// written as the application issues one, and one live session each, written as a
+	// sign-in writes one.
+	links, keys, sessions := map[string]string{}, map[string]string{}, map[string]string{}
+	linkRows := make([]*spanner.Mutation, 0, 3*len(ids))
 	for name, userID := range ids {
 		id, err := impulse.NewUUID()
 		if err != nil {
@@ -161,9 +165,18 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 			"Id": key.String(), "TokenHash": hash[:], "Kind": "application", "UserId": userID, "Outlet": "default", "Name": name + "'s script",
 			"CreatedAt": spanner.CommitTimestamp, "ExpiresAt": time.Now().Add(time.Hour),
 		}))
+		session, err := impulse.NewUUID()
+		if err != nil {
+			t.Fatalf("impulse.NewUUID() error = %v", err)
+		}
+		sessions[name] = session.String()
+		linkRows = append(linkRows, spanner.InsertMap("StaffSessions", map[string]any{
+			"Id": session.String(), "Username": name, "UserId": userID, "Expired": false,
+			"AuthenticatedAt": spanner.CommitTimestamp, "CreatedAt": spanner.CommitTimestamp, "UpdatedAt": spanner.CommitTimestamp,
+		}))
 	}
 	if _, err := s.db.Apply(ctx, linkRows); err != nil {
-		t.Fatalf("writing the identity links and the keys: %v", err)
+		t.Fatalf("writing the identity links, the keys and the sessions: %v", err)
 	}
 
 	// The rest of a person's account is answered where north manages it: for nora alone.
@@ -172,11 +185,16 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// and its rest is not north's to read, as sam's is not. The identities a person signs
 	// in with are read under the same condition: north lists nora's, and no identity of
 	// the others, whose links it does not find. So are the person's API keys: north lists
-	// nora's key, and no key of the others.
+	// nora's key, and no key of the others; and the person's sessions: north lists nora's
+	// live session, and no session of the others.
 	northsKeys := tenantRows(ctx, t, member, north, "staff-tenant-tokens")
+	northsSessions := tenantRows(ctx, t, member, north, "staff-tenant-sessions")
 	for name, managed := range map[string]bool{"nora": true, "gail": false, "sam": false} {
 		if _, listed := northsKeys[keys[name]]; listed != managed {
 			t.Errorf("%s: north lists the person's API key = %v, want %v", name, listed, managed)
+		}
+		if _, listed := northsSessions[sessions[name]]; listed != managed {
+			t.Errorf("%s: north lists the person's live session = %v, want %v", name, listed, managed)
 		}
 		people := tenantRows(ctx, t, member, north, "staff-tenant-users")
 		for where, row := range map[string]map[string]any{
@@ -281,6 +299,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		// password stays, which is what lets the link go further down.
 		{"remove-staff-tenant-password", user},
 		{"require-staff-tenant-password-change", user},
+		// One session ends before every session does.
+		{"end-staff-tenant-session", func(name string) map[string]any {
+			return map[string]any{"sessionId": sessions[name]}
+		}},
 		{"end-staff-tenant-user-sessions", user},
 		{"revoke-staff-tenant-user-trusted-devices", user},
 		// One key goes before every key does, which would leave it nothing to revoke.
@@ -306,7 +328,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		}
 	}
 	// Nothing a refused call asked for was done: both are listed as they were, by the
-	// name they were created with, and their links and their keys stand.
+	// name they were created with, and their links, their keys and their sessions stand.
 	people := tenantRows(ctx, t, member, north, "staff-tenant-users")
 	for _, name := range []string{"sam", "gail"} {
 		if row := people[ids[name]]; row["username"] != name || row["name"] != name+" of north" || row["disabled"] != false {
@@ -318,6 +340,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		var revoked spanner.NullTime
 		if row, err := s.db.Single().ReadRow(ctx, "StaffSessionTokens", spanner.Key{keys[name]}, []string{"RevokedAt"}); err != nil || row.Columns(&revoked) != nil || revoked.Valid {
 			t.Errorf("%s's key after the refused calls: revoked at %v (%v), want it live", name, revoked, err)
+		}
+		var ended bool
+		if row, err := s.db.Single().ReadRow(ctx, "StaffSessions", spanner.Key{sessions[name]}, []string{"Expired"}); err != nil || row.Columns(&ended) != nil || ended {
+			t.Errorf("%s's session after the refused calls: ended = %v (%v), want it live", name, ended, err)
 		}
 	}
 

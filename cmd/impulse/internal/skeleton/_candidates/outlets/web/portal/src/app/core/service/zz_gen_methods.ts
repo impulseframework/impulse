@@ -257,6 +257,15 @@ export interface EndMembersSession {
 /** The statuses EndMembersSession declares; the method chooses one per response. */
 export type EndMembersSessionStatus = 204;
 
+export interface EndMembersTenantSessionConfig {
+  sessionId: string | FieldPointer;
+}
+export interface EndMembersTenantSession {
+  sessionId: string;
+}
+/** The statuses EndMembersTenantSession declares; the method chooses one per response. */
+export type EndMembersTenantSessionStatus = 204;
+
 export interface EndMembersTenantUserSessionsConfig {
   userId: string | FieldPointer;
 }
@@ -955,6 +964,16 @@ const methodMap: MethodMap = {
   [Methods.EndMembersSession]: {
     route: 'end-members-session',
     target: { resource: Resources.MembersListedSessions, key: { sessionId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    warning: {},
+    fields: [
+      { fieldName: 'sessionId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.EndMembersTenantSession]: {
+    route: 'end-members-tenant-session',
+    target: { resource: Resources.MembersTenantSessions, key: { sessionId: 'id' } },
     statuses: [204],
     dryRun: true,
     warning: {},

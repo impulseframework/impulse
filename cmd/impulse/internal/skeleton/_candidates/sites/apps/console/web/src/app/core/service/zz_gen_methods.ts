@@ -257,6 +257,15 @@ export interface EndStaffSession {
 /** The statuses EndStaffSession declares; the method chooses one per response. */
 export type EndStaffSessionStatus = 204;
 
+export interface EndStaffTenantSessionConfig {
+  sessionId: string | FieldPointer;
+}
+export interface EndStaffTenantSession {
+  sessionId: string;
+}
+/** The statuses EndStaffTenantSession declares; the method chooses one per response. */
+export type EndStaffTenantSessionStatus = 204;
+
 export interface EndStaffTenantUserSessionsConfig {
   userId: string | FieldPointer;
 }
@@ -1103,6 +1112,16 @@ const methodMap: MethodMap = {
   [Methods.EndStaffSession]: {
     route: 'end-staff-session',
     target: { resource: Resources.StaffListedSessions, key: { sessionId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    warning: {},
+    fields: [
+      { fieldName: 'sessionId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.EndStaffTenantSession]: {
+    route: 'end-staff-tenant-session',
+    target: { resource: Resources.StaffTenantSessions, key: { sessionId: 'id' } },
     statuses: [204],
     dryRun: true,
     warning: {},

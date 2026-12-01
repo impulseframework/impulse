@@ -4720,6 +4720,7 @@ GET  <prefix>/sectors/{sectorID}/crew-sector-held-roles            List on CrewS
 GET  <prefix>/sectors/{sectorID}/crew-sector-invitations, …/{id}   List, Read on CrewSectorInvitations (newest first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-identities, …/{id}    List, Read on CrewSectorIdentities (newest first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-tokens, …/{id}        List, Read on CrewSectorTokens (newest first)
+GET  <prefix>/sectors/{sectorID}/crew-sector-sessions, …/{id}      List, Read on CrewSectorSessions (most recently used first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-sign-in-ways?filter=userId:eq:{id}   List on CrewSectorSignInWays (how one of the sector's people signs in)
 GET  <prefix>/sectors/{sectorID}/crew-sector-groups, …/{id}             List, Read on CrewSectorGroups (the sector's own groups)
 GET  <prefix>/sectors/{sectorID}/crew-sector-group-users, …/{id}        List, Read on CrewSectorGroupUsers
@@ -4767,6 +4768,7 @@ POST <prefix>/sectors/{sectorID}/assign-crew-sector-role   {"userId","role","sta
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-role   {"userId","role"}            Execute on RemoveCrewSectorRole, targeting CrewSectorHeldRoles (declares a warning)
 POST <prefix>/sectors/{sectorID}/unlink-crew-sector-session-identity   {"identityId"}   Execute on UnlinkCrewSectorSessionIdentity, targeting CrewSectorIdentities
 POST <prefix>/sectors/{sectorID}/revoke-crew-sector-session-token      {"tokenId"}      Execute on RevokeCrewSectorSessionToken, targeting CrewSectorTokens
+POST <prefix>/sectors/{sectorID}/end-crew-sector-session               {"sessionId"}    Execute on EndCrewSectorSession, targeting CrewSectorSessions
 POST <prefix>/sectors/{sectorID}/revoke-crew-sector-user-tokens        {"userId"}       Execute on RevokeCrewSectorUserTokens, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-password           {"userId"}       Execute on RemoveCrewSectorPassword, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/create-crew-sector-group          {"name","description"} → {"id"}   Execute on CreateCrewSectorGroup
@@ -4936,6 +4938,10 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
   of `CrewSectorUsers`, with the four facts of the person's row (`heldElsewhere`,
   `heldGlobally`, `managedHere`, `managedByAnotherDirectory`): a token is the account's, so
   what a sector may see and do of one is what it may of the account.
+- `CrewSectorSessions` is the sessions of a sector's people, a row for each session of a
+  person of `CrewSectorUsers`, with whether it is live as `CrewListedSessions` says it and
+  the four facts of the person's row: a session is the account's, so what a sector may see
+  and do of one is what it may of the account.
 
 The whole application reads who manages each account off two of its own lists, where the
 application has a tenant record: `CrewListedUsers`, the accounts, and
@@ -4954,8 +4960,8 @@ the same (its links stood before either tenant took its directory, or the applic
 wrote one itself with the store's `LinkIdentity`) is managed by both, and `managedHere`
 is true on both rows. On the whole application's side `managedByTenant` says a tenant
 manages the account and `managingTenant` which, and Lodestar's Headquarters holds each
-of the crew's account methods, revoke one token and revoke all of a person's tokens among
-them, under `managedByTenant = false`.
+of the crew's account methods, revoke one token, revoke all of a person's tokens and end
+one session among them, under `managedByTenant = false`.
 
 Each fact is a column of the view under a bare `@attribute`, so a grant's condition reads
 it by name, and the role file says what a tenant's administrator sees of a person whose
@@ -5586,7 +5592,10 @@ grants each like any resource.
   own list, stays. A session's `userId` points at the list of the accounts
   (`CrewListedUsers`), which is what opens the account from a session's row. Where the
   schema holds no memberships table the accounts' list is `CrewSessionUsers` itself, the
-  session's `userId` points at nothing, and its row opens nothing.
+  session's `userId` points at nothing, and its row opens nothing. Where the application
+  has a tenant record a row also says who manages the session's account
+  (`managedByTenant`, `managingTenant`), as the accounts' list does; a session that names
+  no account is managed by no tenant.
 - `CrewListedTokens` is the tokens as a page lists them: what the token is, the outlet it
   opens, its name or its client, when it was issued, when it expires, when it was last
   used, and whether it is live. `live` says the token is neither revoked nor expired; it

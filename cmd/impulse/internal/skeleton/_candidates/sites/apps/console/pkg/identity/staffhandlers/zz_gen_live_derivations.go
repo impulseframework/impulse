@@ -69,9 +69,14 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// StaffListedSessions: the tables its query reads.
 		{Resource: staffresources.StaffListedSession{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionAuthEvent{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
 			{Name: staffresources.StaffSession{}.Resource(), Global: true},
+			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
 		}},
 		// StaffListedSignInAttempts: the tables its query reads.
 		{Resource: staffresources.StaffListedSignInAttempt{}.Resource(), Global: true, Tables: []live.SourceTable{
@@ -167,6 +172,19 @@ var LiveDerivations = &live.Derivations{
 		{Resource: staffresources.StaffTenantInvitation{}.Resource(), Tables: []live.SourceTable{
 			{Name: staffresources.StaffSessionMailLink{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
+		}},
+		// StaffTenantSessions: the tables its query reads.
+		{Resource: staffresources.StaffTenantSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroupRole{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionAuthEvent{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
+			{Name: staffresources.StaffSession{}.Resource(), Global: true},
+			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
+			{Name: resources.Tenant{}.Resource(), Global: true},
 		}},
 		// StaffTenantSignInWays: the tables declared with @changedBy.
 		{Resource: staffidentity.StaffTenantSignInWay{}.Resource(), Tables: []live.SourceTable{

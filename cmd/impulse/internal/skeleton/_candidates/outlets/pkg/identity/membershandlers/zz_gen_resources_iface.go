@@ -28,8 +28,9 @@ type Resourcer interface {
 		membersresources.MembersTakenRole | membersresources.MembersTenantGroup |
 		membersresources.MembersTenantGroupRole | membersresources.MembersTenantGroupUser |
 		membersresources.MembersTenantHeldRole | membersresources.MembersTenantIdentity |
-		membersresources.MembersTenantInvitation | membersresources.MembersTenantToken |
-		membersresources.MembersTenantUser | membersresources.MembersTenantUserGroupRole |
+		membersresources.MembersTenantInvitation | membersresources.MembersTenantSession |
+		membersresources.MembersTenantToken | membersresources.MembersTenantUser |
+		membersresources.MembersTenantUserGroupRole |
 		membersresources.MembersTenantUserRole | membersresources.MembersUserGroupRole |
 		membersresources.MembersUserRole | membersidentity.MembersGivableRole |
 		membersidentity.MembersListedAuditRecord | membersidentity.MembersListedRoleGrant |

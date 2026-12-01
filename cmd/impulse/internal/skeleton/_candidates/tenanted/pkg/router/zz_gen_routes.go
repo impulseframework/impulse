@@ -56,6 +56,7 @@ const (
 	StaffTenantGroupUserUserID      httpio.ParamType = "staffTenantGroupUserUserID"
 	StaffTenantIdentityID           httpio.ParamType = "staffTenantIdentityID"
 	StaffTenantInvitationID         httpio.ParamType = "staffTenantInvitationID"
+	StaffTenantSessionID            httpio.ParamType = "staffTenantSessionID"
 	StaffTenantTokenID              httpio.ParamType = "staffTenantTokenID"
 	StaffTenantUserID               httpio.ParamType = "staffTenantUserID"
 	StaffTenantUserGroupRoleUserID  httpio.ParamType = "staffTenantUserGroupRoleUserID"
@@ -144,6 +145,8 @@ type GeneratedHandlers interface {
 	EnableStaffUser() http.HandlerFunc
 
 	EndStaffSession() http.HandlerFunc
+
+	EndStaffTenantSession() http.HandlerFunc
 
 	EndStaffTenantUserSessions() http.HandlerFunc
 
@@ -342,6 +345,9 @@ type GeneratedHandlers interface {
 
 	StaffTenantRoles() http.HandlerFunc
 
+	StaffTenantSessions() http.HandlerFunc
+	StaffTenantSession() http.HandlerFunc
+
 	StaffTenantSignInWays() http.HandlerFunc
 
 	StaffTenantTokens() http.HandlerFunc
@@ -482,6 +488,8 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	asked.Post("/api/enable-staff-user", h.EnableStaffUser())
 
 	asked.Post("/api/end-staff-session", h.EndStaffSession())
+
+	asked.Post("/api/tenants/{tenantID}/end-staff-tenant-session", domainGuard(h.EndStaffTenantSession()))
 
 	asked.Post("/api/tenants/{tenantID}/end-staff-tenant-user-sessions", domainGuard(h.EndStaffTenantUserSessions()))
 
@@ -840,6 +848,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	staffTenantRolesHandler := domainGuard(h.StaffTenantRoles())
 	bounded.Get("/api/tenants/{tenantID}/staff-tenant-roles", staffTenantRolesHandler)
 	bounded.Post("/api/tenants/{tenantID}/staff-tenant-roles", staffTenantRolesHandler)
+
+	staffTenantSessionsHandler := domainGuard(h.StaffTenantSessions())
+	bounded.Get("/api/tenants/{tenantID}/staff-tenant-sessions", staffTenantSessionsHandler)
+	bounded.Post("/api/tenants/{tenantID}/staff-tenant-sessions", staffTenantSessionsHandler)
+
+	staffTenantSessionHandler := domainGuard(h.StaffTenantSession())
+	bounded.Get("/api/tenants/{tenantID}/staff-tenant-sessions/{staffTenantSessionID}", staffTenantSessionHandler)
+	bounded.Post("/api/tenants/{tenantID}/staff-tenant-sessions/{staffTenantSessionID}", staffTenantSessionHandler)
 
 	staffTenantSignInWaysHandler := domainGuard(h.StaffTenantSignInWays())
 	bounded.Get("/api/tenants/{tenantID}/staff-tenant-sign-in-ways", staffTenantSignInWaysHandler)

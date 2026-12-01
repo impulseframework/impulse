@@ -222,6 +222,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations", method: http.MethodPost},
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations/testMembersTenantInvitationID", method: http.MethodGet},
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations/testMembersTenantInvitationID", method: http.MethodPost},
+		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions", method: http.MethodGet},
+		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions", method: http.MethodPost},
+		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions/testMembersTenantSessionID", method: http.MethodGet},
+		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions/testMembersTenantSessionID", method: http.MethodPost},
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens", method: http.MethodGet},
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens", method: http.MethodPost},
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens/testMembersTenantTokenID", method: http.MethodGet},
@@ -285,6 +289,7 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/enable-members-tenant-user", method: http.MethodPost},
 		{url: "/console/api/enable-members-user", method: http.MethodPost},
 		{url: "/console/api/end-members-session", method: http.MethodPost},
+		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/end-members-tenant-session", method: http.MethodPost},
 		{url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/end-members-tenant-user-sessions", method: http.MethodPost},
 		{url: "/console/api/end-members-user-sessions", method: http.MethodPost},
 		{url: "/console/api/give-members-group-role", method: http.MethodPost},
@@ -425,6 +430,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations", method: http.MethodPost},
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations/testStaffTenantInvitationID", method: http.MethodGet},
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations/testStaffTenantInvitationID", method: http.MethodPost},
+		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodGet},
+		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodPost},
+		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodGet},
+		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodPost},
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodGet},
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodPost},
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens/testStaffTenantTokenID", method: http.MethodGet},
@@ -502,6 +511,7 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/enable-staff-tenant-user", method: http.MethodPost},
 		{url: "/portal/api/enable-staff-user", method: http.MethodPost},
 		{url: "/portal/api/end-staff-session", method: http.MethodPost},
+		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/end-staff-tenant-session", method: http.MethodPost},
 		{url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/end-staff-tenant-user-sessions", method: http.MethodPost},
 		{url: "/portal/api/end-staff-user-sessions", method: http.MethodPost},
 		{url: "/portal/api/give-staff-group-role", method: http.MethodPost},
@@ -660,6 +670,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations/testMembersTenantInvitationID", method: http.MethodGet},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations/testMembersTenantInvitationID", method: http.MethodPost},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions", method: http.MethodGet},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions", method: http.MethodPost},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions/testMembersTenantSessionID", method: http.MethodGet},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions/testMembersTenantSessionID", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens", method: http.MethodGet},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens/testMembersTenantTokenID", method: http.MethodGet},
@@ -782,6 +796,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations/testStaffTenantInvitationID", method: http.MethodGet},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations/testStaffTenantInvitationID", method: http.MethodPost},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodGet},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodPost},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodGet},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodGet},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens/testStaffTenantTokenID", method: http.MethodGet},
@@ -895,9 +913,11 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/enable-staff-tenant-user", method: http.MethodPost},
 		{url: "/devices/enable-staff-user", method: http.MethodPost},
 		{url: "/devices/end-members-session", method: http.MethodPost},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/end-members-tenant-session", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/end-members-tenant-user-sessions", method: http.MethodPost},
 		{url: "/devices/end-members-user-sessions", method: http.MethodPost},
 		{url: "/devices/end-staff-session", method: http.MethodPost},
+		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/end-staff-tenant-session", method: http.MethodPost},
 		{url: "/devices/tenants/7e57d0a1-0000-4000-8000-000000000000/end-staff-tenant-user-sessions", method: http.MethodPost},
 		{url: "/devices/end-staff-user-sessions", method: http.MethodPost},
 		{url: "/devices/give-members-group-role", method: http.MethodPost},
@@ -1117,6 +1137,7 @@ func generatedRouteParameters() []string {
 		"membersTenantGroupUserUserID",
 		"membersTenantIdentityID",
 		"membersTenantInvitationID",
+		"membersTenantSessionID",
 		"membersTenantTokenID",
 		"membersTenantUserID",
 		"membersTenantUserGroupRoleUserID",
@@ -1154,6 +1175,7 @@ func generatedRouteParameters() []string {
 		"staffTenantGroupUserUserID",
 		"staffTenantIdentityID",
 		"staffTenantInvitationID",
+		"staffTenantSessionID",
 		"staffTenantTokenID",
 		"staffTenantUserID",
 		"staffTenantUserGroupRoleUserID",
@@ -1763,6 +1785,26 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-invitations/testMembersTenantInvitationID", method: http.MethodPost,
 			handlerFunc: "MembersTenantInvitation",
 			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "membersTenantInvitationID": "testMembersTenantInvitationID"},
+		},
+		{
+			url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions", method: http.MethodGet,
+			handlerFunc: "MembersTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions", method: http.MethodPost,
+			handlerFunc: "MembersTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions/testMembersTenantSessionID", method: http.MethodGet,
+			handlerFunc: "MembersTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "membersTenantSessionID": "testMembersTenantSessionID"},
+		},
+		{
+			url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-sessions/testMembersTenantSessionID", method: http.MethodPost,
+			handlerFunc: "MembersTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "membersTenantSessionID": "testMembersTenantSessionID"},
 		},
 		{
 			url: "/portal/api/tenants/7e57d0a1-0000-4000-8000-000000000000/members-tenant-tokens", method: http.MethodGet,
@@ -2433,6 +2475,26 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations/testStaffTenantInvitationID", method: http.MethodPost,
 			handlerFunc: "StaffTenantInvitation",
 			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantInvitationID": "testStaffTenantInvitationID"},
+		},
+		{
+			url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodGet,
+			handlerFunc: "StaffTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodPost,
+			handlerFunc: "StaffTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodGet,
+			handlerFunc: "StaffTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantSessionID": "testStaffTenantSessionID"},
+		},
+		{
+			url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodPost,
+			handlerFunc: "StaffTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantSessionID": "testStaffTenantSessionID"},
 		},
 		{
 			url: "/console/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodGet,
@@ -3166,6 +3228,10 @@ func (s *generatedHandlersStub) EndStaffSession() http.HandlerFunc {
 	return s.record("EndStaffSession")
 }
 
+func (s *generatedHandlersStub) EndStaffTenantSession() http.HandlerFunc {
+	return s.record("EndStaffTenantSession")
+}
+
 func (s *generatedHandlersStub) EndStaffTenantUserSessions() http.HandlerFunc {
 	return s.record("EndStaffTenantUserSessions")
 }
@@ -3618,6 +3684,14 @@ func (s *generatedHandlersStub) StaffTenantRoles() http.HandlerFunc {
 	return s.record("StaffTenantRoles")
 }
 
+func (s *generatedHandlersStub) StaffTenantSessions() http.HandlerFunc {
+	return s.record("StaffTenantSessions")
+}
+
+func (s *generatedHandlersStub) StaffTenantSession() http.HandlerFunc {
+	return s.record("StaffTenantSession")
+}
+
 func (s *generatedHandlersStub) StaffTenantSignInWays() http.HandlerFunc {
 	return s.record("StaffTenantSignInWays")
 }
@@ -3800,6 +3874,10 @@ func (s *generatedHandlersStub) EnableMembersUser() http.HandlerFunc {
 
 func (s *generatedHandlersStub) EndMembersSession() http.HandlerFunc {
 	return s.record("EndMembersSession")
+}
+
+func (s *generatedHandlersStub) EndMembersTenantSession() http.HandlerFunc {
+	return s.record("EndMembersTenantSession")
 }
 
 func (s *generatedHandlersStub) EndMembersTenantUserSessions() http.HandlerFunc {
@@ -4084,6 +4162,14 @@ func (s *generatedHandlersStub) MembersTenantInvitations() http.HandlerFunc {
 
 func (s *generatedHandlersStub) MembersTenantRoles() http.HandlerFunc {
 	return s.record("MembersTenantRoles")
+}
+
+func (s *generatedHandlersStub) MembersTenantSession() http.HandlerFunc {
+	return s.record("MembersTenantSession")
+}
+
+func (s *generatedHandlersStub) MembersTenantSessions() http.HandlerFunc {
+	return s.record("MembersTenantSessions")
 }
 
 func (s *generatedHandlersStub) MembersTenantToken() http.HandlerFunc {

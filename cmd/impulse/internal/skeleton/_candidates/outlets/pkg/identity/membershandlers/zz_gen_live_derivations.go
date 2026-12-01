@@ -68,9 +68,14 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersListedSessions: the tables its query reads.
 		{Resource: membersresources.MembersListedSession{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: membersresources.MembersGroupMember{}.Resource(), Global: true},
+			{Name: membersresources.MembersGroup{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionAuthEvent{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSession{}.Resource(), Global: true},
+			{Name: membersresources.MembersUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
 		}},
 		// MembersListedSignInAttempts: the tables its query reads.
 		{Resource: membersresources.MembersListedSignInAttempt{}.Resource(), Global: true, Tables: []live.SourceTable{
@@ -151,6 +156,19 @@ var LiveDerivations = &live.Derivations{
 		{Resource: membersresources.MembersTenantInvitation{}.Resource(), Tables: []live.SourceTable{
 			{Name: membersresources.MembersSessionMailLink{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
+		}},
+		// MembersTenantSessions: the tables its query reads.
+		{Resource: membersresources.MembersTenantSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersGroupMember{}.Resource(), Global: true},
+			{Name: membersresources.MembersGroupRole{}.Resource(), Global: true},
+			{Name: membersresources.MembersGroup{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionAuthEvent{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
+			{Name: membersresources.MembersSession{}.Resource(), Global: true},
+			{Name: membersresources.MembersUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
+			{Name: resources.Tenant{}.Resource(), Global: true},
 		}},
 		// MembersTenantTokens: the tables its query reads.
 		{Resource: membersresources.MembersTenantToken{}.Resource(), Tables: []live.SourceTable{

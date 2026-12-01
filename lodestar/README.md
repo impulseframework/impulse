@@ -968,11 +968,12 @@ methods the server says the caller may run on that row, so a role that holds no 
 a method sees no entry for it, and the members' pages offer nothing that gives a role,
 adds an account or invites one. Headquarters holds the grants
 (`pkg/auth/crew/roles.json`). Those that change a crew member's account, revoke one of
-their tokens or all of them, or mail its password reset link it holds only for the
-accounts no sector manages (`managedByTenant = false`): a crew member a sector manages is
-listed like anyone, and their row offers Headquarters none of those methods. Giving and
-taking the crew's roles, ending one session and clearing a lockout name no account's row
-and stay Headquarters' whoever manages the account. Two things follow: a role Headquarters
+their tokens or all of them, end one session, or mail its password reset link it holds
+only for the accounts no sector manages (`managedByTenant = false`): a crew member a
+sector manages is listed like anyone, and their row offers Headquarters none of those
+methods; the sector ends one session of a person it manages. Giving and taking the crew's
+roles and clearing a lockout name no account's row and stay Headquarters' whoever manages
+the account. Two things follow: a role Headquarters
 gives for the whole fleet, or in a second sector, makes the account of a person who
 signs in through no sector's directory the fleet's to manage; and the last thing
 it takes from a person leaves the account standing, holding nothing. The members' accounts are Headquarters' to change, all of them,

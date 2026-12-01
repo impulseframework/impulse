@@ -260,6 +260,14 @@ func (a *App) StaffTenantInvitation() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffTenantInvitation()
 }
 
+func (a *App) StaffTenantSessions() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffTenantSessions()
+}
+
+func (a *App) StaffTenantSession() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffTenantSession()
+}
+
 func (a *App) StaffTenantTokens() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffTenantTokens()
 }
@@ -430,6 +438,10 @@ func (a *App) EnableStaffUser() http.HandlerFunc {
 
 func (a *App) EndStaffSession() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).EndStaffSession()
+}
+
+func (a *App) EndStaffTenantSession() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).EndStaffTenantSession()
 }
 
 func (a *App) EndStaffTenantUserSessions() http.HandlerFunc {
@@ -858,6 +870,14 @@ func (a *App) MembersTenantInvitation() http.HandlerFunc {
 	return membershandlers.New(a, liveDerivations).MembersTenantInvitation()
 }
 
+func (a *App) MembersTenantSessions() http.HandlerFunc {
+	return membershandlers.New(a, liveDerivations).MembersTenantSessions()
+}
+
+func (a *App) MembersTenantSession() http.HandlerFunc {
+	return membershandlers.New(a, liveDerivations).MembersTenantSession()
+}
+
 func (a *App) MembersTenantTokens() http.HandlerFunc {
 	return membershandlers.New(a, liveDerivations).MembersTenantTokens()
 }
@@ -1008,6 +1028,10 @@ func (a *App) EnableMembersUser() http.HandlerFunc {
 
 func (a *App) EndMembersSession() http.HandlerFunc {
 	return membershandlers.New(a, liveDerivations).EndMembersSession()
+}
+
+func (a *App) EndMembersTenantSession() http.HandlerFunc {
+	return membershandlers.New(a, liveDerivations).EndMembersTenantSession()
 }
 
 func (a *App) EndMembersTenantUserSessions() http.HandlerFunc {

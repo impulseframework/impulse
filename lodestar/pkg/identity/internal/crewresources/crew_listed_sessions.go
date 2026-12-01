@@ -34,6 +34,11 @@ type (
 	// username, Expired, Live, State, how the session signed in and the last activity, and
 	// lists the most recently used first.
 	//
+	// ManagedByTenant and ManagingTenant are the two facts of the person's row in
+	// CrewListedUser, under the same names (managedByTenant, managingTenant), and say no
+	// sector manages a session that names no account: a session is the account's, so who
+	// may end one is who may manage the account.
+	//
 	// @virtual
 	// @outlet(default)
 	// @order(UpdatedAt desc)
@@ -57,13 +62,22 @@ type (
 		AuthenticatedAt *time.Time    `spanner:"AuthenticatedAt"`
 		CreatedAt       time.Time     `spanner:"CreatedAt"`
 		UpdatedAt       time.Time     `spanner:"UpdatedAt"       index:"true"`
+		// @attribute(managedByTenant)
+		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
+		// @attribute(managingTenant)
+		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
 
 // crewListedSessionQuery selects the sessions, each with whether it is live,
-// written once in the inner query, and its state, which reads it. The timeout is read
-// as @sessionTimeoutMilliseconds, in milliseconds.
+// written once in the inner query, its state, which reads it, and who manages the
+// session's account as CrewListedUser reads it, over the account the session names. The
+// timeout is read as @sessionTimeoutMilliseconds, in milliseconds.
 const crewListedSessionQuery = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
 SELECT
   ls.Id AS Id,
   ls.UserId AS UserId,
@@ -88,7 +102,97 @@ SELECT
   ls.Browser AS Browser,
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
-  ls.UpdatedAt AS UpdatedAt
+  ls.UpdatedAt AS UpdatedAt,
+  (SELECT MIN(mt.DomainId) FROM (
+    SELECT DomainId, (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,
+  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory
+    FROM (
+      SELECT
+        t.DomainId AS DomainId,
+  (EXISTS (
+    SELECT 1 FROM CrewUserRoles o
+    WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM CrewUserRoles o
+    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM CrewRecordUserRoles o
+    WHERE o.UserId = u.Id AND o.Axis = '' AND o.DomainId != t.DomainId
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM CrewGroupMembers gm JOIN CrewGroups og ON og.Id = gm.GroupId
+    WHERE gm.UserId = u.Id AND og.Kind = 'domain' AND og.Axis = '' AND og.DomainId != t.DomainId
+      AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+  )) AS HeldElsewhere,
+  (EXISTS (
+    SELECT 1 FROM CrewUserRoles g
+    WHERE g.UserId = u.Id AND g.Kind = 'global'
+      AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM CrewGroupMembers gm JOIN CrewGroups gg ON gg.Id = gm.GroupId
+    WHERE gm.UserId = u.Id AND gg.Kind = 'global'
+      AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+  )) AS HeldGlobally,
+  (EXISTS (
+    SELECT 1 FROM CrewUserRoles o
+    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM CrewRecordUserRoles o
+    WHERE o.UserId = u.Id AND o.Axis = '' AND o.DomainId = t.DomainId
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM CrewGroupMembers gm
+    WHERE gm.UserId = u.Id AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+      AND EXISTS (
+        SELECT 1 FROM CrewGroups hg
+        WHERE hg.Id = gm.GroupId AND hg.Kind = 'domain' AND hg.Axis = '' AND hg.DomainId = t.DomainId
+      )
+  )) AS HeldHere,
+  EXISTS (
+    SELECT 1 FROM CrewSessionIdentities li
+    WHERE li.UserId = u.Id AND EXISTS (
+      SELECT 1 FROM SectorDirectories ld
+      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId = t.DomainId
+    )
+  ) AS ThroughHere,
+  EXISTS (
+    SELECT 1 FROM CrewSessionIdentities li
+    WHERE li.UserId = u.Id AND EXISTS (
+      SELECT 1 FROM SectorDirectories ld
+      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId != t.DomainId
+    )
+  ) AS ThroughAnother
+      FROM (
+        SELECT mm.DomainId AS DomainId
+        FROM CrewUserRoles mm
+        WHERE mm.UserId = u.Id AND mm.Kind = 'domain' AND mm.Axis = ''
+          AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+        UNION DISTINCT
+        SELECT mg AS DomainId
+        FROM CrewGroupMembers mp, UNNEST(ARRAY(
+          SELECT g.DomainId FROM CrewGroups g
+          WHERE g.Id = mp.GroupId AND g.Kind = 'domain' AND g.Axis = ''
+        )) AS mg
+        WHERE mp.UserId = u.Id AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
+        UNION DISTINCT
+        SELECT mr.DomainId AS DomainId
+        FROM CrewRecordUserRoles mr
+        WHERE mr.UserId = u.Id AND mr.Axis = ''
+          AND (mr.StartsAt IS NULL OR mr.StartsAt <= CURRENT_TIMESTAMP()) AND (mr.EndsAt IS NULL OR mr.EndsAt > CURRENT_TIMESTAMP())
+        UNION DISTINCT
+        SELECT md AS DomainId
+        FROM CrewSessionIdentities mi, UNNEST(ARRAY(
+          SELECT d.SectorId FROM SectorDirectories d
+          WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+        )) AS md
+        WHERE mi.UserId = u.Id
+      ) t
+    )
+  ) mt
+  WHERE mt.ManagedHere) AS ManagingTenant
 FROM (
   SELECT
     s.Id AS Id,
@@ -107,6 +211,7 @@ FROM (
   FROM CrewSessions s
 ) ls
 LEFT JOIN CrewSessionUsers u ON u.Id = ls.UserId
+) p
 `
 
 // crewListedSessionTimeout is how long a session of the Crew auth may sit

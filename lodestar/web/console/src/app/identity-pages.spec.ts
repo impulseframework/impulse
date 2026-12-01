@@ -235,6 +235,18 @@ describe("the library's pages over an auth's generated management", () => {
     expect(childOf('Members', 'domain', 'API keys')).toBeUndefined();
   });
 
+  it("list a crew member's live sessions under the person on a sector's side too, with End the session on each, before the API keys", () => {
+    const people = identityPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' })[0];
+    const children = (people?.relatedConfigs as ListViewConfig[] | undefined) ?? [];
+    const live = children.find((child) => child.title === 'Live sessions');
+    expect(live?.primaryResource).toBe(Resources.CrewSectorSessions);
+    expect((live?.rowMethods || []).map((presentation) => [presentation.method, presentation.label])).toEqual([
+      [Methods.EndCrewSectorSession, 'End the session'],
+    ]);
+    const titles = children.map((child) => child.title);
+    expect(titles.indexOf('API keys')).toBe(titles.indexOf('Live sessions') + 1);
+  });
+
   for (const side of sides) {
     describe(side.name, () => {
       const pages = identityPages(apiDescriptor, resourceMeta, { auth: side.auth, scope: side.scope });

@@ -3,8 +3,8 @@ import { ApiDescriptor, Client, ClientOptions, createClient, MethodHandle, Resou
 import { AcrossTenantsHandle } from '@impulseframework/resource';
 import { Point } from 'geojson';
 import { Methods, Resources } from './zz_gen_constants';
-import { ClientContacts, ClientRosters, DistressCalls, MembersHeldRoles, MembersListedIdentities, MembersListedMailLinks, MembersListedSessions, MembersListedSignInAttempts, MembersListedUsers, MembersRoles, MembersSectorHeldRoles, MembersSectorIdentities, MembersSectorInvitations, MembersSectorUsers, MembersSectorUserRoles, MembersSessions, MembersSessionAuthEvents, MembersSessionIdentities, MembersSessionMailLinks, MembersSessionSignInAttempts, MembersSessionTrustedDevices, MembersSessionUsers, MembersUserRoles, Missions, MissionDocuments, BriefingTemplates, MembersListedAuditRecords, MembersListedRoleGrants, MembersRememberLengths, MembersSectorAuditRecords, MembersSignInMethods, MembersSignInSettings, FeatureFlags } from './zz_gen_resources';
-import { DeleteMembersSectorUser, DeleteMembersSectorUserAnswer, DeleteMembersUser, DeleteMembersUserAnswer, DisableMembersSectorUser, DisableMembersUser, EnableMembersSectorUser, EnableMembersUser, EndMembersSectorUserSessions, EndMembersSession, EndMembersUserSessions, RenameMembersSectorUser, RenameMembersUser, RequireMembersSecondFactor, RevokeMembersSectorUserTrustedDevices, RevokeMembersUserTrustedDevices, SetMembersRememberedBrowsers, SetMembersSectorUserEmail, SetMembersSectorUserEmailResult, SetMembersSectorUserName, SetMembersUserEmail, SetMembersUserEmailResult, SetMembersUserName, StandDownMission, StopRequiringMembersSecondFactor, UnlinkMembersSectorSessionIdentity, UnlinkMembersSessionIdentity, UnlockMembersSignIn, SetFeature, SetFeatureResult } from './zz_gen_methods';
+import { ClientContacts, ClientRosters, DistressCalls, MembersHeldRoles, MembersListedIdentities, MembersListedMailLinks, MembersListedSessions, MembersListedSignInAttempts, MembersListedUsers, MembersRoles, MembersSectorHeldRoles, MembersSectorIdentities, MembersSectorInvitations, MembersSectorSessions, MembersSectorUsers, MembersSectorUserRoles, MembersSessions, MembersSessionAuthEvents, MembersSessionIdentities, MembersSessionMailLinks, MembersSessionSignInAttempts, MembersSessionTrustedDevices, MembersSessionUsers, MembersUserRoles, Missions, MissionDocuments, BriefingTemplates, MembersListedAuditRecords, MembersListedRoleGrants, MembersRememberLengths, MembersSectorAuditRecords, MembersSignInMethods, MembersSignInSettings, FeatureFlags } from './zz_gen_resources';
+import { DeleteMembersSectorUser, DeleteMembersSectorUserAnswer, DeleteMembersUser, DeleteMembersUserAnswer, DisableMembersSectorUser, DisableMembersUser, EnableMembersSectorUser, EnableMembersUser, EndMembersSectorSession, EndMembersSectorUserSessions, EndMembersSession, EndMembersUserSessions, RenameMembersSectorUser, RenameMembersUser, RequireMembersSecondFactor, RevokeMembersSectorUserTrustedDevices, RevokeMembersUserTrustedDevices, SetMembersRememberedBrowsers, SetMembersSectorUserEmail, SetMembersSectorUserEmailResult, SetMembersSectorUserName, SetMembersUserEmail, SetMembersUserEmailResult, SetMembersUserName, StandDownMission, StopRequiringMembersSecondFactor, UnlinkMembersSectorSessionIdentity, UnlinkMembersSessionIdentity, UnlockMembersSignIn, SetFeature, SetFeatureResult } from './zz_gen_methods';
 
 /** The feature flags the application declares, by name: what a route, a field or a method is gated behind. */
 export type Feature = 'commendations';
@@ -84,6 +84,9 @@ export type MembersSectorIdentitiesKey = [id: string];
 
 /** The primary key of MembersSectorInvitations, in route order. */
 export type MembersSectorInvitationsKey = [id: string];
+
+/** The primary key of MembersSectorSessions, in route order. */
+export type MembersSectorSessionsKey = [id: string];
 
 /** The primary key of MembersSectorUsers, in route order. */
 export type MembersSectorUsersKey = [id: string];
@@ -354,6 +357,17 @@ export const apiDescriptor = defineApiDescriptor({
       page: { default: 25, max: 200 },
       order: [{ field: 'createdAt', direction: 'desc' }],
     },
+    [Resources.MembersSectorSessions]: {
+      resource: Resources.MembersSectorSessions,
+      property: 'membersSectorSessions',
+      route: 'members-sector-sessions',
+      scope: 'domain',
+      consolidated: false,
+      keys: ['id'],
+      operations: ['list', 'read'],
+      page: { default: 25, max: 200 },
+      order: [{ field: 'updatedAt', direction: 'desc' }],
+    },
     [Resources.MembersSectorUsers]: {
       resource: Resources.MembersSectorUsers,
       property: 'membersSectorUsers',
@@ -585,6 +599,7 @@ export const apiDescriptor = defineApiDescriptor({
     [Methods.DisableMembersUser]: { method: Methods.DisableMembersUser, property: 'disableMembersUser', route: 'disable-members-user', scope: 'global', statuses: [204] },
     [Methods.EnableMembersSectorUser]: { method: Methods.EnableMembersSectorUser, property: 'enableMembersSectorUser', route: 'enable-members-sector-user', scope: 'domain', statuses: [204] },
     [Methods.EnableMembersUser]: { method: Methods.EnableMembersUser, property: 'enableMembersUser', route: 'enable-members-user', scope: 'global', statuses: [204] },
+    [Methods.EndMembersSectorSession]: { method: Methods.EndMembersSectorSession, property: 'endMembersSectorSession', route: 'end-members-sector-session', scope: 'domain', statuses: [204] },
     [Methods.EndMembersSectorUserSessions]: { method: Methods.EndMembersSectorUserSessions, property: 'endMembersSectorUserSessions', route: 'end-members-sector-user-sessions', scope: 'domain', statuses: [204] },
     [Methods.EndMembersSession]: { method: Methods.EndMembersSession, property: 'endMembersSession', route: 'end-members-session', scope: 'global', statuses: [204] },
     [Methods.EndMembersUserSessions]: { method: Methods.EndMembersUserSessions, property: 'endMembersUserSessions', route: 'end-members-user-sessions', scope: 'global', statuses: [204] },
@@ -619,8 +634,8 @@ export const apiDescriptor = defineApiDescriptor({
         },
         {
           scope: 'domain',
-          lists: { users: Resources.MembersSectorUsers, roles: Resources.MembersSectorHeldRoles, identities: Resources.MembersSectorIdentities, invitations: Resources.MembersSectorInvitations, auditLog: Resources.MembersSectorAuditRecords },
-          methods: { disable: Methods.DisableMembersSectorUser, enable: Methods.EnableMembersSectorUser, delete: Methods.DeleteMembersSectorUser, rename: Methods.RenameMembersSectorUser, setName: Methods.SetMembersSectorUserName, setEmail: Methods.SetMembersSectorUserEmail, endUserSessions: Methods.EndMembersSectorUserSessions, revokeTrustedDevices: Methods.RevokeMembersSectorUserTrustedDevices, unlinkIdentity: Methods.UnlinkMembersSectorSessionIdentity },
+          lists: { users: Resources.MembersSectorUsers, roles: Resources.MembersSectorHeldRoles, identities: Resources.MembersSectorIdentities, invitations: Resources.MembersSectorInvitations, sessions: Resources.MembersSectorSessions, auditLog: Resources.MembersSectorAuditRecords },
+          methods: { disable: Methods.DisableMembersSectorUser, enable: Methods.EnableMembersSectorUser, delete: Methods.DeleteMembersSectorUser, rename: Methods.RenameMembersSectorUser, setName: Methods.SetMembersSectorUserName, setEmail: Methods.SetMembersSectorUserEmail, endUserSessions: Methods.EndMembersSectorUserSessions, revokeTrustedDevices: Methods.RevokeMembersSectorUserTrustedDevices, unlinkIdentity: Methods.UnlinkMembersSectorSessionIdentity, endSession: Methods.EndMembersSectorSession },
         },
       ],
     },
@@ -676,6 +691,7 @@ export interface DomainApi {
   membersSectorHeldRoles: ResourceHandle<MembersSectorHeldRoles, MembersSectorHeldRolesKey, 'list'>;
   membersSectorIdentities: ResourceHandle<MembersSectorIdentities, MembersSectorIdentitiesKey, 'list' | 'read'>;
   membersSectorInvitations: ResourceHandle<MembersSectorInvitations, MembersSectorInvitationsKey, 'list' | 'read'>;
+  membersSectorSessions: ResourceHandle<MembersSectorSessions, MembersSectorSessionsKey, 'list' | 'read'>;
   membersSectorUsers: ResourceHandle<MembersSectorUsers, MembersSectorUsersKey, 'list' | 'read'>;
   membersSectorUserRoles: ResourceHandle<MembersSectorUserRoles, MembersSectorUserRolesKey, 'list' | 'read'>;
   missions: ResourceHandle<Missions, MissionsKey, 'list' | 'read' | 'create' | 'patch' | 'remove' | 'batch', MissionsCreate, MissionsPatch>;
@@ -684,6 +700,7 @@ export interface DomainApi {
   deleteMembersSectorUser: MethodHandle<DeleteMembersSectorUser, DeleteMembersSectorUserAnswer>;
   disableMembersSectorUser: MethodHandle<DisableMembersSectorUser>;
   enableMembersSectorUser: MethodHandle<EnableMembersSectorUser>;
+  endMembersSectorSession: MethodHandle<EndMembersSectorSession>;
   endMembersSectorUserSessions: MethodHandle<EndMembersSectorUserSessions>;
   renameMembersSectorUser: MethodHandle<RenameMembersSectorUser>;
   revokeMembersSectorUserTrustedDevices: MethodHandle<RevokeMembersSectorUserTrustedDevices>;

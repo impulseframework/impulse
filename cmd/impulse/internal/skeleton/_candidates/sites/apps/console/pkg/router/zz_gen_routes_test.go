@@ -200,6 +200,7 @@ func generatedRouteParameters() []string {
 		"staffTenantGroupUserUserID",
 		"staffTenantIdentityID",
 		"staffTenantInvitationID",
+		"staffTenantSessionID",
 		"staffTenantTokenID",
 		"staffTenantUserID",
 		"staffTenantUserGroupRoleUserID",
@@ -806,6 +807,26 @@ func generatedRouterTests() []*generatedRouterTest {
 			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantInvitationID": "testStaffTenantInvitationID"},
 		},
 		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodGet,
+			handlerFunc: "StaffTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodPost,
+			handlerFunc: "StaffTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodGet,
+			handlerFunc: "StaffTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantSessionID": "testStaffTenantSessionID"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodPost,
+			handlerFunc: "StaffTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantSessionID": "testStaffTenantSessionID"},
+		},
+		{
 			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodGet,
 			handlerFunc: "StaffTenantTokens",
 			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
@@ -1366,6 +1387,10 @@ func (s *generatedHandlersStub) EndStaffSession() http.HandlerFunc {
 	return s.record("EndStaffSession")
 }
 
+func (s *generatedHandlersStub) EndStaffTenantSession() http.HandlerFunc {
+	return s.record("EndStaffTenantSession")
+}
+
 func (s *generatedHandlersStub) EndStaffTenantUserSessions() http.HandlerFunc {
 	return s.record("EndStaffTenantUserSessions")
 }
@@ -1816,6 +1841,14 @@ func (s *generatedHandlersStub) StaffTenantInvitation() http.HandlerFunc {
 
 func (s *generatedHandlersStub) StaffTenantRoles() http.HandlerFunc {
 	return s.record("StaffTenantRoles")
+}
+
+func (s *generatedHandlersStub) StaffTenantSessions() http.HandlerFunc {
+	return s.record("StaffTenantSessions")
+}
+
+func (s *generatedHandlersStub) StaffTenantSession() http.HandlerFunc {
+	return s.record("StaffTenantSession")
 }
 
 func (s *generatedHandlersStub) StaffTenantSignInWays() http.HandlerFunc {

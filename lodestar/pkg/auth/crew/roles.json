@@ -198,7 +198,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -283,7 +285,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -902,7 +906,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -960,7 +966,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -1368,7 +1376,8 @@
               "resource": "EnableMembersUser"
             },
             {
-              "resource": "EndCrewSession"
+              "resource": "EndCrewSession",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "EndCrewUserSessions",
@@ -2174,6 +2183,23 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "CrewSectorSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "CrewSectorTokens",
               "fields": [
                 "userId",
@@ -2555,6 +2581,23 @@
                 "emailAtLink",
                 "createdAt",
                 "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "CrewSectorSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
                 "heldElsewhere",
                 "heldGlobally",
                 "managedHere",
@@ -3007,6 +3050,10 @@
             },
             {
               "resource": "EndCrewSectorUserSessions",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "EndCrewSectorSession",
               "condition": "managedHere = true"
             },
             {

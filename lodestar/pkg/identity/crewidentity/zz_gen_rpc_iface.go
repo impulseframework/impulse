@@ -11,13 +11,13 @@ type Method interface {
 		CreateCrewGroup | CreateCrewSectorGroup | DeleteCrewGroup | DeleteCrewSectorGroup |
 		DeleteCrewSectorUser | DeleteCrewUser | DescribeCrewGroup | DescribeCrewSectorGroup |
 		DisableCrewSectorUser | DisableCrewUser | EnableCrewSectorUser | EnableCrewUser |
-		EndCrewSectorUserSessions | EndCrewSession | EndCrewSessionImpersonation |
-		EndCrewUserSessions | GiveCrewGroupRole | GiveCrewGroupRoleOnMission |
-		GiveCrewRoleOnMission | GiveCrewSectorGroupRole | InviteCrewSector | InviteCrewSectorUser |
-		InviteCrewUser | MakeCrewInviteOnly | OpenCrewSignUp | RemoveCrewGroupMember |
-		RemoveCrewPassword | RemoveCrewRole | RemoveCrewSectorGroupMember |
-		RemoveCrewSectorPassword | RemoveCrewSectorRole | RemoveCrewSectorUser |
-		RenameCrewSectorUser | RenameCrewUser | RequireCrewPasswordChange |
+		EndCrewSectorSession | EndCrewSectorUserSessions | EndCrewSession |
+		EndCrewSessionImpersonation | EndCrewUserSessions | GiveCrewGroupRole |
+		GiveCrewGroupRoleOnMission | GiveCrewRoleOnMission | GiveCrewSectorGroupRole |
+		InviteCrewSector | InviteCrewSectorUser | InviteCrewUser | MakeCrewInviteOnly |
+		OpenCrewSignUp | RemoveCrewGroupMember | RemoveCrewPassword | RemoveCrewRole |
+		RemoveCrewSectorGroupMember | RemoveCrewSectorPassword | RemoveCrewSectorRole |
+		RemoveCrewSectorUser | RenameCrewSectorUser | RenameCrewUser | RequireCrewPasswordChange |
 		RequireCrewSecondFactor | RequireCrewSectorPasswordChange | ResendCrewInvitation |
 		ResendCrewSectorInvitation | RevokeCrewSectorSessionToken | RevokeCrewSectorUserTokens |
 		RevokeCrewSectorUserTrustedDevices | RevokeCrewSessionToken | RevokeCrewUserTokens |

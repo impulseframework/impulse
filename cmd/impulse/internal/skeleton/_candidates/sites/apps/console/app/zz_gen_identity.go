@@ -257,6 +257,14 @@ func (a *App) StaffTenantInvitation() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffTenantInvitation()
 }
 
+func (a *App) StaffTenantSessions() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffTenantSessions()
+}
+
+func (a *App) StaffTenantSession() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffTenantSession()
+}
+
 func (a *App) StaffTenantTokens() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffTenantTokens()
 }
@@ -427,6 +435,10 @@ func (a *App) EnableStaffUser() http.HandlerFunc {
 
 func (a *App) EndStaffSession() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).EndStaffSession()
+}
+
+func (a *App) EndStaffTenantSession() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).EndStaffTenantSession()
 }
 
 func (a *App) EndStaffTenantUserSessions() http.HandlerFunc {

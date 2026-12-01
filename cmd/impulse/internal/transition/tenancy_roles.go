@@ -495,6 +495,7 @@ func (tn Tenancy) grantTenantMaking(file, reference *roleFile, served *app.Serve
 const (
 	listedUsersSuffix       = "ListedUsers"
 	listedTokensSuffix      = "ListedTokens"
+	listedSessionsSuffix    = "ListedSessions"
 	sessionIdentitiesSuffix = "SessionIdentities"
 	listedIdentitiesSuffix  = "ListedIdentities"
 )
@@ -504,10 +505,10 @@ const (
 var managingFacts = []accesstypes.Tag{"managedByTenant", "managingTenant"}
 
 // grantManagingFacts gives each global role of the auth's role file that lists or reads
-// the application's accounts, their tokens or their sign-in identities who manages each
-// account there, on what the application serves (managingFactsOf), and says so in one
-// line, none where no role gained anything. It runs where the tenant-making grants are
-// given, so a role file the command leaves unwritten gains nothing here either.
+// the application's accounts, their tokens, their sessions or their sign-in identities who
+// manages each account there, on what the application serves (managingFactsOf), and says
+// so in one line, none where no role gained anything. It runs where the tenant-making
+// grants are given, so a role file the command leaves unwritten gains nothing here either.
 func grantManagingFacts(file *roleFile, served *app.Served, auth, rel string, ch *Change) {
 	gained := make([]string, 0, len(file.Roles.Global))
 	for _, role := range file.Roles.Global {
@@ -516,19 +517,21 @@ func grantManagingFacts(file *roleFile, served *app.Served, auth, rel string, ch
 	if len(gained) == 0 {
 		return
 	}
-	ch.didf("%s: each global role that lists or reads the application's accounts, their tokens or their sign-in identities now reads who manages each account there (%s)", rel, strings.Join(gained, "; "))
+	ch.didf("%s: each global role that lists or reads the application's accounts, their tokens, their sessions or their sign-in identities now reads who manages each account there (%s)", rel, strings.Join(gained, "; "))
 }
 
 // managingFactsOf gives one global role the facts of who manages each account, for the
 // auth of that name, and answers what it gained in the file's order. A grant of List or
-// Read on the accounts' list or on the tokens' gains each of the two facts the list takes
-// for the permission and the grant does not name already (factsToGain), its other fields
-// and its condition kept. A grant of List or Read on the identities table's list is given again
-// on the whole application's list of the identities (onListedIdentities), unless the role
-// carries one there under that condition already.
+// Read on the accounts' list, on the tokens' or on the sessions' gains each of the two
+// facts the list takes for the permission and the grant does not name already
+// (factsToGain), its other fields and its condition kept. A grant of List or Read on the
+// identities table's list is given again on the whole application's list of the
+// identities (onListedIdentities), unless the role carries one there under that condition
+// already.
 func managingFactsOf(role *roleEntry, served *app.Served, auth string) []string {
 	accounts := accesstypes.Resource(auth + listedUsersSuffix)
 	tokens := accesstypes.Resource(auth + listedTokensSuffix)
+	sessions := accesstypes.Resource(auth + listedSessionsSuffix)
 	identities := accesstypes.Resource(auth + sessionIdentitiesSuffix)
 	listed := accesstypes.Resource(auth + listedIdentitiesSuffix)
 	var gained []string
@@ -541,7 +544,7 @@ func managingFactsOf(role *roleEntry, served *app.Served, auth string) []string 
 		for j := range role.Permissions[i].Grants {
 			grant := &role.Permissions[i].Grants[j]
 			switch grant.Resource {
-			case accounts, tokens:
+			case accounts, tokens, sessions:
 				if fields := factsToGain(served, permission, *grant); len(fields) > 0 {
 					grant.Fields = append(grant.Fields, fields...)
 					gained = append(gained, fmt.Sprintf("%s: %s on %s (%s)", role.Name, permission, grant.Resource, tagsText(fields)))
@@ -561,10 +564,10 @@ func managingFactsOf(role *roleEntry, served *app.Served, auth string) []string 
 }
 
 // factsToGain are the facts of who manages an account that a grant on the accounts' list,
-// or on the tokens', gains for the permission: each the list the application serves
-// takes for it, that the grant does not name already. A grant that names every field (*)
-// names the facts already, and a bare grant names no field to add them to: neither gains
-// any.
+// or on the tokens' or the sessions', gains for the permission: each the list the
+// application serves takes for it, that the grant does not name already. A grant that
+// names every field (*) names the facts already, and a bare grant names no field to add
+// them to: neither gains any.
 func factsToGain(served *app.Served, permission string, grant access.Grant) []accesstypes.Tag {
 	r, ok := served.Resource(string(grant.Resource))
 	if !ok || r.Scope != app.ScopeGlobal || namesNoField(grant) {

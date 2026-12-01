@@ -145,15 +145,15 @@ func decisionFor(ctx context.Context, t *testing.T, checker *access.UserChecker,
 // role file puts on the Administrator's grants of the methods that change a person's
 // account, on the served stack: the application's own administrators manage the accounts
 // no tenant manages (managedByTenant = false), which the person's row of the whole
-// application's list of accounts says. Each of the fourteen methods pinned below is run.
-// nell holds a role in north alone, so north manages her account and the administrator
-// is refused every one of them, and her account is as it was: its username, name,
-// address, password, disabled flag, sign-in identities and API key. Once she holds a role in south
-// too, no tenant manages it, and each goes through, in an order that leaves the delete
-// last: the account is then gone. nell holds what each method needs: a password, an
-// address she confirmed, an API key, and two sign-in identities under a connection no tenant's
-// directory takes, so the unlink of one leaves the other, and the password's removal
-// leaves a way in.
+// application's list of accounts says. Each of the fifteen methods pinned below is run.
+// nell holds a role in north alone, so north manages her account and the administrator is
+// refused every one of them, and her account is as it was: its username, name, address,
+// password, disabled flag, sign-in identities, API key and session. Once she holds a role
+// in south too, no tenant manages it, and each goes through, in an order that leaves the
+// delete last: the account is then gone. nell holds what each method needs: a password,
+// an address she confirmed, an API key, a live session, and two sign-in identities under
+// a connection no tenant's directory takes, so the unlink of one leaves the other, and
+// the password's removal leaves a way in.
 func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) {
 	t.Parallel()
 
@@ -167,6 +167,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "SetStaffUserEmail", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RequireStaffPasswordChange", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffUserSessions", "managedByTenant = false")
+	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffSession", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTokens", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffSessionToken", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTrustedDevices", "managedByTenant = false")
@@ -202,14 +203,21 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 		"Id": key, "TokenHash": hash[:], "Kind": "application", "UserId": nell, "Outlet": "default", "Name": "nell's script",
 		"CreatedAt": spanner.CommitTimestamp, "ExpiresAt": time.Now().Add(time.Hour),
 	}))
+	// And what a sign-in leaves: a live session.
+	session := "e0000000-0000-4000-8000-000000000024"
+	mutations = append(mutations, spanner.InsertMap("StaffSessions", map[string]any{
+		"Id": session, "Username": "nell", "UserId": nell, "Expired": false,
+		"AuthenticatedAt": spanner.CommitTimestamp, "CreatedAt": spanner.CommitTimestamp, "UpdatedAt": spanner.CommitTimestamp,
+	}))
 	if _, err := s.db.Apply(ctx, mutations); err != nil {
-		t.Fatalf("writing nell's confirmed address, identities and key: %v", err)
+		t.Fatalf("writing nell's confirmed address, identities, key and session: %v", err)
 	}
 	// account is what the methods change of nell's account, as the database holds it.
 	type account struct {
 		username                  string
 		name, email, passwordHash spanner.NullString
 		disabled, keyRevoked      bool
+		sessionEnded              bool
 		identities                int
 	}
 	read := func() (account, bool) {
@@ -239,10 +247,17 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 			t.Fatalf("reading nell's key: %v", err)
 		}
 		a.keyRevoked = revoked.Valid
+		row, err = s.db.Client.Single().ReadRow(ctx, "StaffSessions", spanner.Key{session}, []string{"Expired"})
+		if err != nil {
+			t.Fatalf("reading nell's session: %v", err)
+		}
+		if err := row.Columns(&a.sessionEnded); err != nil {
+			t.Fatalf("reading nell's session: %v", err)
+		}
 
 		return a, true
 	}
-	// The fourteen methods, each with its body and the status it answers when it goes
+	// The fifteen methods, each with its body and the status it answers when it goes
 	// through: the two that mail answer whether the message went.
 	acts := []struct {
 		method, body string
@@ -252,6 +267,8 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 		{"set-staff-user-name", `{"userId":"` + nell + `","name":"Somebody Else"}`, http.StatusNoContent},
 		{"set-staff-user-email", `{"userId":"` + nell + `","email":"nell-new@example.com"}`, http.StatusOK},
 		{"require-staff-password-change", string(target), http.StatusNoContent},
+		// One session ends before every session does.
+		{"end-staff-session", `{"sessionId":"` + session + `"}`, http.StatusNoContent},
 		{"end-staff-user-sessions", string(target), http.StatusNoContent},
 		{"revoke-staff-user-trusted-devices", string(target), http.StatusNoContent},
 		// One key goes before every key does, which would leave it nothing to revoke.
