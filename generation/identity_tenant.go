@@ -235,6 +235,9 @@ func (i *identityInstance) tenantMethodSources() []identitySourceFile {
 	if i.hasList(listTokensSuffix) {
 		files = append(files, method(i.revokeTokenMethod(true), identityRevokeTokenTemplate, identityTokens))
 	}
+	if i.hasList(listSessionsSuffix) {
+		files = append(files, method(i.endSessionMethod(true), identityEndSessionTemplate, identitySessions))
+	}
 	if !i.rolesSynced && i.hasList(listRolesSuffix) {
 		files = append(files, method("Remove"+subject+"Role", identityTenantRemoveRoleTemplate, identityMemberships))
 	}

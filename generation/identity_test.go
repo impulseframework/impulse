@@ -961,11 +961,13 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 		"internal/crewresources/crew_ship_held_roles.go",
 		"internal/crewresources/crew_ship_identities.go",
 		"internal/crewresources/crew_ship_invitations.go",
+		"internal/crewresources/crew_ship_sessions.go",
 		"internal/crewresources/crew_ship_tokens.go",
 		"internal/crewresources/crew_ship_user_roles.go",
 		"internal/crewresources/crew_ship_users.go",
 		// The members' schema holds neither a mail links table nor an identities table.
 		"internal/membersresources/members_ship_held_roles.go",
+		"internal/membersresources/members_ship_sessions.go",
 		"internal/membersresources/members_ship_user_roles.go",
 		"internal/membersresources/members_ship_users.go",
 	}
@@ -1149,6 +1151,7 @@ func Test_prepareIdentity_tenantMethods(t *testing.T) {
 		"crewidentity/delete_crew_ship_user.go",
 		"crewidentity/disable_crew_ship_user.go",
 		"crewidentity/enable_crew_ship_user.go",
+		"crewidentity/end_crew_ship_session.go",
 		"crewidentity/end_crew_ship_user_sessions.go",
 		"crewidentity/invite_crew_ship_user.go",
 		"crewidentity/remove_crew_ship_password.go",
@@ -1171,6 +1174,7 @@ func Test_prepareIdentity_tenantMethods(t *testing.T) {
 		"membersidentity/delete_members_ship_user.go",
 		"membersidentity/disable_members_ship_user.go",
 		"membersidentity/enable_members_ship_user.go",
+		"membersidentity/end_members_ship_session.go",
 		"membersidentity/end_members_ship_user_sessions.go",
 		"membersidentity/rename_members_ship_user.go",
 		"membersidentity/set_members_ship_user_email.go",
@@ -1195,6 +1199,9 @@ func Test_prepareIdentity_tenantMethods(t *testing.T) {
 			"the row: managedHere says this tenant manages the person's account.",
 		},
 		"crewidentity/require_crew_ship_password_change.go": {"type RequireCrewShipPasswordChange struct {", "// @target(CrewShipUser)", guard},
+		"crewidentity/end_crew_ship_session.go": {
+			"// @rpc\n// @permissionScope(domain)\n// @outlet(default)\n// @answers(204)\n// @warning\ntype EndCrewShipSession struct {", "// @target(CrewShipSession)", guard,
+		},
 		"crewidentity/set_crew_ship_user_email.go": {
 			"SetCrewShipUserEmail struct {", "// @target(CrewShipUser)", guard, "client.manager.SetEmail(ctx, txn, m.UserID, m.Email, func(sent bool, reason string) {",
 		},

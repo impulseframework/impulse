@@ -343,7 +343,7 @@ func Test_identityOn(t *testing.T) {
 			instances: []*identityInstance{issuing},
 			served: []string{
 				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken", "RevokeCrewUserTokens",
-				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken", "RevokeCrewSectorUserTokens",
+				"CrewSectorUsers", "CrewSectorSessions", "CrewSectorTokens", "EndCrewSectorSession", "RevokeCrewSectorSessionToken", "RevokeCrewSectorUserTokens",
 			},
 			want: []*tsAPIIdentity{{
 				Auth: "Crew", Label: "Crew", Tenant: "Sector",
@@ -356,9 +356,13 @@ func Test_identityOn(t *testing.T) {
 						},
 					},
 					{
-						Scope:   accesstypes.DomainPermissionScope,
-						Lists:   []identityPart{part("users", "CrewSectorUsers"), part("tokens", "CrewSectorTokens")},
-						Methods: []identityPart{part("revokeToken", "RevokeCrewSectorSessionToken"), part("revokeUserTokens", "RevokeCrewSectorUserTokens")},
+						// A tenant lists its people's live sessions and ends one, as the whole
+						// application does.
+						Scope: accesstypes.DomainPermissionScope,
+						Lists: []identityPart{part("users", "CrewSectorUsers"), part("sessions", "CrewSectorSessions"), part("tokens", "CrewSectorTokens")},
+						Methods: []identityPart{
+							part("endSession", "EndCrewSectorSession"), part("revokeToken", "RevokeCrewSectorSessionToken"), part("revokeUserTokens", "RevokeCrewSectorUserTokens"),
+						},
 					},
 				},
 			}},

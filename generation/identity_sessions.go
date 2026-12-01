@@ -29,6 +29,25 @@ func (d *identitySourceData) ListedSession() string {
 	return d.auth + listedSessionSuffix
 }
 
+// SubjectSession is the struct whose row a method names a session by: the tenant's list
+// of its people's sessions for a tenant, and the whole application's list of the
+// sessions otherwise.
+func (d *identitySourceData) SubjectSession() string {
+	if d.ForTenant {
+		return d.TenantSession()
+	}
+
+	return d.ListedSession()
+}
+
+// endSessionMethod names the method that ends one session: the whole application's is
+// named for the declaration over the sessions table (EndCrewSession), and a tenant's is
+// that name with the tenant record's after the auth's, as every method of a tenant is
+// (EndCrewSectorSession).
+func (i *identityInstance) endSessionMethod(tenant bool) string {
+	return "End" + i.subject(tenant) + "Session"
+}
+
 // SessionsPointAtAccounts reports whether the list of the sessions points each session's
 // person at the list of the accounts: where that list is the one with what each holds,
 // which declares no name. Where the schema holds no memberships the accounts' list is

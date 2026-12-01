@@ -750,7 +750,7 @@ func (r *resourceGenerator) writeIdentitySources(inst *identityInstance) error {
 		{dir: inst.methods, name: fileStem("Revoke" + inst.auth + "UserTrustedDevices"), template: identityRevokeTrustedDevicesTemplate, needs: []identityTable{identityTrustedDevices}},
 		{dir: inst.methods, name: fileStem("Unlock" + inst.auth + "SignIn"), template: identityUnlockSignInTemplate, needs: []identityTable{identitySignInAttempts}},
 		{dir: inst.methods, name: fileStem("Enable" + inst.auth + "User"), template: identityEnableUserTemplate, needs: []identityTable{identityUsers}},
-		{dir: inst.methods, name: fileStem("End" + data.Session()), template: identityEndSessionTemplate, needs: []identityTable{identitySessions}},
+		{dir: inst.methods, name: fileStem(inst.endSessionMethod(false)), template: identityEndSessionTemplate, needs: []identityTable{identitySessions}},
 		{dir: inst.methods, name: fileStem("End" + inst.auth + "UserSessions"), template: identityEndUserSessionsTemplate, needs: []identityTable{identitySessions}},
 		{dir: inst.methods, name: fileStem("End" + data.Impersonation()), template: identityEndImpersonationTemplate, needs: []identityTable{identityImpersonations}},
 		{dir: inst.methods, name: fileStem(inst.unlinkIdentityMethod(false)), template: identityUnlinkIdentityTemplate, needs: []identityTable{identityIdentities}},
