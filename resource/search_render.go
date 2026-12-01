@@ -281,8 +281,9 @@ func conjunction(terms []string) string {
 
 // searchKeySet is the FROM item the key-set statement reads a resource through: one key
 // set per term, a UNION DISTINCT of the resource filtered by one index's predicates and
-// of each branch's child rows, joined on the key, and driving an apply join into the
-// resource (README section 4, "the box over fields in several indexes").
+// of each branch's child rows, joined on the key, and joined to the resource by its
+// key, with no join method named (README section 4, "the box over fields in several
+// indexes").
 type searchKeySet struct {
 	// from is the FROM clause, the key sets joined to the resource, "" when empty.
 	from string
@@ -318,7 +319,7 @@ func (s *sqlGenerator) renderSearchKeySet(c *searchCondition, query, outer, tena
 		}
 		fmt.Fprintf(&from, "\nJOIN (%s) AS %s ON %s.%s = %s1.%s", strings.Join(branches, "\n UNION DISTINCT\n "), alias, alias, searchKeyAlias, searchKeyAlias, searchKeyAlias)
 	}
-	fmt.Fprintf(&from, "\nJOIN@{JOIN_METHOD=APPLY_JOIN} %s ON %s.%s = %s1.%s", query, resource, key, searchKeyAlias, searchKeyAlias)
+	fmt.Fprintf(&from, "\nJOIN %s ON %s.%s = %s1.%s", query, resource, key, searchKeyAlias, searchKeyAlias)
 	set.from = from.String()
 
 	return set, nil

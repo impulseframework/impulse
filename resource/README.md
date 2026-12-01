@@ -383,7 +383,7 @@ list's own rows, as its sort and filter fields do. On Spanner a box whose fields
 search index renders inline; a box whose fields span several search indexes (a view
 projecting two tables' token columns) or whose resource declares `@searchAlso` branches
 reads the resource through one key set per term, a `UNION DISTINCT` of the matching keys
-from each index and each child, joined on the key and apply-joined into the resource,
+from each index and each child, joined on the key and joined to the resource by its key,
 since the service refuses an `OR` touching two search indexes in one query block; such a
 box joins the rest of the filter with `,` alone (a box under `|` is a 400 naming the
 rule), and the statement names the query optimizer version the search functions need in

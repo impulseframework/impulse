@@ -457,7 +457,7 @@ func TestRenderSearchKeySet(t *testing.T) {
 			" SELECT `Rows`.`Id` AS zzSearchKey FROM `Rows` WHERE `Rows`.`TenantId` = @domain AND SEARCH_SUBSTRING(`Title_Search`, @_p6)\n" +
 			" UNION DISTINCT\n" +
 			" SELECT `Contacts`.`RowId` AS zzSearchKey FROM `Contacts` WHERE SEARCH_SUBSTRING(`DisplayName_Search`, @_p7)) AS zzSearchKey2 ON zzSearchKey2.zzSearchKey = zzSearchKey1.zzSearchKey\n" +
-			"JOIN@{JOIN_METHOD=APPLY_JOIN} `Rows` ON `Rows`.`Id` = zzSearchKey1.zzSearchKey"
+			"JOIN `Rows` ON `Rows`.`Id` = zzSearchKey1.zzSearchKey"
 		if set.from != want {
 			t.Errorf("from =\n%s\nwant\n%s", set.from, want)
 		}
@@ -486,7 +486,7 @@ func TestRenderSearchKeySet(t *testing.T) {
 			t.Fatalf("renderSearchKeySet() error = %v", err)
 		}
 		want := "(SELECT `Contacts`.`RowId` AS zzSearchKey FROM `Contacts` WHERE (`Contacts`.`TenantId` = @domain) AND `Contacts`.`Active` = TRUE AND SEARCH_SUBSTRING(`DisplayName_Search`, @_p1)) AS zzSearchKey1\n" +
-			"JOIN@{JOIN_METHOD=APPLY_JOIN} `Rows` ON `Rows`.`Id` = zzSearchKey1.zzSearchKey"
+			"JOIN `Rows` ON `Rows`.`Id` = zzSearchKey1.zzSearchKey"
 		if set.from != want {
 			t.Errorf("from =\n%s\nwant\n%s", set.from, want)
 		}
