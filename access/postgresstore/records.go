@@ -137,24 +137,20 @@ func (s *Store) readRecords(ctx context.Context, tx pgx.Tx, records *policy.Reco
 }
 
 // InsertRecordUserRole gives one role a person holds on a record its period: the role is
-// added where the person does not hold it there, and given the new period where they do.
-// The role is named by name alone.
+// added where the person does not hold it there, and given the new period where they do,
+// and its row of the table of each domain's users with it, in one transaction. The role
+// is named by name alone.
 func (s *Store) InsertRecordUserRole(ctx context.Context, at accesstypes.RecordScope, user accesstypes.User, role accesstypes.Role, period accesstypes.Period) error {
-	if _, err := s.pool.Exec(ctx, s.recordRoles.insertUser, recordArgs(at, role, user, period.StartPtr(), period.EndPtr())...); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() assign record user role")
-	}
-
-	return nil
+	return s.writeUnder(ctx, "assign record user role", s.recordRoles.insertUser, recordArgs(at, role, user, period.StartPtr(), period.EndPtr()),
+		rowsOf(recordDomainUser(at, user, role, period)), nil)
 }
 
-// DeleteRecordUserRole removes one role a person holds on a record; removing one they do
-// not hold there is a no-op.
+// DeleteRecordUserRole removes one role a person holds on a record, with its row of the
+// table of each domain's users, in one transaction; removing one they do not hold there is
+// a no-op.
 func (s *Store) DeleteRecordUserRole(ctx context.Context, at accesstypes.RecordScope, user accesstypes.User, role accesstypes.Role) error {
-	if _, err := s.pool.Exec(ctx, s.recordRoles.deleteUser, recordArgs(at, role, user)...); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete record user role")
-	}
-
-	return nil
+	return s.inOneTransaction(ctx, "delete record user role",
+		append([]statement{{sql: s.recordRoles.deleteUser, args: recordArgs(at, role, user)}}, s.domainUserDeletes(recordDomainUser(at, user, role, accesstypes.Period{}))...)...)
 }
 
 // InsertRecordGroupRole gives one role a group holds on a record its period: the role is
@@ -162,7 +158,7 @@ func (s *Store) DeleteRecordUserRole(ctx context.Context, at accesstypes.RecordS
 // It reads the group's row for key share before it writes, as writeUnder says, and wraps
 // policy.ErrNoGroup where the row is not there. The role is named by name alone.
 func (s *Store) InsertRecordGroupRole(ctx context.Context, group accesstypes.Group, at accesstypes.RecordScope, role accesstypes.Role, period accesstypes.Period) error {
-	return s.writeUnder(ctx, "assign record group role", s.recordRoles.insertGroup, recordArgs(at, role, group, period.StartPtr(), period.EndPtr()), nil, s.groupRow(group))
+	return s.writeUnder(ctx, "assign record group role", s.recordRoles.insertGroup, recordArgs(at, role, group, period.StartPtr(), period.EndPtr()), nil, nil, s.groupRow(group))
 }
 
 // DeleteRecordGroupRole removes one role a group holds on a record; removing one it does
@@ -234,7 +230,8 @@ func (s *Store) ListRecordRoles(ctx context.Context, at accesstypes.RecordScope)
 }
 
 // DeleteRecordRoles removes every role held on the record, a person's and a group's,
-// whatever their periods, in one transaction.
+// whatever their periods, with the people's rows of the table of each domain's users, in
+// one transaction.
 func (s *Store) DeleteRecordRoles(ctx context.Context, at accesstypes.RecordScope) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -244,7 +241,7 @@ func (s *Store) DeleteRecordRoles(ctx context.Context, at accesstypes.RecordScop
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 	}()
 
-	for _, sql := range []string{s.recordRoles.deleteUsers, s.recordRoles.deleteGroups} {
+	for _, sql := range []string{s.recordRoles.deleteUsers, s.recordRoles.deleteGroups, s.domainUsers.deleteRecord} {
 		if _, err := tx.Exec(ctx, sql, recordArgs(at)...); err != nil {
 			return errors.Wrap(err, "pgx.Tx.Exec() delete record roles")
 		}

@@ -299,7 +299,9 @@ func TestGeneratedIdentityGroups(t *testing.T) {
 // with no token, and with the governor's token, is answered with the question again and
 // nothing goes. On her own token, over an App whose removes end at a time limit of a
 // nanosecond, the group goes over several requests: each but the last answers 202 with
-// the rows it deleted, and the last 204.
+// the rows it deleted of those the question counted, none for a remove that took only the
+// group's rows of the table of each sector's people, which the question does not count,
+// and the last 204. What the removes say they deleted adds up to what the question counted.
 func TestGeneratedIdentityGroupDelete_onTheQuestionsToken(t *testing.T) {
 	t.Parallel()
 	w := newTenantListsWorld(t)
@@ -353,15 +355,17 @@ func TestGeneratedIdentityGroupDelete_onTheQuestionsToken(t *testing.T) {
 
 	timed := withHandWrittenRoutes(app.New(&testConfigurer{db: w.db, access: w.engine, membersAccess: w.members, deleteRemoveTime: time.Nanosecond}))
 	onToken := fmt.Sprintf(`{"groupId":%q,"everythingUnder":true,"token":%q}`, group, token)
-	removes := 0
+	removes, deleted := 0, 0.0
 	for ; removes < 20; removes++ {
 		status, body = post(timed, "delete-crew-sector-group", onToken)
 		if status != http.StatusAccepted {
 			break
 		}
-		if deleted := cell[float64](t, decodeRow(t, body), "deleted"); deleted <= 0 {
-			t.Fatalf("remove %d answered %s, want the rows it deleted", removes+1, body)
+		took := cell[float64](t, decodeRow(t, body), "deleted")
+		if took < 0 || deleted+took > 3 {
+			t.Fatalf("remove %d answered %s after %v deleted, want the rows it deleted of the 3 the question counted", removes+1, body, deleted)
 		}
+		deleted += took
 		if n := rowsStanding(t, w, "SELECT COUNT(*) FROM CrewGroups WHERE Id = @group", map[string]any{"group": group}); n != 1 {
 			t.Fatalf("the group: %d row(s) after remove %d, which left rows under it, want the one", n, removes+1)
 		}
@@ -369,6 +373,9 @@ func TestGeneratedIdentityGroupDelete_onTheQuestionsToken(t *testing.T) {
 	assertStatus(t, status, http.StatusNoContent, body)
 	if removes == 0 {
 		t.Error("the group went in one request, want it over several removes")
+	}
+	if deleted != 3 {
+		t.Errorf("the removes that left the group said they deleted %v rows, want the 3 the question counted", deleted)
 	}
 	if members, roles := standing(); members != 0 || roles != 0 {
 		t.Errorf("the deleted group leaves %d members and %d roles, want none", members, roles)

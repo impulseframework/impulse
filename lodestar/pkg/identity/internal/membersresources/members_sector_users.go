@@ -12,7 +12,7 @@ import (
 
 type (
 	// MembersSectorUser is one person of the Members auth as one Sector sees
-	// them: a row for each person who holds a role in the tenant or in every tenant,
+	// them: a row for each person who holds something in the tenant,
 	// and for each person who signs in through the tenant's directory, with
 	// the columns of MembersSessionUser. A person is one account for the whole application, so
 	// the same person is a row in each tenant they hold a role in: the account's id is the
@@ -111,11 +111,11 @@ type (
 	}
 )
 
-// membersSectorUserQuery selects the people of every tenant: who holds a role in a
-// tenant (MembersUserRoles, one tenant's memberships, and the memberships held in
-// every tenant once per row of Sectors), and who signs in through a tenant's
+// membersSectorUserQuery selects the people of every tenant: who holds something in a
+// tenant as the table of each domain's users says (MembersDomainUsers, one tenant's rows, and the
+// rows of every tenant once per row of Sectors), and who signs in through a tenant's
 // directory (SectorDirectories and MembersSessionIdentities), joined to the account by the id a
-// membership names its person by. Who manages each account is read over the columns of
+// row names its person by. Who manages each account is read over the columns of
 // that select, so where the person holds roles is read once for a row.
 const membersSectorUserQuery = `
 SELECT
@@ -205,16 +205,15 @@ SELECT
     'Has not signed in through this sector\'s directory, so cannot enter while this sector is directory only',
     NULL) AS CannotEnter
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM MembersDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Sectors s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Sectors s, UNNEST(ARRAY(
+    SELECT e.UserId FROM MembersDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.SectorId AS DomainId, du AS UserId
   FROM SectorDirectories dr, UNNEST(ARRAY(
@@ -240,16 +239,15 @@ SELECT
   t.DomainId AS DomainId,
   COALESCE(NULLIF(u.Name, ''), u.Username) AS DisplayName
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM MembersDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Sectors s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Sectors s, UNNEST(ARRAY(
+    SELECT e.UserId FROM MembersDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.SectorId AS DomainId, du AS UserId
   FROM SectorDirectories dr, UNNEST(ARRAY(

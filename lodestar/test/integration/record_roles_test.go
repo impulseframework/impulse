@@ -628,10 +628,12 @@ func TestRecordRoles_heldElsewhere(t *testing.T) {
 
 	// The role on Bastion's mission, written as its give writes it: Bastion has no marshal
 	// among the cast.
+	onMission := access.NewRecordMembershipKey(accesstypes.NewRecordScope(bastion, "Missions", missionBeaconID), accesstypes.User(w.ids["cy"]), "MissionObserver")
+	onMissionRow := access.DomainUserOnRecord(&onMission, accesstypes.Period{})
 	if _, err := w.db.Apply(t.Context(), []*spanner.Mutation{spanner.InsertMap("CrewRecordUserRoles", map[string]any{
 		"Axis": "", "DomainId": bastion, "Resource": "Missions", "RecordId": missionBeaconID, "Role": "MissionObserver",
 		"UserId": w.ids["cy"], "CreatedAt": spanner.CommitTimestamp,
-	})}); err != nil {
+	}), domainUser(&onMissionRow)}); err != nil {
 		t.Fatalf("writing cy's role on Bastion's beacon mission: %v", err)
 	}
 	if got := facts(); got != "true false" {

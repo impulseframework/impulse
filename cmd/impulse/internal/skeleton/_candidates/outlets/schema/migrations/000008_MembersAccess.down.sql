@@ -1,3 +1,7 @@
+DROP INDEX MembersDomainUsersByGroupId;
+
+DROP TABLE MembersDomainUsers;
+
 DROP INDEX MembersRecordGroupRolesByGroupId;
 
 DROP TABLE MembersRecordGroupRoles;
