@@ -4905,7 +4905,9 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
   application-wide group and giving that group a role in a tenant are two saves. Made in
   one transaction, neither sees the other, and the person is not shown as one of that
   tenant's people until the place or the role is taken away and given again, or given a
-  different period. A person who holds a role in two tenants
+  different period. While a group too large for one remove is being deleted, the people
+  already taken out of it stay on this list until the delete is finished. A person who
+  holds a role in two tenants
   is a row in each. Six facts: `heldElsewhere`
   (the person also holds a role outside this tenant's own: in another tenant, or in
   every tenant), `heldGlobally` (the person holds a role for the whole application),
