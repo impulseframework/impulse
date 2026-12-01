@@ -226,7 +226,7 @@
             </tr>
           }
           @if (enableVirtualScroll() && virtualTopPadding() > 0) {
-            <tr class="virtual-scroll-spacer" aria-hidden="true" [style.height.px]="virtualTopPadding()">
+            <tr class="virtual-scroll-spacer over-rows" aria-hidden="true" [style.height.px]="virtualTopPadding()">
               <td [attr.colspan]="totalColumnCount()"></td>
             </tr>
           }

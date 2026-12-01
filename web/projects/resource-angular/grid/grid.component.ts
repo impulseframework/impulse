@@ -837,10 +837,12 @@ export class AppGridComponent {
    * only the rows in view (`VirtualScrollState.read`). A row's height is from its top to
    * the top of what comes after it in the body, the next row or the spacer under the rows,
    * and for the body's last row to the body's end: rows fill the body from one top to the
-   * next in every browser, however each splits the line two rows share. Each height is
-   * brought back to what the page lays out (`laidOut`). Nothing is read where the list is
-   * not virtual, has drawn no row or is drawn at no size, and the model is told nothing
-   * where no row is laid out at any height (a spec under jsdom).
+   * next in every browser, however each splits the line two rows share; and the spacer over
+   * the rows draws the line a row draws under itself (the stylesheet), so the first row
+   * drawn has over it what a row has over it anywhere. Each height is brought back to what
+   * the page lays out (`laidOut`). Nothing is read where the list is not virtual, has drawn
+   * no row or is drawn at no size, and the model is told nothing where no row is laid out
+   * at any height (a spec under jsdom).
    */
   private readRows(): void {
     if (!this.enableVirtualScroll()) {

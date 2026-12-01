@@ -550,6 +550,14 @@ $held-header-layer: 6;
   border: none;
 }
 
+// The spacer over the rows stands for the rows before the first row drawn, and draws the line
+// the last of them would draw under itself. Without it the first row drawn has no line over
+// it, and is laid out shorter there than anywhere else by the part of a shared line a browser
+// gives a row: the list would read it at another height each time it became the first row drawn.
+.virtual-scroll-spacer.over-rows td {
+  border-bottom: 1px solid var(--mat-sys-outline-variant, #eee);
+}
+
 .no-records-row > td {
   text-align: center;
   padding: 0;

@@ -2614,6 +2614,47 @@ describe('a list and the width of its frame', () => {
       expect(spacers()).toEqual(['280px', '2120px']);
     });
 
+    it('marks the spacer over the rows, and not the one under them', async () => {
+      await virtual(60);
+      await scrollTo(600);
+
+      const rows = Array.from(body().querySelectorAll(':scope > tr'));
+      const marks = (row: Element | undefined): [boolean, boolean] => {
+        return [
+          row?.classList.contains('virtual-scroll-spacer') ?? false,
+          row?.classList.contains('over-rows') ?? false,
+        ];
+      };
+      expect(marks(rows[0])).toEqual([true, true]);
+      expect(marks(rows.at(-1))).toEqual([true, false]);
+      expect(rows.filter((row) => row.classList.contains('over-rows')).length).toBe(1);
+    });
+
+    it('draws over the rows the line a row draws under itself', async () => {
+      await virtual(60);
+
+      /** Each declaration of `text` as its property and its value. */
+      const declarationsOf = (text: string): [string, string][] => {
+        return text
+          .split(';')
+          .map((declaration) => declaration.trim())
+          .filter((declaration) => declaration !== '')
+          .map((declaration) => {
+            const colon = declaration.indexOf(':');
+            return [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()];
+          });
+      };
+      const line = declarationsOf(declares(['impulse-grid-table', 'td'], ['one-line']))
+        .filter(([property]) => property === 'border-bottom')
+        .map(([, value]) => value);
+      expect(line).toEqual(['1px solid var(--mat-sys-outline-variant, #eee)']);
+      expect(declarationsOf(declares(['virtual-scroll-spacer', 'over-rows']))).toEqual([['border-bottom', line[0]]]);
+      expect(declarationsOf(declares(['virtual-scroll-spacer'], ['over-rows']))).toEqual([
+        ['padding', '0'],
+        ['border', 'none'],
+      ]);
+    });
+
     it('reads its rows again when the table reports a new size', async () => {
       await virtual(60);
       // A font arrives, say, and every row is laid out 60 high.
