@@ -254,7 +254,7 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessGroupsKind CHECK (Kind IN ('global', 'domain'))",
 			"PRIMARY KEY (Id)",
 		}},
-		{name: "a group's name is one group's where it is kept", stmt: 5, want: []string{"CREATE UNIQUE INDEX AccessGroupsByName ON AccessGroups (Kind, Axis, DomainId, Name)"}},
+		{name: "a group's name is one group's where it is kept", stmt: 5, want: []string{"CREATE UNIQUE INDEX AccessGroupsByName ON AccessGroups (Kind, Axis, DomainId, Name) STORING (Description)"}},
 		{name: "a member needs the group", stmt: 6, want: []string{
 			"CONSTRAINT AccessGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, UserId)",

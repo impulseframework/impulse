@@ -275,7 +275,9 @@ func periodOf(start, end spanner.NullTime) accesstypes.Period {
 // does not read. The indexes that lead with the user, and the group roles'
 // index by where a role is held, store each row's period (StartsAt, EndsAt),
 // so a read of what one person holds, or of who holds a role, can be answered
-// from the index without a row of the table.
+// from the index without a row of the table. The index of the groups' names
+// stores each group's description, so the groups kept in one place are listed
+// from the index alone.
 func (s *Store) DDL() []string {
 	n := s.names
 	kindCheck := func(table string) string {

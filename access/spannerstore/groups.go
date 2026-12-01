@@ -113,7 +113,7 @@ func (s *Store) groupDDL() []string {
   UpdatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
   CONSTRAINT %sKind CHECK (Kind IN ('%s', '%s')),
 ) PRIMARY KEY (Id)`, n.groups, n.groups, policy.KindGlobal, policy.KindDomain),
-		fmt.Sprintf(`CREATE UNIQUE INDEX %s ON %s (Kind, Axis, DomainId, Name)`, n.groupsByName, n.groups),
+		fmt.Sprintf(`CREATE UNIQUE INDEX %s ON %s (Kind, Axis, DomainId, Name) STORING (Description)`, n.groupsByName, n.groups),
 		fmt.Sprintf(`CREATE TABLE %s (
   GroupId STRING(36) NOT NULL,
   UserId STRING(320) NOT NULL,
@@ -280,7 +280,8 @@ func (s *Store) Group(ctx context.Context, group accesstypes.Group) (*policy.Gro
 	return &rows[0], true, nil
 }
 
-// ListGroups returns the groups kept in scope, sorted by name.
+// ListGroups returns the groups kept in scope, sorted by name; the index of the
+// groups' names serves it.
 func (s *Store) ListGroups(ctx context.Context, scope accesstypes.PolicyScope) ([]policy.GroupRow, error) {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
