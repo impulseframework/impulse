@@ -5662,11 +5662,11 @@ and the three texts a person reads (`who`, `what`, `doneTo`) are written by the 
 each row is read. A role file grants each as it grants any list, and the Audit log page
 draws it, newest first. A list filters by the time, the act, the username of the person
 who acted, the name of whom or what it was done to, and the role. The username of the
-person who acted is personal data: a filter by it travels in the request's body. A filter
-that matches part of a text (starts with, ends with, contains) is applied to the rows in
-memory, so on a long log it reads every row the other filters admit. It is not filtered
-or sorted by the three texts, which no column holds, and it shows no total. Both lists
-are read only.
+person who acted and the name of whom or what it was done to are personal data: a filter
+by either travels in the request's body. A filter that matches part of a text (starts
+with, ends with, contains) is applied to the rows in memory, so on a long log it reads
+every row the other filters admit. It is not filtered or sorted by the three texts, which
+no column holds, and it shows no total. Both lists are read only.
 
 **The custom roles' grants.** `CrewListedRoleGrants` is the custom roles' grants as the
 store holds them, each with `skipped`: empty for a grant its role holds, and for one the
