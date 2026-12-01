@@ -46,8 +46,10 @@ own tenant, holds no grant of the page and takes none for a set time. The librar
 (`identityRoutes` in `app.routes.ts`, placed by `identityMenuPages` in the menu file), and
 a tenant's pages read the tenant from the URL (the frame provides `RESOURCE_DOMAIN`).
 The menu file (`app.menus.ts`) shows Tenants (All tenants, the library's list of tenants
-with a tenant's page, and Invite a tenant…, which opens the invitation there) and System (the staff's accounts and Feature flags) in
-Configuration, and People and Tenant (Sign-in settings) inside a tenant; the person's own
+with a tenant's page, and Invite a tenant…, which opens the invitation there) and System
+(the staff's accounts and Feature flags) in Configuration, and System (the tenant's
+accounts, groups, invitations and audit log) and Tenant (Sign-in settings) inside a
+tenant, System being one menu that shows each place its own entries; the person's own
 menu holds Your account (the username, name, email address and password, as lines that
 open in place to change them, and where the person is signed in),
 Appearance and Sign out; Help ends with About, a pop-up that carries the release and, outside production, the environment's name (the server's `APP_ENVIRONMENT`, which a deployment sets everywhere but production). A spec beside

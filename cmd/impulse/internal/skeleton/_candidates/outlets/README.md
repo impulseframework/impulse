@@ -55,10 +55,11 @@ same page for the members auth (`/members-break-glass`), and the members role fi
 its lists and its method to no role, as it gives nothing of the whole application's side. The library draws them from the API description (`identityRoutes` in each application's
 `app.routes.ts`, placed by `identityMenuPages` in its menu file), and a tenant's pages read
 the tenant from the URL (the frame provides `RESOURCE_DOMAIN`). The console's menu file
-(`app.menus.ts`) shows Tenants (All tenants and Invite a tenant…) and System (the staff's accounts and
-Feature flags) in Configuration, and People and Tenant (Sign-in settings)
-inside a tenant; the portal's shows System (the members' accounts) and People. The
-person's own menu holds Your account (on the console: the username, name, email address
+(`app.menus.ts`) shows Tenants (All tenants and Invite a tenant…) and System (the staff's
+accounts and Feature flags) in Configuration, and System (the tenant's accounts, groups,
+invitations and audit log) and Tenant (Sign-in settings) inside a tenant, System being
+one menu that shows each place its own entries; the portal's shows System alone, the
+members' accounts of the place. The person's own menu holds Your account (on the console: the username, name, email address
 and password, as lines that open in place to change them, and where the person is signed
 in; on the portal the page shows the account with nothing to change, since a member signs
 in through their company's directory), Your API keys on the console,

@@ -129,7 +129,7 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 			"pkg/resources/tenants.go: the Tenant resource struct, global, keyed by a generated id, listed in name order (@order(Name asc)), with CreatedAt for when each tenant was made (@tenantSince), the column that says a tenant is disabled (Disabled), change tracking and no directory-only switch, since no tenant has a directory",
 			"pkg/auth/staff/staff.go: Settings carries the declaration reader (TenantDeclarations) and what makes a tenant from an accepted invitation (TenantMaker, which New hands the identity client), New refuses a nil one, and New sets the sign-in rule on the session (signin.TenantPolicy over the reader, the memberships read through resource.SignInRoles) with the password-disabled check beside it (signin.PasswordsDisabledByTenants over the same reader, through resource.OutsideSignIn)",
 			"pkg/config/data.go: dataConfig.staffSettings passes the declaration reader (app.NewTenantDeclarationReader()) and what makes a tenant from an accepted invitation (app.NewTenantMaker(tenants, liveService), over the roster built ahead of the auth) to the staff auth",
-			"web/console/src/app/app.menus.ts: the tenant menus ahead of the others, as the reference's: Tenants (All tenants, in the place outside every tenant) and People (the tenant's side of the auth's people), each showing in its place only, and no menu for Sign-in settings, since no tenant has a directory to set there; Feature flags, whose address has no tenant in it, is a page of the place outside every one",
+			"web/console/src/app/app.menus.ts: the tenant menus, as the reference's: Tenants (All tenants, in the place outside every tenant) ahead of the others and the tenant's side of the auth's people in the System menu, after the whole application's, each showing in its place only, and no menu for Sign-in settings, since no tenant has a directory to set there; Feature flags, whose address has no tenant in it, is a page of the place outside every one",
 			"ran go generate ./..., which emitted the Tenant resource, the tenant segment pair under /tenants/{tenantID}, the roster constructor NewTenantRoster and the declaration reader NewTenantDeclarationReader",
 		},
 	}
@@ -473,7 +473,12 @@ func TestTenancyBrowser_noDirectoriesInTheRecordsWords(t *testing.T) {
 		"tenantsPage(apiDescriptor, resourceMeta, { auth: 'Staff' })",
 		"inviteTenantAction(apiDescriptor, resourceMeta, { auth: 'Staff' })",
 		"import { identityMenuPages, inviteTenantAction, tenantsPage } from '@impulseframework/resource-angular/identity-pages';\n",
-	}, []string{"tenantSignIn", "label: 'Service area',", "tenantsConfig"})
+		// The tenant's side is in the System menu, after the whole application's, and no
+		// menu follows System: the record's own menu holds Sign-in settings alone.
+		"            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),\n" + tenantSideStaff,
+		"            featureFlagsPage(resourceMeta),\n          ],\n        },\n      ],\n    },\n  ];\n}\n",
+	}, []string{"tenantSignIn", "label: 'Service area',", "label: 'People'", "tenantsConfig"})
+	wantMenusInOrder(t, src+"app.menus.ts", read(t, a, src+"app.menus.ts"), "label: 'Service areas',", "label: 'System',")
 	wantContains(t, a, src+"app.routes.ts", []string{
 		"tenantsRoute(apiDescriptor, resourceMeta, { auth: 'Staff' })",
 		"import { identityRoutes, tenantsRoute } from '@impulseframework/resource-angular/identity-pages';\n",

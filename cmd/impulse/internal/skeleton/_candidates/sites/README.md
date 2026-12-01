@@ -42,8 +42,9 @@ draws them from the API description (`identityRoutes` in the console's `app.rout
 placed by `identityMenuPages` in its menu file), and a tenant's pages read the tenant from
 the URL (the frame provides `RESOURCE_DOMAIN`). The console's menu file (`app.menus.ts`)
 shows Tenants (All tenants and Invite a tenant…) and System (the staff's accounts and
-Feature flags) in Configuration, and People and Tenant (Sign-in settings) inside a tenant; the
-portal has no pages of its own yet, so its bar holds Help alone. In both, the person's own
+Feature flags) in Configuration, and System (the tenant's accounts, groups, invitations
+and audit log) and Tenant (Sign-in settings) inside a tenant, System being one menu that
+shows each place its own entries; the portal has no pages of its own yet, so its bar holds Help alone. In both, the person's own
 menu holds Your account, Appearance and Sign out, and Help ends with About, a pop-up that carries
 the release and, outside production, the environment's name (the server's `APP_ENVIRONMENT`, which a deployment sets everywhere but production).
 

@@ -61,6 +61,33 @@ func wantContains(t *testing.T, a *app.App, rel string, want, notWant []string) 
 	}
 }
 
+// tenantSideStaff is the tenant's side of the staff auth in the System menu, with its
+// comment, as the reference's menu file has it and the menu edit writes it.
+const tenantSideStaff = "            // A tenant's accounts, groups, invitations and audit log, shown inside a tenant in\n" +
+	"            // place of the ones above: the pages the library builds for the tenant's\n" +
+	"            // side of the Staff auth's generated management.\n" +
+	"            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'domain' }),\n"
+
+// wantMenusInOrder reports a menu file whose labels are not each there once, in the
+// order given.
+func wantMenusInOrder(t *testing.T, rel, text string, labels ...string) {
+	t.Helper()
+
+	at := -1
+	for _, label := range labels {
+		if strings.Count(text, label) != 1 {
+			t.Errorf("%s holds %q %d times, want once:\n%s", rel, label, strings.Count(text, label), text)
+
+			return
+		}
+		next := strings.Index(text, label)
+		if next < at {
+			t.Errorf("%s holds %q ahead of the menus before it in %q:\n%s", rel, label, labels, text)
+		}
+		at = next
+	}
+}
+
 // wantNoTenantPageFiles reports a file of the tenant pages in the console: the list of
 // tenants, a tenant's page and the dialog a person who signed up creates their own tenant
 // through are the library's, so the browser half writes no configuration of All tenants
@@ -108,9 +135,11 @@ func wantNoSignInPageOfItsOwn(t *testing.T, a *app.App) {
 }
 
 // TestTenancyBrowser pins the browser half of add tenancy over the base skeleton's
-// console: the tenant menus ahead of the others in the menu file, the Feature flags page
-// placed as it was, Configuration named in the frame's configuration,
-// the routes in the tenant shape, the reference's, and a sign-in arriving at the root.
+// console: the record's menu ahead of the others in the menu file, the tenant's side in
+// the one System menu after the whole application's, the record's own menu after the
+// others, the Feature flags page placed as it was, Configuration named in the frame's
+// configuration, the routes in the tenant shape, the reference's, and a sign-in arriving
+// at the root.
 func TestTenancyBrowser(t *testing.T) {
 	t.Parallel()
 
@@ -125,16 +154,20 @@ func TestTenancyBrowser(t *testing.T) {
 		"import {\n  identityMenuPages,\n  inviteTenantAction,\n  tenantSignInPage,\n  tenantsPage,\n} from '@impulseframework/resource-angular/identity-pages';\n",
 		"export function appMenus(): Menu[] {\n  return [\n    {\n      label: 'Tenants',",
 		"          entries: [\n            tenantsPage(apiDescriptor, resourceMeta, { auth: 'Staff' }),\n            inviteTenantAction(apiDescriptor, resourceMeta, { auth: 'Staff' }),\n          ],\n",
-		"...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'domain' }),",
-		"...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),",
-		"      label: 'Tenant',\n      groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: 'Staff' })] }],\n    },\n    {\n      label: 'System',",
+		// The tenant's side directly after the whole application's, in the one System menu.
+		"            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),\n" + tenantSideStaff,
 		"            featureFlagsPage(resourceMeta),\n",
-	}, []string{"New tenant", "openNewTenantDialog", "MatDialog", "Permissions.Create", "FrameActions", "place: 'outside'", "tenantsConfig", "resource-route-generator"})
+		// The record's own menu closes the array.
+		"      label: 'Tenant',\n      groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: 'Staff' })] }],\n    },\n  ];\n}\n",
+	}, []string{"label: 'People'", "New tenant", "openNewTenantDialog", "MatDialog", "Permissions.Create", "FrameActions", "place: 'outside'", "tenantsConfig", "resource-route-generator"})
 	// The library's identity pages give the menu file both the auth's pages and the
-	// tenant's Sign-in settings page, through one import statement.
-	if got := read(t, a, menus); strings.Count(got, "from '@impulseframework/resource-angular/identity-pages';") != 1 || strings.Count(got, "label: 'System'") != 1 {
+	// tenant's Sign-in settings page, through one import statement, and the System menu is
+	// one.
+	got := read(t, a, menus)
+	if strings.Count(got, "from '@impulseframework/resource-angular/identity-pages';") != 1 || strings.Count(got, "label: 'System'") != 1 {
 		t.Errorf("%s repeats an import or a menu:\n%s", menus, got)
 	}
+	wantMenusInOrder(t, menus, got, "label: 'Tenants',", "label: 'System',", "label: 'Tenant',")
 	wantNoSignInPageOfItsOwn(t, a)
 	wantNoTenantPageFiles(t, a)
 
@@ -170,7 +203,7 @@ func TestTenancyBrowser(t *testing.T) {
 
 	did := strings.Join(ch.Did, "\n")
 	for _, want := range []string{
-		"web/console/src/app/app.menus.ts: the tenant menus ahead of the others",
+		"web/console/src/app/app.menus.ts: the tenant menus, as the reference's",
 		"web/console/src/app/app.config.ts: the frame names the place outside every tenant, Configuration with a gear",
 		"web/console/src/app/app.routes.ts: the routes in the tenant shape, as the reference's",
 		`web/console/src/app/components/login/login.component.html: a sign-in arrives at the root (home="/"), where the home guard sends the person to the place they last worked in`,
@@ -261,6 +294,181 @@ func TestTenancyBrowserEdited(t *testing.T) {
 			t.Errorf("Skipped lacks %q:\n%s", want, skipped)
 		}
 	}
+}
+
+// TestTenancyBrowserMenus pins where the menu edit puts each of the tenant menus in a
+// menu file shaped otherwise than the base skeleton's: the record's own menu goes after a
+// menu of the application's own, the tenant's side takes the indentation of the whole
+// application's it follows, and a file that spreads no whole-application side for the
+// auth is left as it is, with its menu spec, and the line says what to put where.
+func TestTenancyBrowserMenus(t *testing.T) {
+	t.Parallel()
+
+	const (
+		menus  = "web/console/src/app/app.menus.ts"
+		spec   = "web/console/src/" + appMenusSpecFile
+		global = "            // The staff's accounts, their mailed links, sessions, failed sign-ins and audit log.\n            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),\n"
+		ending = "  ];\n}\n"
+		signIn = "    {\n      label: 'Tenant',\n      groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: 'Staff' })] }],\n    },\n"
+	)
+	base := skeletonWeb(t, appMenusFile)
+	for _, held := range []string{global, ending} {
+		if strings.Count(base, held) != 1 {
+			t.Fatalf("the base skeleton's %s no longer holds %q once, which this test edits:\n%s", appMenusFile, held, base)
+		}
+	}
+	editMenusFile := func(old, with string) func(files map[string]string) {
+		return func(files map[string]string) {
+			files[menus] = strings.Replace(base, old, with, 1)
+		}
+	}
+
+	t.Run("the record's own menu goes after a menu of the application's own", func(t *testing.T) {
+		t.Parallel()
+
+		reports := "    { label: 'Reports', groups: [] },\n"
+		a, _ := applyTenancy(t, "Tenants", tenancyWithBrowser(t, editMenusFile(ending, reports+ending)))
+		got := read(t, a, menus)
+		wantContains(t, a, menus, []string{
+			"export function appMenus(): Menu[] {\n  return [\n    {\n      label: 'Tenants',",
+			global + tenantSideStaff,
+			reports + signIn + ending,
+		}, nil)
+		wantMenusInOrder(t, menus, got, "label: 'Tenants',", "label: 'System',", "label: 'Reports',", "label: 'Tenant',")
+	})
+
+	t.Run("the tenant's side takes the indentation of the whole application's", func(t *testing.T) {
+		t.Parallel()
+
+		shallow := strings.ReplaceAll(global, "            ", "        ")
+		a, _ := applyTenancy(t, "Tenants", tenancyWithBrowser(t, editMenusFile(global, shallow)))
+		wantContains(t, a, menus, []string{shallow + strings.ReplaceAll(tenantSideStaff, "            ", "        ")}, nil)
+	})
+
+	t.Run("a file that spreads no whole-application side for the auth is left, with its spec", func(t *testing.T) {
+		t.Parallel()
+
+		withoutGlobal := strings.Replace(base, global, "", 1)
+		baseSpec := skeletonWeb(t, appMenusSpecFile)
+		a, ch := applyTenancy(t, "Tenants", tenancyWithBrowser(t, func(files map[string]string) {
+			files[menus] = withoutGlobal
+			files[spec] = baseSpec
+		}))
+		if got := read(t, a, menus); got != withoutGlobal {
+			t.Errorf("menus = %q, want them left", got)
+		}
+		if got := read(t, a, spec); got != baseSpec {
+			t.Errorf("menu spec = %q, want it left", got)
+		}
+		want := menus + " spreads no identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }) among a menu's entries for the tenant's side to follow, so the tenant menus were not written: put the Tenants menu (All tenants) ahead of the others, the tenant's side of the auth's people in the System menu, and Tenant (Sign-in settings) after the others, as the reference's menu file does"
+		if skipped := strings.Join(ch.Skipped, "\n"); !strings.Contains(skipped, want) {
+			t.Errorf("Skipped lacks %q:\n%s", want, skipped)
+		}
+		if said := strings.Join(append(append([]string{}, ch.Did...), ch.Skipped...), "\n"); strings.Contains(said, appMenusSpecFile) {
+			t.Errorf("the brief speaks of a menu spec that was left as it is:\n%s", said)
+		}
+	})
+}
+
+// TestTenancyBrowserMenusSpec pins what add tenancy does to the menu file's test of a
+// page the routes carry and no menu places. The base skeleton's takes the System menu
+// away and lists the pages left, and once System also places the tenant's pages that
+// list is wrong, so after the menus are written the test is written again as the
+// reference's, which takes the record's menu away and expects All, in the record's
+// words. A spec without that test, a spec whose test is the reference's already and an
+// application with no spec are left without a word.
+func TestTenancyBrowserMenusSpec(t *testing.T) {
+	t.Parallel()
+
+	spec := "web/console/src/" + appMenusSpecFile
+	base := skeletonWeb(t, appMenusSpecFile)
+	start := strings.Index(base, unplacedTestOpening)
+	if start < 0 {
+		t.Fatalf("the base skeleton's %s has no test %q:\n%s", appMenusSpecFile, unplacedTestOpening, base)
+	}
+	end := start + strings.Index(base[start:], "\n  });\n") + len("\n  });\n")
+	// The reference's test in the record's words for ServiceAreas.
+	wantTest := "  it('names a page the routes carry and no menu places', () => {\n" +
+		"    const withoutTenants = menus().filter((menu) => menu.label !== 'Service areas');\n" +
+		"    expect(unplacedPages(routes, withoutTenants).map((page) => page.label)).toEqual(['All service areas']);\n" +
+		"  });\n"
+	with := func(specText string) func(files map[string]string) {
+		return func(files map[string]string) {
+			files[spec] = specText
+		}
+	}
+	said := func(ch *Change) string {
+		return strings.Join(append(append([]string{}, ch.Did...), ch.Skipped...), "\n")
+	}
+	wantDid := spec + ": its test of a page the routes carry and no menu places written again as the reference's, which takes the Service areas menu away and expects All service areas: the base skeleton's takes the System menu away, which now places the service area's pages too"
+
+	breakGlass := "      'Break glass',\n"
+	if strings.Count(base[start:end], breakGlass) != 1 {
+		t.Fatalf("the base skeleton's test no longer names Break glass on a line of its own, as the Directory roles start finds it:\n%s", base[start:end])
+	}
+	for _, tt := range []struct {
+		name, spec string
+	}{
+		{name: "the base skeleton's test is written again as the reference's, in the record's words", spec: base},
+		{name: "the base skeleton's test the Directory roles start took Break glass out of is written again the same", spec: strings.Replace(base, breakGlass, "", 1)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a, ch := applyTenancy(t, "ServiceAreas", tenancyWithBrowser(t, with(tt.spec)))
+			if diff := cmp.Diff(base[:start]+wantTest+base[end:], read(t, a, spec)); diff != "" {
+				t.Errorf("menu spec mismatch (-want +got):\n%s", diff)
+			}
+			if did := strings.Join(ch.Did, "\n"); !strings.Contains(did, wantDid) {
+				t.Errorf("Did lacks %q:\n%s", wantDid, did)
+			}
+		})
+	}
+
+	t.Run("a spec with no such test, or with the reference's already, is left without a word", func(t *testing.T) {
+		t.Parallel()
+
+		for _, left := range []string{
+			strings.Replace(base, unplacedTestOpening, "  it('names a page of its own', () => {\n", 1),
+			base[:start] + wantTest + base[end:],
+		} {
+			a, ch := applyTenancy(t, "ServiceAreas", tenancyWithBrowser(t, with(left)))
+			if got := read(t, a, spec); got != left {
+				t.Errorf("menu spec = %q, want it left", got)
+			}
+			if got := said(ch); strings.Contains(got, appMenusSpecFile) {
+				t.Errorf("the brief speaks of a menu spec that was left as it is:\n%s", got)
+			}
+		}
+	})
+
+	t.Run("an application with no spec gets none", func(t *testing.T) {
+		t.Parallel()
+
+		a, ch := applyTenancy(t, "ServiceAreas", tenancyWithBrowser(t, nil))
+		if _, err := os.Stat(a.Abs(spec)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was written where the application had none (stat error %v)", spec, err)
+		}
+		if got := said(ch); strings.Contains(got, appMenusSpecFile) {
+			t.Errorf("the brief speaks of a menu spec the application does not have:\n%s", got)
+		}
+	})
+
+	t.Run("the reference's spec holds the test once, and one without it is an error", func(t *testing.T) {
+		t.Parallel()
+
+		reference, err := referenceText(tenancyAdminCandidate, appMenusSpecFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(reference, unplacedTestOpening); got != 1 {
+			t.Fatalf("the %s skeleton's %s holds the test %d times, want once:\n%s", tenancyAdminCandidate, appMenusSpecFile, got, reference)
+		}
+		cut := strings.Replace(reference, unplacedTestOpening, "", 1)
+		if _, err := unplacedTest(cut); err == nil || !strings.Contains(err.Error(), "names a page the routes carry and no menu places") {
+			t.Errorf("unplacedTest() over a reference without the test, error = %v, want it to name the test", err)
+		}
+	})
 }
 
 // TestTenancyBrowserDialogsSpec pins what add tenancy does to the test of the dialogs.
@@ -402,6 +610,8 @@ func TestTenancyBrowserAuth(t *testing.T) {
 	wantContains(t, a, src+"app.menus.ts", []string{
 		"side of the People auth's generated management.",
 		"...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'People', scope: 'domain' }),",
+		// The tenant's side follows the whole application's, in the System menu.
+		"            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'People', scope: 'global' }),\n" + names.Rename(tenantSideStaff, skeleton.PlaceholderAuth, "people"),
 		"groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: 'People' })] }],",
 		"tenantsPage(apiDescriptor, resourceMeta, { auth: 'People' }),",
 		"inviteTenantAction(apiDescriptor, resourceMeta, { auth: 'People' }),",

@@ -31,16 +31,22 @@ import (
 // referenceTable is the tenant record table of the candidates the pages are copied from.
 const referenceTable = "Tenants"
 
-// writeBrowser edits the default browser project's menu file, configuration, routes and
-// sign-in page.
+// writeBrowser edits the default browser project's menu file and its test, configuration,
+// routes and sign-in page.
 func (tn Tenancy) writeBrowser(a *app.App, site *app.Site, ch *Change) error {
 	source, ok, err := tn.browserSource(a, site.Generator, ch)
 	if err != nil || !ok {
 		return err
 	}
 	auth := consoleAuth(a, site, source)
-	if err := tn.editMenus(a, source, auth, ch); err != nil {
+	wroteMenus, err := tn.editMenus(a, source, auth, ch)
+	if err != nil {
 		return err
+	}
+	if wroteMenus {
+		if err := tn.editMenusSpec(a, source, ch); err != nil {
+			return err
+		}
 	}
 	if err := tn.editDialogsSpec(a, source, auth, ch); err != nil {
 		return err
@@ -421,98 +427,223 @@ func referenceText(candidate, rel string) (string, error) {
 }
 
 // The anchors the menu edit works from: the menu function's opening and its array, and
-// the System menu the tenant menus go ahead of. The Feature flags page the System menu
-// places needs no edit: its address has no tenant in it, which makes it a page of the
-// place outside every tenant once there are tenants.
+// the System menu the record's menu goes ahead of, the tenant's side goes into and the
+// record's own menu goes after. The Feature flags page the System menu places needs no
+// edit: its address has no tenant in it, which makes it a page of the place outside every
+// tenant once there are tenants.
 var (
 	menuFunctionRE  = regexp.MustCompile(`export function appMenus\(\): Menu\[\] \{`)
 	menuReturnRE    = regexp.MustCompile(`\n(\s*)return \[\n`)
 	importStatement = regexp.MustCompile(`(?m)^import [^;]*;\n`)
 )
 
-// editMenus writes the tenant menus into the menu file, ahead of its other menus: the
-// record's menu (All), People (the tenant's side of the auth's people) and, where a
-// tenant can have a directory, the record's own menu (Sign-in settings), each showing in
-// its place only, as the reference's menu file has them, with the imports they need.
-// Staff bring a tenant in from the record's list, which lists the invitations still
-// waiting above the tenants.
-func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) error {
+// The reference's System menu as its menu file opens it, the line that closes a menu of
+// its array, and the statements that spread the two sides of its auth in its System
+// menu: the whole application's, and the tenant's after it.
+const (
+	referenceSystemOpening = "    {\n      label: 'System',"
+	referenceMenuClosing   = "    },"
+	referenceGlobalSide    = "...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' })"
+	referenceTenantSide    = "...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'domain' })"
+)
+
+// editMenus writes the tenant menus into the menu file, as the reference's menu file has
+// them, with the imports they need: the record's menu (All) ahead of its other menus, the
+// tenant's side of the auth's people in the System menu, after the whole application's,
+// and, where a tenant can have a directory, the record's own menu (Sign-in settings) after
+// the other menus, each showing in its place only. Staff bring a tenant in from the
+// record's list, which lists the invitations still waiting above the tenants. It reports
+// whether it wrote them.
+func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) (bool, error) {
 	rel := path.Join(source, appMenusFile)
 	data, mode, err := readFile(a, rel)
 	if errors.Is(err, os.ErrNotExist) {
 		ch.skipf("%s does not exist, so the tenant menus were not written: %s", rel, tn.tenantMenusNamed())
 
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	text := string(data)
+	if strings.Contains(text, "tenantSignInPage") {
+		ch.skipf("%s places the %s's sign-in page already, so the tenant menus were left as they are", rel, tn.oneLower())
+
+		return false, nil
+	}
+	if tn.NoDirectories && strings.Contains(text, "tenantsPage(") {
+		ch.skipf("%s places the All %s page already, so the tenant menus were left as they are", rel, tn.manyLower())
+
+		return false, nil
+	}
+	opening := menuFunctionRE.FindStringIndex(text)
+	if opening == nil {
+		ch.skipf("%s does not declare the menus as the skeleton's menu file does (export function appMenus(): Menu[]), so the tenant menus were not written: put %s, as the reference's menu file does", rel, tn.tenantMenusNamed())
+
+		return false, nil
+	}
+	body := text[opening[1]:]
+	first, closing, ok := menuArray(body)
+	if !ok {
+		ch.skipf("%s: appMenus returns no array literal, so the tenant menus were not written: put %s, as the reference's menu file does", rel, tn.tenantMenusNamed())
+
+		return false, nil
+	}
+	globalEnd, indent, ok := spreadStatement(body, first, closing, forAuth(referenceGlobalSide, auth))
+	if !ok {
+		ch.skipf("%s spreads no identityMenuPages(apiDescriptor, resourceMeta, { auth: '%s', scope: 'global' }) among a menu's entries for the tenant's side to follow, so the tenant menus were not written: put %s, as the reference's menu file does", rel, names.Pascal(auth), tn.tenantMenusNamed())
+
+		return false, nil
+	}
+	ref, err := tn.referenceMenus(indent)
+	if err != nil {
+		return false, err
+	}
+	inWords := func(menus string) string {
+		return tn.inRecordWords(appMenusFile, forAuth(menus, auth))
+	}
+
+	edited := text[:opening[1]] + body[:first] + inWords(ref.ahead) + body[first:globalEnd] + inWords(ref.side) + body[globalEnd:closing] + inWords(ref.after) + body[closing:]
+	edited = addImports(edited, importStatement.FindAllString(inWords(ref.text), -1))
+	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		return false, errors.Wrap(err, "os.WriteFile()")
+	}
+	if tn.NoDirectories {
+		ch.didf("%s: the tenant menus, as the reference's: %s (All %s, in the place outside every %s) ahead of the others and the %s's side of the auth's people in the System menu, after the whole application's, each showing in its place only, and no menu for Sign-in settings, since no %s has a directory to set there; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.oneLower(), tn.oneLower(), tn.oneLower())
+
+		return true, nil
+	}
+	ch.didf("%s: the tenant menus, as the reference's: %s (All %s, in the place outside every %s) ahead of the others, the %s's side of the auth's people in the System menu, after the whole application's, and %s (Sign-in settings) after the others, each showing in its place only; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.oneLower(), tn.one(), tn.oneLower())
+
+	return true, nil
+}
+
+// tenantMenusNamed names the tenant menus the menu file takes and where each goes, for a
+// line that says they were not written.
+func (tn Tenancy) tenantMenusNamed() string {
+	if tn.NoDirectories {
+		return fmt.Sprintf("the %s menu (All %s) ahead of the others and the %s's side of the auth's people in the System menu", tn.many(), tn.manyLower(), tn.oneLower())
+	}
+
+	return fmt.Sprintf("the %s menu (All %s) ahead of the others, the %s's side of the auth's people in the System menu, and %s (Sign-in settings) after the others", tn.many(), tn.manyLower(), tn.oneLower(), tn.one())
+}
+
+// menuArray finds the array literal a menu function returns: where its first menu starts,
+// the line after `return [`, and where the line that closes it starts, the first line
+// after that which reads `];` at the indentation of the return line. False where there
+// is no such line. Both are found by lines and indentation, not by reading brackets: the
+// menu file's comments hold apostrophes, which tsClose reads as the start of a string.
+func menuArray(text string) (first, closing int, ok bool) {
+	ret := menuReturnRE.FindStringSubmatchIndex(text)
+	if ret == nil {
+		return 0, 0, false
+	}
+	indent := text[ret[2]:ret[3]]
+	indent = indent[strings.LastIndexByte(indent, '\n')+1:]
+	if at, found := lineAfter(text, ret[1], indent+"];"); found {
+		return ret[1], at, true
+	}
+
+	return 0, 0, false
+}
+
+// lineAfter returns where the first line from offset from on that reads line starts.
+func lineAfter(text string, from int, line string) (int, bool) {
+	for at := from; at < len(text); {
+		next := strings.IndexByte(text[at:], '\n')
+		if next < 0 {
+			return at, text[at:] == line
+		}
+		if text[at:at+next] == line {
+			return at, true
+		}
+		at += next + 1
+	}
+
+	return 0, false
+}
+
+// spreadStatement finds the statement that spreads a side of an auth's pages among a
+// menu's entries in the array from first to closing: where the line that holds it ends,
+// and the indentation of that line. False where the array holds no such call, or holds it
+// other than as a statement that starts a line.
+func spreadStatement(text string, first, closing int, call string) (end int, indent string, ok bool) {
+	at := strings.Index(text[first:closing], call)
+	if at < 0 {
+		return 0, "", false
+	}
+	at += first
+	if _, end, ok = tsStatement(text, at, at+strings.IndexByte(call, '(')); !ok {
+		return 0, "", false
+	}
+	lineStart := strings.LastIndexByte(text[:at], '\n') + 1
+
+	return end, text[lineStart:at], true
+}
+
+// appMenusSpecFile is the menu file's test, beside it under a project's source root.
+const appMenusSpecFile = "app/app.menus.spec.ts"
+
+// unplacedTestOpening is the first line of the menu file's test of a page the routes carry
+// and no menu places, which the base skeleton's spec and the reference's both hold.
+const unplacedTestOpening = "  it('names a page the routes carry and no menu places', () => {\n"
+
+// unplacedTestRE reads that test: from its first line through the first line after it
+// that closes a test of the spec's describe.
+var unplacedTestRE = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(unplacedTestOpening) + `(?:.*\n)*?  \}\);\n`)
+
+// unplacedTest is the reference spec's test of a page the routes carry and no menu
+// places. A reference without it is an error, so a change to the reference is met here
+// and not in an application's failing browser tests.
+func unplacedTest(reference string) (string, error) {
+	test := unplacedTestRE.FindString(reference)
+	if test == "" {
+		return "", errors.Newf("the reference's %s has no test named %q", appMenusSpecFile, "names a page the routes carry and no menu places")
+	}
+
+	return test, nil
+}
+
+// editMenusSpec writes the menu file's test of a page the routes carry and no menu places
+// again as the reference's, in the record's words, once the tenant menus are written. The
+// base skeleton's test takes the System menu away and lists the pages left, and with the
+// tenant's side in the System menu that list is wrong; the reference's takes the record's
+// menu away and expects All, with or without tenant directories. A spec without that
+// test, one whose test is the reference's already and an application with no spec are
+// left without a word.
+func (tn Tenancy) editMenusSpec(a *app.App, source string, ch *Change) error {
+	rel := path.Join(source, appMenusSpecFile)
+	data, mode, err := readFile(a, rel)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	text := string(data)
-	if strings.Contains(text, "tenantSignInPage") {
-		ch.skipf("%s places the %s's sign-in page already, so the tenant menus were left as they are", rel, tn.oneLower())
-
+	held := unplacedTestRE.FindStringIndex(text)
+	if held == nil {
 		return nil
 	}
-	if tn.NoDirectories && strings.Contains(text, "tenantsPage(") {
-		ch.skipf("%s places the All %s page already, so the tenant menus were left as they are", rel, tn.manyLower())
-
-		return nil
-	}
-	opening := menuFunctionRE.FindStringIndex(text)
-	if opening == nil {
-		ch.skipf("%s does not declare the menus as the skeleton's menu file does (export function appMenus(): Menu[]), so the tenant menus were not written: put %s ahead of the others, as the reference's menu file does", rel, tn.tenantMenusNamed())
-
-		return nil
-	}
-	body := text[opening[1]:]
-	ret := menuReturnRE.FindStringSubmatchIndex(body)
-	if ret == nil {
-		ch.skipf("%s: appMenus returns no array literal, so the tenant menus were not written: put %s ahead of the others, as the reference's menu file does", rel, tn.tenantMenusNamed())
-
-		return nil
-	}
-	reference, err := referenceText(tenancyAdminCandidate, appMenusFile)
+	reference, err := referenceText(tenancyAdminCandidate, appMenusSpecFile)
 	if err != nil {
 		return err
 	}
-	if reference, err = tn.forTenants(appMenusFile, reference); err != nil {
-		return err
-	}
-	menus, err := tenantMenus(reference)
+	test, err := unplacedTest(reference)
 	if err != nil {
 		return err
 	}
-	menus = forAuth(menus, auth)
-	menus = tn.inRecordWords(appMenusFile, menus)
-
-	edited := text[:opening[1]] + body[:ret[1]] + menus + body[ret[1]:]
-	edited = addImports(edited, importStatement.FindAllString(tn.inRecordWords(appMenusFile, forAuth(reference, auth)), -1))
-	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+	test = tn.inRecordWords(appMenusSpecFile, test)
+	if text[held[0]:held[1]] == test {
+		return nil
+	}
+	if err := os.WriteFile(a.Abs(rel), []byte(text[:held[0]]+test+text[held[1]:]), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	if tn.NoDirectories {
-		ch.didf("%s: the tenant menus ahead of the others, as the reference's: %s (All %s, in the place outside every %s) and People (the %s's side of the auth's people), each showing in its place only, and no menu for Sign-in settings, since no %s has a directory to set there; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.oneLower(), tn.oneLower(), tn.oneLower())
-
-		return nil
-	}
-	ch.didf("%s: the tenant menus ahead of the others, as the reference's: %s (All %s, in the place outside every %s), People (the %s's side of the auth's people) and %s (Sign-in settings), each showing in its place only; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.oneLower(), tn.one(), tn.oneLower())
+	ch.didf("%s: its test of a page the routes carry and no menu places written again as the reference's, which takes the %s menu away and expects All %s: the base skeleton's takes the System menu away, which now places the %s's pages too", rel, tn.many(), tn.manyLower(), tn.oneLower())
 
 	return nil
 }
-
-// tenantMenusNamed names the tenant menus the menu file takes, for a line that says
-// they were not written: the record's menu, People and, where a tenant can have a
-// directory, the record's own menu with its Sign-in settings.
-func (tn Tenancy) tenantMenusNamed() string {
-	if tn.NoDirectories {
-		return fmt.Sprintf("the %s menu (All %s) and People", tn.many(), tn.manyLower())
-	}
-
-	return fmt.Sprintf("the %s menu (All %s), People and %s (Sign-in settings)", tn.many(), tn.manyLower(), tn.one())
-}
-
-// appMenusSpecFile is the menu file's test, beside it under a project's source root.
-const appMenusSpecFile = "app/app.menus.spec.ts"
 
 // appDialogsSpecFile is the test of the dialogs the library draws for the generated
 // methods, under a project's source root.
@@ -563,16 +694,102 @@ func (tn Tenancy) editDialogsSpec(a *app.App, source, auth string, ch *Change) e
 	return nil
 }
 
+// menuParts is the reference's menu file as the transition writes it (forTenants), with
+// the three parts the menu edit takes from it: the menus ahead of its System menu, the
+// tenant's side in it, and the menus after it.
+type menuParts struct {
+	text, ahead, side, after string
+}
+
+// referenceMenus reads the reference's menu file and the three parts the menu edit takes
+// from it, the tenant's side indented as indent.
+func (tn Tenancy) referenceMenus(indent string) (menuParts, error) {
+	text, err := referenceText(tenancyAdminCandidate, appMenusFile)
+	if err != nil {
+		return menuParts{}, err
+	}
+	if text, err = tn.forTenants(appMenusFile, text); err != nil {
+		return menuParts{}, err
+	}
+	ahead, err := tenantMenus(text)
+	if err != nil {
+		return menuParts{}, err
+	}
+	side, err := tenantSide(text, indent)
+	if err != nil {
+		return menuParts{}, err
+	}
+	after, err := menusAfterSystem(text)
+	if err != nil {
+		return menuParts{}, err
+	}
+
+	return menuParts{text: text, ahead: ahead, side: side, after: after}, nil
+}
+
 // tenantMenus is the reference's tenant menus: the text of its menu array ahead of the
 // System menu.
 func tenantMenus(reference string) (string, error) {
 	ret := menuReturnRE.FindStringIndex(reference)
-	system := strings.Index(reference, "    {\n      label: 'System',")
+	system := strings.Index(reference, referenceSystemOpening)
 	if len(ret) < 2 || system < ret[1] {
 		return "", errors.New("the reference's menu file has no tenant menus ahead of its System menu")
 	}
 
 	return reference[ret[1]:system], nil
+}
+
+// tenantSide is the reference's statement that spreads the tenant's side of its auth in
+// its System menu, with the comment lines directly over it, each line indented as indent
+// in place of the reference's own indentation.
+func tenantSide(reference, indent string) (string, error) {
+	system, systemEnd, ok := referenceSystem(reference)
+	at := strings.Index(reference, referenceTenantSide)
+	if !ok || at < system || at > systemEnd {
+		return "", errors.Newf("the reference's menu file has no %s in its System menu", referenceTenantSide)
+	}
+	start, end, ok := tsStatement(reference, at, at+strings.IndexByte(referenceTenantSide, '('))
+	if !ok {
+		return "", errors.Newf("the reference's menu file has no %s on a line of its own", referenceTenantSide)
+	}
+	own := reference[strings.LastIndexByte(reference[:at], '\n')+1 : at]
+	var b strings.Builder
+	for _, line := range strings.SplitAfter(reference[start:end], "\n") {
+		if line != "" {
+			b.WriteString(indent + strings.TrimPrefix(line, own))
+		}
+	}
+
+	return b.String(), nil
+}
+
+// menusAfterSystem is the reference's menus after its System menu, up to the line that
+// closes its array: the record's own menu, or nothing where forTenants cut it.
+func menusAfterSystem(reference string) (string, error) {
+	_, systemEnd, ok := referenceSystem(reference)
+	if !ok {
+		return "", errors.New("the reference's menu file has no System menu closed ahead of the line that closes its menus")
+	}
+	_, closing, _ := menuArray(reference)
+
+	return reference[systemEnd:closing], nil
+}
+
+// referenceSystem returns where the reference's System menu starts and where the line
+// after the one that closes it starts. False where it has none, or none closed ahead of
+// the line that closes its array.
+func referenceSystem(reference string) (start, end int, ok bool) {
+	start = strings.Index(reference, referenceSystemOpening)
+	_, closing, arrayOK := menuArray(reference)
+	if start < 0 || !arrayOK || start > closing {
+		return 0, 0, false
+	}
+	at, found := lineAfter(reference, start+len(referenceSystemOpening), referenceMenuClosing)
+	if !found || at > closing {
+		return 0, 0, false
+	}
+
+	return start, at + len(referenceMenuClosing) + 1, true
 }
 
 // addImports adds each import statement the file lacks. One that imports names from a
