@@ -1,0 +1,10 @@
+DROP INDEX PersonaSignIns_ClientId_SignedInAt_idx;
+DROP TABLE PersonaSignIns;
+DROP TABLE PersonaKeys;
+DROP INDEX PersonaTokens_ExpiresAt_idx;
+DROP TABLE PersonaTokens;
+DROP INDEX PersonaRequests_CreatedAt_idx;
+DROP INDEX PersonaRequests_Code_idx;
+DROP TABLE PersonaRequests;
+DROP INDEX PersonaRegistrations_ExpiresAt_idx;
+DROP TABLE PersonaRegistrations;

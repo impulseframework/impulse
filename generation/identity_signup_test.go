@@ -70,6 +70,10 @@ func assertFileContains(t *testing.T, file string, want, wantNot []string) {
 // list alone, whose rows say why nothing is chosen there: the Sign-in page is every
 // auth's, for what every sign-in asks for (identity_signinsettings_test.go).
 func Test_prepareIdentity_signUp(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// The generator writes relative to where the program runs, and the working directory
 	// belongs to the whole process: no t.Parallel here.
 	t.Chdir(t.TempDir())
@@ -178,6 +182,10 @@ func Test_prepareIdentity_signUp(t *testing.T) {
 // whole application, so opening a method names no default role and there is no list to
 // pick one from; and the one auth whose people create a tenant carries the choice.
 func Test_prepareIdentity_signUpWithTenants(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	r := identityFixtureGenerator(t, slices.Concat(crewEveryTable, membersIdentityTables, []string{"MembersSessionSignInMethods"})...)
@@ -228,6 +236,10 @@ func Test_prepareIdentity_signUpWithTenants(t *testing.T) {
 // carries the list of the auth's sign-in methods and the switch for a person's own
 // reset, and neither method of the other choice.
 func Test_prepareIdentity_ownResetWithoutTheSignUpChoice(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	r := identityFixtureGenerator(t, slices.Concat(crewEveryTable, membersIdentityTables, []string{"MembersSessionSignInMethods"})...)
@@ -277,6 +289,10 @@ func Test_prepareIdentity_ownResetWithoutTheSignUpChoice(t *testing.T) {
 // role file's grants are still answered, for the list the roles given by hand are picked
 // from.
 func Test_prepareIdentity_signUpWithoutTheTable(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	tables := slices.DeleteFunc(slices.Concat(crewEveryTable, membersIdentityTables), func(table string) bool {

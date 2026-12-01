@@ -1961,7 +1961,7 @@ const methodMap: MethodMap = {
     fields: [
       { fieldName: 'missionId', displayType: 'uuid' },
       { fieldName: 'shipId', displayType: 'enumerated', enumeratedResource: Resources.Ships },
-      { fieldName: 'pilotUserId', displayType: 'string' },
+      { fieldName: 'pilotUserId', displayType: 'enumerated', enumeratedResource: Resources.CrewSectorUsers },
     ],
   },
   [Methods.MakeCrewInviteOnly]: {

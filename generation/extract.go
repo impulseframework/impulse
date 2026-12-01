@@ -718,6 +718,11 @@ func newResourceFields(parent *resourceInfo, pStruct *parser.Struct, table *tabl
 
 			continue
 		}
+		if refusal, ok := columnReadRefusal(field.GoType(), tableColumn.SpannerType); ok {
+			field.AddError(refusal)
+
+			continue
+		}
 
 		fields = append(fields, &resourceField{
 			Field:              field,
@@ -827,6 +832,11 @@ func newVirtualFields(parent *resourceInfo, pStruct *parser.Struct, annotations 
 			continue
 		}
 		if refusal, ok := listColumnTagRefusal(field); ok {
+			field.AddError(refusal)
+
+			continue
+		}
+		if refusal, ok := columnReadRefusal(field.GoType(), ""); ok {
 			field.AddError(refusal)
 
 			continue
@@ -1458,8 +1468,7 @@ func fieldNullability(pStruct *parser.Struct) (map[string]bool, error) {
 		if slices.Contains([]string{
 			"*string",
 			"*bool",
-			"*uint", "*uint8", "*uint16", "*uint32", "*uint64",
-			"*int", "*int8", "*int16", "*int32", "*int64",
+			"*int64",
 			"*float32", "*float64",
 			"*time.Time",
 			"*interface {}",

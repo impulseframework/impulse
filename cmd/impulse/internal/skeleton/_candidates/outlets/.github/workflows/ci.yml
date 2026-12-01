@@ -123,7 +123,7 @@ jobs:
         # Only when no entry for this go.sum was found (a dependency change, or a cold
         # repository): the entries the branch's own run saves after a merge carry the rest,
         # so the caches grow with merges, not with pushes. A failed test still saves what
-        # compiled; a cancelled run saves nothing.
+        # compiled; a canceled run saves nothing.
         if: ${{ !cancelled() && !startsWith(steps.go-cache.outputs.cache-matched-key, format('go-build-{0}-{1}-', runner.os, hashFiles('go.sum'))) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -182,7 +182,7 @@ jobs:
         # Only when no entry for this go.sum was found (a dependency change, or a cold
         # repository): the entries the branch's own run saves after a merge carry the rest,
         # so the caches grow with merges, not with pushes. A failed test still saves what
-        # compiled; a cancelled run saves nothing.
+        # compiled; a canceled run saves nothing.
         if: ${{ !cancelled() && !startsWith(steps.go-cache.outputs.cache-matched-key, format('go-test-{0}-{1}-', runner.os, hashFiles('go.sum'))) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -241,7 +241,7 @@ jobs:
         # Only when no entry for this go.sum was found (a dependency change, or a cold
         # repository): the entries the branch's own run saves after a merge carry the rest,
         # so the caches grow with merges, not with pushes. A failed test still saves what
-        # compiled; a cancelled run saves nothing.
+        # compiled; a canceled run saves nothing.
         if: ${{ !cancelled() && !startsWith(steps.go-cache.outputs.cache-matched-key, format('go-test-skipauth-{0}-{1}-', runner.os, hashFiles('go.sum'))) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

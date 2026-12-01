@@ -438,6 +438,61 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 	}
 }
 
+// TestNameField_sortiesByPilot pins a sortie's pilot by name, read from the sector's
+// people (CrewSectorUsers, known by DisplayName). The marshal reads Anvil's sorties with
+// each pilot's name beside the id, and every sortie shows the name the marshal's list of
+// Anvil's people gives that id; the flight lead, who lists the people's names, reads the
+// same sorties with the same names; the quartermaster, who lists the sorties' pilots and
+// none of the people, reads the ids and no name, and is refused the name when the
+// request asks for it.
+func TestNameField_sortiesByPilot(t *testing.T) {
+	t.Parallel()
+
+	w := newIdentityWorld(t)
+	people := namesByID(t, w.h, "marshal", sectorPath(anvil, "crew-sector-users?columns=id,displayName&limit=200"), "displayName")
+	target := sectorPath(anvil, "sorties?columns=id,pilotUserId,pilotUserName&limit=100")
+
+	sorties := namedRows(t, w.h, "marshal", target, "pilotUserId", "pilotUserName")
+	if len(sorties) < 2 {
+		t.Fatalf("Anvil holds %d sorties; the checks need two", len(sorties))
+	}
+	shown := make(map[string]string, len(sorties))
+	names := make(map[string]bool)
+	for _, s := range sorties {
+		if want := people[s.key]; s.name != want {
+			t.Errorf("sortie %s flown by %q shows pilotUserName %q, want %q", s.id, s.key, s.name, want)
+		}
+		shown[s.id] = s.name
+		if s.name != "" {
+			names[s.name] = true
+		}
+	}
+	if len(names) < 2 {
+		t.Fatalf("Anvil's sorties show %d pilots' names; the checks need two", len(names))
+	}
+
+	byLead := namedRows(t, w.h, "lead", target, "pilotUserId", "pilotUserName")
+	if len(byLead) != len(sorties) {
+		t.Fatalf("the flight lead reads %d sorties, want the marshal's %d", len(byLead), len(sorties))
+	}
+	for _, s := range byLead {
+		if want, ok := shown[s.id]; !ok || s.name != want {
+			t.Errorf("the flight lead reads sortie %s with pilotUserName %q, want the marshal's %q", s.id, s.name, want)
+		}
+	}
+
+	for _, row := range listRows(t, w.h, "quartermaster", sectorPath(anvil, "sorties?limit=100")) {
+		if _, ok := row["pilotUserId"]; !ok {
+			t.Errorf("the quartermaster reads sortie %v with no pilotUserId", row["id"])
+		}
+		if name, ok := row["pilotUserName"]; ok {
+			t.Errorf("the quartermaster reads sortie %v with pilotUserName %v, which they may not list", row["id"], name)
+		}
+	}
+	status, body := doRequestAs(t, w.h, "quartermaster", http.MethodGet, target, "")
+	assertStatus(t, status, http.StatusForbidden, body)
+}
+
 // TestNameField_aSquadronOfAnotherSector pins that a name is read in the request's own
 // tenant: a pass of Anvil that names a squadron of Bastion, written straight into the
 // table since the foreign key holds no sector and nothing refuses it, shows its

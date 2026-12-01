@@ -353,6 +353,10 @@ func identityTreeFiles(t *testing.T, tree string) []string {
 // that invites a person, who would be invited to hold a role; the two packages the run
 // must load are added to the load, and the handlers' to the outputs.
 func Test_prepareIdentity(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// The generator writes relative to where the program runs, and the working directory
 	// belongs to the whole process: no t.Parallel here.
 	t.Chdir(t.TempDir())
@@ -654,6 +658,10 @@ func Test_prepareIdentity(t *testing.T) {
 // read of who holds a membership answers nobody, since the methods that disable and
 // delete an account are generated for such an auth and ask it.
 func Test_prepareIdentity_noMemberships(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -732,6 +740,10 @@ func Test_prepareIdentity_noMemberships(t *testing.T) {
 // auth whose schema holds no identities has no such person. The list of how a person
 // signs in, which the removal is offered from, is written exactly where the method is.
 func Test_prepareIdentity_removePassword(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -790,7 +802,11 @@ func Test_prepareIdentity_removePassword(t *testing.T) {
 // file beside it, while the file generated for the package as a whole stays for the
 // sweep at the end of the run; and a file the generator did not write, in a package of
 // its own or beside the generator's, refuses the run and is left where it is.
-func Test_prepareIdentity_staleAndForeign(t *testing.T) {
+func Test_prepareIdentity_staleAndForeign(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -855,6 +871,10 @@ func Test_prepareIdentity_staleAndForeign(t *testing.T) {
 // put in one of them is not the generator's to remove: the run is refused and removes
 // nothing.
 func Test_prepareIdentity_retiredAuth(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -916,6 +936,10 @@ func Test_prepareIdentity_retiredAuth(t *testing.T) {
 // the auth's tables as views over them and the tenant record's table; a later run of an
 // application that no longer declares the record removes them before the load.
 func Test_prepareIdentity_tenantLists(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -1095,6 +1119,10 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 // the computed resource that lists the roles of a tenant, which the field of the method
 // that gives a role picks from, written where the roles are given by hand.
 func Test_prepareIdentity_tenantMethods(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -1371,6 +1399,10 @@ func Test_generatedSetMethods(t *testing.T) {
 // auth whose role file defines a role named for the Super Administrator role: the file
 // is read beside the auth package, under the module root the generator runs in.
 func Test_prepareIdentity_reservedRole(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

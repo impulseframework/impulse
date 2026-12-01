@@ -3,6 +3,7 @@ import { PermissionDigestState, Resource, ResourceMeta } from '@impulseframework
 import {
   deniedSearchFields,
   filterReachesPII,
+  piiFieldNames,
   RefusedSearchFields,
   refusedSearchFields,
   searchDeniedHint,
@@ -47,6 +48,20 @@ const clients: ResourceMeta = {
     { field: 'clientNote.body', resource: notes, fieldName: 'body', pii: true },
   ],
 };
+
+/** A ship class's builder is a person, whose name the metadata marks PII; its yard's is not. */
+const shipClasses = {
+  route: 'ship-classes',
+  fields: [
+    { fieldName: 'id', displayType: 'uuid', required: false, isIndex: true, primaryKey: { ordinalPosition: 0 } },
+    { fieldName: 'builderId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always' },
+    { fieldName: 'yardId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always' },
+  ],
+  nameFields: [
+    { fieldName: 'builderName', of: 'builderId', filterable: 'always', pii: true },
+    { fieldName: 'yardName', of: 'yardId', filterable: 'always' },
+  ],
+} as ResourceMeta;
 
 /**
  * A board whose rows are keyed by the ship and the subsystem, and searched by the
@@ -321,6 +336,32 @@ describe('filterReachesPII', () => {
 
   it('is false over metadata that marks nothing', () => {
     expect(filterReachesPII('contactEmail:eq:x', { route: 'clients', fields: [] })).toBe(false);
+  });
+
+  it('is true of a condition on a name field the metadata marks PII', () => {
+    expect(filterReachesPII('builderName:eq:Ada', shipClasses)).toBe(true);
+  });
+
+  it('is false of a condition on a name field the metadata does not mark', () => {
+    expect(filterReachesPII('yardName:eq:Clyde', shipClasses)).toBe(false);
+  });
+});
+
+describe('piiFieldNames', () => {
+  it('names the fields the metadata marks PII', () => {
+    expect(piiFieldNames(clients)).toEqual(new Set(['contactName', 'contactEmail']));
+  });
+
+  it('names the name fields the metadata marks PII, and no other', () => {
+    expect(piiFieldNames(shipClasses)).toEqual(new Set(['builderName']));
+  });
+
+  it('is empty without metadata', () => {
+    expect(piiFieldNames(undefined)).toEqual(new Set());
+  });
+
+  it('is empty over metadata with no fields and no name fields', () => {
+    expect(piiFieldNames({} as ResourceMeta)).toEqual(new Set());
   });
 });
 

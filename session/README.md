@@ -37,11 +37,14 @@ the `NoCustomData` sentinel:
 
 ## Schema
 
-The DDL for every table the library owns ships as golang-migrate files under
+The DDL for every table the library owns ships as migration files under
 `schema/spanner/` and `schema/postgresql/`, one set per starting point: `migrations`
 (the base set: sessions and users), `auth` (Auth sessions on the base set: the sessions'
-users, identity links, auth events and pending sign-ins) and `impersonation`. Which sets
-a group applies is in "Storage and schema" below.
+users, identity links, auth events and pending sign-ins) and `impersonation`. Each set
+is one migration, `000001`, that holds the set's schema as it stands, with the file that
+undoes it. Until version 1.0 a change to the schema changes that file, and a database
+made from an earlier release is re-created; numbered migrations begin after 1.0. Which
+sets a group applies is in "Storage and schema" below.
 
 **Time columns are the database's.** Every column that records when something happened
 (a session's `CreatedAt`, `UpdatedAt` and `AuthenticatedAt`, a user's `CreatedAt` and
@@ -52,9 +55,9 @@ written with the database's time, never
 the application's: Spanner's commit timestamp, PostgreSQL's transaction time (`now()`).
 A host clock that runs ahead of the database's therefore cannot be refused, and the
 rows one write stores carry one time. On Spanner the columns carry
-`allow_commit_timestamp = true`: the shipped sets mark them (a `CommitTimestamps`
-migration in each), and a table created by hand or named per group needs the same
-option before the driver writes to it, since a write to a column without it fails:
+`allow_commit_timestamp = true`: the shipped sets declare it on each such column, and a
+table created by hand or named per group needs the same option before the driver writes
+to it, since a write to a column without it fails:
 
 ```sql
 ALTER TABLE Sessions ALTER COLUMN CreatedAt SET OPTIONS (allow_commit_timestamp = true);
@@ -69,21 +72,17 @@ given.
 **The users table carries the user-management columns.** `SessionUsers` has, beside
 the username, the password hash and `Disabled`, the password change mark
 `PasswordChangeRequired` and the time columns `CreatedAt` and `LastSignInAt` (see
-"Users and the forced password change"). The shipped `000002_SessionUsers` migration
-creates them; a users table named per group takes the same DDL under its name. The
-auth set adds the email address columns `Email`, `NormalizedEmail` and
-`EmailVerifiedAt` (`SessionUserEmail`), the mail links table (`SessionMailLinks`) and
-the second factor's tables (`SessionFactorCodes`, `SessionTrustedDevices`), the
-person's name `Name` (`SessionNames`), the tenant an invitation makes, the mail
-links table's `NewTenant` column (`SessionTenantInvitations`), the mark that an
-invitation's roles are held in every tenant, its `EveryTenant` column
-(`SessionInvitationPlaces`), the time a link's message could not be mailed, its
-`MailFailedAt` column (`SessionUnmailedLinks`), the invitation a code was mailed
-for, the factor codes table's `InvitationId` column (`SessionCodeInvitations`), and the
-time a link was taken back, its `WithdrawnAt` column (`SessionWithdrawnLinks`); see
-"Users and their
-email address" for the two shapes the address columns take, "A person's name" and
-"Invitations".
+"Users and the forced password change"). The base set creates them; a users table named
+per group takes the same DDL under its name. The auth set adds the email address columns
+`Email`, `NormalizedEmail` and `EmailVerifiedAt`, the person's name `Name` and the look
+columns `LookScheme` and `LookPalette` to the users table, and creates the mail links
+table (`SessionMailLinks`) and the second factor's tables (`SessionFactorCodes`,
+`SessionTrustedDevices`). The mail links table holds the tenant an invitation makes
+(`NewTenant`), the mark that an invitation's roles are held in every tenant
+(`EveryTenant`), the time a link's message could not be mailed (`MailFailedAt`) and the
+time a link was taken back (`WithdrawnAt`); the factor codes table holds the invitation
+a code was mailed for (`InvitationId`). See "Users and their email address" for the two
+shapes the address columns take, "A person's name" and "Invitations".
 
 **PostgreSQL time columns are `timestamp with time zone`.** The driver writes `time.Time`
 values as instants, which `timestamptz` stores faithfully whatever zone the host runs in.
@@ -146,12 +145,11 @@ reads the sessions that are due by an index on `UpdatedOn`, which changes once a
 a session in use, so the activity update most requests make writes no index while its
 row's page has room.
 
-The shipped sets carry all of this: `SessionRowRemoval` for the first three tables (in
-the base set and in the auth set of each store), and `SessionExpiredRowRemoval` for the
-other four, in the auth set of each store (on Spanner their policies, on PostgreSQL the
-indexes on `ExpiresAt` the store reads the due rows by). A table named per group, or
-kept in the application's own migrations, needs the same statements under its name. On
-PostgreSQL the sessions table's are:
+The shipped sets carry all of this: the sessions table's in the base set of each store,
+and the other six tables' in the auth set (on Spanner their policies and the `EndsAt`
+column, on PostgreSQL the `EndsAt` column and the indexes the store reads the due rows
+by). A table named per group, or kept in the application's own migrations, needs the
+same statements under its name. On PostgreSQL the sessions table's are:
 
 ```sql
 ALTER TABLE "Sessions" ADD COLUMN "UpdatedOn" date GENERATED ALWAYS AS (("UpdatedAt" AT TIME ZONE 'UTC')::date) STORED;
@@ -210,13 +208,13 @@ or invite only (see "Storage and schema" and "Open to sign-up, or invite only").
 
 ### Storage and schema
 
-Each auth group owns fifteen tables: sessions and users (the base migrations,
+Each auth group owns fifteen tables: sessions and users (the base set,
 `schema/*/migrations`), identities, auth events, pending sign-ins, sign-in attempts,
 mail links, tokens, device codes, factor codes, trusted devices, sign-in methods,
-sign-in settings and audit records (the auth migrations, `schema/*/auth/migrations`,
-which also add `UserId`, `AuthenticatedAt`, `ProviderSessionId`, `ProviderSessionIssuer`
-and `Browser` to the sessions table and the email address columns and the person's name
-to the users table), and impersonations (`schema/*/impersonation/migrations`) if you use
+sign-in settings and audit records (the auth set, `schema/*/auth/migrations`, which also
+adds `UserId`, `AuthenticatedAt`, `ProviderSessionId`, `ProviderSessionIssuer` and
+`Browser` to the sessions table and the email address columns and the person's name to
+the users table), and impersonations (`schema/*/impersonation/migrations`) if you use
 it. A new group applies the base set, then the auth set.
 
 The mail links table holds the tenant an invitation makes in one nullable column,
@@ -240,13 +238,13 @@ first link written or read.
 
 A session names its user (`UserId`, null only for a role-principal impersonation) and
 is not held to it by a foreign key: a deleted user's sessions are ended in code, and
-their rows stay until the timed removal takes them. The auth set's
-`SessionRowsOutliveUsers` migration drops the key its first migration made; a sessions
-table named per group, or kept in the application's own migrations, needs the same drop
-under its name. Deleting a user deletes its identity links with it, and your custom data
-tables cascade from the session and user rows likewise. A session that ends is marked
-expired, and its row stays until it has been idle 30 days (see "Rows that are over are
-removed" under "Schema"); auth events last exactly as long as their session rows.
+their rows stay until the timed removal takes them. The auth set declares no foreign key
+from the sessions table to the users table, and a sessions table named per group, or
+kept in the application's own migrations, declares none either. Deleting a user deletes
+its identity links with it, and your custom data tables cascade from the session and
+user rows likewise. A session that ends is marked expired, and its row stays until it
+has been idle 30 days (see "Rows that are over are removed" under "Schema"); auth events
+last exactly as long as their session rows.
 
 An application whose groups are named applies the sets under the group's names and
 tells the `Auth` them: `WithSessionTableName`, `WithUserTableName`,
@@ -1417,7 +1415,7 @@ password login and the pending handlers answer JSON. `<LoginURL>` is the method'
 ### What a pending identity is
 
 A pending identity is a verified identity waiting for its confirmation or MFA. It is a
-row of the `SessionPendingSignIns` table (migration `000002` of the auth schema) holding
+row of the `SessionPendingSignIns` table (the auth set creates it) holding
 everything the sign-in carried: the identity and its claims, the registration it came
 through, the user it waits on, the steps so far, the role names the method asserted, the
 factors the policy accepts, the return path and when it expires. The browser holds only
@@ -1776,7 +1774,7 @@ and `LastSignInAt`, nil before the first sign-in) and writes them by ID:
 | `WaitForMail()` | Waits for the mail a person's own request for a reset link sends after its answer; for a test, and for a shutdown that lets mail finish: the auth package `impulse` writes calls it in its `Close`, which an application calls once it has stopped serving and before it closes the database. |
 | `SetSessionUserName(ctx, id, name)` | An operator's entry of the person's name, or its removal (nil). See "A person's name". |
 | `Invite(ctx, &InvitationRequest{Email, Name, TenantID, EveryTenant, RoleNames, InvitedByUserID})`, `Invitations(ctx)`, `RevokeInvitation(ctx, id)` | An invitation mailed to an address; the invitations that stand; one withdrawn. See "Invitations". |
-| `PrepareInvitation(ctx, &InvitationRequest{…})` | An invitation checked and made, and neither stored nor mailed: `Row()` is the mail links row for a caller that stores it in a transaction of its own (`InvitationRow`, whose comment says how each column is written), and `Send(ctx)` mails the link once that transaction has committed; a message that could not be sent ends the invitation and marks its row as not mailed (`MailFailedAt`), so a list of the links tells it from one that was used or withdrawn. A link that was taken back is consumed with `WithdrawnAt` set, so a list tells Withdrawn from Accepted. The `SessionWithdrawnLinks` migration also stores `WithdrawnAt` and `MailFailedAt` in the index a tenant's list of its invitations reads without a row of the table. The token, the message and the sender stay in the library. `Invite` is the two in the Auth's own storage. |
+| `PrepareInvitation(ctx, &InvitationRequest{…})` | An invitation checked and made, and neither stored nor mailed: `Row()` is the mail links row for a caller that stores it in a transaction of its own (`InvitationRow`, whose comment says how each column is written), and `Send(ctx)` mails the link once that transaction has committed; a message that could not be sent ends the invitation and marks its row as not mailed (`MailFailedAt`), so a list of the links tells it from one that was used or withdrawn. A link that was taken back is consumed with `WithdrawnAt` set, so a list tells Withdrawn from Accepted. The auth set stores `WithdrawnAt` and `MailFailedAt` in the index a tenant's list of its invitations reads without a row of the table. The token, the message and the sender stay in the library. `Invite` is the two in the Auth's own storage. |
 
 **A seed that gives a user its roles.** A role is held by the id of an account, so a
 seed needs the id before the user exists. `session.SeedUserID(auth, username)` is that
@@ -1924,9 +1922,9 @@ application starts) carries no proof and is held to none. A wait that names no u
 carries none either: the wait for an invitation's code of a sign-in through a directory,
 also where the account's password has just confirmed that sign-in's link. The link was
 made on the proof, and the wait is held without it, as the person's next sign-in through
-the directory is. A
-pending sign-ins table made before the proof takes the column from the auth set's
-`SessionPasswordProofs` migration.
+the directory is. The auth set's pending sign-ins table carries the proof in its
+`PasswordProof` column, and a table named per group, or kept in the application's own
+migrations, carries the column as the shipped one does.
 
 One write follows no proof and overwrites on purpose, an operator's removal:
 `RemoveSessionUserPassword` writes whatever the row holds (the store's
@@ -2221,8 +2219,8 @@ is the email address (`session.UsernameIsEmail()`), and the users table takes th
 matching shape:
 
 - **Apart** (the default): the username is chosen, the address is added and verified
-  separately, and sign-in is by username. The auth set's `SessionUserEmail` migration
-  creates the columns as plain columns.
+  separately, and sign-in is by username. The auth set creates the columns as plain
+  columns.
 - **One value** (`UsernameIsEmail()`): the address is the username, derived from it by
   the database so the two cannot diverge. The login page asks for the address, a
   sign-up's username is the address, renaming a user is refused
@@ -2234,7 +2232,7 @@ matching shape:
   names a person by the id of their account, which a rename leaves alone. The store is told the shape when
   the method registers. The users
   table is created with the address columns generated from the username, in place of
-  the migration's first two statements:
+  the auth set's two statements that add `Email` and `NormalizedEmail`:
 
   ```sql
   -- Spanner
@@ -2246,7 +2244,7 @@ matching shape:
   ```
 
   `EmailVerifiedAt`, the unique index on `NormalizedEmail` and the index by username,
-  which carries the address, are as the migration has them. Sign-in by address when the
+  which carries the address, are as the auth set has them. Sign-in by address when the
   two are apart is not offered.
 
 The session read (`Authenticated`) reports `email`, `emailVerified` and, for a user
@@ -2295,10 +2293,9 @@ The session
 read (`Authenticated`) reports `name` when the user holds one, and `UserInfo.Name`
 carries it to the application's handlers.
 
-A users table made before the name existed takes the column from the auth set's
-`SessionNames` migration, which also adds the name an invitation carries to the mail
-links and the name a waiting sign-in's identity asserted to the pending sign-ins, and
-stores the name in the two indexes a list reads without a row of the table.
+The auth set holds the name on the users table, the name an invitation carries on the
+mail links and the name a waiting sign-in's identity asserted on the pending sign-ins,
+and stores the name in the two indexes a list reads without a row of the table.
 
 **The person changes their own username**, signed in: `Auth.ChangeUsername()` takes
 `{"username"}` and answers `{"username"}` as it is kept. There are two rules: no other
@@ -2384,8 +2381,8 @@ changes it.
   `UserInfo.Look` carries it to the application's handlers. A browser applies it once
   the session is checked and keeps a copy of its own for the login page.
 
-A users table made before the look existed takes the two columns, `LookScheme` and
-`LookPalette`, from the auth set's `SessionLooks` migration.
+The auth set holds the look in two columns of the users table, `LookScheme` and
+`LookPalette`.
 
 ### Invitations
 
@@ -3003,14 +3000,14 @@ too, and the answer is `invalid_grant`; the client signs in again. The API has
 (default an hour, thirty days, a year), `WithDeviceCodeLifetime(lifetime,
 pollInterval)` (default ten minutes, five seconds) and `WithDeviceVerificationURL(path)`
 (default `/device`, a path in the application). Tokens and device authorizations live
-in `SessionTokens` and `SessionDeviceCodes` (the shipped migrations `000007` on Spanner
-and `000006` on PostgreSQL; `WithTokensTableName`, `WithDeviceCodesTableName`), keyed
-by the hash of the secret, with the person, the outlet, the kind, the family, the
-name or client, the issue, expiry, last use and revocation (`revoked`, `rotated`,
-`reuse`, `user`); a person's rows go with the person. A token's row is removed 30 days
-after the token expired and a device authorization's a day after it expired (see "Rows
-that are over are removed" under "Schema"); a device code polled after its row is gone
-answers `invalid_grant`, as an unknown code does.
+in `SessionTokens` and `SessionDeviceCodes` (the auth set creates both;
+`WithTokensTableName`, `WithDeviceCodesTableName`), keyed by the hash of the secret,
+with the person, the outlet, the kind, the family, the name or client, the issue,
+expiry, last use and revocation (`revoked`, `rotated`, `reuse`, `user`); a person's rows
+go with the person. A token's row is removed 30 days after the token expired and a
+device authorization's a day after it expired (see "Rows that are over are removed"
+under "Schema"); a device code polled after its row is gone answers `invalid_grant`, as
+an unknown code does.
 
 #### From a command line
 

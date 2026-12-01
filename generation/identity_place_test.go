@@ -12,6 +12,10 @@ import (
 // global scope, and the answers of the role file's grants are a no for any other scope
 // rather than a question put to a method that gives nothing there.
 func Test_prepareIdentity_placeFields(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -64,6 +68,10 @@ func Test_prepareIdentity_placeFields(t *testing.T) {
 // whole application), the method reads its scope from that, and the grants ask each
 // method with the place the scope names.
 func Test_prepareIdentity_placeFieldsWithTenants(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

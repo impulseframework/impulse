@@ -2991,6 +2991,7 @@ export namespace Sorties {
     shipId: 'shipId' as FieldName,
     missionName: 'missionName' as FieldName,
     shipName: 'shipName' as FieldName,
+    pilotUserName: 'pilotUserName' as FieldName,
   };
   export const resourceName = {
     debrief: 'Sorties.debrief' as Resource,

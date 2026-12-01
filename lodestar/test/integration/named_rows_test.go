@@ -248,11 +248,13 @@ func TestNamedRows_aColumnPickedFromAComputedList(t *testing.T) {
 }
 
 // TestNamedRows_aMethodsPickedField holds a method's picked field to the rows its caller can
-// list, before the method runs: the ships a launch names, the squadrons a claim names, and
-// the briefing catalog a briefing is compiled on. A person whose role of the test's own may
-// launch and lists no ship is answered as if the ship were not there, and the mission stays
-// claimed; the flight lead, who lists Anvil's ships, cannot name another sector's ship and
-// launches on one of Anvil's. A person whose role may claim and lists no squadron is
+// list, before the method runs: the ships and the people a launch names, the squadrons a
+// claim names, and the briefing catalog a briefing is compiled on. A person whose role of the
+// test's own may launch and lists no ship is answered as if the ship were not there, and the
+// mission stays claimed; the flight lead, who lists Anvil's ships and Anvil's people, cannot
+// name another sector's ship, nor a pilot who is not one of Anvil's people or is no account
+// at all, and the mission stays claimed; they launch on one of Anvil's ships with one of
+// Anvil's people. A person whose role may claim and lists no squadron is
 // answered the same, and so is the dry run of that claim; a cadet, who lists the
 // squadrons, claims. A marshal who does not hold BriefingClerk, which alone lists the
 // catalog, compiles on no template of it, and compiles the standard sheet; given the role,
@@ -263,18 +265,29 @@ func TestNamedRows_aMethodsPickedField(t *testing.T) {
 	ctx := t.Context()
 	w := &namedRowsWorld{sharingWorld: newSharingWorld(t)}
 
-	launch := func(user accesstypes.User, ship string) (int, []byte) {
-		return w.as(user, http.MethodPost, sectorPath(anvil, "launch-mission"), fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":"lead"}`, missionCorvidID, ship))
+	launch := func(user accesstypes.User, ship, pilot string) (int, []byte) {
+		return w.as(user, http.MethodPost, sectorPath(anvil, "launch-mission"), fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":%q}`, missionCorvidID, ship, pilot))
 	}
+	// A launch's pilot is picked from Anvil's people: pax is one of them, a Cadet there, and
+	// bay is one of Bastion's alone.
+	w.enter("pax")
+	w.seat(ctx, t, "bay", "Pilot", bastion)
 	w.roleOfItsOwn("lark", "MissionLauncher", access.GrantRow{Permission: accesstypes.Execute, Resource: "LaunchMission"})
-	status, body := launch("lark", shipKingfisherID)
+	status, body := launch("lark", shipKingfisherID, w.ids["pax"])
 	w.notThere(status, body, "a launch by a role that lists no ship")
 	if got := readColumn[string](ctx, t, w.db, "Missions", spanner.Key{missionCorvidID}, "StatusId"); got != "claimed" {
 		t.Errorf("the mission's status after the refused launch = %q, want claimed", got)
 	}
-	status, body = launch("lead", shipBastionWatchID)
+	status, body = launch("lead", shipBastionWatchID, w.ids["pax"])
 	w.notThere(status, body, "the flight lead launching on another sector's ship")
-	status, body = launch("lead", shipKingfisherID)
+	status, body = launch("lead", shipKingfisherID, w.ids["bay"])
+	w.notThere(status, body, "the flight lead launching with a pilot who is one of another sector's people alone")
+	status, body = launch("lead", shipKingfisherID, "lead")
+	w.notThere(status, body, "the flight lead launching with a pilot who is no account")
+	if got := readColumn[string](ctx, t, w.db, "Missions", spanner.Key{missionCorvidID}, "StatusId"); got != "claimed" {
+		t.Errorf("the mission's status after the launches with a pilot not of Anvil's people = %q, want claimed", got)
+	}
+	status, body = launch("lead", shipKingfisherID, w.ids["pax"])
 	assertStatus(t, status, http.StatusOK, body)
 
 	claim := fmt.Sprintf(`{"missionId":%q,"squadronId":%q}`, missionHaulerID, squadronHammerID)

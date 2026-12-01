@@ -58,6 +58,10 @@ func losingSQL() string {
 // form picks from. An auth whose directory writes its roles takes none and keeps no
 // groups: its people's roles are one list all the same.
 func Test_prepareIdentity_holdings(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -189,6 +193,10 @@ func Test_prepareIdentity_holdings(t *testing.T) {
 // which list is its rows'. An auth whose schema holds no grants table is written no such
 // list.
 func Test_prepareIdentity_listedRoleGrants(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -244,6 +252,10 @@ func Test_prepareIdentity_listedRoleGrants(t *testing.T) {
 // group's roles with who loses each, a person's roles as one list that names no group to
 // come through, and the taking of a role all the same.
 func Test_prepareIdentity_holdings_noGroups(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -276,6 +288,10 @@ func Test_prepareIdentity_holdings_noGroups(t *testing.T) {
 // the group is kept, in the application's word for a tenant; and the taking names the
 // tenant and picks from the roles that exist in every one.
 func Test_prepareIdentity_holdings_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -364,7 +380,11 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 // TenantsToEnter where the record declares the directory-only switch. The accounts'
 // ManagingTenant points to the tenant record where every outlet of the auth's management
 // serves it, so the list carries the tenant's name; the identities' points to nothing.
-func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) {
+func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	facts := "LockedUntil *time.Time `spanner:\"LockedUntil\"`\n" +
 		" TrustedDevices int64 `spanner:\"TrustedDevices\"`\n" +
 		" // @attribute(managedByTenant)\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
@@ -478,7 +498,11 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) {
 // memberships, places in groups and roles on records are still written: the tenant's list
 // of its people holds each of them, plain. The reads a tenant's people are selected by
 // are as they were.
-func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) {
+func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	named := []string{"@{FORCE_INDEX=Crew", "@{FORCE_INDEX=Members"}
 	// The reads a tenant's people are selected by: by the tenant, not by the person.
 	selected := []string{"FROM CrewUserRoles m\n", "FROM CrewUserRoles@{FORCE_INDEX=_BASE_TABLE} m\n"}
@@ -557,7 +581,11 @@ func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) {
 // each account where the application has a tenant record, so a grant's condition reads
 // the person's facts off the row, and the identities table's declaration where it has
 // none. A tenant's unlink names the tenant's list, as before.
-func Test_prepareIdentity_unlinkNamesTheListedIdentity(t *testing.T) {
+func Test_prepareIdentity_unlinkNamesTheListedIdentity(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Run("a tenant record", func(t *testing.T) {
 		// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 		t.Chdir(t.TempDir())

@@ -58,6 +58,7 @@ func (a *App) LaunchMission() http.HandlerFunc {
 		// before the warning, the transaction and the body.
 		if err := gate.Caller().HoldPicked(ctx, a.ResourceClient(), "LaunchMission",
 			resource.PickedRow{Row: resource.NamedRow{Field: "ShipID", Resource: "Ships", Table: "Ships", KeyColumn: "Id", TenantColumn: "HangarId", TenantPath: []resource.BindingHop{{Table: "Hangars", JoinColumn: "Id", Column: "SectorId"}}}, Value: p.ShipID},
+			resource.PickedRow{Row: resource.NamedRow{Field: "PilotUserID", Resource: "CrewSectorUsers", Table: "CrewSectorUsers", KeyColumn: "Id", TenantColumn: "DomainId", View: true}, Value: p.PilotUserID},
 		); err != nil {
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}

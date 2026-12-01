@@ -296,8 +296,9 @@ every `impulse add`. A regeneration that fails stops `new` before the first comm
 the generator's output and the tree left rendered.
 
 The application's first migration (`schema/migrations/000001_DataChangeEvents.up.sql`)
-creates the change history table. Nothing removes a change record: a new application
-keeps its history forever until its author declares a period.
+creates the change history table and the table a delete's question leaves its token in
+(`DeleteTokens`). Nothing removes a change record: a new application keeps its history
+forever until its author declares a period.
 [The resource package's reference](../../resource/README.md), section 24, says how a
 period is declared and what it does.
 
