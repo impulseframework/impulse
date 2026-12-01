@@ -41,6 +41,13 @@ type (
 	// the method's stored word. The list filters by the session's id, the person's id, the
 	// username, Expired, Live, State, how the session signed in and the last activity, and
 	// lists the most recently used first.
+	{{- if and .SaysWhoManages (.Has "users") }}
+	//
+	// ManagedByTenant and ManagingTenant are the two facts of the person's row in
+	// {{ .ListedUser }}, under the same names (managedByTenant, managingTenant), and say no
+	// {{ .TenantWord }} manages a session that names no account: a session is the account's, so who
+	// may end one is who may manage the account.
+	{{- end }}
 	//
 	// @virtual
 	// @outlet({{ .Outlets }})
@@ -67,13 +74,30 @@ type (
 		AuthenticatedAt *time.Time    ` + "`spanner:\"AuthenticatedAt\"`" + `
 		CreatedAt       time.Time     ` + "`spanner:\"CreatedAt\"`" + `
 		UpdatedAt       time.Time     ` + "`spanner:\"UpdatedAt\" index:\"true\"`" + `
+		{{- if and .SaysWhoManages (.Has "users") }}
+		// @attribute(managedByTenant)
+		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
+		// @attribute(managingTenant)
+		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
+		{{- end }}
 	}
 )
 
+{{ if and .SaysWhoManages (.Has "users") -}}
+// {{ GoCamel .ListedSession }}Query selects the sessions, each with whether it is live,
+// written once in the inner query, its state, which reads it, and who manages the
+// session's account as {{ .ListedUser }} reads it, over the account the session names. The
+// timeout is read as @{{ .SessionTimeoutParam }}, in milliseconds.
+{{ else -}}
 // {{ GoCamel .ListedSession }}Query selects the sessions, each with whether it is live,
 // written once in the inner query, and its state, which reads it. The timeout is read
 // as @{{ .SessionTimeoutParam }}, in milliseconds.
-const {{ GoCamel .ListedSession }}Query = ` + "`" + `
+{{ end -}}
+const {{ GoCamel .ListedSession }}Query = ` + "`" + `{{ if and .SaysWhoManages (.Has "users") }}
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM ({{ end }}
 SELECT
   ls.Id AS Id,
   ls.UserId AS UserId,
@@ -95,7 +119,12 @@ SELECT
   ls.Browser AS Browser,
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
+{{- if and .SaysWhoManages (.Has "users") }}
+  ls.UpdatedAt AS UpdatedAt,
+` + identityManagingTenant + `
+{{- else }}
   ls.UpdatedAt AS UpdatedAt
+{{- end }}
 FROM (
   SELECT
     s.Id AS Id,
@@ -117,6 +146,9 @@ FROM (
 ) ls
 {{- if .Has "users" }}
 LEFT JOIN {{ .Tables.Users }} u ON u.Id = ls.UserId
+{{- end }}
+{{- if and .SaysWhoManages (.Has "users") }}
+) p
 {{- end }}
 ` + "`" + `
 
