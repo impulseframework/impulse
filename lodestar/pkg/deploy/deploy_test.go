@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -202,6 +203,34 @@ func TestAuditRecordsMigration(t *testing.T) {
 		for _, stmt := range statements {
 			if !strings.Contains(string(migration), stmt+";") {
 				t.Errorf("the migration does not carry the statement:\n%s", stmt)
+			}
+		}
+	}
+}
+
+// TestAccessMigration pins the permission tables of each of Lodestar's two auths to the
+// library's statements for them, under the auth's prefix, so that a change of the
+// store's DDL cannot leave the schema's copy behind: an index left as an earlier
+// release rendered it answers every read, and no error shows it.
+func TestAccessMigration(t *testing.T) {
+	t.Parallel()
+
+	migration, err := os.ReadFile("../../schema/migrations/000001_Baseline.up.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	for _, prefix := range []string{"Crew", "Members"} {
+		store, err := spannerstore.New(nil, spannerstore.WithPrefix(prefix))
+		if err != nil {
+			t.Fatalf("spannerstore.New(nil, WithPrefix(%q)) error = %v", prefix, err)
+		}
+		statements := store.DDL()
+		if len(statements) == 0 {
+			t.Fatalf("spannerstore's DDL() under the prefix %q declares no statement", prefix)
+		}
+		for _, stmt := range statements {
+			if !strings.Contains(string(migration), stmt+";") {
+				t.Errorf("the migration does not carry the permission store's statement:\n%s\ncopy the statements of spannerstore's DDL() into it", stmt)
 			}
 		}
 	}
