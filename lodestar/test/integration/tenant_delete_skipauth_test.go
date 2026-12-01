@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -753,6 +754,294 @@ func TestTenantDelete_theAccountsThatGoAndThatStay(t *testing.T) {
 		} else if !readColumn[bool](ctx, t, s.db, "CrewSessions", spanner.Key{session}, "Expired") {
 			t.Errorf("the session %s is not ended after the account was deleted", session)
 		}
+	}
+}
+
+// TestTenantDelete_whatEachPersonHolds proves, on the served stack, that a sector's
+// delete weighs every kind of thing its people hold, in the cases the two tests above do
+// not reach. A person whose one holding in the sector is a role on one of its missions
+// is the sector's alone and goes, with no role on a record left. A person who holds a
+// role on another sector's mission stays and keeps it, and a person with a place in a
+// group of the whole application stays and keeps that place; neither keeps anything in
+// the sector. A person others acted as goes: each of their live sessions is ended, its
+// row left for the timed removal, and the impersonation record that stood on one is
+// ended with it, while a record that had ended already is left as it was. A person who
+// acted as others goes: each impersonation record they hold as an actor of this
+// application is ended, with the live session it stood on, whosever that is, and so is
+// one whose session no row holds; a record whose actor another realm signed in is
+// someone else's, and stands with its session. The question counts the four accounts that
+// go, the founder's among them, and nothing is gone until the delete that says so.
+func TestTenantDelete_whatEachPersonHolds(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s := newServed(ctx, t)
+	hq := newBrowser(t, s, consoleAPI)
+	hq.signIn(ctx, "governor")
+	marshal := newBrowser(t, s, consoleAPI)
+	marshal.signIn(ctx, "marshal")
+
+	const (
+		closer          accesstypes.Role = "SectorCloser"
+		observer        accesstypes.User = "quarry-observer"
+		visitor         accesstypes.User = "quarry-visitor"
+		grouped         accesstypes.User = "quarry-grouped"
+		actedAs         accesstypes.User = "quarry-acted-as"
+		actor           accesstypes.User = "quarry-actor"
+		sectorsResource                  = accesstypes.Resource("Sectors")
+		// watcher is the actor of the records on the sessions of the person acted as: a
+		// username no account carries. outpost is the realm that signed in the actor of
+		// one record, and released what an earlier ending of a record wrote.
+		watcher  = "quarry-watcher"
+		outpost  = "quarry-outpost"
+		released = "Released"
+	)
+	// No role the release ships deletes a sector: the governor is given one that does, as
+	// in the first test of the file.
+	crewManager := s.access.UserManager()
+	global := accesstypes.GlobalPolicyScope()
+	if err := crewManager.AddRole(ctx, global, closer, "Closes a sector the fleet has left."); err != nil {
+		t.Fatalf("access.UserManager.AddRole(%s) error = %v", closer, err)
+	}
+	if err := crewManager.AddRoleGrants(ctx, global, closer, access.GrantRow{Permission: accesstypes.Delete, Resource: sectorsResource}); err != nil {
+		t.Fatalf("access.UserManager.AddRoleGrants(%s) error = %v", closer, err)
+	}
+	governorUser := account(t, "governor")
+	if err := crewManager.AddUserRoles(ctx, global, governorUser, closer); err != nil {
+		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
+	}
+	if d := decisionFor(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
+	}
+
+	// Headquarters invites Quarry's founder, whose first sign-in makes the sector and
+	// seats them as its marshal. Quarry's one mission is written as a row.
+	quarry := foundSector(ctx, t, s, hq, "Quarry", "Near frontier", "2226-11-30", "quarry-founder")
+	quarryScope := accesstypes.DomainPolicyScope(accesstypes.Domain(quarry))
+	anvilScope := accesstypes.DomainPolicyScope(anvil)
+	mission := newID(t)
+	if _, err := s.db.Apply(ctx, []*spanner.Mutation{spanner.InsertMap("Missions", map[string]any{
+		"Id": mission, "SectorId": quarry, "ClientId": clientHalvardID, "KindId": "courier", "Title": "Quarry's first haul", "Hazard": 1,
+		"Fee": *big.NewRat(100, 1), "Deadline": time.Now().Add(24 * time.Hour), "BookedByUserId": string(governorUser), "BookedByName": "governor", "StatusId": "open",
+	})}); err != nil {
+		t.Fatalf("writing Quarry's mission: %v", err)
+	}
+
+	ids := make(map[accesstypes.User]string)
+	for _, name := range []accesstypes.User{observer, visitor, grouped, actedAs, actor} {
+		ids[name] = s.seedCrewAccount(ctx, t, string(name), nil).String()
+	}
+	// sent sends a method's request as the browser's person and holds it to 204.
+	sent := func(b *browser, path, body string) {
+		t.Helper()
+		status, answer := b.do(ctx, http.MethodPost, path, []byte(body))
+		assertStatus(t, status, http.StatusNoContent, answer)
+	}
+	// seated gives the person a Cadet's role in the sector, through the whole fleet's form.
+	seated := func(name accesstypes.User, sector string) {
+		t.Helper()
+		sent(hq, consoleAPI+"/assign-crew-role", `{"userId":"`+ids[name]+`","role":"Cadet","domain":"`+sector+`"}`)
+	}
+
+	// The observer holds a role on Quarry's mission and nothing else: seated in Quarry, given
+	// the role on the mission, then their own role there taken.
+	seated(observer, quarry)
+	sent(hq, sectorPath(quarry, "give-crew-role-on-mission"), `{"recordId":"`+mission+`","userId":"`+ids[observer]+`","role":"MissionObserver"}`)
+	sent(hq, sectorPath(quarry, "remove-crew-sector-role"), `{"userId":"`+ids[observer]+`","role":"Cadet"}`)
+
+	// The visitor is seated in Quarry, and holds a role on a mission of Anvil's and nothing
+	// else in Anvil: seated in Anvil, then Anvil's marshal gives the role on the mission and
+	// takes their own role there.
+	seated(visitor, quarry)
+	seated(visitor, anvil)
+	sent(marshal, sectorPath(anvil, "give-crew-role-on-mission"), `{"recordId":"`+missionHaulerID+`","userId":"`+ids[visitor]+`","role":"MissionObserver"}`)
+	sent(marshal, sectorPath(anvil, "remove-crew-sector-role"), `{"userId":"`+ids[visitor]+`","role":"Cadet"}`)
+
+	// The grouped person has a place in a group of Quarry's and one in a group of the whole
+	// fleet's, each given through the whole fleet's form, and holds nothing else.
+	status, body := hq.do(ctx, http.MethodPost, sectorPath(quarry, "create-crew-sector-group"), []byte(`{"name":"Quarry blasters","description":"Who Quarry calls on to clear the face."}`))
+	assertStatus(t, status, http.StatusOK, body)
+	quarryGroup := cell[string](t, decodeRow(t, body), "id")
+	sent(hq, consoleAPI+"/add-crew-group-member", `{"groupId":"`+quarryGroup+`","userId":"`+ids[grouped]+`"}`)
+	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/create-crew-group", []byte(`{"name":"Fleet surveyors","description":"Headquarters' surveyors, sent where the fleet digs."}`))
+	assertStatus(t, status, http.StatusOK, body)
+	fleetGroup := cell[string](t, decodeRow(t, body), "id")
+	sent(hq, consoleAPI+"/add-crew-group-member", `{"groupId":"`+fleetGroup+`","userId":"`+ids[grouped]+`"}`)
+
+	// The person acted as and the actor each hold a role in Quarry alone.
+	seated(actedAs, quarry)
+	seated(actor, quarry)
+
+	// The sessions and impersonation records, written as rows. live writes a live session
+	// of the person's and answers its id; impersonation is an impersonation record on the
+	// session, its actor the username, signed in by the realm where one is given, acting as
+	// the person, and not ended.
+	live := func(name accesstypes.User) string {
+		t.Helper()
+		session := newID(t)
+		if _, err := s.db.Apply(ctx, []*spanner.Mutation{spanner.InsertMap("CrewSessions", map[string]any{
+			"Id": session, "Username": string(name), "Expired": false, "UserId": ids[name],
+			"CreatedAt": spanner.CommitTimestamp, "UpdatedAt": spanner.CommitTimestamp,
+		})}); err != nil {
+			t.Fatalf("writing a session of %s: %v", name, err)
+		}
+
+		return session
+	}
+	impersonation := func(session, actorName, realm string, as accesstypes.User) map[string]any {
+		row := map[string]any{
+			"SessionId": session, "ActorUsername": actorName, "PrincipalKind": "User", "PrincipalUserId": ids[as], "PrincipalUsername": string(as),
+			"StartedAt": spanner.CommitTimestamp, "ExpiresAt": time.Now().Add(time.Hour),
+		}
+		if realm != "" {
+			row["ActorRealm"] = realm
+		}
+
+		return row
+	}
+	// The person acted as has three live sessions: the first under a record that has not
+	// ended, the second under none, the third under a record that ended earlier.
+	actedOn, plain, endedOn := live(actedAs), live(actedAs), live(actedAs)
+	endedAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	endedRecord := impersonation(endedOn, watcher, "", actedAs)
+	endedRecord["EndedAt"], endedRecord["EndReason"] = endedAt, released
+	// The actor holds three records, none ended: one on a live session of the visitor's,
+	// one on a session no row holds, and one signed in by another realm, on a live session
+	// of the grouped person's.
+	visitorSession, goneSession, groupedSession := live(visitor), newID(t), live(grouped)
+	if _, err := s.db.Apply(ctx, []*spanner.Mutation{
+		spanner.InsertMap("CrewSessionImpersonations", impersonation(actedOn, watcher, "", actedAs)),
+		spanner.InsertMap("CrewSessionImpersonations", endedRecord),
+		spanner.InsertMap("CrewSessionImpersonations", impersonation(visitorSession, string(actor), "", visitor)),
+		spanner.InsertMap("CrewSessionImpersonations", impersonation(goneSession, string(actor), "", visitor)),
+		spanner.InsertMap("CrewSessionImpersonations", impersonation(groupedSession, string(actor), outpost, grouped)),
+	}); err != nil {
+		t.Fatalf("writing the impersonation records: %v", err)
+	}
+
+	// Before the delete each person holds what the test gave them.
+	if roles := rolesHeldIn(ctx, t, crewManager, accesstypes.User(ids[observer]), quarryScope); len(roles) != 0 {
+		t.Fatalf("the observer holds %v in Quarry before the delete, want nothing but the role on its mission", roles)
+	}
+	for _, name := range []accesstypes.User{observer, visitor} {
+		if n := rowsWhere(ctx, t, s, "CrewRecordUserRoles", "UserId", ids[name]); n != 1 {
+			t.Fatalf("%s holds %d role(s) on a record before the delete, want the one", name, n)
+		}
+	}
+	if roles := rolesHeldIn(ctx, t, crewManager, accesstypes.User(ids[visitor]), anvilScope); len(roles) != 0 {
+		t.Fatalf("the visitor holds %v in Anvil before the delete, want nothing but the role on its mission", roles)
+	}
+	if n := rowsWhere(ctx, t, s, "CrewGroupMembers", "UserId", ids[grouped]); n != 2 {
+		t.Fatalf("the grouped person has %d place(s) before the delete, want the two", n)
+	}
+	// standing fails the test unless each of the five accounts stands.
+	standing := func(after string) {
+		t.Helper()
+		for _, name := range []accesstypes.User{observer, visitor, grouped, actedAs, actor} {
+			if !crewAccountExists(t, s.db, ids[name]) {
+				t.Errorf("the account of %s is gone %s, want it standing", name, after)
+			}
+		}
+	}
+	standing("before the delete")
+
+	// Quarry is disabled, and the delete that does not say it takes what is under the
+	// sector is asked the question, which counts the four accounts that go: the
+	// observer's, the person acted as's, the actor's and the founder's. Nothing is gone.
+	setSectorDisabled(ctx, t, hq, quarry, true)
+	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+quarry+`"}]`))
+	assertStatus(t, status, http.StatusPreconditionRequired, body)
+	if got := refusalMessage(t, body); !strings.Contains(got, " 4 accounts") {
+		t.Errorf("the question = %q, want it to count 4 accounts", got)
+	}
+	standing("after the question")
+
+	// The delete that says so, on the question's token.
+	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+quarry+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
+	assertStatus(t, status, http.StatusOK, body)
+
+	// The observer goes, and no role on a record names them.
+	if crewAccountExists(t, s.db, ids[observer]) {
+		t.Error("the account of the observer still exists, want it deleted with the sector: a role on its mission was all they held")
+	}
+	if n := rowsWhere(ctx, t, s, "CrewRecordUserRoles", "UserId", ids[observer]); n != 0 {
+		t.Errorf("the observer holds %d role(s) on a record after the delete, want none", n)
+	}
+
+	// The visitor stays, with the role on Anvil's mission and nothing in Quarry.
+	if !crewAccountExists(t, s.db, ids[visitor]) {
+		t.Error("the account of the visitor is gone, want it standing: they hold a role on a mission of Anvil's")
+	}
+	if n := rowsWhere(ctx, t, s, "CrewRecordUserRoles", "UserId", ids[visitor]); n != 1 {
+		t.Errorf("the visitor holds %d role(s) on a record after the delete, want the one on Anvil's mission", n)
+	}
+	if roles := rolesHeldIn(ctx, t, crewManager, accesstypes.User(ids[visitor]), quarryScope); len(roles) != 0 {
+		t.Errorf("the visitor holds %v in the deleted sector, want nothing", roles)
+	}
+
+	// The grouped person stays, with the place in the fleet's group and none in Quarry's.
+	if !crewAccountExists(t, s.db, ids[grouped]) {
+		t.Error("the account of the grouped person is gone, want it standing: they have a place in a group of the whole fleet's")
+	}
+	if n := rowsWhere(ctx, t, s, "CrewGroupMembers", "GroupId", fleetGroup); n != 1 {
+		t.Errorf("the fleet's group holds %d place(s) after the delete, want the grouped person's", n)
+	}
+	if n := rowsWhere(ctx, t, s, "CrewGroupMembers", "GroupId", quarryGroup); n != 0 {
+		t.Errorf("the deleted sector's group holds %d place(s) after the delete, want none", n)
+	}
+
+	// ended fails the test unless the session's row stands, ended; recordEnded reads
+	// whether the record on the session has ended.
+	ended := func(whose, session string) {
+		t.Helper()
+		if n := rowsWhere(ctx, t, s, "CrewSessions", "Id", session); n != 1 {
+			t.Errorf("%s session %s: %d row(s) after the delete, want the row left for the timed removal", whose, session, n)
+		} else if !readColumn[bool](ctx, t, s.db, "CrewSessions", spanner.Key{session}, "Expired") {
+			t.Errorf("%s session %s is not ended after the delete", whose, session)
+		}
+	}
+	recordEnded := func(session string) bool {
+		t.Helper()
+
+		return readColumn[spanner.NullTime](ctx, t, s.db, "CrewSessionImpersonations", spanner.Key{session}, "EndedAt").Valid
+	}
+
+	// The person acted as goes: each session is ended, the record that stood on one is
+	// ended with it, and the record that ended earlier is as it was.
+	if crewAccountExists(t, s.db, ids[actedAs]) {
+		t.Error("the account of the person acted as still exists, want it deleted with the sector")
+	}
+	for _, session := range []string{actedOn, plain, endedOn} {
+		ended("the person acted as's", session)
+	}
+	if !recordEnded(actedOn) {
+		t.Error("the impersonation record on the person acted as's session is not ended after the delete")
+	}
+	if got := readColumn[spanner.NullTime](ctx, t, s.db, "CrewSessionImpersonations", spanner.Key{endedOn}, "EndedAt"); !got.Valid || !got.Time.Equal(endedAt) {
+		t.Errorf("the record that ended earlier ended at %v after the delete, want %v as it was", got, endedAt)
+	}
+	if got := readColumn[spanner.NullString](ctx, t, s.db, "CrewSessionImpersonations", spanner.Key{endedOn}, "EndReason"); got.StringVal != released {
+		t.Errorf("the record that ended earlier ended for %v after the delete, want %q as it was", got, released)
+	}
+
+	// The actor goes: the records they held as an actor of this application are ended, with
+	// the visitor's session under one, and the record another realm's actor holds stands,
+	// with the grouped person's session under it.
+	if crewAccountExists(t, s.db, ids[actor]) {
+		t.Error("the account of the actor still exists, want it deleted with the sector")
+	}
+	if !recordEnded(visitorSession) {
+		t.Error("the actor's record on the visitor's session is not ended after the delete")
+	}
+	ended("the visitor's", visitorSession)
+	if !recordEnded(goneSession) {
+		t.Error("the actor's record on a session no row holds is not ended after the delete")
+	}
+	if recordEnded(groupedSession) {
+		t.Error("the record another realm's actor holds on the grouped person's session is ended after the delete, want it standing: it names someone else")
+	}
+	if readColumn[bool](ctx, t, s.db, "CrewSessions", spanner.Key{groupedSession}, "Expired") {
+		t.Error("the grouped person's session is ended after the delete, want it live")
 	}
 }
 
