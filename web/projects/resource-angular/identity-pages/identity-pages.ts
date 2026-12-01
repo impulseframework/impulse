@@ -17,6 +17,7 @@ import {
   ConfigElement,
   field,
   FieldName,
+  ListLink,
   ListPermission,
   listViewConfig,
   ListViewConfig,
@@ -881,16 +882,17 @@ class SideBuilder {
 
   /**
    * Every session of the Auth's people, each with End the session: the whole application's
-   * alone. Where the server says each session's state in one word (the list has `state`),
-   * the page opens on the live sessions and a row says whose the session is, how it signed
-   * in, the browser, marking the session the reader is using, and its state, by which the
-   * list filters (Live, Timed out, Ended); the username opens the account where the
-   * person's id names the list of the accounts. Otherwise a row says whether the session
-   * ended.
+   * alone. A tenant's side names its people's sessions too, for the list under a person,
+   * and gets no page of them. Where the server says each session's state in one word (the
+   * list has `state`), the page opens on the live sessions and a row says whose the
+   * session is, how it signed in, the browser, marking the session the reader is using,
+   * and its state, by which the list filters (Live, Timed out, Ended); the username opens
+   * the account where the person's id names the list of the accounts. Otherwise a row
+   * says whether the session ended.
    */
   sessions(): RootConfig | undefined {
     const { lists } = this.side;
-    if (!lists.sessions) {
+    if (!lists.sessions || this.tenant) {
       return undefined;
     }
     const resource = lists.sessions as Resource;
@@ -1882,13 +1884,14 @@ class SideBuilder {
   }
 
   /**
-   * A person's live sessions, under the person's row: the whole application's alone. The
-   * list is the sessions the server says are live, each with how it signed in and its
-   * browser where the list says them, the session the reader is using marked, and under it
-   * a link opens the Sessions page filtered by the person's username, where every session
-   * of theirs is. Where the
-   * server's list does not say which are live (a description from before it did), the list
-   * is every session, as it was.
+   * A person's live sessions, under the person's row, on both sides. The list is the
+   * sessions the server says are live, each with how it signed in and its browser where
+   * the list says them, the session the reader is using marked, and End the session on
+   * each row. On the whole application's side a link under it opens the Sessions page
+   * filtered by the person's username, where every session of theirs is; a tenant has no
+   * Sessions page, so a tenant's list has no link, and its empty list says what is shown,
+   * not what is. Where the server's list does not say which are live (a description from
+   * before it did), the list is every session, as it was.
    */
   private sessionsOf(): ChildResourceConfig | undefined {
     const { lists } = this.side;
@@ -1910,6 +1913,17 @@ class SideBuilder {
       });
     }
     const sessionsPage = this.route('sessions', 'sessions');
+    const allSessions = (person: RecordData | undefined): ListLink | undefined => {
+      const username = person?.['username'];
+      if (typeof username !== 'string' || username === '') {
+        return undefined;
+      }
+      return {
+        label: `All of ${username}'s sessions`,
+        route: sessionsPage,
+        ...filterLink([{ field: 'username', operator: 'eq', value: username }], this.resourceMeta(resource)),
+      };
+    };
     return listViewConfig({
       title: 'Live sessions',
       primaryResource: resource,
@@ -1918,24 +1932,17 @@ class SideBuilder {
       filter: () => 'live:eq:true',
       showViewButton: false,
       collapsible: false,
-      emptyMessage: 'This person has no live session.',
+      // A role file may keep a person's sessions from a tenant's reader, so an empty list
+      // there says what is shown, not what is.
+      emptyMessage: this.tenant ? 'No live session is shown here.' : 'This person has no live session.',
       listColumns: [
         ...this.sessionDetails(resource),
         ...this.columns(resource, sessionColumns),
         // Read with each row and not drawn: the Browser cell marks the reader's own by it.
         ...(this.has(resource, 'browser') && this.has(resource, 'id') ? [{ id: 'id' as FieldName, hidden: true }] : []),
       ],
-      more: (person) => {
-        const username = person?.['username'];
-        if (typeof username !== 'string' || username === '') {
-          return undefined;
-        }
-        return {
-          label: `All of ${username}'s sessions`,
-          route: sessionsPage,
-          ...filterLink([{ field: 'username', operator: 'eq', value: username }], this.resourceMeta(resource)),
-        };
-      },
+      // A tenant has no Sessions page to link to.
+      more: this.tenant ? undefined : allSessions,
       rowMethods: this.onSession(),
       elements: [],
     });

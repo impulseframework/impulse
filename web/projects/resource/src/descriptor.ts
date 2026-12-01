@@ -308,8 +308,9 @@ export interface IdentityRecordSharing {
  * (one row for each role a person holds); the identities linked to them; the ways each
  * signs in (their password and the identities that can sign them in, as the server
  * judges it, listed for one person at a time); the invitations (a tenant's) or every
- * mailed link (the whole application's); and, for the whole application alone, the
- * sessions, the names whose sign-in is being counted or is locked, the Auth's sign-in
+ * mailed link (the whole application's); the sessions (on a tenant's side, those of the
+ * tenant's people); and, for the whole application alone, the names whose sign-in is
+ * being counted or is locked, the Auth's sign-in
  * methods (each invite only or open to sign-up), in an application without tenants
  * the roles a person who signs up may be given, and, for the Auth whose people make the
  * application's tenants, the invitations that make a tenant and still stand. Where the Auth keeps groups of people,
@@ -347,6 +348,11 @@ export interface IdentityLists {
    */
   readonly signInWays?: string;
   readonly invitations?: string;
+  /**
+   * The sessions of the Auth's people. The whole application's side has a Sessions page
+   * over the list; a tenant's side names the list, of its own people's sessions, for a
+   * person's page alone.
+   */
   readonly sessions?: string;
   /**
    * The auth's bearer tokens, each with whether it is live: the list a person's page shows

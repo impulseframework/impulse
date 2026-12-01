@@ -150,6 +150,22 @@ const metas: Record<string, ResourceMeta> = {
     'managedHere',
     'managedByAnotherDirectory',
   ),
+  // A tenant's list of its people's sessions, each with whether it is live.
+  CrewSectorSessions: fields(
+    'id',
+    'domainId',
+    'userId',
+    'live',
+    'signedInWith',
+    'browser',
+    'authenticatedAt',
+    'createdAt',
+    'updatedAt',
+    'heldElsewhere',
+    'heldGlobally',
+    'managedHere',
+    'managedByAnotherDirectory',
+  ),
   // How a person signs in: the password and the identities that count, as the server judges it.
   CrewSignInWays: fields('userId', 'way', 'password', 'method', 'connection', 'through'),
   CrewSectorSignInWays: fields(
@@ -241,6 +257,7 @@ const crew: IdentityDescriptor = {
         rolesToGive: 'CrewSectorRoles',
         identities: 'CrewSectorIdentities',
         invitations: 'CrewSectorInvitations',
+        sessions: 'CrewSectorSessions',
         tokens: 'CrewSectorTokens',
       },
       methods: {
@@ -253,6 +270,7 @@ const crew: IdentityDescriptor = {
         delete: 'DeleteCrewSectorUser',
         setName: 'SetCrewSectorUserName',
         unlinkIdentity: 'UnlinkCrewSectorSessionIdentity',
+        endSession: 'EndCrewSectorSession',
         revokeToken: 'RevokeCrewSectorSessionToken',
         revokeUserTokens: 'RevokeCrewSectorUserTokens',
       },
@@ -1411,7 +1429,12 @@ describe("identityPages, a tenant's side", () => {
     ]);
     // The method's warning is the question before the role goes, in the server's words.
     expect(presentation(roles.rowMethods, 'RemoveCrewSectorRole').confirm).toBeUndefined();
-    expect(children(people).map((child) => child.title)).toEqual(['Roles held here', 'Sign-in identities', 'API keys']);
+    expect(children(people).map((child) => child.title)).toEqual([
+      'Roles held here',
+      'Sign-in identities',
+      'Live sessions',
+      'API keys',
+    ]);
   });
 
   it("offers Give a role above the list of the roles a person holds here, run against the person's row", () => {
@@ -2192,6 +2215,79 @@ describe('identityPages, the sessions where the server says which are live', () 
   });
 });
 
+// A tenant's side lists a person's live sessions too, each with End the session, and no
+// link under them: a tenant has no Sessions page.
+describe("identityPages, a person's live sessions on a tenant's side", () => {
+  const liveMeta = (resource: Resource): ResourceMeta =>
+    resource === 'CrewSessions'
+      ? fields('id', 'userId', 'username', 'expired', 'live', 'browser', 'authenticatedAt', 'updatedAt')
+      : metas[resource];
+  // A description of its own: the pages are made once for each description.
+  const liveDescriptor = { ...descriptor } as ApiDescriptor;
+  const liveOf = (scope: 'global' | 'domain'): ListViewConfig => {
+    const found = children(identityPages(liveDescriptor, liveMeta, { auth: 'Crew', scope })[0]).find(
+      (child) => child.title === 'Live sessions',
+    );
+    if (!found) {
+      throw new Error('no list of live sessions');
+    }
+    return found;
+  };
+
+  it("lists a person's live sessions on a tenant's side", () => {
+    const [people] = identityPages(liveDescriptor, liveMeta, { auth: 'Crew', scope: 'domain' });
+    const titles = children(people).map((child) => child.title);
+    // After the sign-in identities and before the API keys, as on the whole application's side.
+    expect(titles.indexOf('Live sessions')).toBe(titles.indexOf('Sign-in identities') + 1);
+    expect(titles.indexOf('API keys')).toBe(titles.indexOf('Live sessions') + 1);
+    const live = liveOf('domain');
+    expect([live.title, live.primaryResource, live.parentRelation, live.showViewButton]).toEqual([
+      'Live sessions',
+      'CrewSectorSessions',
+      { parentKey: 'id', childKey: 'userId' },
+      false,
+    ]);
+    // The list's own filter, sent beside the one by the person's id.
+    expect(live.filter({ id: 'u-1', username: 'ada' })).toBe('live:eq:true');
+    expect(visibleColumns(live)).toEqual([
+      ['signedInWith', 'Signed in with'],
+      ['browser', 'Browser'],
+      ['authenticatedAt', 'Signed in'],
+      ['updatedAt', 'Last active'],
+    ]);
+    // Read with each row and not drawn: the Browser cell marks the reader's own by it.
+    expect(hiddenColumns(live)).toEqual(['id']);
+    expect(methodsOf(live.rowMethods)).toEqual([['EndCrewSectorSession', 'End the session']]);
+    // A tenant has no Sessions page to link to.
+    expect(live.more).toBeUndefined();
+  });
+
+  it('says a tenant shows no live session', () => {
+    expect(liveOf('global').emptyMessage).toBe('This person has no live session.');
+    // A role file may keep a person's sessions from a tenant's reader: the sentence says what is shown, not what is.
+    expect(liveOf('domain').emptyMessage).toBe('No live session is shown here.');
+  });
+
+  it("builds no Sessions page on a tenant's side that names its people's sessions", () => {
+    const domain = identityPages(liveDescriptor, liveMeta, { auth: 'Crew', scope: 'domain' });
+    expect(domain.map((page) => page.page?.label)).not.toContain('Sessions');
+    const sessionRoutes = (scope: 'global' | 'domain'): string[] =>
+      identityRoutes(liveDescriptor, liveMeta, { auth: 'Crew', scope })
+        .map((route) => route.path ?? '')
+        .filter((path) => path.endsWith('crew-sessions'));
+    expect(sessionRoutes('domain')).toEqual([]);
+    expect(
+      identityMenuPages(liveDescriptor, liveMeta, { auth: 'Crew', scope: 'domain' }).map((page) => page.label),
+    ).not.toContain('Sessions');
+    // The whole application's Sessions page stands, and a tenant's person page keeps its list.
+    expect(sessionRoutes('global')).toEqual(['crew-sessions']);
+    expect(
+      identityMenuPages(liveDescriptor, liveMeta, { auth: 'Crew', scope: 'global' }).map((page) => page.label),
+    ).toContain('Sessions');
+    expect(children(domain[0]).map((child) => child.title)).toContain('Live sessions');
+  });
+});
+
 // Where the application issues the Auth's people tokens (the side names `tokens`), a
 // person's page lists their API keys, the tokens the server says are live, on both sides,
 // in the words of the person's own API keys page, with Revoke on each and Revoke all
@@ -2241,11 +2337,11 @@ describe("identityPages, a person's API keys", () => {
       expect([columnOf(listed, id).sortable, columnOf(listed, id).filterable]).toEqual([false, false]);
     }
     expect(listed.more).toBeUndefined();
-    // On a tenant's side, which has no sessions, it follows the sign-in identities.
+    // On a tenant's side it follows the live sessions, which follow the sign-in identities.
     const titles = children(identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'domain' })[0]).map(
       (child) => child.title,
     );
-    expect(titles.indexOf('API keys')).toBe(titles.indexOf('Sign-in identities') + 1);
+    expect(titles.indexOf('API keys')).toBe(titles.indexOf('Sign-in identities') + 2);
     expect(keys('domain').primaryResource).toBe('CrewSectorTokens');
   });
 
@@ -3694,6 +3790,7 @@ describe('identityPages, an Auth that keeps groups', () => {
       ['Roles held here', 'This person holds no role here.'],
       ['Roles held here through a group', 'No role comes to this person through a group.'],
       ['Sign-in identities', 'No directory sign-in is shown here.'],
+      ['Live sessions', 'No live session is shown here.'],
       ['API keys', 'No API key is shown here.'],
     ]);
     for (const page of [global[1], domain[1]]) {
