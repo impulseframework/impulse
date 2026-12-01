@@ -2434,6 +2434,17 @@ describe('a list and the width of its frame', () => {
     let scale: number;
     /** The length the list's stylesheet gives its rule, which a browser lays out and jsdom does not. */
     const ruleLength = 100;
+    /** How wide the list's space rule is laid out: a character's width unless a case says. */
+    let spaceRule: number;
+    /** How many times the space rule's drawn width was read. */
+    let spaceReads: number;
+    /**
+     * The elements whose text a case draws in a box of so many pixels, over as many lines as
+     * that takes, as a browser draws a text that wraps; every other text is on one line.
+     */
+    let boxed: Map<Element, number>;
+    /** How far below the one before it a line of a text drawn in a box starts. */
+    const lineHeight = 20;
     /** How wide the characters a range over part of a text takes in are laid out, on one line. */
     const wordOf = (range: Range): number => (range.endOffset - range.startOffset) * character * wider;
     /** How wide the box of an icon is laid out, whatever is drawn in it: a check's, any other icon's, and nothing for what is no icon. */
@@ -2447,6 +2458,67 @@ describe('a list and the width of its frame', () => {
     const asDrawn = (length: number): number => {
       return scale === 1 ? length : Math.fround(length * scale);
     };
+    /**
+     * How wide what an element holds is laid out on one line: an icon's box, with its
+     * letters where it is drawn as the letters of its name; the box of a line set on its
+     * own with the line's text; any other text's characters.
+     */
+    const oneLineOf = (drawn: Element): number => {
+      const icon = drawn.querySelector('mat-icon');
+      const letters = (drawn.textContent ?? '').trim().length * character * wider;
+      return icon
+        ? Math.max(iconBox(icon), iconsAsLetters ? letters : 0)
+        : drawn.querySelector('.cell-line')
+          ? Math.max(lineBox, letters)
+          : letters;
+    };
+    /** A word of a text drawn in a box: the text it is in, where it starts there, and its pieces, each on its line. */
+    interface LaidWord {
+      node: Node;
+      at: number;
+      pieces: { line: number; width: number }[];
+    }
+    /**
+     * A text drawn in a box so many pixels wide, as a browser draws a text that wraps: its
+     * words laid one after another, a space as wide as the space rule between two words on
+     * a line and none at a line's end; a word that does not fit after the last on its line
+     * begins the next, and a word longer than the box is drawn in pieces, each on a line of
+     * its own. Answers how wide each line is, and each word (its text and where it starts
+     * there) with its pieces, each on its line.
+     */
+    const layOut = (drawn: Element, box: number): { lines: number[]; words: LaidWord[] } => {
+      const lines = [0];
+      const words: LaidWord[] = [];
+      const walker = document.createTreeWalker(drawn, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const text = node.textContent ?? '';
+        const runs = /\S+/g;
+        for (let run = runs.exec(text); run !== null; run = runs.exec(text)) {
+          const word: LaidWord = { node, at: run.index, pieces: [] };
+          let left = run[0].length * character * wider;
+          if (lines[lines.length - 1] > 0) {
+            if (lines[lines.length - 1] + spaceRule + left <= box) {
+              lines[lines.length - 1] += spaceRule;
+            } else {
+              lines.push(0);
+            }
+          }
+          for (;;) {
+            const line = lines.length - 1;
+            const piece = Math.min(left, box - lines[line]);
+            word.pieces.push({ line, width: piece });
+            lines[line] += piece;
+            left -= piece;
+            if (left <= 0) {
+              break;
+            }
+            lines.push(0);
+          }
+          words.push(word);
+        }
+      }
+      return { lines, words };
+    };
 
     beforeEach(() => {
       reads = 0;
@@ -2455,6 +2527,9 @@ describe('a list and the width of its frame', () => {
       startsFont = false;
       iconsAsLetters = false;
       lineBox = 0;
+      spaceRule = character;
+      spaceReads = 0;
+      boxed = new Map();
       placed = new Map();
       told = new Map();
       fonts = {
@@ -2484,20 +2559,36 @@ describe('a list and the width of its frame', () => {
         }
         // What a range over what an element holds takes in, as a browser has it: the box
         // of each element in it and the line of each text in it, an icon's letters with
-        // its box and the box of a line set on its own with the line's text.
+        // its box and the box of a line set on its own with the line's text. A text drawn
+        // in a box is as wide as its widest line.
         const drawn = this.startContainer as HTMLElement;
-        const icon = drawn.querySelector('mat-icon');
-        const letters = (drawn.textContent ?? '').trim().length * character * wider;
-        const width = icon
-          ? Math.max(iconBox(icon), iconsAsLetters ? letters : 0)
-          : drawn.querySelector('.cell-line')
-            ? Math.max(lineBox, letters)
-            : letters;
+        const box = boxed.get(drawn);
+        const width = box === undefined ? oneLineOf(drawn) : Math.max(...layOut(drawn, box).lines);
         return { width: asDrawn(width) } as DOMRect;
       };
-      // Each piece of a word broken over lines is a box of its own, as wide as the column's
-      // text at the library's width, the last what is left.
       ranges.getClientRects = function (this: Range): DOMRectList {
+        const boxes = (pieces: { line: number; width: number }[]): DOMRectList => {
+          return pieces.map(({ line, width }) => {
+            return { width: asDrawn(width), top: asDrawn(line * lineHeight) } as DOMRect;
+          }) as unknown as DOMRectList;
+        };
+        // What an element holds: one box a line, each at a height of its own; on one line
+        // unless a case draws it in a box.
+        if (this.startContainer.nodeType !== Node.TEXT_NODE) {
+          const drawn = this.startContainer as HTMLElement;
+          const box = boxed.get(drawn);
+          const lines = box === undefined ? [oneLineOf(drawn)] : layOut(drawn, box).lines;
+          return boxes(lines.map((width, line) => ({ line, width })));
+        }
+        // A word of a text drawn in a box: its pieces, each on its line.
+        const container = this.startContainer;
+        const holder = Array.from(boxed.keys()).find((drawn) => drawn.contains(container));
+        if (holder !== undefined) {
+          const { words } = layOut(holder, boxed.get(holder) as number);
+          return boxes(words.find((word) => word.node === container && word.at === this.startOffset)?.pieces ?? []);
+        }
+        // Each piece of a word broken over lines is a box of its own, as wide as the column's
+        // text at the library's width, the last what is left.
         const pieces: DOMRect[] = [];
         for (let left = wordOf(this); left > 0; left -= text - aroundCell) {
           pieces.push({ width: asDrawn(Math.min(left, text - aroundCell)) } as DOMRect);
@@ -2527,9 +2618,14 @@ describe('a list and the width of its frame', () => {
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
         this: HTMLElement,
       ): DOMRect {
+        if (this.classList.contains('space-rule')) {
+          spaceReads++;
+        }
         const laid = this.classList.contains('scale-rule')
           ? { left: 0, right: ruleLength }
-          : (placed.get(this) ?? { left: 0, right: this.closest('td') ? iconBox(this) : 0 });
+          : this.classList.contains('space-rule')
+            ? { left: 0, right: spaceRule }
+            : (placed.get(this) ?? { left: 0, right: this.closest('td') ? iconBox(this) : 0 });
         const at = { left: asDrawn(laid.left), right: asDrawn(laid.right) };
         return { ...at, width: at.right - at.left, top: 0, bottom: 0, height: 0 } as DOMRect;
       });
@@ -2589,6 +2685,11 @@ describe('a list and the width of its frame', () => {
     const shorter = { name: 'Tugs', description: 'None.', enabled: false, changedBy: 'mo' };
 
     describe('the narrowest a column of text goes', () => {
+      // Every text here is on one line, and is read as it always was: the space rule is not read.
+      afterEach(() => {
+        expect(spaceReads).toBe(0);
+      });
+
       it("is what its heading and the longest value it shows need, with the cell's padding and line and two pixels to spare", async () => {
         await plain();
         frameIs(phone);
@@ -3449,6 +3550,11 @@ describe('a list and the width of its frame', () => {
     });
 
     describe('reading what is drawn', () => {
+      // Every text here is on one line, and is read as it always was: the space rule is not read.
+      afterEach(() => {
+        expect(spaceReads).toBe(0);
+      });
+
       it('reads once when the list is first laid out, and nothing more for a frame that only changes width', async () => {
         await plain();
         expect(reads).toBe(0);
@@ -3999,6 +4105,140 @@ describe('a list and the width of its frame', () => {
         expect(drawn()).toBe(true);
         // "Commendations" under "Flag".
         expect(widths()[0]).toBe(`${name}px`);
+      });
+    });
+
+    // A browser draws a text over several lines where its column wraps its words, and a
+    // heading over two where it has too little room: the box around the text is then no
+    // wider than the room it was drawn in, wherever its lines happened to break. The list
+    // reads what the text takes on one line all the same: its words, each as it is drawn,
+    // and a space, as wide as the list's space rule, between each two.
+    describe('a text drawn over several lines', () => {
+      /** "Covers the desk": fifteen characters, three words. */
+      const desk = cellOf(15);
+      /** A list whose What column wraps its words, holding these values, beside a Reason column with none. */
+      const listOf = async (values: string[]): Promise<void> => {
+        const fixture = TestBed.createComponent(AppGridComponent);
+        fixture.componentRef.setInput(
+          'rowData',
+          values.map((what) => ({ what, reason: '' })),
+        );
+        fixture.componentRef.setInput('columnDefs', [{ id: 'what', wraps: true }, { id: 'reason' }]);
+        element = fixture.nativeElement as HTMLElement;
+        detect = (): void => fixture.detectChanges();
+        give = (name, value): void => fixture.componentRef.setInput(name, value);
+        leave = (): void => fixture.destroy();
+        await settle(fixture);
+      };
+      /** How many lines what an element holds is drawn over. */
+      const linesOf = (drawn: Element): number => {
+        const range = document.createRange();
+        range.selectNodeContents(drawn);
+        return range.getClientRects().length;
+      };
+
+      it('needs what it needs on one line, wherever its lines broke', async () => {
+        // Its lines broken at spaces, two words on the first; and every word on a line of its own.
+        for (const [box, lines] of [
+          [90, 2],
+          [50, 3],
+        ]) {
+          await listOf(['Covers the desk']);
+          boxed.set(cells(0)[0], box);
+          expect(linesOf(cells(0)[0])).toBe(lines);
+          frameIs(100);
+
+          expect(widths()[0]).toBe(`${desk}px`);
+          leave();
+        }
+        // A word longer than its box, drawn in pieces: "Extraordinary", thirteen characters,
+        // in a box of 60, and "go" on a line after it.
+        await listOf(['Extraordinary go']);
+        boxed.set(cells(0)[0], 60);
+        expect(linesOf(cells(0)[0])).toBe(3);
+        frameIs(100);
+
+        expect(widths()[0]).toBe(`${cellOf(16)}px`);
+      });
+
+      it("reads how wide a space is off the list's rule, once in a pass", async () => {
+        spaceRule = 5;
+        await listOf(['Covers the desk', 'Holds the bay']);
+        boxed.set(cells(0)[0], 50);
+        boxed.set(cells(1)[0], 50);
+        expect([linesOf(cells(0)[0]), linesOf(cells(1)[0])]).toEqual([3, 3]);
+        frameIs(100);
+
+        // Thirteen characters of words and two spaces of five: 141.
+        expect(widths()[0]).toBe(`${13 * character + 2 * 5 + aroundCell + spare}px`);
+        expect(spaceReads).toBe(1);
+      });
+
+      it('needs what it is laid out at, not what it is drawn at', async () => {
+        scale = 0.8;
+        await listOf(['Covers the desk']);
+        boxed.set(cells(0)[0], 50);
+        expect(linesOf(cells(0)[0])).toBe(3);
+        frameIs(100);
+
+        expect(widths()[0]).toBe(`${desk}px`);
+      });
+
+      it('reads a line of a cell drawn a line each, itself drawn over two lines, by what the line needs on one', async () => {
+        const fixture = TestBed.createComponent(AppGridComponent);
+        fixture.componentRef.setInput('rowData', [{ name: 'Ada', roles: ['Reader', 'Deck warden'] }]);
+        fixture.componentRef.setInput('columnDefs', [
+          { id: 'name' },
+          { id: 'roles', lines: true, wraps: true },
+          { id: 'more' },
+        ]);
+        element = fixture.nativeElement as HTMLElement;
+        detect = (): void => fixture.detectChanges();
+        await settle(fixture);
+        const line = cells(0)[1].querySelectorAll('.cell-line')[1];
+        expect(line.textContent).toBe('Deck warden');
+        boxed.set(line, 50);
+        expect(linesOf(line)).toBe(2);
+        frameIs(100);
+
+        // "Deck warden" is eleven characters.
+        expect(widths()[1]).toBe(`${cellOf(11)}px`);
+      });
+
+      it("reads a heading's words drawn over two lines by what they need on one, with the room of the marks beside them", async () => {
+        const fixture = TestBed.createComponent(AppGridComponent);
+        fixture.componentRef.setInput('rowData', [{ changedWhen: 'today', more: '' }]);
+        fixture.componentRef.setInput('columnDefs', [{ id: 'changedWhen', header: 'Changed when' }, { id: 'more' }]);
+        element = fixture.nativeElement as HTMLElement;
+        detect = (): void => fixture.detectChanges();
+        await settle(fixture);
+        const words = headers()[0].querySelector('.col-header') as HTMLElement;
+        expect(words.textContent?.trim()).toBe('Changed when');
+        // One word to a line in a box of 64.
+        boxed.set(words, 64);
+        expect(linesOf(words)).toBe(2);
+        frameIs(100);
+
+        expect(widths()[0]).toBe(`${headingOf(12)}px`);
+        expect(headingOf(12)).toBe(127);
+      });
+
+      it("lays a rule out with the list, one space in the list's type, that takes no room, holds no text and is not seen", async () => {
+        await listOf(['Covers the desk']);
+        const rule = element.querySelector('.impulse-grid-host > .space-rule');
+        expect(rule).not.toBeNull();
+        expect(rule?.textContent).toBe('');
+        // What jsdom lays out for it, the spec does (`spaceRule`): the stylesheet is what a browser goes by.
+        const drawnAs = declares(['.space-rule'], ['::before']);
+        expect(drawnAs).toMatch(/position:\s*absolute/);
+        expect(drawnAs).toMatch(/top:\s*0/);
+        expect(drawnAs).toMatch(/left:\s*0/);
+        expect(drawnAs).toMatch(/visibility:\s*hidden/);
+        expect(drawnAs).toMatch(/pointer-events:\s*none/);
+        expect(drawnAs).toMatch(/white-space:\s*pre\s*(;|$)/m);
+        expect(declares(['.space-rule', '::before'])).toMatch(/content:\s*["'] ["']/);
+        // Its type size is the table's, in the one declaration that sets both.
+        expect(declares(['.impulse-grid-table', '.space-rule'])).toMatch(/font-size:\s*14px/);
       });
     });
   });

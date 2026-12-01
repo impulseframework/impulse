@@ -116,10 +116,44 @@ function laidOut(drawn: number, scale: number): number {
   return scale === 1 ? drawn : Math.round((drawn / scale) * 1000) / 1000;
 }
 
-/** How wide what an element holds is laid out, cut short or not: its text's own line. */
-function contentWidth(element: Element, range: Range, scale: number): number {
+/**
+ * Whether the boxes of the lines a range takes in are on one line: those with a width all
+ * start at the same height, to within a pixel. A range that takes in none is on one line.
+ */
+function onOneLine(boxes: DOMRectList): boolean {
+  const kept = Array.from(boxes).filter((box) => box.width > 0);
+  return kept.every((box) => Math.abs(box.top - kept[0].top) <= 1);
+}
+
+/**
+ * How wide what an element holds is laid out on one line, cut short or not, and whether or
+ * not it is drawn on one. On one line it is its text's own line. Drawn over several lines,
+ * its box is no wider than the room it was drawn in, so it is read as its words, each a run
+ * of letters between spaces read by its boxes together (a word broken over lines counts
+ * whole), with one space between each two: wherever the lines broke, at a space or inside a
+ * word, that is what the text takes on one line. How wide a space is, `space` answers; it is
+ * asked only for a text drawn over several lines.
+ */
+function oneLineWidth(element: Element, range: Range, scale: number, space: () => number): number {
   range.selectNodeContents(element);
-  return laidOut(range.getBoundingClientRect().width, scale);
+  if (typeof range.getClientRects !== 'function' || onOneLine(range.getClientRects())) {
+    return laidOut(range.getBoundingClientRect().width, scale);
+  }
+  let words = 0;
+  let count = 0;
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const text = node.textContent ?? '';
+    const runs = /\S+/g;
+    for (let word = runs.exec(text); word !== null; word = runs.exec(text)) {
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const pieces = Array.from(range.getClientRects()).reduce((sum, piece) => sum + piece.width, 0);
+      words += laidOut(pieces, scale);
+      count++;
+    }
+  }
+  return words + Math.max(0, count - 1) * space();
 }
 
 /**
@@ -130,18 +164,19 @@ function contentWidth(element: Element, range: Range, scale: number): number {
  * the box that clips it, so the column would be read as needing the word's room and keep
  * it. A list drawn a line each is read by its longest line, each by its own text: a
  * line's box is as wide as its cell whatever the line says, so read by its box the column
- * would need whatever it happened to be drawn at. Anything else is its text's own line.
+ * would need whatever it happened to be drawn at. Anything else is read as its text would
+ * be on one line (`oneLineWidth`).
  */
-function cellContentWidth(cell: Element, range: Range, scale: number): number {
+function cellContentWidth(cell: Element, range: Range, scale: number, space: () => number): number {
   const icon = cell.querySelector(':scope > mat-icon');
   if (icon) {
     return laidOut(icon.getBoundingClientRect().width, scale);
   }
   const lines = Array.from(cell.querySelectorAll(':scope > .cell-line'));
   if (lines.length === 0) {
-    return contentWidth(cell, range, scale);
+    return oneLineWidth(cell, range, scale, space);
   }
-  return lines.reduce((widest, line) => Math.max(widest, contentWidth(line, range, scale)), 0);
+  return lines.reduce((widest, line) => Math.max(widest, oneLineWidth(line, range, scale, space)), 0);
 }
 
 /**
@@ -445,6 +480,8 @@ export class AppGridComponent {
   private readonly tableBody = viewChild<ElementRef<HTMLTableSectionElement>>('tableBody');
   /** A length the stylesheet sets, drawn with the list: what the page scales the list by is read off it. */
   private readonly rule = viewChild<ElementRef<HTMLElement>>('rule');
+  /** One space, laid out with the list in the list's type and never seen: how wide a space is between two words is read off it. */
+  private readonly spaceRule = viewChild<ElementRef<HTMLElement>>('space');
   /** What offers a cut-short text whole, and makes the cells whose text is cut stops of the Tab key. */
   private readonly cutShort = viewChild(CutShortTooltipDirective);
 
@@ -883,6 +920,13 @@ export class AppGridComponent {
       this.readAtNextFrame(view);
       return;
     }
+    // How wide a space is, read off the space rule the first time a text drawn over several
+    // lines is read in this pass, and not at all in a pass whose texts are each on one line.
+    let spaceWidth: number | undefined;
+    const space = (): number => {
+      spaceWidth ??= this.spaceWidth(scale);
+      return spaceWidth;
+    };
     const known = readBefore ? this.needs() : new Map<string, number>();
     const next = new Map(known);
     const wholes = new Map(readBefore ? this.wholes() : []);
@@ -904,7 +948,7 @@ export class AppGridComponent {
       }
       const heading = headings?.[before + index];
       if (heading) {
-        need = Math.max(need, this.headingNeeds(heading, range, view, scale));
+        need = Math.max(need, this.headingNeeds(heading, range, view, scale, space));
       }
       let around: number | undefined;
       // The longest word of a column whose words wrap, which it is never narrower than.
@@ -921,7 +965,7 @@ export class AppGridComponent {
         }
         read.add(words);
         around ??= aroundContent(cell, view);
-        need = Math.max(need, Math.ceil(cellContentWidth(cell, range, scale) + around) + SPARE_WIDTH);
+        need = Math.max(need, Math.ceil(cellContentWidth(cell, range, scale, space) + around) + SPARE_WIDTH);
         if (col.wraps) {
           word = Math.max(word, Math.ceil(longestWordWidth(cell, range, scale) + around) + SPARE_WIDTH);
         }
@@ -978,6 +1022,16 @@ export class AppGridComponent {
   }
 
   /**
+   * How wide one space is in the list's type, as the page lays it out: how wide the space
+   * rule is drawn, brought back by `scale` (`laidOut`), and nothing where the rule is not
+   * there.
+   */
+  private spaceWidth(scale: number): number {
+    const rule = this.spaceRule()?.nativeElement;
+    return rule ? laidOut(rule.getBoundingClientRect().width, scale) : 0;
+  }
+
+  /**
    * Reads the list at the next frame: it is drawn at no size now, by something around it
    * that no change of the list's own tells of, so it is asked again each frame until it is
    * drawn at some size, loads again or leaves.
@@ -1011,14 +1065,15 @@ export class AppGridComponent {
   /**
    * What a column's heading needs: its words whole, the marks after them (the sort's
    * arrow and its number, the filter's button) with the gaps between, and the cell's
-   * padding and line. The words are measured as they would be drawn whole, and the marks
-   * from where the words end to where the last mark ends, which is the same however much
-   * room the heading has now. A heading a person can sort by, which is drawn as a button,
-   * needs the room of the sort's arrow whether or not the arrow is drawn
-   * (SORT_ARROW_ROOM), and more only where what is drawn after its words takes more: the
-   * number of a second sort. Every length is as the page lays it out (`laidOut`).
+   * padding and line. The words are measured as they would be drawn whole on one line
+   * (`oneLineWidth`), and the marks from where the words end to where the last mark ends,
+   * which is the same however much room the heading has now. A heading a person can sort
+   * by, which is drawn as a button, needs the room of the sort's arrow whether or not the
+   * arrow is drawn (SORT_ARROW_ROOM), and more only where what is drawn after its words
+   * takes more: the number of a second sort. Every length is as the page lays it out
+   * (`laidOut`).
    */
-  private headingNeeds(heading: HTMLElement, range: Range, view: Window, scale: number): number {
+  private headingNeeds(heading: HTMLElement, range: Range, view: Window, scale: number, space: () => number): number {
     const cell = heading.querySelector(':scope > .header-cell');
     const label = cell?.querySelector(':scope > .header-label');
     if (!cell || !label) {
@@ -1027,7 +1082,7 @@ export class AppGridComponent {
     const words = label.querySelector(':scope > .col-header');
     const lastOfLabel = label.lastElementChild;
     const lastOfCell = cell.lastElementChild;
-    let need = words ? contentWidth(words, range, scale) : 0;
+    let need = words ? oneLineWidth(words, range, scale, space) : 0;
     let marks = 0;
     if (lastOfLabel && lastOfLabel !== words) {
       const from = words ? words.getBoundingClientRect().right : label.getBoundingClientRect().left;
