@@ -645,10 +645,11 @@ func Test_prepareIdentity_invitedTenant_shapes(t *testing.T) { //nolint:tparalle
 			name:   "a schema that keeps no memberships seats no first administrator",
 			source: citadelTenantSource,
 			mutate: func(r *resourceGenerator) {
-				// The permission store's two tables are migrated together.
+				// The permission store's tables are migrated together.
 				delete(r.tableMap, "CrewUserRoles")
 				delete(r.tableMap, "CrewRoles")
 				delete(r.tableMap, "CrewRoleGrants")
+				delete(r.tableMap, "CrewDomainUsers")
 			},
 		},
 		{
