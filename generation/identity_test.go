@@ -501,7 +501,7 @@ func Test_prepareIdentity(t *testing.T) {
 		// The table of each domain's users serves no route: the store writes its rows.
 		"internal/crewresources/crew_domain_users.go": {
 			"// @resource", "// @suppress(listHandler)", "// @suppress(readHandler)", "// @suppress(patchHandler)", "// @outlet(default)", "CrewDomainUser struct {",
-			"`spanner:\"UserId\"`", "`spanner:\"GroupId\"`", "`spanner:\"Resource\"`", "`spanner:\"RecordId\"`", "`spanner:\"StartsAt\"`", "`spanner:\"EndsAt\"`",
+			"`spanner:\"UserId\"", "allow_filter:\"true\"`", "`spanner:\"GroupId\"`", "`spanner:\"Resource\"`", "`spanner:\"RecordId\"`", "`spanner:\"StartsAt\"`", "`spanner:\"EndsAt\"`",
 		},
 		// The method that deletes a person asks first where the application's rows go with
 		// the account, as a group's delete asks: it says whether the person confirmed, and

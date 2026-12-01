@@ -82,8 +82,8 @@ func tenantCostTables() map[string]*tableMetadata {
 
 // Test_identityDeleteCosts pins what the store's DeleteCosts says a row of each of the
 // auth's tables a tenant's delete takes costs: the delete and an entry of each index
-// besides the key, with no change record; a membership's with the delete of the person's
-// row of the table of each domain's users; the withdrawal of an invitation, a session's
+// besides the key, with no change record; a membership's and a place's with the delete of
+// the person's row of the table of each domain's users; the withdrawal of an invitation, a session's
 // end and an impersonation record's end what an update of the columns each writes costs.
 // A table the schema does not hold has no field.
 func Test_identityDeleteCosts(t *testing.T) {
@@ -97,11 +97,14 @@ func Test_identityDeleteCosts(t *testing.T) {
 		// each domain's users and its entry in the index by group.
 		{Field: "Membership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		{Field: "Group", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
-		{Field: "GroupMember", Cost: "resource.DeleteCost{IndexEntries: 2}.Mutations(0)"},
+		// A place's row and its index entries, then the person's row of the table of each
+		// domain's users that a place in one of the tenant's groups writes.
+		{Field: "GroupMember", Cost: "resource.DeleteCost{IndexEntries: 2}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		{Field: "GroupRole", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		{Field: "Role", Cost: "resource.DeleteCost{IndexEntries: 0}.Mutations(0)"},
 		{Field: "Identity", Cost: "resource.DeleteCost{IndexEntries: 2}.Mutations(0)"},
 		{Field: "User", Cost: "resource.DeleteCost{IndexEntries: 2}.Mutations(0)"},
+		{Field: "DomainUser", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		// The key, ConsumedAt and WithdrawnAt, two for the index by kind, three for the
 		// index by tenant.
 		{Field: "Invitation", Cost: "8"},

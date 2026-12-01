@@ -337,6 +337,10 @@ func (p StaffDomainUserQueryPartialClause) Kind() StaffDomainUserQueryIdent[stri
 	return StaffDomainUserQueryIdent[string]{Ident: resource.NewIdent[string]("Kind", p.partialClause, true)}
 }
 
+func (p StaffDomainUserQueryPartialClause) UserID() StaffDomainUserQueryIdent[string] {
+	return StaffDomainUserQueryIdent[string]{Ident: resource.NewIdent[string]("UserID", p.partialClause, false)}
+}
+
 func (p StaffDomainUserQueryPartialClause) GroupID() StaffDomainUserQueryIdent[string] {
 	return StaffDomainUserQueryIdent[string]{Ident: resource.NewIdent[string]("GroupID", p.partialClause, true)}
 }

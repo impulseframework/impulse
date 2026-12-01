@@ -158,7 +158,9 @@ type TakenRows interface {
 // description does not list: its rows are found, checked, costed and deleted by code.
 // The question counts it, the check before the delete asks it, and each round takes what
 // fits of it, after the kinds the description lists and before the record. The library's
-// rows for a tenant are such kinds.
+// rows for a tenant are such kinds. A kind that counts no rows is not asked about; it is
+// still taken, so rows the library keeps for itself go with the record in each remove's
+// size and out of the question.
 //
 // Count and Check are handed the transaction the delete reads on. For a request's
 // question that is a question transaction, which reads the database as it stood at one

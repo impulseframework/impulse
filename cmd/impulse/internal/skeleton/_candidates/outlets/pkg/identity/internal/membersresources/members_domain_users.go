@@ -32,7 +32,7 @@ type (
 		Kind         string     `spanner:"Kind"`
 		Axis         string     `spanner:"Axis"`
 		DomainID     string     `spanner:"DomainId"`
-		UserID       string     `spanner:"UserId"`
+		UserID       string     `spanner:"UserId"   allow_filter:"true"`
 		GroupID      string     `spanner:"GroupId"`
 		Role         string     `spanner:"Role"`
 		ResourceName string     `spanner:"Resource"`

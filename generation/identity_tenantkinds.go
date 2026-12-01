@@ -57,13 +57,16 @@ var (
 // a tenant's delete takes costs, for the tables the schema holds: the delete and an entry
 // out of each of the table's indexes besides its key, with no change record, since the
 // instance's declarations write none (defaultConfig), but for the roles held on a record,
-// whose declarations write one. A membership's delete and a person's role on a record's
-// each take the person's row of the table of each domain's users with them, and cost its
-// delete too. An invitation's withdrawal, a session's end and an impersonation record's
-// end each cost what an update of the columns they write costs (updateMutations).
+// whose declarations write one. A membership's delete, a person's role on a record's and
+// a place's each take the person's row of the table of each domain's users with them, and
+// cost its delete too: a place a tenant's delete takes is in one of the tenant's groups,
+// which writes one row a place. An invitation's withdrawal, a session's end and an
+// impersonation record's end each cost what an update of the columns they write costs
+// (updateMutations).
 func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCost {
 	// withRow is what the delete of the row of the table of each domain's users a
-	// membership or a person's role on a record takes with it adds to the row's cost.
+	// membership, a person's role on a record or a place takes with it adds to the row's
+	// cost.
 	withRow := ""
 	if table, ok := c.tableMap[inst.tableName(identityDomainUser)]; ok && inst.has(identityDomainUser) {
 		withRow = fmt.Sprintf(" + resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())
@@ -76,11 +79,12 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 	}{
 		{"Membership", identityMemberships, withRow},
 		{"Group", identityGroups, ""},
-		{"GroupMember", identityGroupMembers, ""},
+		{"GroupMember", identityGroupMembers, withRow},
 		{"GroupRole", identityGroupRoles, ""},
 		{"Role", identityRoles, ""},
 		{"Identity", identityIdentities, ""},
 		{"User", identityUsers, ""},
+		{"DomainUser", identityDomainUser, ""},
 	} {
 		table, ok := c.tableMap[inst.tableName(field.kind)]
 		if !ok || !inst.has(field.kind) {

@@ -24,10 +24,15 @@ type TenantDeleteCosts struct {
 	// Membership is a row of the memberships table, with the person's row of the table
 	// of each domain's users the store removes with it.
 	Membership int
-	// Group, GroupMember and GroupRole are a row of each of the group tables.
+	// Group, GroupMember and GroupRole are a row of each of the group tables. GroupMember
+	// counts with the place the person's row of the table of each domain's users the store
+	// removes with it, the one row a place in one of the tenant's own groups writes.
 	Group       int
 	GroupMember int
 	GroupRole   int
+	// DomainUser is a row of the table of each domain's users. A role a group kept for the
+	// whole application holds in a tenant takes one with it for each of the group's members.
+	DomainUser int
 	// RecordMembership and RecordGroupRole are a row of each of the tables of the roles
 	// held on one record, a person's and a group's, with the change record its removal
 	// writes; a person's, with their row of the table of each domain's users the store
@@ -431,7 +436,8 @@ func (k *tenantRolesHeld) Check(context.Context, resource.ReadWriteTransaction) 
 
 // Take takes the memberships, then the groups' roles, while the next one's cost fits the
 // budget and the remove has time (resource.DeleteRemoveOver, asked once a row is taken): one
-// row of its table each.
+// row of its table each, and for a group's role the row of the table of each domain's users
+// it wrote for each of the group's members (groupRoleCost).
 func (k *tenantRolesHeld) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	held, roles, err := k.rolesHeld(ctx, txn)
 	if err != nil {
@@ -450,17 +456,40 @@ func (k *tenantRolesHeld) Take(ctx context.Context, txn resource.ReadWriteTransa
 		mutations += costs.Membership
 	}
 	for i := range roles {
-		if mutations+costs.GroupRole > budget || (rows > 0 && resource.DeleteRemoveOver(ctx)) {
+		if rows > 0 && resource.DeleteRemoveOver(ctx) {
+			return rows, mutations, true, k.policyChanged(txn, rows)
+		}
+		cost, err := k.groupRoleCost(ctx, txn, &roles[i], &costs)
+		if err != nil {
+			return rows, mutations, false, err
+		}
+		if mutations+cost > budget {
 			return rows, mutations, true, k.policyChanged(txn, rows)
 		}
 		if err := store.DeleteGroupRole(ctx, txn, &roles[i]); err != nil {
 			return rows, mutations, false, errors.Wrap(err, "identity.Store.DeleteGroupRole()")
 		}
 		rows++
-		mutations += costs.GroupRole
+		mutations += cost
 	}
 
 	return rows, mutations, false, k.policyChanged(txn, rows)
+}
+
+// groupRoleCost is what taking a role a group kept for the whole application holds in the
+// tenant costs: the role's row, and a row of the table of each domain's users for each of
+// the group's members, which the store's delete of the role takes with it.
+func (k *tenantRolesHeld) groupRoleCost(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey, costs *TenantDeleteCosts) (int, error) {
+	id, err := impulse.UUIDFromString(string(key.Group))
+	if err != nil {
+		return 0, errors.Wrap(err, "impulse.UUIDFromString()")
+	}
+	members, err := k.manager.store.GroupMembers(ctx, txn, id)
+	if err != nil {
+		return 0, errors.Wrap(err, "identity.Store.GroupMembers()")
+	}
+
+	return costs.GroupRole + len(members)*costs.DomainUser, nil
 }
 
 // tenantRecordRoles is the kind of the roles held on the tenant's records: every role a

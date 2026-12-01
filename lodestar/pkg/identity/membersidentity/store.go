@@ -1158,6 +1158,7 @@ func (store) DeleteCosts() identity.TenantDeleteCosts {
 		Role:             resource.DeleteCost{IndexEntries: 0}.Mutations(0),
 		Identity:         resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		User:             resource.DeleteCost{IndexEntries: 3}.Mutations(0),
+		DomainUser:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		Invitation:       8,
 		SessionEnd:       5,
@@ -1437,7 +1438,7 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 
 // RemoveEnded buffers each removal under the process that says the assignment ended by
 // itself (identity.EndedByItself): nobody made it. A membership's row of
-// MembersDomainUsers goes with it.
+// MembersDomainUsers goes with it, and so do a place's rows.
 func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction, memberships []access.MembershipKey, places []access.GroupMemberKey) error {
 	for i := range memberships {
 		key := &memberships[i]

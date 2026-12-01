@@ -50,7 +50,7 @@ type (
 		Kind         string     ` + "`spanner:\"Kind\"`" + `
 		Axis         string     ` + "`spanner:\"Axis\"`" + `
 		DomainID     string     ` + "`spanner:\"DomainId\"`" + `
-		UserID       string     ` + "`spanner:\"UserId\"`" + `
+		UserID       string     ` + "`spanner:\"UserId\" allow_filter:\"true\"`" + `
 		GroupID      string     ` + "`spanner:\"GroupId\"`" + `
 		Role         string     ` + "`spanner:\"Role\"`" + `
 		ResourceName string     ` + "`spanner:\"Resource\"`" + `
@@ -115,4 +115,154 @@ func deleteDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, ro
 
 	return nil
 }
+{{- if .KeepsGroups }}
+
+// keptForTheApplication reports whether the group is kept for the whole application: only
+// such a group's places and roles write rows of {{ .Policy.DomainUsers }} that are worked
+// out from its other rows.
+func keptForTheApplication(group *identity.Group) bool {
+	everywhere := access.NewGroupRoleKey("", accesstypes.GlobalPolicyScope(), "")
+
+	return group.Kind == everywhere.Kind
+}
+
+// groupKept reads where the group is kept, off its row, and, for a group kept for the
+// whole application, its places and its roles with their periods: what the rows of
+// {{ .Policy.DomainUsers }} its places and its roles write are worked out from. A group
+// kept in one tenant needs nothing more, and a group that is gone answers false.
+func (s store) groupKept(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*identity.Group, *identity.GroupPeriods, bool, error) {
+	group, found, err := s.Group(ctx, txn, id)
+	if err != nil || !found {
+		return nil, nil, false, err
+	}
+	periods := &identity.GroupPeriods{Members: nil, Roles: nil}
+	if keptForTheApplication(group) {
+		if periods, err = s.GroupPeriods(ctx, txn, id); err != nil {
+			return nil, nil, false, err
+		}
+	}
+
+	return group, periods, true, nil
+}
+
+// placeDomainUsers answers the rows of {{ .Policy.DomainUsers }} a person's place in the
+// group writes with the period (access.DomainUsersOfPlace): one where the group is kept in
+// a tenant, and one for each role it holds in a tenant or in every tenant where it is kept
+// for the whole application.
+func (s store) placeDomainUsers(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, key *access.GroupMemberKey, period accesstypes.Period) ([]access.DomainUser, error) {
+	group, periods, found, err := s.groupKept(ctx, txn, id)
+	if err != nil || !found {
+		return nil, err
+	}
+
+	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, *key, period, periods.Roles), nil
+}
+
+// groupRoleDomainUsers answers the rows of {{ .Policy.DomainUsers }} a group's role writes
+// with the period (access.DomainUsersOfGroupRole): one for each of its members, where the
+// group is kept for the whole application and the role is held in a tenant or in every
+// tenant, and none otherwise.
+func (s store) groupRoleDomainUsers(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, key *access.GroupRoleKey, period accesstypes.Period) ([]access.DomainUser, error) {
+	group, periods, found, err := s.groupKept(ctx, txn, id)
+	if err != nil || !found {
+		return nil, err
+	}
+
+	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, *key, period, periods.Members), nil
+}
+
+// groupDomainUserRows reads the rows of {{ .Policy.DomainUsers }} that name the group, by
+// the table's index by group: the ways its members belong to a tenant through it, one
+// person's alone where user is not empty. most, where it is not negative, is the most it
+// reads, and more says rows were left unread.
+func groupDomainUserRows(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, user accesstypes.User, most int) ([]access.DomainUser, bool, error) {
+	clause := {{ .ResourcesPackage }}.New{{ .DomainUser }}QueryClause().GroupID().Equal(id.String())
+	if user != "" {
+		clause = clause.And().UserID().Equal(string(user))
+	}
+	query := {{ .ResourcesPackage }}.New{{ .DomainUser }}Query().
+		AddColumns({{ .ResourcesPackage }}.New{{ .DomainUser }}Columns().Kind().Axis().DomainID().UserID().GroupID().Role().ResourceName().RecordID()).
+		Where(clause)
+	var rows []access.DomainUser
+	for row, err := range query.List(ctx, txn) {
+		if err != nil {
+			return nil, false, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .DomainUser }}Query.List()")
+		}
+		if most >= 0 && len(rows) == most {
+			return rows, true, nil
+		}
+		rows = append(rows, access.DomainUser{
+			Kind: row.Data.Kind, Axis: row.Data.Axis, Domain: row.Data.DomainID, User: accesstypes.User(row.Data.UserID), Group: accesstypes.Group(row.Data.GroupID),
+			Role: accesstypes.Role(row.Data.Role), Resource: row.Data.ResourceName, Record: row.Data.RecordID, Period: accesstypes.Period{},
+		})
+	}
+
+	return rows, false, nil
+}
+
+// deletePlaceDomainUsers buffers the removal of the person's rows of {{ .Policy.DomainUsers }}
+// through the group, as their place in it is removed.
+func deletePlaceDomainUsers(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, user accesstypes.User) error {
+	rows, _, err := groupDomainUserRows(ctx, txn, id, user, -1)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := deleteDomainUser(ctx, txn, &rows[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// groupDomainUsers is the kind of the rows of {{ .Policy.DomainUsers }} that name one group,
+// handed the group's delete (resource.PatchSet.DeleteAlso), whose description lists the
+// group's members and roles. It counts no rows, so the question a person is asked does not
+// mention them, and it checks nothing; each remove takes as many of them as fit what it has
+// left, after the members and the roles and before the group, so a large group goes over
+// several removes, as any large delete does. Its Take answers what the rows it took cost
+// and none of them: what a remove says it deleted counts what the question counted.
+type groupDomainUsers struct {
+	id impulse.UUID
+}
+
+// Words are what an error about the rows calls them.
+func (groupDomainUsers) Words() resource.DeleteWords {
+	return resource.DeleteWords{One: "way a person belongs to a tenant", Many: "ways people belong to a tenant"}
+}
+
+// Count answers none: the question does not mention the rows.
+func (groupDomainUsers) Count(context.Context, resource.ReadWriteTransaction) (int64, error) {
+	return 0, nil
+}
+
+// Check asks nothing: the group's delete asks what it asks of the members and the roles
+// the rows follow.
+func (groupDomainUsers) Check(context.Context, resource.ReadWriteTransaction) error {
+	return nil
+}
+
+// Take buffers the delete of the group's rows, as many as cost no more than the budget,
+// while the remove has time (resource.DeleteRemoveOver, asked once a row is taken).
+func (k groupDomainUsers) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (int64, int, bool, error) {
+	cost := store{}.DeleteCosts().DomainUser
+	held, more, err := groupDomainUserRows(ctx, txn, k.id, "", budget/cost)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	mutations := 0
+	for i := range held {
+		if i > 0 && resource.DeleteRemoveOver(ctx) {
+			return 0, mutations, true, nil
+		}
+		if err := deleteDomainUser(ctx, txn, &held[i]); err != nil {
+			return 0, mutations, false, err
+		}
+		mutations += cost
+	}
+
+	return 0, mutations, more, nil
+}
+{{- end }}
 {{ end }}`
