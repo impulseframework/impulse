@@ -9,6 +9,20 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
+// listedRolesColumn is the Roles column of the whole application's list of the accounts,
+// in the file's query: from the start of the array to its alias.
+func listedRolesColumn(t *testing.T, listed string) string {
+	t.Helper()
+
+	start := strings.Index(listed, "  ARRAY(\n    SELECT DISTINCT hr.Line")
+	end := strings.Index(listed, ") AS Roles")
+	if start < 0 || end < start {
+		t.Fatalf("the accounts' query holds no Roles column read over the lines:\n%s", listed)
+	}
+
+	return listed[start:end]
+}
+
 // losingSQL is the count of the people who lose a group's role, as a list of the roles
 // groups hold selects it for the row read under r of the group read under g, over the
 // fixture's Crew tables.
@@ -107,15 +121,22 @@ func Test_prepareIdentity_holdings(t *testing.T) {
 		},
 		// The accounts with what each holds: the account's columns, the four a list filters
 		// by, a line for each role the person holds as the one list of their roles has it,
-		// and the lock of an auth whose schema counts failed sign-ins. An application with
-		// no tenant record holds every role in the whole application: a line is the role's
-		// name, and the query joins no tenant. The count of the browsers remembered for
-		// each account follows the lock (Test_prepareIdentity_trustedDevices).
+		// read over the tables from the person's own memberships and the roles of the groups
+		// the person has a place in, and the lock of an auth whose schema counts failed
+		// sign-ins. An application with no tenant record holds every role in the whole
+		// application: a line is the role's name, and the query joins no tenant. The count
+		// of the browsers remembered for each account follows the lock
+		// (Test_prepareIdentity_trustedDevices).
 		"internal/crewresources/crew_listed_users.go": {
 			"// @virtual\n\t// @outlet(default)\n\t// @order(Username asc)\n\t// @page(default: 25, max: 200)\n\t// @rowWord(account)\n\tCrewListedUser struct {",
 			"// @primarykey\n\t\tID                     impulse.UUID `spanner:\"Id\"                     index:\"true\"`\n\t\tUsername               string       `spanner:\"Username\"               index:\"true\" conditions:\"pii\"`\n\t\tName                   *string      `spanner:\"Name\"                   index:\"true\"`\n\t\tEmail                  *string      `spanner:\"Email\"                  index:\"true\" conditions:\"pii\"`\n\t\tEmailVerifiedAt        *time.Time   `spanner:\"EmailVerifiedAt\"`",
 			"// @roleOf(Crew)\n\t\tRoles          []string   `spanner:\"Roles\"`\n\t\tLockedUntil    *time.Time `spanner:\"LockedUntil\"`\n\t\tTrustedDevices int64      `spanner:\"TrustedDevices\"`\n\t}",
-			"  u.LastSignInAt AS LastSignInAt,\n  ARRAY(\n    SELECT DISTINCT hr.Role AS Line\n    FROM (` + crewHeldRoleQuery + `) hr\n    WHERE hr.UserId = u.Id\n    ORDER BY Line\n  ) AS Roles,\n" +
+			"  u.LastSignInAt AS LastSignInAt,\n  ARRAY(\n    SELECT DISTINCT hr.Line AS Line\n    FROM (\n      SELECT o.Role AS Line\n      FROM CrewUserRoles o\n      WHERE o.UserId = u.Id AND " + standingSQL("o") + "\n" +
+				"      UNION ALL\n      SELECT gl AS Line\n      FROM CrewGroupMembers gm, UNNEST(ARRAY(\n        SELECT r.Role FROM CrewGroupRoles r\n        WHERE r.GroupId = gm.GroupId\n          AND " + standingSQL("r") + "\n" +
+				"          AND EXISTS (\n            SELECT 1 FROM CrewGroups hg\n" +
+				"            WHERE hg.Id = gm.GroupId AND r.Role != 'SuperAdministrator' AND (hg.Kind = 'global' OR (r.Kind = hg.Kind AND r.Axis = hg.Axis AND r.DomainId = hg.DomainId))\n          )\n" +
+				"  AND " + standingSQL("gm") + "\n  AND (r.EndsAt IS NULL OR gm.StartsAt IS NULL OR gm.StartsAt < r.EndsAt)\n  AND (gm.EndsAt IS NULL OR r.StartsAt IS NULL OR r.StartsAt < gm.EndsAt)\n" +
+				"      )) AS gl\n      WHERE gm.UserId = u.Id\n    ) hr\n    ORDER BY Line\n  ) AS Roles,\n" +
 				"  (SELECT MAX(la.LockedUntil) FROM CrewSessionSignInAttempts la\n   WHERE la.Name IN (u.NormalizedUsername, CONCAT('FIRST-PASSWORD:', u.Id), CONCAT('CODE-GUESS:', u.Id))\n     AND la.LockedUntil > CURRENT_TIMESTAMP()) AS LockedUntil,\n  (SELECT COUNT(*) FROM CrewSessionTrustedDevices td\n",
 			"func (CrewListedUser) Subquery() (query string, params map[string]any) {\n\treturn crewListedUserQuery, nil\n}",
 		},
@@ -157,6 +178,13 @@ func Test_prepareIdentity_holdings(t *testing.T) {
 			"  m.Reason AS Reason\nFROM MembersUserRoles m\nJOIN MembersSessionUsers u ON u.Id = m.UserId\nWHERE " + standingSQL("m") + "\n`",
 		},
 	})
+	// The lines are read over the tables: the query takes no list of the roles held in
+	// (its comment names the list, which it is held to), and the column joins nothing, so
+	// the database reads the roles of the person's own groups alone.
+	accounts := readTreeFile(t, "internal/crewresources/crew_listed_users.go")
+	if column := listedRolesColumn(t, accounts); strings.Contains(accounts, "` + crewHeldRoleQuery + `") || strings.Contains(column, " JOIN ") {
+		t.Errorf("the accounts' lines take the one list of the roles held in, or join a table:\n%s", accounts)
+	}
 	// The Members auth's schema holds no sign-in attempts table: its accounts carry no lock.
 	if listed := readTreeFile(t, "internal/membersresources/members_listed_users.go"); !strings.Contains(listed, "  ) AS Roles\nFROM MembersSessionUsers u\n`") || strings.Contains(listed, "LockedUntil") {
 		t.Errorf("the Members auth's accounts are not listed with their roles alone, and its schema counts no failed sign-in:\n%s", listed)
@@ -274,6 +302,11 @@ func Test_prepareIdentity_holdings_noGroups(t *testing.T) {
 	if held := readTreeFile(t, "internal/crewresources/crew_held_roles.go"); strings.Contains(held, "UNION ALL") || strings.Contains(held, "@enumerate") {
 		t.Errorf("the Crew auth's one list of roles reads roles through a group or links to one, and the auth keeps none:\n%s", held)
 	}
+	// The accounts' lines are the person's own memberships alone.
+	if column := listedRolesColumn(t, readTreeFile(t, "internal/crewresources/crew_listed_users.go")); !strings.Contains(column, "      WHERE o.UserId = u.Id AND "+standingSQL("o")+"\n    ) hr\n") ||
+		strings.Contains(column, "UNION ALL") || strings.Contains(column, "GroupMembers") {
+		t.Errorf("the Crew auth's accounts read their lines through a group, and the auth keeps none:\n%s", column)
+	}
 	requireLines(t, map[string][]string{
 		"internal/crewresources/crew_held_roles.go": {"  m.Reason AS Reason\nFROM CrewUserRoles m\nJOIN CrewSessionUsers u ON u.Id = m.UserId\nWHERE " + standingSQL("m") + "\n`"},
 		"crewidentity/take_crew_role.go":            {"Reason string `validate:\"required\"`\n}"},
@@ -345,10 +378,12 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 			"      WHEN cr.Kind = 'every' THEN CONCAT(cr.Role, ' in every ship')\n      WHEN cr.Kind = 'domain' THEN CONCAT(cr.Role, ' in ship ', cr.DomainId)\n      ELSE CONCAT(cr.Role, ' for the whole application')\n    END\n    FROM CrewGroupRoles cr\n",
 		},
 		// A line of the whole application's accounts says where a role is held, in the words
-		// the groups list uses; the tenant record marks no name, so the line names the key and
-		// the query joins no tenant.
+		// the groups list uses, of a membership of the person's own and of a group's role;
+		// the tenant record marks no name, so the line names the key and the column reads
+		// no tenant.
 		"internal/crewresources/crew_listed_users.go": {
-			"    SELECT DISTINCT CASE WHEN hr.Kind = 'every' THEN CONCAT(hr.Role, ' in every ship') WHEN hr.Kind = 'domain' THEN CONCAT(hr.Role, ' in ship ', hr.DomainId) ELSE hr.Role END AS Line\n    FROM (` + crewHeldRoleQuery + `) hr\n    WHERE hr.UserId = u.Id\n",
+			"    SELECT DISTINCT hr.Line AS Line\n    FROM (\n      SELECT CASE WHEN o.Kind = 'every' THEN CONCAT(o.Role, ' in every ship') WHEN o.Kind = 'domain' THEN CONCAT(o.Role, ' in ship ', o.DomainId) ELSE o.Role END AS Line\n      FROM CrewUserRoles o\n",
+			"        SELECT CASE WHEN r.Kind = 'every' THEN CONCAT(r.Role, ' in every ship') WHEN r.Kind = 'domain' THEN CONCAT(r.Role, ' in ship ', r.DomainId) ELSE r.Role END FROM CrewGroupRoles r\n",
 		},
 		"internal/crewresources/crew_ship_group_roles.go": {
 			"Losing    int64      `spanner:\"Losing\"`",
@@ -369,6 +404,9 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 		"internal/crewresources/crew_user_group_roles.go":   {"// @primarykey\n\t\t// @enumerate(Ships)\n\t\tDomainID string"},
 		"internal/crewresources/crew_session_mail_links.go": {"// @enumerate(Ships)\n\t\tTenantID"},
 	})
+	if column := listedRolesColumn(t, readTreeFile(t, "internal/crewresources/crew_listed_users.go")); strings.Contains(column, "Ships") {
+		t.Errorf("the accounts' lines read the ships' table, and the ship record marks no name:\n%s", column)
+	}
 }
 
 // Test_prepareIdentity_whoManagesEachAccount pins what the whole application's lists say
@@ -483,9 +521,12 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 			"        WHERE mi.UserId = u.Id\n" +
 			"      ) t\n    )\n  ) mt\n"
 		managed := "    SELECT DomainId, (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,\n  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory\n"
+		// A line names the citadel by its name, read by the citadels' key in the line itself.
 		assertContains(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), []string{
 			wrapped, managed, ") AS ThroughHere,", ") AS ThroughAnother\n      FROM (\n", held + directory + ending,
-		}, nil)
+			"COALESCE((SELECT CAST(pt.Name AS STRING) FROM Citadels pt WHERE pt.Id = o.DomainId), o.DomainId)",
+			"COALESCE((SELECT CAST(pt.Name AS STRING) FROM Citadels pt WHERE pt.Id = r.DomainId), r.DomainId)",
+		}, []string{"LEFT JOIN Citadels"})
 		assertContains(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), []string{
 			identitiesQuery, managed, held + directory + identitiesEnding,
 		}, nil)

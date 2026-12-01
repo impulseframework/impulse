@@ -473,7 +473,11 @@ type (
 
 // {{ GoCamel .ListedUser }}Query selects the accounts, each with the lines of the roles
 // it holds{{ if .CountsFailedSignIns }} and until when its sign-in is locked{{ end }}{{ if .HasTenant }}, and
-// who manages it{{ end }}.
+// who manages it{{ end }}. The lines are read over the tables, from the person's own
+// memberships and the roles of the groups the person has a place in, and do not take
+// {{ GoCamel .HeldRole }}Query in: written over that query, the database read every group's
+// roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
+// lines that list makes for the person, and a served test holds the two to each other.
 const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}
 SELECT
   *,
@@ -490,9 +494,12 @@ SELECT
   u.CreatedAt AS CreatedAt,
   u.LastSignInAt AS LastSignInAt,
   ARRAY(
-    SELECT DISTINCT {{ .PersonRoleLine "hr" }} AS Line
-    FROM (` + "`" + ` + {{ GoCamel .HeldRole }}Query + ` + "`" + `) hr{{ .PersonRoleTenant "hr" }}
-    WHERE hr.UserId = u.Id
+    SELECT DISTINCT hr.Line AS Line
+    FROM (
+      SELECT {{ .PersonRoleLine "o" }} AS Line
+      FROM {{ .Policy.UserRoles }} o
+      WHERE o.UserId = u.Id AND {{ .Standing "o" }}` + identityGroupAccountRoleLines + `
+    ) hr
     ORDER BY Line
   ) AS Roles{{ if .CountsFailedSignIns }},
 {{ .LockedUntil "u" }}{{ end }}{{ if .CountsTrustedDevices }},
