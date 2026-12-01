@@ -412,7 +412,7 @@ func Test_prepareIdentity_recordSharing(t *testing.T) { //nolint:tparallel // ow
 		"// @virtual\n\t// @permissionScope(domain)\n\t// @outlet(default)\n\t// @order(Name asc, Role asc)\n\t// @page(default: 25, max: 200)\n\t// @rowWord(holder)\n\tCrewVoyageHolder struct {",
 		"// @primarykey\n\t\tRecordID string `spanner:\"RecordId\" index:\"true\"`\n\t\t// @primarykey\n\t\tMemberKind string `spanner:\"MemberKind\" index:\"true\"`\n" +
 			"\t\t// @primarykey\n\t\tMemberID impulse.UUID `spanner:\"MemberId\" index:\"true\"`\n\t\t// @primarykey\n\t\t// @roleOf(Crew)\n\t\tRole string `spanner:\"Role\" index:\"true\"`\n" +
-			"\t\t// @domain\n\t\tDomainID string `spanner:\"DomainId\" index:\"true\"`\n\t\tName string `spanner:\"Name\" index:\"true\"`\n" +
+			"\t\t// @domain\n\t\tDomainID string `spanner:\"DomainId\" index:\"true\"`\n\t\tName string `spanner:\"Name\" index:\"true\" conditions:\"pii\"`\n" +
 			"\t\tStartsAt *time.Time `spanner:\"StartsAt\"`\n\t\tEndsAt *time.Time `spanner:\"EndsAt\"`\n\t}",
 		"'person' AS MemberKind,\n r.UserId AS MemberId,", "COALESCE(NULLIF(u.Name, ''), u.Username) AS Name,",
 		"FROM CrewRecordUserRoles r\nJOIN CrewSessionUsers u ON u.Id = r.UserId\nWHERE r.Axis = '' AND r.Resource = 'Voyages'\n AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())\nUNION ALL",

@@ -19,11 +19,12 @@ import (
 // conditions:"pii" where it is named Username or ends in Username, is named Email or
 // EmailAtLink, is the Subject of a list of failed sign-ins, or is the SubjectName of an
 // audit log list, the last two holding a username or an address, or is the DisplayName of
-// a tenant's people, the username of a person with no name. A list the generator
-// gains later is held to it the day it is regenerated. The walk must meet such a field in
-// the users table's declaration of both auths, the Sessions list, a sector's people, the
-// mailed links, the failed sign-ins, the audit log and a sector's people's names, which
-// proves it reads the tree.
+// a tenant's people or the Name of a record's list of holders, each the username of a
+// person with no name. A list the generator gains later is held to it the day it is
+// regenerated. The walk must meet such a field in the users table's declaration of both
+// auths, the Sessions list, a sector's people, the mailed links, the failed sign-ins, the
+// audit log, a sector's people's names and a mission's holders, which proves it reads the
+// tree.
 func TestGeneratedIdentityMarksPersonalData(t *testing.T) {
 	t.Parallel()
 
@@ -77,6 +78,7 @@ func TestGeneratedIdentityMarksPersonalData(t *testing.T) {
 		"internal/crewresources/crew_listed_sign_in_attempts.go Subject",
 		"crewidentity/crew_listed_audit_records.go SubjectName",
 		"internal/crewresources/crew_sector_users.go DisplayName",
+		"internal/crewresources/crew_mission_holders.go Name",
 	} {
 		if !found[want] {
 			t.Errorf("%s: no such field found there, so the walk did not read the generated declarations", want)
@@ -95,7 +97,8 @@ func personalData(path, name string) string {
 	case name == "Subject" && strings.HasSuffix(path, "_listed_sign_in_attempts.go"),
 		name == "SubjectName" && strings.HasSuffix(path, "_audit_records.go"):
 		return "a username or an address"
-	case name == "DisplayName" && strings.HasSuffix(path, "_sector_users.go"):
+	case name == "DisplayName" && strings.HasSuffix(path, "_sector_users.go"),
+		name == "Name" && strings.HasSuffix(path, "_holders.go"):
 		return "the username of a person with no name"
 	default:
 		return ""

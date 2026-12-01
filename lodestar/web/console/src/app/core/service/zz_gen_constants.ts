@@ -934,10 +934,12 @@ export namespace CrewMissionHolders {
     endsAt: 'endsAt' as FieldName,
     memberId: 'memberId' as FieldName,
     memberKind: 'memberKind' as FieldName,
-    name: 'name' as FieldName,
     recordId: 'recordId' as FieldName,
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
+  };
+  export const piiFieldName = {
+    name: 'name' as FieldName,
   };
   export const resourceName = {
     domainId: 'CrewMissionHolders.domainId' as Resource,

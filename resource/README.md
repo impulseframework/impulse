@@ -7315,7 +7315,7 @@ record (Staff and Project here):
 | `TakeStaffRoleOnProject` | takes it away |
 | `GiveStaffGroupRoleOnProject` | gives a group kept in the tenant a role on one project (where the auth keeps groups) |
 | `TakeStaffGroupRoleOnProject` | takes it away |
-| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address |
+| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address. The name is personal data, a person's being their username where they have no name: a filter by it travels in the request's body |
 | `StaffProjectRoles` | the roles the give dialogs pick from: the roles held on projects that the caller could give with the method, on the project, asked as `recordId:eq:<key>,method:eq:GiveStaffRoleOnProject` |
 
 Each method names the project by `@target`, so a caller who cannot reach the project

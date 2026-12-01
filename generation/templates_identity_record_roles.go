@@ -531,7 +531,8 @@ type (
 	// {{ .HolderPerson }} or {{ .HolderGroup }}), the holder's id (MemberID: the account's or
 	// the group's) and the role; DomainID is the tenant. Name is the holder's name: a
 	// person's as the tenant's list of its people shows it ({{ .TenantUser }}), a group's
-	// its own.
+	// its own. The name is personal data, since a person's is their username where they
+	// have no name: a filter by it travels in the request's body, never in a URL.
 	//
 	// The list is under its record: a grant on it held on one {{ .SharedRecord }} lists
 	// that record's holders alone. A record's page lists its own by RecordID.
@@ -558,7 +559,7 @@ type (
 		Role string ` + "`spanner:\"Role\" index:\"true\"`" + `
 		// @domain
 		DomainID string     ` + "`spanner:\"DomainId\" index:\"true\"`" + `
-		Name     string     ` + "`spanner:\"Name\" index:\"true\"`" + `
+		Name     string     ` + "`spanner:\"Name\" index:\"true\" conditions:\"pii\"`" + `
 		StartsAt *time.Time ` + "`spanner:\"StartsAt\"`" + `
 		EndsAt   *time.Time ` + "`spanner:\"EndsAt\"`" + `
 	}
