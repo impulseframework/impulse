@@ -2290,6 +2290,32 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "MembersSectorHeldRoles",
+              "fields": [
+                "everyDomain",
+                "createdAt",
+                "startsAt",
+                "endsAt",
+                "reason"
+              ]
+            },
+            {
+              "resource": "MembersSectorAuditRecords",
+              "fields": [
+                "at",
+                "act",
+                "who",
+                "what",
+                "doneTo",
+                "actorUsername",
+                "subjectKind",
+                "subjectName",
+                "userId",
+                "role",
+                "reason"
+              ]
+            },
+            {
               "resource": "CrewSectorSignInWays",
               "fields": [
                 "password",

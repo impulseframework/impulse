@@ -1020,7 +1020,12 @@ beside the lists (`invite-crew-sector-user`, `assign-crew-sector-role`,
 sector's lists, so a grant's condition decides row by row: the Sector Marshal disables a
 person whose account the sector manages and nobody else, and gives every role but its
 own. The sector's People, Invitations and Audit log pages ("Sector crew", under the
-sector's URL) are built by the library from the same description.
+sector's URL) are built by the library from the same description. The same pages over the
+sector's members stand beside them, in a group of their own in the sector's People menu
+(Members): People lists the members the sector manages, each with their roles, sign-in
+identities and live sessions, Groups says that the company directory decides the members'
+roles, and Audit log lists what was done to a member from the sector. The two sets are told
+apart by their headings ("Crew people", "Members people"), as the whole service's are.
 
 Who may enter a sector is the sector record's declaration, data of the application
 rather than deploy configuration: the sector's directory (`SectorDirectory`, one row at

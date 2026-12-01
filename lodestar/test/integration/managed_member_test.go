@@ -32,11 +32,13 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
-// The paths of a sector's three lists of its members.
+// The paths of a sector's lists of its members.
 const (
 	membersSectorPeoplePath     = "members-sector-users"
 	membersSectorIdentitiesPath = "members-sector-identities"
 	membersSectorSessionsPath   = "members-sector-sessions"
+	membersSectorHeldRolesPath  = "members-sector-held-roles"
+	membersSectorAuditPath      = "members-sector-audit-records"
 )
 
 // writtenMember is a member a test wrote: the account's id, the ids of the sign-in
@@ -223,7 +225,7 @@ func TestManagedMemberApplicationMethods(t *testing.T) {
 
 	// row is the member's row of the whole application's list as hq reads it, with the
 	// methods it offers hq.
-	row := func(m *writtenMember) (facts map[string]any, offered []any) {
+	row := func(t *testing.T, m *writtenMember) (facts map[string]any, offered []any) {
 		t.Helper()
 
 		status, body := doRequestAs(t, w.h, "hq", http.MethodGet, consoleAPI+"/members-listed-users/"+m.id+"?capabilities=Execute", "")
@@ -241,7 +243,7 @@ func TestManagedMemberApplicationMethods(t *testing.T) {
 	}
 
 	t.Run("a member a sector's directory manages is refused every act from the whole application", func(t *testing.T) {
-		facts, offered := row(mia)
+		facts, offered := row(t, mia)
 		if facts["managedByTenant"] != true || text(facts, "managingTenant") != cinder {
 			t.Errorf("mia's row says managedByTenant = %v and managingTenant = %v, want true and Cinder's key", facts["managedByTenant"], facts["managingTenant"])
 		}
@@ -262,7 +264,7 @@ func TestManagedMemberApplicationMethods(t *testing.T) {
 	})
 
 	t.Run("a member no sector manages is the application's", func(t *testing.T) {
-		facts, offered := row(nan)
+		facts, offered := row(t, nan)
 		if facts["managedByTenant"] != false || facts["managingTenant"] != nil {
 			t.Errorf("nan's row says managedByTenant = %v and managingTenant = %v, want false and none", facts["managedByTenant"], facts["managingTenant"])
 		}
@@ -301,7 +303,9 @@ func TestManagedMemberApplicationMethods(t *testing.T) {
 // every sector, lists none of it, reads no row and is refused every act. A member who
 // signs in through Cinder's directory and holds nothing is in Cinder's list alone, and
 // another sector does not find them. A member who signs in through no sector's directory
-// is no sector's to list or change.
+// is no sector's to list or change. The Marshal also lists the roles a member holds in the
+// sector, by the account's id, and the sector's audit log, which holds what was done to a
+// member there and which another sector's log does not hold.
 func TestManagedMemberSectorMethods(t *testing.T) {
 	t.Parallel()
 	w := newTenantListsWorld(t)
@@ -339,7 +343,9 @@ func TestManagedMemberSectorMethods(t *testing.T) {
 		return doRequestAs(t, w.h, user, http.MethodPost, sectorPath(sector, method), body)
 	}
 	userBody := func(m *writtenMember) string { return fmt.Sprintf(`{"userId":%q}`, m.id) }
-	listOf := func(user accesstypes.User, sector, list string, m *writtenMember) []map[string]any {
+	listOf := func(t *testing.T, user accesstypes.User, sector, list string, m *writtenMember) []map[string]any {
+		t.Helper()
+
 		status, body := doRequestAs(t, w.h, user, http.MethodGet, sectorPath(sector, list+"?filter=userId:eq:"+m.id), "")
 		assertStatus(t, status, http.StatusOK, body)
 
@@ -369,11 +375,14 @@ func TestManagedMemberSectorMethods(t *testing.T) {
 				t.Errorf("Cinder's row of mia leaves out %s: %v", field, people[mia.id])
 			}
 		}
-		if identities := listOf("cora", cinder, membersSectorIdentitiesPath, mia); len(identities) != 2 {
+		if identities := listOf(t, "cora", cinder, membersSectorIdentitiesPath, mia); len(identities) != 2 {
 			t.Errorf("Cinder lists %d identities of mia, want 2: %v", len(identities), identities)
 		}
-		if sessions := listOf("cora", cinder, membersSectorSessionsPath, mia); len(sessions) != 1 || text(sessions[0], "id") != mia.session {
+		if sessions := listOf(t, "cora", cinder, membersSectorSessionsPath, mia); len(sessions) != 1 || text(sessions[0], "id") != mia.session {
 			t.Errorf("Cinder lists mia's sessions as %v, want her one session %s", sessions, mia.session)
+		}
+		if held := listOf(t, "cora", cinder, membersSectorHeldRolesPath, mia); len(held) != 1 || text(held[0], "role") != "ClientPortal" || held[0]["everyDomain"] != true {
+			t.Errorf("Cinder lists mia's roles held as %v, want ClientPortal held in every sector", held)
 		}
 	})
 
@@ -386,7 +395,7 @@ func TestManagedMemberSectorMethods(t *testing.T) {
 		}
 		for _, list := range []string{membersSectorIdentitiesPath, membersSectorSessionsPath} {
 			for _, m := range everyone {
-				if rows := listOf("marshal", anvil, list, m); len(rows) != 0 {
+				if rows := listOf(t, "marshal", anvil, list, m); len(rows) != 0 {
 					t.Errorf("Anvil's %s lists %d rows of %s, want none: %v", list, len(rows), m.id, rows)
 				}
 			}
@@ -438,6 +447,29 @@ func TestManagedMemberSectorMethods(t *testing.T) {
 		assertStatus(t, status, http.StatusNoContent, body)
 		if !readColumn[bool](ctx, t, w.db, "MembersSessionUsers", spanner.Key{ora.id}, "Disabled") {
 			t.Error("ora is not disabled after Cinder's call")
+		}
+	})
+
+	t.Run("the sector's audit log holds what was done to a member there, and another sector's does not", func(t *testing.T) {
+		// disables counts the rows of the sector's audit log that say ora's account was
+		// disabled, as the user reads it.
+		disables := func(user accesstypes.User, sector string) int {
+			status, body := doRequestAs(t, w.h, user, http.MethodGet, sectorPath(sector, membersSectorAuditPath+"?limit=200"), "")
+			assertStatus(t, status, http.StatusOK, body)
+			var n int
+			for _, row := range decodeRows(t, body) {
+				if text(row, "act") == "accountDisabled" && text(row, "userId") == ora.id {
+					n++
+				}
+			}
+
+			return n
+		}
+		if got := disables("cora", cinder); got != 1 {
+			t.Errorf("Cinder's audit log holds %d rows of ora's account disabled, want 1", got)
+		}
+		if got := disables("marshal", anvil); got != 0 {
+			t.Errorf("Anvil's audit log holds %d rows of ora's account disabled, want none", got)
 		}
 	})
 }

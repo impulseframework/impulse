@@ -21,6 +21,16 @@ describe('the menu file', () => {
     expect(unplacedPages(routes, menus()).map((page) => page.label)).toEqual([]);
   });
 
+  it("groups a sector's People menu by auth: the crew's pages, then the members' four", () => {
+    const people = menus().find((menu) => menu.label === 'People');
+    expect(
+      (people?.groups ?? []).map((group) => [group.label, group.entries.filter(isPage).map((entry) => entry.label)]),
+    ).toEqual([
+      ['Crew', ['People', 'Groups', 'Invitations', 'Audit log']],
+      ['Members', ['People', 'Groups', 'Invitations', 'Audit log']],
+    ]);
+  });
+
   it('names a page the routes carry and no menu places', () => {
     const withoutDecks = menus().filter((menu) => menu.label !== 'Decks');
     expect(unplacedPages(routes, withoutDecks).map((page) => page.label)).toEqual([

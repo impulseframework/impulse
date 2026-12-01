@@ -101,11 +101,16 @@ export function appMenus(): Menu[] {
       label: 'People',
       groups: [
         {
-          entries: [
-            // The sector's crew and its invitations: the pages the library builds for the
-            // sector's side of the crew auth's generated management.
-            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' }),
-          ],
+          // The sector's crew and its invitations: the pages the library builds for the
+          // sector's side of the crew auth's generated management.
+          label: 'Crew',
+          entries: [...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' })],
+        },
+        {
+          // The members the sector manages, through the members auth the console manages,
+          // as System places the two auths' pages.
+          label: 'Members',
+          entries: [...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' })],
         },
       ],
     },
