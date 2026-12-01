@@ -55,6 +55,7 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserEmail", "managedHere = true")
 	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTrustedDevices", "managedHere = true")
 	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantUserSessions", "managedHere = true")
+	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTokens", "managedHere = true")
 	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "UnlinkMembersTenantSessionIdentity", "managedHere = true")
 	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RemoveMembersTenantRole", "everyDomain = false")
 	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "WithdrawMembersTenantInvitation", "pending = true")
@@ -186,6 +187,7 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 		}},
 		{"end-members-tenant-user-sessions", user},
 		{"revoke-members-tenant-user-trusted-devices", user},
+		{"revoke-members-tenant-user-tokens", user},
 		{"disable-members-tenant-user", user},
 		{"enable-members-tenant-user", user},
 		{"unlink-members-tenant-session-identity", func(name string) map[string]any {

@@ -32,6 +32,7 @@ export const Resources = {
   StaffListedRoleGrants: 'StaffListedRoleGrants' as Resource,
   StaffListedSessions: 'StaffListedSessions' as Resource,
   StaffListedSignInAttempts: 'StaffListedSignInAttempts' as Resource,
+  StaffListedTokens: 'StaffListedTokens' as Resource,
   StaffListedUsers: 'StaffListedUsers' as Resource,
   StaffRememberLengths: 'StaffRememberLengths' as Resource,
   StaffRoles: 'StaffRoles' as Resource,
@@ -77,6 +78,7 @@ export const Methods = {
   RequireStaffSecondFactor: 'RequireStaffSecondFactor' as Method,
   ResendStaffInvitation: 'ResendStaffInvitation' as Method,
   RevokeStaffSessionToken: 'RevokeStaffSessionToken' as Method,
+  RevokeStaffUserTokens: 'RevokeStaffUserTokens' as Method,
   RevokeStaffUserTrustedDevices: 'RevokeStaffUserTrustedDevices' as Method,
   SendStaffUserPasswordResetLink: 'SendStaffUserPasswordResetLink' as Method,
   SetStaffRememberedBrowsers: 'SetStaffRememberedBrowsers' as Method,
@@ -453,6 +455,33 @@ export namespace StaffListedSignInAttempts {
     updatedAt: 'StaffListedSignInAttempts.updatedAt' as Resource,
     userId: 'StaffListedSignInAttempts.userId' as Resource,
     windowEndsAt: 'StaffListedSignInAttempts.windowEndsAt' as Resource,
+  };
+}
+
+export namespace StaffListedTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'StaffListedTokens.clientId' as Resource,
+    createdAt: 'StaffListedTokens.createdAt' as Resource,
+    expiresAt: 'StaffListedTokens.expiresAt' as Resource,
+    id: 'StaffListedTokens.id' as Resource,
+    kind: 'StaffListedTokens.kind' as Resource,
+    lastUsedAt: 'StaffListedTokens.lastUsedAt' as Resource,
+    live: 'StaffListedTokens.live' as Resource,
+    name: 'StaffListedTokens.name' as Resource,
+    outlet: 'StaffListedTokens.outlet' as Resource,
+    userId: 'StaffListedTokens.userId' as Resource,
   };
 }
 
@@ -1039,6 +1068,12 @@ export namespace ResendStaffInvitation {
 export namespace RevokeStaffSessionToken {
   export const fieldName = {
     tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeStaffUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
   };
 }
 

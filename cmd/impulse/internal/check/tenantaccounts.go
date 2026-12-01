@@ -34,7 +34,7 @@ const tenantAccountsName = "tenant-accounts"
 func (tenantAccounts) Name() string { return tenantAccountsName }
 
 func (tenantAccounts) Describe() string {
-	return "every grant a tenant's role carries on a generated method that changes a person's account or mails them a password reset link (disable, enable, delete, rename, set the address, require a password change, end the sessions, forget the trusted devices, unlink a sign-in identity, remove the password, send a password reset link) carries a condition that reads the person's row"
+	return "every grant a tenant's role carries on a generated method that changes a person's account or mails them a password reset link (disable, enable, delete, rename, set the address, require a password change, end the sessions, forget the trusted devices, revoke a token, revoke every token, unlink a sign-in identity, remove the password, send a password reset link) carries a condition that reads the person's row"
 }
 
 // Meaning explains the obligation for the handoff brief.
@@ -65,6 +65,8 @@ var tenantAccountActs = []struct{ before, after string }{
 	{"Require", "PasswordChange"},
 	{"End", "UserSessions"},
 	{"Revoke", "UserTrustedDevices"},
+	{"Revoke", "UserTokens"},
+	{"Revoke", "SessionToken"},
 	{"Unlink", "SessionIdentity"},
 	{"Remove", "Password"},
 	{"Send", "UserPasswordResetLink"},

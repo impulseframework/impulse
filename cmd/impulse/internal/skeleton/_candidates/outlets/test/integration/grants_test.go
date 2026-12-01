@@ -146,7 +146,7 @@ func decisionFor(ctx context.Context, t *testing.T, checker *access.UserChecker,
 // role file puts on the Administrator's grants of the methods that change a person's
 // account, on the served stack: the application's own administrators manage the accounts
 // no tenant manages (managedByTenant = false), which the person's row of the whole
-// application's list of accounts says. Each of the twelve methods pinned below is run.
+// application's list of accounts says. Each of the thirteen methods pinned below is run.
 // nell holds a role in north alone, so north manages her account and the administrator
 // is refused every one of them, and her account is as it was: its username, name,
 // address, password, disabled flag and sign-in identities. Once she holds a role in south
@@ -169,6 +169,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "SetStaffUserEmail", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RequireStaffPasswordChange", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffUserSessions", "managedByTenant = false")
+	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTokens", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTrustedDevices", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "UnlinkStaffSessionIdentity", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RemoveStaffPassword", "managedByTenant = false")
@@ -227,7 +228,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 
 		return a, true
 	}
-	// The twelve methods, each with its body and the status it answers when it goes
+	// The thirteen methods, each with its body and the status it answers when it goes
 	// through: the two that mail answer whether the message went.
 	acts := []struct {
 		method, body string
@@ -239,6 +240,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 		{"require-staff-password-change", string(target), http.StatusNoContent},
 		{"end-staff-user-sessions", string(target), http.StatusNoContent},
 		{"revoke-staff-user-trusted-devices", string(target), http.StatusNoContent},
+		{"revoke-staff-user-tokens", string(target), http.StatusNoContent},
 		{"send-staff-user-password-reset-link", string(target), http.StatusOK},
 		{"unlink-staff-session-identity", `{"identityId":"` + identities[0] + `"}`, http.StatusNoContent},
 		// Past the grant, the method's own rule keeps the password: this auth offers no

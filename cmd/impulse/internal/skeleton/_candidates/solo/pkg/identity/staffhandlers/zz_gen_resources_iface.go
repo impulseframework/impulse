@@ -16,8 +16,8 @@ type Resourcer interface {
 		staffresources.StaffHeldRole | staffresources.StaffListedGroup |
 		staffresources.StaffListedGroupRole | staffresources.StaffListedMailLink |
 		staffresources.StaffListedSession | staffresources.StaffListedSignInAttempt |
-		staffresources.StaffListedUser | staffresources.StaffRole |
-		staffresources.StaffRoleGrant | staffresources.StaffSession |
+		staffresources.StaffListedToken | staffresources.StaffListedUser |
+		staffresources.StaffRole | staffresources.StaffRoleGrant | staffresources.StaffSession |
 		staffresources.StaffSessionAuthEvent | staffresources.StaffSessionIdentity |
 		staffresources.StaffSessionMailLink | staffresources.StaffSessionSignInAttempt |
 		staffresources.StaffSessionSignInMethod | staffresources.StaffSessionSignInSetting |

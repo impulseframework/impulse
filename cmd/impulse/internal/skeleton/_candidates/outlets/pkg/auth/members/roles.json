@@ -72,6 +72,10 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "RevokeMembersTenantUserTokens",
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "UnlinkMembersTenantSessionIdentity",
               "condition": "managedHere = true"
             },

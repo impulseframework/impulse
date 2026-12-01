@@ -45,6 +45,10 @@
               "condition": "managedByTenant = false"
             },
             {
+              "resource": "RevokeStaffUserTokens",
+              "condition": "managedByTenant = false"
+            },
+            {
               "resource": "RequireStaffPasswordChange",
               "condition": "managedByTenant = false"
             },
@@ -283,6 +287,22 @@
                 "revokedAt",
                 "revokedReason",
                 "userId"
+              ]
+            },
+            {
+              "resource": "StaffListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -659,6 +679,22 @@
               ]
             },
             {
+              "resource": "StaffListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
+              ]
+            },
+            {
               "resource": "StaffSessionMailLinks",
               "fields": [
                 "consumedAt",
@@ -855,6 +891,10 @@
             },
             {
               "resource": "EndStaffTenantUserSessions",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeStaffTenantUserTokens",
               "condition": "managedHere = true"
             },
             {

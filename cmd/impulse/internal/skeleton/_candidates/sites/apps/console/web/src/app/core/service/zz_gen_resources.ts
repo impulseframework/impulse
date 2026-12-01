@@ -172,6 +172,21 @@ export interface StaffListedTenants {
   administrators?: string[];
 }
 
+export interface StaffListedTokens {
+  id: string;
+  userId?: string;
+  kind?: string;
+  outlet?: string;
+  name?: string;
+  clientId?: string;
+  live?: boolean;
+  createdAt?: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
+}
+
 export interface StaffListedUsers {
   id: string;
   username?: string;
@@ -393,6 +408,24 @@ export interface StaffTenantInvitations {
   withdrawnAt?: Date;
   state?: string;
   pending?: boolean;
+}
+
+export interface StaffTenantTokens {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  kind?: string;
+  outlet?: string;
+  name?: string;
+  clientId?: string;
+  live?: boolean;
+  createdAt?: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
 }
 
 export interface StaffTenantUsers {
@@ -895,6 +928,25 @@ const resourceMap = defineResourceMap({
       { fieldName: 'administrators', displayType: 'string[]', required: true, isIndex: false, sortable: false },
     ],
   },
+  [Resources.StaffListedTokens]: {
+    route: 'staff-listed-tokens',
+    live: true,
+    rowWords: { one: 'token', many: 'tokens' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'kind', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'outlet', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'clientId', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'expiresAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
+    ],
+  },
   [Resources.StaffListedUsers]: {
     route: 'staff-listed-users',
     live: true,
@@ -1217,6 +1269,28 @@ const resourceMap = defineResourceMap({
       { fieldName: 'withdrawnAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'state', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'pending', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
+  [Resources.StaffTenantTokens]: {
+    route: 'tenants/{tenantID}/staff-tenant-tokens',
+    live: true,
+    rowWords: { one: 'token', many: 'tokens' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'kind', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'outlet', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'clientId', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'expiresAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.StaffTenantUsers]: {
@@ -1679,6 +1753,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.StaffListedSessions]: PermissionScopes.global,
   [Resources.StaffListedSignInAttempts]: PermissionScopes.global,
   [Resources.StaffListedTenants]: PermissionScopes.global,
+  [Resources.StaffListedTokens]: PermissionScopes.global,
   [Resources.StaffListedUsers]: PermissionScopes.global,
   [Resources.StaffRoles]: PermissionScopes.global,
   [Resources.StaffSessions]: PermissionScopes.global,
@@ -1696,6 +1771,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.StaffTenantHeldRoles]: PermissionScopes.domain,
   [Resources.StaffTenantIdentities]: PermissionScopes.domain,
   [Resources.StaffTenantInvitations]: PermissionScopes.domain,
+  [Resources.StaffTenantTokens]: PermissionScopes.domain,
   [Resources.StaffTenantUsers]: PermissionScopes.domain,
   [Resources.StaffTenantUserGroupRoles]: PermissionScopes.domain,
   [Resources.StaffTenantUserRoles]: PermissionScopes.domain,

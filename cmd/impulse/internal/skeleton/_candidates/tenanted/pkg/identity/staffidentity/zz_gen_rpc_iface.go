@@ -18,7 +18,8 @@ type Method interface {
 		RemoveStaffTenantRole | RemoveStaffTenantUser | RenameStaffTenantUser | RenameStaffUser |
 		RequireStaffPasswordChange | RequireStaffSecondFactor |
 		RequireStaffTenantPasswordChange | ResendStaffInvitation | ResendStaffTenantInvitation |
-		RevokeStaffSessionToken | RevokeStaffTenantUserTrustedDevices |
+		RevokeStaffSessionToken | RevokeStaffTenantSessionToken | RevokeStaffTenantUserTokens |
+		RevokeStaffTenantUserTrustedDevices | RevokeStaffUserTokens |
 		RevokeStaffUserTrustedDevices | SendStaffTenantUserPasswordResetLink |
 		SendStaffUserPasswordResetLink | SetStaffRememberedBrowsers | SetStaffSelfServiceReset |
 		SetStaffTenantUserEmail | SetStaffTenantUserName | SetStaffUserEmail | SetStaffUserName |

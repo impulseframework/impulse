@@ -16,27 +16,28 @@ type Resourcer interface {
 		crewresources.CrewListedGroup | crewresources.CrewListedGroupRole |
 		crewresources.CrewListedIdentity | crewresources.CrewListedMailLink |
 		crewresources.CrewListedSector | crewresources.CrewListedSession |
-		crewresources.CrewListedSignInAttempt | crewresources.CrewListedUser |
-		crewresources.CrewMissionHolder | crewresources.CrewRecordGroupRole |
-		crewresources.CrewRecordUserRole | crewresources.CrewRole |
-		crewresources.CrewRoleGrant | crewresources.CrewSectorGroup |
+		crewresources.CrewListedSignInAttempt | crewresources.CrewListedToken |
+		crewresources.CrewListedUser | crewresources.CrewMissionHolder |
+		crewresources.CrewRecordGroupRole | crewresources.CrewRecordUserRole |
+		crewresources.CrewRole | crewresources.CrewRoleGrant | crewresources.CrewSectorGroup |
 		crewresources.CrewSectorGroupRole | crewresources.CrewSectorGroupUser |
 		crewresources.CrewSectorHeldRole | crewresources.CrewSectorIdentity |
-		crewresources.CrewSectorInvitation | crewresources.CrewSectorUser |
-		crewresources.CrewSectorUserGroupRole | crewresources.CrewSectorUserRole |
-		crewresources.CrewSession | crewresources.CrewSessionAuthEvent |
-		crewresources.CrewSessionIdentity | crewresources.CrewSessionImpersonation |
-		crewresources.CrewSessionMailLink | crewresources.CrewSessionSignInAttempt |
-		crewresources.CrewSessionSignInMethod | crewresources.CrewSessionSignInSetting |
-		crewresources.CrewSessionToken | crewresources.CrewSessionTrustedDevice |
-		crewresources.CrewSessionUser | crewresources.CrewTakenRole |
-		crewresources.CrewUserGroupRole | crewresources.CrewUserRole |
-		crewidentity.CrewGivableRole | crewidentity.CrewInvitedSector |
-		crewidentity.CrewInvitedSectorRole | crewidentity.CrewListedAuditRecord |
-		crewidentity.CrewListedRoleGrant | crewidentity.CrewMissionRole |
-		crewidentity.CrewRememberLength | crewidentity.CrewSectorAuditRecord |
-		crewidentity.CrewSectorDirectoryRole | crewidentity.CrewSectorRole |
-		crewidentity.CrewSectorSignInWay | crewidentity.CrewSignInMethod |
-		crewidentity.CrewSignInSetting | crewidentity.CrewSignInWay |
-		crewidentity.CrewTakeLength | crewidentity.CrewTakeableRole
+		crewresources.CrewSectorInvitation | crewresources.CrewSectorToken |
+		crewresources.CrewSectorUser | crewresources.CrewSectorUserGroupRole |
+		crewresources.CrewSectorUserRole | crewresources.CrewSession |
+		crewresources.CrewSessionAuthEvent | crewresources.CrewSessionIdentity |
+		crewresources.CrewSessionImpersonation | crewresources.CrewSessionMailLink |
+		crewresources.CrewSessionSignInAttempt | crewresources.CrewSessionSignInMethod |
+		crewresources.CrewSessionSignInSetting | crewresources.CrewSessionToken |
+		crewresources.CrewSessionTrustedDevice | crewresources.CrewSessionUser |
+		crewresources.CrewTakenRole | crewresources.CrewUserGroupRole |
+		crewresources.CrewUserRole | crewidentity.CrewGivableRole |
+		crewidentity.CrewInvitedSector | crewidentity.CrewInvitedSectorRole |
+		crewidentity.CrewListedAuditRecord | crewidentity.CrewListedRoleGrant |
+		crewidentity.CrewMissionRole | crewidentity.CrewRememberLength |
+		crewidentity.CrewSectorAuditRecord | crewidentity.CrewSectorDirectoryRole |
+		crewidentity.CrewSectorRole | crewidentity.CrewSectorSignInWay |
+		crewidentity.CrewSignInMethod | crewidentity.CrewSignInSetting |
+		crewidentity.CrewSignInWay | crewidentity.CrewTakeLength |
+		crewidentity.CrewTakeableRole
 }

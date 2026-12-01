@@ -371,6 +371,22 @@
               ]
             },
             {
+              "resource": "CrewListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
+              ]
+            },
+            {
               "resource": "CrewSessionMailLinks",
               "fields": [
                 "consumedAt",
@@ -992,6 +1008,22 @@
               ]
             },
             {
+              "resource": "CrewListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
+              ]
+            },
+            {
               "resource": "CrewSessionMailLinks",
               "fields": [
                 "consumedAt",
@@ -1340,6 +1372,10 @@
             },
             {
               "resource": "EndCrewUserSessions",
+              "condition": "managedByTenant = false"
+            },
+            {
+              "resource": "RevokeCrewUserTokens",
               "condition": "managedByTenant = false"
             },
             {
@@ -2932,6 +2968,10 @@
             },
             {
               "resource": "EndCrewSectorUserSessions",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeCrewSectorUserTokens",
               "condition": "managedHere = true"
             },
             {

@@ -217,8 +217,8 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 // auth's for the whole application and the auth's with the tenant record's name for a
 // tenant. The methods that end one session and unlock a sign-in are the whole
 // application's alone, and the one that removes a person from a tenant is a tenant's
-// alone. The method that revokes a token is named where the application issues the
-// auth's people tokens. A tenant's side of an application that declares a directories
+// alone. The methods that revoke a token and every token of a person are named where
+// the application issues the auth's people tokens. A tenant's side of an application that declares a directories
 // record also names the tenant record's methods that take its directory and set how the
 // tenant's people enter (tenantdirectorytake.go, tenantdirectoryrole.go,
 // tenantdirectoryonly.go, tenantdirectoryfactor.go).
@@ -271,7 +271,10 @@ func (i *identityInstance) pageMethods(tenant bool) []identityPart {
 		}
 	}
 	if i.issuesTokens {
-		parts = append(parts, identityPart{"revokeToken", i.revokeTokenMethod(tenant)})
+		parts = append(parts,
+			identityPart{"revokeToken", i.revokeTokenMethod(tenant)},
+			identityPart{"revokeUserTokens", "Revoke" + subject + "UserTokens"},
+		)
 	}
 	if tenant {
 		parts = append(parts, identityPart{"removeFromTenant", "Remove" + subject + "User"})

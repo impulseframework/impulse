@@ -75,28 +75,12 @@ func (h *Handlers) RevokeMembersSessionToken() http.HandlerFunc {
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		if err := h.ResourceClient().ExecuteFunc(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
-			// Declared target: locate the row within the tenancy predicate
-			// before the body runs.
-			row, err := membersresources.NewMembersSessionTokenQuery().
-				AddColumns(membersresources.NewMembersSessionTokenColumns().ID()).
-				SetID(p.TokenID).
-				Read(ctx, txn)
-			if err != nil {
-				if httpio.HasNotFound(err) {
-					// No row has the key. Every row the method cannot reach is
-					// answered alike, so the words never say a row is there.
-					return resource.TargetNotFound("MembersSessionToken", p.TokenID)
-				}
-
-				return errors.Wrap(err, "membersresources.MembersSessionTokenQuery.Read()")
-			}
-			if row == nil {
-				return resource.TargetNotFound("MembersSessionToken", p.TokenID)
-			}
-
-			// A row-referencing condition on the caller's Execute grant
-			// evaluates against the located row, in this transaction.
-			if err := gate.Enforce(ctx, txn, resource.ExecuteTarget{Resource: "MembersSessionTokens", Label: "MembersSessionToken", PKColumns: []string{"Id"}}, p.TokenID); err != nil {
+			// Declared target: a row of the MembersListedToken view.
+			// A view's row is one row of its query, so the gate locates it by
+			// the key and judges any row-referencing condition on the caller's
+			// Execute grant against it, in one SELECT over that query in this
+			// transaction. No row there is NotFound.
+			if err := gate.EnforceView(ctx, txn, resource.ExecuteTarget{Resource: "MembersListedTokens", Label: "MembersListedToken", PKColumns: []string{"Id"}, View: membersresources.MembersListedToken{}}, p.TokenID); err != nil {
 				return err
 			}
 			if err := p.Execute(ctx, txn, h.RPCClient()); err != nil {

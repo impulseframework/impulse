@@ -18,11 +18,12 @@ type Method interface {
 		RemoveMembersRole | RemoveMembersTenantGroupMember | RemoveMembersTenantRole |
 		RemoveMembersTenantUser | RenameMembersTenantUser | RenameMembersUser |
 		RequireMembersSecondFactor | ResendMembersInvitation | ResendMembersTenantInvitation |
-		RevokeMembersSessionToken | RevokeMembersTenantUserTrustedDevices |
-		RevokeMembersUserTrustedDevices | SetMembersRememberedBrowsers |
-		SetMembersTenantUserEmail | SetMembersTenantUserName | SetMembersUserEmail |
-		SetMembersUserName | StopRequiringMembersSecondFactor | TakeMembersGroupRole |
-		TakeMembersRole | TakeMembersTenantGroupRole | UnlinkMembersSessionIdentity |
-		UnlinkMembersTenantSessionIdentity | UnlockMembersSignIn | WithdrawMembersInvitation |
-		WithdrawMembersTenantInvitation
+		RevokeMembersSessionToken | RevokeMembersTenantSessionToken |
+		RevokeMembersTenantUserTokens | RevokeMembersTenantUserTrustedDevices |
+		RevokeMembersUserTokens | RevokeMembersUserTrustedDevices |
+		SetMembersRememberedBrowsers | SetMembersTenantUserEmail | SetMembersTenantUserName |
+		SetMembersUserEmail | SetMembersUserName | StopRequiringMembersSecondFactor |
+		TakeMembersGroupRole | TakeMembersRole | TakeMembersTenantGroupRole |
+		UnlinkMembersSessionIdentity | UnlinkMembersTenantSessionIdentity |
+		UnlockMembersSignIn | WithdrawMembersInvitation | WithdrawMembersTenantInvitation
 }

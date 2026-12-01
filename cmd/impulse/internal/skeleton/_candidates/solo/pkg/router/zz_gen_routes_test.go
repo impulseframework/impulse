@@ -181,6 +181,7 @@ func generatedRouteParameters() []string {
 		"staffListedGroupID",
 		"staffListedMailLinkID",
 		"staffListedSessionID",
+		"staffListedTokenID",
 		"staffListedUserID",
 		"staffSessionID",
 		"staffSessionIdentityID",
@@ -378,6 +379,26 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/api/staff-listed-sign-in-attempts", method: http.MethodPost,
 			handlerFunc: "StaffListedSignInAttempts",
 			parameters:  map[string]string{},
+		},
+		{
+			url: "/api/staff-listed-tokens", method: http.MethodGet,
+			handlerFunc: "StaffListedTokens",
+			parameters:  map[string]string{},
+		},
+		{
+			url: "/api/staff-listed-tokens", method: http.MethodPost,
+			handlerFunc: "StaffListedTokens",
+			parameters:  map[string]string{},
+		},
+		{
+			url: "/api/staff-listed-tokens/testStaffListedTokenID", method: http.MethodGet,
+			handlerFunc: "StaffListedToken",
+			parameters:  map[string]string{"staffListedTokenID": "testStaffListedTokenID"},
+		},
+		{
+			url: "/api/staff-listed-tokens/testStaffListedTokenID", method: http.MethodPost,
+			handlerFunc: "StaffListedToken",
+			parameters:  map[string]string{"staffListedTokenID": "testStaffListedTokenID"},
 		},
 		{
 			url: "/api/staff-listed-users", method: http.MethodGet,
@@ -894,6 +915,10 @@ func (s *generatedHandlersStub) RevokeStaffSessionToken() http.HandlerFunc {
 	return s.record("RevokeStaffSessionToken")
 }
 
+func (s *generatedHandlersStub) RevokeStaffUserTokens() http.HandlerFunc {
+	return s.record("RevokeStaffUserTokens")
+}
+
 func (s *generatedHandlersStub) RevokeStaffUserTrustedDevices() http.HandlerFunc {
 	return s.record("RevokeStaffUserTrustedDevices")
 }
@@ -996,6 +1021,14 @@ func (s *generatedHandlersStub) StaffListedSession() http.HandlerFunc {
 
 func (s *generatedHandlersStub) StaffListedSignInAttempts() http.HandlerFunc {
 	return s.record("StaffListedSignInAttempts")
+}
+
+func (s *generatedHandlersStub) StaffListedTokens() http.HandlerFunc {
+	return s.record("StaffListedTokens")
+}
+
+func (s *generatedHandlersStub) StaffListedToken() http.HandlerFunc {
+	return s.record("StaffListedToken")
 }
 
 func (s *generatedHandlersStub) StaffListedUsers() http.HandlerFunc {

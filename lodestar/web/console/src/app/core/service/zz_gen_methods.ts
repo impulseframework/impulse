@@ -916,6 +916,24 @@ export interface ResumeMission {
   missionId: string;
 }
 
+export interface RevokeCrewSectorSessionTokenConfig {
+  tokenId: string | FieldPointer;
+}
+export interface RevokeCrewSectorSessionToken {
+  tokenId: string;
+}
+/** The statuses RevokeCrewSectorSessionToken declares; the method chooses one per response. */
+export type RevokeCrewSectorSessionTokenStatus = 204;
+
+export interface RevokeCrewSectorUserTokensConfig {
+  userId: string | FieldPointer;
+}
+export interface RevokeCrewSectorUserTokens {
+  userId: string;
+}
+/** The statuses RevokeCrewSectorUserTokens declares; the method chooses one per response. */
+export type RevokeCrewSectorUserTokensStatus = 204;
+
 export interface RevokeCrewSectorUserTrustedDevicesConfig {
   userId: string | FieldPointer;
 }
@@ -933,6 +951,15 @@ export interface RevokeCrewSessionToken {
 }
 /** The statuses RevokeCrewSessionToken declares; the method chooses one per response. */
 export type RevokeCrewSessionTokenStatus = 204;
+
+export interface RevokeCrewUserTokensConfig {
+  userId: string | FieldPointer;
+}
+export interface RevokeCrewUserTokens {
+  userId: string;
+}
+/** The statuses RevokeCrewUserTokens declares; the method chooses one per response. */
+export type RevokeCrewUserTokensStatus = 204;
 
 export interface RevokeCrewUserTrustedDevicesConfig {
   userId: string | FieldPointer;
@@ -2180,6 +2207,24 @@ const methodMap: MethodMap = {
       { fieldName: 'missionId', displayType: 'uuid' },
     ],
   },
+  [Methods.RevokeCrewSectorSessionToken]: {
+    route: 'revoke-crew-sector-session-token',
+    target: { resource: Resources.CrewSectorTokens, key: { tokenId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'tokenId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.RevokeCrewSectorUserTokens]: {
+    route: 'revoke-crew-sector-user-tokens',
+    target: { resource: Resources.CrewSectorUsers, key: { userId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'userId', displayType: 'uuid' },
+    ],
+  },
   [Methods.RevokeCrewSectorUserTrustedDevices]: {
     route: 'revoke-crew-sector-user-trusted-devices',
     target: { resource: Resources.CrewSectorUsers, key: { userId: 'id' } },
@@ -2191,11 +2236,20 @@ const methodMap: MethodMap = {
   },
   [Methods.RevokeCrewSessionToken]: {
     route: 'revoke-crew-session-token',
-    target: { resource: Resources.CrewSessionTokens, key: { tokenId: 'id' } },
+    target: { resource: Resources.CrewListedTokens, key: { tokenId: 'id' } },
     statuses: [204],
     dryRun: true,
     fields: [
       { fieldName: 'tokenId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.RevokeCrewUserTokens]: {
+    route: 'revoke-crew-user-tokens',
+    target: { resource: Resources.CrewListedUsers, key: { userId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'userId', displayType: 'uuid' },
     ],
   },
   [Methods.RevokeCrewUserTrustedDevices]: {

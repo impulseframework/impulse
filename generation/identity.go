@@ -755,6 +755,7 @@ func (r *resourceGenerator) writeIdentitySources(inst *identityInstance) error {
 		{dir: inst.methods, name: fileStem("End" + data.Impersonation()), template: identityEndImpersonationTemplate, needs: []identityTable{identityImpersonations}},
 		{dir: inst.methods, name: fileStem(inst.unlinkIdentityMethod(false)), template: identityUnlinkIdentityTemplate, needs: []identityTable{identityIdentities}},
 		{dir: inst.methods, name: fileStem(inst.revokeTokenMethod(false)), template: identityRevokeTokenTemplate, needs: []identityTable{identityTokens}},
+		{dir: inst.methods, name: fileStem("Revoke" + inst.auth + "UserTokens"), template: identityRevokeUserTokensTemplate, needs: []identityTable{identityTokens}},
 		{dir: inst.handlers, name: "handlers", template: identityHandlersTemplate},
 	}...)
 	// A person of any auth has a name: a directory asserts one, an inviter gives one,

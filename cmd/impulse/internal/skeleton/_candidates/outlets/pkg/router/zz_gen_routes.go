@@ -41,6 +41,7 @@ const (
 	MembersListedIdentityID           httpio.ParamType = "membersListedIdentityID"
 	MembersListedMailLinkID           httpio.ParamType = "membersListedMailLinkID"
 	MembersListedSessionID            httpio.ParamType = "membersListedSessionID"
+	MembersListedTokenID              httpio.ParamType = "membersListedTokenID"
 	MembersListedUserID               httpio.ParamType = "membersListedUserID"
 	MembersSessionID                  httpio.ParamType = "membersSessionID"
 	MembersSessionIdentityID          httpio.ParamType = "membersSessionIdentityID"
@@ -55,6 +56,7 @@ const (
 	MembersTenantGroupUserUserID      httpio.ParamType = "membersTenantGroupUserUserID"
 	MembersTenantIdentityID           httpio.ParamType = "membersTenantIdentityID"
 	MembersTenantInvitationID         httpio.ParamType = "membersTenantInvitationID"
+	MembersTenantTokenID              httpio.ParamType = "membersTenantTokenID"
 	MembersTenantUserID               httpio.ParamType = "membersTenantUserID"
 	MembersTenantUserGroupRoleUserID  httpio.ParamType = "membersTenantUserGroupRoleUserID"
 	MembersTenantUserGroupRoleGroupID httpio.ParamType = "membersTenantUserGroupRoleGroupID"
@@ -76,6 +78,7 @@ const (
 	StaffListedMailLinkID             httpio.ParamType = "staffListedMailLinkID"
 	StaffListedSessionID              httpio.ParamType = "staffListedSessionID"
 	StaffListedTenantID               httpio.ParamType = "staffListedTenantID"
+	StaffListedTokenID                httpio.ParamType = "staffListedTokenID"
 	StaffListedUserID                 httpio.ParamType = "staffListedUserID"
 	StaffSessionID                    httpio.ParamType = "staffSessionID"
 	StaffSessionIdentityID            httpio.ParamType = "staffSessionIdentityID"
@@ -90,6 +93,7 @@ const (
 	StaffTenantGroupUserUserID        httpio.ParamType = "staffTenantGroupUserUserID"
 	StaffTenantIdentityID             httpio.ParamType = "staffTenantIdentityID"
 	StaffTenantInvitationID           httpio.ParamType = "staffTenantInvitationID"
+	StaffTenantTokenID                httpio.ParamType = "staffTenantTokenID"
 	StaffTenantUserID                 httpio.ParamType = "staffTenantUserID"
 	StaffTenantUserGroupRoleUserID    httpio.ParamType = "staffTenantUserGroupRoleUserID"
 	StaffTenantUserGroupRoleGroupID   httpio.ParamType = "staffTenantUserGroupRoleGroupID"
@@ -232,7 +236,13 @@ type GeneratedHandlers interface {
 
 	RevokeStaffSessionToken() http.HandlerFunc
 
+	RevokeStaffTenantSessionToken() http.HandlerFunc
+
+	RevokeStaffTenantUserTokens() http.HandlerFunc
+
 	RevokeStaffTenantUserTrustedDevices() http.HandlerFunc
+
+	RevokeStaffUserTokens() http.HandlerFunc
 
 	RevokeStaffUserTrustedDevices() http.HandlerFunc
 
@@ -295,6 +305,9 @@ type GeneratedHandlers interface {
 
 	StaffListedTenants() http.HandlerFunc
 	StaffListedTenant() http.HandlerFunc
+
+	StaffListedTokens() http.HandlerFunc
+	StaffListedToken() http.HandlerFunc
 
 	StaffListedUsers() http.HandlerFunc
 	StaffListedUser() http.HandlerFunc
@@ -367,6 +380,9 @@ type GeneratedHandlers interface {
 	StaffTenantRoles() http.HandlerFunc
 
 	StaffTenantSignInWays() http.HandlerFunc
+
+	StaffTenantTokens() http.HandlerFunc
+	StaffTenantToken() http.HandlerFunc
 
 	StaffTenantUsers() http.HandlerFunc
 	StaffTenantUser() http.HandlerFunc
@@ -564,7 +580,13 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 
 	asked.Post("/console/api/revoke-staff-session-token", h.RevokeStaffSessionToken())
 
+	asked.Post("/console/api/tenants/{tenantID}/revoke-staff-tenant-session-token", domainGuard(h.RevokeStaffTenantSessionToken()))
+
+	asked.Post("/console/api/tenants/{tenantID}/revoke-staff-tenant-user-tokens", domainGuard(h.RevokeStaffTenantUserTokens()))
+
 	asked.Post("/console/api/tenants/{tenantID}/revoke-staff-tenant-user-trusted-devices", domainGuard(h.RevokeStaffTenantUserTrustedDevices()))
+
+	asked.Post("/console/api/revoke-staff-user-tokens", h.RevokeStaffUserTokens())
 
 	asked.Post("/console/api/revoke-staff-user-trusted-devices", h.RevokeStaffUserTrustedDevices())
 
@@ -683,6 +705,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	staffListedTenantHandler := h.StaffListedTenant()
 	bounded.Get("/console/api/staff-listed-tenants/{staffListedTenantID}", staffListedTenantHandler)
 	bounded.Post("/console/api/staff-listed-tenants/{staffListedTenantID}", staffListedTenantHandler)
+
+	staffListedTokensHandler := h.StaffListedTokens()
+	bounded.Get("/console/api/staff-listed-tokens", staffListedTokensHandler)
+	bounded.Post("/console/api/staff-listed-tokens", staffListedTokensHandler)
+
+	staffListedTokenHandler := h.StaffListedToken()
+	bounded.Get("/console/api/staff-listed-tokens/{staffListedTokenID}", staffListedTokenHandler)
+	bounded.Post("/console/api/staff-listed-tokens/{staffListedTokenID}", staffListedTokenHandler)
 
 	staffListedUsersHandler := h.StaffListedUsers()
 	bounded.Get("/console/api/staff-listed-users", staffListedUsersHandler)
@@ -851,6 +881,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	staffTenantSignInWaysHandler := domainGuard(h.StaffTenantSignInWays())
 	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-sign-in-ways", staffTenantSignInWaysHandler)
 	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-sign-in-ways", staffTenantSignInWaysHandler)
+
+	staffTenantTokensHandler := domainGuard(h.StaffTenantTokens())
+	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-tokens", staffTenantTokensHandler)
+	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-tokens", staffTenantTokensHandler)
+
+	staffTenantTokenHandler := domainGuard(h.StaffTenantToken())
+	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-tokens/{staffTenantTokenID}", staffTenantTokenHandler)
+	bounded.Post("/console/api/tenants/{tenantID}/staff-tenant-tokens/{staffTenantTokenID}", staffTenantTokenHandler)
 
 	staffTenantUsersHandler := domainGuard(h.StaffTenantUsers())
 	bounded.Get("/console/api/tenants/{tenantID}/staff-tenant-users", staffTenantUsersHandler)
@@ -1044,6 +1082,9 @@ type GeneratedPortalHandlers interface {
 
 	MembersListedSignInAttempts() http.HandlerFunc
 
+	MembersListedTokens() http.HandlerFunc
+	MembersListedToken() http.HandlerFunc
+
 	MembersListedUsers() http.HandlerFunc
 	MembersListedUser() http.HandlerFunc
 
@@ -1110,6 +1151,9 @@ type GeneratedPortalHandlers interface {
 
 	MembersTenantRoles() http.HandlerFunc
 
+	MembersTenantTokens() http.HandlerFunc
+	MembersTenantToken() http.HandlerFunc
+
 	MembersTenantUsers() http.HandlerFunc
 	MembersTenantUser() http.HandlerFunc
 
@@ -1146,7 +1190,13 @@ type GeneratedPortalHandlers interface {
 
 	RevokeMembersSessionToken() http.HandlerFunc
 
+	RevokeMembersTenantSessionToken() http.HandlerFunc
+
+	RevokeMembersTenantUserTokens() http.HandlerFunc
+
 	RevokeMembersTenantUserTrustedDevices() http.HandlerFunc
+
+	RevokeMembersUserTokens() http.HandlerFunc
 
 	RevokeMembersUserTrustedDevices() http.HandlerFunc
 
@@ -1360,6 +1410,14 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 	bounded.Get("/portal/api/members-listed-sign-in-attempts", membersListedSignInAttemptsHandler)
 	bounded.Post("/portal/api/members-listed-sign-in-attempts", membersListedSignInAttemptsHandler)
 
+	membersListedTokensHandler := h.MembersListedTokens()
+	bounded.Get("/portal/api/members-listed-tokens", membersListedTokensHandler)
+	bounded.Post("/portal/api/members-listed-tokens", membersListedTokensHandler)
+
+	membersListedTokenHandler := h.MembersListedToken()
+	bounded.Get("/portal/api/members-listed-tokens/{membersListedTokenID}", membersListedTokenHandler)
+	bounded.Post("/portal/api/members-listed-tokens/{membersListedTokenID}", membersListedTokenHandler)
+
 	membersListedUsersHandler := h.MembersListedUsers()
 	bounded.Get("/portal/api/members-listed-users", membersListedUsersHandler)
 	bounded.Post("/portal/api/members-listed-users", membersListedUsersHandler)
@@ -1516,6 +1574,14 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-roles", membersTenantRolesHandler)
 	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-roles", membersTenantRolesHandler)
 
+	membersTenantTokensHandler := domainGuard(h.MembersTenantTokens())
+	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-tokens", membersTenantTokensHandler)
+	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-tokens", membersTenantTokensHandler)
+
+	membersTenantTokenHandler := domainGuard(h.MembersTenantToken())
+	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-tokens/{membersTenantTokenID}", membersTenantTokenHandler)
+	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-tokens/{membersTenantTokenID}", membersTenantTokenHandler)
+
 	membersTenantUsersHandler := domainGuard(h.MembersTenantUsers())
 	bounded.Get("/portal/api/tenants/{tenantID}/members-tenant-users", membersTenantUsersHandler)
 	bounded.Post("/portal/api/tenants/{tenantID}/members-tenant-users", membersTenantUsersHandler)
@@ -1574,7 +1640,13 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 
 	asked.Post("/portal/api/revoke-members-session-token", h.RevokeMembersSessionToken())
 
+	asked.Post("/portal/api/tenants/{tenantID}/revoke-members-tenant-session-token", domainGuard(h.RevokeMembersTenantSessionToken()))
+
+	asked.Post("/portal/api/tenants/{tenantID}/revoke-members-tenant-user-tokens", domainGuard(h.RevokeMembersTenantUserTokens()))
+
 	asked.Post("/portal/api/tenants/{tenantID}/revoke-members-tenant-user-trusted-devices", domainGuard(h.RevokeMembersTenantUserTrustedDevices()))
+
+	asked.Post("/portal/api/revoke-members-user-tokens", h.RevokeMembersUserTokens())
 
 	asked.Post("/portal/api/revoke-members-user-trusted-devices", h.RevokeMembersUserTrustedDevices())
 

@@ -56,6 +56,7 @@ var guardedMethods = map[string]subjectRule{
 	"Manager.SetEmail":              {subject: true},
 	"Manager.SetName":               {subject: true},
 	"Manager.RevokeTrustedDevices":  {subject: true},
+	"Manager.RevokeUserTokens":      {subject: true},
 	"Manager.EndUserSessions":       {subject: true},
 	"Manager.AssignRole":            {subject: true},
 	"Manager.AssignRoleFor":         {subject: true},

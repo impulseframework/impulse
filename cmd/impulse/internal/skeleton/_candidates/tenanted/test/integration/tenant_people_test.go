@@ -62,6 +62,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RequireStaffTenantPasswordChange", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantUserTrustedDevices", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EndStaffTenantUserSessions", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantUserTokens", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "UnlinkStaffTenantSessionIdentity", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantPassword", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantSignInWays", "managedHere = true")
@@ -252,6 +253,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		{"require-staff-tenant-password-change", user},
 		{"end-staff-tenant-user-sessions", user},
 		{"revoke-staff-tenant-user-trusted-devices", user},
+		{"revoke-staff-tenant-user-tokens", user},
 		{"disable-staff-tenant-user", user},
 		{"enable-staff-tenant-user", user},
 		// A person keeps one way in: an identity is unlinked while a password is held, and

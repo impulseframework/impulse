@@ -424,7 +424,8 @@ func TestGeneratedIdentityAccountsOfferTheMethods(t *testing.T) {
 	}
 	onAccount := []string{
 		"DeleteCrewUser", "DisableCrewUser", "EnableCrewUser", "EndCrewUserSessions", "RemoveCrewPassword", "RenameCrewUser",
-		"RequireCrewPasswordChange", "RevokeCrewUserTrustedDevices", "SendCrewUserPasswordResetLink", "SetCrewUserEmail", "SetCrewUserName",
+		"RequireCrewPasswordChange", "RevokeCrewUserTokens", "RevokeCrewUserTrustedDevices", "SendCrewUserPasswordResetLink", "SetCrewUserEmail",
+		"SetCrewUserName",
 	}
 	if got := offered(w.ids["ada"]); !slices.Equal(got, onAccount) {
 		t.Errorf("ada's row offers headquarters %v, want %v", got, onAccount)

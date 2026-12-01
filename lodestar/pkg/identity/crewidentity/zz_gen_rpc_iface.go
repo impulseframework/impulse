@@ -19,11 +19,11 @@ type Method interface {
 		RemoveCrewSectorPassword | RemoveCrewSectorRole | RemoveCrewSectorUser |
 		RenameCrewSectorUser | RenameCrewUser | RequireCrewPasswordChange |
 		RequireCrewSecondFactor | RequireCrewSectorPasswordChange | ResendCrewInvitation |
-		ResendCrewSectorInvitation | RevokeCrewSectorUserTrustedDevices |
-		RevokeCrewSessionToken | RevokeCrewUserTrustedDevices |
-		SendCrewSectorUserPasswordResetLink | SendCrewUserPasswordResetLink |
-		SetCrewRememberedBrowsers | SetCrewSectorUserEmail | SetCrewSectorUserName |
-		SetCrewSelfServiceReset | SetCrewUserEmail | SetCrewUserName |
+		ResendCrewSectorInvitation | RevokeCrewSectorSessionToken | RevokeCrewSectorUserTokens |
+		RevokeCrewSectorUserTrustedDevices | RevokeCrewSessionToken | RevokeCrewUserTokens |
+		RevokeCrewUserTrustedDevices | SendCrewSectorUserPasswordResetLink |
+		SendCrewUserPasswordResetLink | SetCrewRememberedBrowsers | SetCrewSectorUserEmail |
+		SetCrewSectorUserName | SetCrewSelfServiceReset | SetCrewUserEmail | SetCrewUserName |
 		StopRequiringCrewSecondFactor | TakeCrewGroupRole | TakeCrewGroupRoleOnMission |
 		TakeCrewRole | TakeCrewRoleOnMission | TakeCrewSectorGroupRole |
 		UnlinkCrewSectorSessionIdentity | UnlinkCrewSessionIdentity | UnlockCrewSignIn |

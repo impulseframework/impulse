@@ -538,6 +538,24 @@ export interface RevokeStaffSessionToken {
 /** The statuses RevokeStaffSessionToken declares; the method chooses one per response. */
 export type RevokeStaffSessionTokenStatus = 204;
 
+export interface RevokeStaffTenantSessionTokenConfig {
+  tokenId: string | FieldPointer;
+}
+export interface RevokeStaffTenantSessionToken {
+  tokenId: string;
+}
+/** The statuses RevokeStaffTenantSessionToken declares; the method chooses one per response. */
+export type RevokeStaffTenantSessionTokenStatus = 204;
+
+export interface RevokeStaffTenantUserTokensConfig {
+  userId: string | FieldPointer;
+}
+export interface RevokeStaffTenantUserTokens {
+  userId: string;
+}
+/** The statuses RevokeStaffTenantUserTokens declares; the method chooses one per response. */
+export type RevokeStaffTenantUserTokensStatus = 204;
+
 export interface RevokeStaffTenantUserTrustedDevicesConfig {
   userId: string | FieldPointer;
 }
@@ -546,6 +564,15 @@ export interface RevokeStaffTenantUserTrustedDevices {
 }
 /** The statuses RevokeStaffTenantUserTrustedDevices declares; the method chooses one per response. */
 export type RevokeStaffTenantUserTrustedDevicesStatus = 204;
+
+export interface RevokeStaffUserTokensConfig {
+  userId: string | FieldPointer;
+}
+export interface RevokeStaffUserTokens {
+  userId: string;
+}
+/** The statuses RevokeStaffUserTokens declares; the method chooses one per response. */
+export type RevokeStaffUserTokensStatus = 204;
 
 export interface RevokeStaffUserTrustedDevicesConfig {
   userId: string | FieldPointer;
@@ -1316,16 +1343,43 @@ const methodMap: MethodMap = {
   },
   [Methods.RevokeStaffSessionToken]: {
     route: 'revoke-staff-session-token',
-    target: { resource: Resources.StaffSessionTokens, key: { tokenId: 'id' } },
+    target: { resource: Resources.StaffListedTokens, key: { tokenId: 'id' } },
     statuses: [204],
     dryRun: true,
     fields: [
       { fieldName: 'tokenId', displayType: 'uuid' },
     ],
   },
+  [Methods.RevokeStaffTenantSessionToken]: {
+    route: 'revoke-staff-tenant-session-token',
+    target: { resource: Resources.StaffTenantTokens, key: { tokenId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'tokenId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.RevokeStaffTenantUserTokens]: {
+    route: 'revoke-staff-tenant-user-tokens',
+    target: { resource: Resources.StaffTenantUsers, key: { userId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'userId', displayType: 'uuid' },
+    ],
+  },
   [Methods.RevokeStaffTenantUserTrustedDevices]: {
     route: 'revoke-staff-tenant-user-trusted-devices',
     target: { resource: Resources.StaffTenantUsers, key: { userId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'userId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.RevokeStaffUserTokens]: {
+    route: 'revoke-staff-user-tokens',
+    target: { resource: Resources.StaffListedUsers, key: { userId: 'id' } },
     statuses: [204],
     dryRun: true,
     fields: [

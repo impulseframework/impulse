@@ -50,6 +50,7 @@ var recordedMethods = map[string]recordRule{
 	"Manager.RemovePassword":        {acts: []auditlog.Act{auditlog.ActPasswordRemoved}},
 	"Manager.UnlinkIdentity":        {acts: []auditlog.Act{auditlog.ActIdentityUnlinked}},
 	"Manager.RevokeToken":           {acts: []auditlog.Act{auditlog.ActTokenRevoked}},
+	"Manager.RevokeUserTokens":      {acts: []auditlog.Act{auditlog.ActTokenRevoked}},
 	"Manager.RevokeTrustedDevices":  {acts: []auditlog.Act{auditlog.ActBrowsersForgotten}},
 	"Manager.SendPasswordResetLink": {none: noRowLibrary},
 	"Manager.SetEmail":              {none: noRowLibrary},

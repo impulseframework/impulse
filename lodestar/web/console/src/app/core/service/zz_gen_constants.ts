@@ -41,6 +41,7 @@ export const Resources = {
   CrewListedSectors: 'CrewListedSectors' as Resource,
   CrewListedSessions: 'CrewListedSessions' as Resource,
   CrewListedSignInAttempts: 'CrewListedSignInAttempts' as Resource,
+  CrewListedTokens: 'CrewListedTokens' as Resource,
   CrewListedUsers: 'CrewListedUsers' as Resource,
   CrewMissionHolders: 'CrewMissionHolders' as Resource,
   CrewMissionRoles: 'CrewMissionRoles' as Resource,
@@ -56,6 +57,7 @@ export const Resources = {
   CrewSectorInvitations: 'CrewSectorInvitations' as Resource,
   CrewSectorRoles: 'CrewSectorRoles' as Resource,
   CrewSectorSignInWays: 'CrewSectorSignInWays' as Resource,
+  CrewSectorTokens: 'CrewSectorTokens' as Resource,
   CrewSectorUserGroupRoles: 'CrewSectorUserGroupRoles' as Resource,
   CrewSectorUserRoles: 'CrewSectorUserRoles' as Resource,
   CrewSectorUsers: 'CrewSectorUsers' as Resource,
@@ -208,8 +210,11 @@ export const Methods = {
   ResendCrewInvitation: 'ResendCrewInvitation' as Method,
   ResendCrewSectorInvitation: 'ResendCrewSectorInvitation' as Method,
   ResumeMission: 'ResumeMission' as Method,
+  RevokeCrewSectorSessionToken: 'RevokeCrewSectorSessionToken' as Method,
+  RevokeCrewSectorUserTokens: 'RevokeCrewSectorUserTokens' as Method,
   RevokeCrewSectorUserTrustedDevices: 'RevokeCrewSectorUserTrustedDevices' as Method,
   RevokeCrewSessionToken: 'RevokeCrewSessionToken' as Method,
+  RevokeCrewUserTokens: 'RevokeCrewUserTokens' as Method,
   RevokeCrewUserTrustedDevices: 'RevokeCrewUserTrustedDevices' as Method,
   RevokeMembersSectorUserTrustedDevices: 'RevokeMembersSectorUserTrustedDevices' as Method,
   RevokeMembersUserTrustedDevices: 'RevokeMembersUserTrustedDevices' as Method,
@@ -830,6 +835,37 @@ export namespace CrewListedSignInAttempts {
   };
 }
 
+export namespace CrewListedTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'CrewListedTokens.clientId' as Resource,
+    createdAt: 'CrewListedTokens.createdAt' as Resource,
+    expiresAt: 'CrewListedTokens.expiresAt' as Resource,
+    id: 'CrewListedTokens.id' as Resource,
+    kind: 'CrewListedTokens.kind' as Resource,
+    lastUsedAt: 'CrewListedTokens.lastUsedAt' as Resource,
+    live: 'CrewListedTokens.live' as Resource,
+    managedByTenant: 'CrewListedTokens.managedByTenant' as Resource,
+    managingTenant: 'CrewListedTokens.managingTenant' as Resource,
+    name: 'CrewListedTokens.name' as Resource,
+    outlet: 'CrewListedTokens.outlet' as Resource,
+    userId: 'CrewListedTokens.userId' as Resource,
+  };
+}
+
 export namespace CrewListedUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
@@ -1186,6 +1222,43 @@ export namespace CrewSectorSignInWays {
     through: 'CrewSectorSignInWays.through' as Resource,
     userId: 'CrewSectorSignInWays.userId' as Resource,
     way: 'CrewSectorSignInWays.way' as Resource,
+  };
+}
+
+export namespace CrewSectorTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'CrewSectorTokens.clientId' as Resource,
+    createdAt: 'CrewSectorTokens.createdAt' as Resource,
+    domainId: 'CrewSectorTokens.domainId' as Resource,
+    expiresAt: 'CrewSectorTokens.expiresAt' as Resource,
+    heldElsewhere: 'CrewSectorTokens.heldElsewhere' as Resource,
+    heldGlobally: 'CrewSectorTokens.heldGlobally' as Resource,
+    id: 'CrewSectorTokens.id' as Resource,
+    kind: 'CrewSectorTokens.kind' as Resource,
+    lastUsedAt: 'CrewSectorTokens.lastUsedAt' as Resource,
+    live: 'CrewSectorTokens.live' as Resource,
+    managedByAnotherDirectory: 'CrewSectorTokens.managedByAnotherDirectory' as Resource,
+    managedHere: 'CrewSectorTokens.managedHere' as Resource,
+    name: 'CrewSectorTokens.name' as Resource,
+    outlet: 'CrewSectorTokens.outlet' as Resource,
+    userId: 'CrewSectorTokens.userId' as Resource,
   };
 }
 
@@ -3584,6 +3657,18 @@ export namespace ResumeMission {
   };
 }
 
+export namespace RevokeCrewSectorSessionToken {
+  export const fieldName = {
+    tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeCrewSectorUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
+  };
+}
+
 export namespace RevokeCrewSectorUserTrustedDevices {
   export const fieldName = {
     userId: 'userId' as FieldName,
@@ -3593,6 +3678,12 @@ export namespace RevokeCrewSectorUserTrustedDevices {
 export namespace RevokeCrewSessionToken {
   export const fieldName = {
     tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeCrewUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
   };
 }
 

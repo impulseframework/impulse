@@ -361,6 +361,7 @@ func TestManagedAccountApplicationMethods(t *testing.T) {
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "SetCrewUserEmail", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RequireCrewPasswordChange", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndCrewUserSessions", "managedByTenant = false")
+	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeCrewUserTokens", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeCrewUserTrustedDevices", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "UnlinkCrewSessionIdentity", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RemoveCrewPassword", "managedByTenant = false")
@@ -390,6 +391,7 @@ func TestManagedAccountApplicationMethods(t *testing.T) {
 			{"set-crew-user-email", fmt.Sprintf(`{"userId":%q,"email":"%s-new@example.com"}`, w.ids[name], name), http.StatusOK},
 			{"require-crew-password-change", userBody(name), http.StatusNoContent},
 			{"end-crew-user-sessions", userBody(name), http.StatusNoContent},
+			{"revoke-crew-user-tokens", userBody(name), http.StatusNoContent},
 			{"revoke-crew-user-trusted-devices", userBody(name), http.StatusNoContent},
 			{"send-crew-user-password-reset-link", userBody(name), http.StatusOK},
 			{"unlink-crew-session-identity", fmt.Sprintf(`{"identityId":%q}`, identity), http.StatusNoContent},

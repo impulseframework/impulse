@@ -97,6 +97,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 [[- end]]
 	provesGrant(t, staff.Roles(), "[[.Record]]Administrator", "Execute", "RevokeStaff[[.Record]]UserTrustedDevices", "managedHere = true")
 	provesGrant(t, staff.Roles(), "[[.Record]]Administrator", "Execute", "EndStaff[[.Record]]UserSessions", "managedHere = true")
+	provesGrant(t, staff.Roles(), "[[.Record]]Administrator", "Execute", "RevokeStaff[[.Record]]UserTokens", "managedHere = true")
 	provesGrant(t, staff.Roles(), "[[.Record]]Administrator", "Execute", "UnlinkStaff[[.Record]]SessionIdentity", "managedHere = true")
 [[- if .Password]]
 	provesGrant(t, staff.Roles(), "[[.Record]]Administrator", "Execute", "RemoveStaff[[.Record]]Password", "managedHere = true")
@@ -119,6 +120,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 [[- end]]
 	provesGrant(t, staff.Roles(), "[[.Administrator]]", "Execute", "RevokeStaffUserTrustedDevices", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "[[.Administrator]]", "Execute", "EndStaffUserSessions", "managedByTenant = false")
+	provesGrant(t, staff.Roles(), "[[.Administrator]]", "Execute", "RevokeStaffUserTokens", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "[[.Administrator]]", "Execute", "UnlinkStaffSessionIdentity", "managedByTenant = false")
 [[- if .Password]]
 	provesGrant(t, staff.Roles(), "[[.Administrator]]", "Execute", "RemoveStaffPassword", "managedByTenant = false")
@@ -358,6 +360,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 [[- end]]
 		{"end-staff-[[.Kebab]]-user-sessions", user, http.StatusNoContent},
 		{"revoke-staff-[[.Kebab]]-user-trusted-devices", user, http.StatusNoContent},
+		{"revoke-staff-[[.Kebab]]-user-tokens", user, http.StatusNoContent},
 		{"disable-staff-[[.Kebab]]-user", user, http.StatusNoContent},
 		{"enable-staff-[[.Kebab]]-user", user, http.StatusNoContent},
 [[- if .Password]]

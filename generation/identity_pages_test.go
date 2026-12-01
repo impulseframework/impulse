@@ -342,21 +342,23 @@ func Test_identityOn(t *testing.T) {
 			outlet:    "console",
 			instances: []*identityInstance{issuing},
 			served: []string{
-				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken",
-				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken",
+				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken", "RevokeCrewUserTokens",
+				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken", "RevokeCrewSectorUserTokens",
 			},
 			want: []*tsAPIIdentity{{
 				Auth: "Crew", Label: "Crew", Tenant: "Sector",
 				Sides: []*tsAPIIdentitySide{
 					{
-						Scope:   accesstypes.GlobalPermissionScope,
-						Lists:   []identityPart{part("users", "CrewSessionUsers"), part("sessions", "CrewListedSessions"), part("tokens", "CrewListedTokens")},
-						Methods: []identityPart{part("endSession", "EndCrewSession"), part("revokeToken", "RevokeCrewSessionToken")},
+						Scope: accesstypes.GlobalPermissionScope,
+						Lists: []identityPart{part("users", "CrewSessionUsers"), part("sessions", "CrewListedSessions"), part("tokens", "CrewListedTokens")},
+						Methods: []identityPart{
+							part("endSession", "EndCrewSession"), part("revokeToken", "RevokeCrewSessionToken"), part("revokeUserTokens", "RevokeCrewUserTokens"),
+						},
 					},
 					{
 						Scope:   accesstypes.DomainPermissionScope,
 						Lists:   []identityPart{part("users", "CrewSectorUsers"), part("tokens", "CrewSectorTokens")},
-						Methods: []identityPart{part("revokeToken", "RevokeCrewSectorSessionToken")},
+						Methods: []identityPart{part("revokeToken", "RevokeCrewSectorSessionToken"), part("revokeUserTokens", "RevokeCrewSectorUserTokens")},
 					},
 				},
 			}},
@@ -366,8 +368,8 @@ func Test_identityOn(t *testing.T) {
 			outlet:    "console",
 			instances: []*identityInstance{{auth: "Crew", outlets: []string{"console"}, tenant: &identityTenant{name: "Sector", table: "Sectors", key: "Id"}}},
 			served: []string{
-				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken",
-				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken",
+				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken", "RevokeCrewUserTokens",
+				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken", "RevokeCrewSectorUserTokens",
 			},
 			want: []*tsAPIIdentity{{
 				Auth: "Crew", Label: "Crew", Tenant: "Sector",

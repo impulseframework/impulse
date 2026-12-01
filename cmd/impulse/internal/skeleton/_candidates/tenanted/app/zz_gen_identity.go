@@ -109,6 +109,14 @@ func (a *App) StaffListedTenant() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffListedTenant()
 }
 
+func (a *App) StaffListedTokens() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffListedTokens()
+}
+
+func (a *App) StaffListedToken() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffListedToken()
+}
+
 func (a *App) StaffListedUsers() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffListedUsers()
 }
@@ -247,6 +255,14 @@ func (a *App) StaffTenantInvitations() http.HandlerFunc {
 
 func (a *App) StaffTenantInvitation() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffTenantInvitation()
+}
+
+func (a *App) StaffTenantTokens() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffTenantTokens()
+}
+
+func (a *App) StaffTenantToken() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffTenantToken()
 }
 
 func (a *App) StaffTenantUsers() http.HandlerFunc {
@@ -509,8 +525,20 @@ func (a *App) RevokeStaffSessionToken() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).RevokeStaffSessionToken()
 }
 
+func (a *App) RevokeStaffTenantSessionToken() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).RevokeStaffTenantSessionToken()
+}
+
+func (a *App) RevokeStaffTenantUserTokens() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).RevokeStaffTenantUserTokens()
+}
+
 func (a *App) RevokeStaffTenantUserTrustedDevices() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).RevokeStaffTenantUserTrustedDevices()
+}
+
+func (a *App) RevokeStaffUserTokens() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).RevokeStaffUserTokens()
 }
 
 func (a *App) RevokeStaffUserTrustedDevices() http.HandlerFunc {

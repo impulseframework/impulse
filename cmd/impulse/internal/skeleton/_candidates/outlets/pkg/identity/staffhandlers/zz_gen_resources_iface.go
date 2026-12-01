@@ -17,8 +17,8 @@ type Resourcer interface {
 		staffresources.StaffListedGroupRole | staffresources.StaffListedIdentity |
 		staffresources.StaffListedMailLink | staffresources.StaffListedSession |
 		staffresources.StaffListedSignInAttempt | staffresources.StaffListedTenant |
-		staffresources.StaffListedUser | staffresources.StaffRole |
-		staffresources.StaffRoleGrant | staffresources.StaffSession |
+		staffresources.StaffListedToken | staffresources.StaffListedUser |
+		staffresources.StaffRole | staffresources.StaffRoleGrant | staffresources.StaffSession |
 		staffresources.StaffSessionAuthEvent | staffresources.StaffSessionIdentity |
 		staffresources.StaffSessionMailLink | staffresources.StaffSessionSignInAttempt |
 		staffresources.StaffSessionSignInMethod | staffresources.StaffSessionSignInSetting |
@@ -27,14 +27,15 @@ type Resourcer interface {
 		staffresources.StaffTenantGroup | staffresources.StaffTenantGroupRole |
 		staffresources.StaffTenantGroupUser | staffresources.StaffTenantHeldRole |
 		staffresources.StaffTenantIdentity | staffresources.StaffTenantInvitation |
-		staffresources.StaffTenantUser | staffresources.StaffTenantUserGroupRole |
-		staffresources.StaffTenantUserRole | staffresources.StaffUserGroupRole |
-		staffresources.StaffUserRole | staffidentity.StaffGivableRole |
-		staffidentity.StaffInvitedTenant | staffidentity.StaffInvitedTenantRole |
-		staffidentity.StaffListedAuditRecord | staffidentity.StaffListedRoleGrant |
-		staffidentity.StaffRememberLength | staffidentity.StaffSignInMethod |
-		staffidentity.StaffSignInSetting | staffidentity.StaffSignInWay |
-		staffidentity.StaffTakeLength | staffidentity.StaffTakeableRole |
-		staffidentity.StaffTenantAuditRecord | staffidentity.StaffTenantDirectoryRole |
-		staffidentity.StaffTenantRole | staffidentity.StaffTenantSignInWay
+		staffresources.StaffTenantToken | staffresources.StaffTenantUser |
+		staffresources.StaffTenantUserGroupRole | staffresources.StaffTenantUserRole |
+		staffresources.StaffUserGroupRole | staffresources.StaffUserRole |
+		staffidentity.StaffGivableRole | staffidentity.StaffInvitedTenant |
+		staffidentity.StaffInvitedTenantRole | staffidentity.StaffListedAuditRecord |
+		staffidentity.StaffListedRoleGrant | staffidentity.StaffRememberLength |
+		staffidentity.StaffSignInMethod | staffidentity.StaffSignInSetting |
+		staffidentity.StaffSignInWay | staffidentity.StaffTakeLength |
+		staffidentity.StaffTakeableRole | staffidentity.StaffTenantAuditRecord |
+		staffidentity.StaffTenantDirectoryRole | staffidentity.StaffTenantRole |
+		staffidentity.StaffTenantSignInWay
 }

@@ -338,3 +338,85 @@ func TestIdentityTokens_revokeBothSides(t *testing.T) {
 		})
 	}
 }
+
+// TestIdentityTokens_revokeUserTokens pins the method that revokes every token a person
+// holds, as each side writes it: the whole application's names a row of its list of the
+// accounts, and a tenant's is the tenant's method of the same act, served under the
+// tenant's address, naming a row of the tenant's people and refusing a request made
+// under no tenant.
+func TestIdentityTokens_revokeUserTokens(t *testing.T) {
+	t.Parallel()
+
+	sector := &identityTenant{name: "Sector", table: "Sectors", key: "Id"}
+	tenant := tokensData(sector, identityUsers, identityMemberships, identityTokens)
+	tenant.ForTenant = true
+	tests := []struct {
+		name            string
+		data            *identitySourceData
+		wantContains    []string
+		wantNotContains []string
+	}{
+		{
+			name: "the whole application's",
+			data: tokensData(sector, identityUsers, identityMemberships, identityTokens),
+			wantContains: []string{
+				"// RevokeCrewUserTokens revokes every bearer token a person of the Crew auth holds:\n// the next request that carries one is refused. The person may be issued new ones.\n//\n// @rpc\n// @outlet(default)\n// @answers(204)\ntype RevokeCrewUserTokens struct {\n\t// @target(CrewListedUser)\n\tUserID impulse.UUID\n}",
+				"func (m *RevokeCrewUserTokens) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) error {\n\tif err := client.manager.RevokeUserTokens(ctx, txn, m.UserID); err != nil {\n\t\treturn errors.Wrap(err, \"identity.Manager.RevokeUserTokens()\")\n\t}",
+			},
+			wantNotContains: []string{"@permissionScope", "client.manager.Tenant(ctx)", "It is a tenant's method"},
+		},
+		{
+			name: "a tenant's",
+			data: tenant,
+			wantContains: []string{
+				"// @rpc\n// @permissionScope(domain)\n// @outlet(default)\n// @answers(204)\ntype RevokeCrewSectorUserTokens struct {\n\t// @target(CrewSectorUser)\n\tUserID impulse.UUID\n}",
+				"func (m *RevokeCrewSectorUserTokens) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) error {\n\t// A tenant's method acts for a request made under the tenant's address.\n\tif _, err := client.manager.Tenant(ctx); err != nil {",
+				"// It is a tenant's method: served under the address of one Sector, it names a\n// row of CrewSectorUser, the tenant's own list of the auth's people.",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityRevokeUserTokensTemplate", identityRevokeUserTokensTemplate, tt.data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			assertContains(t, "the method", squashSpace(string(out)), squashEach(tt.wantContains), squashEach(tt.wantNotContains))
+		})
+	}
+}
+
+// TestIdentityTokens_storeUserTokens pins the store's read of a person's tokens that are
+// not revoked: one query over the tokens table by the person, keeping the rows with no
+// revocation, where the schema holds the table, and an answer of none where it does not.
+func TestIdentityTokens_storeUserTokens(t *testing.T) {
+	t.Parallel()
+
+	read := "func (store) UserTokens(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error) {"
+	statement := "Where(crewresources.NewCrewSessionTokenQueryClause().UserID().Equal(userID))\n\tvar ids []impulse.UUID\n\tfor row, err := range query.List(ctx, txn) {\n\t\tif err != nil {\n\t\t\treturn nil, errors.Wrap(err, \"crewresources.CrewSessionTokenQuery.List()\")\n\t\t}\n\t\tif row.Data.RevokedAt == nil {\n\t\t\tids = append(ids, row.Data.ID)"
+	none := "func (store) UserTokens(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]impulse.UUID, error) {\n\treturn nil, nil\n}"
+	tests := []struct {
+		name            string
+		data            *identitySourceData
+		wantContains    []string
+		wantNotContains []string
+	}{
+		{name: "a schema that holds the tokens table", data: tokensData(nil, identityUsers, identitySessions, identityTokens), wantContains: []string{read, statement}, wantNotContains: []string{none}},
+		{name: "a schema that holds no tokens table", data: tokensData(nil, identityUsers, identitySessions), wantContains: []string{none}, wantNotContains: []string{read, statement}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityStoreTemplate", identityStoreTemplate, tt.data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			assertContains(t, "the store", squashSpace(string(out)), squashEach(tt.wantContains), squashEach(tt.wantNotContains))
+		})
+	}
+}

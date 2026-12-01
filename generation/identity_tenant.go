@@ -200,6 +200,7 @@ func (i *identityInstance) tenantMethodSources() []identitySourceFile {
 			method("Enable"+subject+"User", identityEnableUserTemplate, identityUsers),
 			method("Delete"+subject+"User", identityDeleteUserTemplate, identityUsers),
 			method("End"+subject+"UserSessions", identityEndUserSessionsTemplate, identitySessions),
+			method("Revoke"+subject+"UserTokens", identityRevokeUserTokensTemplate, identityTokens),
 			method("Revoke"+subject+"UserTrustedDevices", identityRevokeTrustedDevicesTemplate, identityTrustedDevices),
 			method("Set"+subject+"UserName", identitySetUserNameTemplate, identityUsers),
 		)
