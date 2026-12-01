@@ -1895,7 +1895,7 @@ func provesGrant(t *testing.T, roles access.RoleFile, role accesstypes.Role, per
 // domainUser is the mutation that writes a row of the crew's table of each sector's people,
 // with its period, as the store writes it beside the row it follows: a test that writes a
 // role, a place or a role on a record past the store writes this row with it.
-func domainUser(row access.DomainUser) *spanner.Mutation {
+func domainUser(row *access.DomainUser) *spanner.Mutation {
 	return spanner.InsertOrUpdateMap("CrewDomainUsers", map[string]any{
 		"Kind": row.Kind, "Axis": row.Axis, "DomainId": row.Domain, "UserId": string(row.User), "GroupId": string(row.Group), "Role": string(row.Role),
 		"Resource": row.Resource, "RecordId": row.Record, "StartsAt": row.Period.StartPtr(), "EndsAt": row.Period.EndPtr(),

@@ -157,7 +157,7 @@ func membership(scope accesstypes.PolicyScope, role, user string, starts, ends t
 	}
 	mutations := []*spanner.Mutation{spanner.InsertMap("CrewUserRoles", row)}
 	if own, ok := access.DomainUserOf(key, accesstypes.Period{Start: starts, End: ends}); ok {
-		mutations = append(mutations, domainUser(own))
+		mutations = append(mutations, domainUser(&own))
 	}
 
 	return mutations
@@ -177,8 +177,9 @@ func (w *listedWorld) group(ctx context.Context, sector, name, role string, memb
 	for _, member := range members {
 		mutations = append(mutations, spanner.InsertMap("CrewGroupMembers", map[string]any{"GroupId": id, "UserId": member, "CreatedAt": spanner.CommitTimestamp}))
 		place := access.GroupMemberKey{Group: accesstypes.Group(id), User: accesstypes.User(member)}
-		for _, row := range access.DomainUsersOfPlace(key.Kind, key.Axis, key.Domain, place, accesstypes.Period{}, nil) {
-			mutations = append(mutations, domainUser(row))
+		rows := access.DomainUsersOfPlace(key.Kind, key.Axis, key.Domain, place, accesstypes.Period{}, nil)
+		for i := range rows {
+			mutations = append(mutations, domainUser(&rows[i]))
 		}
 	}
 	if role != "" {

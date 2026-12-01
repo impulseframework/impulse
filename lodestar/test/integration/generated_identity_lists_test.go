@@ -509,7 +509,7 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	inAnvil, _ := access.DomainUserOf(access.NewMembershipKey(accesstypes.DomainPolicyScope(anvil), accesstypes.User(w.ids["mo"]), "Cadet"), accesstypes.Period{Start: later})
 	if _, err := w.db.Apply(ctx, []*spanner.Mutation{spanner.UpdateMap("CrewUserRoles", map[string]any{
 		"Kind": "domain", "Axis": "", "DomainId": anvil, "Role": "Cadet", "UserId": w.ids["mo"], "StartsAt": later,
-	}), domainUser(inAnvil)}); err != nil {
+	}), domainUser(&inAnvil)}); err != nil {
 		t.Fatalf("writing mo's role to begin later: %v", err)
 	}
 
