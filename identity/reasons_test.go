@@ -244,11 +244,11 @@ func TestManager_TakeRole(t *testing.T) {
 		},
 		{
 			name: "a length that is not offered", ctx: asDana, scope: alphaScope, role: "Reader", length: "2 days", reason: why,
-			refused: httpio.HasBadRequest, wantSays: `A role is taken for 1 hour, 4 hours, 8 hours or 1 day, and "2 days" is none of them. A longer need is an ordinary role with an end, given from the people pages.`,
+			refused: httpio.HasBadRequest, wantSays: `A role is taken for 1 hour, 4 hours, 8 hours or 1 day, and "2 days" is none of them. A longer need is an ordinary role with an end, given from the Accounts page.`,
 		},
 		{
 			name: "no length", ctx: asDana, scope: alphaScope, role: "Reader", length: "", reason: why,
-			refused: httpio.HasBadRequest, wantSays: `A role is taken for 1 hour, 4 hours, 8 hours or 1 day, and "" is none of them. A longer need is an ordinary role with an end, given from the people pages.`,
+			refused: httpio.HasBadRequest, wantSays: `A role is taken for 1 hour, 4 hours, 8 hours or 1 day, and "" is none of them. A longer need is an ordinary role with an end, given from the Accounts page.`,
 		},
 		{
 			name: "no reason", ctx: asDana, scope: alphaScope, role: "Reader", length: TakeOneHour, reason: "",
