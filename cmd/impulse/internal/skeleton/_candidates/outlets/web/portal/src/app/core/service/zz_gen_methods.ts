@@ -257,6 +257,15 @@ export interface EndMembersSession {
 /** The statuses EndMembersSession declares; the method chooses one per response. */
 export type EndMembersSessionStatus = 204;
 
+export interface EndMembersTenantSessionConfig {
+  sessionId: string | FieldPointer;
+}
+export interface EndMembersTenantSession {
+  sessionId: string;
+}
+/** The statuses EndMembersTenantSession declares; the method chooses one per response. */
+export type EndMembersTenantSessionStatus = 204;
+
 export interface EndMembersTenantUserSessionsConfig {
   userId: string | FieldPointer;
 }
@@ -464,6 +473,24 @@ export interface RevokeMembersSessionToken {
 /** The statuses RevokeMembersSessionToken declares; the method chooses one per response. */
 export type RevokeMembersSessionTokenStatus = 204;
 
+export interface RevokeMembersTenantSessionTokenConfig {
+  tokenId: string | FieldPointer;
+}
+export interface RevokeMembersTenantSessionToken {
+  tokenId: string;
+}
+/** The statuses RevokeMembersTenantSessionToken declares; the method chooses one per response. */
+export type RevokeMembersTenantSessionTokenStatus = 204;
+
+export interface RevokeMembersTenantUserTokensConfig {
+  userId: string | FieldPointer;
+}
+export interface RevokeMembersTenantUserTokens {
+  userId: string;
+}
+/** The statuses RevokeMembersTenantUserTokens declares; the method chooses one per response. */
+export type RevokeMembersTenantUserTokensStatus = 204;
+
 export interface RevokeMembersTenantUserTrustedDevicesConfig {
   userId: string | FieldPointer;
 }
@@ -472,6 +499,15 @@ export interface RevokeMembersTenantUserTrustedDevices {
 }
 /** The statuses RevokeMembersTenantUserTrustedDevices declares; the method chooses one per response. */
 export type RevokeMembersTenantUserTrustedDevicesStatus = 204;
+
+export interface RevokeMembersUserTokensConfig {
+  userId: string | FieldPointer;
+}
+export interface RevokeMembersUserTokens {
+  userId: string;
+}
+/** The statuses RevokeMembersUserTokens declares; the method chooses one per response. */
+export type RevokeMembersUserTokensStatus = 204;
 
 export interface RevokeMembersUserTrustedDevicesConfig {
   userId: string | FieldPointer;
@@ -935,6 +971,16 @@ const methodMap: MethodMap = {
       { fieldName: 'sessionId', displayType: 'uuid' },
     ],
   },
+  [Methods.EndMembersTenantSession]: {
+    route: 'end-members-tenant-session',
+    target: { resource: Resources.MembersTenantSessions, key: { sessionId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    warning: {},
+    fields: [
+      { fieldName: 'sessionId', displayType: 'uuid' },
+    ],
+  },
   [Methods.EndMembersTenantUserSessions]: {
     route: 'end-members-tenant-user-sessions',
     target: { resource: Resources.MembersTenantUsers, key: { userId: 'id' } },
@@ -1104,16 +1150,43 @@ const methodMap: MethodMap = {
   },
   [Methods.RevokeMembersSessionToken]: {
     route: 'revoke-members-session-token',
-    target: { resource: Resources.MembersSessionTokens, key: { tokenId: 'id' } },
+    target: { resource: Resources.MembersListedTokens, key: { tokenId: 'id' } },
     statuses: [204],
     dryRun: true,
     fields: [
       { fieldName: 'tokenId', displayType: 'uuid' },
     ],
   },
+  [Methods.RevokeMembersTenantSessionToken]: {
+    route: 'revoke-members-tenant-session-token',
+    target: { resource: Resources.MembersTenantTokens, key: { tokenId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'tokenId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.RevokeMembersTenantUserTokens]: {
+    route: 'revoke-members-tenant-user-tokens',
+    target: { resource: Resources.MembersTenantUsers, key: { userId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'userId', displayType: 'uuid' },
+    ],
+  },
   [Methods.RevokeMembersTenantUserTrustedDevices]: {
     route: 'revoke-members-tenant-user-trusted-devices',
     target: { resource: Resources.MembersTenantUsers, key: { userId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    fields: [
+      { fieldName: 'userId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.RevokeMembersUserTokens]: {
+    route: 'revoke-members-user-tokens',
+    target: { resource: Resources.MembersListedUsers, key: { userId: 'id' } },
     statuses: [204],
     dryRun: true,
     fields: [

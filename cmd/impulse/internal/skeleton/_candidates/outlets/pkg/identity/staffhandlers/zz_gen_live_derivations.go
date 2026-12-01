@@ -69,9 +69,14 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// StaffListedSessions: the tables its query reads.
 		{Resource: staffresources.StaffListedSession{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionAuthEvent{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
 			{Name: staffresources.StaffSession{}.Resource(), Global: true},
+			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
 		}},
 		// StaffListedSignInAttempts: the tables its query reads.
 		{Resource: staffresources.StaffListedSignInAttempt{}.Resource(), Global: true, Tables: []live.SourceTable{
@@ -85,6 +90,16 @@ var LiveDerivations = &live.Derivations{
 			{Name: staffresources.StaffGroupRole{}.Resource(), Global: true},
 			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
+			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
+		}},
+		// StaffListedTokens: the tables its query reads.
+		{Resource: staffresources.StaffListedToken{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionToken{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
 			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
 			{Name: resources.TenantDirectory{}.Resource()},
@@ -158,6 +173,19 @@ var LiveDerivations = &live.Derivations{
 			{Name: staffresources.StaffSessionMailLink{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
 		}},
+		// StaffTenantSessions: the tables its query reads.
+		{Resource: staffresources.StaffTenantSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: staffresources.StaffDomainUser{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionAuthEvent{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
+			{Name: staffresources.StaffSession{}.Resource(), Global: true},
+			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
+			{Name: resources.Tenant{}.Resource(), Global: true},
+		}},
 		// StaffTenantSignInWays: the tables declared with @changedBy.
 		{Resource: staffidentity.StaffTenantSignInWay{}.Resource(), Tables: []live.SourceTable{
 			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
@@ -166,6 +194,18 @@ var LiveDerivations = &live.Derivations{
 			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
 			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+		}},
+		// StaffTenantTokens: the tables its query reads.
+		{Resource: staffresources.StaffTenantToken{}.Resource(), Tables: []live.SourceTable{
+			{Name: staffresources.StaffDomainUser{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
+			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionToken{}.Resource(), Global: true},
+			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
+			{Name: staffresources.StaffUserRole{}.Resource(), Global: true},
+			{Name: resources.TenantDirectory{}.Resource()},
+			{Name: resources.Tenant{}.Resource(), Global: true},
 		}},
 		// StaffTenantUsers: the tables its query reads.
 		{Resource: staffresources.StaffTenantUser{}.Resource(), Tables: []live.SourceTable{

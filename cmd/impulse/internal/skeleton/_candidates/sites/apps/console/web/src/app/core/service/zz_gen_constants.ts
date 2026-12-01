@@ -37,6 +37,7 @@ export const Resources = {
   StaffListedSessions: 'StaffListedSessions' as Resource,
   StaffListedSignInAttempts: 'StaffListedSignInAttempts' as Resource,
   StaffListedTenants: 'StaffListedTenants' as Resource,
+  StaffListedTokens: 'StaffListedTokens' as Resource,
   StaffListedUsers: 'StaffListedUsers' as Resource,
   StaffRememberLengths: 'StaffRememberLengths' as Resource,
   StaffRoles: 'StaffRoles' as Resource,
@@ -63,7 +64,9 @@ export const Resources = {
   StaffTenantIdentities: 'StaffTenantIdentities' as Resource,
   StaffTenantInvitations: 'StaffTenantInvitations' as Resource,
   StaffTenantRoles: 'StaffTenantRoles' as Resource,
+  StaffTenantSessions: 'StaffTenantSessions' as Resource,
   StaffTenantSignInWays: 'StaffTenantSignInWays' as Resource,
+  StaffTenantTokens: 'StaffTenantTokens' as Resource,
   StaffTenantUserGroupRoles: 'StaffTenantUserGroupRoles' as Resource,
   StaffTenantUserRoles: 'StaffTenantUserRoles' as Resource,
   StaffTenantUsers: 'StaffTenantUsers' as Resource,
@@ -91,6 +94,7 @@ export const Methods = {
   EnableStaffTenantUser: 'EnableStaffTenantUser' as Method,
   EnableStaffUser: 'EnableStaffUser' as Method,
   EndStaffSession: 'EndStaffSession' as Method,
+  EndStaffTenantSession: 'EndStaffTenantSession' as Method,
   EndStaffTenantUserSessions: 'EndStaffTenantUserSessions' as Method,
   EndStaffUserSessions: 'EndStaffUserSessions' as Method,
   GiveStaffGroupRole: 'GiveStaffGroupRole' as Method,
@@ -115,7 +119,10 @@ export const Methods = {
   ResendStaffInvitation: 'ResendStaffInvitation' as Method,
   ResendStaffTenantInvitation: 'ResendStaffTenantInvitation' as Method,
   RevokeStaffSessionToken: 'RevokeStaffSessionToken' as Method,
+  RevokeStaffTenantSessionToken: 'RevokeStaffTenantSessionToken' as Method,
+  RevokeStaffTenantUserTokens: 'RevokeStaffTenantUserTokens' as Method,
   RevokeStaffTenantUserTrustedDevices: 'RevokeStaffTenantUserTrustedDevices' as Method,
+  RevokeStaffUserTokens: 'RevokeStaffUserTokens' as Method,
   RevokeStaffUserTrustedDevices: 'RevokeStaffUserTrustedDevices' as Method,
   SendStaffTenantUserPasswordResetLink: 'SendStaffTenantUserPasswordResetLink' as Method,
   SendStaffUserPasswordResetLink: 'SendStaffUserPasswordResetLink' as Method,
@@ -548,6 +555,8 @@ export namespace StaffListedSessions {
     expired: 'expired' as FieldName,
     id: 'id' as FieldName,
     live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
     name: 'name' as FieldName,
     signedInWith: 'signedInWith' as FieldName,
     state: 'state' as FieldName,
@@ -562,6 +571,8 @@ export namespace StaffListedSessions {
     expired: 'StaffListedSessions.expired' as Resource,
     id: 'StaffListedSessions.id' as Resource,
     live: 'StaffListedSessions.live' as Resource,
+    managedByTenant: 'StaffListedSessions.managedByTenant' as Resource,
+    managingTenant: 'StaffListedSessions.managingTenant' as Resource,
     name: 'StaffListedSessions.name' as Resource,
     signedInWith: 'StaffListedSessions.signedInWith' as Resource,
     state: 'StaffListedSessions.state' as Resource,
@@ -622,6 +633,37 @@ export namespace StaffListedTenants {
     name: 'StaffListedTenants.name' as Resource,
     people: 'StaffListedTenants.people' as Resource,
     since: 'StaffListedTenants.since' as Resource,
+  };
+}
+
+export namespace StaffListedTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'StaffListedTokens.clientId' as Resource,
+    createdAt: 'StaffListedTokens.createdAt' as Resource,
+    expiresAt: 'StaffListedTokens.expiresAt' as Resource,
+    id: 'StaffListedTokens.id' as Resource,
+    kind: 'StaffListedTokens.kind' as Resource,
+    lastUsedAt: 'StaffListedTokens.lastUsedAt' as Resource,
+    live: 'StaffListedTokens.live' as Resource,
+    managedByTenant: 'StaffListedTokens.managedByTenant' as Resource,
+    managingTenant: 'StaffListedTokens.managingTenant' as Resource,
+    name: 'StaffListedTokens.name' as Resource,
+    outlet: 'StaffListedTokens.outlet' as Resource,
+    userId: 'StaffListedTokens.userId' as Resource,
   };
 }
 
@@ -1229,6 +1271,39 @@ export namespace StaffTenantRoles {
   };
 }
 
+export namespace StaffTenantSessions {
+  export const fieldName = {
+    authenticatedAt: 'authenticatedAt' as FieldName,
+    browser: 'browser' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    signedInWith: 'signedInWith' as FieldName,
+    updatedAt: 'updatedAt' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    authenticatedAt: 'StaffTenantSessions.authenticatedAt' as Resource,
+    browser: 'StaffTenantSessions.browser' as Resource,
+    createdAt: 'StaffTenantSessions.createdAt' as Resource,
+    domainId: 'StaffTenantSessions.domainId' as Resource,
+    heldElsewhere: 'StaffTenantSessions.heldElsewhere' as Resource,
+    heldGlobally: 'StaffTenantSessions.heldGlobally' as Resource,
+    id: 'StaffTenantSessions.id' as Resource,
+    live: 'StaffTenantSessions.live' as Resource,
+    managedByAnotherDirectory: 'StaffTenantSessions.managedByAnotherDirectory' as Resource,
+    managedHere: 'StaffTenantSessions.managedHere' as Resource,
+    signedInWith: 'StaffTenantSessions.signedInWith' as Resource,
+    updatedAt: 'StaffTenantSessions.updatedAt' as Resource,
+    userId: 'StaffTenantSessions.userId' as Resource,
+  };
+}
+
 export namespace StaffTenantSignInWays {
   export const fieldName = {
     connection: 'connection' as FieldName,
@@ -1253,6 +1328,43 @@ export namespace StaffTenantSignInWays {
     through: 'StaffTenantSignInWays.through' as Resource,
     userId: 'StaffTenantSignInWays.userId' as Resource,
     way: 'StaffTenantSignInWays.way' as Resource,
+  };
+}
+
+export namespace StaffTenantTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'StaffTenantTokens.clientId' as Resource,
+    createdAt: 'StaffTenantTokens.createdAt' as Resource,
+    domainId: 'StaffTenantTokens.domainId' as Resource,
+    expiresAt: 'StaffTenantTokens.expiresAt' as Resource,
+    heldElsewhere: 'StaffTenantTokens.heldElsewhere' as Resource,
+    heldGlobally: 'StaffTenantTokens.heldGlobally' as Resource,
+    id: 'StaffTenantTokens.id' as Resource,
+    kind: 'StaffTenantTokens.kind' as Resource,
+    lastUsedAt: 'StaffTenantTokens.lastUsedAt' as Resource,
+    live: 'StaffTenantTokens.live' as Resource,
+    managedByAnotherDirectory: 'StaffTenantTokens.managedByAnotherDirectory' as Resource,
+    managedHere: 'StaffTenantTokens.managedHere' as Resource,
+    name: 'StaffTenantTokens.name' as Resource,
+    outlet: 'StaffTenantTokens.outlet' as Resource,
+    userId: 'StaffTenantTokens.userId' as Resource,
   };
 }
 
@@ -1584,6 +1696,12 @@ export namespace EndStaffSession {
   };
 }
 
+export namespace EndStaffTenantSession {
+  export const fieldName = {
+    sessionId: 'sessionId' as FieldName,
+  };
+}
+
 export namespace EndStaffTenantUserSessions {
   export const fieldName = {
     userId: 'userId' as FieldName,
@@ -1753,7 +1871,25 @@ export namespace RevokeStaffSessionToken {
   };
 }
 
+export namespace RevokeStaffTenantSessionToken {
+  export const fieldName = {
+    tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeStaffTenantUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
+  };
+}
+
 export namespace RevokeStaffTenantUserTrustedDevices {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
+  };
+}
+
+export namespace RevokeStaffUserTokens {
   export const fieldName = {
     userId: 'userId' as FieldName,
   };

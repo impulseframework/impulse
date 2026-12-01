@@ -41,6 +41,7 @@ export const Resources = {
   CrewListedSectors: 'CrewListedSectors' as Resource,
   CrewListedSessions: 'CrewListedSessions' as Resource,
   CrewListedSignInAttempts: 'CrewListedSignInAttempts' as Resource,
+  CrewListedTokens: 'CrewListedTokens' as Resource,
   CrewListedUsers: 'CrewListedUsers' as Resource,
   CrewMissionHolders: 'CrewMissionHolders' as Resource,
   CrewMissionRoles: 'CrewMissionRoles' as Resource,
@@ -55,7 +56,9 @@ export const Resources = {
   CrewSectorIdentities: 'CrewSectorIdentities' as Resource,
   CrewSectorInvitations: 'CrewSectorInvitations' as Resource,
   CrewSectorRoles: 'CrewSectorRoles' as Resource,
+  CrewSectorSessions: 'CrewSectorSessions' as Resource,
   CrewSectorSignInWays: 'CrewSectorSignInWays' as Resource,
+  CrewSectorTokens: 'CrewSectorTokens' as Resource,
   CrewSectorUserGroupRoles: 'CrewSectorUserGroupRoles' as Resource,
   CrewSectorUserRoles: 'CrewSectorUserRoles' as Resource,
   CrewSectorUsers: 'CrewSectorUsers' as Resource,
@@ -97,6 +100,7 @@ export const Resources = {
   MembersSectorHeldRoles: 'MembersSectorHeldRoles' as Resource,
   MembersSectorIdentities: 'MembersSectorIdentities' as Resource,
   MembersSectorInvitations: 'MembersSectorInvitations' as Resource,
+  MembersSectorSessions: 'MembersSectorSessions' as Resource,
   MembersSectorUserRoles: 'MembersSectorUserRoles' as Resource,
   MembersSectorUsers: 'MembersSectorUsers' as Resource,
   MembersSessionAuthEvents: 'MembersSessionAuthEvents' as Resource,
@@ -164,10 +168,12 @@ export const Methods = {
   EnableCrewUser: 'EnableCrewUser' as Method,
   EnableMembersSectorUser: 'EnableMembersSectorUser' as Method,
   EnableMembersUser: 'EnableMembersUser' as Method,
+  EndCrewSectorSession: 'EndCrewSectorSession' as Method,
   EndCrewSectorUserSessions: 'EndCrewSectorUserSessions' as Method,
   EndCrewSession: 'EndCrewSession' as Method,
   EndCrewSessionImpersonation: 'EndCrewSessionImpersonation' as Method,
   EndCrewUserSessions: 'EndCrewUserSessions' as Method,
+  EndMembersSectorSession: 'EndMembersSectorSession' as Method,
   EndMembersSectorUserSessions: 'EndMembersSectorUserSessions' as Method,
   EndMembersSession: 'EndMembersSession' as Method,
   EndMembersUserSessions: 'EndMembersUserSessions' as Method,
@@ -208,8 +214,11 @@ export const Methods = {
   ResendCrewInvitation: 'ResendCrewInvitation' as Method,
   ResendCrewSectorInvitation: 'ResendCrewSectorInvitation' as Method,
   ResumeMission: 'ResumeMission' as Method,
+  RevokeCrewSectorSessionToken: 'RevokeCrewSectorSessionToken' as Method,
+  RevokeCrewSectorUserTokens: 'RevokeCrewSectorUserTokens' as Method,
   RevokeCrewSectorUserTrustedDevices: 'RevokeCrewSectorUserTrustedDevices' as Method,
   RevokeCrewSessionToken: 'RevokeCrewSessionToken' as Method,
+  RevokeCrewUserTokens: 'RevokeCrewUserTokens' as Method,
   RevokeCrewUserTrustedDevices: 'RevokeCrewUserTrustedDevices' as Method,
   RevokeMembersSectorUserTrustedDevices: 'RevokeMembersSectorUserTrustedDevices' as Method,
   RevokeMembersUserTrustedDevices: 'RevokeMembersUserTrustedDevices' as Method,
@@ -776,6 +785,8 @@ export namespace CrewListedSessions {
     expired: 'expired' as FieldName,
     id: 'id' as FieldName,
     live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
     name: 'name' as FieldName,
     signedInWith: 'signedInWith' as FieldName,
     state: 'state' as FieldName,
@@ -790,6 +801,8 @@ export namespace CrewListedSessions {
     expired: 'CrewListedSessions.expired' as Resource,
     id: 'CrewListedSessions.id' as Resource,
     live: 'CrewListedSessions.live' as Resource,
+    managedByTenant: 'CrewListedSessions.managedByTenant' as Resource,
+    managingTenant: 'CrewListedSessions.managingTenant' as Resource,
     name: 'CrewListedSessions.name' as Resource,
     signedInWith: 'CrewListedSessions.signedInWith' as Resource,
     state: 'CrewListedSessions.state' as Resource,
@@ -827,6 +840,37 @@ export namespace CrewListedSignInAttempts {
     updatedAt: 'CrewListedSignInAttempts.updatedAt' as Resource,
     userId: 'CrewListedSignInAttempts.userId' as Resource,
     windowEndsAt: 'CrewListedSignInAttempts.windowEndsAt' as Resource,
+  };
+}
+
+export namespace CrewListedTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'CrewListedTokens.clientId' as Resource,
+    createdAt: 'CrewListedTokens.createdAt' as Resource,
+    expiresAt: 'CrewListedTokens.expiresAt' as Resource,
+    id: 'CrewListedTokens.id' as Resource,
+    kind: 'CrewListedTokens.kind' as Resource,
+    lastUsedAt: 'CrewListedTokens.lastUsedAt' as Resource,
+    live: 'CrewListedTokens.live' as Resource,
+    managedByTenant: 'CrewListedTokens.managedByTenant' as Resource,
+    managingTenant: 'CrewListedTokens.managingTenant' as Resource,
+    name: 'CrewListedTokens.name' as Resource,
+    outlet: 'CrewListedTokens.outlet' as Resource,
+    userId: 'CrewListedTokens.userId' as Resource,
   };
 }
 
@@ -1162,6 +1206,39 @@ export namespace CrewSectorRoles {
   };
 }
 
+export namespace CrewSectorSessions {
+  export const fieldName = {
+    authenticatedAt: 'authenticatedAt' as FieldName,
+    browser: 'browser' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    signedInWith: 'signedInWith' as FieldName,
+    updatedAt: 'updatedAt' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    authenticatedAt: 'CrewSectorSessions.authenticatedAt' as Resource,
+    browser: 'CrewSectorSessions.browser' as Resource,
+    createdAt: 'CrewSectorSessions.createdAt' as Resource,
+    domainId: 'CrewSectorSessions.domainId' as Resource,
+    heldElsewhere: 'CrewSectorSessions.heldElsewhere' as Resource,
+    heldGlobally: 'CrewSectorSessions.heldGlobally' as Resource,
+    id: 'CrewSectorSessions.id' as Resource,
+    live: 'CrewSectorSessions.live' as Resource,
+    managedByAnotherDirectory: 'CrewSectorSessions.managedByAnotherDirectory' as Resource,
+    managedHere: 'CrewSectorSessions.managedHere' as Resource,
+    signedInWith: 'CrewSectorSessions.signedInWith' as Resource,
+    updatedAt: 'CrewSectorSessions.updatedAt' as Resource,
+    userId: 'CrewSectorSessions.userId' as Resource,
+  };
+}
+
 export namespace CrewSectorSignInWays {
   export const fieldName = {
     connection: 'connection' as FieldName,
@@ -1186,6 +1263,43 @@ export namespace CrewSectorSignInWays {
     through: 'CrewSectorSignInWays.through' as Resource,
     userId: 'CrewSectorSignInWays.userId' as Resource,
     way: 'CrewSectorSignInWays.way' as Resource,
+  };
+}
+
+export namespace CrewSectorTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'CrewSectorTokens.clientId' as Resource,
+    createdAt: 'CrewSectorTokens.createdAt' as Resource,
+    domainId: 'CrewSectorTokens.domainId' as Resource,
+    expiresAt: 'CrewSectorTokens.expiresAt' as Resource,
+    heldElsewhere: 'CrewSectorTokens.heldElsewhere' as Resource,
+    heldGlobally: 'CrewSectorTokens.heldGlobally' as Resource,
+    id: 'CrewSectorTokens.id' as Resource,
+    kind: 'CrewSectorTokens.kind' as Resource,
+    lastUsedAt: 'CrewSectorTokens.lastUsedAt' as Resource,
+    live: 'CrewSectorTokens.live' as Resource,
+    managedByAnotherDirectory: 'CrewSectorTokens.managedByAnotherDirectory' as Resource,
+    managedHere: 'CrewSectorTokens.managedHere' as Resource,
+    name: 'CrewSectorTokens.name' as Resource,
+    outlet: 'CrewSectorTokens.outlet' as Resource,
+    userId: 'CrewSectorTokens.userId' as Resource,
   };
 }
 
@@ -2024,6 +2138,8 @@ export namespace MembersListedSessions {
     expired: 'expired' as FieldName,
     id: 'id' as FieldName,
     live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
     name: 'name' as FieldName,
     signedInWith: 'signedInWith' as FieldName,
     state: 'state' as FieldName,
@@ -2038,6 +2154,8 @@ export namespace MembersListedSessions {
     expired: 'MembersListedSessions.expired' as Resource,
     id: 'MembersListedSessions.id' as Resource,
     live: 'MembersListedSessions.live' as Resource,
+    managedByTenant: 'MembersListedSessions.managedByTenant' as Resource,
+    managingTenant: 'MembersListedSessions.managingTenant' as Resource,
     name: 'MembersListedSessions.name' as Resource,
     signedInWith: 'MembersListedSessions.signedInWith' as Resource,
     state: 'MembersListedSessions.state' as Resource,
@@ -2272,6 +2390,39 @@ export namespace MembersSectorInvitations {
     sentBy: 'MembersSectorInvitations.sentBy' as Resource,
     state: 'MembersSectorInvitations.state' as Resource,
     withdrawnAt: 'MembersSectorInvitations.withdrawnAt' as Resource,
+  };
+}
+
+export namespace MembersSectorSessions {
+  export const fieldName = {
+    authenticatedAt: 'authenticatedAt' as FieldName,
+    browser: 'browser' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    signedInWith: 'signedInWith' as FieldName,
+    updatedAt: 'updatedAt' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    authenticatedAt: 'MembersSectorSessions.authenticatedAt' as Resource,
+    browser: 'MembersSectorSessions.browser' as Resource,
+    createdAt: 'MembersSectorSessions.createdAt' as Resource,
+    domainId: 'MembersSectorSessions.domainId' as Resource,
+    heldElsewhere: 'MembersSectorSessions.heldElsewhere' as Resource,
+    heldGlobally: 'MembersSectorSessions.heldGlobally' as Resource,
+    id: 'MembersSectorSessions.id' as Resource,
+    live: 'MembersSectorSessions.live' as Resource,
+    managedByAnotherDirectory: 'MembersSectorSessions.managedByAnotherDirectory' as Resource,
+    managedHere: 'MembersSectorSessions.managedHere' as Resource,
+    signedInWith: 'MembersSectorSessions.signedInWith' as Resource,
+    updatedAt: 'MembersSectorSessions.updatedAt' as Resource,
+    userId: 'MembersSectorSessions.userId' as Resource,
   };
 }
 
@@ -3281,6 +3432,12 @@ export namespace EnableMembersUser {
   };
 }
 
+export namespace EndCrewSectorSession {
+  export const fieldName = {
+    sessionId: 'sessionId' as FieldName,
+  };
+}
+
 export namespace EndCrewSectorUserSessions {
   export const fieldName = {
     userId: 'userId' as FieldName,
@@ -3302,6 +3459,12 @@ export namespace EndCrewSessionImpersonation {
 export namespace EndCrewUserSessions {
   export const fieldName = {
     userId: 'userId' as FieldName,
+  };
+}
+
+export namespace EndMembersSectorSession {
+  export const fieldName = {
+    sessionId: 'sessionId' as FieldName,
   };
 }
 
@@ -3584,6 +3747,18 @@ export namespace ResumeMission {
   };
 }
 
+export namespace RevokeCrewSectorSessionToken {
+  export const fieldName = {
+    tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeCrewSectorUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
+  };
+}
+
 export namespace RevokeCrewSectorUserTrustedDevices {
   export const fieldName = {
     userId: 'userId' as FieldName,
@@ -3593,6 +3768,12 @@ export namespace RevokeCrewSectorUserTrustedDevices {
 export namespace RevokeCrewSessionToken {
   export const fieldName = {
     tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeCrewUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
   };
 }
 

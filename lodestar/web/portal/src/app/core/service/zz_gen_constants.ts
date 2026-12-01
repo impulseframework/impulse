@@ -37,6 +37,7 @@ export const Resources = {
   MembersSectorHeldRoles: 'MembersSectorHeldRoles' as Resource,
   MembersSectorIdentities: 'MembersSectorIdentities' as Resource,
   MembersSectorInvitations: 'MembersSectorInvitations' as Resource,
+  MembersSectorSessions: 'MembersSectorSessions' as Resource,
   MembersSectorUserRoles: 'MembersSectorUserRoles' as Resource,
   MembersSectorUsers: 'MembersSectorUsers' as Resource,
   MembersSessionAuthEvents: 'MembersSessionAuthEvents' as Resource,
@@ -60,6 +61,7 @@ export const Methods = {
   DisableMembersUser: 'DisableMembersUser' as Method,
   EnableMembersSectorUser: 'EnableMembersSectorUser' as Method,
   EnableMembersUser: 'EnableMembersUser' as Method,
+  EndMembersSectorSession: 'EndMembersSectorSession' as Method,
   EndMembersSectorUserSessions: 'EndMembersSectorUserSessions' as Method,
   EndMembersSession: 'EndMembersSession' as Method,
   EndMembersUserSessions: 'EndMembersUserSessions' as Method,
@@ -353,6 +355,8 @@ export namespace MembersListedSessions {
     expired: 'expired' as FieldName,
     id: 'id' as FieldName,
     live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
     name: 'name' as FieldName,
     signedInWith: 'signedInWith' as FieldName,
     state: 'state' as FieldName,
@@ -367,6 +371,8 @@ export namespace MembersListedSessions {
     expired: 'MembersListedSessions.expired' as Resource,
     id: 'MembersListedSessions.id' as Resource,
     live: 'MembersListedSessions.live' as Resource,
+    managedByTenant: 'MembersListedSessions.managedByTenant' as Resource,
+    managingTenant: 'MembersListedSessions.managingTenant' as Resource,
     name: 'MembersListedSessions.name' as Resource,
     signedInWith: 'MembersListedSessions.signedInWith' as Resource,
     state: 'MembersListedSessions.state' as Resource,
@@ -601,6 +607,39 @@ export namespace MembersSectorInvitations {
     sentBy: 'MembersSectorInvitations.sentBy' as Resource,
     state: 'MembersSectorInvitations.state' as Resource,
     withdrawnAt: 'MembersSectorInvitations.withdrawnAt' as Resource,
+  };
+}
+
+export namespace MembersSectorSessions {
+  export const fieldName = {
+    authenticatedAt: 'authenticatedAt' as FieldName,
+    browser: 'browser' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    signedInWith: 'signedInWith' as FieldName,
+    updatedAt: 'updatedAt' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    authenticatedAt: 'MembersSectorSessions.authenticatedAt' as Resource,
+    browser: 'MembersSectorSessions.browser' as Resource,
+    createdAt: 'MembersSectorSessions.createdAt' as Resource,
+    domainId: 'MembersSectorSessions.domainId' as Resource,
+    heldElsewhere: 'MembersSectorSessions.heldElsewhere' as Resource,
+    heldGlobally: 'MembersSectorSessions.heldGlobally' as Resource,
+    id: 'MembersSectorSessions.id' as Resource,
+    live: 'MembersSectorSessions.live' as Resource,
+    managedByAnotherDirectory: 'MembersSectorSessions.managedByAnotherDirectory' as Resource,
+    managedHere: 'MembersSectorSessions.managedHere' as Resource,
+    signedInWith: 'MembersSectorSessions.signedInWith' as Resource,
+    updatedAt: 'MembersSectorSessions.updatedAt' as Resource,
+    userId: 'MembersSectorSessions.userId' as Resource,
   };
 }
 
@@ -1023,6 +1062,12 @@ export namespace EnableMembersSectorUser {
 export namespace EnableMembersUser {
   export const fieldName = {
     userId: 'userId' as FieldName,
+  };
+}
+
+export namespace EndMembersSectorSession {
+  export const fieldName = {
+    sessionId: 'sessionId' as FieldName,
   };
 }
 

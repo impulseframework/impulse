@@ -14,13 +14,14 @@ import (
 // RevokeCrewSessionToken revokes one bearer token the Crew auth issued: the next
 // request that carries it is refused. A token of a device authorization takes every
 // token of the authorization with it. A token that is revoked or expired already is
-// answered as one that does not exist.
+// answered as one that does not exist. It names the token by its row of
+// CrewListedToken, the list a page shows, so a row of that list offers it.
 //
 // @rpc
 // @outlet(default)
 // @answers(204)
 type RevokeCrewSessionToken struct {
-	// @target(CrewSessionToken)
+	// @target(CrewListedToken)
 	TokenID impulse.UUID
 }
 

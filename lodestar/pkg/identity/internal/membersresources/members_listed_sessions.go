@@ -32,6 +32,11 @@ type (
 	// username, Expired, Live, State, how the session signed in and the last activity, and
 	// lists the most recently used first.
 	//
+	// ManagedByTenant and ManagingTenant are the two facts of the person's row in
+	// MembersListedUser, under the same names (managedByTenant, managingTenant), and say no
+	// sector manages a session that names no account: a session is the account's, so who
+	// may end one is who may manage the account.
+	//
 	// @virtual
 	// @outlet(portal, default)
 	// @order(UpdatedAt desc)
@@ -55,13 +60,22 @@ type (
 		AuthenticatedAt *time.Time    `spanner:"AuthenticatedAt"`
 		CreatedAt       time.Time     `spanner:"CreatedAt"`
 		UpdatedAt       time.Time     `spanner:"UpdatedAt"       index:"true"`
+		// @attribute(managedByTenant)
+		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
+		// @attribute(managingTenant)
+		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
 
 // membersListedSessionQuery selects the sessions, each with whether it is live,
-// written once in the inner query, and its state, which reads it. The timeout is read
-// as @sessionTimeoutMilliseconds, in milliseconds.
+// written once in the inner query, its state, which reads it, and who manages the
+// session's account as MembersListedUser reads it, over the account the session names. The
+// timeout is read as @sessionTimeoutMilliseconds, in milliseconds.
 const membersListedSessionQuery = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
 SELECT
   ls.Id AS Id,
   ls.UserId AS UserId,
@@ -86,7 +100,62 @@ SELECT
   ls.Browser AS Browser,
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
-  ls.UpdatedAt AS UpdatedAt
+  ls.UpdatedAt AS UpdatedAt,
+  (SELECT MIN(mt.DomainId) FROM (
+    SELECT DomainId, (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,
+  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory
+    FROM (
+      SELECT
+        t.DomainId AS DomainId,
+  (EXISTS (
+    SELECT 1 FROM MembersUserRoles o
+    WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  ) OR EXISTS (
+    SELECT 1 FROM MembersUserRoles o
+    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  )) AS HeldElsewhere,
+  EXISTS (
+    SELECT 1 FROM MembersUserRoles g
+    WHERE g.UserId = u.Id AND g.Kind = 'global'
+      AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
+  ) AS HeldGlobally,
+  (EXISTS (
+    SELECT 1 FROM MembersUserRoles o
+    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
+      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+  )) AS HeldHere,
+  EXISTS (
+    SELECT 1 FROM MembersSessionIdentities li
+    WHERE li.UserId = u.Id AND EXISTS (
+      SELECT 1 FROM SectorDirectories ld
+      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId = t.DomainId
+    )
+  ) AS ThroughHere,
+  EXISTS (
+    SELECT 1 FROM MembersSessionIdentities li
+    WHERE li.UserId = u.Id AND EXISTS (
+      SELECT 1 FROM SectorDirectories ld
+      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId != t.DomainId
+    )
+  ) AS ThroughAnother
+      FROM (
+        SELECT mm.DomainId AS DomainId
+        FROM MembersUserRoles mm
+        WHERE mm.UserId = u.Id AND mm.Kind = 'domain' AND mm.Axis = ''
+          AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+        UNION DISTINCT
+        SELECT md AS DomainId
+        FROM MembersSessionIdentities mi, UNNEST(ARRAY(
+          SELECT d.SectorId FROM SectorDirectories d
+          WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+        )) AS md
+        WHERE mi.UserId = u.Id
+      ) t
+    )
+  ) mt
+  WHERE mt.ManagedHere) AS ManagingTenant
 FROM (
   SELECT
     s.Id AS Id,
@@ -102,6 +171,7 @@ FROM (
   FROM MembersSessions s
 ) ls
 LEFT JOIN MembersSessionUsers u ON u.Id = ls.UserId
+) p
 `
 
 // membersListedSessionTimeout is how long a session of the Members auth may sit

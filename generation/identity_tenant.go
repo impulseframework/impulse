@@ -200,6 +200,7 @@ func (i *identityInstance) tenantMethodSources() []identitySourceFile {
 			method("Enable"+subject+"User", identityEnableUserTemplate, identityUsers),
 			method("Delete"+subject+"User", identityDeleteUserTemplate, identityUsers),
 			method("End"+subject+"UserSessions", identityEndUserSessionsTemplate, identitySessions),
+			method("Revoke"+subject+"UserTokens", identityRevokeUserTokensTemplate, identityTokens),
 			method("Revoke"+subject+"UserTrustedDevices", identityRevokeTrustedDevicesTemplate, identityTrustedDevices),
 			method("Set"+subject+"UserName", identitySetUserNameTemplate, identityUsers),
 		)
@@ -230,6 +231,12 @@ func (i *identityInstance) tenantMethodSources() []identitySourceFile {
 		if i.password {
 			files = append(files, method(i.removePasswordMethod(true), identityRemovePasswordTemplate, identityUsers, identityIdentities))
 		}
+	}
+	if i.hasList(listTokensSuffix) {
+		files = append(files, method(i.revokeTokenMethod(true), identityRevokeTokenTemplate, identityTokens))
+	}
+	if i.hasList(listSessionsSuffix) {
+		files = append(files, method(i.endSessionMethod(true), identityEndSessionTemplate, identitySessions))
 	}
 	if !i.rolesSynced && i.hasList(listRolesSuffix) {
 		files = append(files, method("Remove"+subject+"Role", identityTenantRemoveRoleTemplate, identityMemberships))

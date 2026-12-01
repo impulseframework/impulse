@@ -32,6 +32,8 @@ func (h *Handlers) MembersListedSessions() http.HandlerFunc {
 		AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 		CreatedAt       time.Time     `json:"createdAt"`
 		UpdatedAt       time.Time     `json:"updatedAt"       index:"true"`
+		ManagedByTenant bool          `json:"managedByTenant" index:"true"`
+		ManagingTenant  *string       `json:"managingTenant"  index:"true"`
 	}
 
 	type response []map[string]any
@@ -122,6 +124,14 @@ func (h *Handlers) MembersListedSessions() http.HandlerFunc {
 					if !row.Masked("updatedAt") {
 						rmap["updatedAt"] = rec.UpdatedAt
 					}
+				case "ManagedByTenant":
+					if !row.Masked("managedByTenant") {
+						rmap["managedByTenant"] = rec.ManagedByTenant
+					}
+				case "ManagingTenant":
+					if !row.Masked("managingTenant") {
+						rmap["managingTenant"] = rec.ManagingTenant
+					}
 				}
 			}
 			if capabilities := row.Capabilities(); capabilities != nil {
@@ -157,6 +167,8 @@ func (h *Handlers) MembersListedSession() http.HandlerFunc {
 		AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 		CreatedAt       time.Time     `json:"createdAt"`
 		UpdatedAt       time.Time     `json:"updatedAt"`
+		ManagedByTenant bool          `json:"managedByTenant"`
+		ManagingTenant  *string       `json:"managingTenant"`
 	}
 
 	decoder := NewQueryDecoder[membersresources.MembersListedSession, response](h, accesstypes.Read)
@@ -234,6 +246,14 @@ func (h *Handlers) MembersListedSession() http.HandlerFunc {
 			case "UpdatedAt":
 				if !row.Masked("updatedAt") {
 					rmap["updatedAt"] = rec.UpdatedAt
+				}
+			case "ManagedByTenant":
+				if !row.Masked("managedByTenant") {
+					rmap["managedByTenant"] = rec.ManagedByTenant
+				}
+			case "ManagingTenant":
+				if !row.Masked("managingTenant") {
+					rmap["managingTenant"] = rec.ManagingTenant
 				}
 			}
 		}

@@ -78,6 +78,9 @@ type Store interface {
 	Token(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (token *Token, found bool, err error)
 	// FamilyTokens lists the tokens of a family that are not revoked.
 	FamilyTokens(ctx context.Context, txn resource.ReadWriteTransaction, family impulse.UUID) ([]impulse.UUID, error)
+	// UserTokens lists the tokens of one person that are not revoked, the expired among
+	// them.
+	UserTokens(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error)
 	// RevokeToken buffers the revocation of one token, with the reason.
 	RevokeToken(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, reason string) error
 

@@ -17,10 +17,10 @@ type Resourcer interface {
 		membersresources.MembersListedGroup | membersresources.MembersListedGroupRole |
 		membersresources.MembersListedIdentity | membersresources.MembersListedMailLink |
 		membersresources.MembersListedSession | membersresources.MembersListedSignInAttempt |
-		membersresources.MembersListedUser | membersresources.MembersRole |
-		membersresources.MembersRoleGrant | membersresources.MembersSession |
-		membersresources.MembersSessionAuthEvent | membersresources.MembersSessionIdentity |
-		membersresources.MembersSessionMailLink |
+		membersresources.MembersListedToken | membersresources.MembersListedUser |
+		membersresources.MembersRole | membersresources.MembersRoleGrant |
+		membersresources.MembersSession | membersresources.MembersSessionAuthEvent |
+		membersresources.MembersSessionIdentity | membersresources.MembersSessionMailLink |
 		membersresources.MembersSessionSignInAttempt |
 		membersresources.MembersSessionSignInMethod |
 		membersresources.MembersSessionSignInSetting | membersresources.MembersSessionToken |
@@ -28,7 +28,8 @@ type Resourcer interface {
 		membersresources.MembersTakenRole | membersresources.MembersTenantGroup |
 		membersresources.MembersTenantGroupRole | membersresources.MembersTenantGroupUser |
 		membersresources.MembersTenantHeldRole | membersresources.MembersTenantIdentity |
-		membersresources.MembersTenantInvitation | membersresources.MembersTenantUser |
+		membersresources.MembersTenantInvitation | membersresources.MembersTenantSession |
+		membersresources.MembersTenantToken | membersresources.MembersTenantUser |
 		membersresources.MembersTenantUserGroupRole |
 		membersresources.MembersTenantUserRole | membersresources.MembersUserGroupRole |
 		membersresources.MembersUserRole | membersidentity.MembersGivableRole |

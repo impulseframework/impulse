@@ -17,9 +17,10 @@ type Resourcer interface {
 		membersresources.MembersListedUser | membersresources.MembersRole |
 		membersresources.MembersRoleGrant | membersresources.MembersSectorHeldRole |
 		membersresources.MembersSectorIdentity | membersresources.MembersSectorInvitation |
-		membersresources.MembersSectorUser | membersresources.MembersSectorUserRole |
-		membersresources.MembersSession | membersresources.MembersSessionAuthEvent |
-		membersresources.MembersSessionIdentity | membersresources.MembersSessionMailLink |
+		membersresources.MembersSectorSession | membersresources.MembersSectorUser |
+		membersresources.MembersSectorUserRole | membersresources.MembersSession |
+		membersresources.MembersSessionAuthEvent | membersresources.MembersSessionIdentity |
+		membersresources.MembersSessionMailLink |
 		membersresources.MembersSessionSignInAttempt |
 		membersresources.MembersSessionSignInMethod |
 		membersresources.MembersSessionSignInSetting |

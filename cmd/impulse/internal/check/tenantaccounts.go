@@ -34,7 +34,7 @@ const tenantAccountsName = "tenant-accounts"
 func (tenantAccounts) Name() string { return tenantAccountsName }
 
 func (tenantAccounts) Describe() string {
-	return "every grant a tenant's role carries on a generated method that changes a person's account or mails them a password reset link (disable, enable, delete, rename, set the address, require a password change, end the sessions, forget the trusted devices, unlink a sign-in identity, remove the password, send a password reset link) carries a condition that reads the person's row"
+	return "every grant a tenant's role carries on a generated method that changes a person's account or mails them a password reset link (disable, enable, delete, rename, set the address, require a password change, end a session, end the sessions, forget the trusted devices, revoke a token, revoke every token, unlink a sign-in identity, remove the password, send a password reset link) carries a condition that reads the person's row"
 }
 
 // Meaning explains the obligation for the handoff brief.
@@ -47,6 +47,8 @@ const (
 	accountUser = "User"
 	// accountSet opens the name of a method that writes one thing on the person's account.
 	accountSet = "Set"
+	// accountRevoke opens the name of a method that revokes what the person's account holds.
+	accountRevoke = "Revoke"
 )
 
 // tenantAccountActs are the generated tenant methods that act on a person's account (the
@@ -63,8 +65,11 @@ var tenantAccountActs = []struct{ before, after string }{
 	{accountSet, "UserName"},
 	{accountSet, "UserEmail"},
 	{"Require", "PasswordChange"},
+	{"End", "Session"},
 	{"End", "UserSessions"},
-	{"Revoke", "UserTrustedDevices"},
+	{accountRevoke, "UserTrustedDevices"},
+	{accountRevoke, "UserTokens"},
+	{accountRevoke, "SessionToken"},
 	{"Unlink", "SessionIdentity"},
 	{"Remove", "Password"},
 	{"Send", "UserPasswordResetLink"},
