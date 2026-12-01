@@ -28,7 +28,7 @@ func (MembersSectorUser) DefaultConfig() resource.Config {
 type membersSectorUserRead struct {
 	ID                        impulse.UUID `json:"id"                        perm:"-"`
 	DomainID                  string       `json:"domainId"`
-	Username                  string       `json:"username"`
+	Username                  string       `json:"username"                  pii:"true"`
 	Name                      *string      `json:"name"`
 	DisplayName               string       `json:"displayName"`
 	Email                     *string      `json:"email"`

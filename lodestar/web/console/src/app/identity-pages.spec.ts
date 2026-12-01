@@ -247,6 +247,39 @@ describe("the library's pages over an auth's generated management", () => {
     expect(titles.indexOf('API keys')).toBe(titles.indexOf('Live sessions') + 1);
   });
 
+  it("hands the link to all of a person's sessions their username as navigation state, and puts it in no address", () => {
+    const people = identityPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'global' })[0];
+    const live = (people?.relatedConfigs as ListViewConfig[] | undefined)?.find(
+      (child) => child.title === 'Live sessions',
+    );
+    expect(live?.more?.({ id: 'u-1', username: 'cadet' })).toStrictEqual({
+      label: "All of cadet's sessions",
+      route: 'crew-sessions',
+      state: { impulseListFilters: ['username:eq:cadet'] },
+    });
+  });
+
+  it('marks a username as personal data on every list the pages draw', () => {
+    const met = new Set<Resource>();
+    for (const side of sides) {
+      for (const list of lists(identityPages(apiDescriptor, resourceMeta, { auth: side.auth, scope: side.scope }))) {
+        for (const field of resourceMeta(list.primaryResource).fields) {
+          if (field.fieldName === 'username' || field.fieldName.endsWith('Username')) {
+            expect(field.pii, `${list.primaryResource}.${field.fieldName}`).toBe(true);
+            met.add(list.primaryResource);
+          }
+        }
+      }
+    }
+    expect([...met]).toEqual(
+      expect.arrayContaining([
+        Resources.CrewListedUsers,
+        Resources.CrewListedSessions,
+        Resources.CrewListedAuditRecords,
+      ]),
+    );
+  });
+
   for (const side of sides) {
     describe(side.name, () => {
       const pages = identityPages(apiDescriptor, resourceMeta, { auth: side.auth, scope: side.scope });

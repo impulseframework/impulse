@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -69,15 +68,16 @@ func auditListPath(sector string) string {
 }
 
 // auditRows reads a list of the crew's audit log as the browser's user, filtered by the
-// filter where there is one, in the order served.
+// filter where there is one, in the order served. A filter is posted in the request's
+// body, as the browser library sends one that reaches personal data.
 func auditRows(ctx context.Context, t *testing.T, b *browser, sector, filter string) []map[string]any {
 	t.Helper()
 
-	query := "?limit=200"
+	method, sent := http.MethodGet, []byte(nil)
 	if filter != "" {
-		query += "&filter=" + url.QueryEscape(filter)
+		method, sent = http.MethodPost, []byte(postedFilter(t, filter))
 	}
-	status, body := b.do(ctx, http.MethodGet, auditListPath(sector)+query, nil)
+	status, body := b.do(ctx, method, auditListPath(sector)+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)

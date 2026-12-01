@@ -257,6 +257,8 @@ export namespace StaffGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -305,8 +307,10 @@ export namespace StaffHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     domainName: 'domainName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     axis: 'StaffHeldRoles.axis' as Resource,
@@ -363,7 +367,6 @@ export namespace StaffInvitedTenants {
 export namespace StaffListedAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
@@ -376,6 +379,9 @@ export namespace StaffListedAuditRecords {
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
   };
   export const resourceName = {
     act: 'StaffListedAuditRecords.act' as Resource,
@@ -460,6 +466,8 @@ export namespace StaffListedIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -562,6 +570,8 @@ export namespace StaffListedSessions {
     state: 'state' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -682,8 +692,10 @@ export namespace StaffListedUsers {
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
     trustedDevices: 'trustedDevices' as FieldName,
-    username: 'username' as FieldName,
     managingTenantName: 'managingTenantName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     createdAt: 'StaffListedUsers.createdAt' as Resource,
@@ -763,6 +775,8 @@ export namespace StaffSessionIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -794,8 +808,10 @@ export namespace StaffSessionMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
-    userName: 'userName' as FieldName,
     tenantName: 'tenantName' as FieldName,
+  };
+  export const piiFieldName = {
+    userName: 'userName' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'StaffSessionMailLinks.consumedAt' as Resource,
@@ -846,6 +862,8 @@ export namespace StaffSessionTokens {
     revokedAt: 'revokedAt' as FieldName,
     revokedReason: 'revokedReason' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -872,6 +890,8 @@ export namespace StaffSessionTrustedDevices {
     lastUsedAt: 'lastUsedAt' as FieldName,
     revokedAt: 'revokedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -894,6 +914,8 @@ export namespace StaffSessionUsers {
     lastSignInAt: 'lastSignInAt' as FieldName,
     name: 'name' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -917,6 +939,8 @@ export namespace StaffSessions {
     id: 'id' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1025,8 +1049,10 @@ export namespace StaffTakenRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     domainName: 'domainName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     axis: 'StaffTakenRoles.axis' as Resource,
@@ -1046,7 +1072,6 @@ export namespace StaffTakenRoles {
 export namespace StaffTenantAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
@@ -1057,6 +1082,9 @@ export namespace StaffTenantAuditRecords {
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
   };
   export const resourceName = {
     act: 'StaffTenantAuditRecords.act' as Resource,
@@ -1118,6 +1146,8 @@ export namespace StaffTenantGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1168,8 +1198,10 @@ export namespace StaffTenantHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     groupPageName: 'groupPageName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     createdAt: 'StaffTenantHeldRoles.createdAt' as Resource,
@@ -1204,6 +1236,8 @@ export namespace StaffTenantIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1380,6 +1414,8 @@ export namespace StaffTenantUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1407,6 +1443,8 @@ export namespace StaffTenantUserRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1445,6 +1483,8 @@ export namespace StaffTenantUsers {
     outsideDirectory: 'outsideDirectory' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1485,8 +1525,10 @@ export namespace StaffUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     domainName: 'domainName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     axis: 'StaffUserGroupRoles.axis' as Resource,

@@ -28,7 +28,7 @@ func (MembersListedSession) DefaultConfig() resource.Config {
 type membersListedSessionRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	UserID          *impulse.UUID `json:"userId"`
-	Username        string        `json:"username"`
+	Username        string        `json:"username"        pii:"true"`
 	Name            *string       `json:"name"`
 	Expired         bool          `json:"expired"`
 	Live            bool          `json:"live"`

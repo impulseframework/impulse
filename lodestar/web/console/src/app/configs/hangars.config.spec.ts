@@ -165,7 +165,7 @@ describe("a hangar's passes", () => {
     expect(person, 'the pass form has no Person field').toBeDefined();
     const shown = person?.enumeratedConfig.listDisplay ?? [];
 
-    expect(shown).toEqual([CrewSectorUsers.fieldName.name, CrewSectorUsers.fieldName.username]);
+    expect(shown).toEqual([CrewSectorUsers.fieldName.name, CrewSectorUsers.piiFieldName.username]);
     expect(person?.enumeratedConfig.viewDisplay).toEqual(shown);
     // The picker joins what it shows with the library's hyphen, which leaves out a field
     // the row has no value for.

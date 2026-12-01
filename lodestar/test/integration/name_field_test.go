@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -1060,9 +1061,11 @@ func TestNameField_threePeoplesNames(t *testing.T) {
 // accounts (@enumerate(CrewSessionUsers)), whose table says what its rows are known by.
 // Pilots belong to no sector, so the list stands for one of an application with no
 // tenants. A reader who may list the accounts' usernames reads every pilot whose account
-// exists with the account's username beside its id, as the users table holds it; a
-// reader who may not is refused the name in words, and a request that names no columns
-// answers each pilot's account id and no name.
+// exists with the account's username beside its id, as the users table holds it, and the
+// name is personal data as the username is: filtered by it in the URL the list is
+// refused, and posted the same filter answers exactly that account's pilots. A reader who
+// may not list the usernames is refused the name in words, and a request that names no
+// columns answers each pilot's account id and no name.
 func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 	t.Parallel()
 
@@ -1084,6 +1087,7 @@ func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 
 	named := newTestApp(w.db, grants{accesstypes.List: append(slices.Clone(pilots), fieldResource("CrewSessionUsers", "username"))})
 	shown := 0
+	pilotsOf := make(map[string][]string)
 	for _, row := range listRows(t, named, "integration-test-user", asked) {
 		want := usernames[cell[string](t, row, "userId")]
 		if got, _ := row["userName"].(string); got != want {
@@ -1091,14 +1095,35 @@ func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 		}
 		if want != "" {
 			shown++
+			pilotsOf[want] = append(pilotsOf[want], cell[string](t, row, "id"))
 		}
 	}
 	if shown == 0 {
 		t.Fatalf("no pilot names an account the world holds; the test needs one")
 	}
 
+	// The name is the account's username, which is personal data: a filter by it in the
+	// URL is refused, and the same filter posted answers exactly that account's pilots.
+	picked := slices.Sorted(maps.Keys(pilotsOf))[0]
+	byName := "userName:eq:" + picked
+	status, body := doRequestAs(t, named, "integration-test-user", http.MethodGet, consoleAPI+"/pilots?limit=all&filter="+url.QueryEscape(byName), "")
+	assertStatus(t, status, http.StatusBadRequest, body)
+	if want := "cannot filter on sensitive field in URL: userName"; !strings.Contains(string(body), want) {
+		t.Errorf("the refusal = %s, want it to say %q", body, want)
+	}
+	status, body = doRequestAs(t, named, "integration-test-user", http.MethodPost, consoleAPI+"/pilots?columns=id,userId&limit=all", postedFilter(t, byName))
+	assertStatus(t, status, http.StatusOK, body)
+	var got []string
+	for _, row := range decodeRows(t, body) {
+		got = append(got, cell[string](t, row, "id"))
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(pilotsOf[picked])); !slices.Equal(got, want) {
+		t.Errorf("the pilots filtered by %s, posted = %v, want the account's pilots %v", byName, got, want)
+	}
+
 	h := newTestApp(w.db, grants{accesstypes.List: pilots})
-	status, body := doRequestAs(t, h, "integration-test-user", http.MethodGet, asked, "")
+	status, body = doRequestAs(t, h, "integration-test-user", http.MethodGet, asked, "")
 	assertStatus(t, status, http.StatusForbidden, body)
 	var refusal struct {
 		Message string `json:"message"`

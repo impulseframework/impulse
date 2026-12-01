@@ -21,7 +21,7 @@ import (
 func (h *Handlers) MembersSessionUsers() http.HandlerFunc {
 	type membersSessionUser struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"`
 		Email                  *string      `json:"email"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
@@ -131,7 +131,7 @@ func (h *Handlers) MembersSessionUsers() http.HandlerFunc {
 func (h *Handlers) MembersSessionUser() http.HandlerFunc {
 	type response struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"`
 		Email                  *string      `json:"email"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
@@ -220,7 +220,7 @@ func (h *Handlers) MembersSessionUser() http.HandlerFunc {
 func (h *Handlers) MembersSessionUserChangeHistory() http.HandlerFunc {
 	type response struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"`
 		Email                  *string      `json:"email"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`

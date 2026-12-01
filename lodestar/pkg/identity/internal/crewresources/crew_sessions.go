@@ -25,7 +25,7 @@ type (
 	CrewSession struct {
 		ID              impulse.UUID  `spanner:"Id"`
 		UserID          *impulse.UUID `spanner:"UserId"`
-		Username        string        `spanner:"Username"`
+		Username        string        `spanner:"Username"        conditions:"pii"`
 		Expired         bool          `spanner:"Expired"`
 		AuthenticatedAt *time.Time    `spanner:"AuthenticatedAt"`
 		CreatedAt       time.Time     `spanner:"CreatedAt"`

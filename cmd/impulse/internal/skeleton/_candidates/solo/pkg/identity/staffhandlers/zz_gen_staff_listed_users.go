@@ -21,7 +21,7 @@ import (
 func (h *Handlers) StaffListedUsers() http.HandlerFunc {
 	type staffListedUser struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"                   index:"true"`
 		Email                  *string      `json:"email"                  index:"true"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
@@ -146,7 +146,7 @@ func (h *Handlers) StaffListedUsers() http.HandlerFunc {
 func (h *Handlers) StaffListedUser() http.HandlerFunc {
 	type response struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"`
+		Username               string       `json:"username"               pii:"true"`
 		Name                   *string      `json:"name"`
 		Email                  *string      `json:"email"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`

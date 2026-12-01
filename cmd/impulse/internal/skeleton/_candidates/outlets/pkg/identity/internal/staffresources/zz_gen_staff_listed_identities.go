@@ -28,7 +28,7 @@ func (StaffListedIdentity) DefaultConfig() resource.Config {
 type staffListedIdentityRead struct {
 	ID              impulse.UUID `json:"id"              perm:"-"`
 	UserID          impulse.UUID `json:"userId"`
-	Username        string       `json:"username"`
+	Username        string       `json:"username"        pii:"true"`
 	Method          string       `json:"method"`
 	Connection      string       `json:"connection"`
 	Subject         string       `json:"subject"`

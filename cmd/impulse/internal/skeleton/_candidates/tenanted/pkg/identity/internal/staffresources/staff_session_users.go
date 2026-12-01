@@ -22,7 +22,9 @@ type (
 	// The username is what a list that points to an account shows it by. It is the
 	// table's name (@name), so a field of another resource that holds an account's id,
 	// by a foreign key to this table or by @enumerate of this list, gets a name field
-	// read from it, and a change record of that field keeps the username.
+	// read from it, and a change record of that field keeps the username. The username
+	// is personal data, and so is a name field read from it: a filter by either travels
+	// in the request's body, never in a URL.
 	//
 	// An account's delete takes with it the application's rows that name the account in
 	// a column that says so (@deletedWith), after a question that counts them, and is
@@ -37,7 +39,7 @@ type (
 	StaffSessionUser struct {
 		ID impulse.UUID `spanner:"Id"`
 		// @name
-		Username               string     `spanner:"Username"`
+		Username               string     `spanner:"Username"               conditions:"pii"`
 		Name                   *string    `spanner:"Name"`
 		Email                  *string    `spanner:"Email"`
 		EmailVerifiedAt        *time.Time `spanner:"EmailVerifiedAt"`

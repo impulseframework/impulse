@@ -29,7 +29,7 @@ func (h *Handlers) CrewSessionIdentities() http.HandlerFunc {
 		EmailAtLink *string      `json:"emailAtLink"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
-		UserName    *string      `json:"userName"    nameof:"UserID" index:"true"`
+		UserName    *string      `json:"userName"    nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any

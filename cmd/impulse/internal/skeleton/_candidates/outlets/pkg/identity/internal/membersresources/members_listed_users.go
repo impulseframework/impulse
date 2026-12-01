@@ -53,7 +53,7 @@ type (
 	MembersListedUser struct {
 		// @primarykey
 		ID                     impulse.UUID `spanner:"Id"                     index:"true"`
-		Username               string       `spanner:"Username"               index:"true"`
+		Username               string       `spanner:"Username"               index:"true" conditions:"pii"`
 		Name                   *string      `spanner:"Name"                   index:"true"`
 		Email                  *string      `spanner:"Email"                  index:"true"`
 		EmailVerifiedAt        *time.Time   `spanner:"EmailVerifiedAt"`

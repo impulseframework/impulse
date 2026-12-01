@@ -28,7 +28,7 @@ func (MembersTenantUser) DefaultConfig() resource.Config {
 type membersTenantUserRead struct {
 	ID                        impulse.UUID `json:"id"                        perm:"-"`
 	DomainID                  string       `json:"domainId"`
-	Username                  string       `json:"username"`
+	Username                  string       `json:"username"                  pii:"true"`
 	Name                      *string      `json:"name"`
 	DisplayName               string       `json:"displayName"`
 	Email                     *string      `json:"email"`

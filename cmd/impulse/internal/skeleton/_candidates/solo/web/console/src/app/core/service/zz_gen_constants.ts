@@ -177,6 +177,8 @@ export namespace StaffGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -225,6 +227,8 @@ export namespace StaffHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -246,7 +250,6 @@ export namespace StaffHeldRoles {
 export namespace StaffListedAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
@@ -259,6 +262,9 @@ export namespace StaffListedAuditRecords {
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
   };
   export const resourceName = {
     act: 'StaffListedAuditRecords.act' as Resource,
@@ -409,6 +415,8 @@ export namespace StaffListedSessions {
     state: 'state' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -498,6 +506,8 @@ export namespace StaffListedUsers {
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
     trustedDevices: 'trustedDevices' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -576,6 +586,8 @@ export namespace StaffSessionIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -607,6 +619,8 @@ export namespace StaffSessionMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -658,6 +672,8 @@ export namespace StaffSessionTokens {
     revokedAt: 'revokedAt' as FieldName,
     revokedReason: 'revokedReason' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -684,6 +700,8 @@ export namespace StaffSessionTrustedDevices {
     lastUsedAt: 'lastUsedAt' as FieldName,
     revokedAt: 'revokedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -706,6 +724,8 @@ export namespace StaffSessionUsers {
     lastSignInAt: 'lastSignInAt' as FieldName,
     name: 'name' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -729,6 +749,8 @@ export namespace StaffSessions {
     id: 'id' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -848,6 +870,8 @@ export namespace StaffTakenRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -877,6 +901,8 @@ export namespace StaffUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {

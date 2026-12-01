@@ -22,7 +22,7 @@ func (h *Handlers) CrewSectorHeldRoles() http.HandlerFunc {
 	type crewSectorHeldRole struct {
 		DomainID      string       `json:"domainId"      index:"true"`
 		UserID        impulse.UUID `json:"userId"        index:"true"       perm:"-"`
-		Username      string       `json:"username"      index:"true"`
+		Username      string       `json:"username"      index:"true"       pii:"true"`
 		Role          string       `json:"role"          index:"true"       perm:"-"`
 		EveryDomain   bool         `json:"everyDomain"   index:"true"`
 		GroupID       string       `json:"groupId"       index:"true"       perm:"-"`

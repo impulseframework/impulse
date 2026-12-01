@@ -36,7 +36,7 @@ func (CrewHeldRole) NameFields() []resource.NameField {
 // enforce; crewHeldRoleReadSets holds one Set per read operation.
 type crewHeldRoleRead struct {
 	UserID    impulse.UUID `json:"userId"    perm:"-"`
-	Username  string       `json:"username"`
+	Username  string       `json:"username"  pii:"true"`
 	Kind      string       `json:"kind"      perm:"-"`
 	Axis      string       `json:"axis"      perm:"-"`
 	DomainID  string       `json:"domainId"  perm:"-"`

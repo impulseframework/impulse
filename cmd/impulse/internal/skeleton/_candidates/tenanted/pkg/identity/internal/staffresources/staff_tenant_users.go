@@ -92,7 +92,7 @@ type (
 		ID impulse.UUID `spanner:"Id" index:"true"`
 		// @domain
 		DomainID string  `spanner:"DomainId" index:"true"`
-		Username string  `spanner:"Username" index:"true"`
+		Username string  `spanner:"Username" index:"true" conditions:"pii"`
 		Name     *string `spanner:"Name"`
 		// @name
 		DisplayName            string     `spanner:"DisplayName"            allow_filter:"true"`

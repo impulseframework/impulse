@@ -121,7 +121,7 @@ func TestImpersonationOperator(t *testing.T) {
 			{username: "cadet", want: true},
 			{username: "marshal", want: false},
 		} {
-			status, body := greer.do(ctx, http.MethodGet, watchDeskList+"?filter=principalUsername:eq:"+tt.username+"&limit=200", nil)
+			status, body := greer.do(ctx, http.MethodPost, watchDeskList+"?limit=200", []byte(postedFilter(t, "principalUsername:eq:"+tt.username)))
 			assertStatus(t, status, http.StatusOK, body)
 			held := false
 			for _, row := range decodeRows(t, body) {

@@ -32,7 +32,7 @@ func (h *Handlers) StaffSessionTokens() http.HandlerFunc {
 		LastUsedAt    *time.Time    `json:"lastUsedAt"`
 		RevokedAt     *time.Time    `json:"revokedAt"`
 		RevokedReason *string       `json:"revokedReason"`
-		UserName      *string       `json:"userName"      nameof:"UserID" index:"true"`
+		UserName      *string       `json:"userName"      nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any

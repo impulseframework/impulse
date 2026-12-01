@@ -22,7 +22,7 @@ func (h *Handlers) MembersListedIdentities() http.HandlerFunc {
 	type membersListedIdentity struct {
 		ID              impulse.UUID `json:"id"              index:"true" perm:"-"`
 		UserID          impulse.UUID `json:"userId"          index:"true"`
-		Username        string       `json:"username"        index:"true"`
+		Username        string       `json:"username"        index:"true" pii:"true"`
 		Method          string       `json:"method"          index:"true"`
 		Connection      string       `json:"connection"`
 		Subject         string       `json:"subject"`
@@ -147,7 +147,7 @@ func (h *Handlers) MembersListedIdentity() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID `json:"id"              index:"true" perm:"-"`
 		UserID          impulse.UUID `json:"userId"`
-		Username        string       `json:"username"`
+		Username        string       `json:"username"        pii:"true"`
 		Method          string       `json:"method"`
 		Connection      string       `json:"connection"`
 		Subject         string       `json:"subject"`

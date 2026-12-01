@@ -35,15 +35,16 @@ import (
 var sectorNames = map[string]string{anvil: "Anvil", bastion: "Bastion", cinder: "Cinder"}
 
 // listedAccounts reads the accounts list as the user, filtered by the filter where one is
-// given, and answers the rows by username.
+// given, and answers the rows by username. A filter is posted in the request's body, as
+// the browser library sends one that reaches personal data.
 func listedAccounts(t *testing.T, h http.Handler, user accesstypes.User, filter string) map[string]map[string]any {
 	t.Helper()
 
-	target := consoleAPI + "/" + crewListedAccountsPath + "?limit=200"
+	method, sent := http.MethodGet, ""
 	if filter != "" {
-		target += "&filter=" + url.QueryEscape(filter)
+		method, sent = http.MethodPost, postedFilter(t, filter)
 	}
-	status, body := doRequestAs(t, h, user, http.MethodGet, target, "")
+	status, body := doRequestAs(t, h, user, method, consoleAPI+"/"+crewListedAccountsPath+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 	rows := make(map[string]map[string]any)
 	for _, row := range decodeRows(t, body) {
@@ -295,10 +296,10 @@ func TestGeneratedIdentityAccountsSayTheLockOfFailedSignIns(t *testing.T) {
 		t.Helper()
 		rows := make(map[string]map[string]any, 2)
 		for list, target := range map[string]string{
-			"the accounts":   consoleAPI + "/" + crewListedAccountsPath + "?limit=200&filter=username:eq:pilot",
-			"Anvil's people": sectorPath(anvil, sectorPeoplePath+"?limit=200&filter=username:eq:pilot"),
+			"the accounts":   consoleAPI + "/" + crewListedAccountsPath + "?limit=200",
+			"Anvil's people": sectorPath(anvil, sectorPeoplePath+"?limit=200"),
 		} {
-			status, body := hq.do(ctx, http.MethodGet, target, nil)
+			status, body := hq.do(ctx, http.MethodPost, target, []byte(postedFilter(t, "username:eq:pilot")))
 			assertStatus(t, status, http.StatusOK, body)
 			listed := decodeRows(t, body)
 			if len(listed) != 1 {

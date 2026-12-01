@@ -23,7 +23,7 @@ func (h *Handlers) MembersTenantGroupUsers() http.HandlerFunc {
 		DomainID  string       `json:"domainId"  index:"true"`
 		GroupID   impulse.UUID `json:"groupId"   index:"true" perm:"-"`
 		UserID    impulse.UUID `json:"userId"    index:"true" perm:"-"`
-		Username  string       `json:"username"  index:"true"`
+		Username  string       `json:"username"  index:"true" pii:"true"`
 		Name      *string      `json:"name"`
 		GroupName string       `json:"groupName" index:"true"`
 		CreatedAt time.Time    `json:"createdAt"`
@@ -134,7 +134,7 @@ func (h *Handlers) MembersTenantGroupUser() http.HandlerFunc {
 		DomainID  string       `json:"domainId"`
 		GroupID   impulse.UUID `json:"groupId"   index:"true" perm:"-"`
 		UserID    impulse.UUID `json:"userId"    index:"true" perm:"-"`
-		Username  string       `json:"username"`
+		Username  string       `json:"username"  pii:"true"`
 		Name      *string      `json:"name"`
 		GroupName string       `json:"groupName"`
 		CreatedAt time.Time    `json:"createdAt"`

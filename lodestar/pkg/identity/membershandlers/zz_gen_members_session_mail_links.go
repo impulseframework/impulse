@@ -34,7 +34,7 @@ func (h *Handlers) MembersSessionMailLinks() http.HandlerFunc {
 		ConsumedAt      *time.Time    `json:"consumedAt"`
 		MailFailedAt    *time.Time    `json:"mailFailedAt"`
 		WithdrawnAt     *time.Time    `json:"withdrawnAt"`
-		UserName        *string       `json:"userName"        nameof:"UserID" index:"true"`
+		UserName        *string       `json:"userName"        nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any

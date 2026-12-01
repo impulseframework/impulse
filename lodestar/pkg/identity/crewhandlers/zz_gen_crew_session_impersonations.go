@@ -21,13 +21,13 @@ import (
 func (h *Handlers) CrewSessionImpersonations() http.HandlerFunc {
 	type crewSessionImpersonation struct {
 		SessionID         impulse.UUID              `json:"sessionId"         index:"true" perm:"-"`
-		ActorUsername     string                    `json:"actorUsername"     index:"true"`
+		ActorUsername     string                    `json:"actorUsername"     index:"true" pii:"true"`
 		ActorUserID       *impulse.UUID             `json:"actorUserId"`
 		ActorRealm        *string                   `json:"actorRealm"`
 		SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 		PrincipalKind     string                    `json:"principalKind"`
 		PrincipalUserID   *string                   `json:"principalUserId"   index:"true"`
-		PrincipalUsername *string                   `json:"principalUsername" index:"true"`
+		PrincipalUsername *string                   `json:"principalUsername" index:"true" pii:"true"`
 		PrincipalRole     *string                   `json:"principalRole"`
 		Mask              accesstypes.NullMaskWords `json:"mask"`
 		Reason            *string                   `json:"reason"`
@@ -161,13 +161,13 @@ func (h *Handlers) CrewSessionImpersonations() http.HandlerFunc {
 func (h *Handlers) CrewSessionImpersonation() http.HandlerFunc {
 	type response struct {
 		SessionID         impulse.UUID              `json:"sessionId"         index:"true" perm:"-"`
-		ActorUsername     string                    `json:"actorUsername"`
+		ActorUsername     string                    `json:"actorUsername"     pii:"true"`
 		ActorUserID       *impulse.UUID             `json:"actorUserId"`
 		ActorRealm        *string                   `json:"actorRealm"`
 		SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 		PrincipalKind     string                    `json:"principalKind"`
 		PrincipalUserID   *string                   `json:"principalUserId"`
-		PrincipalUsername *string                   `json:"principalUsername"`
+		PrincipalUsername *string                   `json:"principalUsername" pii:"true"`
 		PrincipalRole     *string                   `json:"principalRole"`
 		Mask              accesstypes.NullMaskWords `json:"mask"`
 		Reason            *string                   `json:"reason"`
@@ -280,13 +280,13 @@ func (h *Handlers) CrewSessionImpersonation() http.HandlerFunc {
 func (h *Handlers) CrewSessionImpersonationChangeHistory() http.HandlerFunc {
 	type response struct {
 		SessionID         impulse.UUID              `json:"sessionId"         index:"true" perm:"-"`
-		ActorUsername     string                    `json:"actorUsername"`
+		ActorUsername     string                    `json:"actorUsername"     pii:"true"`
 		ActorUserID       *impulse.UUID             `json:"actorUserId"`
 		ActorRealm        *string                   `json:"actorRealm"`
 		SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 		PrincipalKind     string                    `json:"principalKind"`
 		PrincipalUserID   *string                   `json:"principalUserId"`
-		PrincipalUsername *string                   `json:"principalUsername"`
+		PrincipalUsername *string                   `json:"principalUsername" pii:"true"`
 		PrincipalRole     *string                   `json:"principalRole"`
 		Mask              accesstypes.NullMaskWords `json:"mask"`
 		Reason            *string                   `json:"reason"`
