@@ -49,7 +49,7 @@ func Test_prepareIdentity_listedMailLinks(t *testing.T) { //nolint:paralleltest 
 		"// @primarykey\n\t\tID impulse.UUID `spanner:\"Id\" index:\"true\"`",
 		"Kind string `spanner:\"Kind\" index:\"true\"`",
 		"State string `spanner:\"State\" index:\"true\"`",
-		"Email string `spanner:\"Email\" index:\"true\"`",
+		"Email string `spanner:\"Email\" index:\"true\" conditions:\"pii\"`",
 		"// @attribute(role)\n\t\t// @roleOf(Crew)\n\t\tRoleNames []string `spanner:\"RoleNames\"`",
 		// The tenant is a picker of the tenant record, as on the table's declaration, so a
 		// page's filter by it offers the tenants by name.

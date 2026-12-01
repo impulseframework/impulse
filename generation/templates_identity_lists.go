@@ -550,7 +550,7 @@ type (
 		Name     *string ` + "`spanner:\"Name\"`" + `
 		// @name
 		DisplayName            string     ` + "`spanner:\"DisplayName\" allow_filter:\"true\"`" + `
-		Email                  *string    ` + "`spanner:\"Email\"`" + `
+		Email                  *string    ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool       ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool       ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -832,7 +832,7 @@ type (
 		ID impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
 		// @domain
 		DomainID   string        ` + "`spanner:\"DomainId\" index:\"true\"`" + `
-		Email      string        ` + "`spanner:\"Email\" index:\"true\"`" + `
+		Email      string        ` + "`spanner:\"Email\" index:\"true\" conditions:\"pii\"`" + `
 		Name       *string       ` + "`spanner:\"Name\"`" + `
 		// @attribute(role)
 		// @roleOf({{ .Auth }})
@@ -933,7 +933,7 @@ type (
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(heldElsewhere)

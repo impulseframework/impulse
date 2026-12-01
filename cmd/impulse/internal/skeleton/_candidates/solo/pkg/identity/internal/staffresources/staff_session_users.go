@@ -38,7 +38,7 @@ type (
 		// @name
 		Username               string     `spanner:"Username"               conditions:"pii"`
 		Name                   *string    `spanner:"Name"`
-		Email                  *string    `spanner:"Email"`
+		Email                  *string    `spanner:"Email"                  conditions:"pii"`
 		EmailVerifiedAt        *time.Time `spanner:"EmailVerifiedAt"`
 		Disabled               bool       `spanner:"Disabled"`
 		PasswordChangeRequired bool       `spanner:"PasswordChangeRequired"`

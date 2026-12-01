@@ -32,7 +32,7 @@ type (
 		ID     impulse.UUID  `spanner:"Id"     index:"true"`
 		Kind   string        `spanner:"Kind"   index:"true"`
 		State  string        `spanner:"State"  index:"true"`
-		Email  string        `spanner:"Email"  index:"true"`
+		Email  string        `spanner:"Email"  index:"true" conditions:"pii"`
 		Name   *string       `spanner:"Name"`
 		UserID *impulse.UUID `spanner:"UserId"`
 		// @enumerate(Tenants)

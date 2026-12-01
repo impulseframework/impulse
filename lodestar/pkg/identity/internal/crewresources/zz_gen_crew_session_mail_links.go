@@ -61,7 +61,7 @@ func (CrewSessionMailLink) RecordedNames() []resource.NameField {
 type crewSessionMailLinkRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	Kind            string        `json:"kind"`
-	Email           string        `json:"email"`
+	Email           string        `json:"email"           pii:"true"`
 	Name            *string       `json:"name"`
 	UserID          *impulse.UUID `json:"userId"`
 	TenantID        *string       `json:"tenantId"`

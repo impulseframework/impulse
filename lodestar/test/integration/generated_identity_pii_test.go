@@ -9,13 +9,15 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
-// TestGeneratedIdentityUsernameFilterTravelsInTheBody pins that a person's username is
+// TestGeneratedIdentityPersonalDataFilterTravelsInTheBody pins that a person's username is
 // personal data on the crew's generated management: on the users table's declaration, the
 // accounts, the sessions, the held roles, the watch desk, the audit log, and a sector's
-// people, roles held and audit log. A list filtered by a username in its URL is refused,
-// so no address, bookmark or request log holds one; the same filter in the request's body,
-// posted to the same route, is answered.
-func TestGeneratedIdentityUsernameFilterTravelsInTheBody(t *testing.T) {
+// people, roles held and audit log; and so is an email address (the accounts', the mailed
+// links', a sector's invitations'), the failed sign-ins' subject and the audit log's
+// subjectName, which hold a username or an address. A list filtered by one of these in
+// its URL is refused, so no address, bookmark or request log holds one; the same filter in
+// the request's body, posted to the same route, is answered.
+func TestGeneratedIdentityPersonalDataFilterTravelsInTheBody(t *testing.T) {
 	t.Parallel()
 
 	_, h, _ := sharedWorld(t)
@@ -34,6 +36,11 @@ func TestGeneratedIdentityUsernameFilterTravelsInTheBody(t *testing.T) {
 		{name: "Anvil's people", user: "governor", route: sectorPath(anvil, sectorPeoplePath), field: "username"},
 		{name: "the roles held at Anvil", user: "governor", route: sectorPath(anvil, sectorRolesPath), field: "username"},
 		{name: "Anvil's audit log, by who acted", user: "governor", route: sectorPath(anvil, crewSectorAuditPath), field: "actorUsername"},
+		{name: "the accounts, by the email address", user: "governor", route: consoleAPI + "/" + crewListedAccountsPath, field: "email"},
+		{name: "the mailed links, by the address", user: "governor", route: consoleAPI + "/crew-listed-mail-links", field: "email"},
+		{name: "Anvil's invitations, by the address", user: "governor", route: sectorPath(anvil, sectorInvitationsPath), field: "email"},
+		{name: "the failed sign-ins, by the name typed", user: "governor", route: consoleAPI + "/crew-listed-sign-in-attempts", field: "subject"},
+		{name: "the audit log, by whom or what an act was done to", user: "governor", route: consoleAPI + "/" + crewAuditPath, field: "subjectName"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -25,7 +25,7 @@ func (h *Handlers) CrewSectorUsers() http.HandlerFunc {
 		Username                  string       `json:"username"                  index:"true"        pii:"true"`
 		Name                      *string      `json:"name"`
 		DisplayName               string       `json:"displayName"               allow_filter:"true"`
-		Email                     *string      `json:"email"`
+		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
 		PasswordChangeRequired    bool         `json:"passwordChangeRequired"`
@@ -216,7 +216,7 @@ func (h *Handlers) CrewSectorUser() http.HandlerFunc {
 		Username                  string       `json:"username"                  pii:"true"`
 		Name                      *string      `json:"name"`
 		DisplayName               string       `json:"displayName"`
-		Email                     *string      `json:"email"`
+		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
 		PasswordChangeRequired    bool         `json:"passwordChangeRequired"`

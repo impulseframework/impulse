@@ -1062,7 +1062,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 		},
 		"internal/crewresources/crew_ship_identities.go": {
 			"CrewShipIdentity struct {", "// @order(CreatedAt desc)", "// @primarykey", "// @domain", "// @attribute(heldElsewhere)", "// @attribute(heldGlobally)",
-			"Username    string       `spanner:\"Username\"    index:\"true\" conditions:\"pii\"`",
+			"Username    string       `spanner:\"Username\"    index:\"true\"     conditions:\"pii\"`",
 			"const crewShipIdentityQuery = `",
 			"i.Id AS Id", "u.Id AS UserId", "i.Tenant AS Tenant",
 			"WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId\n      AND " + standingSQL("o") + "\n  )) AS HeldElsewhere,",

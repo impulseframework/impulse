@@ -243,14 +243,14 @@ func (auditListRow) Resource() accesstypes.Resource { return "CrewListedAuditRec
 
 // auditListRequest is the list's request as the generated handler declares it: the
 // filterable fields, the text ones searched in memory as every computed list's are, and
-// who acted marked as personal data.
+// who acted and whom or what an act was done to marked as personal data.
 type auditListRequest struct {
 	ID            impulse.UUID `json:"id"            perm:"-"`
 	At            time.Time    `json:"at"            allow_filter:"true"`
 	Act           string       `json:"act"           allow_filter:"true" search:"memory"`
 	Who           string       `json:"who"`
 	ActorUsername *string      `json:"actorUsername" allow_filter:"true" pii:"true"      search:"memory"`
-	SubjectName   *string      `json:"subjectName"   allow_filter:"true" search:"memory"`
+	SubjectName   *string      `json:"subjectName"   allow_filter:"true" pii:"true"      search:"memory"`
 	Role          *string      `json:"role"          allow_filter:"true" search:"memory"`
 }
 

@@ -28,7 +28,7 @@ func (h *Handlers) MembersSectorAuditRecords() http.HandlerFunc {
 		DoneTo        string        `json:"doneTo"`
 		ActorUsername *string       `json:"actorUsername" allow_filter:"true" pii:"true"      search:"memory"`
 		SubjectKind   string        `json:"subjectKind"`
-		SubjectName   *string       `json:"subjectName"   allow_filter:"true" search:"memory"`
+		SubjectName   *string       `json:"subjectName"   allow_filter:"true" pii:"true"      search:"memory"`
 		UserID        *impulse.UUID `json:"userId"`
 		Role          *string       `json:"role"          allow_filter:"true" search:"memory"`
 		Reason        *string       `json:"reason"`

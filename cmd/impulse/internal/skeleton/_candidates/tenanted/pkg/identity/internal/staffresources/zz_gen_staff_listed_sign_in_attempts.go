@@ -28,7 +28,7 @@ func (StaffListedSignInAttempt) DefaultConfig() resource.Config {
 type staffListedSignInAttemptRead struct {
 	Name         string        `json:"name"         perm:"-"`
 	Kind         string        `json:"kind"`
-	Subject      string        `json:"subject"`
+	Subject      string        `json:"subject"      pii:"true"`
 	UserID       *impulse.UUID `json:"userId"`
 	Account      *string       `json:"account"`
 	Failures     int64         `json:"failures"`

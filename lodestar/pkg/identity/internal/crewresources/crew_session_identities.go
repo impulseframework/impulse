@@ -29,7 +29,7 @@ type (
 		Connection  string       `spanner:"Connection"`
 		Subject     string       `spanner:"Subject"`
 		Tenant      *string      `spanner:"Tenant"`
-		EmailAtLink *string      `spanner:"EmailAtLink"`
+		EmailAtLink *string      `spanner:"EmailAtLink" conditions:"pii"`
 		CreatedAt   time.Time    `spanner:"CreatedAt"`
 		LastUsedAt  time.Time    `spanner:"LastUsedAt"`
 	}

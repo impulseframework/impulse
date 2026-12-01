@@ -67,7 +67,7 @@ func Test_prepareIdentity_auditLog(t *testing.T) { //nolint:paralleltest // t.Ch
 		"DoneTo        string       `spanner:\"DoneTo\"`",
 		"ActorUsername *string      `spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`",
 		"SubjectKind   string       `spanner:\"SubjectKind\"`",
-		"SubjectName   *string      `spanner:\"SubjectName\" allow_filter:\"true\"`",
+		"SubjectName   *string      `spanner:\"SubjectName\" allow_filter:\"true\" conditions:\"pii\"`",
 		"// @enumerate(CrewListedUsers)\n\tUserID *impulse.UUID `spanner:\"UserId\"`",
 		"// @roleOf(Crew)\n\tRole       *string `spanner:\"Role\" allow_filter:\"true\"`",
 		"TenantID   *string `spanner:\"TenantId\"`",

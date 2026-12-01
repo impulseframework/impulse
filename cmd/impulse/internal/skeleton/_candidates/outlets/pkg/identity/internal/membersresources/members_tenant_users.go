@@ -85,7 +85,7 @@ type (
 		Name     *string `spanner:"Name"`
 		// @name
 		DisplayName            string     `spanner:"DisplayName"            allow_filter:"true"`
-		Email                  *string    `spanner:"Email"`
+		Email                  *string    `spanner:"Email"                  conditions:"pii"`
 		EmailVerifiedAt        *time.Time `spanner:"EmailVerifiedAt"`
 		Disabled               bool       `spanner:"Disabled"`
 		PasswordChangeRequired bool       `spanner:"PasswordChangeRequired"`

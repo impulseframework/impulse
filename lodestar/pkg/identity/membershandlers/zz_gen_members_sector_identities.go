@@ -28,7 +28,7 @@ func (h *Handlers) MembersSectorIdentities() http.HandlerFunc {
 		Connection                string       `json:"connection"`
 		Subject                   string       `json:"subject"`
 		Tenant                    *string      `json:"tenant"`
-		EmailAtLink               *string      `json:"emailAtLink"`
+		EmailAtLink               *string      `json:"emailAtLink"               pii:"true"`
 		CreatedAt                 time.Time    `json:"createdAt"                 index:"true"`
 		LastUsedAt                time.Time    `json:"lastUsedAt"`
 		HeldElsewhere             bool         `json:"heldElsewhere"             index:"true"`
@@ -169,7 +169,7 @@ func (h *Handlers) MembersSectorIdentity() http.HandlerFunc {
 		Connection                string       `json:"connection"`
 		Subject                   string       `json:"subject"`
 		Tenant                    *string      `json:"tenant"`
-		EmailAtLink               *string      `json:"emailAtLink"`
+		EmailAtLink               *string      `json:"emailAtLink"               pii:"true"`
 		CreatedAt                 time.Time    `json:"createdAt"`
 		LastUsedAt                time.Time    `json:"lastUsedAt"`
 		HeldElsewhere             bool         `json:"heldElsewhere"`

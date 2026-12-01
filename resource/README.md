@@ -4796,7 +4796,9 @@ Every resource over a table is global, none has a write route, and none
 carries a password hash or a token hash: no declaration has such a field. A person's
 username is personal data wherever one of these resources carries it (`conditions:"pii"`
 on `username`, and on `actorUsername` and `principalUsername` where a record names who
-acted or whom a session is held as): a filter by it is sent in the request's body and
+acted or whom a session is held as), and so is an email address (`email`,
+`emailAtLink`), the Failed sign-ins list's `subject` and the audit log's `subjectName`,
+which hold a username or an address: a filter by it is sent in the request's body and
 refused in a URL (section 4), so no address and no request log holds one. A method that
 targets a resource is listed in that resource's rows' Execute answer
 (`capabilities=Execute`), so a page draws its buttons from the row. While a tenant is

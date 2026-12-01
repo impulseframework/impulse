@@ -22,7 +22,7 @@ func (h *Handlers) CrewSessionMailLinks() http.HandlerFunc {
 	type crewSessionMailLink struct {
 		ID              impulse.UUID  `json:"id"              index:"true"      perm:"-"`
 		Kind            string        `json:"kind"            index:"true"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"          index:"true"`
 		TenantID        *string       `json:"tenantId"        index:"true"`
@@ -164,7 +164,7 @@ func (h *Handlers) CrewSessionMailLink() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true"      perm:"-"`
 		Kind            string        `json:"kind"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`
@@ -285,7 +285,7 @@ func (h *Handlers) CrewSessionMailLinkChangeHistory() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true"      perm:"-"`
 		Kind            string        `json:"kind"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`

@@ -91,7 +91,7 @@ type (
 		// @name
 		Username               string     ` + "`spanner:\"Username\" conditions:\"pii\"`" + `
 		Name                   *string    ` + "`spanner:\"Name\"`" + `
-		Email                  *string    ` + "`spanner:\"Email\"`" + `
+		Email                  *string    ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool       ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool       ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -242,7 +242,7 @@ type (
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 	}
@@ -341,7 +341,7 @@ type (
 	{{ .MailLink }} struct {
 		ID         impulse.UUID  ` + "`spanner:\"Id\"`" + `
 		Kind       string        ` + "`spanner:\"Kind\"`" + `
-		Email      string        ` + "`spanner:\"Email\"`" + `
+		Email      string        ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		Name       *string       ` + "`spanner:\"Name\"`" + `
 		UserID     *impulse.UUID ` + "`spanner:\"UserId\"`" + `
 		{{- if .TenantPicker }}

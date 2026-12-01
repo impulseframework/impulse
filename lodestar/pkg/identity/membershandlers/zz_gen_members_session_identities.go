@@ -26,7 +26,7 @@ func (h *Handlers) MembersSessionIdentities() http.HandlerFunc {
 		Connection  string       `json:"connection"`
 		Subject     string       `json:"subject"`
 		Tenant      *string      `json:"tenant"`
-		EmailAtLink *string      `json:"emailAtLink"`
+		EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
 		UserName    *string      `json:"userName"    nameof:"UserID" index:"true" pii:"true"`
@@ -142,7 +142,7 @@ func (h *Handlers) MembersSessionIdentity() http.HandlerFunc {
 		Connection  string       `json:"connection"`
 		Subject     string       `json:"subject"`
 		Tenant      *string      `json:"tenant"`
-		EmailAtLink *string      `json:"emailAtLink"`
+		EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
 		UserName    *string      `json:"userName"    nameof:"UserID"`
@@ -237,7 +237,7 @@ func (h *Handlers) MembersSessionIdentityChangeHistory() http.HandlerFunc {
 		Connection  string       `json:"connection"`
 		Subject     string       `json:"subject"`
 		Tenant      *string      `json:"tenant"`
-		EmailAtLink *string      `json:"emailAtLink"`
+		EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
 		UserName    *string      `json:"userName"    nameof:"UserID"`

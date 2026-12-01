@@ -44,7 +44,8 @@ import (
 // SubjectName and Role, which the table holds, sorts by At and by Role, and shows no
 // total. The role file grants it like any resource.
 //
-// ActorUsername is personal data: a filter by it travels in the request's body, never in a URL.
+// ActorUsername and SubjectName are personal data: a filter by either travels in the request's
+// body, never in a URL.
 //
 // No field holds a password, a token, a code or a link, and nothing writes the list.
 //
@@ -64,7 +65,7 @@ type {{ .ListedAuditRecord }} struct {
 	DoneTo        string       ` + "`spanner:\"DoneTo\"`" + `
 	ActorUsername *string      ` + "`spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`" + `
 	SubjectKind   string       ` + "`spanner:\"SubjectKind\"`" + `
-	SubjectName   *string      ` + "`spanner:\"SubjectName\" allow_filter:\"true\"`" + `
+	SubjectName   *string      ` + "`spanner:\"SubjectName\" allow_filter:\"true\" conditions:\"pii\"`" + `
 	{{- if .Has "users" }}
 	// UserID names a row of the list of the accounts: a page links the row to the
 	// account's page by it.
@@ -187,7 +188,8 @@ import (
 // SubjectName and Role, which the table holds, sorts by At and by Role, and shows no
 // total. The role file grants it like any resource.
 //
-// ActorUsername is personal data: a filter by it travels in the request's body, never in a URL.
+// ActorUsername and SubjectName are personal data: a filter by either travels in the request's
+// body, never in a URL.
 //
 // No field holds a password, a token, a code or a link, and nothing writes the list.
 //
@@ -207,7 +209,7 @@ type {{ .TenantAuditRecord }} struct {
 	DoneTo        string       ` + "`spanner:\"DoneTo\"`" + `
 	ActorUsername *string      ` + "`spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`" + `
 	SubjectKind   string       ` + "`spanner:\"SubjectKind\"`" + `
-	SubjectName   *string      ` + "`spanner:\"SubjectName\" allow_filter:\"true\"`" + `
+	SubjectName   *string      ` + "`spanner:\"SubjectName\" allow_filter:\"true\" conditions:\"pii\"`" + `
 	{{- if .Has "users" }}
 	// UserID names a row of the list of the accounts: a page links the row to the
 	// account's page by it.

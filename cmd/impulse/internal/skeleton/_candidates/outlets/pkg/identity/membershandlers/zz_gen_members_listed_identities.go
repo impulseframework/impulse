@@ -27,7 +27,7 @@ func (h *Handlers) MembersListedIdentities() http.HandlerFunc {
 		Connection      string       `json:"connection"`
 		Subject         string       `json:"subject"`
 		Tenant          *string      `json:"tenant"`
-		EmailAtLink     *string      `json:"emailAtLink"`
+		EmailAtLink     *string      `json:"emailAtLink"     pii:"true"`
 		CreatedAt       time.Time    `json:"createdAt"       index:"true"`
 		LastUsedAt      time.Time    `json:"lastUsedAt"`
 		ManagedByTenant bool         `json:"managedByTenant" index:"true"`
@@ -152,7 +152,7 @@ func (h *Handlers) MembersListedIdentity() http.HandlerFunc {
 		Connection      string       `json:"connection"`
 		Subject         string       `json:"subject"`
 		Tenant          *string      `json:"tenant"`
-		EmailAtLink     *string      `json:"emailAtLink"`
+		EmailAtLink     *string      `json:"emailAtLink"     pii:"true"`
 		CreatedAt       time.Time    `json:"createdAt"`
 		LastUsedAt      time.Time    `json:"lastUsedAt"`
 		ManagedByTenant bool         `json:"managedByTenant"`

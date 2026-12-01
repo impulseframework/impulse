@@ -31,7 +31,7 @@ type staffTenantUserRead struct {
 	Username                  string       `json:"username"                  pii:"true"`
 	Name                      *string      `json:"name"`
 	DisplayName               string       `json:"displayName"`
-	Email                     *string      `json:"email"`
+	Email                     *string      `json:"email"                     pii:"true"`
 	EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 	Disabled                  bool         `json:"disabled"`
 	PasswordChangeRequired    bool         `json:"passwordChangeRequired"`
