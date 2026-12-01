@@ -110,10 +110,12 @@ func Test_prepareIdentity_groups(t *testing.T) {
 		"internal/crewresources/crew_group_roles.go": {"// @suppress(readHandler)", "CrewGroupRole struct {", "// @roleOf(Crew)\n\t\tRole      string     `spanner:\"Role\"`"},
 		"internal/crewresources/crew_group_users.go": {
 			"// @virtual", "CrewGroupUser struct {", "// @primarykey\n\t\t// @attribute(group)\n\t\tGroupID impulse.UUID", "// @primarykey\n\t\tUserID    impulse.UUID",
+			"Username  string       `spanner:\"Username\"  index:\"true\" conditions:\"pii\"`",
 			"FROM CrewGroups g\nJOIN CrewGroupMembers m ON m.GroupId = g.Id\nJOIN CrewSessionUsers u ON u.Id = m.UserId\nWHERE " + standingSQL("m") + "\n`",
 		},
 		"internal/crewresources/crew_user_group_roles.go": {
 			"// @virtual", "CrewUserGroupRole struct {", "// @order(Username asc, GroupName asc, Role asc)",
+			"Username string       `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			"FROM CrewGroupRoles r\nJOIN CrewGroups g ON g.Id = r.GroupId\nJOIN CrewGroupMembers m ON m.GroupId = r.GroupId\nJOIN CrewSessionUsers u ON u.Id = m.UserId",
 			// The list shows what the permission engine gives: no Super Administrator
 			// through a group, and a tenant's group gives its roles in its tenant alone.

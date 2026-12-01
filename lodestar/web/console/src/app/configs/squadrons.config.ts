@@ -109,8 +109,8 @@ export const squadronsConfig = rootConfig({
               label: 'Person',
               cols: 6,
               enumeratedConfig: enumeratedConfig({
-                listDisplay: [CrewSectorUsers.fieldName.username],
-                viewDisplay: [CrewSectorUsers.fieldName.username],
+                listDisplay: [CrewSectorUsers.piiFieldName.username],
+                viewDisplay: [CrewSectorUsers.piiFieldName.username],
               }),
             }),
           ],

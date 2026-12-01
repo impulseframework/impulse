@@ -83,11 +83,16 @@ func writeCrewSessions(ctx context.Context, t *testing.T, db *initiator.SpannerD
 }
 
 // listedSessions reads the crew's sessions as the browser's user, filtered by the
-// filter, in the order served.
+// filter where one is given, in the order served. A filter is posted in the request's
+// body, as the browser library sends one that reaches personal data.
 func listedSessions(ctx context.Context, t *testing.T, b *browser, filter string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"?limit=200&filter="+url.QueryEscape(filter), nil)
+	method, sent := http.MethodGet, []byte(nil)
+	if filter != "" {
+		method, sent = http.MethodPost, []byte(postedFilter(t, filter))
+	}
+	status, body := b.do(ctx, method, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)
@@ -560,7 +565,7 @@ func TestGeneratedIdentityAccountsCountTrustedDevices(t *testing.T) {
 		cadet.signIn(ctx, "cadet")
 		// Her row, then where she is signed in as her own account page reads it, one
 		// after the other.
-		status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedAccountsPath+"?limit=200&filter="+url.QueryEscape("username:eq:cadet"), nil)
+		status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/"+crewListedAccountsPath+"?limit=200", []byte(postedFilter(t, "username:eq:cadet")))
 		ownStatus, ownBody := cadet.do(ctx, http.MethodGet, consoleAPI+"/user/sessions", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		assertStatus(t, ownStatus, http.StatusOK, ownBody)

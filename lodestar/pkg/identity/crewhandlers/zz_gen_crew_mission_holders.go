@@ -25,7 +25,7 @@ func (h *Handlers) CrewMissionHolders() http.HandlerFunc {
 		MemberID   impulse.UUID `json:"memberId"   index:"true" perm:"-"`
 		Role       string       `json:"role"       index:"true" perm:"-"`
 		DomainID   string       `json:"domainId"   index:"true"`
-		Name       string       `json:"name"       index:"true"`
+		Name       string       `json:"name"       index:"true" pii:"true"`
 		StartsAt   *time.Time   `json:"startsAt"`
 		EndsAt     *time.Time   `json:"endsAt"`
 	}
@@ -131,7 +131,7 @@ func (h *Handlers) CrewMissionHolder() http.HandlerFunc {
 		MemberID   impulse.UUID `json:"memberId"   index:"true" perm:"-"`
 		Role       string       `json:"role"       index:"true" perm:"-"`
 		DomainID   string       `json:"domainId"`
-		Name       string       `json:"name"`
+		Name       string       `json:"name"       pii:"true"`
 		StartsAt   *time.Time   `json:"startsAt"`
 		EndsAt     *time.Time   `json:"endsAt"`
 	}

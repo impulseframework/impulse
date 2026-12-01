@@ -50,7 +50,7 @@ type (
 		//
 		// @enumerate(MembersListedUsers)
 		UserID          *impulse.UUID `spanner:"UserId"          index:"true"`
-		Username        string        `spanner:"Username"        index:"true"`
+		Username        string        `spanner:"Username"        index:"true" conditions:"pii"`
 		Name            *string       `spanner:"Name"`
 		Expired         bool          `spanner:"Expired"         index:"true"`
 		Live            bool          `spanner:"Live"            index:"true"`
@@ -101,61 +101,27 @@ SELECT
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
   ls.UpdatedAt AS UpdatedAt,
-  (SELECT MIN(mt.DomainId) FROM (
-    SELECT DomainId, (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,
-  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory
-    FROM (
-      SELECT
-        t.DomainId AS DomainId,
-  (EXISTS (
-    SELECT 1 FROM MembersUserRoles o
-    WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  ) OR EXISTS (
-    SELECT 1 FROM MembersUserRoles o
-    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  )) AS HeldElsewhere,
-  EXISTS (
-    SELECT 1 FROM MembersUserRoles g
-    WHERE g.UserId = u.Id AND g.Kind = 'global'
-      AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
-  ) AS HeldGlobally,
-  (EXISTS (
-    SELECT 1 FROM MembersUserRoles o
-    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  )) AS HeldHere,
-  EXISTS (
-    SELECT 1 FROM MembersSessionIdentities li
-    WHERE li.UserId = u.Id AND EXISTS (
-      SELECT 1 FROM SectorDirectories ld
-      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId = t.DomainId
-    )
-  ) AS ThroughHere,
-  EXISTS (
-    SELECT 1 FROM MembersSessionIdentities li
-    WHERE li.UserId = u.Id AND EXISTS (
-      SELECT 1 FROM SectorDirectories ld
-      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId != t.DomainId
-    )
-  ) AS ThroughAnother
-      FROM (
-        SELECT mm.DomainId AS DomainId
-        FROM MembersUserRoles mm
-        WHERE mm.UserId = u.Id AND mm.Kind = 'domain' AND mm.Axis = ''
-          AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
-        UNION DISTINCT
-        SELECT md AS DomainId
-        FROM MembersSessionIdentities mi, UNNEST(ARRAY(
-          SELECT d.SectorId FROM SectorDirectories d
-          WHERE d.Method = mi.Method AND d.Connection = mi.Connection
-        )) AS md
-        WHERE mi.UserId = u.Id
-      ) t
-    )
-  ) mt
-  WHERE mt.ManagedHere) AS ManagingTenant
+  (SELECT COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL))
+   FROM (
+    SELECT
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM MembersUserRoles mm
+    WHERE mm.UserId = u.Id AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM MembersSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.SectorId FROM SectorDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+    WHERE mi.UserId = u.Id
+  ) mh) AS ManagingTenant
 FROM (
   SELECT
     s.Id AS Id,

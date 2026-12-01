@@ -26,10 +26,10 @@ func (h *Handlers) StaffSessionIdentities() http.HandlerFunc {
 		Connection  string       `json:"connection"`
 		Subject     string       `json:"subject"`
 		Tenant      *string      `json:"tenant"`
-		EmailAtLink *string      `json:"emailAtLink"`
+		EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
-		UserName    *string      `json:"userName"    nameof:"UserID" index:"true"`
+		UserName    *string      `json:"userName"    nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any
@@ -142,7 +142,7 @@ func (h *Handlers) StaffSessionIdentity() http.HandlerFunc {
 		Connection  string       `json:"connection"`
 		Subject     string       `json:"subject"`
 		Tenant      *string      `json:"tenant"`
-		EmailAtLink *string      `json:"emailAtLink"`
+		EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
 		UserName    *string      `json:"userName"    nameof:"UserID"`
@@ -237,7 +237,7 @@ func (h *Handlers) StaffSessionIdentityChangeHistory() http.HandlerFunc {
 		Connection  string       `json:"connection"`
 		Subject     string       `json:"subject"`
 		Tenant      *string      `json:"tenant"`
-		EmailAtLink *string      `json:"emailAtLink"`
+		EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
 		LastUsedAt  time.Time    `json:"lastUsedAt"`
 		UserName    *string      `json:"userName"    nameof:"UserID"`

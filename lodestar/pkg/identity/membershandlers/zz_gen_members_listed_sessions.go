@@ -22,7 +22,7 @@ func (h *Handlers) MembersListedSessions() http.HandlerFunc {
 	type membersListedSession struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		UserID          *impulse.UUID `json:"userId"          index:"true"`
-		Username        string        `json:"username"        index:"true"`
+		Username        string        `json:"username"        index:"true" pii:"true"`
 		Name            *string       `json:"name"`
 		Expired         bool          `json:"expired"         index:"true"`
 		Live            bool          `json:"live"            index:"true"`
@@ -157,7 +157,7 @@ func (h *Handlers) MembersListedSession() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		UserID          *impulse.UUID `json:"userId"`
-		Username        string        `json:"username"`
+		Username        string        `json:"username"        pii:"true"`
 		Name            *string       `json:"name"`
 		Expired         bool          `json:"expired"`
 		Live            bool          `json:"live"`

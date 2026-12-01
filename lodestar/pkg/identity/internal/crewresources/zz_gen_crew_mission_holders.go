@@ -31,7 +31,7 @@ type crewMissionHolderRead struct {
 	MemberID   impulse.UUID `json:"memberId"   perm:"-"`
 	Role       string       `json:"role"       perm:"-"`
 	DomainID   string       `json:"domainId"`
-	Name       string       `json:"name"`
+	Name       string       `json:"name"       pii:"true"`
 	StartsAt   *time.Time   `json:"startsAt"`
 	EndsAt     *time.Time   `json:"endsAt"`
 }

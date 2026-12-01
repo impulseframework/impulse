@@ -21,7 +21,7 @@ import (
 func (h *Handlers) MembersUserGroupRoles() http.HandlerFunc {
 	type membersUserGroupRole struct {
 		UserID    impulse.UUID `json:"userId"    index:"true" perm:"-"`
-		Username  string       `json:"username"  index:"true"`
+		Username  string       `json:"username"  index:"true" pii:"true"`
 		GroupID   impulse.UUID `json:"groupId"   index:"true" perm:"-"`
 		GroupName string       `json:"groupName" index:"true"`
 		Kind      string       `json:"kind"      index:"true" perm:"-"`
@@ -141,7 +141,7 @@ func (h *Handlers) MembersUserGroupRoles() http.HandlerFunc {
 func (h *Handlers) MembersUserGroupRole() http.HandlerFunc {
 	type response struct {
 		UserID    impulse.UUID `json:"userId"    index:"true" perm:"-"`
-		Username  string       `json:"username"`
+		Username  string       `json:"username"  pii:"true"`
 		GroupID   impulse.UUID `json:"groupId"   index:"true" perm:"-"`
 		GroupName string       `json:"groupName"`
 		Kind      string       `json:"kind"      index:"true" perm:"-"`

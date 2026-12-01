@@ -4793,7 +4793,13 @@ application that say where (`invite-crew-user`, `assign-crew-role`, `remove-crew
 nor `everyDomain`: every role is held and every group kept for the whole application, and
 a request that names either field is refused as any field the method does not have (400).
 Every resource over a table is global, none has a write route, and none
-carries a password hash or a token hash: no declaration has such a field. A method that
+carries a password hash or a token hash: no declaration has such a field. A person's
+username is personal data wherever one of these resources carries it (`conditions:"pii"`
+on `username`, and on `actorUsername` and `principalUsername` where a record names who
+acted or whom a session is held as), and so is an email address (`email`,
+`emailAtLink`), the Failed sign-ins list's `subject` and the audit log's `subjectName`,
+which hold a username or an address: a filter by it is sent in the request's body and
+refused in a URL (section 4), so no address and no request log holds one. A method that
 targets a resource is listed in that resource's rows' Execute answer
 (`capabilities=Execute`), so a page draws its buttons from the row. While a tenant is
 directory only, the methods that change how one of its administrators signs in or
@@ -4958,9 +4964,10 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
 The whole application reads who manages each account off two of its own lists, where the
 application has a tenant record: `CrewListedUsers`, the accounts, and
 `CrewListedIdentities`, their sign-in identities. Each carries `managedByTenant` (a tenant
-manages the account) and `managingTenant` (that tenant's key, empty where none does), read
-as each tenant's list reads `managedHere`, so a role file gives the application's own
-administrators the accounts no tenant manages (`"condition": "managedByTenant = false"`).
+manages the account) and `managingTenant` (that tenant's key, empty where none does),
+answering what each tenant's list answers as `managedHere`, so a role file gives the
+application's own administrators the accounts no tenant manages
+(`"condition": "managedByTenant = false"`).
 
 One party manages each account, and the lists say which. The tenant whose directory a
 person signs in through manages their account. A person who signs in through no tenant's
@@ -5047,7 +5054,9 @@ size: 12,000 accounts, 32,000 memberships, 23,000 places in 442 groups and 20,50
 held on records, read for a tenant of 2,020 people. A first page of the tenant's people
 read 14,291 rows and answered in 0.1 s, its identities 8,675 rows in 0.8 s and the roles
 held 4,061 rows in under 0.1 s; a first page of the whole application's accounts read
-72,191 rows in 2.6 s. Each time is the median of five requests, timed in the application
+72,191 rows in 2.6 s (59,124 of them every group's role and its group, read once for each
+account of the page; the page has since read, for each account, the roles of that
+person's own groups alone). Each time is the median of five requests, timed in the application
 running in the cloud beside the database; the slowest of the five, where the database
 planned the statement afresh, took up to six seconds.
 Three costs are worth knowing. A filter on one of the person's facts (`heldElsewhere`,
@@ -5059,11 +5068,16 @@ together with the period the check tests, and the person's identities besides fo
 manages them; seconds at 50,000 people on 2026-11-15, when the facts were two such
 reads, and 0.8 s and 39,079 rows for the tenant of 2,020 on 2026-11-30, filtered by
 `managedHere`; a condition on a field costs them for the page's rows alone). The whole
-application's two lists pay the same for each account:
-sorted or filtered by `managedByTenant`, `managingTenant` or `managingTenantName`, or read
-under a grant whose condition reads one of them, they make those index reads for every
-account of the application (12.6 s and 347,527 rows over the 12,000 accounts on
-2026-11-30, sorted by `managingTenant`). A reader who lists a tenant's own people reads
+application's lists that say who manages an account (the accounts, their sign-in
+identities, their sessions and their tokens) work it out from one read of each kind of
+row the person holds: their memberships, their places in groups, their roles on records
+and their identities, each found by the user. A page that is neither sorted nor filtered
+by it needs those reads for the accounts of the page alone (the first page of the
+accounts on 2026-11-30 made them for its 26). Sorted or filtered by `managedByTenant`,
+`managingTenant` or `managingTenantName`, or read under a grant whose condition reads one
+of them, a list makes them for every account of the application. (On 2026-11-30, when the
+fact was asked of each tenant a person belonged to, eleven checks a tenant, the accounts
+sorted by `managingTenant` took 12.6 s and read 347,527 rows over the 12,000 accounts.) A reader who lists a tenant's own people reads
 the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
 filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
@@ -5586,9 +5600,14 @@ grants each like any resource.
   resource that holds an account's id, by a foreign key to the users table or by
   `@enumerate(CrewSessionUsers)`, gets a name field read from it (`userId` gives
   `userName`), shown to a reader who holds List on `username` there, asked for the whole
-  application. A tenant's roles hold nothing for the whole application, so a tenant's
-  record that should show a person to the tenant's own people picks from the tenant's
-  list (`@enumerate(CrewSectorUsers)`), whose name is granted in the tenant.
+  application. The username is personal data, so that name field is too: a filter by
+  `userName` travels in the request's body, and a list page keeps it in its history
+  entry, never in its address. The name a tenant's list shows a person by
+  (`displayName`) is the username of a person with no name, so it and the name fields
+  read from it are personal data too. A tenant's roles hold nothing for the whole
+  application, so a tenant's record that should show a person to the tenant's own people
+  picks from the tenant's list (`@enumerate(CrewSectorUsers)`), whose name is granted in
+  the tenant.
   `CrewListedUsers` declares no name: a field that should show the username points at
   `CrewSessionUsers`.
 - `CrewListedIdentities` is the sign-in identities with who manages each account,
@@ -5653,10 +5672,12 @@ the acts done in one tenant. Both are computed resources: the rows come from the
 and the three texts a person reads (`who`, `what`, `doneTo`) are written by the library as
 each row is read. A role file grants each as it grants any list, and the Audit log page
 draws it, newest first. A list filters by the time, the act, the username of the person
-who acted, the name of whom or what it was done to, and the role. A filter that matches
-part of a text (starts with, ends with, contains) is applied to the rows in memory, so on
-a long log it reads every row the other filters admit. It is not filtered or sorted by the
-three texts, which no column holds, and it shows no total. Both lists are read only.
+who acted, the name of whom or what it was done to, and the role. The username of the
+person who acted and the name of whom or what it was done to are personal data: a filter
+by either travels in the request's body. A filter that matches part of a text (starts
+with, ends with, contains) is applied to the rows in memory, so on a long log it reads
+every row the other filters admit. It is not filtered or sorted by the three texts, which
+no column holds, and it shows no total. Both lists are read only.
 
 **The custom roles' grants.** `CrewListedRoleGrants` is the custom roles' grants as the
 store holds them, each with `skipped`: empty for a grant its role holds, and for one the
@@ -7305,7 +7326,7 @@ record (Staff and Project here):
 | `TakeStaffRoleOnProject` | takes it away |
 | `GiveStaffGroupRoleOnProject` | gives a group kept in the tenant a role on one project (where the auth keeps groups) |
 | `TakeStaffGroupRoleOnProject` | takes it away |
-| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address |
+| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address. The name is personal data, a person's being their username where they have no name: a filter by it travels in the request's body |
 | `StaffProjectRoles` | the roles the give dialogs pick from: the roles held on projects that the caller could give with the method, on the project, asked as `recordId:eq:<key>,method:eq:GiveStaffRoleOnProject` |
 
 Each method names the project by `@target`, so a caller who cannot reach the project

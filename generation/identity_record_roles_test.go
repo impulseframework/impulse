@@ -412,7 +412,7 @@ func Test_prepareIdentity_recordSharing(t *testing.T) { //nolint:tparallel // ow
 		"// @virtual\n\t// @permissionScope(domain)\n\t// @outlet(default)\n\t// @order(Name asc, Role asc)\n\t// @page(default: 25, max: 200)\n\t// @rowWord(holder)\n\tCrewVoyageHolder struct {",
 		"// @primarykey\n\t\tRecordID string `spanner:\"RecordId\" index:\"true\"`\n\t\t// @primarykey\n\t\tMemberKind string `spanner:\"MemberKind\" index:\"true\"`\n" +
 			"\t\t// @primarykey\n\t\tMemberID impulse.UUID `spanner:\"MemberId\" index:\"true\"`\n\t\t// @primarykey\n\t\t// @roleOf(Crew)\n\t\tRole string `spanner:\"Role\" index:\"true\"`\n" +
-			"\t\t// @domain\n\t\tDomainID string `spanner:\"DomainId\" index:\"true\"`\n\t\tName string `spanner:\"Name\" index:\"true\"`\n" +
+			"\t\t// @domain\n\t\tDomainID string `spanner:\"DomainId\" index:\"true\"`\n\t\tName string `spanner:\"Name\" index:\"true\" conditions:\"pii\"`\n" +
 			"\t\tStartsAt *time.Time `spanner:\"StartsAt\"`\n\t\tEndsAt *time.Time `spanner:\"EndsAt\"`\n\t}",
 		"'person' AS MemberKind,\n r.UserId AS MemberId,", "COALESCE(NULLIF(u.Name, ''), u.Username) AS Name,",
 		"FROM CrewRecordUserRoles r\nJOIN CrewSessionUsers u ON u.Id = r.UserId\nWHERE r.Axis = '' AND r.Resource = 'Voyages'\n AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())\nUNION ALL",
@@ -658,10 +658,10 @@ func Test_placeTargetRoot(t *testing.T) {
 // records of the tenant the person holds a role on that has not ended, their own and
 // through a group, as a column the list leaves out, and three facts over it, the count, the
 // kind where there is one, and the record's name where there is one record and its kind
-// declares a name. The whole application's lists of accounts and of identities ask who
-// manages an account of the tenants the person holds a role of their own on a record of,
-// as a tenant's list reads them. The lists of an auth whose role file holds no role on a
-// record read none of it, and a kind that declares no name gives none.
+// declares a name. The whole application's lists of accounts and of identities count a
+// role of the person's own on a record as held in the record's tenant when they work out
+// who manages an account. The lists of an auth whose role file holds no role on a record
+// read none of it, and a kind that declares no name gives none.
 func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
 	if !ownProcess(t) {
 		return
@@ -711,24 +711,21 @@ func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // own
 
 	// A role of the person's own on a record of the row's tenant is something held there,
 	// and one on a record of another tenant is held elsewhere: each an equality on the
-	// leading columns of the people's table's index by user, beside the group's check. The
-	// accounts' list reads who manages an account by the same two facts.
+	// leading columns of the people's table's index by user, beside the group's check.
 	recordHere := "OR EXISTS ( SELECT 1 FROM CrewRecordUserRoles o WHERE o.UserId = u.Id AND o.Axis = '' AND o.DomainId = t.DomainId AND " +
 		standingSQL("o") + " ) OR EXISTS ( SELECT 1 FROM CrewGroupMembers gm WHERE gm.UserId = u.Id"
 	recordElsewhere := "OR EXISTS ( SELECT 1 FROM CrewRecordUserRoles o WHERE o.UserId = u.Id AND o.Axis = '' AND o.DomainId != t.DomainId AND " +
 		standingSQL("o") + " ) OR EXISTS ( SELECT 1 FROM CrewGroupMembers gm JOIN CrewGroups og"
-	for _, file := range []string{"internal/crewresources/crew_ship_users.go", "internal/crewresources/crew_listed_users.go"} {
-		assertContains(t, file, readIdentityFile(t, file), squashEach([]string{recordHere, recordElsewhere}), nil)
-	}
+	assertContains(t, "crew_ship_users.go", readIdentityFile(t, "internal/crewresources/crew_ship_users.go"), squashEach([]string{recordHere, recordElsewhere}), nil)
 
-	// The whole application's lists ask who manages an account of the tenants the person
-	// holds a role of their own on a record of, inside its period, too: one more branch of
-	// the tenants asked about, after the groups' (and before the directory's, which the fixture
-	// has none of), an equality on the leading columns of the people's table's index by user
-	// that joins no table.
-	managing := squashSpace("WHERE mp.UserId = u.Id AND " + countingSQL("mp") +
-		" UNION DISTINCT SELECT mr.DomainId AS DomainId FROM CrewRecordUserRoles mr WHERE mr.UserId = u.Id AND mr.Axis = '' AND " +
-		countingSQL("mr") + " ) t )")
+	// The whole application's lists count a role of the person's own on a record that has
+	// not ended as held in the record's tenant, and held now inside its period: one more
+	// read of what the person holds, after the groups' (and before the directory's, which
+	// the fixture has none of), an equality on the leading columns of the people's table's
+	// index by user that joins no table.
+	managing := squashSpace("WHERE mp.UserId = u.Id AND " + standingSQL("mp") +
+		" UNION ALL SELECT mr.DomainId AS Held, IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow, FALSE AS Wider" +
+		" FROM CrewRecordUserRoles mr WHERE mr.UserId = u.Id AND mr.Axis = '' AND " + standingSQL("mr") + " ) mh) AS ManagingTenant")
 	managingLists := []string{"internal/crewresources/crew_listed_users.go", "internal/crewresources/crew_listed_identities.go"}
 	for _, file := range managingLists {
 		assertContains(t, file, readIdentityFile(t, file), []string{managing}, nil)

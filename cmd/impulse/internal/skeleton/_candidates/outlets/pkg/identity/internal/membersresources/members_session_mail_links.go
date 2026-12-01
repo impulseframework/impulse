@@ -37,7 +37,7 @@ type (
 	MembersSessionMailLink struct {
 		ID          impulse.UUID  `spanner:"Id"`
 		Kind        string        `spanner:"Kind"`
-		Email       string        `spanner:"Email"`
+		Email       string        `spanner:"Email"       conditions:"pii"`
 		Name        *string       `spanner:"Name"`
 		UserID      *impulse.UUID `spanner:"UserId"`
 		TenantID    *string       `spanner:"TenantId"`

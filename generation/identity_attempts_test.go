@@ -67,7 +67,7 @@ func Test_prepareIdentity_listedSignInAttempts(t *testing.T) { //nolint:parallel
 		"// @virtual\n\t// @suppress(readHandler)\n\t// @outlet(default)\n\t// @order(Locked desc, UpdatedAt desc)\n\t// @page(default: 25, max: 200)\n\t// @rowWord(failed sign-in)\n\tCrewListedSignInAttempt struct {",
 		"// @primarykey\n\t\tName string `spanner:\"Name\" index:\"true\"`",
 		"Kind string `spanner:\"Kind\" index:\"true\"`",
-		"Subject string `spanner:\"Subject\" index:\"true\"`",
+		"Subject string `spanner:\"Subject\" index:\"true\" conditions:\"pii\"`",
 		"// @enumerate(CrewListedUsers)\n\t\tUserID *impulse.UUID `spanner:\"UserId\" index:\"true\"`",
 		"Account *string `spanner:\"Account\"`",
 		"Failures int64 `spanner:\"Failures\"`",

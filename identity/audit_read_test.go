@@ -1,11 +1,14 @@
 package identity
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/eventsource"
+	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/resource"
 )
 
@@ -238,20 +242,21 @@ type auditListRow struct {
 func (auditListRow) Resource() accesstypes.Resource { return "CrewListedAuditRecords" }
 
 // auditListRequest is the list's request as the generated handler declares it: the
-// filterable fields, the text ones searched in memory as every computed list's are.
+// filterable fields, the text ones searched in memory as every computed list's are, and
+// who acted and whom or what an act was done to marked as personal data.
 type auditListRequest struct {
 	ID            impulse.UUID `json:"id"            perm:"-"`
 	At            time.Time    `json:"at"            allow_filter:"true"`
 	Act           string       `json:"act"           allow_filter:"true" search:"memory"`
 	Who           string       `json:"who"`
-	ActorUsername *string      `json:"actorUsername" allow_filter:"true" search:"memory"`
-	SubjectName   *string      `json:"subjectName"   allow_filter:"true" search:"memory"`
+	ActorUsername *string      `json:"actorUsername" allow_filter:"true" pii:"true"      search:"memory"`
+	SubjectName   *string      `json:"subjectName"   allow_filter:"true" pii:"true"      search:"memory"`
 	Role          *string      `json:"role"          allow_filter:"true" search:"memory"`
 }
 
-// auditListQuery is the list's query set for a request's query string, decoded as the
-// generated handler decodes one: newest first, 25 rows a page and at most 200.
-func auditListQuery(t *testing.T, query string) *resource.QuerySet[auditListRow] {
+// auditListDecoder is the list's query decoder as the generated handler makes it: newest
+// first, 25 rows a page and at most 200.
+func auditListDecoder(t *testing.T) *resource.QueryDecoder[auditListRow, auditListRequest] {
 	t.Helper()
 
 	set, err := resource.NewSet[auditListRow, auditListRequest](accesstypes.List)
@@ -262,13 +267,51 @@ func auditListQuery(t *testing.T, query string) *resource.QuerySet[auditListRow]
 	if err != nil {
 		t.Fatalf("resource.NewQueryDecoder() error = %v", err)
 	}
-	decoder = decoder.WithPaging(resource.Paging{Order: []resource.SortField{{Field: "At", Direction: resource.SortDescending}}, DefaultLimit: 25, MaxLimit: 200})
-	qSet, err := decoder.DecodeWithoutPermissions(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crew-listed-audit-records?"+query, http.NoBody))
+
+	return decoder.WithPaging(resource.Paging{Order: []resource.SortField{{Field: "At", Direction: resource.SortDescending}}, DefaultLimit: 25, MaxLimit: 200})
+}
+
+// auditListQuery is the list's query set for a request's query string, decoded as the
+// generated handler decodes one. A filter travels as the browser library sends one that
+// names personal data: in the body of a POST, with the other parameters in the URL.
+func auditListQuery(t *testing.T, query string) *resource.QuerySet[auditListRow] {
+	t.Helper()
+
+	params, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("url.ParseQuery(%q) error = %v", query, err)
+	}
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crew-listed-audit-records?"+query, http.NoBody)
+	if filter := params.Get("filter"); filter != "" {
+		params.Del("filter")
+		body, err := json.Marshal(map[string]string{"filter": filter})
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/crew-listed-audit-records?"+params.Encode(), bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+	}
+	qSet, err := auditListDecoder(t).DecodeWithoutPermissions(request)
 	if err != nil {
 		t.Fatalf("DecodeWithoutPermissions(%q) error = %v", query, err)
 	}
 
 	return qSet
+}
+
+// TestAuditList_actorUsernameInURL pins that who acted is personal data: a list's request
+// whose URL filters by it is refused, and the refusal says the filter belongs elsewhere.
+func TestAuditList_actorUsernameInURL(t *testing.T) {
+	t.Parallel()
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crew-listed-audit-records?filter=actorUsername:eq:grace", http.NoBody)
+	_, err := auditListDecoder(t).DecodeWithoutPermissions(request)
+	if !httpio.HasBadRequest(err) {
+		t.Fatalf("DecodeWithoutPermissions() error = %v, want a 400", err)
+	}
+	if got, want := httpio.Message(err), "cannot filter on sensitive field in URL: actorUsername"; got != want {
+		t.Errorf("the refusal says %q, want %q", got, want)
+	}
 }
 
 // TestTakeAuditQuery pins what a list of the audit log takes from its query: the

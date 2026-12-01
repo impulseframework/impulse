@@ -26,7 +26,7 @@ func (h *Handlers) MembersSessionTrustedDevices() http.HandlerFunc {
 		ExpiresAt  time.Time    `json:"expiresAt"`
 		LastUsedAt *time.Time   `json:"lastUsedAt"`
 		RevokedAt  *time.Time   `json:"revokedAt"`
-		UserName   *string      `json:"userName"   nameof:"UserID" index:"true"`
+		UserName   *string      `json:"userName"   nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any

@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -251,13 +252,15 @@ func walkByName(t *testing.T, h http.Handler, user accesstypes.User, sector, lis
 }
 
 // filteredIDs is the ids of one of Anvil's lists under a filter, as the marshal reads
-// it, held to the rows given, sorted.
+// it, held to the rows given, sorted. The filter is posted in the request's body, as the
+// browser library sends one that reaches personal data.
 func filteredIDs(t *testing.T, h http.Handler, list, filter string, rows []namedRow) []string {
 	t.Helper()
 
-	target := sectorPath(anvil, list+"?columns=id&limit=200&filter="+url.QueryEscape(heldTo(rows)+","+filter))
+	status, body := doRequestAs(t, h, "marshal", http.MethodPost, sectorPath(anvil, list+"?columns=id&limit=200"), postedFilter(t, heldTo(rows)+","+filter))
+	assertStatus(t, status, http.StatusOK, body)
 
-	return idsOf(t, listRows(t, h, "marshal", target))
+	return idsOf(t, decodeRows(t, body))
 }
 
 // idsWhere is the ids of the rows that hold, sorted.
@@ -376,7 +379,8 @@ func createPassAs(t *testing.T, h http.Handler, user accesstypes.User, value str
 // every pass shows its person's name as the sector's people list gives it, the nameless
 // person's being the username, and its group's name as the sector's groups list gives
 // it; the list sorts by each name both ways; and each name filters by the whole name
-// beside the ids.
+// beside the ids. A person's name is personal data, since it is the username of a person
+// with no name: the list filtered by it in the URL is refused.
 func TestNameField_passesByPersonAndGroup(t *testing.T) {
 	t.Parallel()
 
@@ -404,8 +408,9 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 		idField, nameField string
 		names              map[string]string
 		accepted           []string
+		personal           bool // a filter by the name is refused in the URL
 	}{
-		{idField: "userId", nameField: "userName", names: people, accepted: []string{username}},
+		{idField: "userId", nameField: "userName", names: people, accepted: []string{username}, personal: true},
 		{idField: "groupId", nameField: "groupName", names: groups},
 	} {
 		passes := namedRows(t, w.h, "marshal", sectorPath(anvil, "hangar-passes?columns=id,"+tt.idField+","+tt.nameField+"&sort=id&limit=200"), tt.idField, tt.nameField)
@@ -435,6 +440,15 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 			if got := filteredIDs(t, w.h, "hangar-passes", filter, passes); !slices.Equal(got, want) {
 				t.Errorf("%s = %v, want %v", filter, got, want)
 			}
+		}
+		if !tt.personal {
+			continue
+		}
+		byName := heldTo(passes) + "," + fmt.Sprintf("%s:eq:%q", tt.nameField, username)
+		status, body := doRequestAs(t, w.h, "marshal", http.MethodGet, sectorPath(anvil, "hangar-passes?columns=id&limit=200&filter="+url.QueryEscape(byName)), "")
+		assertStatus(t, status, http.StatusBadRequest, body)
+		if want := "cannot filter on sensitive field in URL: " + tt.nameField; !strings.Contains(string(body), want) {
+			t.Errorf("the refusal = %s, want it to say %q", body, want)
 		}
 	}
 }
@@ -986,8 +1000,10 @@ func TestNameField_aPersonsNameSortedAndFilteredTwice(t *testing.T) {
 	first := names[0]
 	want := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == first })
 	filter := fmt.Sprintf("userId:isnotnull,userName:isnotnull,userName:ne:%q", first)
+	status, body := doRequestAs(t, w.h, "marshal", http.MethodPost, sectorPath(anvil, list+"&sort=userName"), postedFilter(t, filter))
+	assertStatus(t, status, http.StatusOK, body)
 	var got []string
-	for _, row := range listRows(t, w.h, "marshal", sectorPath(anvil, list+"&sort=userName&filter="+url.QueryEscape(filter))) {
+	for _, row := range decodeRows(t, body) {
 		got = append(got, cell[string](t, row, "userName"))
 	}
 	if !slices.Equal(got, want) {
@@ -1060,9 +1076,11 @@ func TestNameField_threePeoplesNames(t *testing.T) {
 // accounts (@enumerate(CrewSessionUsers)), whose table says what its rows are known by.
 // Pilots belong to no sector, so the list stands for one of an application with no
 // tenants. A reader who may list the accounts' usernames reads every pilot whose account
-// exists with the account's username beside its id, as the users table holds it; a
-// reader who may not is refused the name in words, and a request that names no columns
-// answers each pilot's account id and no name.
+// exists with the account's username beside its id, as the users table holds it, and the
+// name is personal data as the username is: filtered by it in the URL the list is
+// refused, and posted the same filter answers exactly that account's pilots. A reader who
+// may not list the usernames is refused the name in words, and a request that names no
+// columns answers each pilot's account id and no name.
 func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 	t.Parallel()
 
@@ -1084,6 +1102,7 @@ func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 
 	named := newTestApp(w.db, grants{accesstypes.List: append(slices.Clone(pilots), fieldResource("CrewSessionUsers", "username"))})
 	shown := 0
+	pilotsOf := make(map[string][]string)
 	for _, row := range listRows(t, named, "integration-test-user", asked) {
 		want := usernames[cell[string](t, row, "userId")]
 		if got, _ := row["userName"].(string); got != want {
@@ -1091,14 +1110,35 @@ func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 		}
 		if want != "" {
 			shown++
+			pilotsOf[want] = append(pilotsOf[want], cell[string](t, row, "id"))
 		}
 	}
 	if shown == 0 {
 		t.Fatalf("no pilot names an account the world holds; the test needs one")
 	}
 
+	// The name is the account's username, which is personal data: a filter by it in the
+	// URL is refused, and the same filter posted answers exactly that account's pilots.
+	picked := slices.Sorted(maps.Keys(pilotsOf))[0]
+	byName := "userName:eq:" + picked
+	status, body := doRequestAs(t, named, "integration-test-user", http.MethodGet, consoleAPI+"/pilots?limit=all&filter="+url.QueryEscape(byName), "")
+	assertStatus(t, status, http.StatusBadRequest, body)
+	if want := "cannot filter on sensitive field in URL: userName"; !strings.Contains(string(body), want) {
+		t.Errorf("the refusal = %s, want it to say %q", body, want)
+	}
+	status, body = doRequestAs(t, named, "integration-test-user", http.MethodPost, consoleAPI+"/pilots?columns=id,userId&limit=all", postedFilter(t, byName))
+	assertStatus(t, status, http.StatusOK, body)
+	var got []string
+	for _, row := range decodeRows(t, body) {
+		got = append(got, cell[string](t, row, "id"))
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(pilotsOf[picked])); !slices.Equal(got, want) {
+		t.Errorf("the pilots filtered by %s, posted = %v, want the account's pilots %v", byName, got, want)
+	}
+
 	h := newTestApp(w.db, grants{accesstypes.List: pilots})
-	status, body := doRequestAs(t, h, "integration-test-user", http.MethodGet, asked, "")
+	status, body = doRequestAs(t, h, "integration-test-user", http.MethodGet, asked, "")
 	assertStatus(t, status, http.StatusForbidden, body)
 	var refusal struct {
 		Message string `json:"message"`

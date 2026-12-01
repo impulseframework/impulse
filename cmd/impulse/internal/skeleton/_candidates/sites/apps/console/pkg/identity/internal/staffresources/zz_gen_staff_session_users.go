@@ -29,9 +29,9 @@ func (StaffSessionUser) DefaultConfig() resource.Config {
 // enforce; staffSessionUserReadSets holds one Set per read operation.
 type staffSessionUserRead struct {
 	ID                     impulse.UUID `json:"id"                     perm:"-"`
-	Username               string       `json:"username"`
+	Username               string       `json:"username"               pii:"true"`
 	Name                   *string      `json:"name"`
-	Email                  *string      `json:"email"`
+	Email                  *string      `json:"email"                  pii:"true"`
 	EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 	Disabled               bool         `json:"disabled"`
 	PasswordChangeRequired bool         `json:"passwordChangeRequired"`

@@ -23,6 +23,10 @@ const (
 // each served under the tenant's address like any tenant record.
 {{- end }}
 //
+// A person's username is personal data on every declaration and list of the package
+// that carries one (conditions:"pii"): a filter by it travels in a request's body,
+// never in a URL, and so does a filter by a name field read from it.
+//
 // The package is internal to the generated tree. The rows are listed and read through
 // the application's routes like any resource, and changed by the methods of
 // {{ .MethodsPackage }} alone, which hold every change to the rules of the framework's
@@ -68,7 +72,9 @@ type (
 	// The username is what a list that points to an account shows it by. It is the
 	// table's name (@name), so a field of another resource that holds an account's id,
 	// by a foreign key to this table or by @enumerate of this list, gets a name field
-	// read from it, and a change record of that field keeps the username.
+	// read from it, and a change record of that field keeps the username. The username
+	// is personal data, and so is a name field read from it: a filter by either travels
+	// in the request's body, never in a URL.
 	//
 	// An account's delete takes with it the application's rows that name the account in
 	// a column that says so (@deletedWith), after a question that counts them, and is
@@ -83,9 +89,9 @@ type (
 	{{ .User }} struct {
 		ID impulse.UUID ` + "`spanner:\"Id\"`" + `
 		// @name
-		Username               string     ` + "`spanner:\"Username\"`" + `
+		Username               string     ` + "`spanner:\"Username\" conditions:\"pii\"`" + `
 		Name                   *string    ` + "`spanner:\"Name\"`" + `
-		Email                  *string    ` + "`spanner:\"Email\"`" + `
+		Email                  *string    ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool       ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool       ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -193,7 +199,7 @@ type (
 	{{ .Session }} struct {
 		ID              impulse.UUID  ` + "`spanner:\"Id\"`" + `
 		UserID          *impulse.UUID ` + "`spanner:\"UserId\"`" + `
-		Username        string        ` + "`spanner:\"Username\"`" + `
+		Username        string        ` + "`spanner:\"Username\" conditions:\"pii\"`" + `
 		Expired         bool          ` + "`spanner:\"Expired\"`" + `
 		AuthenticatedAt *time.Time    ` + "`spanner:\"AuthenticatedAt\"`" + `
 		CreatedAt       time.Time     ` + "`spanner:\"CreatedAt\"`" + `
@@ -236,7 +242,7 @@ type (
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 	}
@@ -335,7 +341,7 @@ type (
 	{{ .MailLink }} struct {
 		ID         impulse.UUID  ` + "`spanner:\"Id\"`" + `
 		Kind       string        ` + "`spanner:\"Kind\"`" + `
-		Email      string        ` + "`spanner:\"Email\"`" + `
+		Email      string        ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		Name       *string       ` + "`spanner:\"Name\"`" + `
 		UserID     *impulse.UUID ` + "`spanner:\"UserId\"`" + `
 		{{- if .TenantPicker }}
@@ -470,13 +476,13 @@ type (
 	// @rowWord(impersonation)
 	{{ .Impersonation }} struct {
 		SessionID       impulse.UUID  ` + "`spanner:\"SessionId\"`" + `
-		ActorUsername   string        ` + "`spanner:\"ActorUsername\"`" + `
+		ActorUsername   string        ` + "`spanner:\"ActorUsername\" conditions:\"pii\"`" + `
 		ActorUserID     *impulse.UUID ` + "`spanner:\"ActorUserId\"`" + `
 		ActorRealm      *string       ` + "`spanner:\"ActorRealm\"`" + `
 		SourceSessionID *impulse.UUID ` + "`spanner:\"SourceSessionId\"`" + `
 		PrincipalKind   string        ` + "`spanner:\"PrincipalKind\"`" + `
 		PrincipalUserID   *string       ` + "`spanner:\"PrincipalUserId\"`" + `
-		PrincipalUsername *string       ` + "`spanner:\"PrincipalUsername\"`" + `
+		PrincipalUsername *string       ` + "`spanner:\"PrincipalUsername\" conditions:\"pii\"`" + `
 		// @roleOf({{ .Auth }})
 		PrincipalRole   *string       ` + "`spanner:\"PrincipalRole\"`" + `
 		Mask            accesstypes.NullMaskWords ` + "`spanner:\"Mask\"`" + `

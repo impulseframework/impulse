@@ -38,7 +38,7 @@ func Test_prepareIdentity_listedSessions(t *testing.T) { //nolint:paralleltest /
 		"A session that is neither live nor ended\n\t// timed out. State says which in one word: live, timedOut or ended.",
 		"// @primarykey\n\t\tID impulse.UUID `spanner:\"Id\" index:\"true\"`",
 		"// @enumerate(CrewListedUsers)\n\t\tUserID *impulse.UUID `spanner:\"UserId\" index:\"true\"`",
-		"Username string `spanner:\"Username\" index:\"true\"`",
+		"Username string `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 		"Name *string `spanner:\"Name\"`",
 		"Expired bool `spanner:\"Expired\" index:\"true\"`",
 		"Live bool `spanner:\"Live\" index:\"true\"`",
@@ -276,7 +276,7 @@ type (
 		//
 		// @enumerate(CrewListedUsers)
 		UserID          *impulse.UUID ` + "`" + `spanner:"UserId" index:"true"` + "`" + `
-		Username        string        ` + "`" + `spanner:"Username" index:"true"` + "`" + `
+		Username        string        ` + "`" + `spanner:"Username" index:"true" conditions:"pii"` + "`" + `
 		Name            *string       ` + "`" + `spanner:"Name"` + "`" + `
 		Expired         bool          ` + "`" + `spanner:"Expired" index:"true"` + "`" + `
 		Live            bool          ` + "`" + `spanner:"Live" index:"true"` + "`" + `
@@ -367,7 +367,7 @@ func TestIdentityListedSessions_whoManages(t *testing.T) {
 		"// @attribute(managingTenant)\n\t\tManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n\t}",
 		"// written once in the inner query, its state, which reads it, and who manages the\n// session's account as CrewListedUser reads it, over the account the session names.",
 		"const crewListedSessionQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  ls.Id AS Id,",
-		"  ls.UpdatedAt AS UpdatedAt,\n  (SELECT MIN(mt.DomainId) FROM (",
+		"  ls.UpdatedAt AS UpdatedAt,\n  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n",
 		"  FROM CrewSessions s\n) ls\nLEFT JOIN CrewSessionUsers u ON u.Id = ls.UserId\n) p\n`",
 		"// ManagedByTenant and ManagingTenant are the two facts of the person's row in\n\t// CrewListedUser, under the same names (managedByTenant, managingTenant), and say no\n\t// sector manages a session that names no account: a session is the account's, so who\n\t// may end one is who may manage the account.",
 	}
@@ -383,7 +383,7 @@ func TestIdentityListedSessions_whoManages(t *testing.T) {
 			name:         "an application with a tenant record says who manages each session's account",
 			data:         data(sector, identitySessions, identityUsers, identityMemberships),
 			wantContains: facts,
-			wantOnce:     []string{"(SELECT MIN(mt.DomainId) FROM (", "WHERE mt.ManagedHere) AS ManagingTenant"},
+			wantOnce:     []string{"  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n", ") mh) AS ManagingTenant"},
 		},
 		{
 			name: "an application with no tenant record has the list as it was",

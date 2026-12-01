@@ -456,6 +456,8 @@ export namespace CrewGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -504,8 +506,10 @@ export namespace CrewHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     domainName: 'domainName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     axis: 'CrewHeldRoles.axis' as Resource,
@@ -538,7 +542,6 @@ export namespace CrewInvitedSectors {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     defaultRole: 'defaultRole' as FieldName,
-    email: 'email' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
     invitedByUserId: 'invitedByUserId' as FieldName,
@@ -547,6 +550,9 @@ export namespace CrewInvitedSectors {
     sectorEstablished: 'sectorEstablished' as FieldName,
     sectorName: 'sectorName' as FieldName,
     sectorRegion: 'sectorRegion' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     createdAt: 'CrewInvitedSectors.createdAt' as Resource,
@@ -566,19 +572,21 @@ export namespace CrewInvitedSectors {
 export namespace CrewListedAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
     reason: 'reason' as FieldName,
     role: 'role' as FieldName,
     subjectKind: 'subjectKind' as FieldName,
-    subjectName: 'subjectName' as FieldName,
     tenantId: 'tenantId' as FieldName,
     tenantName: 'tenantName' as FieldName,
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    subjectName: 'subjectName' as FieldName,
   };
   export const resourceName = {
     act: 'CrewListedAuditRecords.act' as Resource,
@@ -654,7 +662,6 @@ export namespace CrewListedIdentities {
   export const fieldName = {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     id: 'id' as FieldName,
     lastUsedAt: 'lastUsedAt' as FieldName,
     managedByTenant: 'managedByTenant' as FieldName,
@@ -663,6 +670,9 @@ export namespace CrewListedIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -685,7 +695,6 @@ export namespace CrewListedMailLinks {
   export const fieldName = {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    email: 'email' as FieldName,
     everyTenant: 'everyTenant' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
@@ -701,6 +710,9 @@ export namespace CrewListedMailLinks {
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
     tenantName: 'tenantName' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'CrewListedMailLinks.consumedAt' as Resource,
@@ -792,6 +804,8 @@ export namespace CrewListedSessions {
     state: 'state' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -822,10 +836,12 @@ export namespace CrewListedSignInAttempts {
     lockedUntil: 'lockedUntil' as FieldName,
     name: 'name' as FieldName,
     state: 'state' as FieldName,
-    subject: 'subject' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
     windowEndsAt: 'windowEndsAt' as FieldName,
+  };
+  export const piiFieldName = {
+    subject: 'subject' as FieldName,
   };
   export const resourceName = {
     account: 'CrewListedSignInAttempts.account' as Resource,
@@ -878,7 +894,6 @@ export namespace CrewListedUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     id: 'id' as FieldName,
     lastSignInAt: 'lastSignInAt' as FieldName,
@@ -889,8 +904,11 @@ export namespace CrewListedUsers {
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
     trustedDevices: 'trustedDevices' as FieldName,
-    username: 'username' as FieldName,
     managingTenantName: 'managingTenantName' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     createdAt: 'CrewListedUsers.createdAt' as Resource,
@@ -916,10 +934,12 @@ export namespace CrewMissionHolders {
     endsAt: 'endsAt' as FieldName,
     memberId: 'memberId' as FieldName,
     memberKind: 'memberKind' as FieldName,
-    name: 'name' as FieldName,
     recordId: 'recordId' as FieldName,
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
+  };
+  export const piiFieldName = {
+    name: 'name' as FieldName,
   };
   export const resourceName = {
     domainId: 'CrewMissionHolders.domainId' as Resource,
@@ -981,17 +1001,19 @@ export namespace CrewRoles {
 export namespace CrewSectorAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
     reason: 'reason' as FieldName,
     role: 'role' as FieldName,
     subjectKind: 'subjectKind' as FieldName,
-    subjectName: 'subjectName' as FieldName,
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    subjectName: 'subjectName' as FieldName,
   };
   export const resourceName = {
     act: 'CrewSectorAuditRecords.act' as Resource,
@@ -1053,6 +1075,8 @@ export namespace CrewSectorGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1103,8 +1127,10 @@ export namespace CrewSectorHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     groupPageName: 'groupPageName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     createdAt: 'CrewSectorHeldRoles.createdAt' as Resource,
@@ -1128,7 +1154,6 @@ export namespace CrewSectorIdentities {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
     domainId: 'domainId' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
     heldGlobally: 'heldGlobally' as FieldName,
     id: 'id' as FieldName,
@@ -1139,6 +1164,9 @@ export namespace CrewSectorIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1165,7 +1193,6 @@ export namespace CrewSectorInvitations {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
     domainId: 'domainId' as FieldName,
-    email: 'email' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
     invitedByUserId: 'invitedByUserId' as FieldName,
@@ -1175,6 +1202,9 @@ export namespace CrewSectorInvitations {
     sentBy: 'sentBy' as FieldName,
     state: 'state' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'CrewSectorInvitations.consumedAt' as Resource,
@@ -1315,6 +1345,8 @@ export namespace CrewSectorUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1342,6 +1374,8 @@ export namespace CrewSectorUserRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1363,9 +1397,7 @@ export namespace CrewSectorUsers {
     cannotEnter: 'cannotEnter' as FieldName,
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    displayName: 'displayName' as FieldName,
     domainId: 'domainId' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
     heldGlobally: 'heldGlobally' as FieldName,
@@ -1383,6 +1415,10 @@ export namespace CrewSectorUsers {
     recordsHeld: 'recordsHeld' as FieldName,
     recordsHeldKind: 'recordsHeldKind' as FieldName,
     roles: 'roles' as FieldName,
+  };
+  export const piiFieldName = {
+    displayName: 'displayName' as FieldName,
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1437,13 +1473,15 @@ export namespace CrewSessionIdentities {
   export const fieldName = {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     id: 'id' as FieldName,
     lastUsedAt: 'lastUsedAt' as FieldName,
     method: 'method' as FieldName,
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -1463,7 +1501,6 @@ export namespace CrewSessionImpersonations {
   export const fieldName = {
     actorRealm: 'actorRealm' as FieldName,
     actorUserId: 'actorUserId' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     endReason: 'endReason' as FieldName,
     endedAt: 'endedAt' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
@@ -1471,11 +1508,14 @@ export namespace CrewSessionImpersonations {
     principalKind: 'principalKind' as FieldName,
     principalRole: 'principalRole' as FieldName,
     principalUserId: 'principalUserId' as FieldName,
-    principalUsername: 'principalUsername' as FieldName,
     reason: 'reason' as FieldName,
     sessionId: 'sessionId' as FieldName,
     sourceSessionId: 'sourceSessionId' as FieldName,
     startedAt: 'startedAt' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    principalUsername: 'principalUsername' as FieldName,
   };
   export const resourceName = {
     actorRealm: 'CrewSessionImpersonations.actorRealm' as Resource,
@@ -1500,7 +1540,6 @@ export namespace CrewSessionMailLinks {
   export const fieldName = {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    email: 'email' as FieldName,
     everyTenant: 'everyTenant' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
@@ -1512,8 +1551,11 @@ export namespace CrewSessionMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
-    userName: 'userName' as FieldName,
     tenantName: 'tenantName' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
+    userName: 'userName' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'CrewSessionMailLinks.consumedAt' as Resource,
@@ -1564,6 +1606,8 @@ export namespace CrewSessionTokens {
     revokedAt: 'revokedAt' as FieldName,
     revokedReason: 'revokedReason' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -1590,6 +1634,8 @@ export namespace CrewSessionTrustedDevices {
     lastUsedAt: 'lastUsedAt' as FieldName,
     revokedAt: 'revokedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -1606,12 +1652,14 @@ export namespace CrewSessionUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     id: 'id' as FieldName,
     lastSignInAt: 'lastSignInAt' as FieldName,
     name: 'name' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1635,6 +1683,8 @@ export namespace CrewSessions {
     id: 'id' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1743,8 +1793,10 @@ export namespace CrewTakenRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     domainName: 'domainName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     axis: 'CrewTakenRoles.axis' as Resource,
@@ -1773,8 +1825,10 @@ export namespace CrewUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     domainName: 'domainName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     axis: 'CrewUserGroupRoles.axis' as Resource,
@@ -1932,10 +1986,12 @@ export namespace HangarPasses {
     userId: 'userId' as FieldName,
     sectorName: 'sectorName' as FieldName,
     hangarName: 'hangarName' as FieldName,
-    userName: 'userName' as FieldName,
     squadronName: 'squadronName' as FieldName,
     groupName: 'groupName' as FieldName,
     levelName: 'levelName' as FieldName,
+  };
+  export const piiFieldName = {
+    userName: 'userName' as FieldName,
   };
   export const resourceName = {
     expiresAt: 'HangarPasses.expiresAt' as Resource,
@@ -1978,6 +2034,8 @@ export namespace MembersHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1999,19 +2057,21 @@ export namespace MembersHeldRoles {
 export namespace MembersListedAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
     reason: 'reason' as FieldName,
     role: 'role' as FieldName,
     subjectKind: 'subjectKind' as FieldName,
-    subjectName: 'subjectName' as FieldName,
     tenantId: 'tenantId' as FieldName,
     tenantName: 'tenantName' as FieldName,
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    subjectName: 'subjectName' as FieldName,
   };
   export const resourceName = {
     act: 'MembersListedAuditRecords.act' as Resource,
@@ -2035,7 +2095,6 @@ export namespace MembersListedIdentities {
   export const fieldName = {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     id: 'id' as FieldName,
     lastUsedAt: 'lastUsedAt' as FieldName,
     managedByTenant: 'managedByTenant' as FieldName,
@@ -2044,6 +2103,9 @@ export namespace MembersListedIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2066,7 +2128,6 @@ export namespace MembersListedMailLinks {
   export const fieldName = {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    email: 'email' as FieldName,
     everyTenant: 'everyTenant' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
@@ -2081,6 +2142,9 @@ export namespace MembersListedMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'MembersListedMailLinks.consumedAt' as Resource,
@@ -2145,6 +2209,8 @@ export namespace MembersListedSessions {
     state: 'state' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2175,10 +2241,12 @@ export namespace MembersListedSignInAttempts {
     lockedUntil: 'lockedUntil' as FieldName,
     name: 'name' as FieldName,
     state: 'state' as FieldName,
-    subject: 'subject' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
     windowEndsAt: 'windowEndsAt' as FieldName,
+  };
+  export const piiFieldName = {
+    subject: 'subject' as FieldName,
   };
   export const resourceName = {
     account: 'MembersListedSignInAttempts.account' as Resource,
@@ -2200,7 +2268,6 @@ export namespace MembersListedUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     id: 'id' as FieldName,
     lastSignInAt: 'lastSignInAt' as FieldName,
@@ -2211,6 +2278,9 @@ export namespace MembersListedUsers {
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
     trustedDevices: 'trustedDevices' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2264,17 +2334,19 @@ export namespace MembersRoles {
 export namespace MembersSectorAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
     reason: 'reason' as FieldName,
     role: 'role' as FieldName,
     subjectKind: 'subjectKind' as FieldName,
-    subjectName: 'subjectName' as FieldName,
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    subjectName: 'subjectName' as FieldName,
   };
   export const resourceName = {
     act: 'MembersSectorAuditRecords.act' as Resource,
@@ -2305,6 +2377,8 @@ export namespace MembersSectorHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2328,7 +2402,6 @@ export namespace MembersSectorIdentities {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
     domainId: 'domainId' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
     heldGlobally: 'heldGlobally' as FieldName,
     id: 'id' as FieldName,
@@ -2339,6 +2412,9 @@ export namespace MembersSectorIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2365,7 +2441,6 @@ export namespace MembersSectorInvitations {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
     domainId: 'domainId' as FieldName,
-    email: 'email' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
     invitedByUserId: 'invitedByUserId' as FieldName,
@@ -2375,6 +2450,9 @@ export namespace MembersSectorInvitations {
     sentBy: 'sentBy' as FieldName,
     state: 'state' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'MembersSectorInvitations.consumedAt' as Resource,
@@ -2436,6 +2514,8 @@ export namespace MembersSectorUserRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2456,9 +2536,7 @@ export namespace MembersSectorUsers {
     cannotEnter: 'cannotEnter' as FieldName,
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    displayName: 'displayName' as FieldName,
     domainId: 'domainId' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
     heldGlobally: 'heldGlobally' as FieldName,
@@ -2473,6 +2551,10 @@ export namespace MembersSectorUsers {
     outsideDirectory: 'outsideDirectory' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
+  };
+  export const piiFieldName = {
+    displayName: 'displayName' as FieldName,
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2523,13 +2605,15 @@ export namespace MembersSessionIdentities {
   export const fieldName = {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     id: 'id' as FieldName,
     lastUsedAt: 'lastUsedAt' as FieldName,
     method: 'method' as FieldName,
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -2549,7 +2633,6 @@ export namespace MembersSessionMailLinks {
   export const fieldName = {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    email: 'email' as FieldName,
     everyTenant: 'everyTenant' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
@@ -2561,6 +2644,9 @@ export namespace MembersSessionMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -2606,6 +2692,8 @@ export namespace MembersSessionTrustedDevices {
     lastUsedAt: 'lastUsedAt' as FieldName,
     revokedAt: 'revokedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -2622,12 +2710,14 @@ export namespace MembersSessionUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     id: 'id' as FieldName,
     lastSignInAt: 'lastSignInAt' as FieldName,
     name: 'name' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2651,6 +2741,8 @@ export namespace MembersSessions {
     id: 'id' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -2912,6 +3004,8 @@ export namespace Pilots {
     feeLimit: 'feeLimit' as FieldName,
     id: 'id' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -3142,6 +3236,8 @@ export namespace Sorties {
     shipId: 'shipId' as FieldName,
     missionName: 'missionName' as FieldName,
     shipName: 'shipName' as FieldName,
+  };
+  export const piiFieldName = {
     pilotUserName: 'pilotUserName' as FieldName,
   };
   export const resourceName = {
@@ -3160,6 +3256,8 @@ export namespace SquadronMemberships {
     squadronId: 'squadronId' as FieldName,
     userId: 'userId' as FieldName,
     squadronName: 'squadronName' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
