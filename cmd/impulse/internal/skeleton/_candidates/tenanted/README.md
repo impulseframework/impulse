@@ -26,7 +26,7 @@ the 404 every route under the tenant gives — and never switches to another ten
 dashboard is every place's first page, the global digest in Configuration and the
 tenant's under a tenant, and the staff auth's people are managed in both places the same
 way: the whole application's accounts at `/staff-accounts`, a tenant's people at
-`/tenants/{tenantID}/staff-people`. Groups of people are kept beside them
+`/tenants/{tenantID}/staff-accounts`. Groups of people are kept beside them
 (`/staff-groups`, `/tenants/{tenantID}/staff-groups`): a group holds roles the way a
 person does, a person in it holds the group's roles, and the role file gives a place's
 groups, their members and their roles to whoever manages its people (`Administrator`

@@ -21,7 +21,7 @@ application's name opens the same page under the chosen tenant, and a URL naming
 the session cannot reach lands on the refusal page (`/tenants/{tenantID}/refused`), which
 shows the server's answer. The dashboard is every place's first page; the console manages
 the staff auth's people in both places the same way, the whole application's accounts at
-`/staff-accounts` and a tenant's people at `/tenants/{tenantID}/staff-people`. Groups of
+`/staff-accounts` and a tenant's people at `/tenants/{tenantID}/staff-accounts`. Groups of
 people are kept beside them (`/staff-groups`, `/tenants/{tenantID}/staff-groups`): a group
 holds roles the way a person does, a person in it holds the group's roles, and the role
 file gives a place's groups, their members and their roles to whoever manages its people

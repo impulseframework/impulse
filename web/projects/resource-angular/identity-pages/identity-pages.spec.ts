@@ -1309,7 +1309,7 @@ describe("identityPages, a tenant's side", () => {
 
   it("builds the people and the invitations under the API's tenant segment", () => {
     expect(pages.map((page) => [page.routeData.route, page.page?.label, page.page?.icon])).toEqual([
-      ['sectors/:sectorID/crew-people', 'Accounts', 'manage_accounts'],
+      ['sectors/:sectorID/crew-accounts', 'Accounts', 'manage_accounts'],
       ['sectors/:sectorID/crew-invitations', 'Invitations', 'mail'],
     ]);
   });
@@ -2809,7 +2809,7 @@ describe('identityPages, the Audit log page', () => {
         page.page?.icon,
       ]),
     ).toEqual([
-      ['sectors/:sectorID/crew-people', 'Accounts', 'manage_accounts'],
+      ['sectors/:sectorID/crew-accounts', 'Accounts', 'manage_accounts'],
       ['sectors/:sectorID/crew-invitations', 'Invitations', 'mail'],
       ['sectors/:sectorID/crew-audit-log', 'Audit log', 'fact_check'],
     ]);
@@ -3766,7 +3766,7 @@ describe('identityPages, an Auth that keeps groups', () => {
       ['crew-sign-in', 'Sign-in', 'login', false],
     ]);
     expect(domain.map((page) => [page.routeData.route, page.page?.label, list(page).primaryResource])).toEqual([
-      ['sectors/:sectorID/crew-people', 'Accounts', 'CrewSectorUsers'],
+      ['sectors/:sectorID/crew-accounts', 'Accounts', 'CrewSectorUsers'],
       ['sectors/:sectorID/crew-groups', 'Groups', 'CrewSectorGroups'],
       ['sectors/:sectorID/crew-invitations', 'Invitations', 'CrewSectorInvitations'],
     ]);

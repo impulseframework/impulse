@@ -78,7 +78,7 @@ describe("the library's pages over an auth's generated management", () => {
       'crew-break-glass',
     ]);
     expect(routes('Crew', 'domain')).toEqual([
-      'sectors/:sectorID/crew-people',
+      'sectors/:sectorID/crew-accounts',
       'sectors/:sectorID/crew-groups',
       'sectors/:sectorID/crew-invitations',
       'sectors/:sectorID/crew-audit-log',
@@ -95,7 +95,7 @@ describe("the library's pages over an auth's generated management", () => {
     // A sector's side of the members, for the Marshal of the sector that manages a member's
     // account: its Groups page lists nothing, so it has no configuration here either.
     expect(routes('Members', 'domain')).toEqual([
-      'sectors/:sectorID/members-people',
+      'sectors/:sectorID/members-accounts',
       'sectors/:sectorID/members-invitations',
       'sectors/:sectorID/members-audit-log',
     ]);
@@ -120,7 +120,7 @@ describe("the library's pages over an auth's generated management", () => {
   it("give a sector's menu the members' Accounts, Groups, Invitations and Audit log, in that order", () => {
     const entries = identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' });
     expect(entries.map((entry) => [entry.label, entry.route])).toEqual([
-      ['Accounts', ['sectors/:sectorID/members-people']],
+      ['Accounts', ['sectors/:sectorID/members-accounts']],
       ['Groups', ['sectors/:sectorID/members-groups']],
       ['Invitations', ['sectors/:sectorID/members-invitations']],
       ['Audit log', ['sectors/:sectorID/members-audit-log']],

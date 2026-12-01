@@ -466,7 +466,7 @@ describe('the Groups page, where a directory decides the roles', () => {
   it("is on a tenant's side too, under the tenant, and is no list page", () => {
     const tenant = { auth: 'Members', scope: 'domain' } as const;
     expect(identityMenuPages(descriptor, resourceMeta, tenant).map((entry) => [entry.label, entry.route])).toEqual([
-      ['Accounts', ['sectors/:sectorID/members-people']],
+      ['Accounts', ['sectors/:sectorID/members-accounts']],
       ['Groups', ['sectors/:sectorID/members-groups']],
     ]);
     expect(identityPages(descriptor, resourceMeta, tenant).map((config) => config.page?.label)).toEqual(['Accounts']);

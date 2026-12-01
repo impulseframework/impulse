@@ -32,7 +32,7 @@ lands on the refusal page (`/tenants/{tenantID}/refused`), which shows the serve
 answer. The dashboard is every place's first page, and each application manages its
 auth's people in both places the same way: the whole application's accounts
 (`/staff-accounts` on the console, `/members-accounts` on the portal), a tenant's people
-under the tenant (`/tenants/{tenantID}/staff-people`, `/tenants/{tenantID}/members-people`).
+under the tenant (`/tenants/{tenantID}/staff-accounts`, `/tenants/{tenantID}/members-accounts`).
 Groups of people are kept beside them (`/staff-groups` on the console,
 `/tenants/{tenantID}/staff-groups` and `/tenants/{tenantID}/members-groups` under the
 tenant): a group holds roles the way a person does, a person in it holds the group's

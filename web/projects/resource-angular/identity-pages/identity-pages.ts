@@ -85,8 +85,8 @@ export interface IdentityPagesOptions {
   /**
    * The route of a page, where the default is not the one wanted. A tenant's page
    * lives under the API's tenant segment, with the tenant parameter as the router
-   * names it (`sectors/:sectorID/people`). By default a page's route is the Auth's
-   * name and what the page lists (`crew-accounts`, `sectors/:sectorID/crew-people`).
+   * names it (`sectors/:sectorID/accounts`). By default a page's route is the Auth's
+   * name and what the page lists (`crew-accounts`, `sectors/:sectorID/crew-accounts`).
    */
   routes?: Partial<Record<IdentityPage, string>>;
 }
@@ -344,7 +344,7 @@ class SideBuilder {
     ].filter((config): config is ChildResourceConfig => config !== undefined);
     return rootConfig({
       page: { label: 'Accounts', icon: 'manage_accounts' },
-      routeData: { route: this.route('users', this.tenant ? 'people' : 'accounts'), hasViewRoute: true },
+      routeData: { route: this.route('users', 'accounts'), hasViewRoute: true },
       parentConfig: listViewConfig({
         title: this.heading('Accounts'),
         // What the list says of a person who left it while their page was open. A tenant's
