@@ -1394,8 +1394,8 @@ describe("identityPages, a tenant's side", () => {
   });
 
   it("heads a person's page by the person, and says there that another sector also holds them", () => {
-    expect(personSection(people).label).toBe('Person');
-    expect((list(people).rowTitle as (row: RecordData) => string)({})).toBe('Person');
+    expect(personSection(people).label).toBe('Account');
+    expect((list(people).rowTitle as (row: RecordData) => string)({})).toBe('Account');
     expect(pageFields(people)).toEqual([
       ['field', 'username', true],
       ['field', 'name', true],

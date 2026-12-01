@@ -428,7 +428,7 @@ class SideBuilder {
         listMethods: this.present([this.inviting()]),
         elements: [
           section({
-            label: this.tenant ? 'Person' : 'Account',
+            label: 'Account',
             children: this.personFields(users),
           }),
         ],
@@ -1424,7 +1424,7 @@ class SideBuilder {
   /**
    * What a person's page is headed by: the name with the username beside it ("Ada
    * Lovelace (ada)"), the one of the two the row holds where it holds one, and the page's
-   * word, "Person" or "Account", where the reader is shown neither.
+   * word, "Account", where the reader is shown neither.
    */
   private personTitle(row: RecordData): string {
     const name = typeof row['name'] === 'string' ? row['name'] : '';
@@ -1432,7 +1432,7 @@ class SideBuilder {
     if (name !== '' && username !== '') {
       return `${name} (${username})`;
     }
-    return name || username || (this.tenant ? 'Person' : 'Account');
+    return name || username || 'Account';
   }
 
   /**
