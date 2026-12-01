@@ -154,6 +154,9 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 			{identityListThroughGroups, i.groupListName(listThroughGroupsSuffix, true)},
 			{identityListAuditLog, i.listName(listAuditRecordsSuffix)},
 		}
+		if i.issuesTokens {
+			parts = append(parts, identityPart{identityListTokens, i.listName(listTokensSuffix)})
+		}
 		if i.tenant != nil && i.tenant.directories != "" {
 			parts = append(parts, identityPart{identityListDirectories, i.tenant.directories})
 		}
@@ -260,15 +263,15 @@ func (i *identityInstance) pageMethods(tenant bool) []identityPart {
 			identityPart{"setRememberedBrowsers", "Set" + i.auth + "RememberedBrowsers"},
 			identityPart{identityMethodTakeRole, i.takeRoleMethod()},
 		)
-		if i.issuesTokens {
-			parts = append(parts, identityPart{"revokeToken", "Revoke" + data.Token()})
-		}
 		if i.invitesTenants() {
 			parts = append(parts,
 				identityPart{"inviteTenant", i.inviteTenantMethod()},
 				identityPart{"withdrawInvitedTenant", i.withdrawInvitedTenantMethod()},
 			)
 		}
+	}
+	if i.issuesTokens {
+		parts = append(parts, identityPart{"revokeToken", i.revokeTokenMethod(tenant)})
 	}
 	if tenant {
 		parts = append(parts, identityPart{"removeFromTenant", "Remove" + subject + "User"})

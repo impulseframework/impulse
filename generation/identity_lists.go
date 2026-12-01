@@ -108,13 +108,14 @@ type identityList struct {
 
 // The suffixes of the lists, each what the list holds: a tenant's people, the roles
 // they hold there, the one list of those roles with where each comes from, the tenant's
-// invitations and its people's sign-in identities.
+// invitations, its people's sign-in identities and their tokens.
 const (
 	listPeopleSuffix      = "User"
 	listRolesSuffix       = "UserRole"
 	listHeldRolesSuffix   = heldRoleSuffix
 	listInvitationsSuffix = "Invitation"
 	listIdentitiesSuffix  = "Identity"
+	listTokensSuffix      = "Token"
 )
 
 // identityLists are the tenant's lists the generated management declares, where the
@@ -126,6 +127,7 @@ func identityLists() []identityList {
 		{suffix: listHeldRolesSuffix, template: identityTenantHeldRolesTemplate, needs: []identityTable{identityUsers, identityMemberships}},
 		{suffix: listInvitationsSuffix, template: identityTenantMailLinksTemplate, needs: []identityTable{identityMailLinks}},
 		{suffix: listIdentitiesSuffix, template: identityTenantIdentitiesTemplate, needs: []identityTable{identityUsers, identityMemberships, identityIdentities}},
+		{suffix: listTokensSuffix, template: identityTenantTokensTemplate, needs: []identityTable{identityUsers, identityMemberships, identityTokens}},
 	}
 }
 
@@ -264,6 +266,11 @@ func (d *identitySourceData) TenantMailLink() string {
 // TenantIdentity is the struct of the identities of a tenant's people.
 func (d *identitySourceData) TenantIdentity() string {
 	return d.listName(listIdentitiesSuffix)
+}
+
+// TenantToken is the struct of the tokens of a tenant's people.
+func (d *identitySourceData) TenantToken() string {
+	return d.listName(listTokensSuffix)
 }
 
 // TenantName is the tenant record's struct.

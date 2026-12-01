@@ -960,6 +960,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 		"internal/crewresources/crew_ship_held_roles.go",
 		"internal/crewresources/crew_ship_identities.go",
 		"internal/crewresources/crew_ship_invitations.go",
+		"internal/crewresources/crew_ship_tokens.go",
 		"internal/crewresources/crew_ship_user_roles.go",
 		"internal/crewresources/crew_ship_users.go",
 		// The members' schema holds neither a mail links table nor an identities table.
@@ -1155,6 +1156,7 @@ func Test_prepareIdentity_tenantMethods(t *testing.T) {
 		"crewidentity/rename_crew_ship_user.go",
 		"crewidentity/require_crew_ship_password_change.go",
 		"crewidentity/resend_crew_ship_invitation.go",
+		"crewidentity/revoke_crew_ship_session_token.go",
 		"crewidentity/revoke_crew_ship_user_trusted_devices.go",
 		"crewidentity/send_crew_ship_user_password_reset_link.go",
 		"crewidentity/set_crew_ship_user_email.go",

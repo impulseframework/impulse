@@ -33,3 +33,22 @@ func (r *resourceGenerator) tokenListSources(inst *identityInstance) []identityS
 		needs:    []identityTable{identityTokens},
 	}}
 }
+
+// SubjectToken is the struct whose row a method names a token by: the tenant's list of
+// its people's tokens for a tenant, and the whole application's list of the tokens
+// otherwise.
+func (d *identitySourceData) SubjectToken() string {
+	if d.ForTenant {
+		return d.TenantToken()
+	}
+
+	return d.ListedToken()
+}
+
+// revokeTokenMethod names the method that revokes one token: the whole application's is
+// named for the declaration over the tokens table (RevokeCrewSessionToken), and a
+// tenant's is that name with the tenant record's after the auth's, as every method of a
+// tenant is (RevokeCrewSectorSessionToken).
+func (i *identityInstance) revokeTokenMethod(tenant bool) string {
+	return "Revoke" + i.subject(tenant) + "SessionToken"
+}

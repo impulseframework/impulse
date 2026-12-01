@@ -35,8 +35,8 @@ func Test_identityOn(t *testing.T) {
 	// package declares for it.
 	directed := &identityInstance{auth: "Crew", outlets: []string{"console"}, tenant: &identityTenant{name: "Sector", table: "Sectors", key: "Id", directories: "SectorDirectory"}}
 	// The auth a machine outlet takes its tokens from: the application issues its people
-	// tokens, so its pages list a person's.
-	issuing := &identityInstance{auth: "Crew", outlets: []string{"console"}, issuesTokens: true}
+	// tokens, so its pages list a person's, on both sides.
+	issuing := &identityInstance{auth: "Crew", outlets: []string{"console"}, issuesTokens: true, tenant: &identityTenant{name: "Sector", table: "Sectors", key: "Id"}}
 
 	names := func(names ...string) (resources []*tsAPIResource, methods []*tsAPIMethod) {
 		for _, name := range names {
@@ -338,31 +338,47 @@ func Test_identityOn(t *testing.T) {
 			}},
 		},
 		{
-			name:      "the auth whose tokens a machine outlet takes names the list of a person's tokens and the method that revokes one",
+			name:      "the auth whose tokens a machine outlet takes names the list of a person's tokens and the method that revokes one, on each side",
 			outlet:    "console",
 			instances: []*identityInstance{issuing},
-			served:    []string{"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken"},
+			served: []string{
+				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken",
+				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken",
+			},
 			want: []*tsAPIIdentity{{
-				Auth: "Crew", Label: "Crew",
-				Sides: []*tsAPIIdentitySide{{
-					Scope:   accesstypes.GlobalPermissionScope,
-					Lists:   []identityPart{part("users", "CrewSessionUsers"), part("sessions", "CrewListedSessions"), part("tokens", "CrewListedTokens")},
-					Methods: []identityPart{part("endSession", "EndCrewSession"), part("revokeToken", "RevokeCrewSessionToken")},
-				}},
+				Auth: "Crew", Label: "Crew", Tenant: "Sector",
+				Sides: []*tsAPIIdentitySide{
+					{
+						Scope:   accesstypes.GlobalPermissionScope,
+						Lists:   []identityPart{part("users", "CrewSessionUsers"), part("sessions", "CrewListedSessions"), part("tokens", "CrewListedTokens")},
+						Methods: []identityPart{part("endSession", "EndCrewSession"), part("revokeToken", "RevokeCrewSessionToken")},
+					},
+					{
+						Scope:   accesstypes.DomainPermissionScope,
+						Lists:   []identityPart{part("users", "CrewSectorUsers"), part("tokens", "CrewSectorTokens")},
+						Methods: []identityPart{part("revokeToken", "RevokeCrewSectorSessionToken")},
+					},
+				},
 			}},
 		},
 		{
 			name:      "an auth whose tokens no machine outlet takes names neither, though the outlet serves both",
 			outlet:    "console",
-			instances: []*identityInstance{{auth: "Crew", outlets: []string{"console"}}},
-			served:    []string{"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken"},
+			instances: []*identityInstance{{auth: "Crew", outlets: []string{"console"}, tenant: &identityTenant{name: "Sector", table: "Sectors", key: "Id"}}},
+			served: []string{
+				"CrewSessionUsers", "CrewListedSessions", "CrewListedTokens", "EndCrewSession", "RevokeCrewSessionToken",
+				"CrewSectorUsers", "CrewSectorTokens", "RevokeCrewSectorSessionToken",
+			},
 			want: []*tsAPIIdentity{{
-				Auth: "Crew", Label: "Crew",
-				Sides: []*tsAPIIdentitySide{{
-					Scope:   accesstypes.GlobalPermissionScope,
-					Lists:   []identityPart{part("users", "CrewSessionUsers"), part("sessions", "CrewListedSessions")},
-					Methods: []identityPart{part("endSession", "EndCrewSession")},
-				}},
+				Auth: "Crew", Label: "Crew", Tenant: "Sector",
+				Sides: []*tsAPIIdentitySide{
+					{
+						Scope:   accesstypes.GlobalPermissionScope,
+						Lists:   []identityPart{part("users", "CrewSessionUsers"), part("sessions", "CrewListedSessions")},
+						Methods: []identityPart{part("endSession", "EndCrewSession")},
+					},
+					{Scope: accesstypes.DomainPermissionScope, Lists: []identityPart{part("users", "CrewSectorUsers")}},
+				},
 			}},
 		},
 		{
