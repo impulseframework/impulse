@@ -448,7 +448,7 @@ import (
 
 type (
 	// {{ .TenantUser }} is one person of the {{ .Auth }} auth as one {{ .TenantName }} sees
-	// them: a row for each person who holds a role in the tenant or in every tenant{{ if and .TenantDirectory .HasIdentities }},
+	// them: a row for each person who holds something in the tenant{{ if and .TenantDirectory .HasIdentities }},
 	// and for each person who signs in through the tenant's directory{{ end }}, with
 	// the columns of {{ .User }}. A person is one account for the whole application, so
 	// the same person is a row in each tenant they hold a role in: the account's id is the

@@ -1224,8 +1224,8 @@ func (c *Client) DirectoryOutsiders(ctx context.Context, txn resource.ReadWriteT
 }
 
 // SeatedCount counts the people of the Members auth in the sector's own
-// list of its people (MembersSectorUser): who holds a role in the sector, in it or in
-// every sector, and, where the sector has a directory, who signs in through it,
+// list of its people (MembersSectorUser): who holds something in the sector, and,
+// where the sector has a directory, who signs in through it,
 // one row a person, the list DirectoryOutsiders reads, in the caller's transaction. The
 // read of the sector's directory-only switch says it beside the people
 // DirectoryOutsiders counts (resource.TenantDirectoryRules.CountedBy), so a page that

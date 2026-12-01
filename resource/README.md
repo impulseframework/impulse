@@ -3989,7 +3989,7 @@ The read also says what a page of the tenant's sign-in settings shows
 `Passwords`, whether the caller's auth has a password method; `SignedIn`, a sentence
 that says how the caller signed in; `SessionDirectory`, the organization's directory the
 caller is signed in through; `People`, how many people the tenant's list holds
-(`Seated`: who holds a role in the tenant, and who signs in through its directory) and
+(`Seated`: who holds something in the tenant, and who signs in through its directory) and
 how many of them the switch keeps out (`Outside`), counted as the warning counts them,
 with each auth's share of both (`Shares`: what a page calls the auth's people, the
 tenant's list of them, and its two numbers), so a page that links the count to one
@@ -4004,7 +4004,7 @@ holds (`SeatedCount`), whom the switch keeps out (`DirectoryOutsiders`) and who 
 the administrators' way in, and the lists that decide whether a caller is told names.
 The read and the warning that turns the switch on read the same entries.
 
-The tenant's own list of its people (section 21) holds everyone who holds a role in the
+The tenant's own list of its people (section 21) holds everyone who holds something in the
 tenant, whether or not they can sign in, so a person the flag keeps out stays in it with
 their roles; it holds everyone who signs in through the tenant's directory too, whatever
 they hold. Where the record declares the flag the list carries one more field,
@@ -4904,7 +4904,8 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
   transaction, so a person's name costs a list one join. Putting a person in an
   application-wide group and giving that group a role in a tenant are two saves. Made in
   one transaction, neither sees the other, and the person is not shown as one of that
-  tenant's people until either is saved again. A person who holds a role in two tenants
+  tenant's people until the place or the role is taken away and given again, or given a
+  different period. A person who holds a role in two tenants
   is a row in each. Six facts: `heldElsewhere`
   (the person also holds a role outside this tenant's own: in another tenant, or in
   every tenant), `heldGlobally` (the person holds a role for the whole application),

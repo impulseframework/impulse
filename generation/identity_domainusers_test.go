@@ -76,7 +76,8 @@ func Test_prepareIdentity_domainUsers(t *testing.T) {
 		"clause := crewresources.NewCrewDomainUserQueryClause().GroupID().Equal(id.String())\n\tif user != \"\" {\n\t\tclause = clause.And().UserID().Equal(string(user))\n\t}",
 		// A place: its rows are created with it where it is created, take its period, and
 		// go with it, an ended one too.
-		"if patch.RowSkipped() {\n\t\treturn false, nil\n\t}\n\trows, err := s.placeDomainUsers(ctx, txn, id, key, accesstypes.Period{})",
+		"if patch.RowSkipped() {\n\t\treturn false, nil\n\t}\n\trows, err := s.placeDomainUsers(ctx, txn, id, key, accesstypes.Period{})\n\tif err != nil {\n\t\treturn false, err\n\t}\n" +
+			"\tfor i := range rows {\n\t\tif err := setDomainUser(ctx, txn, &rows[i]); err != nil {\n\t\t\treturn false, err\n\t\t}\n\t}\n\n\treturn true, nil",
 		"if err := crewresources.NewCrewGroupMemberDeletePatch(id, string(key.User)).Buffer(ctx, txn); err != nil {\n" +
 			"\t\treturn errors.Wrap(err, \"crewresources.CrewGroupMemberDeletePatch.Buffer()\")\n\t}\n\n\treturn deletePlaceDomainUsers(ctx, txn, id, key.User)",
 		"return errors.Wrap(err, \"crewresources.CrewGroupMemberUpdatePatch.Buffer()\")\n\t}\n" +
@@ -87,7 +88,8 @@ func Test_prepareIdentity_domainUsers(t *testing.T) {
 			"\t\tif err := deletePlaceDomainUsers(ctx, txn, id, place.User); err != nil {",
 		// A group's role: the same, with the group's members, and its removal takes the
 		// group's rows that name it where it is held.
-		"if patch.RowSkipped() {\n\t\treturn false, nil\n\t}\n\trows, err := s.groupRoleDomainUsers(ctx, txn, id, key, accesstypes.Period{})",
+		"if patch.RowSkipped() {\n\t\treturn false, nil\n\t}\n\trows, err := s.groupRoleDomainUsers(ctx, txn, id, key, accesstypes.Period{})\n\tif err != nil {\n\t\treturn false, err\n\t}\n" +
+			"\tfor i := range rows {\n\t\tif err := setDomainUser(ctx, txn, &rows[i]); err != nil {\n\t\t\treturn false, err\n\t\t}\n\t}\n\n\treturn true, nil",
 		"return errors.Wrap(err, \"crewresources.CrewGroupRoleUpdatePatch.Buffer()\")\n\t}\n" +
 			"\trows, err := s.groupRoleDomainUsers(ctx, txn, id, key, period)",
 		"func (s store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) error {",

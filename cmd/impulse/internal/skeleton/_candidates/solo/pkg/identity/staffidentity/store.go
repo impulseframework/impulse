@@ -1433,8 +1433,9 @@ func (store) HasGroupMember(ctx context.Context, txn resource.ReadWriteTransacti
 
 // InsertGroupMember is a create-unless-there: a person who is in the group, committed or
 // written earlier in this transaction, keeps the time they were put in it. A place it
-// creates writes the person's rows of StaffDomainUsers with it, with no period
-// until the place is given one (placeDomainUsers).
+// creates writes the person's rows of StaffDomainUsers whole, with no period
+// until the place is given one (placeDomainUsers): a row an earlier place left there
+// takes the new place's period.
 func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -1454,7 +1455,7 @@ func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTran
 		return false, err
 	}
 	for i := range rows {
-		if _, err := createDomainUser(ctx, txn, &rows[i]); err != nil {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
 			return false, err
 		}
 	}
@@ -1541,8 +1542,9 @@ func (store) HasGroupRole(ctx context.Context, txn resource.ReadWriteTransaction
 
 // InsertGroupRole is a create-unless-there: a role the group holds there, committed or
 // written earlier in this transaction, keeps the time it was given. A role it creates
-// writes its rows of StaffDomainUsers with it, with no period until the role is
-// given one (groupRoleDomainUsers).
+// writes its rows of StaffDomainUsers whole, with no period until the role is
+// given one (groupRoleDomainUsers): a row an earlier role left there takes the new
+// role's period.
 func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -1562,7 +1564,7 @@ func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransa
 		return false, err
 	}
 	for i := range rows {
-		if _, err := createDomainUser(ctx, txn, &rows[i]); err != nil {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
 			return false, err
 		}
 	}

@@ -14,7 +14,7 @@ import (
 
 type (
 	// CrewSectorUser is one person of the Crew auth as one Sector sees
-	// them: a row for each person who holds a role in the tenant or in every tenant,
+	// them: a row for each person who holds something in the tenant,
 	// and for each person who signs in through the tenant's directory, with
 	// the columns of CrewSessionUser. A person is one account for the whole application, so
 	// the same person is a row in each tenant they hold a role in: the account's id is the
