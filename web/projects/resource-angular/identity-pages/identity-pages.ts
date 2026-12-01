@@ -324,9 +324,7 @@ class SideBuilder {
    * person's sign-in, and on a tenant's list that another tenant or the whole application
    * also holds the person. It is blank when all is well. Its words come from several
    * fields, so the column neither sorts nor filters. Where the server says what each
-   * person holds, a Roles column lists it, a line for each role. Both columns draw each
-   * line whole, over as many lines as its words take (`wraps`): a record's name or a
-   * state's sentence is longer than a column of one line holds.
+   * person holds, a Roles column lists it, a line for each role.
    * A person's page is headed by the person (personTitle), and says the same state on
    * one line, where there is any, and whether the email address is confirmed
    * (personFields).
@@ -375,7 +373,6 @@ class SideBuilder {
                   id: 'roles' as FieldName,
                   header: 'Roles',
                   lines: true,
-                  wraps: true,
                   filterable: false,
                   valueGetter: this.has(users, 'recordsHeld') ? (row: RecordData) => this.rolesHeld(row) : undefined,
                 },
@@ -388,7 +385,6 @@ class SideBuilder {
                   id: 'disabled' as FieldName,
                   header: 'State',
                   lines: true,
-                  wraps: true,
                   sortable: false,
                   filterable: false,
                   valueGetter: (row: RecordData) => this.statesOf(row),
@@ -1016,10 +1012,8 @@ class SideBuilder {
    * in, and why. A tenant's side lists the rows done in that tenant. The server writes the
    * words of a row (`who`, `what`, `doneTo`) as it reads the row, so the page holds no
    * sentence of the log: its own words are the labels and the act filter's choices
-   * (auditActWords). Who acted and what was done are drawn over as many lines as their
-   * words take (`wraps`), since a row is read for them whole; every other column is one
-   * line. A row done to an account opens the account where the person's id names the
-   * list of the accounts. The list is built as it is read, so the page asks for
+   * (auditActWords). A row done to an account opens the account where the person's id
+   * names the list of the accounts. The list is built as it is read, so the page asks for
    * no total and sorts by the time alone. It draws no search box: a box would search the
    * names a row stores, not the words its cells draw.
    */
@@ -1039,8 +1033,8 @@ class SideBuilder {
       }));
     const listColumns: ColumnConfig[] = [
       ...this.columns(resource, [['at', 'When']]),
-      ...drawn('actorUsername', 'Who', 'who').map((column) => ({ ...column, wraps: true })),
-      ...drawn('act', 'What', 'what').map((column) => ({ ...column, wraps: true, filterChoices: auditActWords })),
+      ...drawn('actorUsername', 'Who', 'who'),
+      ...drawn('act', 'What', 'what').map((column) => ({ ...column, filterChoices: auditActWords })),
       ...drawn('subjectName', 'Done to', 'doneTo').map((column) => ({ ...column, opensRow: true })),
       ...this.columns(resource, [['role', 'Role']]).map((column) => ({ ...column, sortable: false })),
       ...(this.tenant
@@ -1401,12 +1395,11 @@ class SideBuilder {
    * The columns a list of people leads with: the person's name, which is the link to the
    * person's page, then the username and the email address. A person with no name is
    * named by the username, so every row has words to press. Where the list has no name,
-   * the username leads and is the link. The address is drawn whole (`wraps`): a list of
-   * people is read for who someone is, and an address cut short hides its domain.
+   * the username leads and is the link.
    */
   private leadingColumns(users: Resource): ColumnConfig[] {
     const username = this.columns(users, [['username', 'Username']]);
-    const email = this.columns(users, [['email', 'Email']]).map((column) => ({ ...column, wraps: true }));
+    const email = this.columns(users, [['email', 'Email']]);
     if (!this.has(users, 'name')) {
       return [...username.map((column) => ({ ...column, opensRow: true })), ...email];
     }
