@@ -74,15 +74,16 @@ const EXPAND_COLUMN_WIDTH = 40;
 
 /**
  * The most the narrowest of a column of text can be, in pixels, where the column declares
- * no width of its own and nobody has dragged it: a column whose heading and values need
- * less goes as narrow as they need, and one whose values need more stays at this and cuts
- * them short. It is 135 pixels of text between the cell's padding and its line, nineteen
- * characters of the list's 14 pixel type, which is a person's first and last name. It is
- * also the widest that still shows one more column whole beside the held first one on a
- * phone 390 pixels wide, on a page and in a pop-up, in a list with no select or expand
- * column: two columns of this width are 320 of the 336 pixels a list has there, and a
- * list holds its first column only while its widest other column can be seen whole
- * beside it (`holdsFirstColumn`).
+ * no width of its own, nobody has dragged it and it does not keep its words whole
+ * (`wholeWords`): a column whose heading and values need less goes as narrow as they need,
+ * and one whose values need more stays at this and wraps them, or cuts them short where it
+ * is marked not to wrap (`wraps: false`). It is 135 pixels of text between the cell's
+ * padding and its line, nineteen characters of the list's 14 pixel type, which is a
+ * person's first and last name. It is also the widest that still shows one more column
+ * whole beside the held first one on a phone 390 pixels wide, on a page and in a pop-up,
+ * in a list with no select or expand column: two columns of this width are 320 of the 336
+ * pixels a list has there, and a list holds its first column only while its widest other
+ * column can be seen whole beside it (`holdsFirstColumn`).
  */
 export const MIN_TEXT_COLUMN_WIDTH = 160;
 
@@ -90,7 +91,8 @@ export const MIN_TEXT_COLUMN_WIDTH = 160;
  * The room a column keeps beyond what its widest content measures, in pixels. A text that
  * comes within a pixel of its box counts as cut short (CutShortTooltipDirective), and a
  * table whose cells share their lines keeps half a pixel of its width for its own edge, so
- * a column drawn at exactly what its content measures would cut what it was measured for.
+ * a column drawn at exactly what its content measures would not hold on one line what it
+ * was measured for.
  */
 const SPARE_WIDTH = 2;
 
@@ -183,8 +185,9 @@ function cellContentWidth(cell: Element, range: Range, scale: number, space: () 
  * How wide the longest word a cell holds is laid out on one line: each run of letters
  * between spaces, read by its boxes together. A word longer than its column is drawn broken
  * over lines, each piece a box of its own, so it is read as its pieces together and not by
- * the one box around them, which is no wider than the column. A column whose words wrap
- * (`wraps`) is at least this wide, so a word is broken only where the frame cannot hold it.
+ * the one box around them, which is no wider than the column. A column that keeps its words
+ * whole (`wholeWords`) is at least this wide, so a word is broken only where the frame cannot
+ * hold it.
  */
 function longestWordWidth(cell: Element, range: Range, scale: number): number {
   let widest = 0;
@@ -285,21 +288,23 @@ export const COMPANION_FILTER_HINT =
  * in the page when the caller passes none: the track expression, the selection, and the
  * expansion are keyed by it, and nothing here assumes a field called `id`. Selection is
  * held as rows, so it spans pages. Virtual scroll renders the one page it is given; row
- * expansion is as before. A cell is one line, and a text or a header wider than its column
- * is cut with an ellipsis and offered whole in a tooltip (CutShortTooltipDirective).
+ * expansion is as before. A cell of words is drawn over as many lines as its words take. A
+ * column marked not to wrap (`wraps: false`) draws its cells on one line, and a text wider
+ * than the column is cut with an ellipsis and offered whole in a tooltip
+ * (CutShortTooltipDirective); a header is one line, and is cut and offered the same way.
  *
  * A column is never squeezed under the narrowest it is drawn (`narrowestFor`): what its
  * heading and the values it has shown need, measured off what is drawn, and never more
  * than MIN_TEXT_COLUMN_WIDTH. The table fills its frame while every column fits, and the
- * room the columns leave goes first to those that cut a value at their narrowest, as far
- * as each needs to show its values whole; with every value whole, the columns share the
- * frame equally but for one that needs more than its share. A column that draws its list
- * a line each is given none of that room for a long line (`wholeFor`): it shares the frame
- * as a column that cuts nothing does. Where the columns do not fit, each is as narrow as
- * it goes, the table stays as wide as that and the frame scrolls sideways, the page never.
- * The first column is then held at the left edge, with the select and expand columns,
- * while the others scroll under it, as long as the widest of the others can be seen whole
- * beside it; no second column is ever held.
+ * room the columns leave goes first to those whose values do not fit on one line at their
+ * narrowest, as far as each needs to show its values on one line; with every value on one
+ * line, the columns share the frame equally but for one that needs more than its share. A
+ * column that draws its list a line each is given none of that room for a long line
+ * (`wholeFor`): it shares the frame as a column whose values fit does. Where the columns
+ * do not fit, each is as narrow as it goes, the table stays as wide as that and the frame
+ * scrolls sideways, the page never. The first column is then held at the left edge, with
+ * the select and expand columns, while the others scroll under it, as long as the widest
+ * of the others can be seen whole beside it; no second column is ever held.
  */
 @Component({
   selector: 'impulse-grid',
@@ -399,24 +404,25 @@ export class AppGridComponent {
    * What each column's heading and the values it has shown need, in pixels, by column id:
    * the narrowest a column goes where nobody dragged it and the page gave it no width. A
    * column is here once it has been measured, between the least a column goes and
-   * MIN_TEXT_COLUMN_WIDTH, or for a column whose words wrap as wide as its longest word
-   * where that is more (`wraps`, as far as the frame), and its entry only grows while the list keeps its columns, so
-   * a page of shorter values, a sort or a filter narrows nothing under a person's eyes. A
-   * font that arrives changes how wide every text is drawn: the list is read again then,
-   * and a column grows where its text needs more in the font's letters and narrows nowhere.
-   * Nothing is read while a font is on its way, so no column is held as wide as the
-   * letters drawn in a font's place, until the wait for it has run its length (FONT_WAIT).
+   * MIN_TEXT_COLUMN_WIDTH, or for a column that keeps its words whole as wide as its longest
+   * word where that is more (`wholeWords`, as far as the frame), and its entry only grows
+   * while the list keeps its columns, so a page of shorter values, a sort or a filter
+   * narrows nothing under a person's eyes. A font that arrives changes how wide every text
+   * is drawn: the list is read again then, and a column grows where its text needs more in
+   * the font's letters and narrows nowhere. Nothing is read while a font is on its way, so
+   * no column is held as wide as the letters drawn in a font's place, until the wait for it
+   * has run its length (FONT_WAIT).
    */
   private readonly needs = signal<ReadonlyMap<string, number>>(new Map());
   /**
-   * What each column's heading and the values it has shown need to be drawn whole, in
-   * pixels, by column id: its need without MIN_TEXT_COLUMN_WIDTH over it. A column whose
-   * entry is more than its need is one the list cuts at its narrowest, and the room the
-   * list has left over goes to it before any other (`givenWidths`). A column that draws its
-   * list a line each is the one that is not: whatever its entry, it asks no more than its
-   * narrowest (`wholeFor`). It is read with `needs` and grows as that does; no entry is
-   * more than the frame was wide when it was read, which is as much as a column is ever
-   * given (`readAsFarAs`).
+   * What each column's heading and the values it has shown need to be drawn on one line,
+   * in pixels, by column id: its need without MIN_TEXT_COLUMN_WIDTH over it. A column whose
+   * entry is more than its need is one whose values do not fit on one line at its narrowest,
+   * and the room the list has left over goes to it before any other (`givenWidths`). A
+   * column that draws its list a line each is the one that is not: whatever its entry, it
+   * asks no more than its narrowest (`wholeFor`). It is read with `needs` and grows as that
+   * does; no entry is more than the frame was wide when it was read, which is as much as a
+   * column is ever given (`readAsFarAs`).
    */
   private readonly wholes = signal<ReadonlyMap<string, number>>(new Map());
   /**
@@ -535,14 +541,14 @@ export class AppGridComponent {
    * is not here shares equally what the others leave, which is what a list that fits has
    * always done. In a frame too narrow for the columns every one is here at the narrowest
    * it goes, and the frame scrolls. In a frame with room left over, that room goes first
-   * to the columns that cut a value at their narrowest (`wholes`), each as far as showing
-   * its values whole: while it does not reach for all of them they share it, the least cut
-   * made whole first, and every other column stays at what it needs. Once every value is
-   * whole, a column that needs more than an equal share of the frame is given what it
-   * needs and the rest share what is left, so in a frame with room to spare none is here
-   * and the list is drawn as it always was. None is here where the frame is not measured.
-   * A column that draws its list a line each is never one that cuts a value here
-   * (`wholeFor`).
+   * to the columns whose values do not fit on one line at their narrowest (`wholes`), each
+   * as far as showing its values on one line: while it does not reach for all of them they
+   * share it, the one that lacks least given all it lacks first, and every other column
+   * stays at what it needs. Once every value is on one line, a column that needs more than
+   * an equal share of the frame is given what it needs and the rest share what is left, so
+   * in a frame with room to spare none is here and the list is drawn as it always was.
+   * None is here where the frame is not measured. A column that draws its list a line each
+   * is never one whose values do not fit here (`wholeFor`).
    *
    * In a frame the columns fit, one column that shares is never here: the table is as wide
    * as its frame only while a column is left to take what the others do not. A table whose
@@ -561,9 +567,10 @@ export class AppGridComponent {
     const atNarrowest = sharing.reduce((sum, col) => sum + col.narrowest, 0);
     let room = frame - this.tableMinWidth() + atNarrowest;
     if (sharing.reduce((sum, col) => sum + col.whole, 0) > room) {
-      // Not every value can be whole. What the frame has over the columns at their
-      // narrowest, if anything, is shared by the columns that cut a value: equally, but
-      // that none takes more than makes it whole, so the least cut are whole first.
+      // Not every value can be on one line. What the frame has over the columns at their
+      // narrowest, if anything, is shared by the columns whose values do not fit: equally,
+      // but that none takes more than puts its values on one line, so those that lack least
+      // are given all they lack first.
       let over = Math.max(0, room - atNarrowest);
       let cut = sharing.filter((col) => col.whole > col.narrowest).length;
       for (const col of sharing.sort((a, b) => a.whole - a.narrowest - (b.whole - b.narrowest))) {
@@ -573,7 +580,7 @@ export class AppGridComponent {
       }
       const mostCut = sharing.at(-1);
       if (mostCut !== undefined && !this.scrollsSideways()) {
-        // The columns fit. The most cut is the last to take, and takes all that is left:
+        // The columns fit. The one that lacks most is the last to take, and takes all that is left:
         // it is given no width, and the table gives it that to the pixel.
         given.delete(mostCut.id);
       }
@@ -847,7 +854,8 @@ export class AppGridComponent {
    * it, and each read is brought back to what the page lays out (`drawnScale`), so it also
    * holds while something around the list is drawn smaller or larger than it is: a dialog
    * that grows open draws the list it holds at nine tenths of its size at first, and a
-   * column read at that would cut its widest value once the dialog has opened. Nothing has
+   * column read at that would put its widest value onto a second line once the dialog has
+   * opened. Nothing has
    * to be read again when it has, and no column moves then. A list drawn at no size at all
    * has nothing to read: it is read at the next frame that draws it at some size, and one
    * that has never been read is not drawn until then (`heldBack`).
@@ -936,12 +944,12 @@ export class AppGridComponent {
     const headings = table.tHead?.rows[0]?.cells;
     const rows = Array.from(table.tBodies[0]?.rows ?? []).filter((row) => row.classList.contains('impulse-row'));
     // A column is read on, past the most its narrowest can be, until one value needs the
-    // whole frame: the room left over goes to a column by how much it is cut, and no
+    // whole frame: the room left over goes to a column by how much it lacks, and no
     // column is given more than the frame. A frame narrower than the most a narrowest can
     // be is read as far as that, since the narrowest a column goes is not the frame's to cut.
     const farthest = Math.max(width, MIN_TEXT_COLUMN_WIDTH);
     columns.forEach((col, index) => {
-      // What the column needs to show every value whole.
+      // What the column needs to show every value on one line.
       let need = wholes.get(col.id) ?? 0;
       if (this.widthFor(col) !== null || need >= farthest) {
         return;
@@ -951,13 +959,13 @@ export class AppGridComponent {
         need = Math.max(need, this.headingNeeds(heading, range, view, scale, space));
       }
       let around: number | undefined;
-      // The longest word of a column whose words wrap, which it is never narrower than.
+      // The longest word of a column that keeps its words whole, which it is never narrower than.
       let word = 0;
       const read = new Set<string>();
       for (const row of rows) {
         const cell = row.cells[before + index] as HTMLTableCellElement | undefined;
         const words = cell?.textContent ?? '';
-        if (need >= farthest && (!col.wraps || word >= farthest)) {
+        if (need >= farthest && (!col.wholeWords || word >= farthest)) {
           break;
         }
         if (!cell || read.has(words)) {
@@ -966,17 +974,20 @@ export class AppGridComponent {
         read.add(words);
         around ??= aroundContent(cell, view);
         need = Math.max(need, Math.ceil(cellContentWidth(cell, range, scale, space) + around) + SPARE_WIDTH);
-        if (col.wraps) {
+        if (col.wholeWords) {
           word = Math.max(word, Math.ceil(longestWordWidth(cell, range, scale) + around) + SPARE_WIDTH);
         }
       }
       need = Math.min(farthest, Math.max(MIN_COLUMN_WIDTH, need));
       wholes.set(col.id, need);
-      // A column whose words wrap is as wide as its longest word where that is more than a
-      // column of one line goes to, as far as the frame: a word breaks only where the frame
-      // cannot hold it. Its need only grows, as every column's does.
+      // A column that keeps its words whole is as wide as its longest word where that is
+      // more than any other column's narrowest goes to, as far as the frame: a word breaks
+      // only where the frame cannot hold it. Its need only grows, as every column's does.
       const narrowest = Math.min(MIN_TEXT_COLUMN_WIDTH, need);
-      next.set(col.id, col.wraps ? Math.max(narrowest, Math.min(farthest, word), known.get(col.id) ?? 0) : narrowest);
+      next.set(
+        col.id,
+        col.wholeWords ? Math.max(narrowest, Math.min(farthest, word), known.get(col.id) ?? 0) : narrowest,
+      );
     });
     // The reads laid the list out, and that started the load of a font it had not asked
     // for before: what was read is in the letters drawn in the font's place.
@@ -1456,23 +1467,23 @@ export class AppGridComponent {
   }
 
   /**
-   * What the column needs to show its heading and every value it has shown whole: its
-   * own width where it has one, else what was read off them (`wholes`), which is its
-   * narrowest for a column that cuts nothing there and until the column has been read. A
+   * What the column needs to show its heading and every value it has shown on one line:
+   * its own width where it has one, else what was read off them (`wholes`), which is its
+   * narrowest for a column whose values fit there and until the column has been read. A
    * column that draws its list a line each (`lines`) asks no more than its narrowest: it is
    * read down, a line each, and does not grow wide for a long line. So it takes none of the
-   * room the list gives first to a column that cuts a value, shares the frame as a column
-   * that cuts nothing does, and is as wide as the columns that share beside it and no wider;
-   * a line longer than that is cut short and offered whole with the cell's other lines. A
-   * column whose words wrap (`wraps`) asks the same, and its words break at that width; its
-   * narrowest is never less than its longest word (`needs`).
+   * room the list gives first to a column whose values do not fit on one line, shares the
+   * frame as a column whose values fit does, and is as wide as the columns that share beside
+   * it and no wider; a line longer than that goes onto more lines. Every other column asks
+   * what its values need on one line, one that keeps its words whole (`wholeWords`) or is
+   * marked not to wrap (`wraps: false`) among them.
    */
   private wholeFor(col: ColumnConfig): number {
     const own = this.widthFor(col);
     if (own !== null) {
       return own;
     }
-    if (col.lines || col.wraps) {
+    if (col.lines) {
       return this.narrowestFor(col);
     }
     return Math.max(this.narrowestFor(col), this.wholes().get(col.id) ?? 0);

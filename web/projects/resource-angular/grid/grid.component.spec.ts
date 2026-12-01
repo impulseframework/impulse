@@ -169,6 +169,34 @@ describe('AppGridComponent', () => {
     ]);
   });
 
+  it('draws the cells of an icon column marked not to wrap on one line, and those of one that declares nothing over as many lines as their words take', async () => {
+    const rows: RecordData[] = [
+      { id: 'p-1', limitStatus: 'Grandfathered', [iconCellKey('limitStatus')]: 'warning' },
+      { id: 'p-2', limitStatus: 'Within the partner limit', [iconCellKey('limitStatus')]: null },
+    ];
+    await TestBed.configureTestingModule({
+      imports: [AppGridComponent],
+      providers: [provideResourceTesting()],
+    }).compileComponents();
+    const iconCells = (limit: { wraps?: boolean }): HTMLElement[] => {
+      const drawn = TestBed.createComponent(AppGridComponent);
+      drawn.componentRef.setInput('rowData', rows);
+      drawn.componentRef.setInput('columnDefs', [
+        { id: 'id' },
+        { id: 'limitStatus', header: 'Limit', iconConfig: { icons: { grandfathered: 'warning' } }, ...limit },
+      ]);
+      drawn.detectChanges();
+      return Array.from((drawn.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('td.icon-col'));
+    };
+
+    const oneLine = iconCells({ wraps: false });
+    expect(oneLine.map((cell) => cell.classList.contains('one-line'))).toEqual([true, true]);
+    // The words a row with no icon draws, where a cell is cut short.
+    expect(oneLine[1].textContent?.trim()).toBe('Within the partner limit');
+
+    expect(iconCells({}).map((cell) => cell.classList.contains('one-line'))).toEqual([false, false]);
+  });
+
   it('draws a header as a button that asks for a sort, and as words alone on a table whose rows have one order', async () => {
     await TestBed.configureTestingModule({
       imports: [AppGridComponent],
@@ -2255,6 +2283,20 @@ describe('a list and the width of its frame', () => {
       expect(getComputedStyle(detail()).position).toBe('sticky');
       expect(getComputedStyle(detail().parentElement as HTMLElement).overflow).toBe('visible');
     });
+
+    it("wraps an empty list's message as any cell's words, inside the width it is given", async () => {
+      await plain([]);
+      const cell = element.querySelector('tr.no-records-row > td') as HTMLElement;
+
+      expect(getComputedStyle(cell).whiteSpace).toBe('normal');
+      expect(declares(['impulse-grid-across'])).not.toContain('text-overflow');
+    });
+
+    it("leaves how an expanded row's detail breaks its words to what it draws", async () => {
+      await withSelectAndExpand();
+
+      expect(declares(['detail-row', 'td'], ['impulse-grid-across'])).toContain('overflow-wrap: normal');
+    });
   });
 
   describe('the loading overlay', () => {
@@ -2699,7 +2741,7 @@ describe('a list and the width of its frame', () => {
         expect(widths()).toEqual([`${name}px`, `${text}px`, '64px', `${changedBy}px`, '66px']);
       });
 
-      it("is never more than the library's one width: a column whose values need more stays at it and cuts them short, as before", async () => {
+      it("is never more than the library's one width: a column whose values need more stays at it and wraps them there", async () => {
         await plain();
         frameIs(phone);
 
@@ -3163,25 +3205,25 @@ describe('a list and the width of its frame', () => {
     });
 
     describe('when a list scrolls', () => {
-      it("a list that fits with every value whole is drawn as it always was, no column of text given a width; at the library's width for each, the room left over is the column's that cuts a value", async () => {
+      it("a list that fits with every value whole is drawn as it always was, no column of text given a width; at the library's width for each, the room left over is the column's whose value does not fit on one line", async () => {
         await plain();
         frameIs(wide);
 
         expect(widths()).toEqual(['', '', '64px', '', '66px']);
         expect(held()).toBe(false);
-        // A frame that holds each column of text at the library's width: Description cuts its
-        // longest value there, so what the frame has over the columns at their narrowest is
-        // Description's. Name and Changed By are held at what they need, and Description,
+        // A frame that holds each column of text at the library's width: Description's longest
+        // value does not fit on one line there, so what the frame has over the columns at their
+        // narrowest is Description's. Name and Changed By are held at what they need, and Description,
         // given no width, takes all that they leave.
         frameIs(columnsAtTheirNarrowest);
         expect(held()).toBe(false);
         expect(widths()).toEqual([`${name}px`, '', '64px', `${changedBy}px`, '66px']);
       });
 
-      it('a list that fits once its columns are as narrow as they need does not scroll: what the frame has over that goes to the column that cuts a value, and the others stay at what they need', async () => {
+      it('a list that fits once its columns are as narrow as they need does not scroll: what the frame has over that goes to the column whose value does not fit on one line, and the others stay at what they need', async () => {
         await plain();
-        // Ten more than the columns need. Description cuts its longest value at its
-        // narrowest: the ten are Description's. Name and Changed By are held at what they
+        // Ten more than the columns need. Description's longest value does not fit on one line
+        // at its narrowest: the ten are Description's. Name and Changed By are held at what they
         // need, and Description is the column given no width, which takes what is left.
         const descriptionTakesTheRest = [`${name}px`, '', '64px', `${changedBy}px`, '66px'];
         frameIs(narrowest + 10);
@@ -3194,8 +3236,8 @@ describe('a list and the width of its frame', () => {
         expect(held()).toBe(false);
         expect(widths()).toEqual(descriptionTakesTheRest);
 
-        // Seventy-eight more, where a third of the frame is the library's width: the value is
-        // still cut there, and the frame's room is still Description's.
+        // Seventy-eight more, where a third of the frame is the library's width: the value
+        // still does not fit on one line there, and the frame's room is still Description's.
         frameIs(narrowest + 78);
         expect(held()).toBe(false);
         expect(widths()).toEqual(descriptionTakesTheRest);
@@ -3207,8 +3249,8 @@ describe('a list and the width of its frame', () => {
           frameIs(width);
           return [held(), widths()];
         };
-        // Description cuts its longest value at its narrowest. In a frame the columns fit it
-        // is the one given no width, and takes what the others leave: nothing over what it
+        // Description's longest value does not fit on one line at its narrowest. In a frame
+        // the columns fit it is the one given no width, and takes what the others leave: nothing over what it
         // needs in the frame that holds them to the pixel, and a pixel in the next.
         const fits: [boolean, string[]] = [false, [`${name}px`, '', '64px', `${changedBy}px`, '66px']];
         const scrolls: [boolean, string[]] = [true, [`${name}px`, `${text}px`, '64px', `${changedBy}px`, '66px']];
@@ -3241,7 +3283,7 @@ describe('a list and the width of its frame', () => {
           expect(withAWidth()).toBe(3);
         };
 
-        // One column that cuts a value at its narrowest, and then two.
+        // One column whose value does not fit on one line at its narrowest, and then two.
         await plain();
         frameIs(wide);
         everyFrameFrom(narrowest);
@@ -3271,16 +3313,19 @@ describe('a list and the width of its frame', () => {
 
     describe('the room a frame has left over', () => {
       // Description's longest value, "Cites a pilot for a sortie flown well.", is thirty-eight
-      // characters: more than the library's width holds, so the column cuts it at its narrowest.
+      // characters: more than the library's width holds, so it does not fit on one line in its
+      // column at its narrowest.
       const whole = cellOf(38);
-      // "Commendations and citations" is twenty-seven: a Name that is cut at its narrowest too.
+      // "Commendations and citations" is twenty-seven: a Name that does not fit on one line at
+      // its narrowest either.
       const longName = cellOf(27);
 
-      it('goes first to the column that cuts a value: in a frame wide enough for every value, every value is whole', async () => {
+      it('goes first to the column whose value does not fit on one line: in a frame wide enough for every value, every value is whole', async () => {
         await plain();
         expect(whole).toBeGreaterThan(text);
         // An equal share of this frame is more than Name and Changed By need and less than
-        // Description does: shared equally, the one column with a value to cut would cut it.
+        // Description does: shared equally, the one column whose value does not fit on one line
+        // would still wrap it.
         // Description and Name keep what they need, and Changed By, the last to share, is
         // given no width and takes what is left, which is what it needs to the pixel.
         frameIs(name + whole + 64 + changedBy + 66);
@@ -3289,13 +3334,13 @@ describe('a list and the width of its frame', () => {
         expect(widths()).toEqual([`${name}px`, `${whole}px`, '64px', '', '66px']);
       });
 
-      it('is shared by two columns that cut a value, the least cut made whole first', async () => {
+      it('is shared by two columns whose values do not fit on one line, the one that lacks least given all it lacks first', async () => {
         await plain([longer, ...rows]);
         expect(longName).toBeGreaterThan(text);
         const bothAtTheirNarrowest = text + text + 64 + changedBy + 66;
 
         // A hundred over: fifty each, and neither is whole. Name is given its fifty, and
-        // Description, the more cut of the two, is given no width and takes what is left.
+        // Description, the one of the two that lacks more, is given no width and takes what is left.
         frameIs(bothAtTheirNarrowest + 100);
         expect(widths()).toEqual([`${text + 50}px`, '', '64px', `${changedBy}px`, '66px']);
         // Two hundred and fifty over: Name lacks 83 and is whole; Description takes the rest.
@@ -3365,8 +3410,8 @@ describe('a list and the width of its frame', () => {
 
       describe('beside a column that draws its list a line each', () => {
         // Groups, the roles each holds a line each, and how many people are in it. "Inspectors
-        // of the far harbor" is twenty-eight characters, a Name the column cuts at its
-        // narrowest. "Harbormaster in sector Bastion", thirty, is the longest line: as a column
+        // of the far harbor" is twenty-eight characters, a Name that does not fit on one line
+        // in its column at its narrowest. "Harbormaster in sector Bastion", thirty, is the longest line: as a column
         // of text it would need more than the library's width as well.
         const groups: RecordData[] = [
           { name: 'Inspectors of the far harbor', roles: ['Harbormaster in sector Bastion', 'Pilot'], members: 2 },
@@ -3377,7 +3422,9 @@ describe('a list and the width of its frame', () => {
         // "Members" is seven characters, more than "2" needs.
         const members = headingOf(7);
         /** The list of groups, its Roles column drawn a line each unless a case says otherwise. */
-        const listOfGroups = async (roles: { lines?: boolean; width?: number } = { lines: true }): Promise<void> => {
+        const listOfGroups = async (
+          roles: { lines?: boolean; width?: number; wraps?: boolean } = { lines: true },
+        ): Promise<void> => {
           const fixture = TestBed.createComponent(AppGridComponent);
           fixture.componentRef.setInput('rowData', groups);
           fixture.componentRef.setInput('columnDefs', [{ id: 'name' }, { id: 'roles', ...roles }, { id: 'members' }]);
@@ -3390,7 +3437,7 @@ describe('a list and the width of its frame', () => {
           lineBox = text - aroundCell;
         };
 
-        it('gives a long line no room of its own: the column that cuts a value is given what it needs, and the column of lines shares what is left as a column that cuts nothing', async () => {
+        it('gives a long line no room of its own: the column whose value does not fit on one line is given what it needs, and the column of lines shares what is left as a column whose values fit does', async () => {
           await listOfGroups();
           expect(groupName).toBeGreaterThan(text);
           expect(longestLine).toBeGreaterThan(text);
@@ -3419,11 +3466,11 @@ describe('a list and the width of its frame', () => {
           expect(widths()).toEqual(['', '', '']);
         });
 
-        it('stays at its narrowest where not every value can be whole: the room goes to the column of text that cuts', async () => {
+        it('stays at its narrowest where not every value can be whole: the room goes to the column of text whose value does not fit on one line', async () => {
           await listOfGroups();
           // Fifty over the columns at their narrowest. Roles and Members keep their narrowest,
-          // and the Name, the one column that cuts a value, takes all fifty: the last to take,
-          // it is given no width and takes what is left.
+          // and the Name, the one column whose value does not fit on one line, takes all fifty:
+          // the last to take, it is given no width and takes what is left.
           frameIs(text + text + members + 50);
 
           expect(held()).toBe(false);
@@ -3457,94 +3504,142 @@ describe('a list and the width of its frame', () => {
           frameIs(3 * longestLine);
           expect(widths()[1]).toBe('285px');
         });
+
+        it('draws a line longer than its column over more lines, and cuts it short in a column marked not to wrap', async () => {
+          await listOfGroups();
+          expect(cells(0)[1].classList.contains('one-line')).toBe(false);
+          // Each item on a line of its own, which wraps as any cell's words do.
+          expect(declares(['cell-line'], ['one-line'])).toContain('display: block');
+          expect(declares(['cell-line'], ['one-line'])).not.toMatch(/overflow/);
+
+          leave();
+          await listOfGroups({ lines: true, wraps: false });
+          expect(cells(0)[1].classList.contains('one-line')).toBe(true);
+          expect(declares(['one-line', 'cell-line'])).toContain('overflow: hidden');
+          expect(declares(['one-line', 'cell-line'])).toContain('text-overflow: ellipsis');
+        });
       });
 
-      describe('beside a column whose words wrap over several lines', () => {
+      describe('a value longer than its column', () => {
         // An audit log's rows: what was done, and why. "Gave the role Briefing clerk for the
-        // whole application" is fifty-four characters, a sentence the What column draws whole
-        // over several lines where it wraps; as a column of one line it would need far more
-        // than the library's width. "Covering the briefing desk", twenty-six, is a Reason the
-        // column cuts at its narrowest.
+        // whole application" is fifty-four characters, a sentence that needs far more than the
+        // library's width on one line. "Covering the briefing desk", twenty-six, is a Reason
+        // that needs more than it too.
         const acts: RecordData[] = [
           { what: 'Gave the role Briefing clerk for the whole application', reason: 'Covering the briefing desk' },
           { what: 'Required a new password', reason: '' },
         ];
         const sentence = cellOf(54);
         const why = cellOf(26);
-        /** The list of acts, its What column wrapping unless a case says otherwise. */
-        const listOfActs = async (what: { wraps?: boolean } = { wraps: true }): Promise<void> => {
+        // Who acted, through an RPC whose name, "GiveCrewSectorGroupRole", is twenty-three
+        // characters: one word that needs more than the library's width. The whole value is
+        // forty-nine.
+        const who = cellOf(49);
+        const word = cellOf(23);
+        /** Draws a list of these columns over these rows, a list of its own: what a column needs only grows. */
+        const listOf = async (rows: RecordData[], columns: ColumnConfig[]): Promise<void> => {
           const fixture = TestBed.createComponent(AppGridComponent);
-          fixture.componentRef.setInput('rowData', acts);
-          fixture.componentRef.setInput('columnDefs', [{ id: 'what', ...what }, { id: 'reason' }]);
+          fixture.componentRef.setInput('rowData', rows);
+          fixture.componentRef.setInput('columnDefs', columns);
           element = fixture.nativeElement as HTMLElement;
           detect = (): void => fixture.detectChanges();
           give = (name, value): void => fixture.componentRef.setInput(name, value);
           leave = (): void => fixture.destroy();
           await settle(fixture);
         };
+        /** The list of acts, its What column declaring what a case gives it. */
+        const listOfActs = async (what: Partial<ColumnConfig>): Promise<void> => {
+          await listOf(acts, [{ id: 'what', ...what }, { id: 'reason' }] as ColumnConfig[]);
+        };
+        /** The list of who acted and why, its Who column declaring what a case gives it. */
+        const listOfWho = async (whoAs: Partial<ColumnConfig>): Promise<void> => {
+          await listOf(
+            [{ who: 'governor, through the RPC GiveCrewSectorGroupRole', reason: 'Covering the briefing desk' }],
+            [{ id: 'who', ...whoAs }, { id: 'reason' }] as ColumnConfig[],
+          );
+        };
 
-        it('draws a long text whole over as many lines as its words take, and gives it no room of its own', async () => {
-          await listOfActs();
+        it('wraps a cell unless its column says not', async () => {
+          for (const what of [{}, { wraps: true }]) {
+            await listOfActs(what);
+            const cell = cells(0)[0];
+            expect(cell.textContent?.trim()).toBe('Gave the role Briefing clerk for the whole application');
+            expect(getComputedStyle(cell).whiteSpace).toBe('normal');
+            expect(getComputedStyle(cell).textOverflow).not.toBe('ellipsis');
+            expect([cell.classList.contains('wraps'), cell.classList.contains('one-line')]).toEqual([false, false]);
+            leave();
+          }
+          await listOfActs({});
+          expect(declares(['impulse-grid-table', 'td'], ['th', 'one-line'])).toContain('overflow-wrap: anywhere');
+          leave();
+
+          await listOfActs({ wraps: false });
+          for (const row of [0, 1]) {
+            const [what, reason] = cells(row);
+            expect(what.classList.contains('one-line')).toBe(true);
+            expect(getComputedStyle(what).whiteSpace).toBe('nowrap');
+            expect(getComputedStyle(what).textOverflow).toBe('ellipsis');
+            expect(reason.classList.contains('one-line')).toBe(false);
+            expect(getComputedStyle(reason).whiteSpace).toBe('normal');
+          }
+        });
+
+        it('moves none of the room a frame has left over by either option', async () => {
           expect(sentence).toBeGreaterThan(text);
           expect(why).toBeGreaterThan(text);
-          // An equal share of the frame holds the Reason whole and not the sentence on one
-          // line. The sentence asks no room of its own: no column is given a width.
-          frameIs(700);
+          // Room for both on one line, and an equal share of it holds the Reason and not the
+          // sentence: the What is given what its sentence needs on one line, and the Reason,
+          // given no width, takes the rest.
+          expect(sentence + why).toBeLessThan(700);
           expect(700 / 2).toBeGreaterThan(why);
           expect(700 / 2).toBeLessThan(sentence);
+          for (const what of [{}, { wraps: true }, { wraps: false }, { wholeWords: true }]) {
+            await listOfActs(what);
+            frameIs(700);
 
-          expect(held()).toBe(false);
-          expect(widths()).toEqual(['', '']);
-          const cell = cells(0)[0];
-          expect(cell.textContent?.trim()).toBe('Gave the role Briefing clerk for the whole application');
-          expect(getComputedStyle(cell).whiteSpace).toBe('normal');
-          expect(declares(['td', 'wraps'])).toContain('overflow-wrap: anywhere');
+            expect(held()).toBe(false);
+            expect(widths(), JSON.stringify(what)).toEqual([`${sentence}px`, '']);
+            leave();
+          }
         });
 
-        it('leaves a column without it cut short on one line, and given the room first: the column that wraps keeps its narrowest', async () => {
-          await listOfActs();
-          // Fifty over the columns at their narrowest. The Reason, the one column that cuts a
-          // value, takes all fifty: the last to take, it is given no width and takes what is
-          // left. The What keeps the library's width and wraps there.
-          frameIs(text + text + 50);
-
-          expect(held()).toBe(false);
-          expect(widths()).toEqual([`${text}px`, '']);
-          const reason = cells(0)[1];
-          expect(reason.textContent?.trim()).toBe('Covering the briefing desk');
-          expect(getComputedStyle(reason).whiteSpace).toBe('nowrap');
-          expect(getComputedStyle(reason).textOverflow).toBe('ellipsis');
-        });
-
-        it('is at least as wide as its longest word while the frame has room, so no word is broken', async () => {
-          // Who acted, through an RPC whose name, "GiveCrewSectorGroupRole", is twenty-three
-          // characters: one word that needs more than the library's width.
-          const word = cellOf(23);
-          const fixture = TestBed.createComponent(AppGridComponent);
-          fixture.componentRef.setInput('rowData', [
-            { who: 'governor, through the RPC GiveCrewSectorGroupRole', reason: 'Covering the briefing desk' },
-          ]);
-          fixture.componentRef.setInput('columnDefs', [{ id: 'who', wraps: true }, { id: 'reason' }]);
-          element = fixture.nativeElement as HTMLElement;
-          detect = (): void => fixture.detectChanges();
-          leave = (): void => fixture.destroy();
-          await settle(fixture);
+        it("makes its column no wider for a word longer than the library's width", async () => {
+          expect(who).toBeGreaterThan(text);
           expect(word).toBeGreaterThan(text);
-          // Fifty over the word and the Reason at its narrowest: the column that wraps keeps
-          // what its longest word needs, and the Reason, which cuts, takes what is left.
-          frameIs(word + text + 50);
+          for (const whoAs of [{}, { wraps: true }]) {
+            // A phone 360 wide: the columns do not fit at the library's width, and the frame scrolls.
+            await listOfWho(whoAs);
+            frameIs(smallPhone);
 
-          expect(held()).toBe(false);
-          expect(widths()).toEqual([`${word}px`, '']);
-          expect(cells(0)[0].textContent?.trim()).toBe('governor, through the RPC GiveCrewSectorGroupRole');
+            expect(widths(), JSON.stringify(whoAs)).toEqual([`${text}px`, `${text}px`]);
+            expect(table().style.minWidth).toBe(`${2 * text}px`);
+            expect(cells(0)[0].textContent?.trim()).toBe('governor, through the RPC GiveCrewSectorGroupRole');
+            leave();
+          }
         });
 
-        it('is a rule of the column: the same column drawn on one line asks what its sentence needs', async () => {
-          await listOfActs({});
-          frameIs(700);
+        it('makes its column as wide as its longest word where the column keeps its words whole', async () => {
+          await listOfWho({ wholeWords: true });
+          frameIs(smallPhone);
 
-          expect(widths()).toEqual([`${sentence}px`, '']);
-          expect(getComputedStyle(cells(0)[0]).whiteSpace).toBe('nowrap');
+          expect(widths()).toEqual([`${word}px`, `${text}px`]);
+          expect(table().style.minWidth).toBe(`${word + text}px`);
+        });
+
+        it('makes a column that keeps its words whole no wider than its frame: a word longer than that still breaks', async () => {
+          await listOfWho({ wholeWords: true });
+          frameIs(200);
+
+          expect(word).toBeGreaterThan(200);
+          expect(widths()).toEqual(['200px', `${text}px`]);
+        });
+
+        it('keeps the words whole and the cells on one line where a column sets both options', async () => {
+          await listOfWho({ wholeWords: true, wraps: false });
+          frameIs(smallPhone);
+
+          expect(widths()).toEqual([`${word}px`, `${text}px`]);
+          expect(cells(0)[0].classList.contains('one-line')).toBe(true);
         });
       });
     });
@@ -4116,14 +4211,14 @@ describe('a list and the width of its frame', () => {
     describe('a text drawn over several lines', () => {
       /** "Covers the desk": fifteen characters, three words. */
       const desk = cellOf(15);
-      /** A list whose What column wraps its words, holding these values, beside a Reason column with none. */
+      /** A list holding these values in its What column, beside a Reason column that holds none. */
       const listOf = async (values: string[]): Promise<void> => {
         const fixture = TestBed.createComponent(AppGridComponent);
         fixture.componentRef.setInput(
           'rowData',
           values.map((what) => ({ what, reason: '' })),
         );
-        fixture.componentRef.setInput('columnDefs', [{ id: 'what', wraps: true }, { id: 'reason' }]);
+        fixture.componentRef.setInput('columnDefs', [{ id: 'what' }, { id: 'reason' }]);
         element = fixture.nativeElement as HTMLElement;
         detect = (): void => fixture.detectChanges();
         give = (name, value): void => fixture.componentRef.setInput(name, value);
@@ -4187,11 +4282,7 @@ describe('a list and the width of its frame', () => {
       it('reads a line of a cell drawn a line each, itself drawn over two lines, by what the line needs on one', async () => {
         const fixture = TestBed.createComponent(AppGridComponent);
         fixture.componentRef.setInput('rowData', [{ name: 'Ada', roles: ['Reader', 'Deck warden'] }]);
-        fixture.componentRef.setInput('columnDefs', [
-          { id: 'name' },
-          { id: 'roles', lines: true, wraps: true },
-          { id: 'more' },
-        ]);
+        fixture.componentRef.setInput('columnDefs', [{ id: 'name' }, { id: 'roles', lines: true }, { id: 'more' }]);
         element = fixture.nativeElement as HTMLElement;
         detect = (): void => fixture.detectChanges();
         await settle(fixture);

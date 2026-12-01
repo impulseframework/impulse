@@ -326,7 +326,11 @@
                     }
                   </td>
                 } @else if (col.iconConfig) {
-                  <td class="data-col icon-col" [class.first-col]="$first" [style.width.px]="widthFor(col)">
+                  <td
+                    class="data-col icon-col"
+                    [class.first-col]="$first"
+                    [class.one-line]="col.wraps === false"
+                    [style.width.px]="widthFor(col)">
                     @if (row[iconKeyOf(col)]; as icon) {
                       <mat-icon
                         class="cell-icon"
@@ -346,7 +350,7 @@
                   <td
                     class="data-col"
                     [class.first-col]="$first"
-                    [class.wraps]="col.wraps"
+                    [class.one-line]="col.wraps === false"
                     [style.width.px]="widthFor(col)">
                     @if (row[col.id] === true) {
                       <mat-icon class="cell-yes" role="img" aria-hidden="false" aria-label="Yes">check</mat-icon>

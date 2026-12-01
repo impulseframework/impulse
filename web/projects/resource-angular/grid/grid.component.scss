@@ -80,10 +80,20 @@
     padding: 8px 12px;
     text-align: left;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     border-right: 1px solid var(--mat-sys-outline-variant, #eee);
     border-bottom: 1px solid var(--mat-sys-outline-variant, #eee);
+  }
+
+  // A cell's words are drawn over as many lines as they take, and the row grows to fit; a
+  // word longer than the column breaks at its edge.
+  td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  th {
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   // The component gives the two their widths, which it also places the held columns by.
@@ -100,11 +110,11 @@
     overflow: visible;
   }
 
-  // A column whose words wrap (wraps): its cells are drawn over as many lines as their
-  // words take, and the row grows to fit; a word longer than the column breaks.
-  td.wraps {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  // The cell of a column marked not to wrap (`wraps: false`): one line, and a text wider
+  // than the column ends in an ellipsis.
+  td.one-line {
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 
@@ -533,7 +543,6 @@ $held-header-layer: 6;
   left: 0;
   box-sizing: border-box;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .virtual-scroll-spacer td {
@@ -557,6 +566,7 @@ $held-header-layer: 6;
   padding: 0;
   overflow: visible;
   white-space: normal;
+  overflow-wrap: normal;
   background-color: var(--mat-sys-surface, #fff);
 
   > .impulse-grid-across {
@@ -650,9 +660,13 @@ a[mat-icon-button] {
   outline-offset: -2px;
 }
 
-/* A list drawn a line each: every item on a line of its own, cut short like any cell. */
+/* A list drawn a line each: every item on a line of its own, which wraps like any cell. */
 .data-col .cell-line {
   display: block;
+}
+
+/* In a column marked not to wrap each line is cut short, as the cell would be. */
+.data-col.one-line .cell-line {
   overflow: hidden;
   text-overflow: ellipsis;
 }
