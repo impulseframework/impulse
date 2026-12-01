@@ -36,6 +36,10 @@ func auditLogFiles(t *testing.T) []string {
 // of the record's columns, at the commit's time, where the schema holds it, and no rows
 // and no write where it does not.
 func Test_prepareIdentity_auditLog(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

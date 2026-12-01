@@ -15,6 +15,10 @@ import (
 // where the request names none.
 // An auth whose directory writes the roles gives none by hand, and is written no list.
 func Test_prepareIdentity_givableRoles(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	r := identityFixtureGenerator(t, slices.Concat(crewEveryTable, crewGroupTables, membersIdentityTables)...)
@@ -69,6 +73,10 @@ func Test_prepareIdentity_givableRoles(t *testing.T) {
 // the methods ask for the tenant before the role. The auth keeps no groups here, so the
 // list takes no group.
 func Test_prepareIdentity_givableRolesWithTenants(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	r := identityFixtureGenerator(t, slices.Concat(crewEveryTable, membersIdentityTables)...)

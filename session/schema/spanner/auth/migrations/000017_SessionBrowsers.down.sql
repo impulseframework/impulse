@@ -1,1 +1,0 @@
-ALTER TABLE Sessions DROP COLUMN Browser;

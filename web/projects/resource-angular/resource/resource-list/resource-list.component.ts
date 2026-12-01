@@ -106,6 +106,7 @@ import {
   deniedSearchFields,
   searchDeniedHint,
   listableFieldsOf,
+  piiFieldNames,
   RefusedSearchFields,
   refusedSearchFields,
   searchedFields,
@@ -145,10 +146,13 @@ import {
 } from './name-columns';
 import {
   addressWrittenState,
-  filterParam,
+  entryFilters,
+  entryFiltersState,
+  fragmentFilters,
   readAddressFilter,
   sameFilters,
   standingFilters,
+  withFragmentFilters,
   writeAddressFilter,
 } from './address-filters';
 import { acrossTenantsLinkKey, refuseAcrossTenantsConfig, tenantLink, tenantWord } from './across-tenants';
@@ -267,7 +271,7 @@ export class ResourceListComponent implements OnInit {
    * Whether this list keeps its column filters in the page's address: the list the page
    * is built on, handed the route's own config. A list under a row, under another list, or
    * mounted by a component with a config of its own keeps its filters to itself, since two
-   * lists cannot share one parameter.
+   * lists cannot share one address.
    */
   private readonly ownsAddress = computed(
     () => this.isRootList() !== false && this.routeConfig()?.parentConfig === this.config(),
@@ -380,6 +384,11 @@ export class ResourceListComponent implements OnInit {
 
   /** The listed resource's metadata: the rows, columns, and keys the table shows. */
   meta = computed(() => this.resourceMeta(this.config().primaryResource));
+  /**
+   * The fields and the name fields the metadata marks PII: a column filter on one is kept
+   * in the page's history entry, never in its address (navigateToFilters).
+   */
+  private readonly piiFields = computed(() => piiFieldNames(this.meta()));
   /**
    * The resource the page's writes go to and whose form it builds: the metadata's
    * rowsOf when the list is a view declaring its table, else the listed resource.
@@ -753,14 +762,21 @@ export class ResourceListComponent implements OnInit {
   /**
    * The link the list draws under its rows (ListViewConfigOptions.more), asked with the row
    * the list is under: its words, the page it opens with the tenant put in as a row's link
-   * has it, and its query parameters. Nothing where the page names none or it answers none.
+   * has it, its query parameters, and its fragment and navigation state (filterLink).
+   * Nothing where the page names none or it answers none.
    */
   moreLink = computed(() => {
     const link = this.config().more?.(this.relatedData());
     if (!link) {
       return undefined;
     }
-    return { label: link.label, route: '/' + this.resolvePageRoute(link.route), queryParams: link.queryParams ?? {} };
+    return {
+      label: link.label,
+      route: '/' + this.resolvePageRoute(link.route),
+      queryParams: link.queryParams ?? {},
+      fragment: link.fragment,
+      state: link.state,
+    };
   });
 
   /**
@@ -1074,40 +1090,77 @@ export class ResourceListComponent implements OnInit {
     this.writeAddress();
   }
 
-  /** The `filter` values of the page's address as it is now, one a filter. */
+  /** The filters of the page's address as it is now, from its fragment, one a filter. */
   private addressFilterValues(): string[] {
-    return this.router.parseUrl(this.router.url).queryParamMap.getAll(filterParam);
+    return fragmentFilters(this.router.parseUrl(this.router.url).fragment);
   }
 
   /**
-   * Takes the column filters from the page's address: on the page's opening, and after
-   * each navigation while the list stands (Back and Forward, a link to the page it is on,
-   * the menu entry of its own page). An address that names no filter opens the list on
-   * the page's own filters (opensWith), unless it is the address the list wrote itself
-   * (written), which says the person cleared every filter (takeOpening). An address that
-   * already says the filters the list holds changes nothing, the notice of a filter left
-   * out among it. Otherwise the list holds the filters of the address it can show the
-   * person (standingFilters); where one was left out, it says so above its rows and writes
-   * the address it does show.
+   * The filters a navigation asks for from its state (entryFiltersState): the navigation
+   * under way while the router announces its end or its skip, else the one that brought
+   * the page. At a skipped navigation that is the skipped one, which names what is asked
+   * for; everywhere else it is the navigation that wrote the entry.
+   */
+  private askedEntryFilters(): string[] {
+    return entryFilters((this.router.currentNavigation() ?? this.router.lastSuccessfulNavigation())?.extras.state);
+  }
+
+  /**
+   * The filters the page's history entry holds: those of the last navigation that ended,
+   * since a skipped navigation changes no entry.
+   */
+  private heldEntryFilters(): string[] {
+    return entryFilters(this.router.lastSuccessfulNavigation()?.extras.state);
+  }
+
+  /** The texts of these filters, as an address carries them: those on fields that are not PII, and those on PII fields. */
+  private filterTexts(filters: readonly ColumnFilter[]): { ordinary: string[]; kept: string[] } {
+    const pii = this.piiFields();
+    return {
+      ordinary: filters.filter((filter) => !pii.has(filter.field)).map(writeAddressFilter),
+      kept: filters.filter((filter) => pii.has(filter.field)).map(writeAddressFilter),
+    };
+  }
+
+  /**
+   * Takes the column filters from the page's address and its history entry: on the page's
+   * opening, and after each navigation while the list stands (a reload, Back and Forward,
+   * a link to the page it is on, the menu entry of its own page). The address's fragment
+   * names the filters on fields that are not PII; the navigation's state names those on
+   * PII fields (askedEntryFilters). Where neither names one, the list opens on the page's
+   * own filters (opensWith), unless the address is the one the list wrote itself
+   * (written), which says the person cleared every filter (takeOpening). An address and
+   * a state that already say the filters the list holds change nothing, the notice of a
+   * filter left out among it. Otherwise the list holds the filters asked that it can show
+   * the person (standingFilters), the fragment's first, then the state's; a filter the
+   * fragment names on a PII field is not taken, since such a filter is kept in the history
+   * entry alone. Where one was left out, the list says so above its rows, and it writes
+   * the address and the entry it does show.
    */
   private takeAddress(written = false): void {
     const values = this.addressFilterValues();
-    const opening = values.length === 0 && !written ? this.openingFilters() : [];
+    const kept = this.askedEntryFilters();
+    const opening = values.length === 0 && kept.length === 0 && !written ? this.openingFilters() : [];
     if (opening.length > 0) {
       this.takeOpening(opening);
       return;
     }
     const held = this.store.columnFilters();
-    if (sameTexts(values, held.map(writeAddressFilter))) {
+    const heldTexts = this.filterTexts(held);
+    if (sameTexts(values, heldTexts.ordinary) && sameTexts(kept, heldTexts.kept)) {
       return;
     }
-    const read = values.map(readAddressFilter).filter((filter): filter is ColumnFilter => filter !== undefined);
-    const standing = this.standing(read);
+    const pii = this.piiFields();
+    const read = (texts: readonly string[]): ColumnFilter[] =>
+      texts.map(readAddressFilter).filter((filter): filter is ColumnFilter => filter !== undefined);
+    const asked = [...read(values).filter((filter) => !pii.has(filter.field)), ...read(kept)];
+    const standing = this.standing(asked);
     if (!sameFilters(standing, held)) {
       this.store.columnFilters.set(standing);
     }
-    this.filtersLeftOut.set(read.length !== values.length || !sameFilters(standing, read));
-    if (!sameTexts(values, standing.map(writeAddressFilter))) {
+    this.filtersLeftOut.set(asked.length < values.length + kept.length || !sameFilters(standing, asked));
+    const standingTexts = this.filterTexts(standing);
+    if (!sameTexts(values, standingTexts.ordinary) || !sameTexts(kept, standingTexts.kept)) {
       this.writeAddress();
     }
   }
@@ -1158,28 +1211,32 @@ export class ResourceListComponent implements OnInit {
   }
 
   /**
-   * Replaces the page's address with one whose `filter` values are the list's column
-   * filters as written, the parameter absent when there are none, and with no `run`, which
-   * the list took when the address came (takeRun); every other query parameter and the
-   * fragment kept; and marks the navigation as the list's own write (addressWrittenState),
-   * so the end of it is not taken for an address that names no filter. An address that
-   * already says them is left as it is.
+   * Replaces the page's address and its history entry with ones that say the list's
+   * column filters: the filters on fields that are not PII in the address's fragment
+   * (withFragmentFilters), its other parts kept, and those on PII fields in the entry's
+   * state alone (entryFiltersState), never in the address. The address loses `run`, which
+   * the list took when the address came (takeRun), and keeps every other query parameter.
+   * The navigation is marked as the list's own write (addressWrittenState), so the end of
+   * it is not taken for an address that names no filter, and is asked to run where the
+   * address stays as it is, since a PII filter changes the entry alone. An address and an
+   * entry that already say the filters are left as they are.
    */
   private navigateToFilters(): void {
     const tree = this.router.parseUrl(this.router.url);
-    const values = this.store.columnFilters().map(writeAddressFilter);
-    if (sameTexts(tree.queryParamMap.getAll(filterParam), values) && !tree.queryParamMap.has(runParam)) {
+    const { ordinary, kept } = this.filterTexts(this.store.columnFilters());
+    if (
+      sameTexts(fragmentFilters(tree.fragment), ordinary) &&
+      sameTexts(this.heldEntryFilters(), kept) &&
+      !tree.queryParamMap.has(runParam)
+    ) {
       return;
     }
-    const params = Object.fromEntries(
-      Object.entries(tree.queryParams).filter(([name]) => name !== filterParam && name !== runParam),
-    );
-    if (values.length > 0) {
-      params[filterParam] = values;
-    }
-    void this.router.navigateByUrl(new UrlTree(tree.root, params, tree.fragment), {
+    const params = Object.fromEntries(Object.entries(tree.queryParams).filter(([name]) => name !== runParam));
+    void this.router.navigateByUrl(new UrlTree(tree.root, params, withFragmentFilters(tree.fragment, ordinary)), {
       replaceUrl: true,
-      state: { [addressWrittenState]: true },
+      onSameUrlNavigation: 'reload',
+      state:
+        kept.length > 0 ? { [addressWrittenState]: true, [entryFiltersState]: kept } : { [addressWrittenState]: true },
     });
   }
 
@@ -1208,8 +1265,10 @@ export class ResourceListComponent implements OnInit {
    * is made here, not left for the end of the next one.
    *
    * A navigation the router skips, since it brings the address the page is at, is taken
-   * too where the page opens with filters of its own: the page's own menu entry after the
-   * person cleared every filter opens the list on them again.
+   * too, with the state it carries, and a write is then asked for: the page's own menu
+   * entry lets go of a PII filter the person set, as it lets go of any other, and after the
+   * person cleared every filter it opens the list on the page's own filters again. The
+   * router still holds the skipped navigation, so that write waits and is made here.
    */
   private navigationOver(event: RouterEvent): void {
     if (event instanceof NavigationCancel && event.code === NavigationCancellationCode.SupersededByNewNavigation) {
@@ -1221,8 +1280,9 @@ export class ResourceListComponent implements OnInit {
     if (!this.addressWriteWaiting && event instanceof NavigationEnd) {
       this.takeAddress(this.listWroteAddress());
     }
-    if (!this.addressWriteWaiting && event instanceof NavigationSkipped && this.openingFilters().length > 0) {
+    if (!this.addressWriteWaiting && event instanceof NavigationSkipped) {
       this.takeAddress();
+      this.writeAddress();
     }
     if (this.addressWriteWaiting) {
       this.addressWriteWaiting = false;

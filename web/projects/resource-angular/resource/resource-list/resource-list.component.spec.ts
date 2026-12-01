@@ -1,8 +1,9 @@
+import { Location, PlatformLocation } from '@angular/common';
 import { ApplicationRef, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { firstValueFrom } from 'rxjs';
+import { filter, firstValueFrom } from 'rxjs';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import {
   ApiDescriptor,
   ClientBase,
@@ -18,7 +19,7 @@ import {
 } from '@impulseframework/resource';
 import { scriptedTransport, ScriptedTransport } from '@impulseframework/resource/testing';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
-import { AppGridComponent } from '@impulseframework/resource-angular/grid';
+import { AppGridComponent, ColumnFilter } from '@impulseframework/resource-angular/grid';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
 import { registerResourcePage, registerRowPage } from '@impulseframework/resource-angular/resource-nav';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
@@ -43,6 +44,7 @@ import {
   deleteQuestion,
   DeleteResourceConfirmationModalComponent,
 } from '../delete-resource-confirmation-modal/delete-resource-confirmation-modal.component';
+import { fragmentFilters } from './address-filters';
 import { ResourceListComponent } from './resource-list.component';
 
 // The list page over a key-less resource: the whole list as one page, every row identified
@@ -2232,6 +2234,9 @@ describe('ResourceListComponent', () => {
       const router = TestBed.inject(Router);
       return router.parseUrl(router.url);
     };
+    /** What the page's history entry holds under the list's key, as the last navigation that ended wrote it. */
+    const entryHeld = (): unknown =>
+      TestBed.inject(Router).lastSuccessfulNavigation()?.extras.state?.['impulseListFilters'];
     const leftOutNotice = (): string | undefined =>
       (fixture.nativeElement as HTMLElement)
         .querySelector('.impulse-resource-list-filters-left-out[role="status"] .impulse-resource-list-notice-words')
@@ -2248,33 +2253,33 @@ describe('ResourceListComponent', () => {
     };
 
     it('opened at an address naming a filter it offers, asks once with it, holds it in its column, and says nothing', async () => {
-      await open('/?filter=homePort:eq:Anvil');
+      await open('/#filter=homePort:eq:Anvil');
       expect(shipsFilters()).toEqual(['homePort:eq:Anvil']);
       expect(grid().filters()).toEqual([{ field: 'homePort', operator: 'eq', value: 'Anvil' }]);
       expect(leftOutNotice()).toBeUndefined();
     });
 
     it('opened at an address naming a filter on a field no column shows, leaves it out, says so, and writes the address it shows', async () => {
-      await open('/?filter=homePort:eq:Anvil&filter=registry:eq:Civil');
+      await open('/#filter=homePort:eq:Anvil&filter=registry:eq:Civil');
       expect(shipsFilters()).toEqual(['homePort:eq:Anvil']);
-      expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+      expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
       expect(TestBed.inject(Router).lastSuccessfulNavigation()?.extras.replaceUrl).toBe(true);
       // The list's own rewrite of the address leaves the notice standing.
       expect(leftOutNotice()).toBe(leftOutWords);
     });
 
-    it("writes a commit into the address in place, and a cleared filter takes the parameter away, the address's others kept", async () => {
+    it("writes a commit into the address's fragment in place, and a cleared filter takes it away, the address's others kept", async () => {
       await open('/?tab=2');
       const router = TestBed.inject(Router);
       fixture.componentInstance.onFilterChange([{ field: 'homePort', operator: 'eq', value: 'Anvil' }]);
       await settle();
-      expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+      expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
       expect(address().queryParamMap.get('tab')).toBe('2');
       expect(router.lastSuccessfulNavigation()?.extras.replaceUrl).toBe(true);
 
       fixture.componentInstance.onFilterChange([]);
       await settle();
-      expect(address().queryParamMap.has('filter')).toBe(false);
+      expect(fragmentFilters(address().fragment)).toEqual([]);
       expect(address().queryParamMap.get('tab')).toBe('2');
       expect(router.lastSuccessfulNavigation()?.extras.replaceUrl).toBe(true);
     });
@@ -2291,16 +2296,16 @@ describe('ResourceListComponent', () => {
     it('takes a navigation to its page with another filter, and asks nothing for the address it already shows', async () => {
       await open('/');
       const router = TestBed.inject(Router);
-      await router.navigateByUrl('/?filter=statusId:in:docked,in_refit');
+      await router.navigateByUrl('/#filter=statusId:in:docked,in_refit');
       await settle();
       expect(fixture.componentInstance.store.columnFilters()).toEqual([
         { field: 'statusId', operator: 'in', value: 'docked,in_refit' },
       ]);
       expect(shipsFilters()).toEqual([null, 'statusId:in:(docked,in_refit)']);
 
-      await router.navigateByUrl('/?filter=statusId:in:docked,in_refit');
+      await router.navigateByUrl('/#filter=statusId:in:docked,in_refit');
       await settle();
-      await router.navigateByUrl('/?filter=statusId:in:docked,in_refit&tab=1');
+      await router.navigateByUrl('/?tab=1#filter=statusId:in:docked,in_refit');
       await settle();
       expect(shipsFilters()).toEqual([null, 'statusId:in:(docked,in_refit)']);
     });
@@ -2308,17 +2313,17 @@ describe('ResourceListComponent', () => {
     it('takes a navigation to its page naming a filter it leaves out: says so, writes the address it shows at once, and takes the navigation after it', async () => {
       await open('/');
       const router = TestBed.inject(Router);
-      await router.navigateByUrl('/?filter=registry:eq:Civil');
+      await router.navigateByUrl('/#filter=registry:eq:Civil');
       await settle();
       expect(leftOutNotice()).toBe(leftOutWords);
-      expect(address().queryParamMap.has('filter')).toBe(false);
+      expect(fragmentFilters(address().fragment)).toEqual([]);
 
-      await router.navigateByUrl('/?filter=homePort:eq:Anvil');
+      await router.navigateByUrl('/#filter=homePort:eq:Anvil');
       await settle();
       expect(fixture.componentInstance.store.columnFilters()).toEqual([
         { field: 'homePort', operator: 'eq', value: 'Anvil' },
       ]);
-      expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+      expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
       expect(leftOutNotice()).toBeUndefined();
     });
 
@@ -2328,11 +2333,11 @@ describe('ResourceListComponent', () => {
         { primaryResource: ships, listColumns: [{ id: 'name' as FieldName }, { id: 'dutyRole' as FieldName }] },
         [{ id: 's-1', name: 'Kestrel', dutyRole: 'Quartermaster' }],
       );
-      await TestBed.inject(Router).navigateByUrl('/?filter=dutyRole:eq:Quartermaster');
+      await TestBed.inject(Router).navigateByUrl('/#filter=dutyRole:eq:Quartermaster');
       fixture.detectChanges();
       await settle();
       expect(shipsFilters()).toEqual(['dutyRole:eq:Quartermaster']);
-      expect(address().queryParamMap.getAll('filter')).toEqual(['dutyRole:eq:Quartermaster']);
+      expect(fragmentFilters(address().fragment)).toEqual(['dutyRole:eq:Quartermaster']);
       expect(leftOutNotice()).toBeUndefined();
     });
 
@@ -2351,21 +2356,21 @@ describe('ResourceListComponent', () => {
     };
     it('opened at an address filtering a column of named values by one it names, asks once with it, keeps it, and says nothing', async () => {
       await create(registries, rows);
-      await TestBed.inject(Router).navigateByUrl('/?filter=registry:eq:civil');
+      await TestBed.inject(Router).navigateByUrl('/#filter=registry:eq:civil');
       fixture.detectChanges();
       await settle();
       expect(shipsFilters()).toEqual(['registry:eq:civil']);
-      expect(address().queryParamMap.getAll('filter')).toEqual(['registry:eq:civil']);
+      expect(fragmentFilters(address().fragment)).toEqual(['registry:eq:civil']);
       expect(leftOutNotice()).toBeUndefined();
     });
 
     it('opened at an address filtering a column of named values by one it does not name, leaves it out and says so', async () => {
       await create(registries, rows);
-      await TestBed.inject(Router).navigateByUrl('/?filter=registry:eq:pirate');
+      await TestBed.inject(Router).navigateByUrl('/#filter=registry:eq:pirate');
       fixture.detectChanges();
       await settle();
       expect(shipsFilters()).toEqual([null]);
-      expect(address().queryParamMap.has('filter')).toBe(false);
+      expect(fragmentFilters(address().fragment)).toEqual([]);
       expect(leftOutNotice()).toBe(leftOutWords);
     });
 
@@ -2382,32 +2387,32 @@ describe('ResourceListComponent', () => {
         await openWith(opening, '/?tab=2');
         expect(shipsFilters()).toEqual(['homePort:eq:Anvil']);
         expect(grid().filters()).toEqual([{ field: 'homePort', operator: 'eq', value: 'Anvil' }]);
-        expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+        expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
         expect(address().queryParamMap.get('tab')).toBe('2');
         expect(TestBed.inject(Router).lastSuccessfulNavigation()?.extras.replaceUrl).toBe(true);
         expect(leftOutNotice()).toBeUndefined();
       });
 
       it('opened at an address naming filters, holds those and not its own', async () => {
-        await openWith(opening, '/?filter=statusId:eq:docked');
+        await openWith(opening, '/#filter=statusId:eq:docked');
         expect(shipsFilters()).toEqual(['statusId:eq:docked']);
         expect(fixture.componentInstance.store.columnFilters()).toEqual([
           { field: 'statusId', operator: 'eq', value: 'docked' },
         ]);
-        expect(address().queryParamMap.getAll('filter')).toEqual(['statusId:eq:docked']);
+        expect(fragmentFilters(address().fragment)).toEqual(['statusId:eq:docked']);
       });
 
       it('holds what the person sets, and, every filter cleared, lists every row with no filter in the address', async () => {
         await openWith(opening, '/');
         fixture.componentInstance.onFilterChange([{ field: 'statusId', operator: 'eq', value: 'docked' }]);
         await settle();
-        expect(address().queryParamMap.getAll('filter')).toEqual(['statusId:eq:docked']);
+        expect(fragmentFilters(address().fragment)).toEqual(['statusId:eq:docked']);
 
         fixture.componentInstance.onFilterChange([]);
         await settle();
         await settle();
         expect(fixture.componentInstance.store.columnFilters()).toEqual([]);
-        expect(address().queryParamMap.has('filter')).toBe(false);
+        expect(fragmentFilters(address().fragment)).toEqual([]);
         expect(shipsFilters()).toEqual(['homePort:eq:Anvil', 'statusId:eq:docked', null]);
       });
 
@@ -2423,7 +2428,7 @@ describe('ResourceListComponent', () => {
         expect(fixture.componentInstance.store.columnFilters()).toEqual([
           { field: 'homePort', operator: 'eq', value: 'Anvil' },
         ]);
-        expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+        expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
 
         // Cleared again, the page's own menu entry brings the very address the list wrote.
         fixture.componentInstance.onFilterChange([]);
@@ -2433,7 +2438,7 @@ describe('ResourceListComponent', () => {
         expect(fixture.componentInstance.store.columnFilters()).toEqual([
           { field: 'homePort', operator: 'eq', value: 'Anvil' },
         ]);
-        expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+        expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
       });
 
       it('leaves out a filter of its own it cannot show the person, and says nothing', async () => {
@@ -2448,13 +2453,13 @@ describe('ResourceListComponent', () => {
           '/',
         );
         expect(shipsFilters()).toEqual(['homePort:eq:Anvil']);
-        expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+        expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
         expect(leftOutNotice()).toBeUndefined();
       });
     });
 
     it("takes the notice away at the person's next commit", async () => {
-      await open('/?filter=registry:eq:Civil');
+      await open('/#filter=registry:eq:Civil');
       expect(leftOutNotice()).toBe(leftOutWords);
       fixture.componentInstance.onFilterChange([{ field: 'homePort', operator: 'eq', value: 'Anvil' }]);
       await settle();
@@ -2469,7 +2474,7 @@ describe('ResourceListComponent', () => {
       expect(await elsewhere).toBe(true);
       await settle();
       expect(address().queryParamMap.get('tab')).toBe('9');
-      expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+      expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
     });
 
     it('writes a commit made while a navigation is on its way that another supersedes once that other ends, never canceling it', async () => {
@@ -2482,7 +2487,198 @@ describe('ResourceListComponent', () => {
       expect(await superseded).toBe(false);
       await settle();
       expect(address().queryParamMap.get('tab')).toBe('9');
-      expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+      expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
+    });
+
+    describe('keeps a filter on a field the metadata marks PII in the history entry alone', () => {
+      // A client's name is filtered alone; its contact email is PII, and filtered by
+      // "contains" alone, a match the metadata lists.
+      const clientOptions = {
+        primaryResource: clients,
+        listColumns: [{ id: 'name' as FieldName }, { id: 'contactEmail' as FieldName }],
+      };
+      const clientRows = [{ id: 'c-1', name: 'Meridian', contactEmail: 'ops@example.test' }];
+      const byName: ColumnFilter = { field: 'name', operator: 'eq', value: 'Meridian' };
+      const byEmail: ColumnFilter = { field: 'contactEmail', operator: 'contains', value: 'example' };
+      const opening = { ...clientOptions, opensWith: [{ field: 'name', operator: 'eq', value: 'Meridian' }] };
+
+      /** Each list request, in order: its method and the filter it carries, in its URL or in its body. */
+      const clientsAsked = (): string[] =>
+        transport.requests
+          .filter((request) => request.url.startsWith('/api/clients'))
+          .map((request) => {
+            const inUrl = new URL(request.url, 'http://clients.test').searchParams.get('filter');
+            const inBody = (request.body as { filter?: string } | undefined)?.filter;
+            return `${request.method} ${inUrl ?? inBody ?? ''}`.trimEnd();
+          });
+
+      /** Opens the page's list by a navigation, with the state a link's click, a reload or Back hands it. */
+      const openClients = async (
+        url: string,
+        state?: Record<string, unknown>,
+        config: Omit<ListViewConfigOptions, 'elements'> = clientOptions,
+      ): Promise<void> => {
+        await create(config, clientRows);
+        await TestBed.inject(Router).navigateByUrl(url, state === undefined ? {} : { state });
+        fixture.detectChanges();
+        await settle();
+      };
+
+      it('opened at an address whose query names a filter, asks with none, says nothing, and leaves the parameter as it is', async () => {
+        await openClients('/?filter=name:eq:Meridian');
+        expect(clientsAsked()).toEqual(['GET']);
+        expect(leftOutNotice()).toBeUndefined();
+        expect(address().queryParamMap.getAll('filter')).toEqual(['name:eq:Meridian']);
+      });
+
+      it("writes a commit into the fragment in place, the query's parameters and the fragment's other parts kept", async () => {
+        await openClients('/?tab=2#top');
+        const router = TestBed.inject(Router);
+        fixture.componentInstance.onFilterChange([byName]);
+        await settle();
+        expect(address().fragment).toBe('top&filter=name:eq:Meridian');
+        expect(address().queryParamMap.get('tab')).toBe('2');
+        expect(router.lastSuccessfulNavigation()?.extras.replaceUrl).toBe(true);
+
+        fixture.componentInstance.onFilterChange([]);
+        await settle();
+        expect(address().fragment).toBe('top');
+        expect(address().queryParamMap.get('tab')).toBe('2');
+      });
+
+      it('keeps a committed PII filter in the history entry in place, out of the address, and posts it once', async () => {
+        await openClients('/?tab=2');
+        const router = TestBed.inject(Router);
+        const opened = router.lastSuccessfulNavigation()?.id ?? 0;
+        fixture.componentInstance.onFilterChange([byEmail]);
+        await settle();
+        expect(router.url).toBe('/?tab=2');
+        expect(TestBed.inject(PlatformLocation).search + TestBed.inject(PlatformLocation).hash).toBe('?tab=2');
+        expect(router.lastSuccessfulNavigation()?.id).toBeGreaterThan(opened);
+        expect(router.lastSuccessfulNavigation()?.extras.replaceUrl).toBe(true);
+        expect(entryHeld()).toEqual(['contactEmail:contains:example']);
+        expect((TestBed.inject(Location).getState() as Record<string, unknown>)['impulseListFilters']).toEqual([
+          'contactEmail:contains:example',
+        ]);
+        expect(clientsAsked()).toEqual(['GET', 'POST contactEmail:contains:example']);
+        expect(transport.requests.at(-1)?.url).not.toContain('example');
+      });
+
+      it('keeps an ordinary filter in the fragment and a PII filter in the entry, committed together', async () => {
+        await openClients('/');
+        fixture.componentInstance.onFilterChange([byName, byEmail]);
+        await settle();
+        expect(fragmentFilters(address().fragment)).toEqual(['name:eq:Meridian']);
+        expect(entryHeld()).toEqual(['contactEmail:contains:example']);
+      });
+
+      it('takes a cleared PII filter out of the entry, by a navigation that leaves the address as it is', async () => {
+        await openClients('/?tab=2');
+        const router = TestBed.inject(Router);
+        fixture.componentInstance.onFilterChange([byEmail]);
+        await settle();
+        const committed = router.lastSuccessfulNavigation()?.id ?? 0;
+        fixture.componentInstance.onFilterChange([]);
+        await settle();
+        expect(router.lastSuccessfulNavigation()?.id).toBeGreaterThan(committed);
+        expect(router.url).toBe('/?tab=2');
+        expect(entryHeld()).toBeUndefined();
+      });
+
+      it('opened by a navigation whose state names a PII filter and whose fragment names another, asks once by POST with both, says nothing, and writes nothing', async () => {
+        const state = { impulseListFilters: ['contactEmail:eq:x@example.test'] };
+        await openClients('/#filter=name:eq:Meridian', state);
+        expect(clientsAsked()).toEqual(['POST name:eq:Meridian,contactEmail:eq:x@example.test']);
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([
+          byName,
+          { field: 'contactEmail', operator: 'eq', value: 'x@example.test' },
+        ]);
+        expect(leftOutNotice()).toBeUndefined();
+        expect(TestBed.inject(Router).lastSuccessfulNavigation()?.extras.state).toEqual(state);
+      });
+
+      it('lets go of a PII filter at a navigation to its page that carries none, and holds it again at Back', async () => {
+        await openClients('/');
+        const router = TestBed.inject(Router);
+        router.setUpLocationChangeListener();
+        fixture.componentInstance.onFilterChange([byEmail]);
+        await settle();
+
+        await router.navigateByUrl('/?tab=1');
+        await settle();
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([]);
+
+        const ended = firstValueFrom(router.events.pipe(filter((event) => event instanceof NavigationEnd)));
+        TestBed.inject(Location).back();
+        await ended;
+        await settle();
+        expect(router.url).toBe('/');
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([byEmail]);
+      });
+
+      it('opened at an address whose fragment names a PII filter, leaves it out, says so, and writes the fragment without it', async () => {
+        await openClients('/#filter=contactEmail:contains:example');
+        expect(clientsAsked()).toEqual(['GET']);
+        expect(leftOutNotice()).toBe(leftOutWords);
+        expect(address().fragment).toBeNull();
+        expect(entryHeld()).toBeUndefined();
+      });
+
+      it('opened by a state naming a filter it cannot show, leaves it out, says so, and writes the entry without it', async () => {
+        await openClients('/', { impulseListFilters: ['notes:contains:survey'] });
+        expect(clientsAsked()).toEqual(['GET']);
+        expect(leftOutNotice()).toBe(leftOutWords);
+        expect(entryHeld()).toBeUndefined();
+      });
+
+      it('opened by a state naming a filter on a field that is not PII, takes it and moves it into the fragment', async () => {
+        await openClients('/', { impulseListFilters: ['name:eq:Meridian'] });
+        expect(clientsAsked()).toEqual(['GET name:eq:Meridian']);
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([byName]);
+        expect(leftOutNotice()).toBeUndefined();
+        expect(fragmentFilters(address().fragment)).toEqual(['name:eq:Meridian']);
+        expect(entryHeld()).toBeUndefined();
+      });
+
+      it("lets go of a PII filter at a navigation the router skips, as the page's own menu entry is", async () => {
+        await openClients('/');
+        const router = TestBed.inject(Router);
+        fixture.componentInstance.onFilterChange([byEmail]);
+        await settle();
+        expect(await router.navigateByUrl(router.url)).toBe(false);
+        await settle();
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([]);
+        expect(entryHeld()).toBeUndefined();
+      });
+
+      it('on a page that opens with filters of its own, opens on them again at a navigation the router skips, where a PII filter alone was held', async () => {
+        await openClients('/', undefined, opening);
+        const router = TestBed.inject(Router);
+        fixture.componentInstance.onFilterChange([byEmail]);
+        await settle();
+        expect(router.url).toBe('/');
+        await router.navigateByUrl(router.url);
+        await settle();
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([byName]);
+        expect(fragmentFilters(address().fragment)).toEqual(['name:eq:Meridian']);
+        expect(entryHeld()).toBeUndefined();
+      });
+
+      it('on a page that opens with filters of its own, opened by an entry whose state names a PII filter and whose fragment names none, holds the PII filter and not its own', async () => {
+        await openClients('/', { impulseListFilters: ['contactEmail:contains:example'] }, opening);
+        expect(clientsAsked()).toEqual(['POST contactEmail:contains:example']);
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([byEmail]);
+        expect(address().fragment).toBeNull();
+      });
+
+      it('reads back whole from the address a committed value holding a "&" and a "%"', async () => {
+        await openClients('/');
+        const smith: ColumnFilter = { field: 'name', operator: 'contains', value: 'Smith & Sons 5%' };
+        fixture.componentInstance.onFilterChange([smith]);
+        await settle();
+        expect(fragmentFilters(address().fragment)).toEqual(['name:contains:Smith & Sons 5%']);
+        expect(fixture.componentInstance.store.columnFilters()).toEqual([smith]);
+      });
     });
 
     const notOwning: { name: string; hand: () => void }[] = [
@@ -2493,17 +2689,23 @@ describe('ResourceListComponent', () => {
       },
     ];
     for (const tt of notOwning) {
-      it(`${tt.name} ignores the address and writes nothing on a commit`, async () => {
+      it(`${tt.name} ignores the address's fragment and the entry's state, and writes neither on a commit`, async () => {
         await create(options, rows);
         tt.hand();
-        await TestBed.inject(Router).navigateByUrl('/?filter=homePort:eq:Anvil');
+        const router = TestBed.inject(Router);
+        await router.navigateByUrl('/#filter=homePort:eq:Anvil', {
+          state: { impulseListFilters: ['statusId:in:docked,in_refit'] },
+        });
+        const opened = router.lastSuccessfulNavigation()?.id;
         fixture.detectChanges();
         await settle();
         expect(shipsFilters()).toEqual([null]);
         fixture.componentInstance.onFilterChange([{ field: 'statusId', operator: 'eq', value: 'docked' }]);
         await settle();
         expect(shipsFilters()).toEqual([null, 'statusId:eq:docked']);
-        expect(address().queryParamMap.getAll('filter')).toEqual(['homePort:eq:Anvil']);
+        expect(fragmentFilters(address().fragment)).toEqual(['homePort:eq:Anvil']);
+        expect(router.lastSuccessfulNavigation()?.id).toBe(opened);
+        expect(entryHeld()).toEqual(['statusId:in:docked,in_refit']);
       });
     }
   });

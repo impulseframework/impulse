@@ -36,6 +36,10 @@ func signInSettingsFiles(t *testing.T) []string {
 // sign in through a directory that writes their roles, with no password and no choice
 // of who may sign up, and have all of it, with the list of their sign-in methods.
 func Test_prepareIdentity_signInSettings(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// The generator writes relative to where the program runs, and the working directory
 	// belongs to the whole process: no t.Parallel here.
 	t.Chdir(t.TempDir())
@@ -133,6 +137,10 @@ func Test_prepareIdentity_signInSettings(t *testing.T) { //nolint:paralleltest /
 // stands for identity.Store, answers no row and refuses a write saying which table is
 // missing.
 func Test_prepareIdentity_signInSettingsWithoutTheTable(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	tables := slices.DeleteFunc(slices.Concat(crewEveryTable, membersIdentityTables), func(table string) bool {

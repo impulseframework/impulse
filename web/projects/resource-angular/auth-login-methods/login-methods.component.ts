@@ -261,7 +261,7 @@ export class LoginMethodsComponent implements OnInit {
    */
   signedIn = output<string>();
   /** The person canceled the pending step, the password change, the account form or the sign-up; the list is shown again. */
-  cancelled = output<void>();
+  canceled = output<void>();
 
   username = '';
   password = '';
@@ -766,7 +766,7 @@ export class LoginMethodsComponent implements OnInit {
       this.endPending();
       this.confirmation = '';
       this.clearCodeForm();
-      this.cancelled.emit();
+      this.canceled.emit();
     });
   }
 
@@ -891,7 +891,7 @@ export class LoginMethodsComponent implements OnInit {
     }
     this.clearAccountForm();
     this.refusal.set(undefined);
-    this.cancelled.emit();
+    this.canceled.emit();
   }
 
   /** Shows the sign-up's first step: the address its link is mailed to. */
@@ -1015,7 +1015,7 @@ export class LoginMethodsComponent implements OnInit {
     this.started.set(undefined);
     this.signUpEmail = '';
     this.refusal.set(undefined);
-    this.cancelled.emit();
+    this.canceled.emit();
   }
 
   /** Hands on the page a session that followed a link waits with. */
@@ -1082,7 +1082,7 @@ export class LoginMethodsComponent implements OnInit {
       this.changing.set(false);
       this.oldPassword = '';
       this.newPassword = '';
-      this.cancelled.emit();
+      this.canceled.emit();
     });
   }
 

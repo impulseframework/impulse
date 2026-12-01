@@ -42,6 +42,10 @@ func requireLines(t *testing.T, files map[string][]string) {
 // the period and leave out a row that has ended. An auth whose directory writes its
 // roles gives none by hand: it has no method that takes a period and no hook.
 func Test_prepareIdentity_periods(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -138,6 +142,10 @@ func Test_prepareIdentity_periods(t *testing.T) {
 // its period putting nobody there; the two facts about a person read what has not
 // ended; and its lists of roles carry the period and leave out a row that has ended.
 func Test_prepareIdentity_periods_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -195,6 +203,10 @@ func Test_prepareIdentity_periods_tenant(t *testing.T) {
 // group tables: its memberships carry a period, and it answers that no place and no
 // group's role has one.
 func Test_prepareIdentity_periods_absent(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

@@ -18,7 +18,9 @@ type NullEnum[T ~string | ~int | ~int64 | ~float64] struct {
 	Valid bool
 }
 
-// DecodeSpanner implements the spanner.Decoder interface
+// DecodeSpanner implements the spanner.Decoder interface. It reads what the
+// Spanner client hands a decoder: a STRING as a string, an INT64 as its base-10
+// digits in a string, a FLOAT64 as a float64, and NULL as a nil pointer.
 func (n *NullEnum[T]) DecodeSpanner(val any) error {
 	if val == nil {
 		return nil
@@ -59,6 +61,10 @@ func (n *NullEnum[T]) DecodeSpanner(val any) error {
 				}
 				v = *t
 				ok = true
+			case string:
+				return n.decodeDigits(&t)
+			case *string:
+				return n.decodeDigits(t)
 			}
 		}
 	case reflect.Int64:
@@ -80,6 +86,10 @@ func (n *NullEnum[T]) DecodeSpanner(val any) error {
 				}
 				v = *t
 				ok = true
+			case string:
+				return n.decodeDigits(&t)
+			case *string:
+				return n.decodeDigits(t)
 			}
 		}
 	case reflect.Float64:
@@ -104,6 +114,40 @@ func (n *NullEnum[T]) DecodeSpanner(val any) error {
 	n.Value, ok = reflect.ValueOf(v).Convert(nType).Interface().(T)
 	if !ok {
 		return errors.Newf("failed to convert %v to type %T", v, new(T))
+	}
+	n.Valid = true
+
+	return nil
+}
+
+// decodeDigits reads into a NullEnum over int or over int64 what the Spanner
+// client hands a decoder for an INT64: its base-10 digits in a string, parsed as
+// UnmarshalText parses a number, or NULL as a nil pointer, which leaves the
+// receiver as it was.
+func (n *NullEnum[T]) decodeDigits(digits *string) error {
+	if digits == nil {
+		return nil
+	}
+
+	var val any
+	var err error
+	nType := reflect.TypeOf(n.Value)
+	if nType.Kind() == reflect.Int {
+		val, err = strconv.Atoi(*digits)
+		if err != nil {
+			return errors.Wrap(err, "strconv.Atoi()")
+		}
+	} else {
+		val, err = strconv.ParseInt(*digits, 10, 64)
+		if err != nil {
+			return errors.Wrap(err, "strconv.ParseInt()")
+		}
+	}
+
+	var ok bool
+	n.Value, ok = reflect.ValueOf(val).Convert(nType).Interface().(T)
+	if !ok {
+		return errors.Newf("failed to convert %v to type %T", val, new(T))
 	}
 	n.Valid = true
 

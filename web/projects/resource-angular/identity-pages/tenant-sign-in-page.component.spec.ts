@@ -25,7 +25,7 @@ import {
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { TenantService } from '@impulseframework/resource-angular/auth-frame';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
-import { MethodDialogComponent } from '@impulseframework/resource-angular/resource';
+import { fragmentFilters, MethodDialogComponent } from '@impulseframework/resource-angular/resource';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
 import { registerResourcePage } from '@impulseframework/resource-angular/resource-nav';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
@@ -1231,12 +1231,15 @@ describe('TenantSignInPageComponent', () => {
     const counted: TenantSignInSettings = { ...withDirectory, people: own(people, 4, 2) };
     const link = (): HTMLAnchorElement | null =>
       element().querySelector<HTMLAnchorElement>('.impulse-tenant-sign-in-people a.impulse-tenant-sign-in-people-link');
-    /** The link's path and its filters, as the router reads its address. */
+    /**
+     * The link's path and the filters of its fragment, as the router reads its address.
+     * The path keeps any query the address has, so an address with one is another path.
+     */
     const opens = (): { path: string; filters: string[] } => {
       const href = link()?.getAttribute('href') ?? '';
       return {
-        path: href.replace(/\?.*$/, ''),
-        filters: TestBed.inject(Router).parseUrl(href).queryParamMap.getAll('filter'),
+        path: href.replace(/#.*$/, ''),
+        filters: fragmentFilters(TestBed.inject(Router).parseUrl(href).fragment),
       };
     };
 
@@ -1409,10 +1412,11 @@ describe('TenantSignInPageComponent', () => {
       expect(link()).toBeNull();
       expect(texts('.impulse-tenant-sign-in-share')).toEqual(['Staff: 3 of them', 'Members: 5 of them']);
       const router = TestBed.inject(Router);
-      expect(shareLink(0).replace(/\?.*$/, '')).toBe(`/teams/${team}/people`);
-      expect(router.parseUrl(shareLink(0)).queryParamMap.getAll('filter')).toEqual(['outsideDirectory:eq:true']);
-      expect(shareLink(1).replace(/\?.*$/, '')).toBe(`/teams/${team}/members`);
-      expect(router.parseUrl(shareLink(1)).queryParamMap.getAll('filter')).toEqual(['outsideDirectory:eq:true']);
+      // Each path is the whole address before its fragment: the address has no query.
+      expect(shareLink(0).replace(/#.*$/, '')).toBe(`/teams/${team}/people`);
+      expect(fragmentFilters(router.parseUrl(shareLink(0)).fragment)).toEqual(['outsideDirectory:eq:true']);
+      expect(shareLink(1).replace(/#.*$/, '')).toBe(`/teams/${team}/members`);
+      expect(fragmentFilters(router.parseUrl(shareLink(1)).fragment)).toEqual(['outsideDirectory:eq:true']);
     });
 
     it("a share's line is plain where no page of its people is mounted", async () => {
@@ -1477,7 +1481,7 @@ describe('TenantSignInPageComponent', () => {
       ]);
       expect(link()).toBeNull();
       expect(texts('.impulse-tenant-sign-in-share')).toEqual(['Staff: 3 of them', 'Members: 5 of them']);
-      expect(shareLink(1).replace(/\?.*$/, '')).toBe(`/teams/${team}/members`);
+      expect(shareLink(1).replace(/#.*$/, '')).toBe(`/teams/${team}/members`);
     });
   });
 

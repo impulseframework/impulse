@@ -1,5 +1,5 @@
 // Package spannerstore keeps the persona sign-in's state in the host application's
-// Spanner database, in the tables the migrations under schema/spanner/migrations create.
+// Spanner database, in the tables the migration under schema/spanner/migrations creates.
 package spannerstore
 
 import (

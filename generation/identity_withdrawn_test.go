@@ -12,6 +12,10 @@ import (
 // withdrawn, and the generated list of the mail links reads it. An auth whose schema
 // keeps no mail links is asked for nothing.
 func Test_prepareIdentity_withdrawnColumn(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	lacking := &tableMetadata{Columns: map[string]columnMeta{
@@ -57,6 +61,10 @@ func Test_prepareIdentity_withdrawnColumn(t *testing.T) { //nolint:paralleltest 
 // sessions: the session library writes the column where a session is made, and the
 // generated list of the sessions shows it.
 func Test_prepareIdentity_sessionBrowserColumn(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	t.Chdir(t.TempDir())
 
 	for _, tt := range []struct {

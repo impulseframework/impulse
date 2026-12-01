@@ -324,7 +324,7 @@ interface Page {
   /** How many times the component took a mailed link out of the address. */
   dropped: number;
   signedIn: string[];
-  cancelled: number;
+  canceled: number;
   settle(): Promise<void>;
   element: HTMLElement;
 }
@@ -378,7 +378,7 @@ async function mount(
     left,
     dropped: 0,
     signedIn,
-    cancelled: 0,
+    canceled: 0,
     element: fixture.nativeElement as HTMLElement,
     settle: async () => {
       fixture.detectChanges();
@@ -386,7 +386,7 @@ async function mount(
       fixture.detectChanges();
     },
   };
-  component.cancelled.subscribe(() => page.cancelled++);
+  component.canceled.subscribe(() => page.canceled++);
   // The route is a stub the router cannot navigate on: the call is counted, with the
   // requests made by then, and the address itself is proved over a real router below.
   vi.spyOn(component as unknown as { dropLink(): Promise<void> }, 'dropLink').mockImplementation(() => {
@@ -1307,7 +1307,7 @@ describe('LoginMethodsComponent renders the pending step', () => {
       'POST /console/api/user/pending/cancel',
     ]);
     expect(page.component.pending()).toBeUndefined();
-    expect(page.cancelled).toBe(1);
+    expect(page.canceled).toBe(1);
     expect(page.element.querySelector('input[name="username"]')).not.toBeNull();
   });
 });
@@ -1624,7 +1624,7 @@ describe('LoginMethodsComponent runs the sign-in code step', () => {
       'POST /console/api/user/pending/cancel',
     ]);
     expect(page.component.pending()).toBeUndefined();
-    expect(page.cancelled).toBe(1);
+    expect(page.canceled).toBe(1);
     expect(page.component.signInCode).toBe('');
     expect(page.component.rememberDevice).toBe(false);
     expect(page.element.querySelector('input[name="username"]')).not.toBeNull();
@@ -1789,7 +1789,7 @@ describe('LoginMethodsComponent changes a password when an administrator require
     });
   }
 
-  it('canceling the change ends the session, shows the list again and emits cancelled', async () => {
+  it('canceling the change ends the session, shows the list again and emits canceled', async () => {
     const page = await pageOver(server({ passwordChangeRequired: true }));
     await signIn(page);
     await page.component.cancelChange();
@@ -1798,7 +1798,7 @@ describe('LoginMethodsComponent changes a password when an administrator require
     expect(page.component.changing()).toBe(false);
     expect(fieldsOf(page)).toEqual(['username', 'password']);
     expect(buttonsOf(page)).toEqual(['Sign in with Google']);
-    expect(page.cancelled).toBe(1);
+    expect(page.canceled).toBe(1);
     expect(TestBed.inject(AuthService).authenticated()).toBe(false);
   });
 });
@@ -2239,14 +2239,14 @@ describe('LoginMethodsComponent opens an invitation', () => {
     expect(page.element.querySelector('input[name="username"]')).not.toBeNull();
   });
 
-  it('canceling the account form shows the list with the invitation still standing, and emits cancelled', async () => {
+  it('canceling the account form shows the list with the invitation still standing, and emits canceled', async () => {
     const page = await pageOver(server({ methods: mailingList }), { invitation: 'tok-1' });
     page.component.openAccountForm();
     page.component.cancelAccount();
     await page.settle();
     expect(page.component.account()).toBeUndefined();
     expect(page.component.invitation()).toEqual(invited);
-    expect(page.cancelled).toBe(1);
+    expect(page.canceled).toBe(1);
   });
 
   it('where the server says no account holds the address and no directory admits it, opens the account form by itself, without a Cancel', async () => {
@@ -3021,7 +3021,7 @@ describe('LoginMethodsComponent signs a person up', () => {
     await page.settle();
     expect(page.component.started()).toBeUndefined();
     expect(page.element.querySelector('input[name="username"]')).not.toBeNull();
-    expect(page.cancelled).toBe(1);
+    expect(page.canceled).toBe(1);
   });
 
   it('is not offered when the list names no sign-up routes', async () => {

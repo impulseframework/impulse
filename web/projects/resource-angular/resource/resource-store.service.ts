@@ -63,6 +63,7 @@ import { deleteLeftOf } from './delete-left';
 import { PagedList, PagedListRequest } from './paged-list';
 import { PagePosition, positionAfter } from './resource-list/list-request';
 import { methodsOfferedOn, methodsTargeting } from './row-methods/row-methods';
+import { piiFieldNames } from './search-box/search-fields';
 
 /** One page of the listed resource as the table shows it, positioned in the server's list. */
 export interface ListPage {
@@ -239,13 +240,7 @@ export class ResourceStore {
    * where the pointed-to name is): a filter that names one travels in the body, the
    * page's (sensitive) and a read beside the page's (rowsBesidePage) alike.
    */
-  private readonly piiFields = computed(
-    () =>
-      new Set([
-        ...(this.resourceMeta().fields ?? []).filter((field) => field.pii).map((field) => field.fieldName),
-        ...(this.resourceMeta().nameFields ?? []).filter((name) => name.pii).map((name) => name.fieldName),
-      ]),
-  );
+  private readonly piiFields = computed(() => piiFieldNames(this.resourceMeta()));
 
   /**
    * Whether the request must travel in the body: the page asked for it
