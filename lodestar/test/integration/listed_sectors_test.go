@@ -141,8 +141,9 @@ func (w *listedWorld) account(ctx context.Context, username, name string) string
 }
 
 // membership is the row that says the person holds the role in the scope, for the period
-// where one is given (the zero time is no bound).
-func membership(scope accesstypes.PolicyScope, role, user string, starts, ends time.Time) *spanner.Mutation {
+// where one is given (the zero time is no bound), with the row of the crew's table of each
+// sector's people it makes, as the store writes them together.
+func membership(scope accesstypes.PolicyScope, role, user string, starts, ends time.Time) []*spanner.Mutation {
 	key := access.NewMembershipKey(scope, accesstypes.User(user), accesstypes.Role(role))
 	row := map[string]any{
 		"Kind": key.Kind, "Axis": key.Axis, "DomainId": key.Domain, "Role": role, "UserId": user,
@@ -154,8 +155,12 @@ func membership(scope accesstypes.PolicyScope, role, user string, starts, ends t
 	if !ends.IsZero() {
 		row["EndsAt"] = ends
 	}
+	mutations := []*spanner.Mutation{spanner.InsertMap("CrewUserRoles", row)}
+	if own, ok := access.DomainUserOf(key, accesstypes.Period{Start: starts, End: ends}); ok {
+		mutations = append(mutations, domainUser(own))
+	}
 
-	return spanner.InsertMap("CrewUserRoles", row)
+	return mutations
 }
 
 // group writes a group kept in the sector with its members, and the role it holds there
@@ -171,6 +176,10 @@ func (w *listedWorld) group(ctx context.Context, sector, name, role string, memb
 	})}
 	for _, member := range members {
 		mutations = append(mutations, spanner.InsertMap("CrewGroupMembers", map[string]any{"GroupId": id, "UserId": member, "CreatedAt": spanner.CommitTimestamp}))
+		place := access.GroupMemberKey{Group: accesstypes.Group(id), User: accesstypes.User(member)}
+		for _, row := range access.DomainUsersOfPlace(key.Kind, key.Axis, key.Domain, place, accesstypes.Period{}, nil) {
+			mutations = append(mutations, domainUser(row))
+		}
 	}
 	if role != "" {
 		mutations = append(mutations, spanner.InsertMap("CrewGroupRoles", map[string]any{
@@ -201,13 +210,13 @@ func TestListedSectors(t *testing.T) {
 	driftmoor := w.sector(ctx, "Driftmoor", charted)
 	in := accesstypes.DomainPolicyScope(accesstypes.Domain(driftmoor))
 	drifter, deckie, lapsed, early, roamer := w.account(ctx, "drifter", ""), w.account(ctx, "deckie", ""), w.account(ctx, "lapsed", ""), w.account(ctx, "early", ""), w.account(ctx, "roamer", "Roamer Reyes")
-	w.apply(ctx, membership(in, "SectorMarshal", drifter, time.Time{}, time.Time{}), membership(in, "SectorCrew", drifter, time.Time{}, time.Time{}))
+	w.apply(ctx, slices.Concat(membership(in, "SectorMarshal", drifter, time.Time{}, time.Time{}), membership(in, "SectorCrew", drifter, time.Time{}, time.Time{}))...)
 	w.group(ctx, driftmoor, "Deck hands", "", deckie)
-	w.apply(ctx,
+	w.apply(ctx, slices.Concat(
 		membership(in, "Cadet", lapsed, now.Add(-2*hour), now.Add(-hour)),
 		membership(in, "Cadet", early, now.Add(hour), time.Time{}),
 		membership(every, "SectorMarshal", roamer, time.Time{}, time.Time{}),
-	)
+	)...)
 
 	row := listedSectorRow(t, w.h, "governor", driftmoor)
 	if row == nil {
@@ -228,11 +237,12 @@ func TestListedSectors(t *testing.T) {
 
 	// Since stays when a later role is given, and when every role the first person holds
 	// there is taken away while another person's stands.
-	w.apply(ctx, membership(in, "Pilot", deckie, time.Time{}, time.Time{}))
+	w.apply(ctx, membership(in, "Pilot", deckie, time.Time{}, time.Time{})...)
 	var removals []*spanner.Mutation
 	for _, role := range []string{"SectorMarshal", "SectorCrew"} {
 		key := access.NewMembershipKey(in, accesstypes.User(drifter), accesstypes.Role(role))
-		removals = append(removals, spanner.Delete("CrewUserRoles", spanner.Key{key.Kind, key.Axis, key.Domain, role, drifter}))
+		removals = append(removals, spanner.Delete("CrewUserRoles", spanner.Key{key.Kind, key.Axis, key.Domain, role, drifter}),
+			spanner.Delete("CrewDomainUsers", spanner.Key{key.Kind, key.Axis, key.Domain, drifter, "", role, "", ""}))
 	}
 	w.apply(ctx, removals...)
 	if got := sinceOf(t, listedSectorRow(t, w.h, "governor", driftmoor)); !got.Equal(charted) {
@@ -288,7 +298,7 @@ func TestListedSectors(t *testing.T) {
 	keelhaven := w.sector(ctx, "Keelhaven", now)
 	there := accesstypes.DomainPolicyScope(accesstypes.Domain(keelhaven))
 	keeper, abel := w.account(ctx, "keeper", ""), w.account(ctx, "abel", "Abel Keel")
-	w.apply(ctx, membership(there, "SectorMarshal", keeper, time.Time{}, time.Time{}))
+	w.apply(ctx, membership(there, "SectorMarshal", keeper, time.Time{}, time.Time{})...)
 	w.group(ctx, keelhaven, "Wardens", "SectorMarshal", abel)
 	if got := administratorsOf(t, listedSectorRow(t, w.h, "governor", keelhaven)); !slices.Equal(got, []string{"Abel Keel", "keeper"}) {
 		t.Errorf("Keelhaven's administrators = %v, want [Abel Keel keeper]: by name, by username for an account with none, through the sector's group too, in alphabetical order", got)
@@ -301,7 +311,7 @@ func TestListedSectors(t *testing.T) {
 	lowmere := w.sector(ctx, "Lowmere", now)
 	at := accesstypes.DomainPolicyScope(accesstypes.Domain(lowmere))
 	holder, absent, leaver := w.account(ctx, "holder", ""), w.account(ctx, "absent", ""), w.account(ctx, "leaver", "")
-	w.apply(ctx, membership(at, "SectorMarshal", holder, time.Time{}, time.Time{}), membership(at, "SectorMarshal", absent, time.Time{}, time.Time{}))
+	w.apply(ctx, slices.Concat(membership(at, "SectorMarshal", holder, time.Time{}, time.Time{}), membership(at, "SectorMarshal", absent, time.Time{}, time.Time{}))...)
 	w.group(ctx, lowmere, "Lookouts", "SectorMarshal", leaver)
 	w.apply(ctx,
 		spanner.UpdateMap("CrewSessionUsers", map[string]any{"Id": absent, "Disabled": true}),

@@ -61,6 +61,7 @@ func tenantCostTables() map[string]*tableMetadata {
 		"CrewGroups":            tenantKindsTable("Id", []indexMeta{indexOn("CrewGroupsByName", []string{"Kind", "Name"})}),
 		"CrewGroupMembers":      tenantKindsTable("GroupId", []indexMeta{indexOn("CrewGroupMembersByUserId", []string{"UserId"}), {Name: "IDX_FK", Managed: true}}),
 		"CrewGroupRoles":        tenantKindsTable("GroupId", []indexMeta{indexOn("CrewGroupRolesByScope", []string{"Kind"})}),
+		"CrewDomainUsers":       tenantKindsTable("Kind", []indexMeta{indexOn("CrewDomainUsersByGroupId", []string{"GroupId", "UserId"})}),
 		"CrewSessionIdentities": tenantKindsTable("Id", []indexMeta{indexOn("ByKey", []string{"Method"}), indexOn("ByUserId", []string{"UserId"})}),
 		"CrewSessionUsers":      tenantKindsTable("Id", []indexMeta{indexOn("ByUsername", []string{"Username"}), indexOn("ByEmail", []string{"Email"})}),
 		"CrewSessionMailLinks": tenantKindsTable("Id", []indexMeta{

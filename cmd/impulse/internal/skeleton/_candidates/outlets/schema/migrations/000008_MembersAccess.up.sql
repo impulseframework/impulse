@@ -104,3 +104,19 @@ CREATE TABLE MembersRecordGroupRoles (
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, GroupId);
 
 CREATE INDEX MembersRecordGroupRolesByGroupId ON MembersRecordGroupRoles (GroupId);
+
+CREATE TABLE MembersDomainUsers (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  UserId STRING(320) NOT NULL,
+  GroupId STRING(36) NOT NULL,
+  Role STRING(128) NOT NULL,
+  Resource STRING(128) NOT NULL,
+  RecordId STRING(MAX) NOT NULL,
+  StartsAt TIMESTAMP,
+  EndsAt TIMESTAMP,
+  CONSTRAINT MembersDomainUsersKind CHECK (Kind IN ('domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
+
+CREATE INDEX MembersDomainUsersByGroupId ON MembersDomainUsers (GroupId, UserId);
