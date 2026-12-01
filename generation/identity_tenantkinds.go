@@ -306,10 +306,11 @@ func (d *identitySourceData) UserCascades() []identityUserCascade {
 // membership, every place with its group, every role on a record with its end, and every
 // identity link with the tenants whose directory it came through. No read names an
 // index: each of the three indexes by user holds every column its read uses, and the
-// database chooses how to read. Left to choose on 2026-11-26, it read the group members'
-// table whole for each person. Each branch and each column is there where the store
-// keeps the table its own per-person read reads. Nothing reads the tenant's list of its
-// people.
+// database chooses how to read. Left to choose on 2026-11-26, it read the group
+// members' table whole for each person; left to choose on 2026-11-30, over 23,000
+// places in groups, it read no table whole, on a database just loaded and on one with
+// statistics. Each branch and each column is there where the store keeps the table its
+// own per-person read reads. Nothing reads the tenant's list of its people.
 func (d *identitySourceData) TenantHoldingsSQL() string {
 	var people []string
 	columns := []string{"p.UserId", "(SELECT u.Username FROM " + d.Tables.Users + " u WHERE u.Id = p.UserId) AS Username"}
