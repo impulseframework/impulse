@@ -4688,6 +4688,7 @@ GET  <prefix>/crew-session-identities, …/{id}              List, Read on CrewS
 GET  <prefix>/crew-listed-identities, …/{id}               List, Read on CrewListedIdentities (the sign-in identities with who manages each account, where the application has a tenant record)
 GET  <prefix>/crew-sign-in-ways?filter=userId:eq:{id}      List on CrewSignInWays (how one person signs in: the password, then the identities that count)
 GET  <prefix>/crew-session-tokens, …/{id}                  List, Read on CrewSessionTokens
+GET  <prefix>/crew-listed-tokens, …/{id}                   List, Read on CrewListedTokens (every token with whether it is live, newest first)
 GET  <prefix>/crew-listed-mail-links, …/{id}               List, Read on CrewListedMailLinks (the mailed links with what became of each and who sent it, newest first)
 GET  <prefix>/crew-session-mail-links, …/{id}              List, Read on CrewSessionMailLinks
 GET  <prefix>/crew-session-impersonations, …/{sessionId}   List, Read on CrewSessionImpersonations (newest first; `mask` is each session's mask in words)
@@ -4718,6 +4719,7 @@ GET  <prefix>/sectors/{sectorID}/crew-sector-user-roles, …/{id}    List, Read 
 GET  <prefix>/sectors/{sectorID}/crew-sector-held-roles            List on CrewSectorHeldRoles (the roles held in the sector, their own and through a group)
 GET  <prefix>/sectors/{sectorID}/crew-sector-invitations, …/{id}   List, Read on CrewSectorInvitations (newest first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-identities, …/{id}    List, Read on CrewSectorIdentities (newest first)
+GET  <prefix>/sectors/{sectorID}/crew-sector-tokens, …/{id}        List, Read on CrewSectorTokens (newest first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-sign-in-ways?filter=userId:eq:{id}   List on CrewSectorSignInWays (how one of the sector's people signs in)
 GET  <prefix>/sectors/{sectorID}/crew-sector-groups, …/{id}             List, Read on CrewSectorGroups (the sector's own groups)
 GET  <prefix>/sectors/{sectorID}/crew-sector-group-users, …/{id}        List, Read on CrewSectorGroupUsers
@@ -4743,7 +4745,8 @@ POST <prefix>/end-crew-session                {"sessionId"}                    E
 POST <prefix>/end-crew-session-impersonation  {"sessionId"}                    Execute on EndCrewSessionImpersonation, targeting CrewSessionImpersonations
 POST <prefix>/unlink-crew-session-identity    {"identityId"}                   Execute on UnlinkCrewSessionIdentity, targeting CrewListedIdentities
 POST <prefix>/remove-crew-password            {"userId"}                       Execute on RemoveCrewPassword, targeting CrewListedUsers
-POST <prefix>/revoke-crew-session-token       {"tokenId"}                      Execute on RevokeCrewSessionToken, targeting CrewSessionTokens
+POST <prefix>/revoke-crew-session-token       {"tokenId"}                      Execute on RevokeCrewSessionToken, targeting CrewListedTokens
+POST <prefix>/revoke-crew-user-tokens         {"userId"}                       Execute on RevokeCrewUserTokens, targeting CrewListedUsers
 POST <prefix>/assign-crew-role                {"userId","role","domain","everyDomain","startsAt","endsAt","reason"}   Execute on AssignCrewRole
 POST <prefix>/take-crew-role                  {"domain","role","length","reason"}        Execute on TakeCrewRole (the caller takes the role themselves)
 POST <prefix>/remove-crew-role                {"userId","role","domain","everyDomain"}   Execute on RemoveCrewRole (declares a warning)
@@ -4763,6 +4766,8 @@ POST <prefix>/sectors/{sectorID}/resend-crew-sector-invitation   {"invitationId"
 POST <prefix>/sectors/{sectorID}/assign-crew-sector-role   {"userId","role","startsAt","endsAt","reason"}   Execute on AssignCrewSectorRole, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-role   {"userId","role"}            Execute on RemoveCrewSectorRole, targeting CrewSectorHeldRoles (declares a warning)
 POST <prefix>/sectors/{sectorID}/unlink-crew-sector-session-identity   {"identityId"}   Execute on UnlinkCrewSectorSessionIdentity, targeting CrewSectorIdentities
+POST <prefix>/sectors/{sectorID}/revoke-crew-sector-session-token      {"tokenId"}      Execute on RevokeCrewSectorSessionToken, targeting CrewSectorTokens
+POST <prefix>/sectors/{sectorID}/revoke-crew-sector-user-tokens        {"userId"}       Execute on RevokeCrewSectorUserTokens, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-password           {"userId"}       Execute on RemoveCrewSectorPassword, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/create-crew-sector-group          {"name","description"} → {"id"}   Execute on CreateCrewSectorGroup
 POST <prefix>/sectors/{sectorID}/describe-crew-sector-group        {"groupId","description"}   Execute on DescribeCrewSectorGroup, targeting CrewSectorGroups
@@ -4927,6 +4932,10 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
   `heldElsewhere`, `heldGlobally`, `managedHere` and `managedByAnotherDirectory`. The
   identity of a person who holds a role in two tenants is a row in each. A person's page
   lists their identities by `userId`.
+- `CrewSectorTokens` is the tokens of a sector's people, a row for each token of a person
+  of `CrewSectorUsers`, with the four facts of the person's row (`heldElsewhere`,
+  `heldGlobally`, `managedHere`, `managedByAnotherDirectory`): a token is the account's, so
+  what a sector may see and do of one is what it may of the account.
 
 The whole application reads who manages each account off two of its own lists, where the
 application has a tenant record: `CrewListedUsers`, the accounts, and
@@ -4945,7 +4954,8 @@ the same (its links stood before either tenant took its directory, or the applic
 wrote one itself with the store's `LinkIdentity`) is managed by both, and `managedHere`
 is true on both rows. On the whole application's side `managedByTenant` says a tenant
 manages the account and `managingTenant` which, and Lodestar's Headquarters holds each
-of the crew's account methods under `managedByTenant = false`.
+of the crew's account methods, revoke one token and revoke all of a person's tokens among
+them, under `managedByTenant = false`.
 
 Each fact is a column of the view under a bare `@attribute`, so a grant's condition reads
 it by name, and the role file says what a tenant's administrator sees of a person whose
@@ -5577,6 +5587,17 @@ grants each like any resource.
   (`CrewListedUsers`), which is what opens the account from a session's row. Where the
   schema holds no memberships table the accounts' list is `CrewSessionUsers` itself, the
   session's `userId` points at nothing, and its row opens nothing.
+- `CrewListedTokens` is the tokens as a page lists them: what the token is, the outlet it
+  opens, its name or its client, when it was issued, when it expires, when it was last
+  used, and whether it is live. `live` says the token is neither revoked nor expired; it
+  judges the token alone, and a request is also refused where the token's account is
+  disabled or gone. The list of API keys under an account lists it, it filters by `id`,
+  `userId`, `live` and `createdAt`, and the method that revokes a token names its token by
+  its row. `CrewSessionTokens`, the tokens table's own list, stays. Neither carries the
+  token or its hash. Where the application has a tenant record a row also says who
+  manages the token's account (`managedByTenant`, `managingTenant`), as the accounts' list
+  does, so a role file can keep the whole application's revoke to the accounts no tenant
+  manages.
 - `CrewListedMailLinks` is the mailed links as a page lists them: the link's columns, its state
   (open, accepted, withdrawn, expired, not mailed), the sender's name, and whether the invitation
   makes a tenant.
@@ -5830,6 +5851,8 @@ every policy store's schema holds it).
   order, the password first.
 - A token is revoked with the rest of its device authorization; a token that is expired
   or already revoked is not found (404).
+- Revoking all of a person's tokens revokes each that is not revoked already, the expired
+  among them, and writes one audit record; for a person who holds none it does nothing.
 - A role is assigned in the global scope, in one domain, or in every domain, and must
   exist there: a default role of the role file, or a custom role, which is read in the
   caller's transaction. A membership committed by a method reaches the permission engine
@@ -6511,11 +6534,12 @@ description (`zz_gen_api.ts`) carries an `identity` block beside its resources a
 methods: for each Auth whose management the outlet serves, the Auth's name and label,
 the tenant record's name where the application has one, and a side for each scope
 (`global`, the whole application's; `domain`, a tenant's) that names the lists by what
-each holds (`users`, `roles`, `rolesToGive` (the list a role is picked from by the methods that give one), `identities`, `signInWays`, `invitations`, and for the whole application
+each holds (`users`, `roles`, `rolesToGive` (the list a role is picked from by the methods that give one), `identities`, `signInWays`, `invitations`, `tokens` (named where a machine outlet takes the auth's tokens (`Tokens`)), and for the whole application
 `sessions`, `signInAttempts`, `signInMethods`, `signUpRoles` and, for the Auth a tenant is made through, `invitedTenants`) and the methods by what each does (`invite`,
 `withdrawInvitation`, `resendInvitation`, `assignRole`, `removeRole`, `disable`, `enable`, `delete`,
 `rename`, `setEmail`, `sendPasswordResetLink`, `requirePasswordChange`,
-`endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`, `removePassword`, and for
+`endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`, `removePassword`, `revokeToken` and
+`revokeUserTokens` (named where a machine outlet takes the auth's tokens (`Tokens`)), and for
 the whole application `endSession`, `unlockSignIn`, `openSignUp`, `makeInviteOnly`, `setSelfServiceReset`, `inviteTenant` and `withdrawInvitedTenant`). The names differ in every application
 (`CrewSectorUsers`, `DisableCrewSectorUser`); the keys do not. A side names only
 what the outlet serves, so a method the Auth's shape leaves out, or a list the schema has
