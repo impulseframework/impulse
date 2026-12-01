@@ -27,4 +27,8 @@ describe('the menu file', () => {
       'Audit log',
     ]);
   });
+
+  it('has one menu, System, and no People menu', () => {
+    expect(appMenus.map((menu) => menu.label)).toEqual(['System']);
+  });
 });

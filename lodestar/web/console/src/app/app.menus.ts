@@ -131,9 +131,8 @@ export function appMenus(): Menu[] {
           label: 'Members',
           entries: [
             ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' }),
-            // The members the sector manages, through the members auth the console manages,
-            // as System places the two auths' pages. Shown inside a sector, in place of the
-            // ones above.
+            // The members the sector manages, through the members auth the console manages.
+            // Shown inside a sector, in place of the ones above.
             ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' }),
           ],
         },
