@@ -5002,9 +5002,11 @@ identities list. The lists are published like any view
 (section 14): a role given, a person created or disabled, or an invitation written
 through the generated methods reaches the pages that have a tenant's list open.
 
-What a request of these lists reads. The people's list, the roles held and the identities
-read the tenant's memberships and then the account of each person: one row of the users
-table, found by its key, since a membership names its person by the id of their account.
+What a request of these lists reads. The people's list and the identities find who holds
+something in the tenant in the table of each tenant's people (`CrewDomainUsers`), the
+roles held read the tenant's memberships, and each then reads the account of each person:
+one row of the users table, found by its key, since a row of either table names its
+person by the id of their account.
 The identities and the invitations are read from two indexes of the Auth's schema that
 carry the columns the lists show (the identities by user, the mail links by tenant, newest
 first). The database joins before it cuts the page, so the cost follows the size of the
@@ -5014,13 +5016,14 @@ The lists were measured on Cloud Spanner over 1.07 million users in 2,200 tenant
 2026-11-15, on the smallest instance (100 processing units). A first page of people took
 12 ms for a tenant of 100, 18 ms for 500, 89 ms for 5,000 and 0.75 s for 50,000, and a
 count about the same; the roles held 10 ms, 34 ms, 0.1 s and 0.8 s; the identities 0.17 s
-for a tenant of 100 and 2 s for 50,000. Each reads the tenant's memberships and one
-account row per person: no request reads the users table whole, and the rows read are
+for a tenant of 100 and 2 s for 50,000. Each read the tenant's memberships and one
+account row per person: no request read the users table whole, and the rows read were
 those of the tenant, at any size of the application. (Read through an index by username,
 when a membership named its person by username, the people took 0.45 s at 50,000 and the
 roles and identities longer.) The invitations read their own page from the index (26 rows
-at any size). The lists were measured again on 2026-11-30 as they now stand, each row
-saying what the person holds and who manages the account, on an instance of the same
+at any size). The lists were measured again on 2026-11-30, as they stood before the
+library kept the table of each tenant's people, each row saying what the person holds
+and who manages the account, on an instance of the same
 size: 12,000 accounts, 32,000 memberships, 23,000 places in 442 groups and 20,500 roles
 held on records, read for a tenant of 2,020 people. A first page of the tenant's people
 read 14,291 rows and answered in 0.1 s, its identities 8,675 rows in 0.8 s and the roles
@@ -5054,7 +5057,7 @@ three indexes by user, or with them as they stood before they stored the period
 (`StartsAt`, `EndsAt`), is refused nothing, since no statement names an index, and may
 pay for it on these lists: on a database just loaded, with the indexes as they stood
 before, the second page of the people of the tenant of 2,020 read 1,390,806 rows, where
-it reads 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
+it read 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
 `ANALYZE` (section 9): on the same database, loaded and not yet analyzed, the audit log
 filtered by one act read all 102,040 rows of its table for one page (0.7 s, against 318
 rows and 4 ms afterwards), and the roles one person holds read the tenant's 2,020

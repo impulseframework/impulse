@@ -84,7 +84,7 @@ FROM (
     AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
   UNION ALL
   SELECT s.Id AS DomainId, m.UserId AS UserId, m.Role AS Role, TRUE AS EveryDomain, m.CreatedAt AS CreatedAt, m.StartsAt AS StartsAt, m.EndsAt AS EndsAt, m.Reason AS Reason
-  FROM StaffUserRoles@{FORCE_INDEX=_BASE_TABLE} m
+  FROM StaffUserRoles m
   CROSS JOIN Tenants s
   WHERE m.Kind = 'every' AND m.Axis = ''
     AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
