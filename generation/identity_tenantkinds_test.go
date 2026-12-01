@@ -2,6 +2,7 @@ package generation
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -200,7 +201,9 @@ func Test_identityDeleteCosts_heldToTheStore(t *testing.T) {
 // refuses the delete, and a cascade that does not lead to the users, are not counted.
 // Each count is written from the user down: a table under another is joined from the one
 // above it, a table under two such tables counts its keys once by a union, and a table
-// that names a user by a column other than the key is joined from the users table.
+// that names a user by a column other than the key is joined from the users table. The
+// same rows are counted for all the people of the store's TenantHoldings in one statement
+// a table, grouped by the person, a row reached by two routes once for each person.
 func Test_identityUserCascades(t *testing.T) {
 	t.Parallel()
 
@@ -223,16 +226,16 @@ func Test_identityUserCascades(t *testing.T) {
 		{
 			Table:        "CrewSessionAuthEvents",
 			Count:        "(SELECT COUNT(*) FROM CrewSessions c1 JOIN CrewSessionAuthEvents c0 ON c0.SessionId = c1.Id WHERE c1.UserId = @userId)",
-			PersonCount:  "(SELECT COUNT(*) FROM CrewSessions c1 JOIN CrewSessionAuthEvents c0 ON c0.SessionId = c1.Id WHERE c1.UserId = p.UserId)",
+			PeopleCount:  "SELECT c1.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessions c1 JOIN CrewSessionAuthEvents c0 ON c0.SessionId = c1.Id WHERE c1.UserId IN UNNEST(@people) GROUP BY c1.UserId",
 			IndexEntries: 0,
 		},
 		{
 			Table: "CrewSessionIdentities", Count: "(SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = @userId)",
-			PersonCount: "(SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = p.UserId)", IndexEntries: 2,
+			PeopleCount: "SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessionIdentities c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId", IndexEntries: 2,
 		},
 		{
 			Table: "CrewSessions", Count: "(SELECT COUNT(*) FROM CrewSessions c0 WHERE c0.UserId = @userId)",
-			PersonCount: "(SELECT COUNT(*) FROM CrewSessions c0 WHERE c0.UserId = p.UserId)", IndexEntries: 1,
+			PeopleCount: "SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessions c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId", IndexEntries: 1,
 		},
 	}
 	got := c.identityUserCascades("CrewSessionUsers")
@@ -265,21 +268,21 @@ func Test_identityUserCascades(t *testing.T) {
 			Table: "CrewSessionFactorLinks",
 			Count: "(SELECT COUNT(*) FROM (SELECT c0.Id FROM CrewSessions c1 JOIN CrewSessionFactorLinks c0 ON c0.SessionId = c1.Id WHERE c1.UserId = @userId" +
 				" UNION DISTINCT SELECT c0.Id FROM CrewSessionIdentities c1 JOIN CrewSessionFactorLinks c0 ON c0.IdentityId = c1.Id WHERE c1.UserId = @userId))",
-			PersonCount: "(SELECT COUNT(*) FROM (SELECT c0.Id FROM CrewSessions c1 JOIN CrewSessionFactorLinks c0 ON c0.SessionId = c1.Id WHERE c1.UserId = p.UserId" +
-				" UNION DISTINCT SELECT c0.Id FROM CrewSessionIdentities c1 JOIN CrewSessionFactorLinks c0 ON c0.IdentityId = c1.Id WHERE c1.UserId = p.UserId))",
+			PeopleCount: "SELECT c.OfUser AS UserId, COUNT(*) AS WithUser FROM (SELECT c1.UserId AS OfUser, c0.Id FROM CrewSessions c1 JOIN CrewSessionFactorLinks c0 ON c0.SessionId = c1.Id WHERE c1.UserId IN UNNEST(@people)" +
+				" UNION DISTINCT SELECT c1.UserId AS OfUser, c0.Id FROM CrewSessionIdentities c1 JOIN CrewSessionFactorLinks c0 ON c0.IdentityId = c1.Id WHERE c1.UserId IN UNNEST(@people)) c GROUP BY c.OfUser",
 		},
 		{
 			Table:       "CrewSessionHandles",
 			Count:       "(SELECT COUNT(*) FROM CrewSessionUsers c1 JOIN CrewSessionHandles c0 ON c0.Username = c1.Username WHERE c1.Id = @userId)",
-			PersonCount: "(SELECT COUNT(*) FROM CrewSessionUsers c1 JOIN CrewSessionHandles c0 ON c0.Username = c1.Username WHERE c1.Id = p.UserId)",
+			PeopleCount: "SELECT c1.Id AS UserId, COUNT(*) AS WithUser FROM CrewSessionUsers c1 JOIN CrewSessionHandles c0 ON c0.Username = c1.Username WHERE c1.Id IN UNNEST(@people) GROUP BY c1.Id",
 		},
 		{
 			Table: "CrewSessionIdentities", Count: "(SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = @userId)",
-			PersonCount: "(SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = p.UserId)",
+			PeopleCount: "SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessionIdentities c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId",
 		},
 		{
 			Table: "CrewSessions", Count: "(SELECT COUNT(*) FROM CrewSessions c0 WHERE c0.UserId = @userId)",
-			PersonCount: "(SELECT COUNT(*) FROM CrewSessions c0 WHERE c0.UserId = p.UserId)",
+			PeopleCount: "SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessions c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId",
 		},
 	}
 	if diff := cmp.Diff(wantRoutes, routes.identityUserCascades("CrewSessionUsers")); diff != "" {
@@ -379,21 +382,28 @@ func Test_identityStoreTemplate_tenantKinds(t *testing.T) {
 }
 
 // Test_identityStoreTemplate_tenantHoldings pins the store's read of the people a tenant's
-// delete considers: one statement from the tenant's key, a branch of its union and a
-// column for each table the store keeps a person's holdings in, each reached by the
-// table's column of the user, and the directories table where the tenant record declares
-// a directory and the auth keeps identities; and a second over the people it found, their
-// sessions, the records they hold as actor where the store keeps the impersonations
-// table, and a count of each table the database removes rows of with the user's row.
-// Nothing reads the tenant's list of its people. A store that keeps none of the tables
-// answers nobody.
+// delete considers: one statement from the tenant's key that finds the people, a branch of
+// its union for each table the store keeps a person's holdings in, with the directories
+// table where the tenant record declares a directory and the auth keeps identities, the
+// ids read distinct whatever the number of branches; then one statement for each kind of
+// what they hold, over all of them at once by their ids: their accounts, each kind of
+// holding the store keeps a table for, the tenants whose directory their links came
+// through, their sessions, the records they hold as actor where the store keeps the
+// impersonations table, and what the database removes with an account's row. No statement
+// after the first reads for one person or for one row: none holds a subquery. Nothing
+// reads the tenant's list of its people. A store that keeps none of the tables answers
+// nobody.
 func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 	t.Parallel()
 
 	directory := &identityTenantDirectory{OnlyColumn: "DirectoryOnly", Table: "SectorDirectories", TenantColumn: "SectorId", MethodColumn: "Method", ConnectionColumn: "Connection"}
 	identities := identityUserCascade{
 		Table: "CrewSessionIdentities", Count: "(SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = @userId)",
-		PersonCount: "(SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = p.UserId)", IndexEntries: 2,
+		PeopleCount: "SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessionIdentities c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId", IndexEntries: 2,
+	}
+	sessionRows := identityUserCascade{
+		Table: "CrewSessions", Count: "(SELECT COUNT(*) FROM CrewSessions c0 WHERE c0.UserId = @userId)",
+		PeopleCount: "SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessions c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId", IndexEntries: 1,
 	}
 	data := func(tenant *identityTenant, cascades []identityUserCascade, tables ...identityTable) *identitySourceData {
 		inst := &identityInstance{auth: "Crew", tenant: tenant, tables: map[identityTable]bool{}, heldRecords: []identityHeldRecord{{}}, userCascades: cascades}
@@ -413,34 +423,59 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 		}
 	}
 	every := []identityTable{identityUsers, identitySessions, identityIdentities, identityMemberships, identityGroups, identityGroupMembers, identityRecordUserRoles}
+	// statements are the read's statements in the order the read makes them, each by the
+	// method that answers it.
+	statements := []struct {
+		method string
+		sql    func(*identitySourceData) string
+	}{
+		{method: "TenantHoldingsSQL", sql: (*identitySourceData).TenantHoldingsSQL},
+		{method: "TenantHoldingsAccountsSQL", sql: (*identitySourceData).TenantHoldingsAccountsSQL},
+		{method: "TenantHoldingsMembershipsSQL", sql: (*identitySourceData).TenantHoldingsMembershipsSQL},
+		{method: "TenantHoldingsPlacesSQL", sql: (*identitySourceData).TenantHoldingsPlacesSQL},
+		{method: "TenantHoldingsRecordRolesSQL", sql: (*identitySourceData).TenantHoldingsRecordRolesSQL},
+		{method: "TenantHoldingsLinksSQL", sql: (*identitySourceData).TenantHoldingsLinksSQL},
+		{method: "TenantHoldingsDirectoryTenantsSQL", sql: (*identitySourceData).TenantHoldingsDirectoryTenantsSQL},
+		{method: "TenantHoldingsSessionsSQL", sql: (*identitySourceData).TenantHoldingsSessionsSQL},
+		{method: "TenantHoldingsHeldSQL", sql: (*identitySourceData).TenantHoldingsHeldSQL},
+		{method: "TenantHoldingsWithUserSQL", sql: (*identitySourceData).TenantHoldingsWithUserSQL},
+	}
 	const (
-		username    = "(SELECT u.Username FROM CrewSessionUsers u WHERE u.Id = p.UserId) AS Username"
-		memberships = "ARRAY(SELECT AS STRUCT m.Kind, m.Axis, m.DomainId, m.Role FROM CrewUserRoles m WHERE m.UserId = p.UserId) AS Memberships"
-		places      = "ARRAY(SELECT AS STRUCT g.Id, g.Kind, g.Axis, g.DomainId FROM CrewGroupMembers gm JOIN CrewGroups g ON g.Id = gm.GroupId WHERE gm.UserId = p.UserId) AS Places"
-		roles       = "ARRAY(SELECT AS STRUCT r.Axis, r.DomainId, r.Resource, r.RecordId, r.Role, r.EndsAt FROM CrewRecordUserRoles r WHERE r.UserId = p.UserId) AS RecordRoles"
-		links       = "ARRAY(SELECT AS STRUCT i.Id, i.Method, i.Connection, " +
-			"ARRAY(SELECT d.SectorId FROM SectorDirectories d WHERE d.Method = i.Method AND d.Connection = i.Connection) AS Tenants " +
-			"FROM CrewSessionIdentities i WHERE i.UserId = p.UserId) AS Links"
-		plainLinks = "ARRAY(SELECT AS STRUCT i.Id, i.Method, i.Connection FROM CrewSessionIdentities i WHERE i.UserId = p.UserId) AS Links"
-		heldHere   = "SELECT m.UserId FROM CrewUserRoles m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain"
-		inGroups   = "SELECT gm.UserId FROM CrewGroups g JOIN CrewGroupMembers gm ON gm.GroupId = g.Id WHERE g.Kind = @groupKind AND g.Axis = @groupAxis AND g.DomainId = @groupDomain"
-		onRecords  = "SELECT r.UserId FROM CrewRecordUserRoles r WHERE r.Axis = @recordAxis AND r.DomainId = @recordDomain"
-		through    = "SELECT i.UserId FROM SectorDirectories d JOIN CrewSessionIdentities i ON i.Method = d.Method AND i.Connection = d.Connection WHERE d.SectorId = @tenant"
-		signature  = "func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]identity.PersonHoldings, error) {"
-		stub       = "func (store) TenantHoldings(context.Context, resource.ReadWriteTransaction, accesstypes.Domain) ([]identity.PersonHoldings, error) {\n\treturn nil, nil\n}"
-		sessions   = "SELECT p.UserId, ARRAY(SELECT AS STRUCT s.Id"
-		records    = ", EXISTS (SELECT 1 FROM CrewSessionImpersonations r WHERE r.SessionId = s.Id AND r.EndedAt IS NULL) AS Record"
-		ownRows    = " FROM CrewSessions s WHERE s.UserId = p.UserId AND s.Expired = FALSE) AS Sessions"
-		held       = ", ARRAY(SELECT AS STRUCT r.SessionId, EXISTS (SELECT 1 FROM CrewSessions s WHERE s.Id = r.SessionId AND s.Expired = FALSE) AS Session" +
-			" FROM CrewSessionUsers u JOIN CrewSessionImpersonations r ON r.ActorUsername = u.Username WHERE u.Id = p.UserId AND r.ActorRealm IS NULL AND r.EndedAt IS NULL) AS Held"
-		withUser = ", (SELECT COUNT(*) FROM CrewSessionIdentities c0 WHERE c0.UserId = p.UserId) AS WithUser0"
-		overThem = " FROM (SELECT id AS UserId FROM UNNEST(@people) AS id) p ORDER BY p.UserId"
+		heldHere  = "SELECT m.UserId FROM CrewUserRoles m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain"
+		inGroups  = "SELECT gm.UserId FROM CrewGroups g JOIN CrewGroupMembers gm ON gm.GroupId = g.Id WHERE g.Kind = @groupKind AND g.Axis = @groupAxis AND g.DomainId = @groupDomain"
+		onRecords = "SELECT r.UserId FROM CrewRecordUserRoles r WHERE r.Axis = @recordAxis AND r.DomainId = @recordDomain"
+		through   = "SELECT i.UserId FROM SectorDirectories d JOIN CrewSessionIdentities i ON i.Method = d.Method AND i.Connection = d.Connection WHERE d.SectorId = @tenant"
+		accounts  = "SELECT u.Id AS UserId, u.Username FROM CrewSessionUsers u WHERE u.Id IN UNNEST(@people)"
+		held      = "SELECT m.UserId, m.Kind, m.Axis, m.DomainId, m.Role FROM CrewUserRoles m WHERE m.UserId IN UNNEST(@people)"
+		places    = "SELECT gm.UserId, g.Id, g.Kind, g.Axis, g.DomainId FROM CrewGroupMembers gm JOIN CrewGroups g ON g.Id = gm.GroupId WHERE gm.UserId IN UNNEST(@people)"
+		roles     = "SELECT r.UserId, r.Axis, r.DomainId, r.Resource, r.RecordId, r.Role, r.EndsAt FROM CrewRecordUserRoles r WHERE r.UserId IN UNNEST(@people)"
+		links     = "SELECT i.UserId, i.Id, i.Method, i.Connection FROM CrewSessionIdentities i WHERE i.UserId IN UNNEST(@people)"
+		tenants   = "SELECT i.UserId, d.SectorId AS Tenant FROM CrewSessionIdentities i JOIN SectorDirectories d ON d.Method = i.Method AND d.Connection = i.Connection" +
+			" WHERE i.UserId IN UNNEST(@people)"
+		sessions = "SELECT s.UserId, s.Id FROM CrewSessions s WHERE s.UserId IN UNNEST(@people) AND s.Expired = FALSE"
+		recorded = "SELECT s.UserId, s.Id, r.SessionId IS NOT NULL AS Record FROM CrewSessions s LEFT JOIN CrewSessionImpersonations r ON r.SessionId = s.Id AND r.EndedAt IS NULL" +
+			" WHERE s.UserId IN UNNEST(@people) AND s.Expired = FALSE"
+		actor = "SELECT u.Id AS UserId, r.SessionId, s.Id IS NOT NULL AS Session FROM CrewSessionUsers u JOIN CrewSessionImpersonations r ON r.ActorUsername = u.Username" +
+			" LEFT JOIN CrewSessions s ON s.Id = r.SessionId AND s.Expired = FALSE WHERE u.Id IN UNNEST(@people) AND r.ActorRealm IS NULL AND r.EndedAt IS NULL"
+		withUser = "SELECT 0 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessionIdentities c0" +
+			" WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w"
+		withSessions = " UNION ALL SELECT 1 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM CrewSessions c0" +
+			" WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w"
+		signature = "func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]identity.PersonHoldings, error) {"
+		stub      = "func (store) TenantHoldings(context.Context, resource.ReadWriteTransaction, accesstypes.Domain) ([]identity.PersonHoldings, error) {\n\treturn nil, nil\n}"
 	)
+	people := func(branches ...string) string {
+		return "SELECT DISTINCT p.UserId FROM (" + strings.Join(branches, " UNION ALL ") + ") p ORDER BY p.UserId"
+	}
+	everyStatement := []string{people(heldHere, inGroups, onRecords, through), accounts, held, places, roles, links, tenants, recorded, actor, withUser}
+	twoCascades := slices.Clone(everyStatement)
+	twoCascades[len(twoCascades)-1] = withUser + withSessions
 	for _, tt := range []struct {
-		name            string
-		data            *identitySourceData
-		wantSQL         string
-		wantSessionsSQL string
+		name string
+		data *identitySourceData
+		// wantSQL are the statements, in the order of statements, each as its method answers
+		// it, unquoted: "" where the read makes no such statement. None for the stub.
+		wantSQL         []string
 		wantContains    []string
 		wantNotContains []string
 		// notInRead are what the read itself, from its signature to its end, holds none of.
@@ -450,39 +485,53 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 			name: "every table, a tenant record with a directory, a rule on the users",
 			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector", directory: directory},
 				[]identityUserCascade{identities}, append(every, identityImpersonations)...),
-			wantSQL: "SELECT p.UserId, " + strings.Join([]string{username, memberships, places, roles, links}, ", ") +
-				" FROM (SELECT DISTINCT q.UserId FROM (" + strings.Join([]string{heldHere, inGroups, onRecords, through}, " UNION ALL ") + ") q) p ORDER BY p.UserId",
-			wantSessionsSQL: sessions + records + ownRows + held + withUser + overThem,
+			wantSQL: everyStatement,
 			wantContains: []string{
-				signature, "type tenantHoldingsMembership struct {", "type tenantHoldingsPlace struct {", "type tenantHoldingsRecordRole struct {",
-				"Tenants []string `spanner:\"Tenants\"`", `stmt.Params["tenant"] = string(domain)`,
-				"Record bool `spanner:\"Record\"`", "type tenantHoldingsHeld struct {", "costs := []int{\n\t\tresource.DeleteCost{IndexEntries: 2}.Mutations(0),\n\t}",
-				`row.ColumnByName("WithUser"+strconv.Itoa(i), &count)`, "ids = append(ids, user)",
+				signature, "type tenantHoldingsAccount struct {", "type tenantHoldingsMembership struct {", "type tenantHoldingsPlace struct {",
+				"type tenantHoldingsRecordRole struct {", "type tenantHoldingsLink struct {", "type tenantHoldingsDirectoryTenant struct {",
+				"Tenant string `spanner:\"Tenant\"`", `stmt.Params["tenant"] = string(domain)`, "slices.Sort(people[i].DirectoryTenants)",
+				"Record bool `spanner:\"Record\"`", "type tenantHoldingsHeld struct {", "type tenantHoldingsWithUser struct {",
+				"costs := []int{\n\t\tresource.DeleteCost{IndexEntries: 2}.Mutations(0),\n\t}", "costs[rows.CascadeAt]",
+				"ids = append(ids, user)", `Params: map[string]any{"people": ids}`,
 			},
-			wantNotContains: []string{stub, "ManagingTenants", "DirectoryUsers", "people[i].ID.String()"},
+			wantNotContains: []string{stub, "ManagingTenants", "DirectoryUsers", "people[i].ID.String()", "Tenants []string", `"WithUser"+strconv.Itoa(i)`},
 			notInRead:       []string{"NewCrewSectorUserQuery", "CrewSectorUser"},
 		},
 		{
-			name: "every table but the impersonations, a tenant record with no directory, no rule on the users",
-			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}, nil, every...),
-			wantSQL: "SELECT p.UserId, " + strings.Join([]string{username, memberships, places, roles, plainLinks}, ", ") +
-				" FROM (SELECT DISTINCT q.UserId FROM (" + strings.Join([]string{heldHere, inGroups, onRecords}, " UNION ALL ") + ") q) p ORDER BY p.UserId",
-			wantSessionsSQL: sessions + ownRows + overThem,
-			wantContains:    []string{signature, "type tenantHoldingsLink struct {", "type tenantHoldingsSession struct {"},
+			name: "two tables the database removes rows of with the user's row",
+			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector", directory: directory},
+				[]identityUserCascade{identities, sessionRows}, append(every, identityImpersonations)...),
+			wantSQL: twoCascades,
+			wantContains: []string{
+				signature, "costs := []int{\n\t\tresource.DeleteCost{IndexEntries: 2}.Mutations(0),\n\t\tresource.DeleteCost{IndexEntries: 1}.Mutations(0),\n\t}",
+			},
+			wantNotContains: []string{stub},
+		},
+		{
+			name:    "every table but the impersonations, a tenant record with no directory, no rule on the users",
+			data:    data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}, nil, every...),
+			wantSQL: []string{people(heldHere, inGroups, onRecords), accounts, held, places, roles, links, "", sessions, "", ""},
+			wantContains: []string{
+				signature, "type tenantHoldingsLink struct {", "type tenantHoldingsSession struct {", "ids = append(ids, user)",
+			},
 			wantNotContains: []string{
-				stub, "SectorDirectories", "Tenants []string", `stmt.Params["tenant"]`, "tenantHoldingsHeld", "Record bool", `row.ColumnByName("WithUser"`,
+				stub, "SectorDirectories", "AS Tenant", "tenantHoldingsDirectoryTenant", `stmt.Params["tenant"]`, "tenantHoldingsHeld", "AS Session", "Record bool",
+				"CascadeAt", "tenantHoldingsWithUser",
 			},
 		},
 		{
 			// An auth that keeps identities and no memberships, under a tenant record with a
-			// directory: the people are those who sign in through the tenant's directory.
-			name: "the identities alone, a tenant record with a directory",
-			data: data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector", directory: directory},
-				nil, identityUsers, identitySessions, identityIdentities),
-			wantSQL:         "SELECT p.UserId, " + username + ", " + links + " FROM (SELECT DISTINCT q.UserId FROM (" + through + ") q) p ORDER BY p.UserId",
-			wantSessionsSQL: sessions + ownRows + overThem,
-			wantContains:    []string{signature, "Tenants []string `spanner:\"Tenants\"`", `stmt.Params["tenant"] = string(domain)`},
-			wantNotContains: []string{stub, "tenantHoldingsMembership", "tenantHoldingsPlace", "tenantHoldingsRecordRole", `stmt.Params["kind"]`},
+			// directory: the people are those who sign in through the tenant's directory, one
+			// branch, read distinct as several are.
+			name:    "the identities alone, a tenant record with a directory",
+			data:    data(&identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector", directory: directory}, nil, identityUsers, identitySessions, identityIdentities),
+			wantSQL: []string{people(through), accounts, "", "", "", links, tenants, sessions, "", ""},
+			wantContains: []string{
+				signature, "type tenantHoldingsDirectoryTenant struct {", `stmt.Params["tenant"] = string(domain)`, "ids = append(ids, user)",
+			},
+			wantNotContains: []string{
+				stub, "tenantHoldingsMembership", "tenantHoldingsPlace", "tenantHoldingsRecordRole", `stmt.Params["kind"]`, "AS Session", "CascadeAt",
+			},
 		},
 		{
 			name:            "the users and sessions alone",
@@ -494,20 +543,29 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := ""
-			if quoted := tt.data.TenantHoldingsSQL(); quoted != "" {
-				var err error
-				if got, err = strconv.Unquote(quoted); err != nil {
-					t.Fatalf("TenantHoldingsSQL() = %s, not a Go string literal: %v", quoted, err)
+			if tt.wantSQL == nil {
+				if got := tt.data.TenantHoldingsSQL(); got != "" {
+					t.Errorf("TenantHoldingsSQL() = %s, want none", got)
 				}
 			}
-			if got != tt.wantSQL {
-				t.Errorf("TenantHoldingsSQL() =\n%s\nwant\n%s", got, tt.wantSQL)
-			}
-			if tt.wantSessionsSQL != "" {
-				got, err := strconv.Unquote(tt.data.TenantHoldingsSessionsSQL())
-				if err != nil || got != tt.wantSessionsSQL {
-					t.Errorf("TenantHoldingsSessionsSQL() =\n%s (%v)\nwant\n%s", got, err, tt.wantSessionsSQL)
+			for i, want := range tt.wantSQL {
+				statement := statements[i]
+				got := ""
+				if quoted := statement.sql(tt.data); quoted != "" {
+					var err error
+					if got, err = strconv.Unquote(quoted); err != nil {
+						t.Fatalf("%s() = %s, not a Go string literal: %v", statement.method, quoted, err)
+					}
+				}
+				if got != want {
+					t.Errorf("%s() =\n%s\nwant\n%s", statement.method, got, want)
+				}
+				// The rule of the read: no statement after the first looks anything up for
+				// one person or for one row of the statement around it.
+				for _, lookup := range []string{"ARRAY(", "EXISTS", "p.UserId"} {
+					if i > 0 && strings.Contains(got, lookup) {
+						t.Errorf("%s() = %s, holds %s: a lookup for each person or each row", statement.method, got, lookup)
+					}
 				}
 			}
 			c := &client{}
@@ -517,13 +575,33 @@ func Test_identityStoreTemplate_tenantHoldings(t *testing.T) {
 			}
 			store := string(out)
 			assertContains(t, "the store", squashSpace(store), squashEach(tt.wantContains), squashEach(tt.wantNotContains))
-			if len(tt.notInRead) > 0 {
-				at := strings.Index(store, signature)
-				if at < 0 {
-					t.Fatal("the store holds no TenantHoldings that reads")
+			if tt.wantSQL == nil {
+				return
+			}
+			at := strings.Index(store, signature)
+			if at < 0 {
+				t.Fatal("the store holds no TenantHoldings that reads")
+			}
+			read, _, _ := strings.Cut(store[at:], "\n}\n")
+			assertContains(t, "the store's TenantHoldings", read, nil, tt.notInRead)
+			// The read makes each of its statements once and no other, and asks each after
+			// the first by the people's ids.
+			made := 0
+			for i, want := range tt.wantSQL {
+				if want == "" {
+					continue
 				}
-				read, _, _ := strings.Cut(store[at:], "\n}\n")
-				assertContains(t, "the store's TenantHoldings", read, nil, tt.notInRead)
+				made++
+				quoted := strconv.Quote(want)
+				if n := strings.Count(read, quoted); n != 1 {
+					t.Errorf("the store's TenantHoldings makes %s %d time(s), want once", statements[i].method, n)
+				}
+				if i > 0 && !strings.Contains(read, "tenantHoldingsRows(ctx, txn, "+quoted+", ids, func(") {
+					t.Errorf("the store's TenantHoldings does not ask %s by the people's ids", statements[i].method)
+				}
+			}
+			if n := strings.Count(read, `"SELECT `); n != made {
+				t.Errorf("the store's TenantHoldings makes %d statements, want the %d above and no other", n, made)
 			}
 		})
 	}

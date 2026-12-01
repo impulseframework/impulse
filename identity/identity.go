@@ -178,8 +178,9 @@ type Store interface {
 	// the transaction reads it, in the order of their ids: everyone who holds a membership
 	// in the tenant, a place in one of its groups or a role on one of its records, or who
 	// signs in through its directory. It makes the same few statements whatever the tenant
-	// holds, each from the tenant's key, and none for a person: a tenant's delete decides
-	// from it which accounts are the tenant's alone.
+	// holds: one from the tenant's key, which finds the people, then one for each kind of
+	// holding, which reads that kind for all of them at once, and none for one person. A
+	// tenant's delete decides from it which accounts are the tenant's alone.
 	TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]PersonHoldings, error)
 	// TenantRoles counts the custom roles made in one tenant: the rows of the roles
 	// table under the tenant's own scope, as the transaction reads them.
