@@ -26,8 +26,8 @@ describe('the menu file', () => {
     expect(
       (people?.groups ?? []).map((group) => [group.label, group.entries.filter(isPage).map((entry) => entry.label)]),
     ).toEqual([
-      ['Crew', ['People', 'Groups', 'Invitations', 'Audit log']],
-      ['Members', ['People', 'Groups', 'Invitations', 'Audit log']],
+      ['Crew', ['Accounts', 'Groups', 'Invitations', 'Audit log']],
+      ['Members', ['Accounts', 'Groups', 'Invitations', 'Audit log']],
     ]);
   });
 

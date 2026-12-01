@@ -2,7 +2,7 @@
 
 package integration
 
-// tenant_removal_list_skipauth_test: the list a sector's People page reads, as a sector's
+// tenant_removal_list_skipauth_test: the list a sector's Accounts page reads, as a sector's
 // administrator whose session another sector does not admit.
 //
 // A row of a sector's people offers some acts only to a caller whose session enters the
@@ -24,7 +24,7 @@ import (
 )
 
 // TestTenantRemoval_aMarshalKeptOutOfASectorListsHisOwnSectorsPeople holds the list a
-// sector's People page reads, as Anvil's marshal whose session Bastion does not admit:
+// sector's Accounts page reads, as Anvil's marshal whose session Bastion does not admit:
 // it answers 200, the marshal's own row offers none of Disable, Delete and the removal
 // from the sector, and the row of a person of Anvil's alone offers all three.
 func TestTenantRemoval_aMarshalKeptOutOfASectorListsHisOwnSectorsPeople(t *testing.T) {

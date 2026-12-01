@@ -21,7 +21,7 @@ describe('the menu file', () => {
       })),
     }));
     expect(unplacedPages(routes, withoutTenantPages).map((page) => page.label)).toEqual([
-      'People',
+      'Accounts',
       'Groups',
       'Invitations',
       'Audit log',

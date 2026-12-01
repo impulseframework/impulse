@@ -305,7 +305,7 @@ describe("the Groups page, taking a group's role away", () => {
 
 describe("a person's roles, one list", () => {
   const accounts = page(global, 'Accounts');
-  const people = page(domain, 'People');
+  const people = page(domain, 'Accounts');
   const ofAccount = under(accounts, 'Roles held');
   const ofPerson = under(people, 'Roles held here');
 
@@ -466,10 +466,10 @@ describe('the Groups page, where a directory decides the roles', () => {
   it("is on a tenant's side too, under the tenant, and is no list page", () => {
     const tenant = { auth: 'Members', scope: 'domain' } as const;
     expect(identityMenuPages(descriptor, resourceMeta, tenant).map((entry) => [entry.label, entry.route])).toEqual([
-      ['People', ['sectors/:sectorID/members-people']],
+      ['Accounts', ['sectors/:sectorID/members-people']],
       ['Groups', ['sectors/:sectorID/members-groups']],
     ]);
-    expect(identityPages(descriptor, resourceMeta, tenant).map((config) => config.page?.label)).toEqual(['People']);
+    expect(identityPages(descriptor, resourceMeta, tenant).map((config) => config.page?.label)).toEqual(['Accounts']);
   });
 
   it('gives way to the list of groups where an Auth that names a directory keeps groups of its own', () => {

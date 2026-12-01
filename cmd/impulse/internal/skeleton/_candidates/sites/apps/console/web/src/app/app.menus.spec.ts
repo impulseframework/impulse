@@ -34,7 +34,7 @@ describe('the menu file', () => {
       'Audit log',
       'Sign-in',
       'Break glass',
-      'People',
+      'Accounts',
       'Groups',
       'Invitations',
       'Audit log',

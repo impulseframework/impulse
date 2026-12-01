@@ -161,7 +161,7 @@ directory", by the label of its button). Making the tenant invite only, turning
 directory only off and removing the directory are plain confirmations; while a tenant is directory only its
 routes answer the people it admits, so a tenant whose directory has stopped working is
 opened again by its own administrator, signed in with a password and the code, or by a
-super administrator. The tenant's People page marks the people it
+super administrator. The tenant's Accounts page marks the people it
 keeps out for as long as it is on. Both records write change events, the audit of every
 edit. Nobody types a directory in. It is set from a sign-in: an invitation that makes a
 tenant, accepted through an organization's directory, sets it as the tenant is made,

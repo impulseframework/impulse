@@ -56,7 +56,7 @@ const sampleRows = (resource: Resource): RecordData[] => {
 };
 
 describe("the library's pages over an auth's generated management", () => {
-  it("are the accounts, groups, mailed links, sessions, failed sign-ins, audit log, sign-in methods and Break glass of the whole service, the people, groups, invitations and audit log of a sector, and the people, invitations and audit log of a sector's members", () => {
+  it("are the accounts, groups, mailed links, sessions, failed sign-ins, audit log, sign-in methods and Break glass of the whole service, the accounts, groups, invitations and audit log of a sector, and the accounts, invitations and audit log of a sector's members", () => {
     const routes = (auth: string, scope: 'global' | 'domain'): (string | undefined)[] =>
       identityPages(apiDescriptor, resourceMeta, { auth, scope }).map((page) => page.routeData.route);
 
@@ -117,10 +117,10 @@ describe("the library's pages over an auth's generated management", () => {
     expect(members?.rolesFrom).toBe('Company directory');
   });
 
-  it("give a sector's menu the members' People, Groups, Invitations and Audit log, in that order", () => {
+  it("give a sector's menu the members' Accounts, Groups, Invitations and Audit log, in that order", () => {
     const entries = identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' });
     expect(entries.map((entry) => [entry.label, entry.route])).toEqual([
-      ['People', ['sectors/:sectorID/members-people']],
+      ['Accounts', ['sectors/:sectorID/members-people']],
       ['Groups', ['sectors/:sectorID/members-groups']],
       ['Invitations', ['sectors/:sectorID/members-invitations']],
       ['Audit log', ['sectors/:sectorID/members-audit-log']],
@@ -186,10 +186,10 @@ describe("the library's pages over an auth's generated management", () => {
     expect(children.map((child) => child.title)).toEqual(['Roles held here', 'Sign-in identities', 'Live sessions']);
   });
 
-  it("head the People lists of a sector's two sides by their auth: the crew's and the members'", () => {
+  it("head the Accounts lists of a sector's two sides by their auth: the crew's and the members'", () => {
     const people = (auth: string): string | undefined =>
       (identityPages(apiDescriptor, resourceMeta, { auth, scope: 'domain' })[0]?.parentConfig as ListViewConfig)?.title;
-    expect([people('Crew'), people('Members')]).toEqual(['Crew people', 'Members people']);
+    expect([people('Crew'), people('Members')]).toEqual(['Crew accounts', 'Members accounts']);
   });
 
   it("offer Remove password on a crew member's page above the ways they sign in, only where the server lists a password and an identity that counts, and none on a member's, who holds no password", () => {

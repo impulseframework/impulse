@@ -2170,7 +2170,7 @@ says what to write.
   undone." Each row goes through its own kind's delete, as the part before says of every
   taken row. The generated methods that delete a group and a person ask the same way:
   sent without `everythingUnder` for one that rows go with, each answers 428 with the
-  question and its token, and the Groups page and the People page show it and send the
+  question and its token, and the Groups page and the Accounts page show it and send the
   delete again with `everythingUnder` and the token.
 - **A group's rows are checked as the person who asked,** though the library's own delete
   of the group is not armed (`DeleteKind.AsCaller`): whoever deletes the group needs what
@@ -4021,7 +4021,7 @@ whether the person has a password and not whether a session of theirs carries th
 second factor, which is asked at the sign-in. The sentence speaks of the tenant's
 directory and does not name it: the list is a query, which reads the directory's
 connection and not what the sign-in registrations call it, and a connection is never
-said to a person. The library's People page shows it as a column
+said to a person. A tenant's Accounts page shows it as a column
 ("Cannot enter") to a role that is granted the field, so the tenant's administrator sees
 who the flag keeps out for as long as it is on.
 
