@@ -144,8 +144,8 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// StaffTenantIdentities: the tables its query reads.
 		{Resource: staffresources.StaffTenantIdentity{}.Resource(), Tables: []live.SourceTable{
+			{Name: staffresources.StaffDomainUser{}.Resource(), Global: true},
 			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
-			{Name: staffresources.StaffGroupRole{}.Resource(), Global: true},
 			{Name: staffresources.StaffGroup{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionIdentity{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
@@ -169,6 +169,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// StaffTenantUsers: the tables its query reads.
 		{Resource: staffresources.StaffTenantUser{}.Resource(), Tables: []live.SourceTable{
+			{Name: staffresources.StaffDomainUser{}.Resource(), Global: true},
 			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},
 			{Name: staffresources.StaffGroupRole{}.Resource(), Global: true},
 			{Name: staffresources.StaffGroup{}.Resource(), Global: true},

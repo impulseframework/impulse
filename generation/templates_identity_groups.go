@@ -671,37 +671,6 @@ func (store) TenantPerson(ctx context.Context, txn resource.ReadWriteTransaction
 }
 `
 
-	// identityTenantGroupPeople are the people a tenant's list holds because of a group,
-	// as branches of the union the people are selected from (identityTenantPeopleFrom):
-	// the members of the tenant's own groups, and the members of a group kept for the
-	// whole application that holds a role in the tenant or in every tenant. A place and a
-	// group's role count inside their periods alone (identitySourceData.Counting).
-	identityTenantGroupPeople = `{{- if .KeepsGroups }}
-  UNION DISTINCT
-  SELECT g.DomainId AS DomainId, gm.UserId AS UserId
-  FROM {{ .Policy.Groups }} g
-  JOIN {{ .Policy.GroupMembers }} gm ON gm.GroupId = g.Id
-  WHERE g.Kind = {{ .KindDomain }} AND g.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "gm" }}
-  UNION DISTINCT
-  SELECT r.DomainId AS DomainId, gm.UserId AS UserId
-  FROM {{ .Policy.GroupRoles }} r
-  JOIN {{ .Policy.Groups }} g ON g.Id = r.GroupId
-  JOIN {{ .Policy.GroupMembers }} gm ON gm.GroupId = r.GroupId
-  WHERE r.Kind = {{ .KindDomain }} AND r.Axis = {{ .ScopeAxis }} AND g.Kind = {{ .KindGlobal }} AND r.Role != {{ .SuperAdministratorRole }}
-    AND {{ .Counting "r" }}
-    AND {{ .Counting "gm" }}
-  UNION DISTINCT
-  SELECT s.{{ .TenantKey }} AS DomainId, gm.UserId AS UserId
-  FROM {{ .Policy.GroupRoles }} r
-  JOIN {{ .Policy.Groups }} g ON g.Id = r.GroupId
-  JOIN {{ .Policy.GroupMembers }} gm ON gm.GroupId = r.GroupId
-  CROSS JOIN {{ .TenantTable }} s
-  WHERE r.Kind = {{ .KindEvery }} AND r.Axis = {{ .ScopeAxis }} AND g.Kind = {{ .KindGlobal }}
-    AND {{ .Counting "r" }}
-    AND {{ .Counting "gm" }}
-{{- end }}`
-
 	// identityGroupPersonElsewhere and identityGroupPersonGlobally are what a place in a
 	// group adds to the two facts about a person of a tenant's list
 	// (identityTenantPersonFacts): a place in another tenant's group is a role held
@@ -730,7 +699,7 @@ func (store) TenantPerson(ctx context.Context, txn resource.ReadWriteTransaction
 	//
 	// Each is written with EXISTS alone and joins no table: Spanner refuses a query of more
 	// than twenty joins, and the list of a tenant whose record declares the directory-only
-	// switch, for an auth that keeps groups, holds eighteen without these two.
+	// switch, for an auth that keeps groups, holds eleven without these two.
 	identityGroupPersonHere = `{{- if .KeepsGroups }} OR EXISTS (
     SELECT 1 FROM {{ .Policy.GroupMembers }} gm
     WHERE gm.UserId = u.Id AND {{ .Standing "gm" }}

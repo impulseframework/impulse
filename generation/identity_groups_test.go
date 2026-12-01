@@ -327,11 +327,10 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 			"WHERE t.Role != 'SuperAdministrator'\n  AND (g.Kind = 'global' OR (NOT t.EveryDomain AND g.Kind = 'domain' AND g.Axis = '' AND g.DomainId = t.DomainId))",
 		},
 		// Who a group puts in a tenant is one of the tenant's people: the members of its
-		// own groups, and of a group kept for the whole application that holds a role there.
+		// own groups, and of a group kept for the whole application that holds a role there,
+		// each a row of the table of each domain's users, which the list reads.
 		"internal/crewresources/crew_ship_users.go": {
-			"WHERE m.Kind = 'every' AND m.Axis = ''\n    AND " + countingSQL("m") + "\n  UNION DISTINCT\n  SELECT g.DomainId AS DomainId, gm.UserId AS UserId\n  FROM CrewGroups g\n  JOIN CrewGroupMembers gm ON gm.GroupId = g.Id\n  WHERE g.Kind = 'domain' AND g.Axis = ''\n    AND " + countingSQL("gm"),
-			"WHERE r.Kind = 'domain' AND r.Axis = '' AND g.Kind = 'global' AND r.Role != 'SuperAdministrator'",
-			"CROSS JOIN Ships s\n  WHERE r.Kind = 'every' AND r.Axis = '' AND g.Kind = 'global'\n    AND " + countingSQL("r") + "\n    AND " + countingSQL("gm") + "\n) t",
+			tenantPeopleSQL("Crew") + "\n) t\n",
 			// A place in another tenant's group is a role held elsewhere, and a place in
 			// a group kept for the whole application makes the person one of its own.
 			"WHERE gm.UserId = u.Id AND og.Kind = 'domain' AND og.Axis = '' AND og.DomainId != t.DomainId\n      AND " + standingSQL("gm") + "\n  )) AS HeldElsewhere,",
@@ -398,7 +397,7 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 	// The two facts of what a person holds in the tenant itself and in every tenant add no
 	// join to the list of the tenant's people: Spanner refuses a query of more than twenty
 	// joins, and the list of a tenant whose record declares the directory-only switch,
-	// for an auth that keeps groups, holds eighteen without these two.
+	// for an auth that keeps groups, holds eleven without these two.
 	users := readTreeFile(t, "internal/crewresources/crew_ship_users.go")
 	from, to := strings.Index(users, ") AS HeldGlobally,"), strings.Index(users, ") AS HeldInEveryTenant")
 	if from < 0 || to < from {

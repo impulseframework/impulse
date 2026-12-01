@@ -653,8 +653,8 @@ func Test_placeTargetRoot(t *testing.T) {
 
 // Test_prepareIdentity_recordPeople pins what the tenant's list of its people reads of the
 // roles held on its records, where the role file holds one on a record the application
-// marks: the people gain a branch of their own, everyone who holds such a role inside its
-// period, which joins no table and which the list of names reads too; each row carries the
+// marks: everyone who holds such a role inside its period is one of the tenant's people by
+// the table of each domain's users, which the list and the list of names read alike; each row carries the
 // records of the tenant the person holds a role on that has not ended, their own and
 // through a group, as a column the list leaves out, and three facts over it, the count, the
 // kind where there is one, and the record's name where there is one record and its kind
@@ -683,7 +683,7 @@ func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // own
 	}
 
 	people := readIdentityFile(t, "internal/crewresources/crew_ship_users.go")
-	branch := "UNION DISTINCT SELECT rr.DomainId AS DomainId, rr.UserId AS UserId FROM CrewRecordUserRoles rr WHERE rr.Axis = '' AND " + countingSQL("rr") + " ) t"
+	from := tenantPeopleSQL("Crew")
 	assertContains(t, "the crew's people", people, squashEach([]string{
 		"RecordsHeld int64 `spanner:\"RecordsHeld\"` RecordsHeldKind string `spanner:\"RecordsHeldKind\"` RecordHeldName string `spanner:\"RecordHeldName\"`",
 		"SELECT * EXCEPT (RecordsHeldOn),",
@@ -698,9 +698,12 @@ func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // own
 		"IF(ARRAY_LENGTH(RecordsHeldOn) = 1, CASE RecordsHeldOn[SAFE_OFFSET(0)].Resource WHEN 'Voyages' THEN" +
 			" COALESCE((SELECT n.Name FROM Voyages n WHERE n.Id = RecordsHeldOn[SAFE_OFFSET(0)].RecordId), '') ELSE '' END, '') AS RecordHeldName",
 	}), nil)
-	// The people's query and the names' read the same people.
-	if got := strings.Count(people, squashSpace(branch)); got != 2 {
-		t.Errorf("the people's branch of a role on a record is in %d queries of crew_ship_users.go, want the people's and the names':\n%s", got, people)
+	// The people's query and the names' read the same people, from the table.
+	if got := strings.Count(people, squashSpace(from)); got != 2 {
+		t.Errorf("the table of each domain's users is read in %d queries of crew_ship_users.go, want the people's and the names':\n%s", got, people)
+	}
+	if strings.Contains(people, "FROM CrewRecordUserRoles rr") {
+		t.Errorf("crew_ship_users.go reads the people's roles on records for who its people are, want the table alone:\n%s", people)
 	}
 	if facts := people[strings.Index(people, "ARRAY( SELECT AS STRUCT hr.Resource"):strings.Index(people, ") AS RecordsHeldOn,")]; strings.Contains(facts, " JOIN ") {
 		t.Errorf("crew_ship_users.go joins a table in RecordsHeldOn, want none:\n%s", facts)

@@ -1019,8 +1019,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 			"// @attribute(heldHere)\n\t\tHeldHere bool", "// @attribute(heldInEveryTenant)\n\t\tHeldInEveryTenant bool",
 			"WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId\n      AND " + standingSQL("o") + "\n  )) AS HeldHere,",
 			"WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''\n      AND " + standingSQL("o") + "\n  )) AS HeldInEveryTenant\n",
-			"SELECT s.Id AS DomainId, m.UserId AS UserId\n  FROM CrewUserRoles@{FORCE_INDEX=_BASE_TABLE} m\n  CROSS JOIN Ships s",
-			"JOIN CrewSessionUsers u ON u.Id = t.UserId\n",
+			tenantPeopleSQL("Crew") + "\n) t\nJOIN CrewSessionUsers u ON u.Id = t.UserId\n",
 			"func (CrewShipUser) Subquery() (query string, params map[string]any) {",
 			// Who manages the account: with no directory of the tenant, the tenant manages
 			// the account of a person who holds roles in it alone, and no directory does.
@@ -1061,7 +1060,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 			"JOIN CrewSessionUsers u ON u.Id = t.UserId\nJOIN CrewSessionIdentities i ON i.UserId = u.Id",
 		},
 		"internal/membersresources/members_ship_users.go": {
-			"// @outlet(portal, default)", "MembersShipUser struct {", "FROM MembersUserRoles m", "JOIN MembersSessionUsers u ON",
+			"// @outlet(portal, default)", "MembersShipUser struct {", tenantPeopleSQL("Members"), "JOIN MembersSessionUsers u ON",
 			"// @roleOf(Members)\n\t\tRoles []string `spanner:\"Roles\"`\n", ") AS Roles,\n  (EXISTS (",
 		},
 	} {
