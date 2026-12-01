@@ -104,7 +104,7 @@
       },
       {
         "name": "Headquarters",
-        "description": "Runs the fleet from headquarters: manages clients, ships, pilots and sectors, brings a new sector in by inviting its first marshal, seats the crew, manages the clients' accounts and the crew's accounts that no sector manages, and issues bulletins.",
+        "description": "Runs the fleet from headquarters: manages clients, ships, pilots and sectors, brings a new sector in by inviting its first marshal, seats the crew, manages the crew's and the clients' accounts that no sector manages, and issues bulletins.",
         "permissions": {
           "List": [
             {
@@ -1370,10 +1370,12 @@
               "resource": "TakeCrewRole"
             },
             {
-              "resource": "DisableMembersUser"
+              "resource": "DisableMembersUser",
+              "condition": "managedByTenant = false"
             },
             {
-              "resource": "EnableMembersUser"
+              "resource": "EnableMembersUser",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "EndCrewSession",
@@ -1391,10 +1393,12 @@
               "resource": "EndCrewSessionImpersonation"
             },
             {
-              "resource": "EndMembersSession"
+              "resource": "EndMembersSession",
+              "condition": "managedByTenant = false"
             },
             {
-              "resource": "EndMembersUserSessions"
+              "resource": "EndMembersUserSessions",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "RequireCrewPasswordChange",
@@ -1413,7 +1417,8 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "UnlinkMembersSessionIdentity"
+              "resource": "UnlinkMembersSessionIdentity",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "DeleteCrewUser",
@@ -1432,13 +1437,16 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "DeleteMembersUser"
+              "resource": "DeleteMembersUser",
+              "condition": "managedByTenant = false"
             },
             {
-              "resource": "RenameMembersUser"
+              "resource": "RenameMembersUser",
+              "condition": "managedByTenant = false"
             },
             {
-              "resource": "RevokeMembersUserTrustedDevices"
+              "resource": "RevokeMembersUserTrustedDevices",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "UnlockCrewSignIn"
@@ -1485,10 +1493,12 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "SetMembersUserEmail"
+              "resource": "SetMembersUserEmail",
+              "condition": "managedByTenant = false"
             },
             {
-              "resource": "SetMembersUserName"
+              "resource": "SetMembersUserName",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "CreateCrewGroup"
@@ -2219,6 +2229,67 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "MembersSectorUsers",
+              "fields": [
+                "username",
+                "name",
+                "displayName",
+                "email",
+                "emailVerifiedAt",
+                "disabled",
+                "passwordChangeRequired",
+                "createdAt",
+                "lastSignInAt",
+                "roles",
+                "lockedUntil",
+                "heldElsewhere",
+                "heldGlobally",
+                "heldHere",
+                "heldInEveryTenant",
+                "managedHere",
+                "managedByAnotherDirectory",
+                "outsideDirectory",
+                "cannotEnter"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersSectorIdentities",
+              "fields": [
+                "userId",
+                "username",
+                "method",
+                "connection",
+                "subject",
+                "tenant",
+                "emailAtLink",
+                "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersSectorSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "CrewSectorSignInWays",
               "fields": [
                 "password",
@@ -2617,6 +2688,67 @@
                 "createdAt",
                 "expiresAt",
                 "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersSectorUsers",
+              "fields": [
+                "username",
+                "name",
+                "displayName",
+                "email",
+                "emailVerifiedAt",
+                "disabled",
+                "passwordChangeRequired",
+                "createdAt",
+                "lastSignInAt",
+                "roles",
+                "lockedUntil",
+                "heldElsewhere",
+                "heldGlobally",
+                "heldHere",
+                "heldInEveryTenant",
+                "managedHere",
+                "managedByAnotherDirectory",
+                "outsideDirectory",
+                "cannotEnter"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersSectorIdentities",
+              "fields": [
+                "userId",
+                "username",
+                "method",
+                "connection",
+                "subject",
+                "tenant",
+                "emailAtLink",
+                "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersSectorSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
                 "heldElsewhere",
                 "heldGlobally",
                 "managedHere",
@@ -3070,6 +3202,46 @@
             },
             {
               "resource": "RemoveCrewSectorPassword",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "DisableMembersSectorUser",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "EnableMembersSectorUser",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "DeleteMembersSectorUser",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RenameMembersSectorUser",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "SetMembersSectorUserEmail",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "SetMembersSectorUserName",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeMembersSectorUserTrustedDevices",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "EndMembersSectorUserSessions",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "EndMembersSectorSession",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "UnlinkMembersSectorSessionIdentity",
               "condition": "managedHere = true"
             },
             {
