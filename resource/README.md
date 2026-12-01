@@ -383,7 +383,7 @@ list's own rows, as its sort and filter fields do. On Spanner a box whose fields
 search index renders inline; a box whose fields span several search indexes (a view
 projecting two tables' token columns) or whose resource declares `@searchAlso` branches
 reads the resource through one key set per term, a `UNION DISTINCT` of the matching keys
-from each index and each child, joined on the key and apply-joined into the resource,
+from each index and each child, joined on the key and joined to the resource by its key,
 since the service refuses an `OR` touching two search indexes in one query block; such a
 box joins the rest of the filter with `,` alone (a box under `|` is a 400 naming the
 rule), and the statement names the query optimizer version the search functions need in
@@ -5007,28 +5007,46 @@ account row per person: no request reads the users table whole, and the rows rea
 those of the tenant, at any size of the application. (Read through an index by username,
 when a membership named its person by username, the people took 0.45 s at 50,000 and the
 roles and identities longer.) The invitations read their own page from the index (26 rows
-at any size).
+at any size). The lists were measured again on 2026-11-30 as they now stand, each row
+saying what the person holds and who manages the account, on an instance of the same
+size: 12,000 accounts, 32,000 memberships, 23,000 places in 442 groups and 20,500 roles
+held on records, read for a tenant of 2,020 people. A first page of the tenant's people
+read 14,291 rows and answered in 0.1 s, its identities 8,675 rows in 0.8 s and the roles
+held 4,061 rows in under 0.1 s; a first page of the whole application's accounts read
+72,191 rows in 2.6 s. Each time is the median of five requests, timed in the application
+running in the cloud beside the database; the slowest of the five, where the database
+planned the statement afresh, took up to six seconds.
 Three costs are worth knowing. A filter on one of the person's facts (`heldElsewhere`,
 `heldGlobally`, `managedHere`, `managedByAnotherDirectory`), or a grant on the list
 whose condition reads one and so holds every row to it, costs index reads for each
 person of the tenant (the person's own memberships, places in groups and roles on
-records, each through the permission store's index by user, which the list's statement
-names, and the person's identities besides for who manages them; seconds at 50,000 people
-on 2026-11-15, when the facts were two such reads; a condition on a field costs them for
-the page's rows alone). The whole application's two lists pay the same for each account:
+records, each a lookup by the user, which the permission store's index by user answers
+together with the period the check tests, and the person's identities besides for who
+manages them; seconds at 50,000 people on 2026-11-15, when the facts were two such
+reads, and 0.8 s and 39,079 rows for the tenant of 2,020 on 2026-11-30, filtered by
+`managedHere`; a condition on a field costs them for the page's rows alone). The whole
+application's two lists pay the same for each account:
 sorted or filtered by `managedByTenant`, `managingTenant` or `managingTenantName`, or read
 under a grant whose condition reads one of them, they make those index reads for every
-account of the application. A reader who lists a tenant's own people reads the accounts
-that tenant manages at the cost of that tenant alone: the tenant's list, filtered by
-`managedHere`. A row of the roles held is keyed by the
+account of the application (12.6 s and 347,527 rows over the 12,000 accounts on
+2026-11-30, sorted by `managingTenant`). A reader who lists a tenant's own people reads
+the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
+filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
 check a method makes of the role it names, reads the one person's memberships (2 to 4 ms
 and three rows at 50,000 people; a key that joined the two in one value could not be
 looked up, and the same read joined the tenant's memberships, about a second there). And
 a schema applied by hand without those two indexes serves the identities and the
-invitations by reading their tables whole; one applied without the permission store's
-three indexes by user is refused by the database when one of these lists is read, since
-the lists' statements name them.
+invitations by reading their tables whole. One applied without the permission store's
+three indexes by user, or with them as they stood before they stored the period
+(`StartsAt`, `EndsAt`), is refused nothing, since no statement names an index, and may
+pay for it on these lists: on a database just loaded, with the indexes as they stood
+before, the second page of the people of the tenant of 2,020 read 1,390,806 rows, where
+it reads 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
+`ANALYZE` (section 9): on the same database, loaded and not yet analyzed, the audit log
+filtered by one act read all 102,040 rows of its table for one page (0.7 s, against 318
+rows and 4 ms afterwards), and the roles one person holds read the tenant's 2,020
+memberships (0.25 s against 7 ms); every answer was right.
 
 **The roles a tenant picks from.** Where a tenant gives roles by hand, the generated
 management declares one more list per Auth, `CrewSectorRoles`: the roles that
