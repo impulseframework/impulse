@@ -244,12 +244,13 @@ func (store) DescribeGroup(ctx context.Context, txn resource.ReadWriteTransactio
 
 func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
 	// The group's delete takes its members and its roles (its @deleteCascade), and the
-	// application's rows that go with it (@deletedWith). The patch is not armed against
-	// a caller: the method that deletes the group has asked the caller's grants, the
-	// members and the roles are taken trusted, and the application's rows are checked as
-	// the request's caller. In a person's request the delete is that person's (deletedBy):
-	// a row it takes that keeps a change history records its delete as theirs.
-	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id)
+	// application's rows that go with it (@deletedWith), and is handed the group's rows of
+	// {{ .Policy.DomainUsers }} (groupDomainUsers). The patch is not armed against a
+	// caller: the method that deletes the group has asked the caller's grants, the members
+	// and the roles are taken trusted, and the application's rows are checked as the
+	// request's caller. In a person's request the delete is that person's (deletedBy): a
+	// row it takes that keeps a change history records its delete as theirs.
+	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).DeleteAlso(groupDomainUsers{id: id})
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
@@ -269,13 +270,13 @@ func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction,
 
 func (store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {
 	// The tenant's delete took the application's rows under the tenant before it reached
-	// the groups: the group's delete takes its members and its roles, and leaves the
-	// application's rows out.
+	// the groups: the group's delete takes its members and its roles, and its rows of
+	// {{ .Policy.DomainUsers }} (groupDomainUsers), and leaves the application's rows out.
 	{{- if .KeepsRecordGroupRoles }}
 	// Its roles on records keep a change history, which records their delete as the
 	// request's person's (deletedBy).
 	{{- end }}
-	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone()
+	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})
 	if err := patch.Buffer(ctx, txn{{ if .KeepsRecordGroupRoles }}, deletedBy(ctx)...{{ end }}); err != nil {
 		return nil, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Group }}DeletePatch.Buffer()")
 	}
@@ -339,8 +340,11 @@ func (store) HasGroupMember(ctx context.Context, txn resource.ReadWriteTransacti
 }
 
 // InsertGroupMember is a create-unless-there: a person who is in the group, committed or
-// written earlier in this transaction, keeps the time they were put in it.
-func (store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) (bool, error) {
+// written earlier in this transaction, keeps the time they were put in it. A place it
+// creates writes the person's rows of {{ .Policy.DomainUsers }} whole, with no period
+// until the place is given one (placeDomainUsers): a row an earlier place left there
+// takes the new place's period.
+func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return false, err
@@ -351,10 +355,24 @@ func (store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransa
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupMember }}CreatePatch.Buffer()")
 	}
+	if patch.RowSkipped() {
+		return false, nil
+	}
+	rows, err := s.placeDomainUsers(ctx, txn, id, key, accesstypes.Period{})
+	if err != nil {
+		return false, err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return false, err
+		}
+	}
 
-	return !patch.RowSkipped(), nil
+	return true, nil
 }
 
+// DeleteGroupMember removes the person's place in the group, and their rows of
+// {{ .Policy.DomainUsers }} through the group with it.
 func (store) DeleteGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -364,7 +382,7 @@ func (store) DeleteGroupMember(ctx context.Context, txn resource.ReadWriteTransa
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupMember }}DeletePatch.Buffer()")
 	}
 
-	return nil
+	return deletePlaceDomainUsers(ctx, txn, id, key.User)
 }
 
 func (s store) UserGroups(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]identity.GroupPlace, error) {
@@ -431,8 +449,11 @@ func (store) HasGroupRole(ctx context.Context, txn resource.ReadWriteTransaction
 }
 
 // InsertGroupRole is a create-unless-there: a role the group holds there, committed or
-// written earlier in this transaction, keeps the time it was given.
-func (store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) (bool, error) {
+// written earlier in this transaction, keeps the time it was given. A role it creates
+// writes its rows of {{ .Policy.DomainUsers }} whole, with no period until the role is
+// given one (groupRoleDomainUsers): a row an earlier role left there takes the new
+// role's period.
+func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return false, err
@@ -443,11 +464,26 @@ func (store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransact
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupRole }}CreatePatch.Buffer()")
 	}
+	if patch.RowSkipped() {
+		return false, nil
+	}
+	rows, err := s.groupRoleDomainUsers(ctx, txn, id, key, accesstypes.Period{})
+	if err != nil {
+		return false, err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return false, err
+		}
+	}
 
-	return !patch.RowSkipped(), nil
+	return true, nil
 }
 
-func (store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) error {
+// DeleteGroupRole removes the group's role, and the role's rows of {{ .Policy.DomainUsers }}
+// with it: those of the group's rows that name the role where it is held, which only a
+// group kept for the whole application has.
+func (s store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
@@ -455,6 +491,23 @@ func (store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransact
 	patch := {{ .ResourcesPackage }}.New{{ .GroupRole }}DeletePatch(id, key.Kind, key.Axis, key.Domain, string(key.Role))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupRole }}DeletePatch.Buffer()")
+	}
+	group, found, err := s.Group(ctx, txn, id)
+	if err != nil || !found || !keptForTheApplication(group) {
+		return err
+	}
+	rows, _, err := groupDomainUserRows(ctx, txn, id, "", -1)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.Kind != key.Kind || row.Axis != key.Axis || row.Domain != key.Domain || row.Role != key.Role {
+			continue
+		}
+		if err := deleteDomainUser(ctx, txn, row); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -620,37 +673,6 @@ func (store) TenantPerson(ctx context.Context, txn resource.ReadWriteTransaction
 }
 `
 
-	// identityTenantGroupPeople are the people a tenant's list holds because of a group,
-	// as branches of the union the people are selected from (identityTenantPeopleFrom):
-	// the members of the tenant's own groups, and the members of a group kept for the
-	// whole application that holds a role in the tenant or in every tenant. A place and a
-	// group's role count inside their periods alone (identitySourceData.Counting).
-	identityTenantGroupPeople = `{{- if .KeepsGroups }}
-  UNION DISTINCT
-  SELECT g.DomainId AS DomainId, gm.UserId AS UserId
-  FROM {{ .Policy.Groups }} g
-  JOIN {{ .Policy.GroupMembers }} gm ON gm.GroupId = g.Id
-  WHERE g.Kind = {{ .KindDomain }} AND g.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "gm" }}
-  UNION DISTINCT
-  SELECT r.DomainId AS DomainId, gm.UserId AS UserId
-  FROM {{ .Policy.GroupRoles }} r
-  JOIN {{ .Policy.Groups }} g ON g.Id = r.GroupId
-  JOIN {{ .Policy.GroupMembers }} gm ON gm.GroupId = r.GroupId
-  WHERE r.Kind = {{ .KindDomain }} AND r.Axis = {{ .ScopeAxis }} AND g.Kind = {{ .KindGlobal }} AND r.Role != {{ .SuperAdministratorRole }}
-    AND {{ .Counting "r" }}
-    AND {{ .Counting "gm" }}
-  UNION DISTINCT
-  SELECT s.{{ .TenantKey }} AS DomainId, gm.UserId AS UserId
-  FROM {{ .Policy.GroupRoles }} r
-  JOIN {{ .Policy.Groups }} g ON g.Id = r.GroupId
-  JOIN {{ .Policy.GroupMembers }} gm ON gm.GroupId = r.GroupId
-  CROSS JOIN {{ .TenantTable }} s
-  WHERE r.Kind = {{ .KindEvery }} AND r.Axis = {{ .ScopeAxis }} AND g.Kind = {{ .KindGlobal }}
-    AND {{ .Counting "r" }}
-    AND {{ .Counting "gm" }}
-{{- end }}`
-
 	// identityGroupPersonElsewhere and identityGroupPersonGlobally are what a place in a
 	// group adds to the two facts about a person of a tenant's list
 	// (identityTenantPersonFacts): a place in another tenant's group is a role held
@@ -679,7 +701,7 @@ func (store) TenantPerson(ctx context.Context, txn resource.ReadWriteTransaction
 	//
 	// Each is written with EXISTS alone and joins no table: Spanner refuses a query of more
 	// than twenty joins, and the list of a tenant whose record declares the directory-only
-	// switch, for an auth that keeps groups, holds eighteen without these two.
+	// switch, for an auth that keeps groups, holds eleven without these two.
 	identityGroupPersonHere = `{{- if .KeepsGroups }} OR EXISTS (
     SELECT 1 FROM {{ .Policy.GroupMembers }} gm
     WHERE gm.UserId = u.Id AND {{ .Standing "gm" }}

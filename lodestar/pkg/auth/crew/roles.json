@@ -198,7 +198,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -283,7 +285,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -368,6 +372,22 @@
                 "revokedAt",
                 "revokedReason",
                 "userId"
+              ]
+            },
+            {
+              "resource": "CrewListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -886,7 +906,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -944,7 +966,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -989,6 +1013,22 @@
                 "revokedAt",
                 "revokedReason",
                 "userId"
+              ]
+            },
+            {
+              "resource": "CrewListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -1336,10 +1376,15 @@
               "resource": "EnableMembersUser"
             },
             {
-              "resource": "EndCrewSession"
+              "resource": "EndCrewSession",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "EndCrewUserSessions",
+              "condition": "managedByTenant = false"
+            },
+            {
+              "resource": "RevokeCrewUserTokens",
               "condition": "managedByTenant = false"
             },
             {
@@ -1364,7 +1409,8 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "RevokeCrewSessionToken"
+              "resource": "RevokeCrewSessionToken",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "UnlinkMembersSessionIdentity"
@@ -2137,6 +2183,42 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "CrewSectorSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "CrewSectorTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "CrewSectorSignInWays",
               "fields": [
                 "password",
@@ -2498,6 +2580,42 @@
                 "tenant",
                 "emailAtLink",
                 "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "CrewSectorSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "CrewSectorTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
                 "lastUsedAt",
                 "heldElsewhere",
                 "heldGlobally",
@@ -2935,7 +3053,19 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "EndCrewSectorSession",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeCrewSectorUserTokens",
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "UnlinkCrewSectorSessionIdentity",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeCrewSectorSessionToken",
               "condition": "managedHere = true"
             },
             {

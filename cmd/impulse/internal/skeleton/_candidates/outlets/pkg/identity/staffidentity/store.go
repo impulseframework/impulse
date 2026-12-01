@@ -222,6 +222,25 @@ func (store) FamilyTokens(ctx context.Context, txn resource.ReadWriteTransaction
 	return ids, nil
 }
 
+func (store) UserTokens(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error) {
+	// The index leads with the user; whether a token is revoked is read off each row, and
+	// an expired one is answered with the others.
+	query := staffresources.NewStaffSessionTokenQuery().
+		AddColumns(staffresources.NewStaffSessionTokenColumns().ID().RevokedAt()).
+		Where(staffresources.NewStaffSessionTokenQueryClause().UserID().Equal(userID))
+	var ids []impulse.UUID
+	for row, err := range query.List(ctx, txn) {
+		if err != nil {
+			return nil, errors.Wrap(err, "staffresources.StaffSessionTokenQuery.List()")
+		}
+		if row.Data.RevokedAt == nil {
+			ids = append(ids, row.Data.ID)
+		}
+	}
+
+	return ids, nil
+}
+
 func (store) RevokeToken(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, reason string) error {
 	revokedAt := spanner.CommitTimestamp
 	patch := staffresources.NewStaffSessionTokenUpdatePatch(id).SetRevokedAt(&revokedAt).SetRevokedReason(&reason)
@@ -474,7 +493,10 @@ func (store) RoleHolders(ctx context.Context, txn resource.ReadWriteTransaction,
 }
 
 // InsertMembership is a create-unless-there: a membership that is there, committed or
-// written earlier in this transaction, keeps the time it was given.
+// written earlier in this transaction, keeps the time it was given. The person's row of
+// StaffDomainUsers goes with it, created unless it is there, with no period
+// until the membership is given one (SetMembershipPeriod); a role held across the
+// application has none (access.DomainUserOf).
 func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) (bool, error) {
 	patch := staffresources.NewStaffUserRoleCreatePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User)).
 		SetCreatedAt(spanner.CommitTimestamp).
@@ -482,14 +504,24 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "staffresources.StaffUserRoleCreatePatch.Buffer()")
 	}
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+		if _, err := createDomainUser(ctx, txn, &row); err != nil {
+			return false, err
+		}
+	}
 
 	return !patch.RowSkipped(), nil
 }
 
+// DeleteMembership removes the membership, and the person's row of
+// StaffDomainUsers with it.
 func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) error {
 	patch := staffresources.NewStaffUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "staffresources.StaffUserRoleDeletePatch.Buffer()")
+	}
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+		return deleteDomainUser(ctx, txn, &row)
 	}
 
 	return nil
@@ -1219,14 +1251,15 @@ func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransacti
 // (identity.Store.DeleteCosts).
 func (store) DeleteCosts() identity.TenantDeleteCosts {
 	return identity.TenantDeleteCosts{
-		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		Group:            resource.DeleteCost{IndexEntries: 1}.Mutations(0),
-		GroupMember:      resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		GroupMember:      resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		GroupRole:        resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		Role:             resource.DeleteCost{IndexEntries: 0}.Mutations(0),
 		Identity:         resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		User:             resource.DeleteCost{IndexEntries: 3}.Mutations(0),
-		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()),
+		DomainUser:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		RecordGroupRole:  resource.DeleteCost{IndexEntries: 2}.Mutations(resource.ChangeRecordMutations()),
 		Invitation:       8,
 		SessionEnd:       5,
@@ -1296,8 +1329,8 @@ func (c *Client) DirectoryOutsiders(ctx context.Context, txn resource.ReadWriteT
 }
 
 // SeatedCount counts the people of the Staff auth in the tenant's own
-// list of its people (StaffTenantUser): who holds a role in the tenant, in it or in
-// every tenant, and, where the tenant has a directory, who signs in through it,
+// list of its people (StaffTenantUser): who holds something in the tenant, and,
+// where the tenant has a directory, who signs in through it,
 // one row a person, the list DirectoryOutsiders reads, in the caller's transaction. The
 // read of the tenant's directory-only switch says it beside the people
 // DirectoryOutsiders counts (resource.TenantDirectoryRules.CountedBy), so a page that
@@ -1464,12 +1497,13 @@ func (store) DescribeGroup(ctx context.Context, txn resource.ReadWriteTransactio
 
 func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
 	// The group's delete takes its members and its roles (its @deleteCascade), and the
-	// application's rows that go with it (@deletedWith). The patch is not armed against
-	// a caller: the method that deletes the group has asked the caller's grants, the
-	// members and the roles are taken trusted, and the application's rows are checked as
-	// the request's caller. In a person's request the delete is that person's (deletedBy):
-	// a row it takes that keeps a change history records its delete as theirs.
-	patch := staffresources.NewStaffGroupDeletePatch(id)
+	// application's rows that go with it (@deletedWith), and is handed the group's rows of
+	// StaffDomainUsers (groupDomainUsers). The patch is not armed against a
+	// caller: the method that deletes the group has asked the caller's grants, the members
+	// and the roles are taken trusted, and the application's rows are checked as the
+	// request's caller. In a person's request the delete is that person's (deletedBy): a
+	// row it takes that keeps a change history records its delete as theirs.
+	patch := staffresources.NewStaffGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id})
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
@@ -1489,9 +1523,9 @@ func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction,
 
 func (store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {
 	// The tenant's delete took the application's rows under the tenant before it reached
-	// the groups: the group's delete takes its members and its roles, and leaves the
-	// application's rows out.
-	patch := staffresources.NewStaffGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone()
+	// the groups: the group's delete takes its members and its roles, and its rows of
+	// StaffDomainUsers (groupDomainUsers), and leaves the application's rows out.
+	patch := staffresources.NewStaffGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return nil, errors.Wrap(err, "staffresources.StaffGroupDeletePatch.Buffer()")
 	}
@@ -1555,8 +1589,11 @@ func (store) HasGroupMember(ctx context.Context, txn resource.ReadWriteTransacti
 }
 
 // InsertGroupMember is a create-unless-there: a person who is in the group, committed or
-// written earlier in this transaction, keeps the time they were put in it.
-func (store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) (bool, error) {
+// written earlier in this transaction, keeps the time they were put in it. A place it
+// creates writes the person's rows of StaffDomainUsers whole, with no period
+// until the place is given one (placeDomainUsers): a row an earlier place left there
+// takes the new place's period.
+func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return false, err
@@ -1567,10 +1604,24 @@ func (store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransa
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "staffresources.StaffGroupMemberCreatePatch.Buffer()")
 	}
+	if patch.RowSkipped() {
+		return false, nil
+	}
+	rows, err := s.placeDomainUsers(ctx, txn, id, key, accesstypes.Period{})
+	if err != nil {
+		return false, err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return false, err
+		}
+	}
 
-	return !patch.RowSkipped(), nil
+	return true, nil
 }
 
+// DeleteGroupMember removes the person's place in the group, and their rows of
+// StaffDomainUsers through the group with it.
 func (store) DeleteGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -1580,7 +1631,7 @@ func (store) DeleteGroupMember(ctx context.Context, txn resource.ReadWriteTransa
 		return errors.Wrap(err, "staffresources.StaffGroupMemberDeletePatch.Buffer()")
 	}
 
-	return nil
+	return deletePlaceDomainUsers(ctx, txn, id, key.User)
 }
 
 func (s store) UserGroups(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]identity.GroupPlace, error) {
@@ -1647,8 +1698,11 @@ func (store) HasGroupRole(ctx context.Context, txn resource.ReadWriteTransaction
 }
 
 // InsertGroupRole is a create-unless-there: a role the group holds there, committed or
-// written earlier in this transaction, keeps the time it was given.
-func (store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) (bool, error) {
+// written earlier in this transaction, keeps the time it was given. A role it creates
+// writes its rows of StaffDomainUsers whole, with no period until the role is
+// given one (groupRoleDomainUsers): a row an earlier role left there takes the new
+// role's period.
+func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return false, err
@@ -1659,11 +1713,26 @@ func (store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransact
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "staffresources.StaffGroupRoleCreatePatch.Buffer()")
 	}
+	if patch.RowSkipped() {
+		return false, nil
+	}
+	rows, err := s.groupRoleDomainUsers(ctx, txn, id, key, accesstypes.Period{})
+	if err != nil {
+		return false, err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return false, err
+		}
+	}
 
-	return !patch.RowSkipped(), nil
+	return true, nil
 }
 
-func (store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) error {
+// DeleteGroupRole removes the group's role, and the role's rows of StaffDomainUsers
+// with it: those of the group's rows that name the role where it is held, which only a
+// group kept for the whole application has.
+func (s store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
@@ -1671,6 +1740,23 @@ func (store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransact
 	patch := staffresources.NewStaffGroupRoleDeletePatch(id, key.Kind, key.Axis, key.Domain, string(key.Role))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "staffresources.StaffGroupRoleDeletePatch.Buffer()")
+	}
+	group, found, err := s.Group(ctx, txn, id)
+	if err != nil || !found || !keptForTheApplication(group) {
+		return err
+	}
+	rows, _, err := groupDomainUserRows(ctx, txn, id, "", -1)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.Kind != key.Kind || row.Axis != key.Axis || row.Domain != key.Domain || row.Role != key.Role {
+			continue
+		}
+		if err := deleteDomainUser(ctx, txn, row); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -1747,6 +1833,7 @@ func storedPeriod(start, end *time.Time) accesstypes.Period {
 
 // SetMembershipPeriod writes both columns of the period and the reason, an absent start
 // or end and an empty reason as NULL: what is handed replaces what the membership had.
+// The person's row of StaffDomainUsers takes the period too.
 func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey, period accesstypes.Period, reason string) error {
 	var why *string
 	if reason != "" {
@@ -1758,6 +1845,9 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 		SetReason(why)
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "staffresources.StaffUserRoleUpdatePatch.Buffer()")
+	}
+	if row, ok := access.DomainUserOf(key, period); ok {
+		return setDomainUser(ctx, txn, &row)
 	}
 
 	return nil
@@ -1842,13 +1932,19 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 }
 
 // RemoveEnded buffers each removal under the process that says the assignment ended by
-// itself (identity.EndedByItself): nobody made it.
+// itself (identity.EndedByItself): nobody made it. A membership's row of
+// StaffDomainUsers goes with it, and so do a place's rows.
 func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction, memberships []access.MembershipKey, places []access.GroupMemberKey) error {
 	for i := range memberships {
 		key := &memberships[i]
 		patch := staffresources.NewStaffUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "staffresources.StaffUserRoleDeletePatch.Buffer()")
+		}
+		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+			if err := deleteDomainUser(ctx, txn, &row); err != nil {
+				return err
+			}
 		}
 	}
 	for _, place := range places {
@@ -1859,14 +1955,19 @@ func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction,
 		if err := staffresources.NewStaffGroupMemberDeletePatch(id, string(place.User)).Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "staffresources.StaffGroupMemberDeletePatch.Buffer()")
 		}
+		if err := deletePlaceDomainUsers(ctx, txn, id, place.User); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
 // SetGroupMemberPeriod writes both columns, an absent start or end as NULL: the period
-// handed replaces the one the place had.
-func (store) SetGroupMemberPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey, period accesstypes.Period) error {
+// handed replaces the one the place had. The person's rows of StaffDomainUsers
+// through the group take the period, each where it meets the role it is for
+// (placeDomainUsers).
+func (s store) SetGroupMemberPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey, period accesstypes.Period) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
@@ -1877,13 +1978,24 @@ func (store) SetGroupMemberPeriod(ctx context.Context, txn resource.ReadWriteTra
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "staffresources.StaffGroupMemberUpdatePatch.Buffer()")
 	}
+	rows, err := s.placeDomainUsers(ctx, txn, id, key, period)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
 
 // SetGroupRolePeriod writes both columns, an absent start or end as NULL: the period
-// handed replaces the one the group's role had.
-func (store) SetGroupRolePeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey, period accesstypes.Period) error {
+// handed replaces the one the group's role had. The role's rows of
+// StaffDomainUsers take the period, each where it meets the member's place
+// (groupRoleDomainUsers).
+func (s store) SetGroupRolePeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey, period accesstypes.Period) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
@@ -1893,6 +2005,15 @@ func (store) SetGroupRolePeriod(ctx context.Context, txn resource.ReadWriteTrans
 		SetEndsAt(period.EndPtr())
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "staffresources.StaffGroupRoleUpdatePatch.Buffer()")
+	}
+	rows, err := s.groupRoleDomainUsers(ctx, txn, id, key, period)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -1969,4 +2090,196 @@ func (store) GroupRecordRoles(context.Context, resource.ReadWriteTransaction, im
 
 func (store) RecordNamed(context.Context, resource.ReadWriteTransaction, accesstypes.RecordScope) (string, string, error) {
 	return "", "", errNoRecordRoles
+}
+
+// createDomainUser buffers a row of StaffDomainUsers unless it is there,
+// committed or written earlier in this transaction, as the row it follows is created: a
+// row that is there keeps its period. It reports whether it created the row.
+func createDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) (bool, error) {
+	patch := staffresources.NewStaffDomainUserCreatePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record).
+		SetStartsAt(row.Period.StartPtr()).
+		SetEndsAt(row.Period.EndPtr()).
+		OrSkip()
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return false, errors.Wrap(err, "staffresources.StaffDomainUserCreatePatch.Buffer()")
+	}
+
+	return !patch.RowSkipped(), nil
+}
+
+// setDomainUser buffers a row of StaffDomainUsers with its period, as the row it
+// follows is given one: a row that is not there is created, and one that is takes the
+// period.
+func setDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) error {
+	created, err := createDomainUser(ctx, txn, row)
+	if err != nil || created {
+		return err
+	}
+	patch := staffresources.NewStaffDomainUserUpdatePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record).
+		SetStartsAt(row.Period.StartPtr()).
+		SetEndsAt(row.Period.EndPtr())
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "staffresources.StaffDomainUserUpdatePatch.Buffer()")
+	}
+
+	return nil
+}
+
+// deleteDomainUser buffers the removal of a row of StaffDomainUsers, as the row
+// it follows is removed.
+func deleteDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) error {
+	patch := staffresources.NewStaffDomainUserDeletePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record)
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "staffresources.StaffDomainUserDeletePatch.Buffer()")
+	}
+
+	return nil
+}
+
+// keptForTheApplication reports whether the group is kept for the whole application: only
+// such a group's places and roles write rows of StaffDomainUsers that are worked
+// out from its other rows.
+func keptForTheApplication(group *identity.Group) bool {
+	everywhere := access.NewGroupRoleKey("", accesstypes.GlobalPolicyScope(), "")
+
+	return group.Kind == everywhere.Kind
+}
+
+// groupKept reads where the group is kept, off its row, and, for a group kept for the
+// whole application, its places and its roles with their periods: what the rows of
+// StaffDomainUsers its places and its roles write are worked out from. A group
+// kept in one tenant needs nothing more, and a group that is gone answers false.
+func (s store) groupKept(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*identity.Group, *identity.GroupPeriods, bool, error) {
+	group, found, err := s.Group(ctx, txn, id)
+	if err != nil || !found {
+		return nil, nil, false, err
+	}
+	periods := &identity.GroupPeriods{Members: nil, Roles: nil}
+	if keptForTheApplication(group) {
+		if periods, err = s.GroupPeriods(ctx, txn, id); err != nil {
+			return nil, nil, false, err
+		}
+	}
+
+	return group, periods, true, nil
+}
+
+// placeDomainUsers answers the rows of StaffDomainUsers a person's place in the
+// group writes with the period (access.DomainUsersOfPlace): one where the group is kept in
+// a tenant, and one for each role it holds in a tenant or in every tenant where it is kept
+// for the whole application.
+func (s store) placeDomainUsers(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, key *access.GroupMemberKey, period accesstypes.Period) ([]access.DomainUser, error) {
+	group, periods, found, err := s.groupKept(ctx, txn, id)
+	if err != nil || !found {
+		return nil, err
+	}
+
+	return access.DomainUsersOfPlace(group.Kind, group.Axis, group.Domain, key, period, periods.Roles), nil
+}
+
+// groupRoleDomainUsers answers the rows of StaffDomainUsers a group's role writes
+// with the period (access.DomainUsersOfGroupRole): one for each of its members, where the
+// group is kept for the whole application and the role is held in a tenant or in every
+// tenant, and none otherwise.
+func (s store) groupRoleDomainUsers(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, key *access.GroupRoleKey, period accesstypes.Period) ([]access.DomainUser, error) {
+	group, periods, found, err := s.groupKept(ctx, txn, id)
+	if err != nil || !found {
+		return nil, err
+	}
+
+	return access.DomainUsersOfGroupRole(group.Kind, group.Axis, group.Domain, key, period, periods.Members), nil
+}
+
+// groupDomainUserRows reads the rows of StaffDomainUsers that name the group, by
+// the table's index by group: the ways its members belong to a tenant through it, one
+// person's alone where user is not empty. most, where it is not negative, is the most it
+// reads, and more says rows were left unread.
+func groupDomainUserRows(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, user accesstypes.User, most int) ([]access.DomainUser, bool, error) {
+	clause := staffresources.NewStaffDomainUserQueryClause().GroupID().Equal(id.String())
+	if user != "" {
+		clause = clause.And().UserID().Equal(string(user))
+	}
+	query := staffresources.NewStaffDomainUserQuery().
+		AddColumns(staffresources.NewStaffDomainUserColumns().Kind().Axis().DomainID().UserID().GroupID().Role().ResourceName().RecordID()).
+		Where(clause)
+	var rows []access.DomainUser
+	for row, err := range query.List(ctx, txn) {
+		if err != nil {
+			return nil, false, errors.Wrap(err, "staffresources.StaffDomainUserQuery.List()")
+		}
+		if most >= 0 && len(rows) == most {
+			return rows, true, nil
+		}
+		rows = append(rows, access.DomainUser{
+			Kind: row.Data.Kind, Axis: row.Data.Axis, Domain: row.Data.DomainID, User: accesstypes.User(row.Data.UserID), Group: accesstypes.Group(row.Data.GroupID),
+			Role: accesstypes.Role(row.Data.Role), Resource: row.Data.ResourceName, Record: row.Data.RecordID, Period: accesstypes.Period{},
+		})
+	}
+
+	return rows, false, nil
+}
+
+// deletePlaceDomainUsers buffers the removal of the person's rows of StaffDomainUsers
+// through the group, as their place in it is removed.
+func deletePlaceDomainUsers(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, user accesstypes.User) error {
+	rows, _, err := groupDomainUserRows(ctx, txn, id, user, -1)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := deleteDomainUser(ctx, txn, &rows[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// groupDomainUsers is the kind of the rows of StaffDomainUsers that name one group,
+// handed the group's delete (resource.PatchSet.DeleteAlso), whose description lists the
+// group's members and roles. It counts no rows, so the question a person is asked does not
+// mention them, and it checks nothing; each remove takes as many of them as fit what it has
+// left, after the members and the roles and before the group, so a large group goes over
+// several removes, as any large delete does. Its Take answers what the rows it took cost
+// and none of them: what a remove says it deleted counts what the question counted.
+type groupDomainUsers struct {
+	id impulse.UUID
+}
+
+// Words are what an error about the rows calls them.
+func (groupDomainUsers) Words() resource.DeleteWords {
+	return resource.DeleteWords{One: "way a person belongs to a tenant", Many: "ways people belong to a tenant"}
+}
+
+// Count answers none: the question does not mention the rows.
+func (groupDomainUsers) Count(context.Context, resource.ReadWriteTransaction) (int64, error) {
+	return 0, nil
+}
+
+// Check asks nothing: the group's delete asks what it asks of the members and the roles
+// the rows follow.
+func (groupDomainUsers) Check(context.Context, resource.ReadWriteTransaction) error {
+	return nil
+}
+
+// Take buffers the delete of the group's rows, as many as cost no more than the budget,
+// while the remove has time (resource.DeleteRemoveOver, asked once a row is taken).
+func (k groupDomainUsers) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (int64, int, bool, error) {
+	cost := store{}.DeleteCosts().DomainUser
+	held, more, err := groupDomainUserRows(ctx, txn, k.id, "", budget/cost)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	mutations := 0
+	for i := range held {
+		if i > 0 && resource.DeleteRemoveOver(ctx) {
+			return 0, mutations, true, nil
+		}
+		if err := deleteDomainUser(ctx, txn, &held[i]); err != nil {
+			return 0, mutations, false, err
+		}
+		mutations += cost
+	}
+
+	return 0, mutations, more, nil
 }

@@ -12,13 +12,15 @@ type Method interface {
 		DeleteMembersGroup | DeleteMembersTenantGroup | DeleteMembersTenantUser |
 		DeleteMembersUser | DescribeMembersGroup | DescribeMembersTenantGroup |
 		DisableMembersTenantUser | DisableMembersUser | EnableMembersTenantUser |
-		EnableMembersUser | EndMembersSession | EndMembersTenantUserSessions |
-		EndMembersUserSessions | GiveMembersGroupRole | GiveMembersTenantGroupRole |
-		InviteMembersTenantUser | InviteMembersUser | RemoveMembersGroupMember |
-		RemoveMembersRole | RemoveMembersTenantGroupMember | RemoveMembersTenantRole |
-		RemoveMembersTenantUser | RenameMembersTenantUser | RenameMembersUser |
-		RequireMembersSecondFactor | ResendMembersInvitation | ResendMembersTenantInvitation |
-		RevokeMembersSessionToken | RevokeMembersTenantUserTrustedDevices |
+		EnableMembersUser | EndMembersSession | EndMembersTenantSession |
+		EndMembersTenantUserSessions | EndMembersUserSessions | GiveMembersGroupRole |
+		GiveMembersTenantGroupRole | InviteMembersTenantUser | InviteMembersUser |
+		RemoveMembersGroupMember | RemoveMembersRole | RemoveMembersTenantGroupMember |
+		RemoveMembersTenantRole | RemoveMembersTenantUser | RenameMembersTenantUser |
+		RenameMembersUser | RequireMembersSecondFactor | ResendMembersInvitation |
+		ResendMembersTenantInvitation | RevokeMembersSessionToken |
+		RevokeMembersTenantSessionToken | RevokeMembersTenantUserTokens |
+		RevokeMembersTenantUserTrustedDevices | RevokeMembersUserTokens |
 		RevokeMembersUserTrustedDevices | SetMembersRememberedBrowsers |
 		SetMembersTenantUserEmail | SetMembersTenantUserName | SetMembersUserEmail |
 		SetMembersUserName | StopRequiringMembersSecondFactor | TakeMembersGroupRole |

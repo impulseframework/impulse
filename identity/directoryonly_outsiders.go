@@ -3,7 +3,6 @@ package identity
 import (
 	"context"
 	"slices"
-	"time"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse"
@@ -190,7 +189,7 @@ func (m *Manager) tenantsAdministeredBy(ctx context.Context, txn resource.ReadWr
 			add(scope, own[i].Role, nil)
 		}
 	}
-	now := time.Now()
+	now := m.now()
 	for _, place := range places {
 		kept, err := access.GroupScope(place.Kind, place.Axis, place.Domain)
 		if err != nil {
@@ -220,7 +219,7 @@ func (m *Manager) membershipEnded(ctx context.Context, txn resource.ReadWriteTra
 		return false, errors.Wrap(err, "identity.Store.UserPeriods()")
 	}
 
-	return periods.Memberships[*key].Ended(time.Now()), nil
+	return periods.Memberships[*key].Ended(m.now()), nil
 }
 
 // tenantScope answers the scope of a membership held in one tenant; held is false for

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
@@ -302,7 +301,7 @@ func (m *Manager) giveUnlessHeld(ctx context.Context, txn resource.ReadWriteTran
 		if err != nil {
 			return errors.Wrap(err, "identity.Store.UserPeriods()")
 		}
-		if !periods.Memberships[key].Ended(time.Now()) {
+		if !periods.Memberships[key].Ended(m.now()) {
 			return nil
 		}
 	}
@@ -348,7 +347,7 @@ func (m *Manager) giveDirectoryRoles(
 	if err != nil {
 		return nil, nil, err
 	}
-	held := rows.placingAt(time.Now())
+	held := rows.placingAt(m.now())
 	for _, seat := range seats {
 		scope := accesstypes.DomainPolicyScope(seat.Tenant)
 		if inTenant(held, scope) {

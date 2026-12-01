@@ -493,19 +493,19 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 	})
 }
 
-// Test_prepareIdentity_statementsNameNoIndex pins that no statement generated for the two
-// fixtures names an index of the permission store, and that the reads of one person's
-// memberships, places in groups and roles on records are still written: the tenant's list
-// of its people holds each of them, plain. The reads a tenant's people are selected by
-// are as they were.
+// Test_prepareIdentity_statementsNameNoIndex pins that no file generated for the two
+// fixtures carries a hint, and that the reads of one person's memberships, places in
+// groups and roles on records are still written: the tenant's list of its people holds
+// each of them, plain. The reads a tenant's people are selected by read the table of each
+// domain's users.
 func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
 	if !ownProcess(t) {
 		return
 	}
 
-	named := []string{"@{FORCE_INDEX=Crew", "@{FORCE_INDEX=Members"}
+	named := []string{"@{"}
 	// The reads a tenant's people are selected by: by the tenant, not by the person.
-	selected := []string{"FROM CrewUserRoles m\n", "FROM CrewUserRoles@{FORCE_INDEX=_BASE_TABLE} m\n"}
+	selected := []string{"FROM CrewDomainUsers p\n", "SELECT e.UserId FROM CrewDomainUsers e\n"}
 	withGroups := func(r *resourceGenerator) {
 		for _, table := range crewGroupTables {
 			r.tableMap[table] = &tableMetadata{}
@@ -536,8 +536,8 @@ func Test_prepareIdentity_statementsNameNoIndex(t *testing.T) { //nolint:tparall
 			people: "internal/crewresources/crew_ship_users.go",
 			reads:  []string{"FROM CrewUserRoles o\n", "FROM CrewGroupMembers gm\n", "FROM CrewRecordUserRoles o\n"},
 			alone: map[string][]string{
-				"internal/crewresources/crew_ship_users.go":      append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
-				"internal/crewresources/crew_ship_identities.go": append(slices.Clone(selected), "FROM CrewRecordUserRoles rr\n"),
+				"internal/crewresources/crew_ship_users.go":      selected,
+				"internal/crewresources/crew_ship_identities.go": selected,
 			},
 		},
 		{

@@ -124,10 +124,11 @@ func RequestPeriod(startsAt, endsAt *time.Time) (accesstypes.Period, error) {
 	return period, nil
 }
 
-// refuseEnded refuses a period that is over already: an assignment given with it would
-// count for nothing from the start. what names the assignment in the refusal.
-func refuseEnded(period accesstypes.Period, what string) error {
-	if period.Ended(time.Now()) {
+// refuseEnded refuses a period that is over already at now, the manager's clock: an
+// assignment given with it would count for nothing from the start. what names the
+// assignment in the refusal.
+func refuseEnded(period accesstypes.Period, now time.Time, what string) error {
+	if period.Ended(now) {
 		return httpio.NewBadRequestMessageWithErrorf(
 			errors.Newf("the period ended at %s, which is past, so %s would count for nothing: give a later end, or take it away to end it now",
 				period.End.Format(time.RFC3339), what),
@@ -212,7 +213,7 @@ func (m *Manager) GiveGroupRole(ctx context.Context, txn resource.ReadWriteTrans
 // (WithAdministratorRoles) has no administrator for the rule to keep, and a person
 // there gives their own holding a sooner end as they always could.
 func (m *Manager) cutsShort(own bool, had, next accesstypes.Period) bool {
-	return own && m.administrators != nil && shortens(had, next, time.Now())
+	return own && m.administrators != nil && shortens(had, next, m.now())
 }
 
 // settleMembershipPeriod gives a membership the period and the reason: the row was
@@ -235,7 +236,7 @@ func (m *Manager) settleMembershipPeriod(
 			return false, errors.Wrap(err, "identity.Store.UserPeriods()")
 		}
 		had, why = periods.Memberships[*key], periods.Reasons[*key]
-		if err := refuseLongerForOneself(own && !given.lengthens, had, given.period, "your own role"); err != nil {
+		if err := refuseLongerForOneself(own && !given.lengthens, had, given.period, m.now(), "your own role"); err != nil {
 			return false, err
 		}
 		if m.cutsShort(own, had, given.period) {
@@ -269,7 +270,7 @@ func (m *Manager) settlePlacePeriod(
 			return false, errors.Wrap(err, "identity.Store.UserPeriods()")
 		}
 		had = periods.Places[*key]
-		if err := refuseLongerForOneself(own, had, period, "your own place in a group"); err != nil {
+		if err := refuseLongerForOneself(own, had, period, m.now(), "your own place in a group"); err != nil {
 			return false, err
 		}
 		if m.cutsShort(own, had, period) {
@@ -304,7 +305,7 @@ func (m *Manager) settleGroupRolePeriod(
 			return false, errors.Wrap(err, "identity.Store.GroupPeriods()")
 		}
 		had = periods.Roles[*key]
-		if err := refuseLongerForOneself(gone != nil, had, period, "a role of a group you are in"); err != nil {
+		if err := refuseLongerForOneself(gone != nil, had, period, m.now(), "a role of a group you are in"); err != nil {
 			return false, err
 		}
 		if m.cutsShort(gone != nil, had, period) {
@@ -399,7 +400,7 @@ func (m *Manager) standing(ctx context.Context, txn resource.ReadWriteTransactio
 	if err != nil {
 		return nil, nil, err
 	}
-	own, places := held.standingAt(time.Now())
+	own, places := held.standingAt(m.now())
 
 	return own, places, nil
 }
@@ -414,7 +415,7 @@ func (m *Manager) countingHolders(ctx context.Context, txn resource.ReadWriteTra
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.RoleHolders()")
 	}
-	now := time.Now()
+	now := m.now()
 	counting := make([]accesstypes.User, 0, len(holders))
 	for _, holder := range holders {
 		id, ok := UserID(holder)

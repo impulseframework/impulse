@@ -198,6 +198,8 @@ export interface CrewListedSessions {
   authenticatedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
 }
 
 export interface CrewListedSignInAttempts {
@@ -213,6 +215,21 @@ export interface CrewListedSignInAttempts {
   lockedUntil?: Date;
   windowEndsAt?: Date;
   updatedAt?: Date;
+}
+
+export interface CrewListedTokens {
+  id: string;
+  userId?: string;
+  kind?: string;
+  outlet?: string;
+  name?: string;
+  clientId?: string;
+  live?: boolean;
+  createdAt?: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
 }
 
 export interface CrewListedUsers {
@@ -335,6 +352,40 @@ export interface CrewSectorInvitations {
   withdrawnAt?: Date;
   state?: string;
   pending?: boolean;
+}
+
+export interface CrewSectorSessions {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  live?: boolean;
+  signedInWith?: string;
+  browser?: string;
+  authenticatedAt?: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
+}
+
+export interface CrewSectorTokens {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  kind?: string;
+  outlet?: string;
+  name?: string;
+  clientId?: string;
+  live?: boolean;
+  createdAt?: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
 }
 
 export interface CrewSectorUsers {
@@ -668,6 +719,8 @@ export interface MembersListedSessions {
   authenticatedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
 }
 
 export interface MembersListedSignInAttempts {
@@ -758,6 +811,22 @@ export interface MembersSectorInvitations {
   withdrawnAt?: Date;
   state?: string;
   pending?: boolean;
+}
+
+export interface MembersSectorSessions {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  live?: boolean;
+  signedInWith?: string;
+  browser?: string;
+  authenticatedAt?: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
 }
 
 export interface MembersSectorUsers {
@@ -1690,6 +1759,8 @@ const resourceMap = defineResourceMap({
       { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.CrewListedSignInAttempts]: {
@@ -1710,6 +1781,25 @@ const resourceMap = defineResourceMap({
       { fieldName: 'lockedUntil', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'windowEndsAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
+  [Resources.CrewListedTokens]: {
+    route: 'crew-listed-tokens',
+    live: true,
+    rowWords: { one: 'token', many: 'tokens' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'kind', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'outlet', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'clientId', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'expiresAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.CrewListedUsers]: {
@@ -1874,6 +1964,48 @@ const resourceMap = defineResourceMap({
       { fieldName: 'withdrawnAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'state', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'pending', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
+  [Resources.CrewSectorSessions]: {
+    route: 'sectors/{sectorID}/crew-sector-sessions',
+    live: true,
+    rowWords: { one: 'session', many: 'sessions' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'signedInWith', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'browser', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
+  [Resources.CrewSectorTokens]: {
+    route: 'sectors/{sectorID}/crew-sector-tokens',
+    live: true,
+    rowWords: { one: 'token', many: 'tokens' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'kind', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'outlet', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'clientId', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'expiresAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.CrewSectorUsers]: {
@@ -2339,6 +2471,8 @@ const resourceMap = defineResourceMap({
       { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.MembersListedSignInAttempts]: {
@@ -2459,6 +2593,26 @@ const resourceMap = defineResourceMap({
       { fieldName: 'withdrawnAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'state', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'pending', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
+  [Resources.MembersSectorSessions]: {
+    route: 'sectors/{sectorID}/members-sector-sessions',
+    live: true,
+    rowWords: { one: 'session', many: 'sessions' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'signedInWith', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'browser', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.MembersSectorUsers]: {
@@ -3552,6 +3706,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.CrewListedSectors]: PermissionScopes.global,
   [Resources.CrewListedSessions]: PermissionScopes.global,
   [Resources.CrewListedSignInAttempts]: PermissionScopes.global,
+  [Resources.CrewListedTokens]: PermissionScopes.global,
   [Resources.CrewListedUsers]: PermissionScopes.global,
   [Resources.CrewMissionHolders]: PermissionScopes.domain,
   [Resources.CrewRoles]: PermissionScopes.global,
@@ -3561,6 +3716,8 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.CrewSectorHeldRoles]: PermissionScopes.domain,
   [Resources.CrewSectorIdentities]: PermissionScopes.domain,
   [Resources.CrewSectorInvitations]: PermissionScopes.domain,
+  [Resources.CrewSectorSessions]: PermissionScopes.domain,
+  [Resources.CrewSectorTokens]: PermissionScopes.domain,
   [Resources.CrewSectorUsers]: PermissionScopes.domain,
   [Resources.CrewSectorUserGroupRoles]: PermissionScopes.domain,
   [Resources.CrewSectorUserRoles]: PermissionScopes.domain,
@@ -3591,6 +3748,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.MembersSectorHeldRoles]: PermissionScopes.domain,
   [Resources.MembersSectorIdentities]: PermissionScopes.domain,
   [Resources.MembersSectorInvitations]: PermissionScopes.domain,
+  [Resources.MembersSectorSessions]: PermissionScopes.domain,
   [Resources.MembersSectorUsers]: PermissionScopes.domain,
   [Resources.MembersSectorUserRoles]: PermissionScopes.domain,
   [Resources.MembersSessions]: PermissionScopes.global,

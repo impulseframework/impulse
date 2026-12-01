@@ -359,7 +359,7 @@ or one per domain), loaded on demand and cached for the session.
   `passwords`, whether the reader's auth has a password method; `signedIn`, a sentence
   that says how the reader signed in; `sessionDirectory`, the organization's directory the
   reader is signed in through; and `people`, how many people the tenant's list holds
-  (`seated`: who holds a role in the tenant, and who signs in through its directory) and
+  (`seated`: who holds something in the tenant, and who signs in through its directory) and
   how many of them the switch keeps out (`outside`), counted as the warning counts them. While the switch is off and the tenant has a directory, the read says what
   turning it on takes of the person asking (`conditions`): each in the sentence the
   server's refusal opens with (`sentence`), whether they meet it (`met`), and what they do
@@ -961,14 +961,15 @@ An Auth whose management is generated (`GenerateIdentity`) is named in the descr
 `identity` block: `auth`, `label`, `tenant` (the tenant record's name, where the application
 has one) and `sides`, one for each scope the outlet serves (`global` first, then `domain`),
 each with its `lists` (`users`, `roles`, `identities`, `signInWays`, `invitations`, `sessions`,
-`signInAttempts`, `invitedTenants`; `signInWays` is how one person signs in, the password and the identities
+`tokens`, `signInAttempts`, `invitedTenants`; `signInWays` is how one person signs in, the password and the identities
 that can sign them in as the server judges it, from which a page offers the removal of a
-password; `invitedTenants` is the invitations that make a tenant and still stand, on the whole
+password; `tokens` is the auth's bearer tokens, each with whether it is live, named only where a
+machine outlet takes the auth's tokens; `invitedTenants` is the invitations that make a tenant and still stand, on the whole
 application's side of the Auth whose people make the tenants) and its `methods` (`invite`, `withdrawInvitation`, `inviteTenant`,
 `withdrawInvitedTenant`, `assignRole`,
 `removeRole`, `disable`, `enable`, `delete`, `rename`, `setName`, `setEmail`, `sendPasswordResetLink`,
 `requirePasswordChange`, `endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`,
-`removePassword`, `endSession`, `unlockSignIn`) by the names the generator gave them. Every key but `users` is
+`removePassword`, `endSession`, `revokeToken`, `revokeUserTokens`, `unlockSignIn`) by the names the generator gave them. Every key but `users` is
 optional: the block names what the outlet serves and nothing else. The lists and the methods
 are ordinary entries of `resources` and `methods`; the block says which is which, so a page
 over an Auth's people is written once for every application (`IdentityDescriptor`,

@@ -29,6 +29,9 @@
               "resource": "EndStaffUserSessions"
             },
             {
+              "resource": "RevokeStaffUserTokens"
+            },
+            {
               "resource": "RequireStaffPasswordChange"
             },
             {
@@ -226,6 +229,20 @@
                 "outlet",
                 "revokedAt",
                 "revokedReason",
+                "userId"
+              ]
+            },
+            {
+              "resource": "StaffListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
                 "userId"
               ]
             },
@@ -547,6 +564,20 @@
                 "outlet",
                 "revokedAt",
                 "revokedReason",
+                "userId"
+              ]
+            },
+            {
+              "resource": "StaffListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
                 "userId"
               ]
             },

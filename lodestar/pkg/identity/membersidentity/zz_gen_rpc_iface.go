@@ -9,11 +9,12 @@ type Method interface {
 	Method() accesstypes.Resource
 	DeleteMembersSectorUser | DeleteMembersUser | DisableMembersSectorUser |
 		DisableMembersUser | EnableMembersSectorUser | EnableMembersUser |
-		EndMembersSectorUserSessions | EndMembersSession | EndMembersUserSessions |
-		RenameMembersSectorUser | RenameMembersUser | RequireMembersSecondFactor |
-		RevokeMembersSectorUserTrustedDevices | RevokeMembersUserTrustedDevices |
-		SetMembersRememberedBrowsers | SetMembersSectorUserEmail | SetMembersSectorUserName |
-		SetMembersUserEmail | SetMembersUserName | StopRequiringMembersSecondFactor |
+		EndMembersSectorSession | EndMembersSectorUserSessions | EndMembersSession |
+		EndMembersUserSessions | RenameMembersSectorUser | RenameMembersUser |
+		RequireMembersSecondFactor | RevokeMembersSectorUserTrustedDevices |
+		RevokeMembersUserTrustedDevices | SetMembersRememberedBrowsers |
+		SetMembersSectorUserEmail | SetMembersSectorUserName | SetMembersUserEmail |
+		SetMembersUserName | StopRequiringMembersSecondFactor |
 		UnlinkMembersSectorSessionIdentity | UnlinkMembersSessionIdentity |
 		UnlockMembersSignIn
 }

@@ -597,3 +597,106 @@ func TestManager_RevokeToken(t *testing.T) {
 		})
 	}
 }
+
+// TestManager_RevokeUserTokens pins the session library's rule for every token of a
+// person: each token not revoked yet is revoked, the expired among them, with the reason
+// the session library gives a token revoked with every token of its user, and one row
+// records it, in the form that says every token went. A person who holds none, or who
+// does not exist, is left as they are and nothing is recorded.
+func TestManager_RevokeUserTokens(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	ahead, past := now.Add(time.Hour), now.Add(-time.Hour)
+	tokenC := mustUUID("c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2")
+	tokenD := mustUUID("d2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2")
+
+	tests := []struct {
+		name   string
+		tokens map[impulse.UUID]*Token
+		person impulse.UUID
+		failOn string
+		// ctx is the request's context, made from the test's; none is a request of
+		// nobody's acting as someone else.
+		ctx        func(context.Context) context.Context
+		wantErr    func(error) bool
+		wantWrites []string
+	}{
+		{
+			name: "every token not revoked, an expired one among them, and none already revoked",
+			tokens: map[impulse.UUID]*Token{
+				tokenA: {UserID: userID, ExpiresAt: ahead},
+				tokenB: {UserID: userID, FamilyID: &familyID, ExpiresAt: past},
+				tokenC: {UserID: userID, ExpiresAt: ahead, Revoked: true},
+				// Another person's token stays.
+				tokenD: {UserID: otherUser, ExpiresAt: ahead},
+			},
+			person: userID,
+			wantWrites: []string{
+				"revoke token " + tokenA.String() + " user",
+				"revoke token " + tokenB.String() + " user",
+			},
+		},
+		{
+			name:   "a person who holds no token that is not revoked",
+			tokens: map[impulse.UUID]*Token{tokenC: {UserID: userID, ExpiresAt: ahead, Revoked: true}},
+			person: userID,
+		},
+		{
+			name:   "a person who does not exist",
+			tokens: map[impulse.UUID]*Token{tokenA: {UserID: userID, ExpiresAt: ahead}},
+			person: frankID,
+		},
+		{
+			name:   "a caller acting as someone else is refused on their own account",
+			tokens: map[impulse.UUID]*Token{tokenA: {UserID: userID, ExpiresAt: ahead}},
+			person: userID,
+			ctx: func(ctx context.Context) context.Context {
+				return viewedBy(asErin(ctx, managedAuth, false), userID)
+			},
+			wantErr: func(err error) bool {
+				return httpio.HasForbidden(err) && strings.Contains(httpio.Message(err), actingAsSomeoneElse+"revoke your own tokens.")
+			},
+		},
+		{
+			name:    "a failed read of the tokens buffers nothing",
+			tokens:  map[impulse.UUID]*Token{tokenA: {UserID: userID, ExpiresAt: ahead}},
+			person:  userID,
+			failOn:  "UserTokens",
+			wantErr: func(err error) bool { return errors.Is(err, errStore) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &fakeStore{tokens: tt.tokens, failOn: tt.failOn}
+			m, _ := newManager(t, store, nil)
+			m.now = func() time.Time { return now }
+			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				if tt.ctx != nil {
+					ctx = tt.ctx(ctx)
+				}
+
+				return m.RevokeUserTokens(ctx, txn, tt.person)
+			})
+			if tt.wantErr != nil {
+				if err == nil || !tt.wantErr(err) {
+					t.Fatalf("RevokeUserTokens() error = %v, want the refusal", err)
+				}
+				if tt.failOn != "" && !strings.Contains(err.Error(), "identity.Store.UserTokens()") {
+					t.Errorf("RevokeUserTokens() error = %v, want it wrapped with the store's call", err)
+				}
+			} else if err != nil {
+				t.Fatalf("RevokeUserTokens() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.wantWrites, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+			wantAccountRow(t, store, err, auditlog.ActTokenRevoked, tt.person)
+			if len(store.audit) == 1 && store.audit[0].Form != auditlog.FormEveryToken {
+				t.Errorf("audit row's form = %q, want %q", store.audit[0].Form, auditlog.FormEveryToken)
+			}
+		})
+	}
+}

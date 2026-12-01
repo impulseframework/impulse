@@ -133,8 +133,13 @@ func ({{ .RecordGroupRole }}) Config() resource.Config {
 // SetRecordMembership writes the person's role on the record with its period: a row that
 // is not there is created, and one that is, committed or written earlier in this
 // transaction, keeps the time the role was given and takes the period handed. Each write
-// leaves its change event under the caller.
+// leaves its change event under the caller. The person's row of {{ .Policy.DomainUsers }}
+// is written the same way first (access.DomainUserOnRecord).
 func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey, period accesstypes.Period) error {
+	row := access.DomainUserOnRecord(key, period)
+	if err := setDomainUser(ctx, txn, &row); err != nil {
+		return err
+	}
 	create := {{ .ResourcesPackage }}.New{{ .RecordUserRole }}CreatePatch(key.Axis, key.Domain, key.Resource, key.Record, string(key.Role), string(key.User)).
 		SetStartsAt(period.StartPtr()).
 		SetEndsAt(period.EndPtr()).
@@ -157,10 +162,14 @@ func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTran
 }
 
 // DeleteRecordMembership removes the person's role on the record, the delete recorded as
-// the request's person's (deletedBy). A role the person does not hold there is no error:
-// the delete stays buffered, as on a table that keeps no change records, and no change
-// record is written.
+// the request's person's (deletedBy), and the person's row of {{ .Policy.DomainUsers }}
+// with it. A role the person does not hold there is no error: the delete stays buffered,
+// as on a table that keeps no change records, and no change record is written.
 func (store) DeleteRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey) error {
+	row := access.DomainUserOnRecord(key, accesstypes.Period{})
+	if err := deleteDomainUser(ctx, txn, &row); err != nil {
+		return err
+	}
 	patch := {{ .ResourcesPackage }}.New{{ .RecordUserRole }}DeletePatch(key.Axis, key.Domain, key.Resource, key.Record, string(key.Role), string(key.User))
 	if err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {
 		if httpio.HasNotFound(err) {

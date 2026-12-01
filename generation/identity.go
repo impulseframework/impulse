@@ -112,6 +112,10 @@ type identityInstance struct {
 	// tables are the instance's tables the schema holds, by the kind the templates
 	// know them under.
 	tables map[identityTable]bool
+	// issuesTokens marks the auth a machine outlet takes its tokens from (Tokens): the
+	// application issues the auth's people tokens, so the description names the list
+	// of a person's tokens and the method that revokes one, and a page draws them.
+	issuesTokens bool
 	// tenant is the application's tenant record, nil when it declares none: with one
 	// the instance carries the tenant's lists (identity_lists.go).
 	tenant *identityTenant
@@ -183,6 +187,7 @@ func identityDeclarations() []identityDeclaration {
 		{kind: identityGroups, suffix: "Group", template: identityGroupsTemplate},
 		{kind: identityGroupMembers, suffix: "GroupMember", template: identityGroupMembersTemplate},
 		{kind: identityGroupRoles, suffix: "GroupRole", template: identityGroupRolesTemplate},
+		{kind: identityDomainUser, suffix: domainUserSuffix, template: identityDomainUsersTemplate},
 	}
 }
 
@@ -229,6 +234,8 @@ func (i *identityInstance) tableName(kind identityTable) string {
 		return i.policy.RecordUserRoles
 	case identityRecordGroupRoles:
 		return i.policy.RecordGroupRoles
+	case identityDomainUser:
+		return i.policy.DomainUsers
 	default:
 		panic(fmt.Sprintf("unexpected identityTable: %q", kind))
 	}
@@ -294,6 +301,17 @@ func (r *resourceGenerator) identityInstances() ([]*identityInstance, error) {
 			if !slices.Contains(inst.outlets, outlet.name) {
 				inst.outlets = append(inst.outlets, outlet.name)
 			}
+		}
+	}
+	// The auth a machine outlet takes its tokens from issues them. An outlet that names
+	// no declared auth is refused with the router's configuration
+	// (validateOutletAuthentication).
+	for _, outlet := range r.allOutlets() {
+		if !outlet.apiKey || outlet.tokenAuth == "" {
+			continue
+		}
+		if inst, ok := byPath[outlet.tokenAuth]; ok {
+			inst.issuesTokens = true
 		}
 	}
 	for i, inst := range instances {
@@ -362,6 +380,11 @@ func (r *resourceGenerator) newIdentityInstance(auth *outletAuth) (*identityInst
 	// the roles table in the transaction that writes the membership.
 	if inst.has(identityMemberships) != inst.has(identityRoles) {
 		return nil, errors.Newf("Auth(%q): the schema holds one of %s and %s and not the other; they are the permission store's tables under the auth's prefix and are migrated together", auth.importPath, inst.policy.UserRoles, inst.policy.Roles)
+	}
+	// So does the table of each domain's users: every write of a membership writes its
+	// row there, in the same transaction.
+	if inst.has(identityMemberships) != inst.has(identityDomainUser) {
+		return nil, errors.Newf("Auth(%q): the schema holds one of %s and %s and not the other; they are the permission store's tables under the auth's prefix and are migrated together", auth.importPath, inst.policy.UserRoles, inst.policy.DomainUsers)
 	}
 	store, err := r.recordRoleStore(auth)
 	if err != nil {
@@ -735,11 +758,12 @@ func (r *resourceGenerator) writeIdentitySources(inst *identityInstance) error {
 		{dir: inst.methods, name: fileStem("Revoke" + inst.auth + "UserTrustedDevices"), template: identityRevokeTrustedDevicesTemplate, needs: []identityTable{identityTrustedDevices}},
 		{dir: inst.methods, name: fileStem("Unlock" + inst.auth + "SignIn"), template: identityUnlockSignInTemplate, needs: []identityTable{identitySignInAttempts}},
 		{dir: inst.methods, name: fileStem("Enable" + inst.auth + "User"), template: identityEnableUserTemplate, needs: []identityTable{identityUsers}},
-		{dir: inst.methods, name: fileStem("End" + data.Session()), template: identityEndSessionTemplate, needs: []identityTable{identitySessions}},
+		{dir: inst.methods, name: fileStem(inst.endSessionMethod(false)), template: identityEndSessionTemplate, needs: []identityTable{identitySessions}},
 		{dir: inst.methods, name: fileStem("End" + inst.auth + "UserSessions"), template: identityEndUserSessionsTemplate, needs: []identityTable{identitySessions}},
 		{dir: inst.methods, name: fileStem("End" + data.Impersonation()), template: identityEndImpersonationTemplate, needs: []identityTable{identityImpersonations}},
 		{dir: inst.methods, name: fileStem(inst.unlinkIdentityMethod(false)), template: identityUnlinkIdentityTemplate, needs: []identityTable{identityIdentities}},
-		{dir: inst.methods, name: fileStem("Revoke" + data.Token()), template: identityRevokeTokenTemplate, needs: []identityTable{identityTokens}},
+		{dir: inst.methods, name: fileStem(inst.revokeTokenMethod(false)), template: identityRevokeTokenTemplate, needs: []identityTable{identityTokens}},
+		{dir: inst.methods, name: fileStem("Revoke" + inst.auth + "UserTokens"), template: identityRevokeUserTokensTemplate, needs: []identityTable{identityTokens}},
 		{dir: inst.handlers, name: "handlers", template: identityHandlersTemplate},
 	}...)
 	// A person of any auth has a name: a directory asserts one, an inviter gives one,
@@ -813,8 +837,10 @@ func (r *resourceGenerator) writeIdentitySources(inst *identityInstance) error {
 	// What is held and why: a person's roles as one list, the groups with what each
 	// holds, and the taking of a role for a set time.
 	files = append(files, r.holdingSources(inst)...)
-	// The sessions as a page lists them, each saying whether it is live.
+	// The sessions as a page lists them, each saying whether it is live, and the tokens
+	// the same way.
 	files = append(files, r.sessionListSources(inst)...)
+	files = append(files, r.tokenListSources(inst)...)
 	// The mailed links as a page lists them, each saying what became of it and who
 	// sent it.
 	files = append(files, r.mailLinkListSources(inst)...)

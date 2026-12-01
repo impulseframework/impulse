@@ -158,7 +158,11 @@ type TakenRows interface {
 // description does not list: its rows are found, checked, costed and deleted by code.
 // The question counts it, the check before the delete asks it, and each round takes what
 // fits of it, after the kinds the description lists and before the record. The library's
-// rows for a tenant are such kinds.
+// rows for a tenant are such kinds. A kind that counts no rows is not asked about. It is
+// still taken, in every remove and also where nothing at all is counted under the record,
+// so rows the library keeps for itself go with the record, in each remove's size and out of
+// the question. Such a kind answers no rows from Take, only the mutations it spent: what a
+// delete says it deleted is what its question counted.
 //
 // Count and Check are handed the transaction the delete reads on. For a request's
 // question that is a question transaction, which reads the database as it stood at one
@@ -1222,18 +1226,22 @@ func (d *takingDelete) rowsAt(ctx context.Context, query *takenQuery, kind *Dele
 
 // run is the delete, each count statement run by count. The question, and a remove of a
 // delete code told to take the rows, make the counts, the refusing kinds' refusal, the
-// refusal over a row straight under the record that the delete does not take, the
-// refusal over a row beyond the reach of whoever the delete is for, then the taken kinds'
-// grants, every row's check and the handed kinds' counts and checks (askAll): each
-// request asks them all again, so every round of such a delete larger than one remove does.
-// The question then answers; the remove takes its round as a remove that asks nothing
-// (unasked) does, which makes none of them: it goes down to the bottom by one-row reads
-// and takes what it reads (descend), the rows of the description's kinds and then the
-// handed kinds' (round, remove). Where the database refuses a page or a count by tenant for
-// its joins at a level above 0 of a start after the start's counts were made, and nothing
-// is buffered (levelRefused), the run reads no deeper than the level before it from any
-// start (its reach) and starts again. The reach is the run's alone: nothing of it is kept
-// for the next request. The remove's clock starts here, unless it was handed one.
+// refusal over a row straight under the record that the delete does not take, the refusal
+// over a row beyond the reach of whoever the delete is for, then the taken kinds' grants,
+// every row's check and the handed kinds' counts and checks (askAll): each request asks
+// them all again, so every round of such a delete larger than one remove does. Where
+// nothing is counted there is nothing to ask. On a question transaction the run ends
+// there, and nothing is taken. In a save, with no handed kind the record goes at once;
+// with handed kinds the remove takes them first, since a kind that counts no rows may still
+// hold some, and the record goes once each has taken its last. The question then answers;
+// the remove takes its round as a remove that asks nothing (unasked) does, which makes none
+// of them: it goes down to the bottom by one-row reads and takes what it reads (descend),
+// the rows of the description's kinds and then the handed kinds' (round, remove). Where the
+// database refuses a page or a count by tenant for its joins at a level above 0 of a start
+// after the start's counts were made, and nothing is buffered (levelRefused), the run reads
+// no deeper than the level before it from any start (its reach) and starts again. The reach
+// is the run's alone: nothing of it is kept for the next request. The remove's clock starts
+// here, unless it was handed one.
 func (d *takingDelete) run(ctx context.Context, count rowCounter, tracked map[accesstypes.Resource]bool, everythingUnder bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
 	if d.clock == nil {
 		d.clock = newRemoveClock(d.limit)
@@ -1275,10 +1283,10 @@ func (d *takingDelete) runWithin(ctx context.Context, count rowCounter, reach in
 	if err != nil {
 		return nil, err
 	}
-	if counted == 0 {
+	if counted == 0 && (len(d.also) == 0 || d.txn.asking()) {
 		return &takenRound{deleted: 0, finished: true}, nil
 	}
-	if everythingUnder {
+	if counted == 0 || everythingUnder {
 		return d.remove(ctx, count, reach, tracked, eventSource...)
 	}
 	question, err := d.asked.question(ctx, start, d.handedRows(handed))

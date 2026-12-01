@@ -1137,7 +1137,9 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 		t.Errorf("the identities that remain = %v, want the one that could not be unlinked (%s)", left, second)
 	}
 
-	// The droid's bearer token: served, revoked, refused.
+	// The droid's bearer token: served, revoked, refused. The droid holds a role in three
+	// sectors, so no sector manages its account, and the whole application's revoke
+	// reaches its token.
 	if status, body := droid(ctx, t, s, droidsAPIKey, http.MethodGet, "/droids/features", nil); status != http.StatusOK {
 		t.Fatalf("the droid's token before it is revoked: status %d: %s", status, body)
 	}

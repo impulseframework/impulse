@@ -47,6 +47,7 @@ const (
 	CrewListedMailLinkID              httpio.ParamType = "crewListedMailLinkID"
 	CrewListedSectorID                httpio.ParamType = "crewListedSectorID"
 	CrewListedSessionID               httpio.ParamType = "crewListedSessionID"
+	CrewListedTokenID                 httpio.ParamType = "crewListedTokenID"
 	CrewListedUserID                  httpio.ParamType = "crewListedUserID"
 	CrewMissionHolderRecordID         httpio.ParamType = "crewMissionHolderRecordID"
 	CrewMissionHolderMemberKind       httpio.ParamType = "crewMissionHolderMemberKind"
@@ -59,6 +60,8 @@ const (
 	CrewSectorGroupUserUserID         httpio.ParamType = "crewSectorGroupUserUserID"
 	CrewSectorIdentityID              httpio.ParamType = "crewSectorIdentityID"
 	CrewSectorInvitationID            httpio.ParamType = "crewSectorInvitationID"
+	CrewSectorSessionID               httpio.ParamType = "crewSectorSessionID"
+	CrewSectorTokenID                 httpio.ParamType = "crewSectorTokenID"
 	CrewSectorUserID                  httpio.ParamType = "crewSectorUserID"
 	CrewSectorUserGroupRoleUserID     httpio.ParamType = "crewSectorUserGroupRoleUserID"
 	CrewSectorUserGroupRoleGroupID    httpio.ParamType = "crewSectorUserGroupRoleGroupID"
@@ -89,6 +92,7 @@ const (
 	MembersListedUserID               httpio.ParamType = "membersListedUserID"
 	MembersSectorIdentityID           httpio.ParamType = "membersSectorIdentityID"
 	MembersSectorInvitationID         httpio.ParamType = "membersSectorInvitationID"
+	MembersSectorSessionID            httpio.ParamType = "membersSectorSessionID"
 	MembersSectorUserID               httpio.ParamType = "membersSectorUserID"
 	MembersSectorUserRoleUserID       httpio.ParamType = "membersSectorUserRoleUserID"
 	MembersSectorUserRoleRole         httpio.ParamType = "membersSectorUserRoleRole"
@@ -245,6 +249,9 @@ type GeneratedHandlers interface {
 
 	CrewListedSignInAttempts() http.HandlerFunc
 
+	CrewListedTokens() http.HandlerFunc
+	CrewListedToken() http.HandlerFunc
+
 	CrewListedUsers() http.HandlerFunc
 	CrewListedUser() http.HandlerFunc
 
@@ -280,7 +287,13 @@ type GeneratedHandlers interface {
 
 	CrewSectorRoles() http.HandlerFunc
 
+	CrewSectorSessions() http.HandlerFunc
+	CrewSectorSession() http.HandlerFunc
+
 	CrewSectorSignInWays() http.HandlerFunc
+
+	CrewSectorTokens() http.HandlerFunc
+	CrewSectorToken() http.HandlerFunc
 
 	CrewSectorUsers() http.HandlerFunc
 	CrewSectorUser() http.HandlerFunc
@@ -389,6 +402,8 @@ type GeneratedHandlers interface {
 
 	EnableMembersUser() http.HandlerFunc
 
+	EndCrewSectorSession() http.HandlerFunc
+
 	EndCrewSectorUserSessions() http.HandlerFunc
 
 	EndCrewSession() http.HandlerFunc
@@ -396,6 +411,8 @@ type GeneratedHandlers interface {
 	EndCrewSessionImpersonation() http.HandlerFunc
 
 	EndCrewUserSessions() http.HandlerFunc
+
+	EndMembersSectorSession() http.HandlerFunc
 
 	EndMembersSectorUserSessions() http.HandlerFunc
 
@@ -488,6 +505,9 @@ type GeneratedHandlers interface {
 
 	MembersSectorInvitations() http.HandlerFunc
 	MembersSectorInvitation() http.HandlerFunc
+
+	MembersSectorSessions() http.HandlerFunc
+	MembersSectorSession() http.HandlerFunc
 
 	MembersSectorUsers() http.HandlerFunc
 	MembersSectorUser() http.HandlerFunc
@@ -607,9 +627,15 @@ type GeneratedHandlers interface {
 
 	ResumeMission() http.HandlerFunc
 
+	RevokeCrewSectorSessionToken() http.HandlerFunc
+
+	RevokeCrewSectorUserTokens() http.HandlerFunc
+
 	RevokeCrewSectorUserTrustedDevices() http.HandlerFunc
 
 	RevokeCrewSessionToken() http.HandlerFunc
+
+	RevokeCrewUserTokens() http.HandlerFunc
 
 	RevokeCrewUserTrustedDevices() http.HandlerFunc
 
@@ -946,6 +972,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	bounded.Get("/console/api/crew-listed-sign-in-attempts", crewListedSignInAttemptsHandler)
 	bounded.Post("/console/api/crew-listed-sign-in-attempts", crewListedSignInAttemptsHandler)
 
+	crewListedTokensHandler := h.CrewListedTokens()
+	bounded.Get("/console/api/crew-listed-tokens", crewListedTokensHandler)
+	bounded.Post("/console/api/crew-listed-tokens", crewListedTokensHandler)
+
+	crewListedTokenHandler := h.CrewListedToken()
+	bounded.Get("/console/api/crew-listed-tokens/{crewListedTokenID}", crewListedTokenHandler)
+	bounded.Post("/console/api/crew-listed-tokens/{crewListedTokenID}", crewListedTokenHandler)
+
 	crewListedUsersHandler := h.CrewListedUsers()
 	bounded.Get("/console/api/crew-listed-users", crewListedUsersHandler)
 	bounded.Post("/console/api/crew-listed-users", crewListedUsersHandler)
@@ -1030,9 +1064,25 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-roles", crewSectorRolesHandler)
 	bounded.Post("/console/api/sectors/{sectorID}/crew-sector-roles", crewSectorRolesHandler)
 
+	crewSectorSessionsHandler := domainGuard(h.CrewSectorSessions())
+	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-sessions", crewSectorSessionsHandler)
+	bounded.Post("/console/api/sectors/{sectorID}/crew-sector-sessions", crewSectorSessionsHandler)
+
+	crewSectorSessionHandler := domainGuard(h.CrewSectorSession())
+	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-sessions/{crewSectorSessionID}", crewSectorSessionHandler)
+	bounded.Post("/console/api/sectors/{sectorID}/crew-sector-sessions/{crewSectorSessionID}", crewSectorSessionHandler)
+
 	crewSectorSignInWaysHandler := domainGuard(h.CrewSectorSignInWays())
 	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-sign-in-ways", crewSectorSignInWaysHandler)
 	bounded.Post("/console/api/sectors/{sectorID}/crew-sector-sign-in-ways", crewSectorSignInWaysHandler)
+
+	crewSectorTokensHandler := domainGuard(h.CrewSectorTokens())
+	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-tokens", crewSectorTokensHandler)
+	bounded.Post("/console/api/sectors/{sectorID}/crew-sector-tokens", crewSectorTokensHandler)
+
+	crewSectorTokenHandler := domainGuard(h.CrewSectorToken())
+	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-tokens/{crewSectorTokenID}", crewSectorTokenHandler)
+	bounded.Post("/console/api/sectors/{sectorID}/crew-sector-tokens/{crewSectorTokenID}", crewSectorTokenHandler)
 
 	crewSectorUsersHandler := domainGuard(h.CrewSectorUsers())
 	bounded.Get("/console/api/sectors/{sectorID}/crew-sector-users", crewSectorUsersHandler)
@@ -1240,6 +1290,8 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 
 	asked.Post("/console/api/enable-members-user", h.EnableMembersUser())
 
+	asked.Post("/console/api/sectors/{sectorID}/end-crew-sector-session", domainGuard(h.EndCrewSectorSession()))
+
 	asked.Post("/console/api/sectors/{sectorID}/end-crew-sector-user-sessions", domainGuard(h.EndCrewSectorUserSessions()))
 
 	asked.Post("/console/api/end-crew-session", h.EndCrewSession())
@@ -1247,6 +1299,8 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	asked.Post("/console/api/end-crew-session-impersonation", h.EndCrewSessionImpersonation())
 
 	asked.Post("/console/api/end-crew-user-sessions", h.EndCrewUserSessions())
+
+	asked.Post("/console/api/sectors/{sectorID}/end-members-sector-session", domainGuard(h.EndMembersSectorSession()))
 
 	asked.Post("/console/api/sectors/{sectorID}/end-members-sector-user-sessions", domainGuard(h.EndMembersSectorUserSessions()))
 
@@ -1415,6 +1469,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	membersSectorInvitationHandler := domainGuard(h.MembersSectorInvitation())
 	bounded.Get("/console/api/sectors/{sectorID}/members-sector-invitations/{membersSectorInvitationID}", membersSectorInvitationHandler)
 	bounded.Post("/console/api/sectors/{sectorID}/members-sector-invitations/{membersSectorInvitationID}", membersSectorInvitationHandler)
+
+	membersSectorSessionsHandler := domainGuard(h.MembersSectorSessions())
+	bounded.Get("/console/api/sectors/{sectorID}/members-sector-sessions", membersSectorSessionsHandler)
+	bounded.Post("/console/api/sectors/{sectorID}/members-sector-sessions", membersSectorSessionsHandler)
+
+	membersSectorSessionHandler := domainGuard(h.MembersSectorSession())
+	bounded.Get("/console/api/sectors/{sectorID}/members-sector-sessions/{membersSectorSessionID}", membersSectorSessionHandler)
+	bounded.Post("/console/api/sectors/{sectorID}/members-sector-sessions/{membersSectorSessionID}", membersSectorSessionHandler)
 
 	membersSectorUsersHandler := domainGuard(h.MembersSectorUsers())
 	bounded.Get("/console/api/sectors/{sectorID}/members-sector-users", membersSectorUsersHandler)
@@ -1642,9 +1704,15 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 
 	asked.Post("/console/api/sectors/{sectorID}/resume-mission", domainGuard(h.ResumeMission()))
 
+	asked.Post("/console/api/sectors/{sectorID}/revoke-crew-sector-session-token", domainGuard(h.RevokeCrewSectorSessionToken()))
+
+	asked.Post("/console/api/sectors/{sectorID}/revoke-crew-sector-user-tokens", domainGuard(h.RevokeCrewSectorUserTokens()))
+
 	asked.Post("/console/api/sectors/{sectorID}/revoke-crew-sector-user-trusted-devices", domainGuard(h.RevokeCrewSectorUserTrustedDevices()))
 
 	asked.Post("/console/api/revoke-crew-session-token", h.RevokeCrewSessionToken())
+
+	asked.Post("/console/api/revoke-crew-user-tokens", h.RevokeCrewUserTokens())
 
 	asked.Post("/console/api/revoke-crew-user-trusted-devices", h.RevokeCrewUserTrustedDevices())
 
@@ -1975,6 +2043,8 @@ type GeneratedPortalHandlers interface {
 
 	EnableMembersUser() http.HandlerFunc
 
+	EndMembersSectorSession() http.HandlerFunc
+
 	EndMembersSectorUserSessions() http.HandlerFunc
 
 	EndMembersSession() http.HandlerFunc
@@ -2020,6 +2090,9 @@ type GeneratedPortalHandlers interface {
 
 	MembersSectorInvitations() http.HandlerFunc
 	MembersSectorInvitation() http.HandlerFunc
+
+	MembersSectorSessions() http.HandlerFunc
+	MembersSectorSession() http.HandlerFunc
 
 	MembersSectorUsers() http.HandlerFunc
 	MembersSectorUser() http.HandlerFunc
@@ -2173,6 +2246,8 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 
 	asked.Post("/portal/api/enable-members-user", h.EnableMembersUser())
 
+	asked.Post("/portal/api/sectors/{sectorID}/end-members-sector-session", domainGuard(h.EndMembersSectorSession()))
+
 	asked.Post("/portal/api/sectors/{sectorID}/end-members-sector-user-sessions", domainGuard(h.EndMembersSectorUserSessions()))
 
 	asked.Post("/portal/api/end-members-session", h.EndMembersSession())
@@ -2270,6 +2345,14 @@ func generatedPortalRoutes(r chi.Router, h GeneratedPortalHandlers) {
 	membersSectorInvitationHandler := domainGuard(h.MembersSectorInvitation())
 	bounded.Get("/portal/api/sectors/{sectorID}/members-sector-invitations/{membersSectorInvitationID}", membersSectorInvitationHandler)
 	bounded.Post("/portal/api/sectors/{sectorID}/members-sector-invitations/{membersSectorInvitationID}", membersSectorInvitationHandler)
+
+	membersSectorSessionsHandler := domainGuard(h.MembersSectorSessions())
+	bounded.Get("/portal/api/sectors/{sectorID}/members-sector-sessions", membersSectorSessionsHandler)
+	bounded.Post("/portal/api/sectors/{sectorID}/members-sector-sessions", membersSectorSessionsHandler)
+
+	membersSectorSessionHandler := domainGuard(h.MembersSectorSession())
+	bounded.Get("/portal/api/sectors/{sectorID}/members-sector-sessions/{membersSectorSessionID}", membersSectorSessionHandler)
+	bounded.Post("/portal/api/sectors/{sectorID}/members-sector-sessions/{membersSectorSessionID}", membersSectorSessionHandler)
 
 	membersSectorUsersHandler := domainGuard(h.MembersSectorUsers())
 	bounded.Get("/portal/api/sectors/{sectorID}/members-sector-users", membersSectorUsersHandler)
