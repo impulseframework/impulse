@@ -4970,7 +4970,11 @@ application's own administrators the accounts no tenant manages
 (`"condition": "managedByTenant = false"`).
 
 One party manages each account, and the lists say which. The tenant whose directory a
-person signs in through manages their account. A person who signs in through no tenant's
+person signs in through manages their account. A directory is matched by its sign-in
+method and connection, whichever Auth the identity belongs to: where two Auths'
+registrations give their identities the same connection, as an application whose staff
+and customers sign in through one organization does, the tenant that holds it as its
+directory manages the accounts of both. A person who signs in through no tenant's
 directory, and holds something in one tenant and nothing anywhere else, is managed by
 that tenant. Every other account is the application's own administrators' to manage.
 `managedHere` is true on the row of the tenant that manages the account. No sign-in
