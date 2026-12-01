@@ -772,7 +772,7 @@ FROM (
     AND {{ .Standing "m" }}
   UNION ALL
   SELECT s.{{ .TenantKey }} AS DomainId, m.UserId AS UserId, m.Role AS Role, TRUE AS EveryDomain, m.CreatedAt AS CreatedAt, m.StartsAt AS StartsAt, m.EndsAt AS EndsAt, m.Reason AS Reason
-  FROM {{ .Policy.UserRoles }}@{FORCE_INDEX=_BASE_TABLE} m
+  FROM {{ .Policy.UserRoles }} m
   CROSS JOIN {{ .TenantTable }} s
   WHERE m.Kind = {{ .KindEvery }} AND m.Axis = {{ .ScopeAxis }}
     AND {{ .Standing "m" }}
