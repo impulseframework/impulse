@@ -56,7 +56,11 @@ type (
 )
 
 // staffListedUserQuery selects the accounts, each with the lines of the roles
-// it holds and until when its sign-in is locked.
+// it holds and until when its sign-in is locked. The lines are read over the tables, from the person's own
+// memberships and the roles of the groups the person has a place in, and do not take
+// staffHeldRoleQuery in: written over that query, the database read every group's
+// roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
+// lines that list makes for the person, and a served test holds the two to each other.
 const staffListedUserQuery = `
 SELECT
   u.Id AS Id,
@@ -69,9 +73,27 @@ SELECT
   u.CreatedAt AS CreatedAt,
   u.LastSignInAt AS LastSignInAt,
   ARRAY(
-    SELECT DISTINCT hr.Role AS Line
-    FROM (` + staffHeldRoleQuery + `) hr
-    WHERE hr.UserId = u.Id
+    SELECT DISTINCT hr.Line AS Line
+    FROM (
+      SELECT o.Role AS Line
+      FROM StaffUserRoles o
+      WHERE o.UserId = u.Id AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+      UNION ALL
+      SELECT gl AS Line
+      FROM StaffGroupMembers gm, UNNEST(ARRAY(
+        SELECT r.Role FROM StaffGroupRoles r
+        WHERE r.GroupId = gm.GroupId
+          AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
+          AND EXISTS (
+            SELECT 1 FROM StaffGroups hg
+            WHERE hg.Id = gm.GroupId AND r.Role != 'SuperAdministrator' AND (hg.Kind = 'global' OR (r.Kind = hg.Kind AND r.Axis = hg.Axis AND r.DomainId = hg.DomainId))
+          )
+  AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+  AND (r.EndsAt IS NULL OR gm.StartsAt IS NULL OR gm.StartsAt < r.EndsAt)
+  AND (gm.EndsAt IS NULL OR r.StartsAt IS NULL OR r.StartsAt < gm.EndsAt)
+      )) AS gl
+      WHERE gm.UserId = u.Id
+    ) hr
     ORDER BY Line
   ) AS Roles,
   (SELECT MAX(la.LockedUntil) FROM StaffSessionSignInAttempts la

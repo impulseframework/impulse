@@ -38,9 +38,9 @@ type (
 	// nothing anywhere else; otherwise the application's own administrators.
 	// ManagedByTenant (managedByTenant) says a sector manages the account, and
 	// ManagingTenant (managingTenant) is that sector's key, empty where none does.
-	// They are read as each sector's own list reads ManagedHere (MembersSectorUser), so
-	// the two always agree. A role file uses them to give the application's administrators
-	// the accounts no sector manages (managedByTenant = false).
+	// They answer what each sector's own list answers as ManagedHere (MembersSectorUser), so the
+	// two agree. A role file uses them to give the application's administrators the
+	// accounts no sector manages (managedByTenant = false).
 	//
 	// The list filters by the username, the name and the email address, and by the two
 	// facts of who manages the account.
@@ -74,7 +74,11 @@ type (
 
 // membersListedUserQuery selects the accounts, each with the lines of the roles
 // it holds and until when its sign-in is locked, and
-// who manages it.
+// who manages it. The lines are read over the tables, from the person's own
+// memberships and the roles of the groups the person has a place in, and do not take
+// membersHeldRoleQuery in: written over that query, the database read every group's
+// roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
+// lines that list makes for the person, and a served test holds the two to each other.
 const membersListedUserQuery = `
 SELECT
   *,
@@ -91,10 +95,12 @@ SELECT
   u.CreatedAt AS CreatedAt,
   u.LastSignInAt AS LastSignInAt,
   ARRAY(
-    SELECT DISTINCT CASE WHEN hr.Kind = 'every' THEN CONCAT(hr.Role, ' in every sector') WHEN hr.Kind = 'domain' THEN CONCAT(hr.Role, ' in sector ', COALESCE(CAST(pt.Name AS STRING), hr.DomainId)) ELSE hr.Role END AS Line
-    FROM (` + membersHeldRoleQuery + `) hr
-    LEFT JOIN Sectors pt ON pt.Id = hr.DomainId
-    WHERE hr.UserId = u.Id
+    SELECT DISTINCT hr.Line AS Line
+    FROM (
+      SELECT CASE WHEN o.Kind = 'every' THEN CONCAT(o.Role, ' in every sector') WHEN o.Kind = 'domain' THEN CONCAT(o.Role, ' in sector ', COALESCE((SELECT CAST(pt.Name AS STRING) FROM Sectors pt WHERE pt.Id = o.DomainId), o.DomainId)) ELSE o.Role END AS Line
+      FROM MembersUserRoles o
+      WHERE o.UserId = u.Id AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
+    ) hr
     ORDER BY Line
   ) AS Roles,
   (SELECT MAX(la.LockedUntil) FROM MembersSessionSignInAttempts la
@@ -104,61 +110,27 @@ SELECT
    WHERE td.UserId = u.Id AND td.RevokedAt IS NULL
      AND td.ExpiresAt > CURRENT_TIMESTAMP()
      AND td.CreatedAt > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL IFNULL((SELECT ss.RememberBrowserDays FROM MembersSessionSignInSettings ss), 30) DAY)) AS TrustedDevices,
-  (SELECT MIN(mt.DomainId) FROM (
-    SELECT DomainId, (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,
-  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory
-    FROM (
-      SELECT
-        t.DomainId AS DomainId,
-  (EXISTS (
-    SELECT 1 FROM MembersUserRoles o
-    WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  ) OR EXISTS (
-    SELECT 1 FROM MembersUserRoles o
-    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  )) AS HeldElsewhere,
-  EXISTS (
-    SELECT 1 FROM MembersUserRoles g
-    WHERE g.UserId = u.Id AND g.Kind = 'global'
-      AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
-  ) AS HeldGlobally,
-  (EXISTS (
-    SELECT 1 FROM MembersUserRoles o
-    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  )) AS HeldHere,
-  EXISTS (
-    SELECT 1 FROM MembersSessionIdentities li
-    WHERE li.UserId = u.Id AND EXISTS (
-      SELECT 1 FROM SectorDirectories ld
-      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId = t.DomainId
-    )
-  ) AS ThroughHere,
-  EXISTS (
-    SELECT 1 FROM MembersSessionIdentities li
-    WHERE li.UserId = u.Id AND EXISTS (
-      SELECT 1 FROM SectorDirectories ld
-      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.SectorId != t.DomainId
-    )
-  ) AS ThroughAnother
-      FROM (
-        SELECT mm.DomainId AS DomainId
-        FROM MembersUserRoles mm
-        WHERE mm.UserId = u.Id AND mm.Kind = 'domain' AND mm.Axis = ''
-          AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
-        UNION DISTINCT
-        SELECT md AS DomainId
-        FROM MembersSessionIdentities mi, UNNEST(ARRAY(
-          SELECT d.SectorId FROM SectorDirectories d
-          WHERE d.Method = mi.Method AND d.Connection = mi.Connection
-        )) AS md
-        WHERE mi.UserId = u.Id
-      ) t
-    )
-  ) mt
-  WHERE mt.ManagedHere) AS ManagingTenant
+  (SELECT COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL))
+   FROM (
+    SELECT
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM MembersUserRoles mm
+    WHERE mm.UserId = u.Id AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM MembersSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.SectorId FROM SectorDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+    WHERE mi.UserId = u.Id
+  ) mh) AS ManagingTenant
 FROM MembersSessionUsers u
 ) p
 `
