@@ -44,8 +44,8 @@ var auditSelect = "SELECT " + strings.Join(auditlog.Columns(), ", ") + " FROM "
 // TestAuditStatement pins the statement a list of the audit log reads the table with:
 // every column; each of the ten comparisons on a field and the two that find a row by
 // any of its roles; the order; a first page and a page after a boundary in each
-// direction, by the time and by the role, a NULL role among them; a tenant's rows; the
-// index named in each of the three cases; and every value bound as a parameter.
+// direction, by the time and by the role, a NULL role among them; a tenant's rows; no
+// index named in any; and every value bound as a parameter.
 func TestAuditStatement(t *testing.T) {
 	t.Parallel()
 
@@ -111,27 +111,27 @@ func TestAuditStatement(t *testing.T) {
 			wantSQL: auditSelect + auditTable + " WHERE RoleName NOT IN UNNEST(@f0) AND RoleName IS NOT NULL", wantParams: map[string]any{"f0": []string{"Editor"}},
 		},
 		{
-			name: "the order by time, through the index by time", query: AuditQuery{Order: byAt},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} ORDER BY CreatedAt DESC, Id DESC", wantParams: map[string]any{},
+			name: "the order by time", query: AuditQuery{Order: byAt},
+			wantSQL: auditSelect + auditTable + " ORDER BY CreatedAt DESC, Id DESC", wantParams: map[string]any{},
 		},
 		{
 			name: "a first page by time", query: AuditQuery{Order: byAt}, page: auditPage{paged: true, boundary: nil, fetch: 26},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(26)},
+			wantSQL: auditSelect + auditTable + " ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(26)},
 		},
 		{
 			name: "the next page by time", query: AuditQuery{Conditions: []resource.Condition{condition("Act", "eq", "roleGiven")}, Order: byAt}, page: auditPage{paged: true, boundary: []any{at, id}, fetch: 26},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} WHERE Act = @f0 AND ((CreatedAt < @c0) OR (CreatedAt = @c0 AND Id < @c1))" +
+			wantSQL: auditSelect + auditTable + " WHERE Act = @f0 AND ((CreatedAt < @c0) OR (CreatedAt = @c0 AND Id < @c1))" +
 				" ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch",
 			wantParams: map[string]any{"f0": "roleGiven", "c0": at, "c1": id, "fetch": int64(26)},
 		},
 		{
 			name: "the page before, by time", query: AuditQuery{Order: byAtBack}, page: auditPage{paged: true, boundary: []any{at, id}, fetch: 26},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} WHERE ((CreatedAt > @c0) OR (CreatedAt = @c0 AND Id > @c1))" +
+			wantSQL: auditSelect + auditTable + " WHERE ((CreatedAt > @c0) OR (CreatedAt = @c0 AND Id > @c1))" +
 				" ORDER BY CreatedAt ASC, Id ASC LIMIT @fetch",
 			wantParams: map[string]any{"c0": at, "c1": id, "fetch": int64(26)},
 		},
 		{
-			name: "a first page by role, with no hint", query: AuditQuery{Order: byRole}, page: auditPage{paged: true, boundary: nil, fetch: 2},
+			name: "a first page by role", query: AuditQuery{Order: byRole}, page: auditPage{paged: true, boundary: nil, fetch: 2},
 			wantSQL: auditSelect + auditTable + " ORDER BY RoleName ASC, Id ASC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(2)},
 		},
 		{
@@ -155,10 +155,9 @@ func TestAuditStatement(t *testing.T) {
 			wantParams: map[string]any{"c1": id, "fetch": int64(26)},
 		},
 		{
-			name: "a tenant's rows, through the index by tenant, which the emulator is told to take", query: AuditQuery{Tenant: "anvil", Conditions: []resource.Condition{condition("Act", "eq", "roleGiven")}, Order: byAt},
-			page: auditPage{paged: true, boundary: nil, fetch: 26},
-			wantSQL: "@{spanner_emulator.disable_query_null_filtered_index_check=true} " + auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByTenant}" +
-				" WHERE TenantId = @tenant AND Act = @f0 ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch",
+			name: "a tenant's rows", query: AuditQuery{Tenant: "anvil", Conditions: []resource.Condition{condition("Act", "eq", "roleGiven")}, Order: byAt},
+			page:       auditPage{paged: true, boundary: nil, fetch: 26},
+			wantSQL:    auditSelect + auditTable + " WHERE TenantId = @tenant AND Act = @f0 ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch",
 			wantParams: map[string]any{"tenant": "anvil", "f0": "roleGiven", "fetch": int64(26)},
 		},
 	}
@@ -175,6 +174,9 @@ func TestAuditStatement(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantParams, params); diff != "" {
 				t.Errorf("auditStatement() params mismatch (-want +got):\n%s", diff)
+			}
+			if strings.Contains(sql, "@{") {
+				t.Errorf("auditStatement() carries a hint: %s", sql)
 			}
 			for _, value := range []string{"roleGiven", "roleTaken", "alice", "bob", "Editor", "Viewer", "anvil", "2026"} {
 				if strings.Contains(sql, value) {
@@ -361,7 +363,7 @@ func TestAuditStatement_firstPageTaken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuditStatement() error = %v", err)
 	}
-	if want := auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} ORDER BY CreatedAt DESC, Id ASC LIMIT @fetch"; sql != want {
+	if want := auditSelect + auditTable + " ORDER BY CreatedAt DESC, Id ASC LIMIT @fetch"; sql != want {
 		t.Errorf("AuditStatement() sql =\n%s\nwant\n%s", sql, want)
 	}
 	if diff := cmp.Diff(map[string]any{"fetch": int64(11)}, params); diff != "" {

@@ -225,8 +225,8 @@ func New(client *spanner.Client, opts ...Option) (*Store, error) {
 		sqlListRoles:           fmt.Sprintf("SELECT Role, Description FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain ORDER BY Role", names.roles),
 		sqlReadMeetingRoles:    fmt.Sprintf("SELECT Kind, Axis, DomainId, Role FROM %s WHERE Axis = @axis AND ((Kind = @kind AND DomainId = @domain) OR (@kind != '%s' AND Kind = '%s') OR (@kind = '%s' AND Kind = '%s'))", names.roles, policy.KindGlobal, policy.KindEvery, policy.KindEvery, policy.KindDomain),
 		sqlListUserRoles:       fmt.Sprintf("SELECT Role FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND UserId = @user AND %s ORDER BY Role", names.userRoles, counting("")),
-		sqlListUserMemberships: fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, StartsAt, EndsAt FROM %s@{FORCE_INDEX=%s} WHERE UserId = @user AND %s ORDER BY Kind, Axis, DomainId, Role", names.userRoles, names.userIndex, counting("")),
-		sqlListUserAssignments: fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, StartsAt, EndsAt, Reason FROM %s@{FORCE_INDEX=%s} WHERE UserId = @user AND %s ORDER BY Kind, Axis, DomainId, Role", names.userRoles, names.userIndex, standing("")),
+		sqlListUserMemberships: fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, StartsAt, EndsAt FROM %s WHERE UserId = @user AND %s ORDER BY Kind, Axis, DomainId, Role", names.userRoles, counting("")),
+		sqlListUserAssignments: fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, StartsAt, EndsAt, Reason FROM %s WHERE UserId = @user AND %s ORDER BY Kind, Axis, DomainId, Role", names.userRoles, standing("")),
 		sqlListRoleUsers:       fmt.Sprintf("SELECT UserId FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s ORDER BY UserId", names.userRoles, counting("")),
 		sqlListRoleGrants:      fmt.Sprintf("SELECT Permission, Resource, Field, Condition FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role ORDER BY Permission, Resource, Field, Condition", names.roleGrants),
 		sqlReadRoles:           fmt.Sprintf("SELECT Kind, Axis, DomainId, Role FROM %s", names.roles),
@@ -292,7 +292,12 @@ func periodOf(start, end spanner.NullTime) accesstypes.Period {
 // migration file; the tests execute exactly these statements, so the shipped
 // DDL is the tested DDL. Kind is checked in the database against the three
 // values the store writes, so a row can never claim a partition the store
-// does not read.
+// does not read. The indexes that lead with the user, and the group roles'
+// index by where a role is held, store each row's period (StartsAt, EndsAt),
+// so a read of what one person holds, or of who holds a role, can be answered
+// from the index without a row of the table. The index of the groups' names
+// stores each group's description, so the groups kept in one place are listed
+// from the index alone.
 func (s *Store) DDL() []string {
 	n := s.names
 	kindCheck := func(table string) string {
@@ -321,7 +326,7 @@ func (s *Store) DDL() []string {
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
   %s,
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, UserId)`, n.userRoles, kindCheck(n.userRoles)),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, Kind, Axis, DomainId)`, n.userIndex, n.userRoles),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt)`, n.userIndex, n.userRoles),
 		fmt.Sprintf(`CREATE TABLE %s (
   Kind STRING(16) NOT NULL,
   Axis STRING(128) NOT NULL,
@@ -630,7 +635,7 @@ func (s *Store) ListUserRoles(ctx context.Context, scope accesstypes.PolicyScope
 }
 
 // ListUserMemberships returns every membership the user holds now, wherever
-// it is held, read through the user index and sorted by scope then role.
+// it is held, sorted by scope then role; the index by user serves it.
 func (s *Store) ListUserMemberships(ctx context.Context, user accesstypes.User) ([]policy.Membership, error) {
 	stmt := spanner.Statement{SQL: s.sqlListUserMemberships, Params: map[string]any{paramUser: string(user)}}
 	memberships := make([]policy.Membership, 0)
@@ -661,8 +666,8 @@ func (s *Store) ListUserMemberships(ctx context.Context, user accesstypes.User) 
 }
 
 // ListUserAssignments returns every membership of the user's own that has not
-// ended, wherever it is held, each with its period and its reason, read through
-// the user index and sorted by scope then role.
+// ended, wherever it is held, each with its period and its reason, sorted by
+// scope then role; the index by user serves it.
 func (s *Store) ListUserAssignments(ctx context.Context, user accesstypes.User) ([]policy.Assignment, error) {
 	stmt := spanner.Statement{SQL: s.sqlListUserAssignments, Params: map[string]any{paramUser: string(user)}}
 	assignments := make([]policy.Assignment, 0)

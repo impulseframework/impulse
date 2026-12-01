@@ -849,7 +849,7 @@ CREATE TABLE CrewUserRoles (
   CONSTRAINT CrewUserRolesKind CHECK (Kind IN ('global', 'domain', 'every')),
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, UserId);
 
-CREATE INDEX CrewUserRolesByUserId ON CrewUserRoles (UserId, Kind, Axis, DomainId);
+CREATE INDEX CrewUserRolesByUserId ON CrewUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewRoleGrants (
   Kind STRING(16) NOT NULL,
@@ -880,7 +880,7 @@ CREATE TABLE CrewGroups (
   CONSTRAINT CrewGroupsKind CHECK (Kind IN ('global', 'domain')),
 ) PRIMARY KEY (Id);
 
-CREATE UNIQUE INDEX CrewGroupsByName ON CrewGroups (Kind, Axis, DomainId, Name);
+CREATE UNIQUE INDEX CrewGroupsByName ON CrewGroups (Kind, Axis, DomainId, Name) STORING (Description);
 
 -- A hangar pass may name a group as its holder. The foreign key keeps a pass from naming
 -- a group that is gone.
@@ -895,7 +895,7 @@ CREATE TABLE CrewGroupMembers (
   CONSTRAINT CrewGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES CrewGroups (Id),
 ) PRIMARY KEY (GroupId, UserId);
 
-CREATE INDEX CrewGroupMembersByUserId ON CrewGroupMembers (UserId, GroupId);
+CREATE INDEX CrewGroupMembersByUserId ON CrewGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewGroupRoles (
   GroupId STRING(36) NOT NULL,
@@ -910,7 +910,7 @@ CREATE TABLE CrewGroupRoles (
   CONSTRAINT CrewGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES CrewGroups (Id),
 ) PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role);
 
-CREATE INDEX CrewGroupRolesByScope ON CrewGroupRoles (Kind, Axis, DomainId, Role);
+CREATE INDEX CrewGroupRolesByScope ON CrewGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewRecordUserRoles (
   Axis STRING(128) NOT NULL,
@@ -924,7 +924,7 @@ CREATE TABLE CrewRecordUserRoles (
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId);
 
-CREATE INDEX CrewRecordUserRolesByUserId ON CrewRecordUserRoles (UserId, Axis, DomainId);
+CREATE INDEX CrewRecordUserRolesByUserId ON CrewRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewRecordGroupRoles (
   Axis STRING(128) NOT NULL,
@@ -980,7 +980,7 @@ CREATE TABLE MembersUserRoles (
   CONSTRAINT MembersUserRolesKind CHECK (Kind IN ('global', 'domain', 'every')),
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, UserId);
 
-CREATE INDEX MembersUserRolesByUserId ON MembersUserRoles (UserId, Kind, Axis, DomainId);
+CREATE INDEX MembersUserRolesByUserId ON MembersUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersRoleGrants (
   Kind STRING(16) NOT NULL,
@@ -1009,7 +1009,7 @@ CREATE TABLE MembersGroups (
   CONSTRAINT MembersGroupsKind CHECK (Kind IN ('global', 'domain')),
 ) PRIMARY KEY (Id);
 
-CREATE UNIQUE INDEX MembersGroupsByName ON MembersGroups (Kind, Axis, DomainId, Name);
+CREATE UNIQUE INDEX MembersGroupsByName ON MembersGroups (Kind, Axis, DomainId, Name) STORING (Description);
 
 CREATE TABLE MembersGroupMembers (
   GroupId STRING(36) NOT NULL,
@@ -1020,7 +1020,7 @@ CREATE TABLE MembersGroupMembers (
   CONSTRAINT MembersGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES MembersGroups (Id),
 ) PRIMARY KEY (GroupId, UserId);
 
-CREATE INDEX MembersGroupMembersByUserId ON MembersGroupMembers (UserId, GroupId);
+CREATE INDEX MembersGroupMembersByUserId ON MembersGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersGroupRoles (
   GroupId STRING(36) NOT NULL,
@@ -1035,7 +1035,7 @@ CREATE TABLE MembersGroupRoles (
   CONSTRAINT MembersGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES MembersGroups (Id),
 ) PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role);
 
-CREATE INDEX MembersGroupRolesByScope ON MembersGroupRoles (Kind, Axis, DomainId, Role);
+CREATE INDEX MembersGroupRolesByScope ON MembersGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersRecordUserRoles (
   Axis STRING(128) NOT NULL,
@@ -1049,7 +1049,7 @@ CREATE TABLE MembersRecordUserRoles (
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId);
 
-CREATE INDEX MembersRecordUserRolesByUserId ON MembersRecordUserRoles (UserId, Axis, DomainId);
+CREATE INDEX MembersRecordUserRolesByUserId ON MembersRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersRecordGroupRoles (
   Axis STRING(128) NOT NULL,

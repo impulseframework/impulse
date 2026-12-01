@@ -1094,7 +1094,7 @@ type tenantHoldingsSession struct {
 // nobody, and a role on a record whose period has ended is left out, as RecordMemberships
 // leaves it (identity.Store.TenantHoldings).
 func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]identity.PersonHoldings, error) {
-	stmt := spanner.Statement{SQL: "SELECT p.UserId, (SELECT u.Username FROM StaffSessionUsers u WHERE u.Id = p.UserId) AS Username, ARRAY(SELECT AS STRUCT m.Kind, m.Axis, m.DomainId, m.Role FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} m WHERE m.UserId = p.UserId) AS Memberships, ARRAY(SELECT AS STRUCT g.Id, g.Kind, g.Axis, g.DomainId FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm JOIN StaffGroups g ON g.Id = gm.GroupId WHERE gm.UserId = p.UserId) AS Places, ARRAY(SELECT AS STRUCT i.Id, i.Method, i.Connection, ARRAY(SELECT d.TenantId FROM TenantDirectories d WHERE d.Method = i.Method AND d.Connection = i.Connection) AS Tenants FROM StaffSessionIdentities i WHERE i.UserId = p.UserId) AS Links FROM (SELECT m.UserId FROM StaffUserRoles m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain UNION DISTINCT SELECT gm.UserId FROM StaffGroups g JOIN StaffGroupMembers gm ON gm.GroupId = g.Id WHERE g.Kind = @groupKind AND g.Axis = @groupAxis AND g.DomainId = @groupDomain UNION DISTINCT SELECT i.UserId FROM TenantDirectories d JOIN StaffSessionIdentities i ON i.Method = d.Method AND i.Connection = d.Connection WHERE d.TenantId = @tenant) p ORDER BY p.UserId", Params: map[string]any{}}
+	stmt := spanner.Statement{SQL: "SELECT p.UserId, (SELECT u.Username FROM StaffSessionUsers u WHERE u.Id = p.UserId) AS Username, ARRAY(SELECT AS STRUCT m.Kind, m.Axis, m.DomainId, m.Role FROM StaffUserRoles m WHERE m.UserId = p.UserId) AS Memberships, ARRAY(SELECT AS STRUCT g.Id, g.Kind, g.Axis, g.DomainId FROM StaffGroupMembers gm JOIN StaffGroups g ON g.Id = gm.GroupId WHERE gm.UserId = p.UserId) AS Places, ARRAY(SELECT AS STRUCT i.Id, i.Method, i.Connection, ARRAY(SELECT d.TenantId FROM TenantDirectories d WHERE d.Method = i.Method AND d.Connection = i.Connection) AS Tenants FROM StaffSessionIdentities i WHERE i.UserId = p.UserId) AS Links FROM (SELECT m.UserId FROM StaffUserRoles m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain UNION DISTINCT SELECT gm.UserId FROM StaffGroups g JOIN StaffGroupMembers gm ON gm.GroupId = g.Id WHERE g.Kind = @groupKind AND g.Axis = @groupAxis AND g.DomainId = @groupDomain UNION DISTINCT SELECT i.UserId FROM TenantDirectories d JOIN StaffSessionIdentities i ON i.Method = d.Method AND i.Connection = d.Connection WHERE d.TenantId = @tenant) p ORDER BY p.UserId", Params: map[string]any{}}
 	held := access.NewMembershipKey(accesstypes.DomainPolicyScope(domain), "", "")
 	stmt.Params["kind"], stmt.Params["axis"], stmt.Params["domain"] = held.Kind, held.Axis, held.Domain
 	kept := access.NewGroupRoleKey("", accesstypes.DomainPolicyScope(domain), "")
@@ -1805,7 +1805,7 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 	user := accesstypes.User(userID.String())
 	var memberships []access.MembershipKey
 	held := spanner.Statement{
-		SQL:    "SELECT Kind, Axis, DomainId, Role FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
+		SQL:    "SELECT Kind, Axis, DomainId, Role FROM StaffUserRoles WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
 		Params: map[string]any{"user": string(user)},
 	}
 	if err := txn.SpannerReadOnlyTransaction().Query(ctx, held).Do(func(row *spanner.Row) error {
@@ -1823,7 +1823,7 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 	}
 	var places []access.GroupMemberKey
 	in := spanner.Statement{
-		SQL:    "SELECT GroupId FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
+		SQL:    "SELECT GroupId FROM StaffGroupMembers WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
 		Params: map[string]any{"user": string(user)},
 	}
 	if err := txn.SpannerReadOnlyTransaction().Query(ctx, in).Do(func(row *spanner.Row) error {

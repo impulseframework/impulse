@@ -2,6 +2,8 @@ package spannerstore
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -273,7 +275,7 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessUserRolesKind CHECK (Kind IN ('global', 'domain', 'every'))",
 			"PRIMARY KEY (Kind, Axis, DomainId, Role, UserId)",
 		}},
-		{name: "user roles by user", stmt: 2, want: []string{"CREATE INDEX AccessUserRolesByUserId ON AccessUserRoles (UserId, Kind, Axis, DomainId)"}},
+		{name: "user roles by user", stmt: 2, want: []string{"CREATE INDEX AccessUserRolesByUserId ON AccessUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt)"}},
 		{name: "role grants interleaved in roles", stmt: 3, want: []string{
 			"Kind STRING(16) NOT NULL", "Axis STRING(128) NOT NULL",
 			"CONSTRAINT AccessRoleGrantsKind CHECK (Kind IN ('global', 'domain', 'every'))",
@@ -285,24 +287,24 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessGroupsKind CHECK (Kind IN ('global', 'domain'))",
 			"PRIMARY KEY (Id)",
 		}},
-		{name: "a group's name is one group's where it is kept", stmt: 5, want: []string{"CREATE UNIQUE INDEX AccessGroupsByName ON AccessGroups (Kind, Axis, DomainId, Name)"}},
+		{name: "a group's name is one group's where it is kept", stmt: 5, want: []string{"CREATE UNIQUE INDEX AccessGroupsByName ON AccessGroups (Kind, Axis, DomainId, Name) STORING (Description)"}},
 		{name: "a member needs the group", stmt: 6, want: []string{
 			"CONSTRAINT AccessGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, UserId)",
 		}},
-		{name: "group members by user", stmt: 7, want: []string{"CREATE INDEX AccessGroupMembersByUserId ON AccessGroupMembers (UserId, GroupId)"}},
+		{name: "group members by user", stmt: 7, want: []string{"CREATE INDEX AccessGroupMembersByUserId ON AccessGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt)"}},
 		{name: "a group's role needs the group", stmt: 8, want: []string{
 			"CONSTRAINT AccessGroupRolesKind CHECK (Kind IN ('global', 'domain', 'every'))",
 			"CONSTRAINT AccessGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role)",
 		}},
-		{name: "group roles by where they are held", stmt: 9, want: []string{"CREATE INDEX AccessGroupRolesByScope ON AccessGroupRoles (Kind, Axis, DomainId, Role)"}},
+		{name: "group roles by where they are held", stmt: 9, want: []string{"CREATE INDEX AccessGroupRolesByScope ON AccessGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt)"}},
 		{name: "a person's roles on a record lead with the record", stmt: 10, want: []string{
 			"CREATE TABLE AccessRecordUserRoles (",
 			"Resource STRING(128) NOT NULL", "RecordId STRING(MAX) NOT NULL", "UserId STRING(320) NOT NULL",
 			"PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId)",
 		}},
-		{name: "a person's roles on records by user", stmt: 11, want: []string{"CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId)"}},
+		{name: "a person's roles on records by user", stmt: 11, want: []string{"CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt)"}},
 		{name: "a group's role on a record needs the group", stmt: 12, want: []string{
 			"CREATE TABLE AccessRecordGroupRoles (",
 			"GroupId STRING(36) NOT NULL",
@@ -328,5 +330,43 @@ func TestDDL_keys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStatements_nameNoIndex holds that no statement the store sends carries a
+// hint: the database chooses how to read each one. It reads every string the
+// Store holds, and every string of its statement sets, by reflection, so a
+// statement added later is covered without a change here.
+func TestStatements_nameNoIndex(t *testing.T) {
+	t.Parallel()
+
+	store, err := New(nil)
+	if err != nil {
+		t.Fatalf("New(): %v", err)
+	}
+
+	seen := 0
+	var walk func(path string, v reflect.Value)
+	walk = func(path string, v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			seen++
+			if strings.Contains(v.String(), "@{") {
+				t.Errorf("%s carries a hint:\n%s", path, v.String())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(fmt.Sprintf("%s[%d]", path, i), v.Index(i))
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				walk(path+"."+v.Type().Field(i).Name, v.Field(i))
+			}
+		default:
+		}
+	}
+	walk("Store", reflect.ValueOf(store).Elem())
+	if seen == 0 {
+		t.Fatal("found no statement in Store")
 	}
 }

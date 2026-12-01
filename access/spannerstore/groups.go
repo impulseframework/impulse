@@ -68,26 +68,26 @@ func newGroupStatements(n *tableNames) groupStatements {
 			fmt.Sprintf("DELETE FROM %s WHERE GroupId = @group", n.domainUsers),
 		},
 		group: fmt.Sprintf("SELECT Id, Kind, Axis, DomainId, Name, Description FROM %s WHERE Id = @group", n.groups),
-		listGroups: fmt.Sprintf("SELECT Id, Kind, Axis, DomainId, Name, Description FROM %s@{FORCE_INDEX=%s} WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain ORDER BY Name",
-			n.groups, n.groupsByName),
+		listGroups: fmt.Sprintf("SELECT Id, Kind, Axis, DomainId, Name, Description FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain ORDER BY Name",
+			n.groups),
 		listMembers: fmt.Sprintf("SELECT UserId FROM %s WHERE GroupId = @group AND %s ORDER BY UserId", n.groupMembers, counting("")),
-		listUserGroups: fmt.Sprintf("SELECT g.Id, g.Kind, g.Axis, g.DomainId, g.Name, g.Description FROM %s@{FORCE_INDEX=%s} m JOIN %s g ON g.Id = m.GroupId WHERE m.UserId = @user AND %s ORDER BY g.Id",
-			n.groupMembers, n.groupMembersIndex, n.groups, counting("m.")),
+		listUserGroups: fmt.Sprintf("SELECT g.Id, g.Kind, g.Axis, g.DomainId, g.Name, g.Description FROM %s m JOIN %s g ON g.Id = m.GroupId WHERE m.UserId = @user AND %s ORDER BY g.Id",
+			n.groupMembers, n.groups, counting("m.")),
 		listRoles: fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, StartsAt, EndsAt FROM %s WHERE GroupId = @group AND %s ORDER BY Kind, Axis, DomainId, Role", n.groupRoles, counting("")),
 		listUserRoles: fmt.Sprintf(`SELECT g.Id, g.Kind, g.Axis, g.DomainId, r.Kind, r.Axis, r.DomainId, r.Role
-FROM %s@{FORCE_INDEX=%s} m JOIN %s g ON g.Id = m.GroupId JOIN %s r ON r.GroupId = m.GroupId
-WHERE m.UserId = @user AND %s AND %s ORDER BY r.Kind, r.Axis, r.DomainId, r.Role, g.Id`, n.groupMembers, n.groupMembersIndex, n.groups, n.groupRoles, counting("m."), counting("r.")),
+FROM %s m JOIN %s g ON g.Id = m.GroupId JOIN %s r ON r.GroupId = m.GroupId
+WHERE m.UserId = @user AND %s AND %s ORDER BY r.Kind, r.Axis, r.DomainId, r.Role, g.Id`, n.groupMembers, n.groups, n.groupRoles, counting("m."), counting("r.")),
 		listRoleGroups: fmt.Sprintf(`SELECT g.Id, g.Kind, g.Axis, g.DomainId, g.Name, g.Description
-FROM %s@{FORCE_INDEX=%s} r JOIN %s g ON g.Id = r.GroupId
-WHERE r.Kind = @kind AND r.Axis = @axis AND r.DomainId = @domain AND r.Role = @role AND %s ORDER BY g.Name, g.Id`, n.groupRoles, n.groupRolesIndex, n.groups, counting("r.")),
+FROM %s r JOIN %s g ON g.Id = r.GroupId
+WHERE r.Kind = @kind AND r.Axis = @axis AND r.DomainId = @domain AND r.Role = @role AND %s ORDER BY g.Name, g.Id`, n.groupRoles, n.groups, counting("r.")),
 		countMembersIn: fmt.Sprintf(`SELECT m.GroupId, COUNT(*)
-FROM %s@{FORCE_INDEX=%s} g JOIN %s m ON m.GroupId = g.Id
-WHERE g.Kind = @kind AND g.Axis = @axis AND g.DomainId = @domain AND %s GROUP BY m.GroupId`, n.groups, n.groupsByName, n.groupMembers, standing("m.")),
+FROM %s g JOIN %s m ON m.GroupId = g.Id
+WHERE g.Kind = @kind AND g.Axis = @axis AND g.DomainId = @domain AND %s GROUP BY m.GroupId`, n.groups, n.groupMembers, standing("m.")),
 		listRolesIn: fmt.Sprintf(`SELECT r.GroupId, r.Kind, r.Axis, r.DomainId, r.Role, r.StartsAt, r.EndsAt
-FROM %s@{FORCE_INDEX=%s} g JOIN %s r ON r.GroupId = g.Id
-WHERE g.Kind = @kind AND g.Axis = @axis AND g.DomainId = @domain AND %s ORDER BY r.GroupId, r.Kind, r.Axis, r.DomainId, r.Role`, n.groups, n.groupsByName, n.groupRoles, standing("r.")),
-		roleHeld: fmt.Sprintf("SELECT 1 FROM %s@{FORCE_INDEX=%s} WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s LIMIT 1",
-			n.groupRoles, n.groupRolesIndex, standing("")),
+FROM %s g JOIN %s r ON r.GroupId = g.Id
+WHERE g.Kind = @kind AND g.Axis = @axis AND g.DomainId = @domain AND %s ORDER BY r.GroupId, r.Kind, r.Axis, r.DomainId, r.Role`, n.groups, n.groupRoles, standing("r.")),
+		roleHeld: fmt.Sprintf("SELECT 1 FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s LIMIT 1",
+			n.groupRoles, standing("")),
 		deleteEndedOf: fmt.Sprintf("DELETE FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s", n.groupRoles, ended),
 		// The group roles held in one domain that read a role's every-domain row.
 		heldInDomain:  fmt.Sprintf("SELECT u.DomainId FROM %s u WHERE %s AND %s ORDER BY u.DomainId LIMIT 1", n.groupRoles, readsEveryDomainRow(n.roles), standing("u.")),
@@ -115,7 +115,7 @@ func (s *Store) groupDDL() []string {
   UpdatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
   CONSTRAINT %sKind CHECK (Kind IN ('%s', '%s')),
 ) PRIMARY KEY (Id)`, n.groups, n.groups, policy.KindGlobal, policy.KindDomain),
-		fmt.Sprintf(`CREATE UNIQUE INDEX %s ON %s (Kind, Axis, DomainId, Name)`, n.groupsByName, n.groups),
+		fmt.Sprintf(`CREATE UNIQUE INDEX %s ON %s (Kind, Axis, DomainId, Name) STORING (Description)`, n.groupsByName, n.groups),
 		fmt.Sprintf(`CREATE TABLE %s (
   GroupId STRING(36) NOT NULL,
   UserId STRING(320) NOT NULL,
@@ -124,7 +124,7 @@ func (s *Store) groupDDL() []string {
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
   CONSTRAINT %sGroup FOREIGN KEY (GroupId) REFERENCES %s (Id),
 ) PRIMARY KEY (GroupId, UserId)`, n.groupMembers, n.groupMembers, n.groups),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, GroupId)`, n.groupMembersIndex, n.groupMembers),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (UserId, GroupId) STORING (StartsAt, EndsAt)`, n.groupMembersIndex, n.groupMembers),
 		fmt.Sprintf(`CREATE TABLE %s (
   GroupId STRING(36) NOT NULL,
   Kind STRING(16) NOT NULL,
@@ -137,7 +137,7 @@ func (s *Store) groupDDL() []string {
   CONSTRAINT %sKind CHECK (Kind IN ('%s', '%s', '%s')),
   CONSTRAINT %sGroup FOREIGN KEY (GroupId) REFERENCES %s (Id),
 ) PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role)`, n.groupRoles, n.groupRoles, policy.KindGlobal, policy.KindDomain, policy.KindEvery, n.groupRoles, n.groups),
-		fmt.Sprintf(`CREATE INDEX %s ON %s (Kind, Axis, DomainId, Role)`, n.groupRolesIndex, n.groupRoles),
+		fmt.Sprintf(`CREATE INDEX %s ON %s (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt)`, n.groupRolesIndex, n.groupRoles),
 	}
 }
 
@@ -282,7 +282,8 @@ func (s *Store) Group(ctx context.Context, group accesstypes.Group) (*policy.Gro
 	return &rows[0], true, nil
 }
 
-// ListGroups returns the groups kept in scope, sorted by name.
+// ListGroups returns the groups kept in scope, sorted by name; the index of the
+// groups' names serves it.
 func (s *Store) ListGroups(ctx context.Context, scope accesstypes.PolicyScope) ([]policy.GroupRow, error) {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
@@ -295,7 +296,7 @@ func (s *Store) ListUserGroups(ctx context.Context, user accesstypes.User) ([]po
 }
 
 // ListRoleGroups returns the groups that hold the role in scope now, sorted by
-// name then id, read through the group roles' index by scope.
+// name then id, which the group roles' index by scope serves.
 func (s *Store) ListRoleGroups(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role) ([]policy.GroupRow, error) {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
@@ -548,7 +549,7 @@ func (s *Store) ListGroupRolesIn(ctx context.Context, scope accesstypes.PolicySc
 }
 
 // ListUserGroupRoles returns every role held now by a group the user is in
-// now, each with its group, read through the members' index by user.
+// now, each with its group, which the members' index by user serves.
 func (s *Store) ListUserGroupRoles(ctx context.Context, user accesstypes.User) ([]policy.GroupRole, error) {
 	roles := make([]policy.GroupRole, 0)
 	stmt := spanner.Statement{SQL: s.groups.listUserRoles, Params: map[string]any{paramUser: string(user)}}
