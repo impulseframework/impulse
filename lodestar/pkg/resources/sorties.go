@@ -19,7 +19,13 @@ type (
 	// sortie picks the pilot from the sector's people (@enumerate), a write names only a
 	// person the writer can list, and a list of sorties shows the pilot's name beside the
 	// id (pilotUserName), read from the sector's people for a reader who may list their
-	// names.
+	// names. The column carries no foreign key to the accounts, on purpose: a flight's
+	// record outlives its pilot's account. A key would leave the account's delete two
+	// outcomes, refused while a sortie names it or, with @deletedWith on the column,
+	// taking the sortie and its expenses with the account, and a mission's record wants
+	// neither (the resource package's section 10, how a table should name a person). So
+	// the account's delete leaves the sortie as it is, and its lists then show the pilot's
+	// id and no name.
 	//
 	// LaunchedAt takes no NULL and nothing fills it, so a sortie's create must be given
 	// it: the generated collection names it, with the mission, the ship and the pilot,
