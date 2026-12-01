@@ -166,10 +166,8 @@ type TakenRows interface {
 //
 // Count and Check are handed the transaction the delete reads on. For a request's
 // question that is a question transaction, which reads the database as it stood at one
-// moment, locks nothing and drops what is buffered through it. Take is handed the
-// read-write transaction of a remove, and the question's too where nothing at all is
-// counted under the record: what it buffers there is dropped, and the save's own run takes
-// the rows.
+// moment, locks nothing and drops what is buffered through it. Take is always handed the
+// read-write transaction of a remove.
 //
 // Count and Check are the question's. A remove of a delete code told to take the rows
 // (PatchSet.DeleteEverythingUnder) asks as the question does before it takes anything:
@@ -1232,7 +1230,8 @@ func (d *takingDelete) rowsAt(ctx context.Context, query *takenQuery, kind *Dele
 // over a row beyond the reach of whoever the delete is for, then the taken kinds' grants,
 // every row's check and the handed kinds' counts and checks (askAll): each request asks
 // them all again, so every round of such a delete larger than one remove does. Where
-// nothing is counted there is nothing to ask. With no handed kind the record goes at once;
+// nothing is counted there is nothing to ask. On a question transaction the run ends
+// there, and nothing is taken. In a save, with no handed kind the record goes at once;
 // with handed kinds the remove takes them first, since a kind that counts no rows may still
 // hold some, and the record goes once each has taken its last. The question then answers;
 // the remove takes its round as a remove that asks nothing (unasked) does, which makes none
@@ -1284,7 +1283,7 @@ func (d *takingDelete) runWithin(ctx context.Context, count rowCounter, reach in
 	if err != nil {
 		return nil, err
 	}
-	if counted == 0 && len(d.also) == 0 {
+	if counted == 0 && (len(d.also) == 0 || d.txn.asking()) {
 		return &takenRound{deleted: 0, finished: true}, nil
 	}
 	if counted == 0 || everythingUnder {
