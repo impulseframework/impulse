@@ -2090,15 +2090,39 @@ describe('identityPages, the sessions where the server says which are live', () 
 
   it("links under a person's live sessions to every session of theirs, on the Sessions page filtered by their username", () => {
     const live = liveOf();
-    expect(live.more?.({ id: 'u-1', username: 'ada' })).toEqual({
+    expect(live.more?.({ id: 'u-1', username: 'ada' })).toStrictEqual({
       label: "All of ada's sessions",
       route: sessions.routeData.route,
-      queryParams: { filter: ['username:eq:ada'] },
+      fragment: 'filter=username:eq:ada',
     });
     expect(sessions.routeData.route).toBe('crew-sessions');
     // A row with no username has no filter to open the page at.
     expect(live.more?.({ id: 'u-1' })).toBeUndefined();
     expect(live.more?.({ id: 'u-1', username: '' })).toBeUndefined();
+  });
+
+  it('hands the link a filter by a username the metadata marks PII as its navigation state, and puts it in no address', () => {
+    const sessionsMeta = liveMetas['CrewSessions'];
+    const markedMetas: Record<string, ResourceMeta> = {
+      ...liveMetas,
+      CrewSessions: {
+        ...sessionsMeta,
+        fields: sessionsMeta.fields.map((field) =>
+          field.fieldName === 'username' ? { ...field, pii: true as const } : field,
+        ),
+      },
+    };
+    const [markedPeople, , markedSessions] = identityPages(
+      { ...descriptor } as ApiDescriptor,
+      (resource: Resource): ResourceMeta => markedMetas[resource],
+      { auth: 'Crew', scope: 'global' },
+    );
+    const live = children(markedPeople)[2];
+    expect(live.more?.({ id: 'u-1', username: 'ada' })).toStrictEqual({
+      label: "All of ada's sessions",
+      route: markedSessions.routeData.route,
+      state: { impulseListFilters: ['username:eq:ada'] },
+    });
   });
 
   it('draws both lists as it did where the server does not say which sessions are live', () => {

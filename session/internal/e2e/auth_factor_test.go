@@ -302,8 +302,8 @@ func seamTrustedDevicePerUser[Tx any](ctx context.Context, t *testing.T, a *auth
 		}
 		assertEventsSeen(t, v, "password", "trusted-device")
 	}
-	// heldThenCancelled signs username in, expects the code step, and cancels it.
-	heldThenCancelled := func(username string) {
+	// heldThenCanceled signs username in, expects the code step, and cancels it.
+	heldThenCanceled := func(username string) {
 		t.Helper()
 		b.prime(ctx)
 		if status, mfa := b.loginAs(ctx, username); status != http.StatusOK || !mfa {
@@ -324,7 +324,7 @@ func seamTrustedDevicePerUser[Tx any](ctx context.Context, t *testing.T, a *auth
 	b.expect(ctx, http.StatusOK, http.MethodPost, "/logout", nil)
 
 	// kim, never remembered here, is held for the code: pat and sam stay remembered.
-	heldThenCancelled("kim@lakeside.edu")
+	heldThenCanceled("kim@lakeside.edu")
 	withoutCode("sam@lakeside.edu", sam)
 	b.expect(ctx, http.StatusOK, http.MethodPost, "/logout", nil)
 	withoutCode("pat@lakeside.edu", pat)
@@ -339,7 +339,7 @@ func seamTrustedDevicePerUser[Tx any](ctx context.Context, t *testing.T, a *auth
 		t.Error("the session read after pat forgot the browser still says it is remembered")
 	}
 	b.expect(ctx, http.StatusOK, http.MethodPost, "/logout", nil)
-	heldThenCancelled("pat@lakeside.edu")
+	heldThenCanceled("pat@lakeside.edu")
 	withoutCode("sam@lakeside.edu", sam)
 	b.expect(ctx, http.StatusOK, http.MethodPost, "/logout", nil)
 
@@ -349,7 +349,7 @@ func seamTrustedDevicePerUser[Tx any](ctx context.Context, t *testing.T, a *auth
 	if err := a.api.ResetFactors(ctx, sam); err != nil {
 		t.Fatalf("ResetFactors() error = %v", err)
 	}
-	heldThenCancelled("sam@lakeside.edu")
+	heldThenCanceled("sam@lakeside.edu")
 	withoutCode("pat@lakeside.edu", pat)
 }
 

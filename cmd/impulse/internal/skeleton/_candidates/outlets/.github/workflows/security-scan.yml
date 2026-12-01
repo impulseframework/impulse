@@ -9,7 +9,7 @@
 # scan posts nowhere but this repository's issues. A failed check or scan opens one issue
 # titled "Security scan: a vulnerability check or an image scan failed" naming the failed
 # legs and the run, or comments that on the open one; a run that passes every check and
-# scan closes it; a cancelled or skipped leg does neither. Nothing here gates anything.
+# scan closes it; a canceled or skipped leg does neither. Nothing here gates anything.
 # The pins fix the engines, not what they know: govulncheck reads vuln.go.dev and Grype
 # downloads its vulnerability database when the job runs, so a run finds what was
 # published since the last merge.
@@ -156,7 +156,7 @@ jobs:
           severity-cutoff: high
           output-format: table
 
-  # The report, whatever the legs did: a failed leg opens the issue, or comments on the open one, naming the failed legs and the run; a run with every leg passed closes the open issue; a cancelled or skipped leg does neither. The failed legs are read from the run's jobs (actions: read), the issue is found by its exact title.
+  # The report, whatever the legs did: a failed leg opens the issue, or comments on the open one, naming the failed legs and the run; a run with every leg passed closes the open issue; a canceled or skipped leg does neither. The failed legs are read from the run's jobs (actions: read), the issue is found by its exact title.
   report:
     runs-on: ubuntu-latest
     timeout-minutes: 5

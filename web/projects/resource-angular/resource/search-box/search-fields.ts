@@ -204,12 +204,24 @@ export function searchReachesPII(meta: ResourceMeta | undefined, fields: readonl
   });
 }
 
+/**
+ * The fields and the name fields the metadata marks PII, by JSON name (the name beside an
+ * id is PII where the pointed-to name is). A filter that names one travels in the body,
+ * never in a URL, which the server refuses with a 400.
+ */
+export function piiFieldNames(meta: ResourceMeta | undefined): Set<string> {
+  return new Set([
+    ...(meta?.fields ?? []).filter((field) => field.pii).map((field) => field.fieldName),
+    ...(meta?.nameFields ?? []).filter((name) => name.pii).map((name) => name.fieldName),
+  ]);
+}
+
 /** Whether a filter in the server grammar names a field the metadata marks PII: the request then travels in the body. */
 export function filterReachesPII(filter: string, meta: ResourceMeta | undefined): boolean {
   if (filter.trim() === '') {
     return false;
   }
-  const pii = new Set((meta?.fields ?? []).filter((field) => field.pii).map((field) => field.fieldName));
+  const pii = piiFieldNames(meta);
   return pii.size > 0 && filterFields(filter).some((field) => pii.has(field));
 }
 
