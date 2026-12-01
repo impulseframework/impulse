@@ -424,7 +424,10 @@ func (store) RoleHolders(ctx context.Context, txn resource.ReadWriteTransaction,
 }
 
 // InsertMembership is a create-unless-there: a membership that is there, committed or
-// written earlier in this transaction, keeps the time it was given.
+// written earlier in this transaction, keeps the time it was given. The person's row of
+// MembersDomainUsers goes with it, created unless it is there, with no period
+// until the membership is given one (SetMembershipPeriod); a role held across the
+// application has none (access.DomainUserOf).
 func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) (bool, error) {
 	patch := membersresources.NewMembersUserRoleCreatePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User)).
 		SetCreatedAt(spanner.CommitTimestamp).
@@ -432,14 +435,24 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "membersresources.MembersUserRoleCreatePatch.Buffer()")
 	}
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+		if _, err := createDomainUser(ctx, txn, &row); err != nil {
+			return false, err
+		}
+	}
 
 	return !patch.RowSkipped(), nil
 }
 
+// DeleteMembership removes the membership, and the person's row of
+// MembersDomainUsers with it.
 func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) error {
 	patch := membersresources.NewMembersUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersUserRoleDeletePatch.Buffer()")
+	}
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+		return deleteDomainUser(ctx, txn, &row)
 	}
 
 	return nil
@@ -1145,11 +1158,12 @@ func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransacti
 // (identity.Store.DeleteCosts).
 func (store) DeleteCosts() identity.TenantDeleteCosts {
 	return identity.TenantDeleteCosts{
-		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		Role:             resource.DeleteCost{IndexEntries: 0}.Mutations(0),
 		Identity:         resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		User:             resource.DeleteCost{IndexEntries: 3}.Mutations(0),
-		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()),
+		DomainUser:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		Invitation:       8,
 		SessionEnd:       5,
 	}
@@ -1214,8 +1228,8 @@ func (c *Client) DirectoryOutsiders(ctx context.Context, txn resource.ReadWriteT
 }
 
 // SeatedCount counts the people of the Members auth in the sector's own
-// list of its people (MembersSectorUser): who holds a role in the sector, in it or in
-// every sector, and, where the sector has a directory, who signs in through it,
+// list of its people (MembersSectorUser): who holds something in the sector, and,
+// where the sector has a directory, who signs in through it,
 // one row a person, the list DirectoryOutsiders reads, in the caller's transaction. The
 // read of the sector's directory-only switch says it beside the people
 // DirectoryOutsiders counts (resource.TenantDirectoryRules.CountedBy), so a page that
@@ -1353,6 +1367,7 @@ func storedPeriod(start, end *time.Time) accesstypes.Period {
 
 // SetMembershipPeriod writes both columns of the period and the reason, an absent start
 // or end and an empty reason as NULL: what is handed replaces what the membership had.
+// The person's row of MembersDomainUsers takes the period too.
 func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey, period accesstypes.Period, reason string) error {
 	var why *string
 	if reason != "" {
@@ -1364,6 +1379,9 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 		SetReason(why)
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersUserRoleUpdatePatch.Buffer()")
+	}
+	if row, ok := access.DomainUserOf(key, period); ok {
+		return setDomainUser(ctx, txn, &row)
 	}
 
 	return nil
@@ -1423,13 +1441,19 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 }
 
 // RemoveEnded buffers each removal under the process that says the assignment ended by
-// itself (identity.EndedByItself): nobody made it.
+// itself (identity.EndedByItself): nobody made it. A membership's row of
+// MembersDomainUsers goes with it, and so do a place's rows.
 func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction, memberships []access.MembershipKey, places []access.GroupMemberKey) error {
 	for i := range memberships {
 		key := &memberships[i]
 		patch := membersresources.NewMembersUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "membersresources.MembersUserRoleDeletePatch.Buffer()")
+		}
+		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+			if err := deleteDomainUser(ctx, txn, &row); err != nil {
+				return err
+			}
 		}
 	}
 	if len(places) != 0 {
@@ -1499,4 +1523,48 @@ func (store) GroupRecordRoles(context.Context, resource.ReadWriteTransaction, im
 
 func (store) RecordNamed(context.Context, resource.ReadWriteTransaction, accesstypes.RecordScope) (string, string, error) {
 	return "", "", errNoRecordRoles
+}
+
+// createDomainUser buffers a row of MembersDomainUsers unless it is there,
+// committed or written earlier in this transaction, as the row it follows is created: a
+// row that is there keeps its period. It reports whether it created the row.
+func createDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) (bool, error) {
+	patch := membersresources.NewMembersDomainUserCreatePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record).
+		SetStartsAt(row.Period.StartPtr()).
+		SetEndsAt(row.Period.EndPtr()).
+		OrSkip()
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return false, errors.Wrap(err, "membersresources.MembersDomainUserCreatePatch.Buffer()")
+	}
+
+	return !patch.RowSkipped(), nil
+}
+
+// setDomainUser buffers a row of MembersDomainUsers with its period, as the row it
+// follows is given one: a row that is not there is created, and one that is takes the
+// period.
+func setDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) error {
+	created, err := createDomainUser(ctx, txn, row)
+	if err != nil || created {
+		return err
+	}
+	patch := membersresources.NewMembersDomainUserUpdatePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record).
+		SetStartsAt(row.Period.StartPtr()).
+		SetEndsAt(row.Period.EndPtr())
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "membersresources.MembersDomainUserUpdatePatch.Buffer()")
+	}
+
+	return nil
+}
+
+// deleteDomainUser buffers the removal of a row of MembersDomainUsers, as the row
+// it follows is removed.
+func deleteDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, row *access.DomainUser) error {
+	patch := membersresources.NewMembersDomainUserDeletePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record)
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "membersresources.MembersDomainUserDeletePatch.Buffer()")
+	}
+
+	return nil
 }

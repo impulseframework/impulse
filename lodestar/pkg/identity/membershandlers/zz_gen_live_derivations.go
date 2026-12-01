@@ -75,6 +75,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersSectorIdentities: the tables its query reads.
 		{Resource: membersresources.MembersSectorIdentity{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersUserRole{}.Resource(), Global: true},
@@ -88,6 +89,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersSectorSessions: the tables its query reads.
 		{Resource: membersresources.MembersSectorSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionAuthEvent{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
@@ -98,6 +100,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersSectorUsers: the tables its query reads.
 		{Resource: membersresources.MembersSectorUser{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionSignInAttempt{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},

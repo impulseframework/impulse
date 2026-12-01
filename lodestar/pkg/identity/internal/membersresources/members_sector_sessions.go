@@ -118,16 +118,15 @@ SELECT
     )
   ) AS ThroughAnother
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM MembersDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Sectors s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Sectors s, UNNEST(ARRAY(
+    SELECT e.UserId FROM MembersDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.SectorId AS DomainId, du AS UserId
   FROM SectorDirectories dr, UNNEST(ARRAY(

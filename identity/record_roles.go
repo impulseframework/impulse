@@ -72,7 +72,7 @@ func (t *Tenant) GiveRoleOn(
 	if err != nil {
 		return errors.Wrap(err, "access.UserManager.RecordMembership()")
 	}
-	if err := refuseRecordPeriod(role, period); err != nil {
+	if err := refuseRecordPeriod(role, period, t.manager.now()); err != nil {
 		return err
 	}
 	if err := t.requireTenantPerson(ctx, txn, userID); err != nil {
@@ -84,7 +84,7 @@ func (t *Tenant) GiveRoleOn(
 	}
 	had, held := periods.People[key]
 	if held && t.manager.callerIs(ctx, userID) {
-		if err := refuseLongerForOneself(true, had, period, "your own role"); err != nil {
+		if err := refuseLongerForOneself(true, had, period, t.manager.now(), "your own role"); err != nil {
 			return err
 		}
 	}
@@ -186,7 +186,7 @@ func (t *Tenant) GiveGroupRoleOn(
 	if err != nil {
 		return errors.Wrap(err, "access.UserManager.RecordGroupRole()")
 	}
-	if err := refuseRecordPeriod(role, period); err != nil {
+	if err := refuseRecordPeriod(role, period, t.manager.now()); err != nil {
 		return err
 	}
 	if err := t.refuseGivingGroupOn(ctx, txn, groupID, group.Name, &key); err != nil {
@@ -226,7 +226,7 @@ func (t *Tenant) refuseGivingGroupOn(ctx context.Context, txn resource.ReadWrite
 	if err != nil || !judged {
 		return err
 	}
-	holding, err := t.manager.groupHolding(ctx, txn, groupID, time.Now())
+	holding, err := t.manager.groupHolding(ctx, txn, groupID, t.manager.now())
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (t *Tenant) refuseLongerGroupRole(ctx context.Context, txn resource.ReadWri
 	if !known {
 		return nil
 	}
-	holding, err := t.manager.groupHolding(ctx, txn, groupID, time.Now())
+	holding, err := t.manager.groupHolding(ctx, txn, groupID, t.manager.now())
 	if err != nil {
 		return err
 	}
@@ -260,7 +260,7 @@ func (t *Tenant) refuseLongerGroupRole(ctx context.Context, txn resource.ReadWri
 		return nil
 	}
 
-	return refuseLongerForOneself(true, had, period, "a role of a group you are in")
+	return refuseLongerForOneself(true, had, period, t.manager.now(), "a role of a group you are in")
 }
 
 // TakeGroupRoleOn buffers the removal of a group's role on one record of the tenant, as
@@ -294,14 +294,14 @@ func (t *Tenant) TakeGroupRoleOn(ctx context.Context, txn resource.ReadWriteTran
 }
 
 // refuseRecordPeriod holds the period a role on a record is given for to the role's rule
-// on a period (access.ValidatePeriod) and refuses one that has ended already, as a
-// membership's is held.
-func refuseRecordPeriod(role accesstypes.Role, period accesstypes.Period) error {
+// on a period (access.ValidatePeriod) and refuses one that has ended already at now, the
+// manager's clock, as a membership's is held.
+func refuseRecordPeriod(role accesstypes.Role, period accesstypes.Period, now time.Time) error {
 	if err := access.ValidatePeriod(role, period); err != nil {
 		return errors.Wrap(err, "access.ValidatePeriod()")
 	}
 
-	return refuseEnded(period, "the role")
+	return refuseEnded(period, now, "the role")
 }
 
 // GivableRecordRoles lists the roles a person picks from to give one on a record of the

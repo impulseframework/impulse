@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -921,6 +922,136 @@ func TestNameField_peopleNameQuery(t *testing.T) {
 				t.Errorf("the %s name query's rows =\n%v\nwant the view's own rows\n%v", tt.view, names, whole)
 			}
 		})
+	}
+}
+
+// TestNameField_peopleJoins pins the joins of the statements a tenant's people are read
+// by, for the crew's and the members' people, counted as the word JOIN: the name query a
+// list shows a person's name through joins the account alone, and the list of a tenant's
+// people joins the account and what its facts read. The people of a tenant are read from
+// the table of each tenant's people, and those of every tenant as an array beside each
+// tenant's row, which Spanner counts as no join.
+func TestNameField_peopleJoins(t *testing.T) {
+	t.Parallel()
+
+	joins := regexp.MustCompile(`\bJOIN\b`)
+	for _, tt := range []struct {
+		auth  string
+		views resource.NameViews
+		view  accesstypes.Resource
+		list  int
+	}{
+		{auth: "crew", views: crewhandlers.NameViews, view: "CrewSectorUsers", list: 11},
+		{auth: "members", views: membershandlers.NameViews, view: "MembersSectorUsers", list: 3},
+	} {
+		t.Run(tt.auth, func(t *testing.T) {
+			t.Parallel()
+
+			view, ok := tt.views[tt.view].(resource.NameSubqueryer)
+			if !ok {
+				t.Fatalf("the %s handlers' %s gives its names through no query of their own (resource.NameSubqueryer)", tt.auth, tt.view)
+			}
+			names, _ := view.NameSubquery()
+			if got := len(joins.FindAllString(names, -1)); got != 1 {
+				t.Errorf("the %s name query joins %d tables, want 1, the account:\n%s", tt.view, got, names)
+			}
+			list, _ := view.Subquery()
+			if got := len(joins.FindAllString(list, -1)); got != tt.list {
+				t.Errorf("the %s list joins %d tables, want %d", tt.view, got, tt.list)
+			}
+		})
+	}
+}
+
+// TestNameField_aPersonsNameSortedAndFilteredTwice pins a list read with a person's name
+// shown, sorted by it and filtered on it twice: the marshal reads the people of Anvil's
+// squadrons by name, those with a name that is not the first one's (and an account, the
+// indexed column a filter names), and the list answers every such place, in the order of
+// the names.
+func TestNameField_aPersonsNameSortedAndFilteredTwice(t *testing.T) {
+	t.Parallel()
+
+	w := newIdentityWorld(t)
+	const list = "squadron-memberships?columns=squadronId,userId,userName&limit=200"
+	var names []string
+	for _, row := range listRows(t, w.h, "marshal", sectorPath(anvil, list)) {
+		if name, _ := row["userName"].(string); name != "" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	if len(slices.Compact(slices.Clone(names))) < 2 {
+		t.Fatalf("Anvil's squadrons show %d people's names; the check needs two", len(slices.Compact(slices.Clone(names))))
+	}
+	first := names[0]
+	want := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == first })
+	filter := fmt.Sprintf("userId:isnotnull,userName:isnotnull,userName:ne:%q", first)
+	var got []string
+	for _, row := range listRows(t, w.h, "marshal", sectorPath(anvil, list+"&sort=userName&filter="+url.QueryEscape(filter))) {
+		got = append(got, cell[string](t, row, "userName"))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Anvil's squadron places sorted by userName and filtered by %s show the names %q, want %q", filter, got, want)
+	}
+}
+
+// TestNameField_threePeoplesNames pins a statement that reads three people's names, as a
+// list with three name fields reads them: each name is the lookup the list renders, the
+// name of the row of the tenant's people (the name query) whose id the row names, held to
+// the request's tenant. No list of the release has three, so the statement is written
+// here, over Anvil's sorties, each name the pilot's. It joins three tables, one for each
+// name, and answers each sortie's pilot by the name the marshal's list of Anvil's people
+// gives.
+func TestNameField_threePeoplesNames(t *testing.T) {
+	t.Parallel()
+
+	w := newIdentityWorld(t)
+	view, ok := crewhandlers.NameViews["CrewSectorUsers"].(resource.NameSubqueryer)
+	if !ok {
+		t.Fatal("the crew handlers' CrewSectorUsers gives its names through no query of their own (resource.NameSubqueryer)")
+	}
+	query, params := view.NameSubquery()
+	lookup := func(alias string) string {
+		return fmt.Sprintf("(SELECT `%[1]s`.`DisplayName` FROM (%[2]s\n) AS `%[1]s` WHERE `%[1]s`.`Id` = `s`.`PilotUserId` AND `%[1]s`.`DomainId` = @tenant)", alias, query)
+	}
+	sql := "SELECT `s`.`Id`, " + lookup("n1") + " AS FirstName, " + lookup("n2") + " AS SecondName, " + lookup("n3") + " AS ThirdName\n" +
+		"FROM `Sorties` `s`\nWHERE (SELECT `m`.`SectorId` FROM `Missions` `m` WHERE `m`.`Id` = `s`.`MissionId`) = @tenant"
+	if got := len(regexp.MustCompile(`\bJOIN\b`).FindAllString(sql, -1)); got != 3 {
+		t.Errorf("the statement of three people's names joins %d tables, want 3", got)
+	}
+	all := make(map[string]any, len(params)+1)
+	for key, value := range params {
+		all[key] = value
+	}
+	all["tenant"] = anvil
+	people := namesByID(t, w.h, "marshal", sectorPath(anvil, "crew-sector-users?columns=id,displayName&limit=200"), "displayName")
+	pilots := make(map[string]string)
+	for _, s := range namedRows(t, w.h, "marshal", sectorPath(anvil, "sorties?columns=id,pilotUserId&limit=100"), "pilotUserId", "pilotUserName") {
+		pilots[s.id] = s.key
+	}
+	read := 0
+	if err := w.db.Single().Query(t.Context(), spanner.Statement{SQL: sql, Params: all}).Do(func(row *spanner.Row) error {
+		var id string
+		var first, second, third spanner.NullString
+		if err := row.Columns(&id, &first, &second, &third); err != nil {
+			return errors.Wrap(err, "spanner.Row.Columns()")
+		}
+		read++
+		want := people[pilots[id]]
+		for _, got := range []spanner.NullString{first, second, third} {
+			if got.StringVal != want {
+				t.Errorf("sortie %s flown by %q reads the names %v %v %v, want %q three times", id, pilots[id], first, second, third, want)
+
+				break
+			}
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("reading three people's names: %v", err)
+	}
+	if read != len(pilots) || read < 2 {
+		t.Errorf("the statement of three people's names read %d sorties, want Anvil's %d (two at least)", read, len(pilots))
 	}
 }
 

@@ -123,39 +123,15 @@ SELECT
     )
   ) AS ThroughAnother
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM MembersDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Tenants s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT g.DomainId AS DomainId, gm.UserId AS UserId
-  FROM MembersGroups g
-  JOIN MembersGroupMembers gm ON gm.GroupId = g.Id
-  WHERE g.Kind = 'domain' AND g.Axis = ''
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT r.DomainId AS DomainId, gm.UserId AS UserId
-  FROM MembersGroupRoles r
-  JOIN MembersGroups g ON g.Id = r.GroupId
-  JOIN MembersGroupMembers gm ON gm.GroupId = r.GroupId
-  WHERE r.Kind = 'domain' AND r.Axis = '' AND g.Kind = 'global' AND r.Role != 'SuperAdministrator'
-    AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT s.Id AS DomainId, gm.UserId AS UserId
-  FROM MembersGroupRoles r
-  JOIN MembersGroups g ON g.Id = r.GroupId
-  JOIN MembersGroupMembers gm ON gm.GroupId = r.GroupId
-  CROSS JOIN Tenants s
-  WHERE r.Kind = 'every' AND r.Axis = '' AND g.Kind = 'global'
-    AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Tenants s, UNNEST(ARRAY(
+    SELECT e.UserId FROM MembersDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.TenantId AS DomainId, du AS UserId
   FROM TenantDirectories dr, UNNEST(ARRAY(

@@ -25,8 +25,8 @@ import (
 // also declares views per auth, each a tenant record like any other of the
 // application's, served under the tenant's address:
 //
-//   - the tenant's people: one row per person who holds a role in the tenant or in every
-//     tenant, and per person who signs in through the tenant's directory, with the
+//   - the tenant's people: one row per person who holds something in the tenant, and per
+//     person who signs in through the tenant's directory, with the
 //     account's columns and the facts a grant's condition reads (managedHere,
 //     managedByAnotherDirectory, heldElsewhere, heldGlobally, heldHere,
 //     heldInEveryTenant);

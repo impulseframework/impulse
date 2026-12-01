@@ -47,8 +47,8 @@ func identityFixtureGenerator(t *testing.T, tables ...string) *resourceGenerator
 // The tables of the fixture's two auths, as the two libraries name them under each
 // prefix.
 var (
-	crewIdentityTables    = []string{"CrewSessionUsers", "CrewSessions", "CrewUserRoles", "CrewRoles"}
-	membersIdentityTables = []string{"MembersSessionUsers", "MembersSessions", "MembersUserRoles", "MembersRoles"}
+	crewIdentityTables    = []string{"CrewSessionUsers", "CrewSessions", "CrewUserRoles", "CrewRoles", "CrewDomainUsers"}
+	membersIdentityTables = []string{"MembersSessionUsers", "MembersSessions", "MembersUserRoles", "MembersRoles", "MembersDomainUsers"}
 	// crewEveryTable is every table the generated management declares, under the crew's
 	// prefix.
 	crewEveryTable = slices.Concat(crewIdentityTables, []string{
@@ -131,12 +131,12 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
 					resources: "pkg/identity/internal/membersresources", methods: "pkg/identity/membersidentity", handler: "pkg/identity/membershandlers",
-					tables: []string{"memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
 				},
 			},
 		},
@@ -151,7 +151,7 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
@@ -171,12 +171,12 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"authEvents", "identities", "impersonations", "mailLinks", "memberships", "roleGrants", "roles", "sessions", "signInAttempts", "signInMethods", "signInSettings", "tokens", "trustedDevices", "users"},
+					tables: []string{"authEvents", "domainUsers", "identities", "impersonations", "mailLinks", "memberships", "roleGrants", "roles", "sessions", "signInAttempts", "signInMethods", "signInSettings", "tokens", "trustedDevices", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
 					resources: "pkg/identity/internal/membersresources", methods: "pkg/identity/membersidentity", handler: "pkg/identity/membershandlers",
-					tables: []string{"memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
 				},
 			},
 		},
@@ -193,12 +193,12 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
 					resources: "pkg/identity/internal/membersresources", methods: "pkg/identity/membersidentity", handler: "pkg/identity/membershandlers",
-					tables: []string{"memberships", "roles", "sessions", "users"}, rolesSynced: true,
+					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"}, rolesSynced: true,
 				},
 			},
 		},
@@ -250,6 +250,24 @@ func Test_identityInstances(t *testing.T) {
 				return identityFixtureGenerator(t, slices.Concat(membersIdentityTables, []string{"CrewSessionUsers", "CrewSessions", "CrewUserRoles"})...)
 			},
 			wantErr: "the schema holds one of CrewUserRoles and CrewRoles and not the other",
+		},
+		{
+			name: "the memberships table without the table of each domain's users is refused",
+			generator: func(t *testing.T) *resourceGenerator {
+				t.Helper()
+
+				return identityFixtureGenerator(t, slices.Concat(membersIdentityTables, []string{"CrewSessionUsers", "CrewSessions", "CrewUserRoles", "CrewRoles"})...)
+			},
+			wantErr: "the schema holds one of CrewUserRoles and CrewDomainUsers and not the other; they are the permission store's tables under the auth's prefix and are migrated together",
+		},
+		{
+			name: "the table of each domain's users without the memberships table is refused",
+			generator: func(t *testing.T) *resourceGenerator {
+				t.Helper()
+
+				return identityFixtureGenerator(t, slices.Concat(membersIdentityTables, []string{"CrewSessionUsers", "CrewSessions", "CrewDomainUsers"})...)
+			},
+			wantErr: "the schema holds one of CrewUserRoles and CrewDomainUsers and not the other; they are the permission store's tables under the auth's prefix and are migrated together",
 		},
 		{
 			name: "Manages naming no declared auth is refused",
@@ -410,6 +428,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"crewidentity/unlink_crew_session_identity.go",
 		"crewidentity/unlock_crew_sign_in.go",
 		"crewidentity/withdraw_crew_invitation.go",
+		"internal/crewresources/crew_domain_users.go",
 		"internal/crewresources/crew_held_roles.go",
 		"internal/crewresources/crew_listed_mail_links.go",
 		"internal/crewresources/crew_listed_sessions.go",
@@ -432,6 +451,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"internal/crewresources/crew_taken_roles.go",
 		"internal/crewresources/crew_user_roles.go",
 		"internal/crewresources/resources.go",
+		"internal/membersresources/members_domain_users.go",
 		"internal/membersresources/members_held_roles.go",
 		"internal/membersresources/members_listed_sessions.go",
 		"internal/membersresources/members_listed_users.go",
@@ -480,6 +500,11 @@ func Test_prepareIdentity(t *testing.T) {
 		"internal/membersresources/members_session_users.go": {"// @resource", "// @suppress(patchHandler)", "// @outlet(portal, default)", "MembersSessionUser struct {"},
 		"internal/crewresources/crew_user_roles.go":          {"// @suppress(readHandler)", "// @suppress(patchHandler)", "// @outlet(default)", "CrewUserRole struct {", "UserID is the person: the id of their account"},
 		"internal/crewresources/crew_roles.go":               {"// @suppress(readHandler)", "// @suppress(patchHandler)", "// @outlet(default)", "CrewRole struct {"},
+		// The table of each domain's users serves no route: the store writes its rows.
+		"internal/crewresources/crew_domain_users.go": {
+			"// @resource", "// @suppress(listHandler)", "// @suppress(readHandler)", "// @suppress(patchHandler)", "// @outlet(default)", "CrewDomainUser struct {",
+			"`spanner:\"UserId\"", "allow_filter:\"true\"`", "`spanner:\"GroupId\"`", "`spanner:\"Resource\"`", "`spanner:\"RecordId\"`", "`spanner:\"StartsAt\"`", "`spanner:\"EndsAt\"`",
+		},
 		// The method that deletes a person asks first where the application's rows go with
 		// the account, as a group's delete asks: it says whether the person confirmed, and
 		// answers the rows one remove deleted.
@@ -692,6 +717,8 @@ func Test_prepareIdentity_noMemberships(t *testing.T) {
 			wantNot: []string{
 				"func (store) Memberships(context.Context, resource.ReadWriteTransaction, string)",
 				"membersresources.NewMembersUserRoleQuery",
+				// Nor the table of each domain's users, which goes with the memberships.
+				"DomainUser",
 			},
 		},
 		{
@@ -997,8 +1024,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 			"// @attribute(heldHere)\n\t\tHeldHere bool", "// @attribute(heldInEveryTenant)\n\t\tHeldInEveryTenant bool",
 			"WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId\n      AND " + standingSQL("o") + "\n  )) AS HeldHere,",
 			"WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''\n      AND " + standingSQL("o") + "\n  )) AS HeldInEveryTenant\n",
-			"SELECT s.Id AS DomainId, m.UserId AS UserId\n  FROM CrewUserRoles@{FORCE_INDEX=_BASE_TABLE} m\n  CROSS JOIN Ships s",
-			"JOIN CrewSessionUsers u ON u.Id = t.UserId\n",
+			tenantPeopleSQL("Crew") + "\n) t\nJOIN CrewSessionUsers u ON u.Id = t.UserId\n",
 			"func (CrewShipUser) Subquery() (query string, params map[string]any) {",
 			// Who manages the account: with no directory of the tenant, the tenant manages
 			// the account of a person who holds roles in it alone, and no directory does.
@@ -1039,7 +1065,7 @@ func Test_prepareIdentity_tenantLists(t *testing.T) {
 			"JOIN CrewSessionUsers u ON u.Id = t.UserId\nJOIN CrewSessionIdentities i ON i.UserId = u.Id",
 		},
 		"internal/membersresources/members_ship_users.go": {
-			"// @outlet(portal, default)", "MembersShipUser struct {", "FROM MembersUserRoles m", "JOIN MembersSessionUsers u ON",
+			"// @outlet(portal, default)", "MembersShipUser struct {", tenantPeopleSQL("Members"), "JOIN MembersSessionUsers u ON",
 			"// @roleOf(Members)\n\t\tRoles []string `spanner:\"Roles\"`\n", ") AS Roles,\n  (EXISTS (",
 		},
 	} {

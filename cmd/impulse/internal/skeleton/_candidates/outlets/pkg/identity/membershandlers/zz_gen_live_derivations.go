@@ -143,8 +143,8 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersTenantIdentities: the tables its query reads.
 		{Resource: membersresources.MembersTenantIdentity{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroupMember{}.Resource(), Global: true},
-			{Name: membersresources.MembersGroupRole{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroup{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
@@ -159,8 +159,8 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersTenantSessions: the tables its query reads.
 		{Resource: membersresources.MembersTenantSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroupMember{}.Resource(), Global: true},
-			{Name: membersresources.MembersGroupRole{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroup{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionAuthEvent{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
@@ -172,8 +172,8 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersTenantTokens: the tables its query reads.
 		{Resource: membersresources.MembersTenantToken{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroupMember{}.Resource(), Global: true},
-			{Name: membersresources.MembersGroupRole{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroup{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionToken{}.Resource(), Global: true},
@@ -184,6 +184,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersTenantUsers: the tables its query reads.
 		{Resource: membersresources.MembersTenantUser{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroupMember{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroupRole{}.Resource(), Global: true},
 			{Name: membersresources.MembersGroup{}.Resource(), Global: true},

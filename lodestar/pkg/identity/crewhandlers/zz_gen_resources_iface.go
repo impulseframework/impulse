@@ -11,8 +11,8 @@ import (
 
 type Resourcer interface {
 	resource.Resourcer
-	crewresources.CrewGroup | crewresources.CrewGroupMember | crewresources.CrewGroupRole |
-		crewresources.CrewGroupUser | crewresources.CrewHeldRole |
+	crewresources.CrewDomainUser | crewresources.CrewGroup | crewresources.CrewGroupMember |
+		crewresources.CrewGroupRole | crewresources.CrewGroupUser | crewresources.CrewHeldRole |
 		crewresources.CrewListedGroup | crewresources.CrewListedGroupRole |
 		crewresources.CrewListedIdentity | crewresources.CrewListedMailLink |
 		crewresources.CrewListedSector | crewresources.CrewListedSession |
