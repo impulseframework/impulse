@@ -144,8 +144,8 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// CrewSectorIdentities: the tables its query reads.
 		{Resource: crewresources.CrewSectorIdentity{}.Resource(), Tables: []live.SourceTable{
+			{Name: crewresources.CrewDomainUser{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
-			{Name: crewresources.CrewGroupRole{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroup{}.Resource(), Global: true},
 			{Name: crewresources.CrewRecordUserRole{}.Resource()},
 			{Name: crewresources.CrewSessionIdentity{}.Resource(), Global: true},
@@ -170,6 +170,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// CrewSectorUsers: the tables its query reads.
 		{Resource: crewresources.CrewSectorUser{}.Resource(), Tables: []live.SourceTable{
+			{Name: crewresources.CrewDomainUser{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroupRole{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroup{}.Resource(), Global: true},

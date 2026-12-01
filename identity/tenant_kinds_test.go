@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -560,6 +561,67 @@ func TestManager_TenantKinds_otherKindsInRounds(t *testing.T) {
 			m, _ := newManager(t, store, engineRoles)
 			if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 				rows, mutations, more, err := m.TenantKinds("alpha")[tt.kind].Take(ctx, txn, tt.budget)
+				if err != nil {
+					return errors.Wrap(err, "resource.TakenKind.Take()")
+				}
+				if got := (takenRows{Rows: rows, Mutations: mutations, More: more}); got != tt.want {
+					t.Errorf("Take() = %+v, want %+v", got, tt.want)
+				}
+
+				return nil
+			}); err != nil {
+				t.Fatalf("Take() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.wantWrites, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestManager_TenantKinds_aGroupRoleOfTheApplication pins what the roles held cost a role
+// a group of the whole application holds in the tenant: its row, and a row of the table of
+// each domain's users for each of the group's members, which the store's delete of the role
+// takes with it. The staff group has anna and dora in it, so its role in alpha costs three
+// beside alpha's four memberships, one each: a budget of seven takes everything, and one of
+// six takes the memberships and says roles are left.
+func TestManager_TenantKinds_aGroupRoleOfTheApplication(t *testing.T) {
+	t.Parallel()
+
+	memberships := []string{
+		"delete membership " + membershipText(&annaAlpha),
+		"delete membership " + membershipText(&benAlpha),
+		"delete membership " + membershipText(&caraAlpha),
+		"delete membership " + membershipText(&evanAlpha),
+	}
+	tests := []struct {
+		name       string
+		budget     int
+		want       takenRows
+		wantWrites []string
+	}{
+		{
+			name: "room for the role and its members' rows", budget: 7,
+			want:       takenRows{Rows: 5, Mutations: 7},
+			wantWrites: append(slices.Clone(memberships), "delete group role "+groupRoleText(&staffInAlpha)),
+		},
+		{
+			name: "room for the role's row but not its members'", budget: 6,
+			want:       takenRows{Rows: 4, Mutations: 4, More: true},
+			wantWrites: memberships,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := alphaStore()
+			store.groupMembers[memberKey(staffID, annaID)] = true
+			store.groupMembers[memberKey(staffID, doraID)] = true
+			store.costs = TenantDeleteCosts{Membership: 1, GroupRole: 1, DomainUser: 1}
+			m, _ := newManager(t, store, engineRoles)
+			if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				rows, mutations, more, err := m.TenantKinds("alpha")[1].Take(ctx, txn, tt.budget)
 				if err != nil {
 					return errors.Wrap(err, "resource.TakenKind.Take()")
 				}

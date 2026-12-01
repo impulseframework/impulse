@@ -27,6 +27,7 @@ func storedPeriod(start, end *time.Time) accesstypes.Period {
 
 // SetMembershipPeriod writes both columns of the period and the reason, an absent start
 // or end and an empty reason as NULL: what is handed replaces what the membership had.
+// The person's row of {{ .Policy.DomainUsers }} takes the period too.
 func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey, period accesstypes.Period, reason string) error {
 	var why *string
 	if reason != "" {
@@ -38,6 +39,9 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 		SetReason(why)
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}UpdatePatch.Buffer()")
+	}
+	if row, ok := access.DomainUserOf(key, period); ok {
+		return setDomainUser(ctx, txn, &row)
 	}
 
 	return nil
@@ -126,13 +130,19 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 }
 
 // RemoveEnded buffers each removal under the process that says the assignment ended by
-// itself (identity.EndedByItself): nobody made it.
+// itself (identity.EndedByItself): nobody made it. A membership's row of
+// {{ .Policy.DomainUsers }} goes with it, and so do a place's rows.
 func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction, memberships []access.MembershipKey, places []access.GroupMemberKey) error {
 	for i := range memberships {
 		key := &memberships[i]
 		patch := {{ .ResourcesPackage }}.New{{ .Membership }}DeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}DeletePatch.Buffer()")
+		}
+		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+			if err := deleteDomainUser(ctx, txn, &row); err != nil {
+				return err
+			}
 		}
 	}
 	{{- if .KeepsGroups }}
@@ -143,6 +153,9 @@ func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction,
 		}
 		if err := {{ .ResourcesPackage }}.New{{ .GroupMember }}DeletePatch(id, string(place.User)).Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupMember }}DeletePatch.Buffer()")
+		}
+		if err := deletePlaceDomainUsers(ctx, txn, id, place.User); err != nil {
+			return err
 		}
 	}
 	{{- else }}
@@ -174,8 +187,10 @@ func (store) RemoveEnded(context.Context, resource.ReadWriteTransaction, []acces
 }
 {{ end }}{{ if .KeepsGroups }}
 // SetGroupMemberPeriod writes both columns, an absent start or end as NULL: the period
-// handed replaces the one the place had.
-func (store) SetGroupMemberPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey, period accesstypes.Period) error {
+// handed replaces the one the place had. The person's rows of {{ .Policy.DomainUsers }}
+// through the group take the period, each where it meets the role it is for
+// (placeDomainUsers).
+func (s store) SetGroupMemberPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey, period accesstypes.Period) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
@@ -186,13 +201,24 @@ func (store) SetGroupMemberPeriod(ctx context.Context, txn resource.ReadWriteTra
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupMember }}UpdatePatch.Buffer()")
 	}
+	rows, err := s.placeDomainUsers(ctx, txn, id, key, period)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
 
 // SetGroupRolePeriod writes both columns, an absent start or end as NULL: the period
-// handed replaces the one the group's role had.
-func (store) SetGroupRolePeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey, period accesstypes.Period) error {
+// handed replaces the one the group's role had. The role's rows of
+// {{ .Policy.DomainUsers }} take the period, each where it meets the member's place
+// (groupRoleDomainUsers).
+func (s store) SetGroupRolePeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey, period accesstypes.Period) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
@@ -202,6 +228,15 @@ func (store) SetGroupRolePeriod(ctx context.Context, txn resource.ReadWriteTrans
 		SetEndsAt(period.EndPtr())
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupRole }}UpdatePatch.Buffer()")
+	}
+	rows, err := s.groupRoleDomainUsers(ctx, txn, id, key, period)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := setDomainUser(ctx, txn, &rows[i]); err != nil {
+			return err
+		}
 	}
 
 	return nil

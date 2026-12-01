@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse"
@@ -224,7 +223,7 @@ func (m *Manager) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransac
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.GroupPeriods()")
 	}
-	now := time.Now()
+	now := m.now()
 	roles, err := m.store.GroupRoles(ctx, txn, groupID)
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.GroupRoles()")
@@ -311,7 +310,7 @@ func (m *Manager) AddGroupMemberFor(ctx context.Context, txn resource.ReadWriteT
 	if err := period.Validate(); err != nil {
 		return httpio.NewBadRequestMessageWithError(err, access.PeriodNeverCountsMessage)
 	}
-	if err := refuseEnded(period, "the place in the group"); err != nil {
+	if err := refuseEnded(period, m.now(), "the place in the group"); err != nil {
 		return err
 	}
 	group, err := m.requireGroup(ctx, txn, groupID)
@@ -325,7 +324,7 @@ func (m *Manager) AddGroupMemberFor(ctx context.Context, txn resource.ReadWriteT
 	if judged, err := m.judged(ctx); err != nil {
 		return err
 	} else if judged {
-		holding, err := m.groupHolding(ctx, txn, groupID, time.Now())
+		holding, err := m.groupHolding(ctx, txn, groupID, m.now())
 		if err != nil {
 			return err
 		}
@@ -494,7 +493,7 @@ func (m *Manager) refuseShorterPlace(ctx context.Context, txn resource.ReadWrite
 	if err != nil {
 		return err
 	}
-	holding, err := m.groupHolding(ctx, txn, groupID, time.Now())
+	holding, err := m.groupHolding(ctx, txn, groupID, m.now())
 	if err != nil {
 		return err
 	}
@@ -521,7 +520,7 @@ func (m *Manager) refuseTakingPlace(ctx context.Context, txn resource.ReadWriteT
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := m.now()
 	holding, err := m.groupHolding(ctx, txn, groupID, now)
 	if err != nil {
 		return err
@@ -579,7 +578,7 @@ func (m *Manager) GiveGroupRoleFor(
 	if err := period.Validate(); err != nil {
 		return httpio.NewBadRequestMessageWithError(err, access.PeriodNeverCountsMessage)
 	}
-	if err := refuseEnded(period, "the group's role"); err != nil {
+	if err := refuseEnded(period, m.now(), "the group's role"); err != nil {
 		return err
 	}
 	group, err := m.requireGroup(ctx, txn, groupID)
@@ -601,7 +600,7 @@ func (m *Manager) GiveGroupRoleFor(
 	if err != nil {
 		return errors.Wrap(err, "access.UserManager.GroupRole()")
 	}
-	holding, err := m.groupHolding(ctx, txn, groupID, time.Now())
+	holding, err := m.groupHolding(ctx, txn, groupID, m.now())
 	if err != nil {
 		return err
 	}
@@ -699,7 +698,7 @@ func (m *Manager) refuseTakingGroupRole(ctx context.Context, txn resource.ReadWr
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := m.now()
 	holding, err := m.groupHolding(ctx, txn, groupID, now)
 	if err != nil {
 		return err
@@ -754,7 +753,7 @@ func (m *Manager) holds(ctx context.Context, txn resource.ReadWriteTransaction, 
 		return nil, err
 	}
 
-	return rows.placingAt(time.Now()), nil
+	return rows.placingAt(m.now()), nil
 }
 
 // removeGroupPlaces buffers the removal of every place in a group the person has, for an
