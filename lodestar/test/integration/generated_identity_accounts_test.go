@@ -266,6 +266,8 @@ func TestGeneratedIdentityAccountsSayWhatEachHolds(t *testing.T) {
 	time.Sleep(time.Until(last.Add(100 * time.Millisecond)))
 	for _, tc := range cases {
 		t.Run(tc.name+": "+tc.holds, func(t *testing.T) {
+			t.Parallel()
+
 			says(t, tc.name, tc.want)
 		})
 	}
