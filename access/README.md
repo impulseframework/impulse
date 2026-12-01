@@ -624,6 +624,10 @@ mgr.DeleteGroup(ctx, watch)
 - No group holds the Super Administrator role, so a group is no way around the rule that
   only a super administrator makes another: the writes refuse it
 - `DeleteGroup` deletes a group with its members and the roles it holds.
+- Giving an application-wide group a role in a tenant writes one row for each member, and
+  putting a person in such a group writes one row for each role it holds in a tenant.
+  Spanner refuses a save of more than about 7,000 of these rows; nothing is written, and
+  the group is given the role in every tenant instead.
 - `DeleteRole` refuses a custom role a group holds, as it refuses one a person holds: a
   role deleted from under a group would leave the group's row behind, and a role of the
   name made again would at once be held by everyone in the group. Take the role away
