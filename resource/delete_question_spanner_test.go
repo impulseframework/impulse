@@ -171,8 +171,8 @@ func readsAt(t *testing.T, reads spxapi.Querier) (string, *spanner.ReadOnlyTrans
 // answered the question from one run on a transaction that reads read-only: the rule its
 // taken rows ask and the Count and Check of a kind code handed it each read there, through
 // one read-only transaction, and nothing is gone. A project with nothing under it is
-// counted read-only, then counted once more and deleted in a second run, in the save. A
-// rule that refuses refuses read-only. A delete told to take the rows asks nothing in the
+// counted read-only, then counted once more and deleted in a second run, in the save, the
+// kind taken in each run and finding nothing. A rule that refuses refuses read-only. A delete told to take the rows asks nothing in the
 // first run and takes them in the second. A create beside the delete is run only in the
 // save, its own rule asked there alone: not at all where the question is answered. Run
 // without asking, and on a transaction wrapped by hand, the question is read in the save.
@@ -311,7 +311,7 @@ func TestAskDeleteFunc_asksFirst(t *testing.T) {
 	rule, calls, _ = where(kind)
 	check(name, runs, []string{"read-only", "in the save"}, "where each run of the function read")
 	check(name, rule, nil, "where the rule read")
-	check(name, calls, []string{"Count read-only", "Count in the save"}, "where the kind read")
+	check(name, calls, []string{"Count read-only", "Take read-only", "Count in the save", "Take in the save"}, "where the kind read")
 	standing(name, "empty", gone)
 
 	// 3. The rule refuses.

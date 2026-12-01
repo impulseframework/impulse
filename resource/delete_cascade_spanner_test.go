@@ -1437,7 +1437,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 // later remove would reach is refused by the first remove, in the rule's sentence, and takes
 // nothing. A kind that asks of its rows has every row asked, in the question's order,
 // and the rows are then taken by pages that carry no term. A record with nothing under it
-// finishes in one remove, and no handed kind is checked or taken.
+// finishes in one remove: no handed kind is checked, and each is taken and finds nothing.
 func TestTakingDelete_madeInCode(t *testing.T) {
 	t.Parallel()
 
@@ -1508,7 +1508,7 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		}
 	})
 
-	t.Run("a record with nothing under it finishes in one remove, and no handed kind is checked or taken", func(t *testing.T) {
+	t.Run("a record with nothing under it finishes in one remove: no handed kind is checked, and each is taken and finds nothing", func(t *testing.T) {
 		t.Parallel()
 
 		roles := &handedKind{words: DeleteWords{One: "role", Many: "roles"}, rows: 0, cost: 1}
@@ -1522,8 +1522,11 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		if diff := cmp.Diff([]string{"roles counted"}, run.counted); diff != "" {
 			t.Errorf("the handed kinds counted (-want +got):\n%s", diff)
 		}
-		if len(run.asked) > 0 || len(run.made) > 0 {
-			t.Errorf("the handed kinds checked %v and taken %v, want none of either", run.asked, run.made)
+		if len(run.asked) > 0 {
+			t.Errorf("the handed kinds checked %v, want none", run.asked)
+		}
+		if diff := cmp.Diff([]string{"0 roles of 79999 mutations"}, run.made); diff != "" {
+			t.Errorf("the handed kinds taken (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -2166,12 +2169,16 @@ func TestPatchSet_DeleteAlso(t *testing.T) {
 }
 
 // TestPatchSet_DeleteAlso_uncounted holds, over the emulator, a kind handed the delete
-// that counts none of its rows and holds some, as the rows the library keeps for itself,
-// beside one that counts its rows: the question names the counted kind alone; told to take
-// what is under the record, the delete takes the uncounted kind's rows too, in the order
-// the kinds were handed and within what is left of the remove's size, and where they do
-// not all fit the record stands and the next remove goes on with them. What a remove says
-// it deleted counts the counted kind's rows alone.
+// that counts none of its rows and holds some, as the rows the library keeps for itself.
+// Beside a kind that counts its rows, handed first as a description's kinds come first:
+// the question names the counted kind alone; one remove that holds everything takes both;
+// on code's word with a small remove, the first remove takes all the counted rows and some
+// of the uncounted, the next ones count nothing and still take the rest, and only once none
+// is left does the record go. What the removes say they deleted adds up to what the
+// question counted and no more, and a remove that took only the uncounted kind's rows says
+// it deleted none and is not the last. Alone, asked without being told to take what is
+// under the record, the uncounted kind asks no question: each remove takes what fits, and
+// the record goes with the last of it.
 func TestPatchSet_DeleteAlso_uncounted(t *testing.T) {
 	t.Parallel()
 
@@ -2179,21 +2186,26 @@ func TestPatchSet_DeleteAlso_uncounted(t *testing.T) {
 	if _, err := db.Apply(t.Context(), []*spanner.Mutation{
 		spanner.InsertMap("ForkRows", map[string]any{"Id": "r1", "Title": "record"}),
 		spanner.InsertMap("ForkRows", map[string]any{"Id": "r2", "Title": "record"}),
+		spanner.InsertMap("ForkRows", map[string]any{"Id": "r3", "Title": "record"}),
 	}); err != nil {
 		t.Fatalf("spanner.Client.Apply() error = %v", err)
 	}
 	var asked, made []string
-	kinds := func() []*handedKind {
-		return []*handedKind{
-			{words: DeleteWords{One: "key", Many: "keys"}, rows: 4, cost: 1, drains: true, uncounted: true, asked: &asked, made: &made},
-			{words: DeleteWords{One: "note", Many: "notes"}, rows: 2, cost: 1, drains: true, asked: &asked, made: &made},
-		}
+	notes := func() *handedKind {
+		return &handedKind{words: DeleteWords{One: "note", Many: "notes"}, rows: 2, cost: 1, drains: true, asked: &asked, made: &made}
+	}
+	keys := func(rows int64) *handedKind {
+		return &handedKind{words: DeleteWords{One: "key", Many: "keys"}, rows: rows, cost: 1, drains: true, uncounted: true, asked: &asked, made: &made}
 	}
 	deleteRecord := func(id string, handed []*handedKind, everythingUnder bool, size int) (*DeleteLeft, error) {
 		var left *DeleteLeft
 		err := NewSpannerClient(db).ExecuteFunc(t.Context(), func(ctx context.Context, txn ReadWriteTransaction) error {
 			asked, made = nil, nil
-			record := NewPatchSet(NewMetadata[bareForkRow]()).SetPatchType(DeletePatchType).DeleteAlso(handed[0], handed[1])
+			kinds := make([]TakenKind, 0, len(handed))
+			for _, kind := range handed {
+				kinds = append(kinds, kind)
+			}
+			record := NewPatchSet(NewMetadata[bareForkRow]()).SetPatchType(DeletePatchType).DeleteAlso(kinds...)
 			if everythingUnder {
 				record.DeleteEverythingUnder()
 			}
@@ -2209,9 +2221,32 @@ func TestPatchSet_DeleteAlso_uncounted(t *testing.T) {
 
 		return left, err
 	}
+	type remove struct {
+		made []string
+		left *DeleteLeft
+	}
+	removeUntilGone := func(id string, handed []*handedKind, everythingUnder bool, size int, removes []remove) {
+		t.Helper()
+
+		for i, want := range removes {
+			left, err := deleteRecord(id, handed, everythingUnder, size)
+			if err != nil {
+				t.Fatalf("%s, remove %d: the delete error = %v", id, i+1, err)
+			}
+			if diff := cmp.Diff(want.made, made); diff != "" {
+				t.Errorf("%s, remove %d: what the delete took (-want +got):\n%s", id, i+1, diff)
+			}
+			if diff := cmp.Diff(want.left, left); diff != "" {
+				t.Errorf("%s, remove %d: DeleteLeft() (-want +got):\n%s", id, i+1, diff)
+			}
+			if standing := readForkRow(t, db, id) != nil; standing != (want.left != nil) {
+				t.Errorf("%s, remove %d: the record is there = %t, want %t", id, i+1, standing, want.left != nil)
+			}
+		}
+	}
 
 	// The question names the notes alone.
-	one := kinds()
+	one := []*handedKind{notes(), keys(3)}
 	_, err := deleteRecord("r1", one, false, 0)
 	if want := "Delete this row and everything under it: 2 notes. This can't be undone."; statusOf(err) != http.StatusPreconditionRequired || httpio.Message(err) != want {
 		t.Errorf("the delete that asks = %v (%q), want a 428 saying %q", err, httpio.Message(err), want)
@@ -2221,45 +2256,24 @@ func TestPatchSet_DeleteAlso_uncounted(t *testing.T) {
 	}
 
 	// One remove that holds everything takes both kinds, in the order handed.
-	left, err := deleteRecord("r1", one, true, 0)
-	if err != nil {
-		t.Fatalf("the delete that takes error = %v", err)
-	}
-	if left != nil {
-		t.Errorf("DeleteLeft() = %+v, want nil", left)
-	}
-	if diff := cmp.Diff([]string{"4 keys of 79999 mutations", "2 notes of 79995 mutations"}, made); diff != "" {
-		t.Errorf("what the delete that takes took (-want +got):\n%s", diff)
-	}
-	if row := readForkRow(t, db, "r1"); row != nil {
-		t.Errorf("the record is still there: %+v", row)
-	}
+	removeUntilGone("r1", one, true, 0, []remove{{made: []string{"2 notes of 79999 mutations", "3 keys of 79997 mutations"}, left: nil}})
 
-	// A remove of the record and three rows takes three keys, and the record stands,
-	// having deleted none of the rows the question counted; the next takes the last key,
-	// the notes and the record.
-	two := kinds()
-	for i, want := range []struct {
-		made []string
-		left *DeleteLeft
-	}{
-		{made: []string{"3 keys of 3 mutations"}, left: &DeleteLeft{Deleted: 0}},
-		{made: []string{"1 keys of 3 mutations", "2 notes of 2 mutations"}, left: nil},
-	} {
-		left, err := deleteRecord("r2", two, true, 1+3)
-		if err != nil {
-			t.Fatalf("remove %d: the delete error = %v", i+1, err)
-		}
-		if diff := cmp.Diff(want.made, made); diff != "" {
-			t.Errorf("remove %d: what the delete took (-want +got):\n%s", i+1, diff)
-		}
-		if diff := cmp.Diff(want.left, left); diff != "" {
-			t.Errorf("remove %d: DeleteLeft() (-want +got):\n%s", i+1, diff)
-		}
-		if standing := readForkRow(t, db, "r2") != nil; standing != (want.left != nil) {
-			t.Errorf("remove %d: the record is there = %t, want %t", i+1, standing, want.left != nil)
-		}
-	}
+	// On code's word, removes of the record and three rows: the first takes the two notes
+	// and one key, saying it deleted the two notes; the second counts nothing, takes three
+	// keys and says it deleted none; the third counts nothing, takes the last key, and the
+	// record goes with it. The removes said they deleted two rows, as the question counted.
+	removeUntilGone("r2", []*handedKind{notes(), keys(5)}, true, 1+3, []remove{
+		{made: []string{"2 notes of 3 mutations", "1 keys of 1 mutations"}, left: &DeleteLeft{Deleted: 2}},
+		{made: []string{"0 notes of 3 mutations", "3 keys of 3 mutations"}, left: &DeleteLeft{Deleted: 0}},
+		{made: []string{"0 notes of 3 mutations", "1 keys of 3 mutations"}, left: nil},
+	})
+
+	// The uncounted kind alone, asked without being told to take what is under the record:
+	// no question, two keys a remove, and the record with the last.
+	removeUntilGone("r3", []*handedKind{keys(3)}, false, 1+2, []remove{
+		{made: []string{"2 keys of 2 mutations"}, left: &DeleteLeft{Deleted: 0}},
+		{made: []string{"1 keys of 2 mutations"}, left: nil},
+	})
 }
 
 // underTaskTree describes a task whose delete takes the invoices that name it, and
