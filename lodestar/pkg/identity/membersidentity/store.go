@@ -7,7 +7,6 @@ import (
 	"context"
 	"iter"
 	"slices"
-	"strconv"
 	"time"
 
 	"cloud.google.com/go/spanner"
@@ -1017,84 +1016,82 @@ func (store) RevokeTrustedDevice(ctx context.Context, txn resource.ReadWriteTran
 	return nil
 }
 
-// tenantHoldingsMembership is one membership of a person as TenantHoldings reads it.
+// tenantHoldingsAccount is the account row of one of the people as TenantHoldings reads
+// it: the username, where the row stands and holds one.
+type tenantHoldingsAccount struct {
+	UserID   string             `spanner:"UserId"`
+	Username spanner.NullString `spanner:"Username"`
+}
+
+// tenantHoldingsMembership is one membership of one of the people as TenantHoldings reads
+// it.
 type tenantHoldingsMembership struct {
+	UserID   string `spanner:"UserId"`
 	Kind     string `spanner:"Kind"`
 	Axis     string `spanner:"Axis"`
 	DomainID string `spanner:"DomainId"`
 	Role     string `spanner:"Role"`
 }
 
-// tenantHoldingsLink is one identity link of a person as TenantHoldings reads it, with
-// the tenants whose directory it came through.
+// tenantHoldingsLink is one identity link of one of the people as TenantHoldings reads it.
 type tenantHoldingsLink struct {
-	ID         string   `spanner:"Id"`
-	Method     string   `spanner:"Method"`
-	Connection string   `spanner:"Connection"`
-	Tenants    []string `spanner:"Tenants"`
+	UserID     string `spanner:"UserId"`
+	ID         string `spanner:"Id"`
+	Method     string `spanner:"Method"`
+	Connection string `spanner:"Connection"`
 }
 
-// tenantHoldingsSession is one session of a person that has not ended, as TenantHoldings
-// reads it.
+// tenantHoldingsDirectoryTenant is a tenant whose directory an identity link of one of
+// the people came through, as TenantHoldings reads it.
+type tenantHoldingsDirectoryTenant struct {
+	UserID string `spanner:"UserId"`
+	Tenant string `spanner:"Tenant"`
+}
+
+// tenantHoldingsSession is one session of one of the people that has not ended, as
+// TenantHoldings reads it.
 type tenantHoldingsSession struct {
-	ID string `spanner:"Id"`
+	UserID string `spanner:"UserId"`
+	ID     string `spanner:"Id"`
 }
 
-// TenantHoldings reads the people a tenant's delete considers and what each holds, in
-// the caller's transaction, by two statements: the first starts from the tenant's key and
-// reaches each person's rows by their tables' indexes on the user, and the second reads,
-// for the people the first found, their sessions, the impersonation records they hold and
-// what the database removes with their rows. A row whose user is no account's id names
+// tenantHoldingsWithUser is how many rows of one table the database removes with the
+// account's row of one of the people, as TenantHoldings reads it: the table by its place
+// among the costs the read weighs them by.
+type tenantHoldingsWithUser struct {
+	CascadeAt int64  `spanner:"CascadeAt"`
+	UserID    string `spanner:"UserId"`
+	WithUser  int64  `spanner:"WithUser"`
+}
+
+// TenantHoldings reads the people a tenant's delete considers and what each holds, in the
+// caller's transaction. The first statement starts from the tenant's key and finds the
+// people. Each statement after it reads one kind of what they hold for all of them at
+// once, by their ids, and its rows are matched to their person here: their accounts, each
+// kind of holding the store keeps a table for, their sessions that have not ended, and
+// what the database removes with an account's row. No statement is made for one person,
+// and none looks rows up one person at a time. A row whose user is no account's id names
 // nobody, and a role on a record whose period has ended is left out, as RecordMemberships
 // leaves it (identity.Store.TenantHoldings).
 func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]identity.PersonHoldings, error) {
-	stmt := spanner.Statement{SQL: "SELECT p.UserId, (SELECT u.Username FROM MembersSessionUsers u WHERE u.Id = p.UserId) AS Username, ARRAY(SELECT AS STRUCT m.Kind, m.Axis, m.DomainId, m.Role FROM MembersUserRoles m WHERE m.UserId = p.UserId) AS Memberships, ARRAY(SELECT AS STRUCT i.Id, i.Method, i.Connection, ARRAY(SELECT d.SectorId FROM SectorDirectories d WHERE d.Method = i.Method AND d.Connection = i.Connection) AS Tenants FROM MembersSessionIdentities i WHERE i.UserId = p.UserId) AS Links FROM (SELECT m.UserId FROM MembersUserRoles m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain UNION DISTINCT SELECT i.UserId FROM SectorDirectories d JOIN MembersSessionIdentities i ON i.Method = d.Method AND i.Connection = d.Connection WHERE d.SectorId = @tenant) p ORDER BY p.UserId", Params: map[string]any{}}
+	stmt := spanner.Statement{SQL: "SELECT DISTINCT p.UserId FROM (SELECT m.UserId FROM MembersUserRoles m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain UNION ALL SELECT i.UserId FROM SectorDirectories d JOIN MembersSessionIdentities i ON i.Method = d.Method AND i.Connection = d.Connection WHERE d.SectorId = @tenant) p ORDER BY p.UserId", Params: map[string]any{}}
 	held := access.NewMembershipKey(accesstypes.DomainPolicyScope(domain), "", "")
 	stmt.Params["kind"], stmt.Params["axis"], stmt.Params["domain"] = held.Kind, held.Axis, held.Domain
 	stmt.Params["tenant"] = string(domain)
 	var people []identity.PersonHoldings
-	// ids are the people's ids as the statement read them, which no two of its rows share:
-	// the second statement is asked by them and its rows are matched by them.
+	// ids are the people's ids as the first statement read them, which no two of its rows
+	// share: each statement after it is asked by them and its rows are matched by them.
 	var ids []string
 	if err := txn.SpannerReadOnlyTransaction().Query(ctx, stmt).Do(func(row *spanner.Row) error {
 		var user string
-		var username spanner.NullString
 		if err := row.ColumnByName("UserId", &user); err != nil {
-			return errors.Wrap(err, "spanner.Row.ColumnByName()")
-		}
-		if err := row.ColumnByName("Username", &username); err != nil {
 			return errors.Wrap(err, "spanner.Row.ColumnByName()")
 		}
 		id, ok := identity.UserID(accesstypes.User(user))
 		if !ok {
 			return nil
 		}
-		person := identity.PersonHoldings{ID: id, Username: username.StringVal, Found: username.Valid}
-		var memberships []*tenantHoldingsMembership
-		if err := row.ColumnByName("Memberships", &memberships); err != nil {
-			return errors.Wrap(err, "spanner.Row.ColumnByName()")
-		}
-		for _, m := range memberships {
-			person.Memberships = append(person.Memberships, access.MembershipKey{Kind: m.Kind, Axis: m.Axis, Domain: m.DomainID, Role: accesstypes.Role(m.Role), User: accesstypes.User(user)})
-		}
-		var links []*tenantHoldingsLink
-		if err := row.ColumnByName("Links", &links); err != nil {
-			return errors.Wrap(err, "spanner.Row.ColumnByName()")
-		}
-		for _, link := range links {
-			linkID, err := impulse.UUIDFromString(link.ID)
-			if err != nil {
-				return errors.Wrap(err, "impulse.UUIDFromString()")
-			}
-			person.Links = append(person.Links, identity.Link{ID: linkID, Method: sessioninfo.AuthMethod(link.Method), Connection: link.Connection})
-			for _, tenant := range link.Tenants {
-				if !slices.Contains(person.DirectoryTenants, accesstypes.Domain(tenant)) {
-					person.DirectoryTenants = append(person.DirectoryTenants, accesstypes.Domain(tenant))
-				}
-			}
-		}
-		slices.Sort(person.DirectoryTenants)
-		people = append(people, person)
+		people = append(people, identity.PersonHoldings{ID: id})
 		ids = append(ids, user)
 
 		return nil
@@ -1109,43 +1106,93 @@ func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransacti
 	for i, id := range ids {
 		at[id] = i
 	}
+	if err := tenantHoldingsRows(ctx, txn, "SELECT u.Id AS UserId, u.Username FROM MembersSessionUsers u WHERE u.Id IN UNNEST(@people)", ids, func(account *tenantHoldingsAccount) error {
+		person := &people[at[account.UserID]]
+		person.Username, person.Found = account.Username.StringVal, account.Username.Valid
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "tenantHoldingsRows()")
+	}
+	if err := tenantHoldingsRows(ctx, txn, "SELECT m.UserId, m.Kind, m.Axis, m.DomainId, m.Role FROM MembersUserRoles m WHERE m.UserId IN UNNEST(@people)", ids, func(m *tenantHoldingsMembership) error {
+		person := &people[at[m.UserID]]
+		person.Memberships = append(person.Memberships, access.MembershipKey{Kind: m.Kind, Axis: m.Axis, Domain: m.DomainID, Role: accesstypes.Role(m.Role), User: accesstypes.User(m.UserID)})
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "tenantHoldingsRows()")
+	}
+	if err := tenantHoldingsRows(ctx, txn, "SELECT i.UserId, i.Id, i.Method, i.Connection FROM MembersSessionIdentities i WHERE i.UserId IN UNNEST(@people)", ids, func(link *tenantHoldingsLink) error {
+		linkID, err := impulse.UUIDFromString(link.ID)
+		if err != nil {
+			return errors.Wrap(err, "impulse.UUIDFromString()")
+		}
+		person := &people[at[link.UserID]]
+		person.Links = append(person.Links, identity.Link{ID: linkID, Method: sessioninfo.AuthMethod(link.Method), Connection: link.Connection})
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "tenantHoldingsRows()")
+	}
+	if err := tenantHoldingsRows(ctx, txn, "SELECT i.UserId, d.SectorId AS Tenant FROM MembersSessionIdentities i JOIN SectorDirectories d ON d.Method = i.Method AND d.Connection = i.Connection WHERE i.UserId IN UNNEST(@people)", ids, func(directory *tenantHoldingsDirectoryTenant) error {
+		person := &people[at[directory.UserID]]
+		if tenant := accesstypes.Domain(directory.Tenant); !slices.Contains(person.DirectoryTenants, tenant) {
+			person.DirectoryTenants = append(person.DirectoryTenants, tenant)
+		}
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "tenantHoldingsRows()")
+	}
+	for i := range people {
+		slices.Sort(people[i].DirectoryTenants)
+	}
+	if err := tenantHoldingsRows(ctx, txn, "SELECT s.UserId, s.Id FROM MembersSessions s WHERE s.UserId IN UNNEST(@people) AND s.Expired = FALSE", ids, func(session *tenantHoldingsSession) error {
+		sessionID, err := impulse.UUIDFromString(session.ID)
+		if err != nil {
+			return errors.Wrap(err, "impulse.UUIDFromString()")
+		}
+		person := &people[at[session.UserID]]
+		person.Sessions = append(person.Sessions, identity.LiveSession{ID: sessionID})
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "tenantHoldingsRows()")
+	}
 	costs := []int{
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 	}
-	stmt = spanner.Statement{SQL: "SELECT p.UserId, ARRAY(SELECT AS STRUCT s.Id FROM MembersSessions s WHERE s.UserId = p.UserId AND s.Expired = FALSE) AS Sessions, (SELECT COUNT(*) FROM MembersSessionIdentities c0 WHERE c0.UserId = p.UserId) AS WithUser0, (SELECT COUNT(*) FROM MembersSessionMailLinks c0 WHERE c0.UserId = p.UserId) AS WithUser1, (SELECT COUNT(*) FROM MembersSessionTrustedDevices c0 WHERE c0.UserId = p.UserId) AS WithUser2 FROM (SELECT id AS UserId FROM UNNEST(@people) AS id) p ORDER BY p.UserId", Params: map[string]any{"people": ids}}
-	if err := txn.SpannerReadOnlyTransaction().Query(ctx, stmt).Do(func(row *spanner.Row) error {
-		var user string
-		if err := row.ColumnByName("UserId", &user); err != nil {
-			return errors.Wrap(err, "spanner.Row.ColumnByName()")
-		}
-		person := &people[at[user]]
-		var sessions []*tenantHoldingsSession
-		if err := row.ColumnByName("Sessions", &sessions); err != nil {
-			return errors.Wrap(err, "spanner.Row.ColumnByName()")
-		}
-		for _, session := range sessions {
-			sessionID, err := impulse.UUIDFromString(session.ID)
-			if err != nil {
-				return errors.Wrap(err, "impulse.UUIDFromString()")
-			}
-			person.Sessions = append(person.Sessions, identity.LiveSession{ID: sessionID})
-		}
-		for i, cost := range costs {
-			var count int64
-			if err := row.ColumnByName("WithUser"+strconv.Itoa(i), &count); err != nil {
-				return errors.Wrap(err, "spanner.Row.ColumnByName()")
-			}
-			person.WithUser += int(count) * cost
-		}
+	if err := tenantHoldingsRows(ctx, txn, "SELECT 0 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM MembersSessionIdentities c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w UNION ALL SELECT 1 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM MembersSessionMailLinks c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w UNION ALL SELECT 2 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM MembersSessionTrustedDevices c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w", ids, func(rows *tenantHoldingsWithUser) error {
+		person := &people[at[rows.UserID]]
+		person.WithUser += int(rows.WithUser) * costs[rows.CascadeAt]
 
 		return nil
 	}); err != nil {
-		return nil, errors.Wrap(err, "spanner.RowIterator.Do()")
+		return nil, errors.Wrap(err, "tenantHoldingsRows()")
 	}
 
 	return people, nil
+}
+
+// tenantHoldingsRows makes one of the statements of TenantHoldings after the first, in the
+// caller's transaction, asked by the people's ids, and hands each of its rows to add, read
+// into a T by the row's columns.
+func tenantHoldingsRows[T any](ctx context.Context, txn resource.ReadWriteTransaction, sql string, ids []string, add func(row *T) error) error {
+	stmt := spanner.Statement{SQL: sql, Params: map[string]any{"people": ids}}
+	if err := txn.SpannerReadOnlyTransaction().Query(ctx, stmt).Do(func(row *spanner.Row) error {
+		var read T
+		if err := row.ToStruct(&read); err != nil {
+			return errors.Wrap(err, "spanner.Row.ToStruct()")
+		}
+
+		return add(&read)
+	}); err != nil {
+		return errors.Wrap(err, "spanner.RowIterator.Do()")
+	}
+
+	return nil
 }
 
 // DeleteCosts answers what the delete of one row of each of the Members auth's tables
