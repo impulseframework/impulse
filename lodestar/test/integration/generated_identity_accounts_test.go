@@ -35,15 +35,16 @@ import (
 var sectorNames = map[string]string{anvil: "Anvil", bastion: "Bastion", cinder: "Cinder"}
 
 // listedAccounts reads the accounts list as the user, filtered by the filter where one is
-// given, and answers the rows by username.
+// given, and answers the rows by username. A filter is posted in the request's body, as
+// the browser library sends one that reaches personal data.
 func listedAccounts(t *testing.T, h http.Handler, user accesstypes.User, filter string) map[string]map[string]any {
 	t.Helper()
 
-	target := consoleAPI + "/" + crewListedAccountsPath + "?limit=200"
+	method, sent := http.MethodGet, ""
 	if filter != "" {
-		target += "&filter=" + url.QueryEscape(filter)
+		method, sent = http.MethodPost, postedFilter(t, filter)
 	}
-	status, body := doRequestAs(t, h, user, http.MethodGet, target, "")
+	status, body := doRequestAs(t, h, user, method, consoleAPI+"/"+crewListedAccountsPath+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 	rows := make(map[string]map[string]any)
 	for _, row := range decodeRows(t, body) {
@@ -103,7 +104,9 @@ func crewScope(t *testing.T, sector string, everyDomain bool) accesstypes.Policy
 // holds: a role held for the whole fleet by its name, one held in every sector and one
 // held in a sector by where, the sector by its name, whether the person holds the role
 // themselves or through a group of a sector's or of the fleet's, each line once and in
-// alphabetical order. They are the lines the one list of the person's roles makes.
+// alphabetical order. A role that comes through a group is a line while the group's role
+// and the person's place in the group have not ended and their periods meet. They are
+// the lines the one list of the person's roles makes.
 func TestGeneratedIdentityAccountsSayWhatEachHolds(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -158,35 +161,115 @@ func TestGeneratedIdentityAccountsSayWhatEachHolds(t *testing.T) {
 		"Surveyor",
 		"Veteran in sector Cinder",
 	}
-	got := roleLines(listedAccounts(t, w.h, "governor", "username:eq:zed")["zed"])
-	if !slices.Equal(got, want) {
-		t.Errorf("the lines of what zed holds:\n got %q\nwant %q", got, want)
-	}
-
-	// The one list of his roles says the same: a line made of each of its rows, the
-	// sector by its name, each once, in order.
-	status, body = doRequestAs(t, w.h, "governor", http.MethodGet, consoleAPI+"/"+heldRolesPath+"?limit=200&filter=userId:eq:"+w.ids["zed"], "")
-	assertStatus(t, status, http.StatusOK, body)
-	var made []string
-	for _, row := range decodeRows(t, body) {
-		line := cell[string](t, row, "role")
-		switch kind := cell[string](t, row, "kind"); kind {
-		case "every":
-			line += " in every sector"
-		case "domain":
-			name, ok := sectorNames[cell[string](t, row, "domainId")]
-			if !ok {
-				t.Fatalf("the row %v holds a role in a sector the seed does not name", row)
+	// The lines of what a person holds, and the one list of the person's roles saying the
+	// same: a line made of each of its rows, the sector by its name, each once, in order.
+	says := func(t *testing.T, name string, want []string) {
+		t.Helper()
+		got := roleLines(listedAccounts(t, w.h, "governor", "username:eq:"+name)[name])
+		if !slices.Equal(got, want) {
+			t.Errorf("the lines of what %s holds:\n got %q\nwant %q", name, got, want)
+		}
+		status, body := doRequestAs(t, w.h, "governor", http.MethodGet, consoleAPI+"/"+heldRolesPath+"?limit=200&filter=userId:eq:"+w.ids[name], "")
+		assertStatus(t, status, http.StatusOK, body)
+		var made []string
+		for _, row := range decodeRows(t, body) {
+			line := cell[string](t, row, "role")
+			switch kind := cell[string](t, row, "kind"); kind {
+			case "every":
+				line += " in every sector"
+			case "domain":
+				sector, ok := sectorNames[cell[string](t, row, "domainId")]
+				if !ok {
+					t.Fatalf("the row %v holds a role in a sector the seed does not name", row)
+				}
+				line += " in sector " + sector
 			}
-			line += " in sector " + name
+			if !slices.Contains(made, line) {
+				made = append(made, line)
+			}
 		}
-		if !slices.Contains(made, line) {
-			made = append(made, line)
+		slices.Sort(made)
+		if !slices.Equal(got, made) {
+			t.Errorf("the lines of what %s holds against the one list of their roles:\n got %q\nmade %q", name, got, made)
 		}
 	}
-	slices.Sort(made)
-	if !slices.Equal(got, made) {
-		t.Errorf("the lines of what zed holds against the one list of his roles:\n got %q\nmade %q", got, made)
+	says(t, "zed", want)
+
+	// Five people who hold one role, R, the Engineer's at Anvil, through a group alone,
+	// the group's role or the person's place for a period: the line is there while both
+	// stand and their periods meet. A period that ends a moment away is given as the
+	// sector's list of its people gives one (endsSoon), and the test waits for it.
+	const r = "Engineer"
+	later := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+	var last time.Time
+	endsSoon := func(what string, give func(endsAt time.Time) (int, []byte)) {
+		t.Helper()
+		for _, in := range []time.Duration{2 * time.Second, 10 * time.Second} {
+			ends := time.Now().UTC().Add(in).Truncate(time.Microsecond)
+			status, body := give(ends)
+			if status == http.StatusBadRequest {
+				continue
+			}
+			assertStatus(t, status, http.StatusNoContent, body)
+			if ends.After(last) {
+				last = ends
+			}
+
+			return
+		}
+		t.Fatalf("%s was not given an end a moment away: each request took longer than its moment", what)
+	}
+	group := func(user accesstypes.User, path, body string) string {
+		t.Helper()
+		status, answer := post(user, path, body)
+		assertStatus(t, status, http.StatusOK, answer)
+
+		return cell[string](t, decodeRow(t, answer), "id")
+	}
+	fleetGroupRole := func(groupID string, startsAt, endsAt time.Time) (int, []byte) {
+		return post("governor", consoleAPI+"/give-crew-group-role", periodBody(t, map[string]any{"groupId": groupID, "role": r, "domain": anvil}, startsAt, endsAt))
+	}
+	place := func(name, groupID string, startsAt, endsAt time.Time) (int, []byte) {
+		return post("governor", consoleAPI+"/add-crew-group-member", periodBody(t, map[string]any{"groupId": groupID, "userId": w.ids[name]}, startsAt, endsAt))
+	}
+	ordnance := group("marshal", sectorPath(anvil, "create-crew-sector-group"), `{"name":"Ordnance crew","description":"The crew who keep Anvil's ordnance."}`)
+	done(post("marshal", sectorPath(anvil, "give-crew-sector-group-role"), fmt.Sprintf(`{"groupId":%q,"role":%q}`, ordnance, r)))
+	watch := group("governor", consoleAPI+"/create-crew-group", `{"name":"Night watch","description":"Headquarters' night watch, lent to a sector for a night."}`)
+	endsSoon("the night watch's R", func(endsAt time.Time) (int, []byte) {
+		return fleetGroupRole(watch, time.Time{}, endsAt)
+	})
+	relief := group("governor", consoleAPI+"/create-crew-group", `{"name":"Relief crews","description":"Headquarters' crews, sent where they are wanted."}`)
+	done(fleetGroupRole(relief, later, time.Time{}))
+	survey := group("governor", consoleAPI+"/create-crew-group", `{"name":"Survey party","description":"Headquarters' surveyors, sent out for half an hour."}`)
+	done(fleetGroupRole(survey, time.Time{}, time.Now().UTC().Add(30*time.Minute).Truncate(time.Microsecond)))
+
+	cases := []struct {
+		name, holds string
+		want        []string
+	}{
+		{name: "h1", holds: "a place in a fleet group whose R has ended"},
+		{name: "h2", holds: "a place that has ended in a group that holds R"},
+		{name: "h3", holds: "a place in a fleet group that holds R from an hour from now", want: []string{r + " in sector Anvil"}},
+		{name: "h4", holds: "a place from an hour from now in a group that holds R now", want: []string{r + " in sector Anvil"}},
+		{name: "h5", holds: "a place from an hour from now in a fleet group that holds R until thirty minutes from now"},
+	}
+	for _, tc := range cases {
+		w.ids[tc.name] = string(makeCrewAccount(ctx, t, w.db, accesstypes.User(tc.name)))
+	}
+	done(place("h1", watch, time.Time{}, time.Time{}))
+	endsSoon("h2's place in the ordnance crew", func(endsAt time.Time) (int, []byte) {
+		return place("h2", ordnance, time.Time{}, endsAt)
+	})
+	done(place("h3", relief, time.Time{}, time.Time{}))
+	done(place("h4", ordnance, later, time.Time{}))
+	done(place("h5", survey, later, time.Time{}))
+	time.Sleep(time.Until(last.Add(100 * time.Millisecond)))
+	for _, tc := range cases {
+		t.Run(tc.name+": "+tc.holds, func(t *testing.T) {
+			t.Parallel()
+
+			says(t, tc.name, tc.want)
+		})
 	}
 }
 
@@ -295,10 +378,10 @@ func TestGeneratedIdentityAccountsSayTheLockOfFailedSignIns(t *testing.T) {
 		t.Helper()
 		rows := make(map[string]map[string]any, 2)
 		for list, target := range map[string]string{
-			"the accounts":   consoleAPI + "/" + crewListedAccountsPath + "?limit=200&filter=username:eq:pilot",
-			"Anvil's people": sectorPath(anvil, sectorPeoplePath+"?limit=200&filter=username:eq:pilot"),
+			"the accounts":   consoleAPI + "/" + crewListedAccountsPath + "?limit=200",
+			"Anvil's people": sectorPath(anvil, sectorPeoplePath+"?limit=200"),
 		} {
-			status, body := hq.do(ctx, http.MethodGet, target, nil)
+			status, body := hq.do(ctx, http.MethodPost, target, []byte(postedFilter(t, "username:eq:pilot")))
 			assertStatus(t, status, http.StatusOK, body)
 			listed := decodeRows(t, body)
 			if len(listed) != 1 {
@@ -424,7 +507,8 @@ func TestGeneratedIdentityAccountsOfferTheMethods(t *testing.T) {
 	}
 	onAccount := []string{
 		"DeleteCrewUser", "DisableCrewUser", "EnableCrewUser", "EndCrewUserSessions", "RemoveCrewPassword", "RenameCrewUser",
-		"RequireCrewPasswordChange", "RevokeCrewUserTrustedDevices", "SendCrewUserPasswordResetLink", "SetCrewUserEmail", "SetCrewUserName",
+		"RequireCrewPasswordChange", "RevokeCrewUserTokens", "RevokeCrewUserTrustedDevices", "SendCrewUserPasswordResetLink", "SetCrewUserEmail",
+		"SetCrewUserName",
 	}
 	if got := offered(w.ids["ada"]); !slices.Equal(got, onAccount) {
 		t.Errorf("ada's row offers headquarters %v, want %v", got, onAccount)

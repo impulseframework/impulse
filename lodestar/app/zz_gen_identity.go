@@ -112,6 +112,14 @@ func (a *App) CrewListedSignInAttempts() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).CrewListedSignInAttempts()
 }
 
+func (a *App) CrewListedTokens() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).CrewListedTokens()
+}
+
+func (a *App) CrewListedToken() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).CrewListedToken()
+}
+
 func (a *App) CrewListedUsers() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).CrewListedUsers()
 }
@@ -174,6 +182,22 @@ func (a *App) CrewSectorInvitations() http.HandlerFunc {
 
 func (a *App) CrewSectorInvitation() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).CrewSectorInvitation()
+}
+
+func (a *App) CrewSectorSessions() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).CrewSectorSessions()
+}
+
+func (a *App) CrewSectorSession() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).CrewSectorSession()
+}
+
+func (a *App) CrewSectorTokens() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).CrewSectorTokens()
+}
+
+func (a *App) CrewSectorToken() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).CrewSectorToken()
 }
 
 func (a *App) CrewSectorUsers() http.HandlerFunc {
@@ -436,6 +460,10 @@ func (a *App) EnableCrewUser() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).EnableCrewUser()
 }
 
+func (a *App) EndCrewSectorSession() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).EndCrewSectorSession()
+}
+
 func (a *App) EndCrewSectorUserSessions() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).EndCrewSectorUserSessions()
 }
@@ -544,12 +572,24 @@ func (a *App) ResendCrewSectorInvitation() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).ResendCrewSectorInvitation()
 }
 
+func (a *App) RevokeCrewSectorSessionToken() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).RevokeCrewSectorSessionToken()
+}
+
+func (a *App) RevokeCrewSectorUserTokens() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).RevokeCrewSectorUserTokens()
+}
+
 func (a *App) RevokeCrewSectorUserTrustedDevices() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).RevokeCrewSectorUserTrustedDevices()
 }
 
 func (a *App) RevokeCrewSessionToken() http.HandlerFunc {
 	return crewhandlers.New(a, liveDerivations).RevokeCrewSessionToken()
+}
+
+func (a *App) RevokeCrewUserTokens() http.HandlerFunc {
+	return crewhandlers.New(a, liveDerivations).RevokeCrewUserTokens()
 }
 
 func (a *App) RevokeCrewUserTrustedDevices() http.HandlerFunc {
@@ -718,6 +758,14 @@ func (a *App) MembersSectorInvitation() http.HandlerFunc {
 	return membershandlers.New(a, liveDerivations).MembersSectorInvitation()
 }
 
+func (a *App) MembersSectorSessions() http.HandlerFunc {
+	return membershandlers.New(a, liveDerivations).MembersSectorSessions()
+}
+
+func (a *App) MembersSectorSession() http.HandlerFunc {
+	return membershandlers.New(a, liveDerivations).MembersSectorSession()
+}
+
 func (a *App) MembersSectorUsers() http.HandlerFunc {
 	return membershandlers.New(a, liveDerivations).MembersSectorUsers()
 }
@@ -852,6 +900,10 @@ func (a *App) EnableMembersSectorUser() http.HandlerFunc {
 
 func (a *App) EnableMembersUser() http.HandlerFunc {
 	return membershandlers.New(a, liveDerivations).EnableMembersUser()
+}
+
+func (a *App) EndMembersSectorSession() http.HandlerFunc {
+	return membershandlers.New(a, liveDerivations).EndMembersSectorSession()
 }
 
 func (a *App) EndMembersSectorUserSessions() http.HandlerFunc {

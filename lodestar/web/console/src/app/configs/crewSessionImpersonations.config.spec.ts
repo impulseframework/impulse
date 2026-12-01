@@ -275,7 +275,7 @@ describe('the watch desk', () => {
     expect(transport.requests.some((request) => request.url.startsWith(`${accountsPath}?`))).toBe(false);
   });
 
-  it('sorts and filters the As column by the username the record keeps', async () => {
+  it("sorts the As column by the username the record keeps, and sends a filter by it in the request's body", async () => {
     await create(sessions);
     const heading = Array.from(element().querySelectorAll<HTMLElement>('th button.header-label')).find(
       (button) => button.textContent?.trim() === 'As',
@@ -288,10 +288,11 @@ describe('the watch desk', () => {
 
     fixture.componentInstance.onFilterChange([{ field: 'principalUsername', operator: 'eq', value: 'cadet' }]);
     await settle();
+    // The username is personal data: the filter is posted, and no address holds it.
     const filtered = transport.requests.filter((request) => request.url.startsWith(`${deskPath}?`)).at(-1);
-    expect(new URL(filtered?.url ?? '', 'http://lodestar.test').searchParams.get('filter')).toBe(
-      'principalUsername:eq:cadet',
-    );
+    expect(filtered?.method).toBe('POST');
+    expect(new URL(filtered?.url ?? '', 'http://lodestar.test').searchParams.has('filter')).toBe(false);
+    expect(filtered?.body).toEqual({ filter: 'principalUsername:eq:cadet' });
   });
 
   it('offers Revoke on the sessions still open, on none that ended or ran out of time, and draws no way into a row', async () => {

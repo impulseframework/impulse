@@ -32,6 +32,11 @@ type (
 	// username, Expired, Live, State, how the session signed in and the last activity, and
 	// lists the most recently used first.
 	//
+	// ManagedByTenant and ManagingTenant are the two facts of the person's row in
+	// StaffListedUser, under the same names (managedByTenant, managingTenant), and say no
+	// tenant manages a session that names no account: a session is the account's, so who
+	// may end one is who may manage the account.
+	//
 	// @virtual
 	// @outlet(default)
 	// @order(UpdatedAt desc)
@@ -45,7 +50,7 @@ type (
 		//
 		// @enumerate(StaffListedUsers)
 		UserID          *impulse.UUID `spanner:"UserId"          index:"true"`
-		Username        string        `spanner:"Username"        index:"true"`
+		Username        string        `spanner:"Username"        index:"true" conditions:"pii"`
 		Name            *string       `spanner:"Name"`
 		Expired         bool          `spanner:"Expired"         index:"true"`
 		Live            bool          `spanner:"Live"            index:"true"`
@@ -55,13 +60,22 @@ type (
 		AuthenticatedAt *time.Time    `spanner:"AuthenticatedAt"`
 		CreatedAt       time.Time     `spanner:"CreatedAt"`
 		UpdatedAt       time.Time     `spanner:"UpdatedAt"       index:"true"`
+		// @attribute(managedByTenant)
+		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
+		// @attribute(managingTenant)
+		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
 
 // staffListedSessionQuery selects the sessions, each with whether it is live,
-// written once in the inner query, and its state, which reads it. The timeout is read
-// as @sessionTimeoutMilliseconds, in milliseconds.
+// written once in the inner query, its state, which reads it, and who manages the
+// session's account as StaffListedUser reads it, over the account the session names. The
+// timeout is read as @sessionTimeoutMilliseconds, in milliseconds.
 const staffListedSessionQuery = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
 SELECT
   ls.Id AS Id,
   ls.UserId AS UserId,
@@ -86,7 +100,39 @@ SELECT
   ls.Browser AS Browser,
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
-  ls.UpdatedAt AS UpdatedAt
+  ls.UpdatedAt AS UpdatedAt,
+  (SELECT COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL))
+   FROM (
+    SELECT
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffUserRoles mm
+    WHERE mm.UserId = u.Id AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,
+      IF(mg.Kind = 'domain' AND mg.Axis = '' AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP()), mg.DomainId, NULL) AS HeldNow,
+      (mg.Kind = 'global') AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffGroupMembers mp, UNNEST(ARRAY(
+      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM StaffGroups g
+      WHERE g.Id = mp.GroupId
+    )) AS mg
+    WHERE mp.UserId = u.Id AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM StaffSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.TenantId FROM TenantDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+    WHERE mi.UserId = u.Id
+  ) mh) AS ManagingTenant
 FROM (
   SELECT
     s.Id AS Id,
@@ -102,6 +148,7 @@ FROM (
   FROM StaffSessions s
 ) ls
 LEFT JOIN StaffSessionUsers u ON u.Id = ls.UserId
+) p
 `
 
 // staffListedSessionTimeout is how long a session of the Staff auth may sit

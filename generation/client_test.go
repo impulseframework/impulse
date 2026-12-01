@@ -35,6 +35,7 @@ func Test_client_pluralize(t *testing.T) {
 		{name: "zz suffix", value: "Buzz", want: "Buzzes"},
 		{name: "ch suffix", value: "LenderBranch", want: "LenderBranches"},
 		{name: "sh suffix", value: "Flash", want: "Flashes"},
+		{name: "the table of each domain's users", value: "CrewDomainUser", want: "CrewDomainUsers"},
 		{name: "override", value: "Person", overrides: map[string]string{"Person": "People"}, want: "People"},
 	}
 	for _, tt := range tests {

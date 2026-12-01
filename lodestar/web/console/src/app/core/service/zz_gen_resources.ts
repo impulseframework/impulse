@@ -198,6 +198,8 @@ export interface CrewListedSessions {
   authenticatedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
 }
 
 export interface CrewListedSignInAttempts {
@@ -213,6 +215,21 @@ export interface CrewListedSignInAttempts {
   lockedUntil?: Date;
   windowEndsAt?: Date;
   updatedAt?: Date;
+}
+
+export interface CrewListedTokens {
+  id: string;
+  userId?: string;
+  kind?: string;
+  outlet?: string;
+  name?: string;
+  clientId?: string;
+  live?: boolean;
+  createdAt?: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
 }
 
 export interface CrewListedUsers {
@@ -335,6 +352,40 @@ export interface CrewSectorInvitations {
   withdrawnAt?: Date;
   state?: string;
   pending?: boolean;
+}
+
+export interface CrewSectorSessions {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  live?: boolean;
+  signedInWith?: string;
+  browser?: string;
+  authenticatedAt?: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
+}
+
+export interface CrewSectorTokens {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  kind?: string;
+  outlet?: string;
+  name?: string;
+  clientId?: string;
+  live?: boolean;
+  createdAt?: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
 }
 
 export interface CrewSectorUsers {
@@ -668,6 +719,8 @@ export interface MembersListedSessions {
   authenticatedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
+  managedByTenant?: boolean;
+  managingTenant?: string;
 }
 
 export interface MembersListedSignInAttempts {
@@ -758,6 +811,22 @@ export interface MembersSectorInvitations {
   withdrawnAt?: Date;
   state?: string;
   pending?: boolean;
+}
+
+export interface MembersSectorSessions {
+  id: string;
+  domainId?: string;
+  userId?: string;
+  live?: boolean;
+  signedInWith?: string;
+  browser?: string;
+  authenticatedAt?: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
+  heldElsewhere?: boolean;
+  heldGlobally?: boolean;
+  managedHere?: boolean;
+  managedByAnotherDirectory?: boolean;
 }
 
 export interface MembersSectorUsers {
@@ -1547,7 +1616,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'groupId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 1 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'groupName', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
@@ -1562,7 +1631,7 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'held role', many: 'held roles' },
     fields: [
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'kind', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'axis', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: false },
       { fieldName: 'domainId', primaryKey: { ordinalPosition: 3 }, displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', enumeratedResource: Resources.Sectors },
@@ -1618,12 +1687,12 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'method', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'connection', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'subject', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'tenant', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'lastUsedAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
@@ -1638,7 +1707,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'state', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'userId', displayType: 'uuid', required: false, isIndex: false },
       { fieldName: 'tenantId', displayType: 'enumerated', required: false, isIndex: false, enumeratedResource: Resources.Sectors },
@@ -1680,7 +1749,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.CrewListedUsers },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'expired', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
@@ -1690,6 +1759,8 @@ const resourceMap = defineResourceMap({
       { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.CrewListedSignInAttempts]: {
@@ -1700,7 +1771,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'name', primaryKey: { ordinalPosition: 0 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'subject', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'subject', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.CrewListedUsers },
       { fieldName: 'account', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'failures', displayType: 'number', required: true, isIndex: false },
@@ -1712,15 +1783,34 @@ const resourceMap = defineResourceMap({
       { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
     ],
   },
+  [Resources.CrewListedTokens]: {
+    route: 'crew-listed-tokens',
+    live: true,
+    rowWords: { one: 'token', many: 'tokens' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'kind', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'outlet', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'clientId', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'expiresAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
+    ],
+  },
   [Resources.CrewListedUsers]: {
     route: 'crew-listed-users',
     live: true,
     rowWords: { one: 'account', many: 'accounts' },
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'emailVerifiedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'disabled', displayType: 'boolean', required: true, isIndex: false },
       { fieldName: 'passwordChangeRequired', displayType: 'boolean', required: true, isIndex: false },
@@ -1744,7 +1834,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'memberId', primaryKey: { ordinalPosition: 2 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'role', primaryKey: { ordinalPosition: 3 }, displayType: 'string', required: true, isIndex: true, filterable: 'always', roles: ["Archivist", "Armorer", "Assessor", "BookingAgent", "Cadet", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FlightLead", "Harbormaster", "HazardAnalyst", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SectorCrew", "SectorMarshal", "Supercargo", "Veteran", "WingCommander"] },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'name', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'name', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'startsAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'endsAt', displayType: 'date', required: false, isIndex: false },
     ],
@@ -1804,7 +1894,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'groupId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 1 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'groupName', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
@@ -1820,7 +1910,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'role', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always', roles: ["Archivist", "Armorer", "Assessor", "BookingAgent", "Cadet", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FlightLead", "Harbormaster", "HazardAnalyst", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SectorCrew", "SectorMarshal", "Supercargo", "Veteran", "WingCommander"] },
       { fieldName: 'everyDomain', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'groupId', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
@@ -1842,12 +1932,12 @@ const resourceMap = defineResourceMap({
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'method', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'connection', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'subject', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'tenant', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'lastUsedAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
@@ -1863,7 +1953,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'roleNames', displayType: 'string[]', required: true, isIndex: false, sortable: false, roles: ["Archivist", "Armorer", "Assessor", "BookingAgent", "Cadet", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FlightLead", "Harbormaster", "HazardAnalyst", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SectorCrew", "SectorMarshal", "Supercargo", "Veteran", "WingCommander"] },
       { fieldName: 'invitedByUserId', displayType: 'uuid', required: false, isIndex: false },
@@ -1876,6 +1966,48 @@ const resourceMap = defineResourceMap({
       { fieldName: 'pending', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
     ],
   },
+  [Resources.CrewSectorSessions]: {
+    route: 'sectors/{sectorID}/crew-sector-sessions',
+    live: true,
+    rowWords: { one: 'session', many: 'sessions' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'signedInWith', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'browser', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
+  [Resources.CrewSectorTokens]: {
+    route: 'sectors/{sectorID}/crew-sector-tokens',
+    live: true,
+    rowWords: { one: 'token', many: 'tokens' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'kind', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'outlet', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'clientId', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'expiresAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
   [Resources.CrewSectorUsers]: {
     route: 'sectors/{sectorID}/crew-sector-users',
     live: true,
@@ -1884,10 +2016,10 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'displayName', displayType: 'string', required: true, isIndex: false, filterable: 'withIndexed' },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'displayName', displayType: 'string', required: true, isIndex: false, filterable: 'withIndexed', pii: true },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'emailVerifiedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'disabled', displayType: 'boolean', required: true, isIndex: false },
       { fieldName: 'passwordChangeRequired', displayType: 'boolean', required: true, isIndex: false },
@@ -1916,7 +2048,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'groupId', primaryKey: { ordinalPosition: 1 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'groupName', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'role', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: true, filterable: 'always', roles: ["Archivist", "Armorer", "Assessor", "BookingAgent", "Cadet", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FlightLead", "Harbormaster", "HazardAnalyst", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SectorCrew", "SectorMarshal", "Supercargo", "Veteran", "WingCommander"] },
@@ -1934,7 +2066,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'role', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always', roles: ["Archivist", "Armorer", "Assessor", "BookingAgent", "Cadet", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FlightLead", "Harbormaster", "HazardAnalyst", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SectorCrew", "SectorMarshal", "Supercargo", "Veteran", "WingCommander"] },
       { fieldName: 'everyDomain', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
@@ -1953,7 +2085,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: false, pii: true },
       { fieldName: 'expired', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
@@ -1991,11 +2123,11 @@ const resourceMap = defineResourceMap({
       { fieldName: 'connection', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'subject', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'tenant', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'lastUsedAt', displayType: 'date', required: true, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.CrewSessionImpersonations]: {
     route: 'crew-session-impersonations',
@@ -2006,13 +2138,13 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'impersonation', many: 'impersonations' },
     fields: [
       { fieldName: 'sessionId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'actorUsername', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'actorUsername', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'actorUserId', displayType: 'uuid', required: false, isIndex: false },
       { fieldName: 'actorRealm', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'sourceSessionId', displayType: 'uuid', required: false, isIndex: false },
       { fieldName: 'principalKind', displayType: 'string', required: true, isIndex: false, maxLength: 16 },
       { fieldName: 'principalUserId', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'principalUsername', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'principalUsername', displayType: 'string', required: false, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'principalRole', displayType: 'string', required: false, isIndex: false, roles: ["Adjutant", "Archivist", "Armorer", "Assessor", "BookingAgent", "BriefingClerk", "BulletinOfficer", "Cadet", "ClientBrowser", "CommandStaff", "CrewCommon", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FeatureAdministrator", "FlightLead", "Harbormaster", "HazardAnalyst", "Headquarters", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "OrdersDesk", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SalvageDesk", "SectorCrew", "SectorMarshal", "StandIn", "SuperAdministrator", "Supercargo", "Surveyor", "Veteran", "WingCommander"] },
       { fieldName: 'mask', displayType: 'string', required: false, isIndex: false, sortable: false },
       { fieldName: 'reason', displayType: 'string', required: false, isIndex: false },
@@ -2032,7 +2164,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', displayType: 'string', required: true, isIndex: true, filterable: 'always', maxLength: 16 },
-      { fieldName: 'email', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'email', displayType: 'string', required: true, isIndex: false, pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.CrewSessionUsers },
       { fieldName: 'tenantId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.Sectors },
@@ -2045,7 +2177,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'mailFailedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'withdrawnAt', displayType: 'date', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }, { fieldName: 'tenantName', of: 'tenantId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }, { fieldName: 'tenantName', of: 'tenantId', filterable: 'always' }],
   },
   [Resources.CrewSessionSignInAttempts]: {
     route: 'crew-session-sign-in-attempts',
@@ -2084,7 +2216,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'revokedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'revokedReason', displayType: 'string', required: false, isIndex: false, maxLength: 16 },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.CrewSessionTrustedDevices]: {
     route: 'crew-session-trusted-devices',
@@ -2101,7 +2233,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'revokedAt', displayType: 'date', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.CrewSessionUsers]: {
     route: 'crew-session-users',
@@ -2113,9 +2245,9 @@ const resourceMap = defineResourceMap({
     nameField: 'username',
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'emailVerifiedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'disabled', displayType: 'boolean', required: false, schemaDefault: false, isIndex: false },
       { fieldName: 'passwordChangeRequired', displayType: 'boolean', required: false, schemaDefault: false, isIndex: false },
@@ -2130,7 +2262,7 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'taken role', many: 'taken roles' },
     fields: [
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'kind', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'axis', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: false },
@@ -2149,7 +2281,7 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'role held through a group', many: 'roles held through a group' },
     fields: [
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'groupId', primaryKey: { ordinalPosition: 1 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'groupName', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
@@ -2257,7 +2389,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'levelId', displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', maxLength: 64, enumeration: [{ id: "run", display: "Run" }, { id: "visit", display: "Visit" }] },
       { fieldName: 'expiresAt', displayType: 'date', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'sectorName', of: 'sectorId', filterable: 'always' }, { fieldName: 'hangarName', of: 'hangarId', filterable: 'always', search: ['startswith'] }, { fieldName: 'userName', of: 'userId', filterable: 'withIndexed' }, { fieldName: 'squadronName', of: 'squadronId', filterable: 'always', search: ['contains', 'startswith', 'endswith'] }, { fieldName: 'groupName', of: 'groupId', filterable: 'always' }, { fieldName: 'levelName', of: 'levelId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'sectorName', of: 'sectorId', filterable: 'always' }, { fieldName: 'hangarName', of: 'hangarId', filterable: 'always', search: ['startswith'] }, { fieldName: 'userName', of: 'userId', filterable: 'withIndexed', pii: true }, { fieldName: 'squadronName', of: 'squadronId', filterable: 'always', search: ['contains', 'startswith', 'endswith'] }, { fieldName: 'groupName', of: 'groupId', filterable: 'always' }, { fieldName: 'levelName', of: 'levelId', filterable: 'always' }],
   },
   [Resources.MembersHeldRoles]: {
     route: 'members-held-roles',
@@ -2266,7 +2398,7 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'held role', many: 'held roles' },
     fields: [
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'kind', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'axis', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: false },
       { fieldName: 'domainId', primaryKey: { ordinalPosition: 3 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
@@ -2286,12 +2418,12 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'method', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'connection', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'subject', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'tenant', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'lastUsedAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
@@ -2306,7 +2438,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'state', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'userId', displayType: 'uuid', required: false, isIndex: false },
       { fieldName: 'tenantId', displayType: 'string', required: false, isIndex: false },
@@ -2329,7 +2461,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.MembersListedUsers },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'expired', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
@@ -2339,6 +2471,8 @@ const resourceMap = defineResourceMap({
       { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByTenant', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managingTenant', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
     ],
   },
   [Resources.MembersListedSignInAttempts]: {
@@ -2349,7 +2483,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'name', primaryKey: { ordinalPosition: 0 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'subject', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'subject', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.MembersListedUsers },
       { fieldName: 'account', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'failures', displayType: 'number', required: true, isIndex: false },
@@ -2367,9 +2501,9 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'account', many: 'accounts' },
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'emailVerifiedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'disabled', displayType: 'boolean', required: true, isIndex: false },
       { fieldName: 'passwordChangeRequired', displayType: 'boolean', required: true, isIndex: false },
@@ -2407,7 +2541,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'role', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always', roles: ["ClientPortal"] },
       { fieldName: 'everyDomain', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'groupId', primaryKey: { ordinalPosition: 2 }, displayType: 'string', required: true, isIndex: true, filterable: 'always' },
@@ -2427,12 +2561,12 @@ const resourceMap = defineResourceMap({
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'method', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'connection', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'subject', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'tenant', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'lastUsedAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
@@ -2448,7 +2582,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'email', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'roleNames', displayType: 'string[]', required: true, isIndex: false, sortable: false, roles: ["ClientPortal"] },
       { fieldName: 'invitedByUserId', displayType: 'uuid', required: false, isIndex: false },
@@ -2461,6 +2595,26 @@ const resourceMap = defineResourceMap({
       { fieldName: 'pending', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
     ],
   },
+  [Resources.MembersSectorSessions]: {
+    route: 'sectors/{sectorID}/members-sector-sessions',
+    live: true,
+    rowWords: { one: 'session', many: 'sessions' },
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'uuid', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'live', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'signedInWith', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'browser', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
+      { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
+      { fieldName: 'updatedAt', displayType: 'date', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldElsewhere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'heldGlobally', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedHere', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'managedByAnotherDirectory', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
+    ],
+  },
   [Resources.MembersSectorUsers]: {
     route: 'sectors/{sectorID}/members-sector-users',
     live: true,
@@ -2469,10 +2623,10 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'displayName', displayType: 'string', required: true, isIndex: false, filterable: 'withIndexed' },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'displayName', displayType: 'string', required: true, isIndex: false, filterable: 'withIndexed', pii: true },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'emailVerifiedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'disabled', displayType: 'boolean', required: true, isIndex: false },
       { fieldName: 'passwordChangeRequired', displayType: 'boolean', required: true, isIndex: false },
@@ -2497,7 +2651,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'domainId', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'role', primaryKey: { ordinalPosition: 1 }, displayType: 'string', required: true, isIndex: true, filterable: 'always', roles: ["ClientPortal"] },
       { fieldName: 'everyDomain', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
@@ -2516,7 +2670,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'userId', displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: false, pii: true },
       { fieldName: 'expired', displayType: 'boolean', required: true, isIndex: true, filterable: 'always' },
       { fieldName: 'authenticatedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
@@ -2554,11 +2708,11 @@ const resourceMap = defineResourceMap({
       { fieldName: 'connection', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'subject', displayType: 'string', required: true, isIndex: false },
       { fieldName: 'tenant', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'emailAtLink', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'createdAt', displayType: 'date', required: true, isIndex: false },
       { fieldName: 'lastUsedAt', displayType: 'date', required: true, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.MembersSessionMailLinks]: {
     route: 'members-session-mail-links',
@@ -2570,7 +2724,7 @@ const resourceMap = defineResourceMap({
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
       { fieldName: 'kind', displayType: 'string', required: true, isIndex: true, filterable: 'always', maxLength: 16 },
-      { fieldName: 'email', displayType: 'string', required: true, isIndex: false },
+      { fieldName: 'email', displayType: 'string', required: true, isIndex: false, pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: true, filterable: 'always', enumeratedResource: Resources.MembersSessionUsers },
       { fieldName: 'tenantId', displayType: 'string', required: false, isIndex: true, filterable: 'always' },
@@ -2583,7 +2737,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'mailFailedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'withdrawnAt', displayType: 'date', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.MembersSessionSignInAttempts]: {
     route: 'members-session-sign-in-attempts',
@@ -2616,7 +2770,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'lastUsedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'revokedAt', displayType: 'date', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.MembersSessionUsers]: {
     route: 'members-session-users',
@@ -2628,9 +2782,9 @@ const resourceMap = defineResourceMap({
     nameField: 'username',
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
-      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always' },
+      { fieldName: 'username', displayType: 'string', required: true, isIndex: true, filterable: 'always', pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'emailVerifiedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'disabled', displayType: 'boolean', required: false, schemaDefault: false, isIndex: false },
       { fieldName: 'passwordChangeRequired', displayType: 'boolean', required: false, schemaDefault: false, isIndex: false },
@@ -2752,7 +2906,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'clearance', displayType: 'number', required: true, isIndex: false },
       { fieldName: 'feeLimit', displayType: 'number', decimal: true, required: true, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always' }],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }],
   },
   [Resources.PilotAssignments]: {
     route: 'sectors/{sectorID}/pilot-assignments',
@@ -2902,7 +3056,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'returnedAt', displayType: 'date', required: false, isIndex: false },
       { fieldName: 'debrief', displayType: 'string', required: false, isIndex: false },
     ],
-    nameFields: [{ fieldName: 'missionName', of: 'missionId', filterable: 'withIndexed', search: ['contains'] }, { fieldName: 'shipName', of: 'shipId' }, { fieldName: 'pilotUserName', of: 'pilotUserId' }],
+    nameFields: [{ fieldName: 'missionName', of: 'missionId', filterable: 'withIndexed', search: ['contains'] }, { fieldName: 'shipName', of: 'shipId' }, { fieldName: 'pilotUserName', of: 'pilotUserId', pii: true }],
   },
   [Resources.SortieExpenses]: {
     route: 'sectors/{sectorID}/sortie-expenses',
@@ -2941,7 +3095,7 @@ const resourceMap = defineResourceMap({
       { fieldName: 'squadronId', primaryKey: { ordinalPosition: 0 }, displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', enumeratedResource: Resources.Squadrons },
       { fieldName: 'userId', primaryKey: { ordinalPosition: 1 }, displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', enumeratedResource: Resources.CrewSectorUsers },
     ],
-    nameFields: [{ fieldName: 'squadronName', of: 'squadronId', filterable: 'always', search: ['contains', 'startswith', 'endswith'] }, { fieldName: 'userName', of: 'userId', filterable: 'withIndexed' }],
+    nameFields: [{ fieldName: 'squadronName', of: 'squadronId', filterable: 'always', search: ['contains', 'startswith', 'endswith'] }, { fieldName: 'userName', of: 'userId', filterable: 'withIndexed', pii: true }],
   },
   [Resources.SquadronRosters]: {
     route: 'sectors/{sectorID}/squadron-rosters',
@@ -3017,7 +3171,7 @@ const resourceMap = defineResourceMap({
     rowWords: { one: 'invitation', many: 'invitations' },
     fields: [
       { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: true, isIndex: false },
-      { fieldName: 'email', displayType: 'string', required: false, isIndex: false },
+      { fieldName: 'email', displayType: 'string', required: false, isIndex: false, pii: true },
       { fieldName: 'name', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'sectorName', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'sectorRegion', displayType: 'string', required: false, isIndex: false },
@@ -3059,9 +3213,9 @@ const resourceMap = defineResourceMap({
       { fieldName: 'who', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'what', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'doneTo', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'subjectKind', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: false, enumeratedResource: Resources.CrewListedUsers },
       { fieldName: 'role', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], roles: ["Adjutant", "Archivist", "Armorer", "Assessor", "BookingAgent", "BriefingClerk", "BulletinOfficer", "Cadet", "ClientBrowser", "CommandStaff", "CrewCommon", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FeatureAdministrator", "FlightLead", "Harbormaster", "HazardAnalyst", "Headquarters", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "OrdersDesk", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SalvageDesk", "SectorCrew", "SectorMarshal", "StandIn", "SuperAdministrator", "Supercargo", "Surveyor", "Veteran", "WingCommander"] },
       { fieldName: 'tenantId', displayType: 'string', required: false, isIndex: false },
@@ -3139,9 +3293,9 @@ const resourceMap = defineResourceMap({
       { fieldName: 'who', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'what', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'doneTo', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'subjectKind', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: false, enumeratedResource: Resources.CrewListedUsers },
       { fieldName: 'role', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], roles: ["Archivist", "Armorer", "Assessor", "BookingAgent", "Cadet", "Dispatcher", "Dockmaster", "DroidIngest", "Engineer", "FlightLead", "Harbormaster", "HazardAnalyst", "MissionLead", "MissionObserver", "MusterClerk", "NightWatch", "Overseer", "Paymaster", "Photographer", "Pilot", "Purser", "Quartermaster", "Registrar", "SectorCrew", "SectorMarshal", "Supercargo", "Veteran", "WingCommander"] },
       { fieldName: 'reason', displayType: 'string', required: false, isIndex: false },
@@ -3317,9 +3471,9 @@ const resourceMap = defineResourceMap({
       { fieldName: 'who', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'what', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'doneTo', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'subjectKind', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: false, enumeratedResource: Resources.MembersListedUsers },
       { fieldName: 'role', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], roles: ["ClientAccount", "ClientPortal", "SuperAdministrator"] },
       { fieldName: 'tenantId', displayType: 'string', required: false, isIndex: false },
@@ -3380,9 +3534,9 @@ const resourceMap = defineResourceMap({
       { fieldName: 'who', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'what', displayType: 'string', required: false, isIndex: false },
       { fieldName: 'doneTo', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'actorUsername', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'subjectKind', displayType: 'string', required: false, isIndex: false },
-      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'] },
+      { fieldName: 'subjectName', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], pii: true },
       { fieldName: 'userId', displayType: 'enumerated', required: false, isIndex: false, enumeratedResource: Resources.MembersListedUsers },
       { fieldName: 'role', displayType: 'string', required: false, isIndex: false, filterable: 'always', search: ['contains', 'startswith', 'endswith'], roles: ["ClientPortal"] },
       { fieldName: 'reason', displayType: 'string', required: false, isIndex: false },
@@ -3552,6 +3706,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.CrewListedSectors]: PermissionScopes.global,
   [Resources.CrewListedSessions]: PermissionScopes.global,
   [Resources.CrewListedSignInAttempts]: PermissionScopes.global,
+  [Resources.CrewListedTokens]: PermissionScopes.global,
   [Resources.CrewListedUsers]: PermissionScopes.global,
   [Resources.CrewMissionHolders]: PermissionScopes.domain,
   [Resources.CrewRoles]: PermissionScopes.global,
@@ -3561,6 +3716,8 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.CrewSectorHeldRoles]: PermissionScopes.domain,
   [Resources.CrewSectorIdentities]: PermissionScopes.domain,
   [Resources.CrewSectorInvitations]: PermissionScopes.domain,
+  [Resources.CrewSectorSessions]: PermissionScopes.domain,
+  [Resources.CrewSectorTokens]: PermissionScopes.domain,
   [Resources.CrewSectorUsers]: PermissionScopes.domain,
   [Resources.CrewSectorUserGroupRoles]: PermissionScopes.domain,
   [Resources.CrewSectorUserRoles]: PermissionScopes.domain,
@@ -3591,6 +3748,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.MembersSectorHeldRoles]: PermissionScopes.domain,
   [Resources.MembersSectorIdentities]: PermissionScopes.domain,
   [Resources.MembersSectorInvitations]: PermissionScopes.domain,
+  [Resources.MembersSectorSessions]: PermissionScopes.domain,
   [Resources.MembersSectorUsers]: PermissionScopes.domain,
   [Resources.MembersSectorUserRoles]: PermissionScopes.domain,
   [Resources.MembersSessions]: PermissionScopes.global,

@@ -139,6 +139,24 @@ func TestAccountActsRecorded(t *testing.T) {
 			want: auditlog.Record{Act: auditlog.ActTokenRevoked},
 		},
 		{
+			// One row however many tokens went, in the form whose words say every token
+			// did ("Revoked every token").
+			name: "revoke every token",
+			store: func() *fakeStore {
+				return &fakeStore{
+					usernames: map[impulse.UUID]string{userID: "dana"},
+					tokens: map[impulse.UUID]*Token{
+						tokenA: {UserID: userID, ExpiresAt: ahead},
+						tokenB: {UserID: userID, FamilyID: &familyID, ExpiresAt: ahead},
+					},
+				}
+			},
+			act: func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
+				return m.RevokeUserTokens(ctx, txn, userID)
+			},
+			want: auditlog.Record{Act: auditlog.ActTokenRevoked, Form: auditlog.FormEveryToken},
+		},
+		{
 			// The account's roles go with it, and have no row of their own.
 			name: "delete, with three roles",
 			store: func() *fakeStore {
@@ -220,6 +238,12 @@ func TestAccountActsRecorded_wroteNothing(t *testing.T) {
 			name: "no browser remembered",
 			act: func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
 				return m.RevokeTrustedDevices(ctx, txn, userID)
+			},
+		},
+		{
+			name: "no token held",
+			act: func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
+				return m.RevokeUserTokens(ctx, txn, userID)
 			},
 		},
 	}

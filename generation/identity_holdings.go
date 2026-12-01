@@ -24,10 +24,10 @@ import (
 //     application's is a view beside the users table (<Auth>ListedUser), which the whole
 //     application's methods name a person by;
 //   - who manages each account, where the application has a tenant record: the accounts'
-//     view says whether a tenant does and which (managedByTenant, managingTenant), read as
-//     a tenant's list of its people reads managedHere (identity_lists.go), and the whole
-//     application's sign-in identities are a view beside the identities table that
-//     carries the same two (<Auth>ListedIdentity);
+//     view says whether a tenant does and which (managedByTenant, managingTenant),
+//     answering what a tenant's list of its people answers as managedHere
+//     (identity_lists.go), and the whole application's sign-in identities are a view
+//     beside the identities table that carries the same two (<Auth>ListedIdentity);
 //   - the roles a group holds, each with how many people lose it when the group stops
 //     holding it: a tenant's list carries the count, and the whole application's is a
 //     view beside the group roles table (<Auth>ListedGroupRole);
@@ -300,36 +300,25 @@ func (d *identitySourceData) GroupRoleLines(group string) string {
 }
 
 // PersonRoleLine is the SQL of one line of the roles a person holds, the row read under
-// held being one of them as the one list of a person's roles has it (HeldRole): the
-// role's name, and where it is held when that is not the whole application, in the
+// held being a membership of the person's own or a role of a group the person is in:
+// the role's name, and where it is held when that is not the whole application, in the
 // application's word for a tenant: in every tenant, or in one, by the name people call
-// the tenant by where the tenant record marks one and by its key otherwise, read from the
-// row PersonRoleTenant joins. With no tenant record every role is the whole
-// application's, and a line is the role's name.
+// the tenant by where the tenant record marks one and by its key otherwise. The name is
+// read by the key of the tenant record's table, in a subquery of the line's own, so a
+// line reads the one tenant it names and a role held in no one tenant reads none. With no
+// tenant record every role is the whole application's, and a line is the role's name.
 func (d *identitySourceData) PersonRoleLine(held string) string {
 	if d.tenant == nil {
 		return held + ".Role"
 	}
 	named := held + ".DomainId"
 	if column := d.tenantNameColumn(); column != "" {
-		named = "COALESCE(CAST(pt." + column + " AS STRING), " + held + ".DomainId)"
+		named = "COALESCE((SELECT CAST(pt." + column + " AS STRING) FROM " + d.tenant.table + " pt WHERE pt." + d.tenant.key + " = " + held + ".DomainId), " + held + ".DomainId)"
 	}
 
 	return "CASE WHEN " + held + ".Kind = " + d.KindEvery() + " THEN CONCAT(" + held + ".Role, " + sqlStringLiteral(" in every "+d.tenant.word) + ")" +
 		" WHEN " + held + ".Kind = " + d.KindDomain() + " THEN CONCAT(" + held + ".Role, " + sqlStringLiteral(" in "+d.tenant.word+" ") + ", " + named + ")" +
 		" ELSE " + held + ".Role END"
-}
-
-// PersonRoleTenant is the SQL written after the alias of the row read under held that
-// joins the row of the tenant record's table PersonRoleLine reads a tenant's name from:
-// the tenant the role is held in, left joined, so a role held in no one tenant keeps its
-// line. It is nothing where there is no tenant record or the record marks no name.
-func (d *identitySourceData) PersonRoleTenant(held string) string {
-	if d.tenantNameColumn() == "" {
-		return ""
-	}
-
-	return "\n    LEFT JOIN " + d.tenant.table + " pt ON pt." + d.tenant.key + " = " + held + ".DomainId"
 }
 
 // The keys of the sign-in attempts table's rows the session library keeps for an

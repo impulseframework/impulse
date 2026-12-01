@@ -38,10 +38,15 @@
               "resource": "TakeStaffRole"
             },
             {
-              "resource": "EndStaffSession"
+              "resource": "EndStaffSession",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "EndStaffUserSessions",
+              "condition": "managedByTenant = false"
+            },
+            {
+              "resource": "RevokeStaffUserTokens",
               "condition": "managedByTenant = false"
             },
             {
@@ -57,7 +62,8 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "RevokeStaffSessionToken"
+              "resource": "RevokeStaffSessionToken",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "DeleteStaffUser",
@@ -202,7 +208,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -283,6 +291,22 @@
                 "revokedAt",
                 "revokedReason",
                 "userId"
+              ]
+            },
+            {
+              "resource": "StaffListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -611,7 +635,9 @@
                 "browser",
                 "authenticatedAt",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -656,6 +682,22 @@
                 "revokedAt",
                 "revokedReason",
                 "userId"
+              ]
+            },
+            {
+              "resource": "StaffListedTokens",
+              "fields": [
+                "clientId",
+                "createdAt",
+                "expiresAt",
+                "kind",
+                "lastUsedAt",
+                "live",
+                "name",
+                "outlet",
+                "userId",
+                "managedByTenant",
+                "managingTenant"
               ]
             },
             {
@@ -858,7 +900,19 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "EndStaffTenantSession",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeStaffTenantUserTokens",
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "UnlinkStaffTenantSessionIdentity",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeStaffTenantSessionToken",
               "condition": "managedHere = true"
             },
             {
@@ -1033,6 +1087,42 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "StaffTenantSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "StaffTenantTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "StaffTenantSignInWays",
               "fields": [
                 "password",
@@ -1187,6 +1277,42 @@
                 "tenant",
                 "emailAtLink",
                 "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "StaffTenantSessions",
+              "fields": [
+                "userId",
+                "live",
+                "signedInWith",
+                "browser",
+                "authenticatedAt",
+                "createdAt",
+                "updatedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "StaffTenantTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
                 "lastUsedAt",
                 "heldElsewhere",
                 "heldGlobally",

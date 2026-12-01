@@ -28,7 +28,7 @@ func (CrewGroupUser) DefaultConfig() resource.Config {
 type crewGroupUserRead struct {
 	GroupID   impulse.UUID `json:"groupId"   perm:"-"`
 	UserID    impulse.UUID `json:"userId"    perm:"-"`
-	Username  string       `json:"username"`
+	Username  string       `json:"username"  pii:"true"`
 	Name      *string      `json:"name"`
 	GroupName string       `json:"groupName"`
 	CreatedAt time.Time    `json:"createdAt"`

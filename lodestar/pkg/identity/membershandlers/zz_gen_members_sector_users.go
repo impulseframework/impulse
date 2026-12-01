@@ -22,10 +22,10 @@ func (h *Handlers) MembersSectorUsers() http.HandlerFunc {
 	type membersSectorUser struct {
 		ID                        impulse.UUID `json:"id"                        index:"true"        perm:"-"`
 		DomainID                  string       `json:"domainId"                  index:"true"`
-		Username                  string       `json:"username"                  index:"true"`
+		Username                  string       `json:"username"                  index:"true"        pii:"true"`
 		Name                      *string      `json:"name"`
-		DisplayName               string       `json:"displayName"               allow_filter:"true"`
-		Email                     *string      `json:"email"`
+		DisplayName               string       `json:"displayName"               allow_filter:"true" pii:"true"`
+		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
 		PasswordChangeRequired    bool         `json:"passwordChangeRequired"`
@@ -193,10 +193,10 @@ func (h *Handlers) MembersSectorUser() http.HandlerFunc {
 	type response struct {
 		ID                        impulse.UUID `json:"id"                        index:"true" perm:"-"`
 		DomainID                  string       `json:"domainId"`
-		Username                  string       `json:"username"`
+		Username                  string       `json:"username"                  pii:"true"`
 		Name                      *string      `json:"name"`
-		DisplayName               string       `json:"displayName"`
-		Email                     *string      `json:"email"`
+		DisplayName               string       `json:"displayName"               pii:"true"`
+		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
 		PasswordChangeRequired    bool         `json:"passwordChangeRequired"`

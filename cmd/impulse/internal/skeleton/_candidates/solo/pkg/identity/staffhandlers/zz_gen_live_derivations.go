@@ -68,6 +68,10 @@ var LiveDerivations = &live.Derivations{
 			{Name: staffresources.StaffSessionSignInAttempt{}.Resource(), Global: true},
 			{Name: staffresources.StaffSessionUser{}.Resource(), Global: true},
 		}},
+		// StaffListedTokens: the tables its query reads.
+		{Resource: staffresources.StaffListedToken{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: staffresources.StaffSessionToken{}.Resource(), Global: true},
+		}},
 		// StaffListedUsers: the tables its query reads.
 		{Resource: staffresources.StaffListedUser{}.Resource(), Global: true, Tables: []live.SourceTable{
 			{Name: staffresources.StaffGroupMember{}.Resource(), Global: true},

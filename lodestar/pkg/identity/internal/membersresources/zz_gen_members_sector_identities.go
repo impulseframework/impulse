@@ -29,12 +29,12 @@ type membersSectorIdentityRead struct {
 	ID                        impulse.UUID `json:"id"                        perm:"-"`
 	DomainID                  string       `json:"domainId"`
 	UserID                    impulse.UUID `json:"userId"`
-	Username                  string       `json:"username"`
+	Username                  string       `json:"username"                  pii:"true"`
 	Method                    string       `json:"method"`
 	Connection                string       `json:"connection"`
 	Subject                   string       `json:"subject"`
 	Tenant                    *string      `json:"tenant"`
-	EmailAtLink               *string      `json:"emailAtLink"`
+	EmailAtLink               *string      `json:"emailAtLink"               pii:"true"`
 	CreatedAt                 time.Time    `json:"createdAt"`
 	LastUsedAt                time.Time    `json:"lastUsedAt"`
 	HeldElsewhere             bool         `json:"heldElsewhere"`

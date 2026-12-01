@@ -177,6 +177,12 @@ var impersonatorActs = []struct {
 		},
 	},
 	{
+		name: "RevokeUserTokens", says: "revoke your own tokens",
+		act: func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager, who *person) error {
+			return m.RevokeUserTokens(ctx, txn, who.id)
+		},
+	},
+	{
 		name: "UnlockSignIn", says: "unlock your own sign-in",
 		act: func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager, who *person) error {
 			return m.UnlockSignIn(ctx, txn, strings.ToUpper(who.username))

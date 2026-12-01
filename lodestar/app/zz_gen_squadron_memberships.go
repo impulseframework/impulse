@@ -22,7 +22,7 @@ func (a *App) SquadronMemberships() http.HandlerFunc {
 		SquadronID   impulse.UUID `json:"squadronId"   index:"true"        perm:"-"`
 		UserID       string       `json:"userId"       index:"true"        perm:"-"`
 		SquadronName *string      `json:"squadronName" nameof:"SquadronID" index:"true"        search:"token=Name_Search;index=SquadronsSearch;role=text;anchors=prefix,suffix;contains"`
-		UserName     *string      `json:"userName"     nameof:"UserID"     allow_filter:"true"`
+		UserName     *string      `json:"userName"     nameof:"UserID"     allow_filter:"true" pii:"true"`
 	}
 
 	type response []map[string]any

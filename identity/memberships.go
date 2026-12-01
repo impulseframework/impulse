@@ -126,7 +126,7 @@ func (m *Manager) assignRole(ctx context.Context, txn resource.ReadWriteTransact
 	if err := access.ValidatePeriod(role, period); err != nil {
 		return errors.Wrap(err, "access.ValidatePeriod()")
 	}
-	if err := refuseEnded(period, "the role"); err != nil {
+	if err := refuseEnded(period, m.now(), "the role"); err != nil {
 		return err
 	}
 	if role == accesstypes.SuperAdministrator && !scope.IsGlobal() {

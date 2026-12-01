@@ -8,7 +8,7 @@ import {
 } from '@impulseframework/resource-angular/types';
 import { format, isValid, parseISO } from 'date-fns';
 
-const record = CrewSessionImpersonations.fieldName;
+const record = { ...CrewSessionImpersonations.fieldName, ...CrewSessionImpersonations.piiFieldName };
 
 /** A moment a record carries, as it travels (text) or as a caller holds it (a date); nothing where it carries none. */
 function moment(value: unknown): Date | undefined {

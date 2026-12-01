@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -456,6 +457,25 @@ func TestRecordRoles_aMissionShared(t *testing.T) {
 	if got := w.holders("marshal", first.id); !slices.Equal(got, holdersOfFirst) {
 		t.Errorf("the first mission's holders = %v, want %v", got, holdersOfFirst)
 	}
+	// A holder's name is personal data, a person's being their username where they have
+	// none: a filter by it in the URL is refused, and the same filter posted is answered.
+	byName := "recordId:eq:" + first.id + ",name:eq:kit"
+	status, body = w.as("marshal", http.MethodGet, sectorPath(anvil, "crew-mission-holders?limit=200&filter="+url.QueryEscape(byName)), "")
+	assertStatus(t, status, http.StatusBadRequest, body)
+	if want := "cannot filter on sensitive field in URL: name"; !strings.Contains(string(body), want) {
+		t.Errorf("the refusal = %s, want it to say %q", body, want)
+	}
+	status, body = w.as("marshal", http.MethodPost, sectorPath(anvil, "crew-mission-holders?limit=200"), postedFilter(t, byName))
+	assertStatus(t, status, http.StatusOK, body)
+	kits := decodeRows(t, body)
+	if len(kits) == 0 {
+		t.Errorf("the first mission's holders filtered by %s, posted, answer no row, want kit's", byName)
+	}
+	for _, row := range kits {
+		if name := cell[string](t, row, "name"); name != "kit" {
+			t.Errorf("the first mission's holders filtered by %s, posted, answer a row named %q", byName, name)
+		}
+	}
 	w.done("ida", "take-crew-role-on-mission", w.share(first.id, "kit", "", "MissionObserver", none, none))
 	if got, want := w.holders("marshal", first.id), slices.DeleteFunc(slices.Clone(holdersOfFirst), func(row string) bool { return row == "person kit MissionObserver" }); !slices.Equal(got, want) {
 		t.Errorf("the first mission's holders after the lead took kit's = %v, want %v", got, want)
@@ -628,10 +648,12 @@ func TestRecordRoles_heldElsewhere(t *testing.T) {
 
 	// The role on Bastion's mission, written as its give writes it: Bastion has no marshal
 	// among the cast.
+	onMission := access.NewRecordMembershipKey(accesstypes.NewRecordScope(bastion, "Missions", missionBeaconID), accesstypes.User(w.ids["cy"]), "MissionObserver")
+	onMissionRow := access.DomainUserOnRecord(&onMission, accesstypes.Period{})
 	if _, err := w.db.Apply(t.Context(), []*spanner.Mutation{spanner.InsertMap("CrewRecordUserRoles", map[string]any{
 		"Axis": "", "DomainId": bastion, "Resource": "Missions", "RecordId": missionBeaconID, "Role": "MissionObserver",
 		"UserId": w.ids["cy"], "CreatedAt": spanner.CommitTimestamp,
-	})}); err != nil {
+	}), domainUser(&onMissionRow)}); err != nil {
 		t.Fatalf("writing cy's role on Bastion's beacon mission: %v", err)
 	}
 	if got := facts(); got != "true false" {

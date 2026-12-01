@@ -28,7 +28,7 @@ func (CrewListedSession) DefaultConfig() resource.Config {
 type crewListedSessionRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	UserID          *impulse.UUID `json:"userId"`
-	Username        string        `json:"username"`
+	Username        string        `json:"username"        pii:"true"`
 	Name            *string       `json:"name"`
 	Expired         bool          `json:"expired"`
 	Live            bool          `json:"live"`
@@ -38,6 +38,8 @@ type crewListedSessionRead struct {
 	AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 	CreatedAt       time.Time     `json:"createdAt"`
 	UpdatedAt       time.Time     `json:"updatedAt"`
+	ManagedByTenant bool          `json:"managedByTenant"`
+	ManagingTenant  *string       `json:"managingTenant"`
 }
 
 var crewListedSessionReadSets resource.SetCache[CrewListedSession, crewListedSessionRead]
@@ -158,6 +160,8 @@ func (c *CrewListedSessionColumns) All() *CrewListedSessionColumns {
 		"AuthenticatedAt",
 		"CreatedAt",
 		"UpdatedAt",
+		"ManagedByTenant",
+		"ManagingTenant",
 	}
 
 	return c
@@ -235,6 +239,18 @@ func (c *CrewListedSessionColumns) UpdatedAt() *CrewListedSessionColumns {
 	return c
 }
 
+func (c *CrewListedSessionColumns) ManagedByTenant() *CrewListedSessionColumns {
+	c.fields = append(c.fields, "ManagedByTenant")
+
+	return c
+}
+
+func (c *CrewListedSessionColumns) ManagingTenant() *CrewListedSessionColumns {
+	c.fields = append(c.fields, "ManagingTenant")
+
+	return c
+}
+
 type CrewListedSessionQueryPartialClause struct {
 	partialClause resource.PartialQueryClause
 }
@@ -277,6 +293,14 @@ func (p CrewListedSessionQueryPartialClause) SignedInWith() CrewListedSessionQue
 
 func (p CrewListedSessionQueryPartialClause) UpdatedAt() CrewListedSessionQueryIdent[time.Time] {
 	return CrewListedSessionQueryIdent[time.Time]{Ident: resource.NewIdent[time.Time]("UpdatedAt", p.partialClause, true)}
+}
+
+func (p CrewListedSessionQueryPartialClause) ManagedByTenant() CrewListedSessionQueryIdent[bool] {
+	return CrewListedSessionQueryIdent[bool]{Ident: resource.NewIdent[bool]("ManagedByTenant", p.partialClause, true)}
+}
+
+func (p CrewListedSessionQueryPartialClause) ManagingTenant() CrewListedSessionQueryIdent[string] {
+	return CrewListedSessionQueryIdent[string]{Ident: resource.NewIdent[string]("ManagingTenant", p.partialClause, true)}
 }
 
 type CrewListedSessionQueryClause struct {
@@ -391,6 +415,14 @@ func (c *crewListedSessionSort) CreatedAt() *CrewListedSessionSort {
 
 func (c *crewListedSessionSort) UpdatedAt() *CrewListedSessionSort {
 	return c.addField("UpdatedAt")
+}
+
+func (c *crewListedSessionSort) ManagedByTenant() *CrewListedSessionSort {
+	return c.addField("ManagedByTenant")
+}
+
+func (c *crewListedSessionSort) ManagingTenant() *CrewListedSessionSort {
+	return c.addField("ManagingTenant")
 }
 
 type CrewListedSessionSort struct {

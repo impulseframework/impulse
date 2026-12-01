@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
@@ -340,7 +341,9 @@ func factsEqual(a, b *accountFacts) bool {
 // reads every account, and the person's row of the whole application's list says whether
 // a sector manages the account (managedByTenant) and which (managingTenant); each act on
 // the account reads that row, the unlink the identity's row of the list of identities,
-// and goes through only under managedByTenant = false. A person who holds a role in one
+// the revoke of one key the key's row of the list of tokens, the end of one session the
+// session's row of the list of the sessions, and goes through only under
+// managedByTenant = false. A person who holds a role in one
 // sector alone is that sector's; given a role in a second, the person is nobody's but the
 // application's, and neither sector disables them while each still sends them the reset
 // link. A person who signs in through Cinder's directory is Cinder's whatever else they
@@ -361,6 +364,9 @@ func TestManagedAccountApplicationMethods(t *testing.T) {
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "SetCrewUserEmail", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RequireCrewPasswordChange", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndCrewUserSessions", "managedByTenant = false")
+	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndCrewSession", "managedByTenant = false")
+	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeCrewUserTokens", "managedByTenant = false")
+	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeCrewSessionToken", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeCrewUserTrustedDevices", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "UnlinkCrewSessionIdentity", "managedByTenant = false")
 	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RemoveCrewPassword", "managedByTenant = false")
@@ -383,13 +389,18 @@ func TestManagedAccountApplicationMethods(t *testing.T) {
 		method, body string
 		status       int
 	}
-	acts := func(name, identity string) []act {
+	acts := func(name, identity, key, session string) []act {
 		return []act{
 			{"rename-crew-user", fmt.Sprintf(`{"userId":%q,"username":"%s-renamed"}`, w.ids[name], name), http.StatusNoContent},
 			{"set-crew-user-name", fmt.Sprintf(`{"userId":%q,"name":"Somebody Else"}`, w.ids[name]), http.StatusNoContent},
 			{"set-crew-user-email", fmt.Sprintf(`{"userId":%q,"email":"%s-new@example.com"}`, w.ids[name], name), http.StatusOK},
 			{"require-crew-password-change", userBody(name), http.StatusNoContent},
+			// One session ends before every session does.
+			{"end-crew-session", fmt.Sprintf(`{"sessionId":%q}`, session), http.StatusNoContent},
 			{"end-crew-user-sessions", userBody(name), http.StatusNoContent},
+			// One key goes before every key does, which would leave it nothing to revoke.
+			{"revoke-crew-session-token", fmt.Sprintf(`{"tokenId":%q}`, key), http.StatusNoContent},
+			{"revoke-crew-user-tokens", userBody(name), http.StatusNoContent},
 			{"revoke-crew-user-trusted-devices", userBody(name), http.StatusNoContent},
 			{"send-crew-user-password-reset-link", userBody(name), http.StatusOK},
 			{"unlink-crew-session-identity", fmt.Sprintf(`{"identityId":%q}`, identity), http.StatusNoContent},
@@ -481,18 +492,27 @@ func TestManagedAccountApplicationMethods(t *testing.T) {
 	})
 
 	// pat signs in through Cinder's directory and is a Cadet at Anvil: Cinder manages the
-	// account.
+	// account. pat holds a key, for the revoke of one, and a live session, for the end of
+	// one.
 	patIdentity := w.directoryPerson(ctx, t, "pat", anvil)
+	patKey := writeCrewTokens(ctx, t, w.db, writtenToken{userID: w.ids["pat"], kind: "application", lasts: time.Hour})[0]
+	patSession := writeCrewSessions(ctx, t, w.db, writtenSession{userID: w.ids["pat"], username: "pat"})[0]
 
 	t.Run("a person a sector's directory manages is refused every act from the whole application", func(t *testing.T) {
 		before := w.facts(ctx, t, "pat", patIdentity)
-		for _, a := range acts("pat", patIdentity) {
+		for _, a := range acts("pat", patIdentity, patKey, patSession) {
 			if status, body := post("hq", crewMethod(a.method), a.body); status != http.StatusForbidden {
 				t.Errorf("the whole application's %s on pat: status %d, want 403: %s", a.method, status, body)
 			}
 		}
 		if after := w.facts(ctx, t, "pat", patIdentity); !factsEqual(&after, &before) {
 			t.Errorf("pat's account after the refused calls = %+v, want %+v", after, before)
+		}
+		if revoked := readColumn[spanner.NullTime](ctx, t, w.db, "CrewSessionTokens", spanner.Key{patKey}, "RevokedAt"); revoked.Valid {
+			t.Error("pat's key is revoked after the refused calls")
+		}
+		if readColumn[bool](ctx, t, w.db, "CrewSessions", spanner.Key{patSession}, "Expired") {
+			t.Error("pat's session is ended after the refused calls")
 		}
 	})
 
@@ -531,7 +551,9 @@ func TestManagedAccountApplicationMethods(t *testing.T) {
 		}
 		w.giveCrewRole(ctx, t, "uma", "CrewCommon", accesstypes.GlobalPolicyScope())
 
-		for _, a := range acts("uma", identities[0]) {
+		key := writeCrewTokens(ctx, t, w.db, writtenToken{userID: w.ids["uma"], kind: "application", lasts: time.Hour})[0]
+		session := writeCrewSessions(ctx, t, w.db, writtenSession{userID: w.ids["uma"], username: "uma"})[0]
+		for _, a := range acts("uma", identities[0], key, session) {
 			status, body := post("hq", crewMethod(a.method), a.body)
 			assertStatus(t, status, a.status, body)
 		}

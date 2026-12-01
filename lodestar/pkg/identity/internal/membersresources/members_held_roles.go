@@ -36,7 +36,7 @@ type (
 	MembersHeldRole struct {
 		// @primarykey
 		UserID   impulse.UUID `spanner:"UserId"   index:"true"`
-		Username string       `spanner:"Username" index:"true"`
+		Username string       `spanner:"Username" index:"true" conditions:"pii"`
 		// @primarykey
 		Kind string `spanner:"Kind" index:"true"`
 		// @primarykey

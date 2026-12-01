@@ -195,9 +195,9 @@ func TestGeneratedIdentityDigest(t *testing.T) {
 				"InviteCrewUser":                  {"Execute": accesstypes.DigestGranted},
 				"WithdrawCrewInvitation":          {"Execute": accesstypes.DigestGranted},
 				"CrewSessionTrustedDevices":       {"List": accesstypes.DigestGranted, "Read": accesstypes.DigestGranted},
-				"RenameMembersUser":               {"Execute": accesstypes.DigestGranted},
-				"DeleteMembersUser":               {"Execute": accesstypes.DigestGranted},
-				"RevokeMembersUserTrustedDevices": {"Execute": accesstypes.DigestGranted},
+				"RenameMembersUser":               {"Execute": accesstypes.DigestConditional},
+				"DeleteMembersUser":               {"Execute": accesstypes.DigestConditional},
+				"RevokeMembersUserTrustedDevices": {"Execute": accesstypes.DigestConditional},
 				"UnlockMembersSignIn":             {"Execute": accesstypes.DigestGranted},
 				"MembersSessionTrustedDevices":    {"List": accesstypes.DigestGranted, "Read": accesstypes.DigestGranted},
 			},
@@ -1137,7 +1137,9 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 		t.Errorf("the identities that remain = %v, want the one that could not be unlinked (%s)", left, second)
 	}
 
-	// The droid's bearer token: served, revoked, refused.
+	// The droid's bearer token: served, revoked, refused. The droid holds a role in three
+	// sectors, so no sector manages its account, and the whole application's revoke
+	// reaches its token.
 	if status, body := droid(ctx, t, s, droidsAPIKey, http.MethodGet, "/droids/features", nil); status != http.StatusOK {
 		t.Fatalf("the droid's token before it is revoked: status %d: %s", status, body)
 	}

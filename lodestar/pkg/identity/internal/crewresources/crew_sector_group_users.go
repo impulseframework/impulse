@@ -38,7 +38,7 @@ type (
 		GroupID impulse.UUID `spanner:"GroupId" index:"true"`
 		// @primarykey
 		UserID    impulse.UUID `spanner:"UserId"    index:"true"`
-		Username  string       `spanner:"Username"  index:"true"`
+		Username  string       `spanner:"Username"  index:"true" conditions:"pii"`
 		Name      *string      `spanner:"Name"`
 		GroupName string       `spanner:"GroupName" index:"true"`
 		CreatedAt time.Time    `spanner:"CreatedAt"`

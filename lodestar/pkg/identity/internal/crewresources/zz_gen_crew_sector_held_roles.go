@@ -37,7 +37,7 @@ func (CrewSectorHeldRole) NameFields() []resource.NameField {
 type crewSectorHeldRoleRead struct {
 	DomainID    string       `json:"domainId"`
 	UserID      impulse.UUID `json:"userId"      perm:"-"`
-	Username    string       `json:"username"`
+	Username    string       `json:"username"    pii:"true"`
 	Role        string       `json:"role"        perm:"-"`
 	EveryDomain bool         `json:"everyDomain"`
 	GroupID     string       `json:"groupId"     perm:"-"`

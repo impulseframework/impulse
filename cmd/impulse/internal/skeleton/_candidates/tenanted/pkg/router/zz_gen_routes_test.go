@@ -185,6 +185,7 @@ func generatedRouteParameters() []string {
 		"staffListedMailLinkID",
 		"staffListedSessionID",
 		"staffListedTenantID",
+		"staffListedTokenID",
 		"staffListedUserID",
 		"staffSessionID",
 		"staffSessionIdentityID",
@@ -199,6 +200,8 @@ func generatedRouteParameters() []string {
 		"staffTenantGroupUserUserID",
 		"staffTenantIdentityID",
 		"staffTenantInvitationID",
+		"staffTenantSessionID",
+		"staffTenantTokenID",
 		"staffTenantUserID",
 		"staffTenantUserGroupRoleUserID",
 		"staffTenantUserGroupRoleGroupID",
@@ -462,6 +465,26 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/api/staff-listed-tenants/testStaffListedTenantID", method: http.MethodPost,
 			handlerFunc: "StaffListedTenant",
 			parameters:  map[string]string{"staffListedTenantID": "testStaffListedTenantID"},
+		},
+		{
+			url: "/api/staff-listed-tokens", method: http.MethodGet,
+			handlerFunc: "StaffListedTokens",
+			parameters:  map[string]string{},
+		},
+		{
+			url: "/api/staff-listed-tokens", method: http.MethodPost,
+			handlerFunc: "StaffListedTokens",
+			parameters:  map[string]string{},
+		},
+		{
+			url: "/api/staff-listed-tokens/testStaffListedTokenID", method: http.MethodGet,
+			handlerFunc: "StaffListedToken",
+			parameters:  map[string]string{"staffListedTokenID": "testStaffListedTokenID"},
+		},
+		{
+			url: "/api/staff-listed-tokens/testStaffListedTokenID", method: http.MethodPost,
+			handlerFunc: "StaffListedToken",
+			parameters:  map[string]string{"staffListedTokenID": "testStaffListedTokenID"},
 		},
 		{
 			url: "/api/staff-listed-users", method: http.MethodGet,
@@ -782,6 +805,46 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-invitations/testStaffTenantInvitationID", method: http.MethodPost,
 			handlerFunc: "StaffTenantInvitation",
 			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantInvitationID": "testStaffTenantInvitationID"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodGet,
+			handlerFunc: "StaffTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions", method: http.MethodPost,
+			handlerFunc: "StaffTenantSessions",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodGet,
+			handlerFunc: "StaffTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantSessionID": "testStaffTenantSessionID"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-sessions/testStaffTenantSessionID", method: http.MethodPost,
+			handlerFunc: "StaffTenantSession",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantSessionID": "testStaffTenantSessionID"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodGet,
+			handlerFunc: "StaffTenantTokens",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens", method: http.MethodPost,
+			handlerFunc: "StaffTenantTokens",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens/testStaffTenantTokenID", method: http.MethodGet,
+			handlerFunc: "StaffTenantToken",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantTokenID": "testStaffTenantTokenID"},
+		},
+		{
+			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-tokens/testStaffTenantTokenID", method: http.MethodPost,
+			handlerFunc: "StaffTenantToken",
+			parameters:  map[string]string{"tenantID": "7e57d0a1-0000-4000-8000-000000000000", "staffTenantTokenID": "testStaffTenantTokenID"},
 		},
 		{
 			url: "/api/tenants/7e57d0a1-0000-4000-8000-000000000000/staff-tenant-users", method: http.MethodGet,
@@ -1324,6 +1387,10 @@ func (s *generatedHandlersStub) EndStaffSession() http.HandlerFunc {
 	return s.record("EndStaffSession")
 }
 
+func (s *generatedHandlersStub) EndStaffTenantSession() http.HandlerFunc {
+	return s.record("EndStaffTenantSession")
+}
+
 func (s *generatedHandlersStub) EndStaffTenantUserSessions() http.HandlerFunc {
 	return s.record("EndStaffTenantUserSessions")
 }
@@ -1436,8 +1503,20 @@ func (s *generatedHandlersStub) RevokeStaffSessionToken() http.HandlerFunc {
 	return s.record("RevokeStaffSessionToken")
 }
 
+func (s *generatedHandlersStub) RevokeStaffTenantSessionToken() http.HandlerFunc {
+	return s.record("RevokeStaffTenantSessionToken")
+}
+
+func (s *generatedHandlersStub) RevokeStaffTenantUserTokens() http.HandlerFunc {
+	return s.record("RevokeStaffTenantUserTokens")
+}
+
 func (s *generatedHandlersStub) RevokeStaffTenantUserTrustedDevices() http.HandlerFunc {
 	return s.record("RevokeStaffTenantUserTrustedDevices")
+}
+
+func (s *generatedHandlersStub) RevokeStaffUserTokens() http.HandlerFunc {
+	return s.record("RevokeStaffUserTokens")
 }
 
 func (s *generatedHandlersStub) RevokeStaffUserTrustedDevices() http.HandlerFunc {
@@ -1578,6 +1657,14 @@ func (s *generatedHandlersStub) StaffListedTenants() http.HandlerFunc {
 
 func (s *generatedHandlersStub) StaffListedTenant() http.HandlerFunc {
 	return s.record("StaffListedTenant")
+}
+
+func (s *generatedHandlersStub) StaffListedTokens() http.HandlerFunc {
+	return s.record("StaffListedTokens")
+}
+
+func (s *generatedHandlersStub) StaffListedToken() http.HandlerFunc {
+	return s.record("StaffListedToken")
 }
 
 func (s *generatedHandlersStub) StaffListedUsers() http.HandlerFunc {
@@ -1756,8 +1843,24 @@ func (s *generatedHandlersStub) StaffTenantRoles() http.HandlerFunc {
 	return s.record("StaffTenantRoles")
 }
 
+func (s *generatedHandlersStub) StaffTenantSessions() http.HandlerFunc {
+	return s.record("StaffTenantSessions")
+}
+
+func (s *generatedHandlersStub) StaffTenantSession() http.HandlerFunc {
+	return s.record("StaffTenantSession")
+}
+
 func (s *generatedHandlersStub) StaffTenantSignInWays() http.HandlerFunc {
 	return s.record("StaffTenantSignInWays")
+}
+
+func (s *generatedHandlersStub) StaffTenantTokens() http.HandlerFunc {
+	return s.record("StaffTenantTokens")
+}
+
+func (s *generatedHandlersStub) StaffTenantToken() http.HandlerFunc {
+	return s.record("StaffTenantToken")
 }
 
 func (s *generatedHandlersStub) StaffTenantUsers() http.HandlerFunc {

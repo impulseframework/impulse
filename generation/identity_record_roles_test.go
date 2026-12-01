@@ -190,7 +190,7 @@ func Test_prepareIdentity_recordRoles(t *testing.T) { //nolint:tparallel // ownP
 		"Sort(crewresources.NewCrewRecordGroupRoleSort().Axis().DomainID().ResourceName().RecordID().Role().GroupID())",
 		// A group the tenant's delete takes takes its roles on records, whose change
 		// history records the delete as the request's person's.
-		"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone()\n\tif err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {",
+		"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})\n\tif err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {",
 	}), []string{"errNoRecordRoles"})
 
 	// The members' role file holds no role on a record: nothing is declared, the store
@@ -250,21 +250,25 @@ func Test_prepareIdentity_recordRoles(t *testing.T) { //nolint:tparallel // ownP
 			squashEach([]string{"// @deleteCascade(CrewGroupMember, CrewGroupRole)"}), nil)
 		assertContains(t, "the crew's store", readIdentityFile(t, "crewidentity/store.go"), squashEach([]string{
 			"func (store) RecordRoles(context.Context, resource.ReadWriteTransaction, accesstypes.RecordScope) ([]access.RecordMembershipKey, []access.RecordGroupRoleKey, error) {\n\treturn nil, nil, nil\n}",
-			"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone()\n\tif err := patch.Buffer(ctx, txn); err != nil {",
+			"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})\n\tif err := patch.Buffer(ctx, txn); err != nil {",
 		}), []string{"NewCrewRecordUserRole"})
 	})
 }
 
 // Test_identityDeleteCosts_recordRoles pins what the delete of a row of each table of the
 // roles held on a record costs: the delete, an entry out of each index besides the key,
-// and the change record the declarations write. The group's table costs nothing for an
-// instance that keeps no groups.
+// and the change record the declarations write; a person's with the delete of their row
+// of the table of each domain's users. The group's table costs nothing for an instance
+// that keeps no groups.
 func Test_identityDeleteCosts_recordRoles(t *testing.T) {
 	t.Parallel()
 
 	r := identityFixtureGenerator(t, slices.Concat(crewIdentityTables, crewGroupTables, membersIdentityTables,
 		[]string{"CrewRecordUserRoles", "CrewRecordGroupRoles", "MembersRecordUserRoles", "MembersRecordGroupRoles"})...)
-	for table, indexes := range map[string]int{"CrewRecordUserRoles": 1, "CrewRecordGroupRoles": 1, "MembersRecordUserRoles": 1, "MembersRecordGroupRoles": 1} {
+	for table, indexes := range map[string]int{
+		"CrewRecordUserRoles": 1, "CrewRecordGroupRoles": 1, "MembersRecordUserRoles": 1, "MembersRecordGroupRoles": 1,
+		"CrewDomainUsers": 1, "MembersDomainUsers": 1,
+	} {
 		r.tableMap[table].Indexes = []indexMeta{{Name: "PRIMARY_KEY", PrimaryKey: true}}
 		for range indexes {
 			r.tableMap[table].Indexes = append(r.tableMap[table].Indexes, indexMeta{Name: table + "ByUserId"})
@@ -276,11 +280,11 @@ func Test_identityDeleteCosts_recordRoles(t *testing.T) {
 	}
 	want := map[string][]identityDeleteCost{
 		"Crew": {
-			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
+			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 			{Field: "RecordGroupRole", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
 		},
 		"Members": {
-			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
+			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
 		},
 	}
 	for _, inst := range instances {
@@ -408,7 +412,7 @@ func Test_prepareIdentity_recordSharing(t *testing.T) { //nolint:tparallel // ow
 		"// @virtual\n\t// @permissionScope(domain)\n\t// @outlet(default)\n\t// @order(Name asc, Role asc)\n\t// @page(default: 25, max: 200)\n\t// @rowWord(holder)\n\tCrewVoyageHolder struct {",
 		"// @primarykey\n\t\tRecordID string `spanner:\"RecordId\" index:\"true\"`\n\t\t// @primarykey\n\t\tMemberKind string `spanner:\"MemberKind\" index:\"true\"`\n" +
 			"\t\t// @primarykey\n\t\tMemberID impulse.UUID `spanner:\"MemberId\" index:\"true\"`\n\t\t// @primarykey\n\t\t// @roleOf(Crew)\n\t\tRole string `spanner:\"Role\" index:\"true\"`\n" +
-			"\t\t// @domain\n\t\tDomainID string `spanner:\"DomainId\" index:\"true\"`\n\t\tName string `spanner:\"Name\" index:\"true\"`\n" +
+			"\t\t// @domain\n\t\tDomainID string `spanner:\"DomainId\" index:\"true\"`\n\t\tName string `spanner:\"Name\" index:\"true\" conditions:\"pii\"`\n" +
 			"\t\tStartsAt *time.Time `spanner:\"StartsAt\"`\n\t\tEndsAt *time.Time `spanner:\"EndsAt\"`\n\t}",
 		"'person' AS MemberKind,\n r.UserId AS MemberId,", "COALESCE(NULLIF(u.Name, ''), u.Username) AS Name,",
 		"FROM CrewRecordUserRoles r\nJOIN CrewSessionUsers u ON u.Id = r.UserId\nWHERE r.Axis = '' AND r.Resource = 'Voyages'\n AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())\nUNION ALL",
@@ -649,15 +653,15 @@ func Test_placeTargetRoot(t *testing.T) {
 
 // Test_prepareIdentity_recordPeople pins what the tenant's list of its people reads of the
 // roles held on its records, where the role file holds one on a record the application
-// marks: the people gain a branch of their own, everyone who holds such a role inside its
-// period, which joins no table and which the list of names reads too; each row carries the
+// marks: everyone who holds such a role inside its period is one of the tenant's people by
+// the table of each domain's users, which the list and the list of names read alike; each row carries the
 // records of the tenant the person holds a role on that has not ended, their own and
 // through a group, as a column the list leaves out, and three facts over it, the count, the
 // kind where there is one, and the record's name where there is one record and its kind
-// declares a name. The whole application's lists of accounts and of identities ask who
-// manages an account of the tenants the person holds a role of their own on a record of,
-// as a tenant's list reads them. The lists of an auth whose role file holds no role on a
-// record read none of it, and a kind that declares no name gives none.
+// declares a name. The whole application's lists of accounts and of identities count a
+// role of the person's own on a record as held in the record's tenant when they work out
+// who manages an account. The lists of an auth whose role file holds no role on a record
+// read none of it, and a kind that declares no name gives none.
 func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
 	if !ownProcess(t) {
 		return
@@ -679,7 +683,7 @@ func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // own
 	}
 
 	people := readIdentityFile(t, "internal/crewresources/crew_ship_users.go")
-	branch := "UNION DISTINCT SELECT rr.DomainId AS DomainId, rr.UserId AS UserId FROM CrewRecordUserRoles rr WHERE rr.Axis = '' AND " + countingSQL("rr") + " ) t"
+	from := tenantPeopleSQL("Crew")
 	assertContains(t, "the crew's people", people, squashEach([]string{
 		"RecordsHeld int64 `spanner:\"RecordsHeld\"` RecordsHeldKind string `spanner:\"RecordsHeldKind\"` RecordHeldName string `spanner:\"RecordHeldName\"`",
 		"SELECT * EXCEPT (RecordsHeldOn),",
@@ -694,9 +698,12 @@ func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // own
 		"IF(ARRAY_LENGTH(RecordsHeldOn) = 1, CASE RecordsHeldOn[SAFE_OFFSET(0)].Resource WHEN 'Voyages' THEN" +
 			" COALESCE((SELECT n.Name FROM Voyages n WHERE n.Id = RecordsHeldOn[SAFE_OFFSET(0)].RecordId), '') ELSE '' END, '') AS RecordHeldName",
 	}), nil)
-	// The people's query and the names' read the same people.
-	if got := strings.Count(people, squashSpace(branch)); got != 2 {
-		t.Errorf("the people's branch of a role on a record is in %d queries of crew_ship_users.go, want the people's and the names':\n%s", got, people)
+	// The people's query and the names' read the same people, from the table.
+	if got := strings.Count(people, squashSpace(from)); got != 2 {
+		t.Errorf("the table of each domain's users is read in %d queries of crew_ship_users.go, want the people's and the names':\n%s", got, people)
+	}
+	if strings.Contains(people, "FROM CrewRecordUserRoles rr") {
+		t.Errorf("crew_ship_users.go reads the people's roles on records for who its people are, want the table alone:\n%s", people)
 	}
 	if facts := people[strings.Index(people, "ARRAY( SELECT AS STRUCT hr.Resource"):strings.Index(people, ") AS RecordsHeldOn,")]; strings.Contains(facts, " JOIN ") {
 		t.Errorf("crew_ship_users.go joins a table in RecordsHeldOn, want none:\n%s", facts)
@@ -704,24 +711,21 @@ func Test_prepareIdentity_recordPeople(t *testing.T) { //nolint:tparallel // own
 
 	// A role of the person's own on a record of the row's tenant is something held there,
 	// and one on a record of another tenant is held elsewhere: each an equality on the
-	// leading columns of the people's table's index by user, beside the group's check. The
-	// accounts' list reads who manages an account by the same two facts.
+	// leading columns of the people's table's index by user, beside the group's check.
 	recordHere := "OR EXISTS ( SELECT 1 FROM CrewRecordUserRoles o WHERE o.UserId = u.Id AND o.Axis = '' AND o.DomainId = t.DomainId AND " +
 		standingSQL("o") + " ) OR EXISTS ( SELECT 1 FROM CrewGroupMembers gm WHERE gm.UserId = u.Id"
 	recordElsewhere := "OR EXISTS ( SELECT 1 FROM CrewRecordUserRoles o WHERE o.UserId = u.Id AND o.Axis = '' AND o.DomainId != t.DomainId AND " +
 		standingSQL("o") + " ) OR EXISTS ( SELECT 1 FROM CrewGroupMembers gm JOIN CrewGroups og"
-	for _, file := range []string{"internal/crewresources/crew_ship_users.go", "internal/crewresources/crew_listed_users.go"} {
-		assertContains(t, file, readIdentityFile(t, file), squashEach([]string{recordHere, recordElsewhere}), nil)
-	}
+	assertContains(t, "crew_ship_users.go", readIdentityFile(t, "internal/crewresources/crew_ship_users.go"), squashEach([]string{recordHere, recordElsewhere}), nil)
 
-	// The whole application's lists ask who manages an account of the tenants the person
-	// holds a role of their own on a record of, inside its period, too: one more branch of
-	// the tenants asked about, after the groups' (and before the directory's, which the fixture
-	// has none of), an equality on the leading columns of the people's table's index by user
-	// that joins no table.
-	managing := squashSpace("WHERE mp.UserId = u.Id AND " + countingSQL("mp") +
-		" UNION DISTINCT SELECT mr.DomainId AS DomainId FROM CrewRecordUserRoles mr WHERE mr.UserId = u.Id AND mr.Axis = '' AND " +
-		countingSQL("mr") + " ) t )")
+	// The whole application's lists count a role of the person's own on a record that has
+	// not ended as held in the record's tenant, and held now inside its period: one more
+	// read of what the person holds, after the groups' (and before the directory's, which
+	// the fixture has none of), an equality on the leading columns of the people's table's
+	// index by user that joins no table.
+	managing := squashSpace("WHERE mp.UserId = u.Id AND " + standingSQL("mp") +
+		" UNION ALL SELECT mr.DomainId AS Held, IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow, FALSE AS Wider" +
+		" FROM CrewRecordUserRoles mr WHERE mr.UserId = u.Id AND mr.Axis = '' AND " + standingSQL("mr") + " ) mh) AS ManagingTenant")
 	managingLists := []string{"internal/crewresources/crew_listed_users.go", "internal/crewresources/crew_listed_identities.go"}
 	for _, file := range managingLists {
 		assertContains(t, file, readIdentityFile(t, file), []string{managing}, nil)

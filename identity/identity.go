@@ -78,6 +78,9 @@ type Store interface {
 	Token(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (token *Token, found bool, err error)
 	// FamilyTokens lists the tokens of a family that are not revoked.
 	FamilyTokens(ctx context.Context, txn resource.ReadWriteTransaction, family impulse.UUID) ([]impulse.UUID, error)
+	// UserTokens lists the tokens of one person that are not revoked, the expired among
+	// them.
+	UserTokens(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error)
 	// RevokeToken buffers the revocation of one token, with the reason.
 	RevokeToken(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, reason string) error
 
@@ -178,8 +181,9 @@ type Store interface {
 	// the transaction reads it, in the order of their ids: everyone who holds a membership
 	// in the tenant, a place in one of its groups or a role on one of its records, or who
 	// signs in through its directory. It makes the same few statements whatever the tenant
-	// holds, each from the tenant's key, and none for a person: a tenant's delete decides
-	// from it which accounts are the tenant's alone.
+	// holds: one from the tenant's key, which finds the people, then one for each kind of
+	// holding, which reads that kind for all of them at once, and none for one person. A
+	// tenant's delete decides from it which accounts are the tenant's alone.
 	TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]PersonHoldings, error)
 	// TenantRoles counts the custom roles made in one tenant: the rows of the roles
 	// table under the tenant's own scope, as the transaction reads them.
@@ -455,7 +459,8 @@ type Manager struct {
 	// (AnnounceWith), nil until one is handed over.
 	announcer atomic.Pointer[announceFunc]
 	// now is the application's clock, which the session library holds a deadline
-	// against (a token's expiry).
+	// against (a token's expiry) and every check of a period against the present
+	// reads.
 	now func() time.Time
 }
 

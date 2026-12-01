@@ -11,12 +11,13 @@ import (
 
 type Resourcer interface {
 	resource.Resourcer
-	membersresources.MembersGroup | membersresources.MembersGroupMember |
-		membersresources.MembersGroupRole | membersresources.MembersGroupUser |
-		membersresources.MembersHeldRole | membersresources.MembersListedGroup |
-		membersresources.MembersListedGroupRole | membersresources.MembersListedIdentity |
-		membersresources.MembersListedMailLink | membersresources.MembersListedSession |
-		membersresources.MembersListedSignInAttempt | membersresources.MembersListedUser |
+	membersresources.MembersDomainUser | membersresources.MembersGroup |
+		membersresources.MembersGroupMember | membersresources.MembersGroupRole |
+		membersresources.MembersGroupUser | membersresources.MembersHeldRole |
+		membersresources.MembersListedGroup | membersresources.MembersListedGroupRole |
+		membersresources.MembersListedIdentity | membersresources.MembersListedMailLink |
+		membersresources.MembersListedSession | membersresources.MembersListedSignInAttempt |
+		membersresources.MembersListedToken | membersresources.MembersListedUser |
 		membersresources.MembersRole | membersresources.MembersRoleGrant |
 		membersresources.MembersSession | membersresources.MembersSessionAuthEvent |
 		membersresources.MembersSessionIdentity | membersresources.MembersSessionMailLink |
@@ -27,7 +28,8 @@ type Resourcer interface {
 		membersresources.MembersTakenRole | membersresources.MembersTenantGroup |
 		membersresources.MembersTenantGroupRole | membersresources.MembersTenantGroupUser |
 		membersresources.MembersTenantHeldRole | membersresources.MembersTenantIdentity |
-		membersresources.MembersTenantInvitation | membersresources.MembersTenantUser |
+		membersresources.MembersTenantInvitation | membersresources.MembersTenantSession |
+		membersresources.MembersTenantToken | membersresources.MembersTenantUser |
 		membersresources.MembersTenantUserGroupRole |
 		membersresources.MembersTenantUserRole | membersresources.MembersUserGroupRole |
 		membersresources.MembersUserRole | membersidentity.MembersGivableRole |

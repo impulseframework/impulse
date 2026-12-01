@@ -10,8 +10,10 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -250,13 +252,15 @@ func walkByName(t *testing.T, h http.Handler, user accesstypes.User, sector, lis
 }
 
 // filteredIDs is the ids of one of Anvil's lists under a filter, as the marshal reads
-// it, held to the rows given, sorted.
+// it, held to the rows given, sorted. The filter is posted in the request's body, as the
+// browser library sends one that reaches personal data.
 func filteredIDs(t *testing.T, h http.Handler, list, filter string, rows []namedRow) []string {
 	t.Helper()
 
-	target := sectorPath(anvil, list+"?columns=id&limit=200&filter="+url.QueryEscape(heldTo(rows)+","+filter))
+	status, body := doRequestAs(t, h, "marshal", http.MethodPost, sectorPath(anvil, list+"?columns=id&limit=200"), postedFilter(t, heldTo(rows)+","+filter))
+	assertStatus(t, status, http.StatusOK, body)
 
-	return idsOf(t, listRows(t, h, "marshal", target))
+	return idsOf(t, decodeRows(t, body))
 }
 
 // idsWhere is the ids of the rows that hold, sorted.
@@ -375,7 +379,8 @@ func createPassAs(t *testing.T, h http.Handler, user accesstypes.User, value str
 // every pass shows its person's name as the sector's people list gives it, the nameless
 // person's being the username, and its group's name as the sector's groups list gives
 // it; the list sorts by each name both ways; and each name filters by the whole name
-// beside the ids.
+// beside the ids. A person's name is personal data, since it is the username of a person
+// with no name: the list filtered by it in the URL is refused.
 func TestNameField_passesByPersonAndGroup(t *testing.T) {
 	t.Parallel()
 
@@ -403,8 +408,9 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 		idField, nameField string
 		names              map[string]string
 		accepted           []string
+		personal           bool // a filter by the name is refused in the URL
 	}{
-		{idField: "userId", nameField: "userName", names: people, accepted: []string{username}},
+		{idField: "userId", nameField: "userName", names: people, accepted: []string{username}, personal: true},
 		{idField: "groupId", nameField: "groupName", names: groups},
 	} {
 		passes := namedRows(t, w.h, "marshal", sectorPath(anvil, "hangar-passes?columns=id,"+tt.idField+","+tt.nameField+"&sort=id&limit=200"), tt.idField, tt.nameField)
@@ -434,6 +440,15 @@ func TestNameField_passesByPersonAndGroup(t *testing.T) {
 			if got := filteredIDs(t, w.h, "hangar-passes", filter, passes); !slices.Equal(got, want) {
 				t.Errorf("%s = %v, want %v", filter, got, want)
 			}
+		}
+		if !tt.personal {
+			continue
+		}
+		byName := heldTo(passes) + "," + fmt.Sprintf("%s:eq:%q", tt.nameField, username)
+		status, body := doRequestAs(t, w.h, "marshal", http.MethodGet, sectorPath(anvil, "hangar-passes?columns=id&limit=200&filter="+url.QueryEscape(byName)), "")
+		assertStatus(t, status, http.StatusBadRequest, body)
+		if want := "cannot filter on sensitive field in URL: " + tt.nameField; !strings.Contains(string(body), want) {
+			t.Errorf("the refusal = %s, want it to say %q", body, want)
 		}
 	}
 }
@@ -924,14 +939,148 @@ func TestNameField_peopleNameQuery(t *testing.T) {
 	}
 }
 
+// TestNameField_peopleJoins pins the joins of the statements a tenant's people are read
+// by, for the crew's and the members' people, counted as the word JOIN: the name query a
+// list shows a person's name through joins the account alone, and the list of a tenant's
+// people joins the account and what its facts read. The people of a tenant are read from
+// the table of each tenant's people, and those of every tenant as an array beside each
+// tenant's row, which Spanner counts as no join.
+func TestNameField_peopleJoins(t *testing.T) {
+	t.Parallel()
+
+	joins := regexp.MustCompile(`\bJOIN\b`)
+	for _, tt := range []struct {
+		auth  string
+		views resource.NameViews
+		view  accesstypes.Resource
+		list  int
+	}{
+		{auth: "crew", views: crewhandlers.NameViews, view: "CrewSectorUsers", list: 11},
+		{auth: "members", views: membershandlers.NameViews, view: "MembersSectorUsers", list: 3},
+	} {
+		t.Run(tt.auth, func(t *testing.T) {
+			t.Parallel()
+
+			view, ok := tt.views[tt.view].(resource.NameSubqueryer)
+			if !ok {
+				t.Fatalf("the %s handlers' %s gives its names through no query of their own (resource.NameSubqueryer)", tt.auth, tt.view)
+			}
+			names, _ := view.NameSubquery()
+			if got := len(joins.FindAllString(names, -1)); got != 1 {
+				t.Errorf("the %s name query joins %d tables, want 1, the account:\n%s", tt.view, got, names)
+			}
+			list, _ := view.Subquery()
+			if got := len(joins.FindAllString(list, -1)); got != tt.list {
+				t.Errorf("the %s list joins %d tables, want %d", tt.view, got, tt.list)
+			}
+		})
+	}
+}
+
+// TestNameField_aPersonsNameSortedAndFilteredTwice pins a list read with a person's name
+// shown, sorted by it and filtered on it twice: the marshal reads the people of Anvil's
+// squadrons by name, those with a name that is not the first one's (and an account, the
+// indexed column a filter names), and the list answers every such place, in the order of
+// the names.
+func TestNameField_aPersonsNameSortedAndFilteredTwice(t *testing.T) {
+	t.Parallel()
+
+	w := newIdentityWorld(t)
+	const list = "squadron-memberships?columns=squadronId,userId,userName&limit=200"
+	var names []string
+	for _, row := range listRows(t, w.h, "marshal", sectorPath(anvil, list)) {
+		if name, _ := row["userName"].(string); name != "" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	if len(slices.Compact(slices.Clone(names))) < 2 {
+		t.Fatalf("Anvil's squadrons show %d people's names; the check needs two", len(slices.Compact(slices.Clone(names))))
+	}
+	first := names[0]
+	want := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == first })
+	filter := fmt.Sprintf("userId:isnotnull,userName:isnotnull,userName:ne:%q", first)
+	status, body := doRequestAs(t, w.h, "marshal", http.MethodPost, sectorPath(anvil, list+"&sort=userName"), postedFilter(t, filter))
+	assertStatus(t, status, http.StatusOK, body)
+	var got []string
+	for _, row := range decodeRows(t, body) {
+		got = append(got, cell[string](t, row, "userName"))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Anvil's squadron places sorted by userName and filtered by %s show the names %q, want %q", filter, got, want)
+	}
+}
+
+// TestNameField_threePeoplesNames pins a statement that reads three people's names, as a
+// list with three name fields reads them: each name is the lookup the list renders, the
+// name of the row of the tenant's people (the name query) whose id the row names, held to
+// the request's tenant. No list of the release has three, so the statement is written
+// here, over Anvil's sorties, each name the pilot's. It joins three tables, one for each
+// name, and answers each sortie's pilot by the name the marshal's list of Anvil's people
+// gives.
+func TestNameField_threePeoplesNames(t *testing.T) {
+	t.Parallel()
+
+	w := newIdentityWorld(t)
+	view, ok := crewhandlers.NameViews["CrewSectorUsers"].(resource.NameSubqueryer)
+	if !ok {
+		t.Fatal("the crew handlers' CrewSectorUsers gives its names through no query of their own (resource.NameSubqueryer)")
+	}
+	query, params := view.NameSubquery()
+	lookup := func(alias string) string {
+		return fmt.Sprintf("(SELECT `%[1]s`.`DisplayName` FROM (%[2]s\n) AS `%[1]s` WHERE `%[1]s`.`Id` = `s`.`PilotUserId` AND `%[1]s`.`DomainId` = @tenant)", alias, query)
+	}
+	sql := "SELECT `s`.`Id`, " + lookup("n1") + " AS FirstName, " + lookup("n2") + " AS SecondName, " + lookup("n3") + " AS ThirdName\n" +
+		"FROM `Sorties` `s`\nWHERE (SELECT `m`.`SectorId` FROM `Missions` `m` WHERE `m`.`Id` = `s`.`MissionId`) = @tenant"
+	if got := len(regexp.MustCompile(`\bJOIN\b`).FindAllString(sql, -1)); got != 3 {
+		t.Errorf("the statement of three people's names joins %d tables, want 3", got)
+	}
+	all := make(map[string]any, len(params)+1)
+	for key, value := range params {
+		all[key] = value
+	}
+	all["tenant"] = anvil
+	people := namesByID(t, w.h, "marshal", sectorPath(anvil, "crew-sector-users?columns=id,displayName&limit=200"), "displayName")
+	pilots := make(map[string]string)
+	for _, s := range namedRows(t, w.h, "marshal", sectorPath(anvil, "sorties?columns=id,pilotUserId&limit=100"), "pilotUserId", "pilotUserName") {
+		pilots[s.id] = s.key
+	}
+	read := 0
+	if err := w.db.Single().Query(t.Context(), spanner.Statement{SQL: sql, Params: all}).Do(func(row *spanner.Row) error {
+		var id string
+		var first, second, third spanner.NullString
+		if err := row.Columns(&id, &first, &second, &third); err != nil {
+			return errors.Wrap(err, "spanner.Row.Columns()")
+		}
+		read++
+		want := people[pilots[id]]
+		for _, got := range []spanner.NullString{first, second, third} {
+			if got.StringVal != want {
+				t.Errorf("sortie %s flown by %q reads the names %v %v %v, want %q three times", id, pilots[id], first, second, third, want)
+
+				break
+			}
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("reading three people's names: %v", err)
+	}
+	if read != len(pilots) || read < 2 {
+		t.Errorf("the statement of three people's names read %d sorties, want Anvil's %d (two at least)", read, len(pilots))
+	}
+}
+
 // TestNameField_accountsOfTheWholeApplication pins a list that shows one of the whole
 // application's accounts by its username: a pilot's account is picked from the crew's
 // accounts (@enumerate(CrewSessionUsers)), whose table says what its rows are known by.
 // Pilots belong to no sector, so the list stands for one of an application with no
 // tenants. A reader who may list the accounts' usernames reads every pilot whose account
-// exists with the account's username beside its id, as the users table holds it; a
-// reader who may not is refused the name in words, and a request that names no columns
-// answers each pilot's account id and no name.
+// exists with the account's username beside its id, as the users table holds it, and the
+// name is personal data as the username is: filtered by it in the URL the list is
+// refused, and posted the same filter answers exactly that account's pilots. A reader who
+// may not list the usernames is refused the name in words, and a request that names no
+// columns answers each pilot's account id and no name.
 func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 	t.Parallel()
 
@@ -953,6 +1102,7 @@ func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 
 	named := newTestApp(w.db, grants{accesstypes.List: append(slices.Clone(pilots), fieldResource("CrewSessionUsers", "username"))})
 	shown := 0
+	pilotsOf := make(map[string][]string)
 	for _, row := range listRows(t, named, "integration-test-user", asked) {
 		want := usernames[cell[string](t, row, "userId")]
 		if got, _ := row["userName"].(string); got != want {
@@ -960,14 +1110,35 @@ func TestNameField_accountsOfTheWholeApplication(t *testing.T) {
 		}
 		if want != "" {
 			shown++
+			pilotsOf[want] = append(pilotsOf[want], cell[string](t, row, "id"))
 		}
 	}
 	if shown == 0 {
 		t.Fatalf("no pilot names an account the world holds; the test needs one")
 	}
 
+	// The name is the account's username, which is personal data: a filter by it in the
+	// URL is refused, and the same filter posted answers exactly that account's pilots.
+	picked := slices.Sorted(maps.Keys(pilotsOf))[0]
+	byName := "userName:eq:" + picked
+	status, body := doRequestAs(t, named, "integration-test-user", http.MethodGet, consoleAPI+"/pilots?limit=all&filter="+url.QueryEscape(byName), "")
+	assertStatus(t, status, http.StatusBadRequest, body)
+	if want := "cannot filter on sensitive field in URL: userName"; !strings.Contains(string(body), want) {
+		t.Errorf("the refusal = %s, want it to say %q", body, want)
+	}
+	status, body = doRequestAs(t, named, "integration-test-user", http.MethodPost, consoleAPI+"/pilots?columns=id,userId&limit=all", postedFilter(t, byName))
+	assertStatus(t, status, http.StatusOK, body)
+	var got []string
+	for _, row := range decodeRows(t, body) {
+		got = append(got, cell[string](t, row, "id"))
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(pilotsOf[picked])); !slices.Equal(got, want) {
+		t.Errorf("the pilots filtered by %s, posted = %v, want the account's pilots %v", byName, got, want)
+	}
+
 	h := newTestApp(w.db, grants{accesstypes.List: pilots})
-	status, body := doRequestAs(t, h, "integration-test-user", http.MethodGet, asked, "")
+	status, body = doRequestAs(t, h, "integration-test-user", http.MethodGet, asked, "")
 	assertStatus(t, status, http.StatusForbidden, body)
 	var refusal struct {
 		Message string `json:"message"`

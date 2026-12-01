@@ -25,7 +25,7 @@ func (a *App) Pilots() http.HandlerFunc {
 		DisplayName string          `json:"displayName" index:"true"`
 		Clearance   int64           `json:"clearance"`
 		FeeLimit    decimal.Decimal `json:"feeLimit"`
-		UserName    *string         `json:"userName"    nameof:"UserID" index:"true"`
+		UserName    *string         `json:"userName"    nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any

@@ -66,6 +66,7 @@ func newGroupStatements(n *tableNames) groupStatements {
 			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.groupMembers),
 			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.groupRoles),
 			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.recordGroupRoles),
+			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.domainUsers),
 		},
 		group:      fmt.Sprintf(`select "Id", "Kind", "Axis", "DomainId", "Name", "Description" from %s where "Id" = $1`, n.groups),
 		listGroups: fmt.Sprintf(`select "Id", "Kind", "Axis", "DomainId", "Name", "Description" from %s where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3 order by "Name"`, n.groups),
@@ -255,8 +256,8 @@ func (s *Store) SetGroupDescription(ctx context.Context, group accesstypes.Group
 }
 
 // DeleteGroup deletes the group with its members and the roles it holds, in a tenant and
-// on records, in one transaction, whatever their periods, and reports whether the group
-// was there. The
+// on records, and its rows of the table of each domain's users, in one transaction,
+// whatever their periods, and reports whether the group was there. The
 // transaction first locks the group's row, which a member's or a role's insert for the
 // group waits on and holds a lock against: of a delete and such an insert at the same
 // moment, the delete takes the member or the role with the group, or the insert finds
@@ -354,11 +355,14 @@ func (s *Store) queryGroups(ctx context.Context, sql string, args ...any) ([]pol
 
 // InsertGroupMember gives one person's place in a group its period: the person
 // is added where they are not in the group, and their place given the new
-// period where they are. It reads the group's row for key share before it
-// writes, as writeUnder says, and wraps policy.ErrNoGroup where the row is not
-// there.
+// period where they are. It reads the group's row for no key update before it
+// writes (changedGroup), as writeUnder says, and wraps policy.ErrNoGroup where the
+// row is not there. The place's rows of the table of each domain's users are
+// written with it, worked out from where the group is kept and, for an
+// application-wide group, the roles it holds, read after the group's row.
 func (s *Store) InsertGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User, period accesstypes.Period) error {
-	return s.writeUnder(ctx, "assign group member", s.groups.insertMember, []any{group, user, period.StartPtr(), period.EndPtr()}, nil, s.groupRow(group))
+	return s.writeUnder(ctx, "assign group member", s.groups.insertMember, []any{group, user, period.StartPtr(), period.EndPtr()},
+		s.placeDomainUsers(group, user, period), nil, s.changedGroup(group))
 }
 
 // groupRow is the parent of a group's member and of a group's role: the group's
@@ -373,14 +377,16 @@ func (s *Store) groupRow(group accesstypes.Group) parent {
 	}
 }
 
-// DeleteGroupMember removes one person from a group; removing one who is not
-// there is a no-op.
+// DeleteGroupMember removes one person from a group, with the place's rows of the table
+// of each domain's users, in one transaction; removing one who is not there is a no-op.
+// It first locks the group's row, as the writes that work rows out for the group do, so a
+// removal and such a write at the same moment take turns: neither leaves a row for a
+// place or a role that is gone. A group that is gone locks nothing.
 func (s *Store) DeleteGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User) error {
-	if _, err := s.pool.Exec(ctx, s.groups.deleteMember, group, user); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete group member")
-	}
-
-	return nil
+	return s.inOneTransaction(ctx, "delete group member",
+		statement{sql: s.domainUsers.changeGroup, args: []any{group}},
+		statement{sql: s.groups.deleteMember, args: []any{group, user}},
+		statement{sql: s.domainUsers.deletePlace, args: []any{group, user}})
 }
 
 // ListGroupMembers returns the people in the group now, sorted.
@@ -399,37 +405,43 @@ func (s *Store) ListGroupMembers(ctx context.Context, group accesstypes.Group) (
 
 // InsertGroupRole gives one role a group holds in scope its period: the role is
 // added where the group does not hold it there, and given the new period where
-// it does. It reads the group's row for key share before it writes, as
-// writeUnder says, and wraps policy.ErrNoGroup where the row is not there. The
-// role is named by name alone.
+// it does. It reads the group's row for no key update before it writes
+// (changedGroup), as writeUnder says, and wraps policy.ErrNoGroup where the row is
+// not there. The role's rows of the table of each domain's users are written with
+// it, worked out from where the group is kept and, for an application-wide group,
+// its members, read after the group's row. The role is named by name alone.
 func (s *Store) InsertGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role, period accesstypes.Period) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
-	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()}, nil, s.groupRow(group))
+	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()},
+		s.groupRoleDomainUsers(group, scope, role, period), nil, s.changedGroup(group))
 }
 
 // InsertCustomGroupRole writes what InsertGroupRole writes, only while the roles
 // table holds a row of the custom role where the group's role reads it, as
 // InsertCustomUserRole reads it. It reads the role's rows for key share and then
-// the group's row, as writeUnder says: where the role's are not there it wraps
-// policy.ErrNoRole, whether or not the group is, and where the group's is not,
-// policy.ErrNoGroup.
+// the group's row for no key update, as writeUnder says: where the role's are not
+// there it wraps policy.ErrNoRole, whether or not the group is, and where the
+// group's is not, policy.ErrNoGroup.
 func (s *Store) InsertCustomGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role, period accesstypes.Period) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
-	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()}, nil, s.customRole(scope, role),
-		s.groupRow(group))
+	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()},
+		s.groupRoleDomainUsers(group, scope, role, period), nil, s.customRole(scope, role), s.changedGroup(group))
 }
 
-// DeleteGroupRole removes one role a group holds in scope; removing one it
-// does not hold there is a no-op.
+// DeleteGroupRole removes one role a group holds in scope, with the role's rows of the
+// table of each domain's users, in one transaction; removing one it does not hold there
+// is a no-op. It first locks the group's row, as the writes that work rows out for the
+// group do, so a removal and such a write at the same moment take turns: neither leaves a
+// row for a place or a role that is gone. A group that is gone locks nothing.
 func (s *Store) DeleteGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
-	if _, err := s.pool.Exec(ctx, s.groups.deleteRole, group, kind, axis, domain, role); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete group role")
-	}
 
-	return nil
+	return s.inOneTransaction(ctx, "delete group role",
+		statement{sql: s.domainUsers.changeGroup, args: []any{group}},
+		statement{sql: s.groups.deleteRole, args: []any{group, kind, axis, domain, role}},
+		statement{sql: s.domainUsers.deleteRole, args: []any{group, kind, axis, domain, role}})
 }
 
 // ListGroupRoles returns the roles the group holds now, sorted by scope then

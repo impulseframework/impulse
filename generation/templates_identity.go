@@ -23,6 +23,10 @@ const (
 // each served under the tenant's address like any tenant record.
 {{- end }}
 //
+// A person's username is personal data on every declaration and list of the package
+// that carries one (conditions:"pii"): a filter by it travels in a request's body,
+// never in a URL, and so does a filter by a name field read from it.
+//
 // The package is internal to the generated tree. The rows are listed and read through
 // the application's routes like any resource, and changed by the methods of
 // {{ .MethodsPackage }} alone, which hold every change to the rules of the framework's
@@ -68,7 +72,9 @@ type (
 	// The username is what a list that points to an account shows it by. It is the
 	// table's name (@name), so a field of another resource that holds an account's id,
 	// by a foreign key to this table or by @enumerate of this list, gets a name field
-	// read from it, and a change record of that field keeps the username.
+	// read from it, and a change record of that field keeps the username. The username
+	// is personal data, and so is a name field read from it: a filter by either travels
+	// in the request's body, never in a URL.
 	//
 	// An account's delete takes with it the application's rows that name the account in
 	// a column that says so (@deletedWith), after a question that counts them, and is
@@ -83,9 +89,9 @@ type (
 	{{ .User }} struct {
 		ID impulse.UUID ` + "`spanner:\"Id\"`" + `
 		// @name
-		Username               string     ` + "`spanner:\"Username\"`" + `
+		Username               string     ` + "`spanner:\"Username\" conditions:\"pii\"`" + `
 		Name                   *string    ` + "`spanner:\"Name\"`" + `
-		Email                  *string    ` + "`spanner:\"Email\"`" + `
+		Email                  *string    ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool       ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool       ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -193,7 +199,7 @@ type (
 	{{ .Session }} struct {
 		ID              impulse.UUID  ` + "`spanner:\"Id\"`" + `
 		UserID          *impulse.UUID ` + "`spanner:\"UserId\"`" + `
-		Username        string        ` + "`spanner:\"Username\"`" + `
+		Username        string        ` + "`spanner:\"Username\" conditions:\"pii\"`" + `
 		Expired         bool          ` + "`spanner:\"Expired\"`" + `
 		AuthenticatedAt *time.Time    ` + "`spanner:\"AuthenticatedAt\"`" + `
 		CreatedAt       time.Time     ` + "`spanner:\"CreatedAt\"`" + `
@@ -236,7 +242,7 @@ type (
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 	}
@@ -335,7 +341,7 @@ type (
 	{{ .MailLink }} struct {
 		ID         impulse.UUID  ` + "`spanner:\"Id\"`" + `
 		Kind       string        ` + "`spanner:\"Kind\"`" + `
-		Email      string        ` + "`spanner:\"Email\"`" + `
+		Email      string        ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		Name       *string       ` + "`spanner:\"Name\"`" + `
 		UserID     *impulse.UUID ` + "`spanner:\"UserId\"`" + `
 		{{- if .TenantPicker }}
@@ -470,13 +476,13 @@ type (
 	// @rowWord(impersonation)
 	{{ .Impersonation }} struct {
 		SessionID       impulse.UUID  ` + "`spanner:\"SessionId\"`" + `
-		ActorUsername   string        ` + "`spanner:\"ActorUsername\"`" + `
+		ActorUsername   string        ` + "`spanner:\"ActorUsername\" conditions:\"pii\"`" + `
 		ActorUserID     *impulse.UUID ` + "`spanner:\"ActorUserId\"`" + `
 		ActorRealm      *string       ` + "`spanner:\"ActorRealm\"`" + `
 		SourceSessionID *impulse.UUID ` + "`spanner:\"SourceSessionId\"`" + `
 		PrincipalKind   string        ` + "`spanner:\"PrincipalKind\"`" + `
 		PrincipalUserID   *string       ` + "`spanner:\"PrincipalUserId\"`" + `
-		PrincipalUsername *string       ` + "`spanner:\"PrincipalUsername\"`" + `
+		PrincipalUsername *string       ` + "`spanner:\"PrincipalUsername\" conditions:\"pii\"`" + `
 		// @roleOf({{ .Auth }})
 		PrincipalRole   *string       ` + "`spanner:\"PrincipalRole\"`" + `
 		Mask            accesstypes.NullMaskWords ` + "`spanner:\"Mask\"`" + `
@@ -1287,6 +1293,25 @@ func (store) FamilyTokens(ctx context.Context, txn resource.ReadWriteTransaction
 	return ids, nil
 }
 
+func (store) UserTokens(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error) {
+	// The index leads with the user; whether a token is revoked is read off each row, and
+	// an expired one is answered with the others.
+	query := {{ .ResourcesPackage }}.New{{ .Token }}Query().
+		AddColumns({{ .ResourcesPackage }}.New{{ .Token }}Columns().ID().RevokedAt()).
+		Where({{ .ResourcesPackage }}.New{{ .Token }}QueryClause().UserID().Equal(userID))
+	var ids []impulse.UUID
+	for row, err := range query.List(ctx, txn) {
+		if err != nil {
+			return nil, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Token }}Query.List()")
+		}
+		if row.Data.RevokedAt == nil {
+			ids = append(ids, row.Data.ID)
+		}
+	}
+
+	return ids, nil
+}
+
 func (store) RevokeToken(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, reason string) error {
 	revokedAt := spanner.CommitTimestamp
 	patch := {{ .ResourcesPackage }}.New{{ .Token }}UpdatePatch(id).SetRevokedAt(&revokedAt).SetRevokedReason(&reason)
@@ -1305,6 +1330,10 @@ func (store) Token(context.Context, resource.ReadWriteTransaction, impulse.UUID)
 }
 
 func (store) FamilyTokens(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]impulse.UUID, error) {
+	return nil, nil
+}
+
+func (store) UserTokens(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]impulse.UUID, error) {
 	return nil, nil
 }
 
@@ -1607,7 +1636,10 @@ func (store) RoleHolders(ctx context.Context, txn resource.ReadWriteTransaction,
 }
 
 // InsertMembership is a create-unless-there: a membership that is there, committed or
-// written earlier in this transaction, keeps the time it was given.
+// written earlier in this transaction, keeps the time it was given. The person's row of
+// {{ .Policy.DomainUsers }} goes with it, created unless it is there, with no period
+// until the membership is given one (SetMembershipPeriod); a role held across the
+// application has none (access.DomainUserOf).
 func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) (bool, error) {
 	patch := {{ .ResourcesPackage }}.New{{ .Membership }}CreatePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User)).
 		SetCreatedAt(spanner.CommitTimestamp).
@@ -1615,14 +1647,24 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}CreatePatch.Buffer()")
 	}
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+		if _, err := createDomainUser(ctx, txn, &row); err != nil {
+			return false, err
+		}
+	}
 
 	return !patch.RowSkipped(), nil
 }
 
+// DeleteMembership removes the membership, and the person's row of
+// {{ .Policy.DomainUsers }} with it.
 func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) error {
 	patch := {{ .ResourcesPackage }}.New{{ .Membership }}DeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Membership }}DeletePatch.Buffer()")
+	}
+	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
+		return deleteDomainUser(ctx, txn, &row)
 	}
 
 	return nil
@@ -2059,8 +2101,8 @@ func (c *Client) DirectoryOutsiders(ctx context.Context, txn resource.ReadWriteT
 }
 
 // SeatedCount counts the people of the {{ .Auth }} auth in the {{ .TenantWord }}'s own
-// list of its people ({{ .TenantUser }}): who holds a role in the {{ .TenantWord }}, in it or in
-// every {{ .TenantWord }}, and, where the {{ .TenantWord }} has a directory, who signs in through it,
+// list of its people ({{ .TenantUser }}): who holds something in the {{ .TenantWord }}, and,
+// where the {{ .TenantWord }} has a directory, who signs in through it,
 // one row a person, the list DirectoryOutsiders reads, in the caller's transaction. The
 // read of the {{ .TenantWord }}'s directory-only switch says it beside the people
 // DirectoryOutsiders counts (resource.TenantDirectoryRules.CountedBy), so a page that
@@ -2164,7 +2206,7 @@ func (c *Client) SeatedAgainBySignIn(ctx context.Context, txn resource.ReadWrite
 
 	return seated, nil
 }
-{{- end }}` + identityGroupStore + identityPeriodStore + identityRecordRoleStore
+{{- end }}` + identityGroupStore + identityPeriodStore + identityRecordRoleStore + identityDomainUserStore
 
 	// identityDisableUserTemplate is the method that disables a person.
 	identityDisableUserTemplate = `// Code generated by resourcegeneration. DO NOT EDIT.
@@ -2203,7 +2245,8 @@ func (m *Disable{{ .Subject }}User) Execute(ctx context.Context, txn resource.Re
 }
 `
 
-	// identityEndSessionTemplate is the method that ends one session.
+	// identityEndSessionTemplate is the method that ends one session, the whole
+	// application's or a tenant's.
 	identityEndSessionTemplate = `// Code generated by resourcegeneration. DO NOT EDIT.
 // Source: {{ .Source }}
 
@@ -2218,28 +2261,28 @@ import (
 	"github.com/impulseframework/impulse/session/sessioninfo"
 )
 
-// End{{ .Session }} ends one session of the {{ .Auth }} auth: the next request that
+// End{{ .Subject }}Session ends one session of the {{ .Auth }} auth: the next request that
 // carries it is refused. A session established as someone or something else ends with
-// its impersonation record; a session that has ended already is left as it is. It names
+// its impersonation record; a session that has ended already is left as it is.{{ if not .ForTenant }} It names
 // the session by its row of {{ .ListedSession }}, the list a page shows, so a row of that
-// list offers it.
+// list offers it.{{ end }}` + identityTenantSessionNote + `
 //
 // Before it runs, the method says what it does (Warning): for the session the caller
 // is using, that ending it signs them out.
 //
-// @rpc
+// @rpc` + identityTenantScope + `
 // @outlet({{ .Outlets }})
 // @answers(204)
 // @warning
-type End{{ .Session }} struct {
-	// @target({{ .ListedSession }})
+type End{{ .Subject }}Session struct {
+	// @target({{ .SubjectSession }})
 	SessionID impulse.UUID
 }
 
 // Warning says what ending the session does, in the words the person confirms: where
 // it is the session the request arrived on, that ending it signs them out. It writes
 // nothing.
-func (m *End{{ .Session }}) Warning(ctx context.Context, _ resource.ReadWriteTransaction, _ *Client) (*resource.Warning, error) {
+func (m *End{{ .Subject }}Session) Warning(ctx context.Context, _ resource.ReadWriteTransaction, _ *Client) (*resource.Warning, error) {
 	if sessioninfo.IDFromCtx(ctx) == m.SessionID {
 		return &resource.Warning{
 			Consequence: "This is the session you are using. Ending it signs you out.",
@@ -2254,7 +2297,7 @@ func (m *End{{ .Session }}) Warning(ctx context.Context, _ resource.ReadWriteTra
 }
 
 // Execute buffers the end of the session into the caller's transaction.
-func (m *End{{ .Session }}) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) error {
+func (m *End{{ .Subject }}Session) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) error {` + identityTenantGuard + `
 	if err := client.manager.EndSession(ctx, txn, m.SessionID); err != nil {
 		return errors.Wrap(err, "identity.Manager.EndSession()")
 	}
@@ -2456,7 +2499,8 @@ func (m *Remove{{ .Subject }}Password) Execute(ctx context.Context, txn resource
 }
 `
 
-	// identityRevokeTokenTemplate is the method that revokes a bearer token.
+	// identityRevokeTokenTemplate is the method that revokes a bearer token, the whole
+	// application's or a tenant's.
 	identityRevokeTokenTemplate = `// Code generated by resourcegeneration. DO NOT EDIT.
 // Source: {{ .Source }}
 
@@ -2470,21 +2514,22 @@ import (
 	"github.com/impulseframework/impulse/resource"
 )
 
-// Revoke{{ .Token }} revokes one bearer token the {{ .Auth }} auth issued: the next
+// Revoke{{ .Subject }}SessionToken revokes one bearer token the {{ .Auth }} auth issued: the next
 // request that carries it is refused. A token of a device authorization takes every
 // token of the authorization with it. A token that is revoked or expired already is
-// answered as one that does not exist.
+// answered as one that does not exist.{{ if not .ForTenant }} It names the token by its row of
+// {{ .ListedToken }}, the list a page shows, so a row of that list offers it.{{ end }}` + identityTenantRevokeNote + `
 //
-// @rpc
+// @rpc` + identityTenantScope + `
 // @outlet({{ .Outlets }})
 // @answers(204)
-type Revoke{{ .Token }} struct {
-	// @target({{ .Token }})
+type Revoke{{ .Subject }}SessionToken struct {
+	// @target({{ .SubjectToken }})
 	TokenID impulse.UUID
 }
 
 // Execute buffers the revocation into the caller's transaction.
-func (m *Revoke{{ .Token }}) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) error {
+func (m *Revoke{{ .Subject }}SessionToken) Execute(ctx context.Context, txn resource.ReadWriteTransaction, client *Client) error {` + identityTenantGuard + `
 	if err := client.manager.RevokeToken(ctx, txn, m.TokenID); err != nil {
 		return errors.Wrap(err, "identity.Manager.RevokeToken()")
 	}

@@ -301,11 +301,11 @@ func shortens(had, next accesstypes.Period, now time.Time) bool {
 // the caller that would make something the caller holds last longer than it was given
 // for is refused, and is done by someone else who may. own says the assignment is the
 // caller's own (their role, their place in a group, or a role of a group they are in),
-// and what names it in the refusal ("your own role"). The person is told that they
-// cannot, in one sentence; who does it instead is the refusal's cause, kept for the
-// server's log.
-func refuseLongerForOneself(own bool, had, next accesstypes.Period, what string) error {
-	if !own || !lengthens(had, next, time.Now()) {
+// and what names it in the refusal ("your own role"); now is the manager's clock, the
+// instant "longer" is judged at. The person is told that they cannot, in one sentence;
+// who does it instead is the refusal's cause, kept for the server's log.
+func refuseLongerForOneself(own bool, had, next accesstypes.Period, now time.Time, what string) error {
+	if !own || !lengthens(had, next, now) {
 		return nil
 	}
 

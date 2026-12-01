@@ -11,6 +11,10 @@
 // the lists one Sector keeps of the auth's people: views over those tables,
 // each served under the tenant's address like any tenant record.
 //
+// A person's username is personal data on every declaration and list of the package
+// that carries one (conditions:"pii"): a filter by it travels in a request's body,
+// never in a URL, and so does a filter by a name field read from it.
+//
 // The package is internal to the generated tree. The rows are listed and read through
 // the application's routes like any resource, and changed by the methods of
 // crewidentity alone, which hold every change to the rules of the framework's

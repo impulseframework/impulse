@@ -288,6 +288,23 @@ func (f *fakeStore) FamilyTokens(_ context.Context, _ resource.ReadWriteTransact
 	return f.families[family], nil
 }
 
+// UserTokens answers the tokens of tokens that are the person's and not revoked, the
+// expired among them, by id.
+func (f *fakeStore) UserTokens(_ context.Context, _ resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error) {
+	if err := f.fail("UserTokens"); err != nil {
+		return nil, err
+	}
+	var ids []impulse.UUID
+	for id, token := range f.tokens {
+		if token.UserID == userID && !token.Revoked {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b impulse.UUID) int { return strings.Compare(a.String(), b.String()) })
+
+	return ids, nil
+}
+
 func (f *fakeStore) RevokeToken(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, reason string) error {
 	if err := f.fail("RevokeToken"); err != nil {
 		return err

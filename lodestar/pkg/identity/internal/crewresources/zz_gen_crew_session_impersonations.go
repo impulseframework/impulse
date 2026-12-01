@@ -29,13 +29,13 @@ func (CrewSessionImpersonation) DefaultConfig() resource.Config {
 // enforce; crewSessionImpersonationReadSets holds one Set per read operation.
 type crewSessionImpersonationRead struct {
 	SessionID         impulse.UUID              `json:"sessionId"         perm:"-"`
-	ActorUsername     string                    `json:"actorUsername"`
+	ActorUsername     string                    `json:"actorUsername"     pii:"true"`
 	ActorUserID       *impulse.UUID             `json:"actorUserId"`
 	ActorRealm        *string                   `json:"actorRealm"`
 	SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 	PrincipalKind     string                    `json:"principalKind"`
 	PrincipalUserID   *string                   `json:"principalUserId"`
-	PrincipalUsername *string                   `json:"principalUsername"`
+	PrincipalUsername *string                   `json:"principalUsername" pii:"true"`
 	PrincipalRole     *string                   `json:"principalRole"`
 	Mask              accesstypes.NullMaskWords `json:"mask"`
 	Reason            *string                   `json:"reason"`

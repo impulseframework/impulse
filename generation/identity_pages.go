@@ -57,6 +57,9 @@ const (
 	// The audit log, the whole log on the whole application's side and a tenant's rows on
 	// a tenant's (identity_auditlog.go).
 	identityListAuditLog = "auditLog"
+	// A person's tokens, where the application issues the auth's people tokens
+	// (identity_tokens.go).
+	identityListTokens = "tokens"
 )
 
 // identityPart is one list or method of a side: the key a page knows it by and the name
@@ -133,7 +136,9 @@ type tsAPIRecordSharing struct {
 // a tenant record, and the declaration over the table where it has none. A tenant's side
 // also names the directories record, where the application declares one, for the page of
 // a tenant's sign-in settings. The sessions are the list that says which of them are live
-// (identity_sessions.go).
+// (identity_sessions.go), on a tenant's side the tenant's list of its people's sessions,
+// which says it by the same select, and the tokens, where the application issues the
+// auth's people tokens, the list that says the same of them (identity_tokens.go).
 func (i *identityInstance) pageLists(tenant bool) []identityPart {
 	data := &identitySourceData{identityInstance: i}
 	if tenant {
@@ -144,11 +149,15 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 			{identityListIdentities, i.listName(listIdentitiesSuffix)},
 			{identityListSignInWays, i.signInWayName(true)},
 			{identityListInvitations, i.listName(listInvitationsSuffix)},
+			{identityListSessions, i.listName(listSessionsSuffix)},
 			{identityListGroups, i.groupListName(listGroupsSuffix, true)},
 			{identityListGroupUsers, i.groupListName(listGroupPeopleSuffix, true)},
 			{identityListGroupRoles, i.groupListName(listGroupRolesSuffix, true)},
 			{identityListThroughGroups, i.groupListName(listThroughGroupsSuffix, true)},
 			{identityListAuditLog, i.listName(listAuditRecordsSuffix)},
+		}
+		if i.issuesTokens {
+			parts = append(parts, identityPart{identityListTokens, i.listName(listTokensSuffix)})
 		}
 		if i.tenant != nil && i.tenant.directories != "" {
 			parts = append(parts, identityPart{identityListDirectories, i.tenant.directories})
@@ -192,6 +201,9 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 		{identityListTakenRoles, data.TakenRole()},
 		{identityListAuditLog, data.ListedAuditRecord()},
 	}
+	if i.issuesTokens {
+		parts = append(parts, identityPart{identityListTokens, data.ListedToken()})
+	}
 	if i.invitesTenants() {
 		parts = append(parts, identityPart{identityListInvitedTenants, i.invitedTenantName()})
 	}
@@ -205,12 +217,14 @@ func (i *identityInstance) pageLists(tenant bool) []identityPart {
 // pageMethods names the methods of a side by what each does, as the method sources
 // name them (writeIdentitySources, tenantMethodSources): the act, then whose it is, the
 // auth's for the whole application and the auth's with the tenant record's name for a
-// tenant. The methods that end one session and unlock a sign-in are the whole
-// application's alone, and the one that removes a person from a tenant is a tenant's
-// alone. A tenant's side of an application that declares a directories
-// record also names the tenant record's methods that take its directory and set how the
-// tenant's people enter (tenantdirectorytake.go, tenantdirectoryrole.go,
-// tenantdirectoryonly.go, tenantdirectoryfactor.go).
+// tenant. The method that ends one session is named on both sides, as its list is; the
+// one that unlocks a sign-in is the whole application's alone, and the one that removes
+// a person from a tenant is a tenant's alone. The methods that revoke a token and every
+// token of a person are named where the application issues the auth's people tokens. A
+// tenant's side of an application that declares a directories record also names the
+// tenant record's methods that take its directory and set how the tenant's people enter
+// (tenantdirectorytake.go, tenantdirectoryrole.go, tenantdirectoryonly.go,
+// tenantdirectoryfactor.go).
 func (i *identityInstance) pageMethods(tenant bool) []identityPart {
 	subject := i.subject(tenant)
 	parts := []identityPart{
@@ -238,11 +252,10 @@ func (i *identityInstance) pageMethods(tenant bool) []identityPart {
 		{"removeGroupMember", "Remove" + subject + "GroupMember"},
 		{"giveGroupRole", "Give" + subject + "GroupRole"},
 		{"takeGroupRole", "Take" + subject + "GroupRole"},
+		{"endSession", i.endSessionMethod(tenant)},
 	}
 	if !tenant {
-		data := &identitySourceData{identityInstance: i}
 		parts = append(parts,
-			identityPart{"endSession", "End" + data.Session()},
 			identityPart{"unlockSignIn", "Unlock" + i.auth + "SignIn"},
 			identityPart{"openSignUp", "Open" + i.auth + "SignUp"},
 			identityPart{"makeInviteOnly", "Make" + i.auth + "InviteOnly"},
@@ -258,6 +271,12 @@ func (i *identityInstance) pageMethods(tenant bool) []identityPart {
 				identityPart{"withdrawInvitedTenant", i.withdrawInvitedTenantMethod()},
 			)
 		}
+	}
+	if i.issuesTokens {
+		parts = append(parts,
+			identityPart{"revokeToken", i.revokeTokenMethod(tenant)},
+			identityPart{"revokeUserTokens", "Revoke" + subject + "UserTokens"},
+		)
 	}
 	if tenant {
 		parts = append(parts, identityPart{"removeFromTenant", "Remove" + subject + "User"})

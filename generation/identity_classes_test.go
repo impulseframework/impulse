@@ -110,6 +110,7 @@ var identityMethodActs = map[string]accesstypes.ActionClass{
 	"EndSessionImpersonation":  unclassed,
 	"EndUserSessions":          unclassed,
 	"RevokeSessionToken":       unclassed,
+	"RevokeUserTokens":         unclassed,
 	"RevokeUserTrustedDevices": unclassed,
 	"UnlockSignIn":             unclassed,
 }

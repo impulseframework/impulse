@@ -21,7 +21,7 @@ import (
 func (h *Handlers) CrewInvitedSectors() http.HandlerFunc {
 	type crewInvitedSector struct {
 		ID                  impulse.UUID  `json:"id"                  perm:"-"`
-		Email               string        `json:"email"`
+		Email               string        `json:"email"               pii:"true"`
 		Name                *string       `json:"name"`
 		SectorName          *string       `json:"sectorName"`
 		SectorRegion        *string       `json:"sectorRegion"`

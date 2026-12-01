@@ -110,10 +110,12 @@ func Test_prepareIdentity_groups(t *testing.T) {
 		"internal/crewresources/crew_group_roles.go": {"// @suppress(readHandler)", "CrewGroupRole struct {", "// @roleOf(Crew)\n\t\tRole      string     `spanner:\"Role\"`"},
 		"internal/crewresources/crew_group_users.go": {
 			"// @virtual", "CrewGroupUser struct {", "// @primarykey\n\t\t// @attribute(group)\n\t\tGroupID impulse.UUID", "// @primarykey\n\t\tUserID    impulse.UUID",
+			"Username  string       `spanner:\"Username\"  index:\"true\" conditions:\"pii\"`",
 			"FROM CrewGroups g\nJOIN CrewGroupMembers m ON m.GroupId = g.Id\nJOIN CrewSessionUsers u ON u.Id = m.UserId\nWHERE " + standingSQL("m") + "\n`",
 		},
 		"internal/crewresources/crew_user_group_roles.go": {
 			"// @virtual", "CrewUserGroupRole struct {", "// @order(Username asc, GroupName asc, Role asc)",
+			"Username string       `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			"FROM CrewGroupRoles r\nJOIN CrewGroups g ON g.Id = r.GroupId\nJOIN CrewGroupMembers m ON m.GroupId = r.GroupId\nJOIN CrewSessionUsers u ON u.Id = m.UserId",
 			// The list shows what the permission engine gives: no Super Administrator
 			// through a group, and a tenant's group gives its roles in its tenant alone.
@@ -173,11 +175,11 @@ func Test_prepareIdentity_groups(t *testing.T) {
 			// request's person's, where the delete is made in a request (deletedBy).
 			// Where the method declared its token the delete goes on it; anywhere else it is
 			// code's word.
-			"patch := crewresources.NewCrewGroupDeletePatch(id)\n\tif everythingUnder {\n\t\t// Where the method that called declared a token (@deleteToken), the delete goes on\n\t\t// it, and asks where it does not hold. Anywhere else it is code's word: every remove\n\t\t// asks everything again.\n\t\tif token, declared := resource.DeleteTokenFrom(ctx); declared {\n\t\t\tpatch = patch.WithDeleteToken(token)\n\t\t} else {\n\t\t\tpatch = patch.WithEverythingUnder()\n\t\t}\n\t}\n\tif err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {",
+			"patch := crewresources.NewCrewGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id})\n\tif everythingUnder {\n\t\t// Where the method that called declared a token (@deleteToken), the delete goes on\n\t\t// it, and asks where it does not hold. Anywhere else it is code's word: every remove\n\t\t// asks everything again.\n\t\tif token, declared := resource.DeleteTokenFrom(ctx); declared {\n\t\t\tpatch = patch.WithDeleteToken(token)\n\t\t} else {\n\t\t\tpatch = patch.WithEverythingUnder()\n\t\t}\n\t}\n\tif err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {",
 			// The tenant's delete takes the application's rows under the tenant, so a group
 			// it takes leaves them out.
 			"func (store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {",
-			"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone()",
+			"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})",
 			"return patch.Left(), nil",
 			"Where(clause.Kind().Equal(place.Kind).And().Axis().Equal(place.Axis).And().DomainID().Equal(place.Domain).And().Name().Equal(place.Name))",
 			"crewresources.NewCrewGroupMemberQueryClause().UserID().Equal(userID.String())",
@@ -327,11 +329,10 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 			"WHERE t.Role != 'SuperAdministrator'\n  AND (g.Kind = 'global' OR (NOT t.EveryDomain AND g.Kind = 'domain' AND g.Axis = '' AND g.DomainId = t.DomainId))",
 		},
 		// Who a group puts in a tenant is one of the tenant's people: the members of its
-		// own groups, and of a group kept for the whole application that holds a role there.
+		// own groups, and of a group kept for the whole application that holds a role there,
+		// each a row of the table of each domain's users, which the list reads.
 		"internal/crewresources/crew_ship_users.go": {
-			"WHERE m.Kind = 'every' AND m.Axis = ''\n    AND " + countingSQL("m") + "\n  UNION DISTINCT\n  SELECT g.DomainId AS DomainId, gm.UserId AS UserId\n  FROM CrewGroups g\n  JOIN CrewGroupMembers gm ON gm.GroupId = g.Id\n  WHERE g.Kind = 'domain' AND g.Axis = ''\n    AND " + countingSQL("gm"),
-			"WHERE r.Kind = 'domain' AND r.Axis = '' AND g.Kind = 'global' AND r.Role != 'SuperAdministrator'",
-			"CROSS JOIN Ships s\n  WHERE r.Kind = 'every' AND r.Axis = '' AND g.Kind = 'global'\n    AND " + countingSQL("r") + "\n    AND " + countingSQL("gm") + "\n) t",
+			tenantPeopleSQL("Crew") + "\n) t\n",
 			// A place in another tenant's group is a role held elsewhere, and a place in
 			// a group kept for the whole application makes the person one of its own.
 			"WHERE gm.UserId = u.Id AND og.Kind = 'domain' AND og.Axis = '' AND og.DomainId != t.DomainId\n      AND " + standingSQL("gm") + "\n  )) AS HeldElsewhere,",
@@ -398,7 +399,7 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 	// The two facts of what a person holds in the tenant itself and in every tenant add no
 	// join to the list of the tenant's people: Spanner refuses a query of more than twenty
 	// joins, and the list of a tenant whose record declares the directory-only switch,
-	// for an auth that keeps groups, holds eighteen without these two.
+	// for an auth that keeps groups, holds eleven without these two.
 	users := readTreeFile(t, "internal/crewresources/crew_ship_users.go")
 	from, to := strings.Index(users, ") AS HeldGlobally,"), strings.Index(users, ") AS HeldInEveryTenant")
 	if from < 0 || to < from {

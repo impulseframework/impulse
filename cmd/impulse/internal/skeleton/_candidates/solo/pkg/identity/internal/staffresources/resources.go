@@ -7,6 +7,10 @@
 // writes the declarations from the auth's declaration in the generator program
 // (Auth), and from them the query builders and patch types beside them.
 //
+// A person's username is personal data on every declaration and list of the package
+// that carries one (conditions:"pii"): a filter by it travels in a request's body,
+// never in a URL, and so does a filter by a name field read from it.
+//
 // The package is internal to the generated tree. The rows are listed and read through
 // the application's routes like any resource, and changed by the methods of
 // staffidentity alone, which hold every change to the rules of the framework's

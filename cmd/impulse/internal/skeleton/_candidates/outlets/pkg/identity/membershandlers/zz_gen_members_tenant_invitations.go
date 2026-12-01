@@ -22,7 +22,7 @@ func (h *Handlers) MembersTenantInvitations() http.HandlerFunc {
 	type membersTenantInvitation struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		DomainID        string        `json:"domainId"        index:"true"`
-		Email           string        `json:"email"           index:"true"`
+		Email           string        `json:"email"           index:"true" pii:"true"`
 		Name            *string       `json:"name"`
 		RoleNames       []string      `json:"roleNames"`
 		InvitedByUserID *impulse.UUID `json:"invitedByUserId"`
@@ -153,7 +153,7 @@ func (h *Handlers) MembersTenantInvitation() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		DomainID        string        `json:"domainId"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		RoleNames       []string      `json:"roleNames"`
 		InvitedByUserID *impulse.UUID `json:"invitedByUserId"`

@@ -103,7 +103,7 @@ type Ship struct { ... }
 | `@directoryOnly` | field of the `@tenant` record, a `bool` column | none | The tenant's people enter through its directory only: a tenant whose flag is true admits a sign-in through its own directory and nothing else, so a password, a personal account and a sign-in through another organization's directory do not reach it. Two people are not held to it: a super administrator, and an administrator of the tenant itself, who enters with a password and a second factor so that a tenant whose directory is broken can be mended from inside (section 16, "Directory only"). The flag restricts that tenant's own door alone: a tenant whose flag is false admits everyone it seats, however they signed in, and a person the flag keeps out of one tenant still enters every other tenant that seats them. The flag is half of what the tenant record declares about who may enter a tenant (section 16); the other half is the directories record (`@tenantDirectory`), which the flag needs, since a tenant whose people enter through its directory only needs a directory to enter through, and the directory of such a tenant is not removed until the flag is turned off. The switch is the tenant's own: the generator writes two methods in the tenant's scope, `Make<Record>DirectoryOnly` and `End<Record>DirectoryOnly`, which the tenant's administrator runs under an Execute grant on each; turning the flag on is held to three rules (the tenant has its directory, the caller is signed in through it, and the caller has a password where their auth has passwords; section 16, "Directory only"). The record's own write paths, which are global, show the flag and never write it: the field is output only on the wire, at create and at update, and the record's change events are the audit. The generated create-your-tenant route leaves it out of its body: a new tenant declares nothing, and takes its creator's directory only where the application holds a person to one tenant. Refused on a resource that is not the tenant record, on a column that is not a `bool`, and on a second column. Example: [Sector](../lodestar/pkg/resources/sectors.go). |
 | `@tenantDisabled` | field of the `@tenant` record, a `bool` column | none | The tenant is disabled: its people are shut out while its records stay. No session enters a tenant whose column is true but a super administrator's: its own administrators, a person who came through its directory and a holder of a role in every tenant hold nothing in it from their next request, and a person whose every tenant is disabled is answered at sign-in as a member of no tenant is. The field is an ordinary field of the record, so the role file says who disables a tenant and who enables it, and enabling gives everyone back what they held. Every tenant record carries the column (generation fails without it); the generated roster and the sign-in's reader read it, and the record's generated delete refuses a tenant that is not disabled. Section 16, "A disabled tenant". |
 | `@tenantName` | field of the `@tenant` record, a `string` or `*string` column | none | The tenant's name as its people know it. The generated `New<Record>Roster` reads the column beside the key (`resource.WithTenantNames`), and the generated `UserDomains` handler names each tenant of the session's tenant list from the roster (`resource.WithDomainNames`), so a tenant's own people see its name in the place switcher without holding Read on the record, a global resource; without it the list names each tenant by its key. The generated browser metadata names the column on the record (`nameField`), so a picker over the tenant record lists tenants by name. The generated lists of an Auth's management point the key of the tenant a role or an invitation is in, and of the tenant that manages an account, to the record, so the people pages show, sort and filter by the tenant's name, where every outlet that serves the Auth's management (its own, and each that declares `Manages` on it) serves the tenant record; where one does not, the lists carry no name and the pages name a tenant from the reader's own list of tenants. Refused on a resource that is not the tenant record, on a column that is not a string, and on a second column. Example: [Sector](../lodestar/pkg/resources/sectors.go). |
-| `@name` | field of a `@resource` or `@virtual` struct, a `string` or `*string` | none | The field the resource's rows are known by. Beside every id field that points to one of its rows, by a foreign key or a field-scope `@enumerate`, the generator adds a name field for the name of that row, spelled as the id field with a trailing `Id` dropped, then `Name` (`SquadronID` gives `SquadronName`, `squadronName` on the wire): read-only and stored nowhere, with no column and no schema change. It is declared on the list's and the row's request types marked `nameof:"<the id field>"`, in the resource's generated `NameFields()` with the table and columns the name is looked up in, on the TypeScript row type and its field-name constants (among the PII names where the pointed-to name is `pii`), and in the metadata's `nameFields`. A name field is no column of the resource: the statement looks it up by the id, in one scalar subquery held to the request's tenant where the pointed-to row belongs to one (by its tenant column, or by the way it reaches its tenant through other tables), so a row of another tenant gives no name, and neither does a row whose id is masked. Reading a name takes two grants: the request's own grant on the id field, and the List grant on the pointed-to resource's name field, asked in the request's tenant where the pointed-to resource belongs to a tenant and globally where it does not. An enumeration table's names take the first alone. Where the second is held under a condition, a row gives the name only where the condition holds for the row it points to. A request may name a name field in `columns`, and a request that names no columns is given the name beside every id it returns, less the names the person may not read; a row carries the name under its wire name and leaves it out where there is none. A person without the second grant who names the field in `columns` or `sort` is refused in the words of any field they may not read ("You may not sort or filter hangar passes by the squadron name here."), and a declared `@order` by a name they may not read orders their list as if no row had that name. So does a row whose id they may not read: under a declared `@order` by the name it sorts as a row with no name. `sort` and `@order` may name one, which orders the list by the names, the key breaking ties, and pages by them; no index serves such an order. `@order` naming a name the generator adds no field for is refused, saying to declare the pointed-to resource's `@name`. A list's `filter` may name a name field where the id beside it is filterable and the name is filterable where it lives (the pointed-to name field is indexed, `allow_filter` or carries a search fact; an enumeration table's `Description` always): `squadronName:contains:red` is written `SquadronId IN (SELECT Id FROM Squadrons WHERE …)`, held to the request's tenant and to the condition the name's grant is held under, so the pointed-to table's own index or search index answers it. The name counts as the filter's indexed field only where the id and the pointed-to name are both indexed, and it answers the text matches only where the id is indexed and the pointed-to name carries a search fact. A filter by a name tests the name the row shows: a row that shows no name (no id, a masked id, a row of another tenant, a row the name's grant does not cover) matches `isnull` and nothing else. It takes the same two grants as showing the name, and a person without the second is refused as for `sort`. A name is filtered by in the request's body where the pointed-to name is `pii`, and never joins the search box. The row's own request type carries no filter tag for it; a name field with none is refused as not filterable. The entry in the metadata's `nameFields` states the same with a field's `filterable` and `search`. A name whose pointed-to resource, or whose name field there, stands behind a feature flag that is off is unknown to a request, as a name beside a hidden id is. A column or field that begins with `zzName`, the prefix a statement selects the names under, is refused, saying to rename it. A resource that marks no name is not refused: a field pointing to it gets no name field and stays an ordinary field showing its stored value. The tenant record is known by its `@tenantName` and an enumeration table by its `Description` column; neither needs `@name`. No name field is added for the name of a tenant's row on a list asked outside one tenant (a global resource's, and both lists of a resource declared `@listAcrossTenants`), where the pointed-to resource is a `@computed` resource, or beside a field called `Id` alone. A resource written by hand whose `NameFields()` describes the name of a tenant's row is refused when its list across tenants is decoded, saying to take the name out. Refused on a field that is not a string, on a second field, on a field the resource never returns (a `conditions:"secret"` or `conditions:"input_only"` field, or a `@file` store key: a row's name is shown to everyone who may read the resource's names), on the tenant record (write `@tenantName`), on an enumeration table's struct and on a `@computed` resource; and a name field that would take the name of a field the struct declares, or of another name field, is refused, naming the field to remove or rename. Where the pointed-to resource is a view, the name is read from the view's query, written into the statement where a table's name would be, with the view's parameters; the generated handlers hand every view that declares a name to their decoders (`WithNameViews`). A view may give its names through a lighter query than the one its rows are read from, a `NameSubquery()` method beside `Subquery()` whose query gives the view's key, its name and, where it belongs to a tenant, its tenant column, under the view's own column names, one row for each row of the view; the statement reads the name from it, except where the person holds the name's grant under a condition, which reads the view's own fields and so the view's whole query. The library's list of a tenant's people gives its names so. A statement writes the query a name is read from once to read the name (a name the list is ordered by is one column of the statement's FROM, which its select list, its order and its cursor name) and once more for each condition of the filter on the name; Spanner refuses a statement of more than twenty joins, the queries written into it counted. Such a view's query opens with no WITH clause. A name read from a view answers the text matches where the view's name field carries a search fact (`search:"Table.Column"`, the view projecting that column's token column), as a name read from a table does. A view a name is read from gives one row for each key, in one tenant where it belongs to a tenant, as a table's key does: the name of a key it gives twice cannot be read. The metadata names the field (`nameField`), and a form's picker over the resource shows and lists its rows by it. Example: [the fixture](../generation/testdata/namefixture/fixture.go). |
+| `@name` | field of a `@resource` or `@virtual` struct, a `string` or `*string` | none | The field the resource's rows are known by. Beside every id field that points to one of its rows, by a foreign key or a field-scope `@enumerate`, the generator adds a name field for the name of that row, spelled as the id field with a trailing `Id` dropped, then `Name` (`SquadronID` gives `SquadronName`, `squadronName` on the wire): read-only and stored nowhere, with no column and no schema change. It is declared on the list's and the row's request types marked `nameof:"<the id field>"`, in the resource's generated `NameFields()` with the table and columns the name is looked up in, on the TypeScript row type and its field-name constants (among the PII names where the pointed-to name is `pii`), and in the metadata's `nameFields`. A name field is no column of the resource: the statement looks it up by the id, in one scalar subquery held to the request's tenant where the pointed-to row belongs to one (by its tenant column, or by the way it reaches its tenant through other tables), so a row of another tenant gives no name, and neither does a row whose id is masked. Reading a name takes two grants: the request's own grant on the id field, and the List grant on the pointed-to resource's name field, asked in the request's tenant where the pointed-to resource belongs to a tenant and globally where it does not. An enumeration table's names take the first alone. Where the second is held under a condition, a row gives the name only where the condition holds for the row it points to. A request may name a name field in `columns`, and a request that names no columns is given the name beside every id it returns, less the names the person may not read; a row carries the name under its wire name and leaves it out where there is none. A person without the second grant who names the field in `columns` or `sort` is refused in the words of any field they may not read ("You may not sort or filter hangar passes by the squadron name here."), and a declared `@order` by a name they may not read orders their list as if no row had that name. So does a row whose id they may not read: under a declared `@order` by the name it sorts as a row with no name. `sort` and `@order` may name one, which orders the list by the names, the key breaking ties, and pages by them; no index serves such an order. `@order` naming a name the generator adds no field for is refused, saying to declare the pointed-to resource's `@name`. A list's `filter` may name a name field where the id beside it is filterable and the name is filterable where it lives (the pointed-to name field is indexed, `allow_filter` or carries a search fact; an enumeration table's `Description` always): `squadronName:contains:red` is written `SquadronId IN (SELECT Id FROM Squadrons WHERE …)`, held to the request's tenant and to the condition the name's grant is held under, so the pointed-to table's own index or search index answers it. The name counts as the filter's indexed field only where the id and the pointed-to name are both indexed, and it answers the text matches only where the id is indexed and the pointed-to name carries a search fact. A filter by a name tests the name the row shows: a row that shows no name (no id, a masked id, a row of another tenant, a row the name's grant does not cover) matches `isnull` and nothing else. It takes the same two grants as showing the name, and a person without the second is refused as for `sort`. A name is filtered by in the request's body where the pointed-to name is `pii`, and never joins the search box. The row's own request type carries no filter tag for it; a name field with none is refused as not filterable. The entry in the metadata's `nameFields` states the same with a field's `filterable` and `search`. A name whose pointed-to resource, or whose name field there, stands behind a feature flag that is off is unknown to a request, as a name beside a hidden id is. A column or field that begins with `zzName`, the prefix a statement selects the names under, is refused, saying to rename it. A resource that marks no name is not refused: a field pointing to it gets no name field and stays an ordinary field showing its stored value. The tenant record is known by its `@tenantName` and an enumeration table by its `Description` column; neither needs `@name`. No name field is added for the name of a tenant's row on a list asked outside one tenant (a global resource's, and both lists of a resource declared `@listAcrossTenants`), where the pointed-to resource is a `@computed` resource, or beside a field called `Id` alone. A resource written by hand whose `NameFields()` describes the name of a tenant's row is refused when its list across tenants is decoded, saying to take the name out. Refused on a field that is not a string, on a second field, on a field the resource never returns (a `conditions:"secret"` or `conditions:"input_only"` field, or a `@file` store key: a row's name is shown to everyone who may read the resource's names), on the tenant record (write `@tenantName`), on an enumeration table's struct and on a `@computed` resource; and a name field that would take the name of a field the struct declares, or of another name field, is refused, naming the field to remove or rename. Where the pointed-to resource is a view, the name is read from the view's query, written into the statement where a table's name would be, with the view's parameters; the generated handlers hand every view that declares a name to their decoders (`WithNameViews`). A view may give its names through a lighter query than the one its rows are read from, a `NameSubquery()` method beside `Subquery()` whose query gives the view's key, its name and, where it belongs to a tenant, its tenant column, under the view's own column names, one row for each row of the view; the statement reads the name from it, except where the person holds the name's grant under a condition, which reads the view's own fields and so the view's whole query. The library's list of a tenant's people gives its names so. A list may show, sort by and filter on as many people's names as it has room for: each costs one join. A statement writes the query a name is read from once to read the name (a name the list is ordered by is one column of the statement's FROM, which its select list, its order and its cursor name) and once more for each condition of the filter on the name; Spanner refuses a statement of more than twenty joins, the queries written into it counted. Such a view's query opens with no WITH clause. A name read from a view answers the text matches where the view's name field carries a search fact (`search:"Table.Column"`, the view projecting that column's token column), as a name read from a table does. A view a name is read from gives one row for each key, in one tenant where it belongs to a tenant, as a table's key does: the name of a key it gives twice cannot be read. The metadata names the field (`nameField`), and a form's picker over the resource shows and lists its rows by it. Example: [the fixture](../generation/testdata/namefixture/fixture.go). |
 | `@roleOf` | field of a `@resource`, `@virtual` or `@computed` struct, a `string`, a `*string` or a `[]string` | the auth whose roles the field holds, by its name: `@roleOf(Staff)` | The field holds the name of a role of that auth. The generated metadata lists the roles the field may hold (`roles`): the roles the auth's role file defines, a tenant's roles alone on a tenant-scoped resource, and on every other resource the Super Administrator role too. A list writes the field in words, "Night shift lead" for `NightShiftLead`, as the server's sentences name a role; the column's filter offers those roles to pick, in words, and sends the stored name. A picker over a list whose field carries it writes that field in words. A role made at run time (`access.UserManager.AddRole`) is written in words too, and the filter offers it where a row of the list holds it: the table asks the list which roles it holds beyond these. On a list field each item is a role's name; where a line of text follows the name after a space (where the role is held), the name is written in words and the rest as it is. The role file is thereby one of the generator's inputs: after a role is added to the file, renamed or removed, `go generate ./...` writes the lists again, and `impulse check`'s `regen` refuses generated files that are behind the file. |
 | `@tenantDirectory` | `@resource` struct, `@permissionScope(domain)` | none | The struct is the directories record: the tenant-scoped table that holds each tenant's directory, the organization its people sign in through, as the sign-in method (`@directoryMethod`) and the connection (`@directoryConnection`). A tenant has one directory and a directory belongs to one tenant: the generator refuses a record whose table has no unique index on the tenant column alone, or none on the method and the connection together, naming the index to add, and the generated write paths refuse first, each with a sentence the person can act on (`resource.TenantDirectoryRules`, section 16). Nobody types a directory in: the method and the connection are output-only, the tenant's generated method `Take<Record>Directory` sets both from the directory the caller is signed in through, after a statement that the caller is authorized to act for the organization, and refuses a session that came by password or with a personal account (any Google account, a Microsoft personal account); the record's own generated create is refused, naming that method, and its generated delete is refused while the tenant is directory only. The record's key is an id its create generates. Its tenant is the bare `@domain` column, the tenant's key on the row itself, so a tenant's administrator takes its own directory under an Execute grant on `Take<Record>Directory` and removes it under the record's Delete grant, and the record's change events are the audit. With it the generated `New<Record>Roster` reads what each tenant declares beside its key (`resource.WithTenantDeclarations`), `New<Record>DeclarationReader` reads one tenant's declaration in the sign-in's transaction for `signin.TenantPolicy` (a package that declares no directories record and makes the tenant record's rows itself is given the reader too, one that answers nothing for every tenant: "No directories", section 16), the record's write paths reload the roster after their commit and signal the tenants kind as the tenant record's do, and the generator emits `Set<Record>Directory`, the one step that sets a tenant's directory from a sign-in, which the create-your-tenant route calls with the directory its creator came through where the application holds a person to one tenant. Refused on a global resource, on the tenant record itself, on a second struct, with a join-path `@domain`, without either column, with a key that is not a generated id, and without either unique index. Example: [SectorDirectory](../lodestar/pkg/resources/sector_directories.go). |
 | `@directoryMethod` | field of the `@tenantDirectory` record, a `string` column | none | The column holds the sign-in method a directory is reached through, as `sessioninfo.AuthMethod` spells it: `google`, `azure`, `workos` or `oidc` (an organization's own OpenID Connect provider, named by its registration's connection). The column is output-only: the generated create sets it from the caller's session, and no request writes it. Refused off the directories record, on a column that is not a string, and on a second column. Example: [SectorDirectory](../lodestar/pkg/resources/sector_directories.go). |
@@ -3989,7 +3989,7 @@ The read also says what a page of the tenant's sign-in settings shows
 `Passwords`, whether the caller's auth has a password method; `SignedIn`, a sentence
 that says how the caller signed in; `SessionDirectory`, the organization's directory the
 caller is signed in through; `People`, how many people the tenant's list holds
-(`Seated`: who holds a role in the tenant, and who signs in through its directory) and
+(`Seated`: who holds something in the tenant, and who signs in through its directory) and
 how many of them the switch keeps out (`Outside`), counted as the warning counts them,
 with each auth's share of both (`Shares`: what a page calls the auth's people, the
 tenant's list of them, and its two numbers), so a page that links the count to one
@@ -4004,7 +4004,7 @@ holds (`SeatedCount`), whom the switch keeps out (`DirectoryOutsiders`) and who 
 the administrators' way in, and the lists that decide whether a caller is told names.
 The read and the warning that turns the switch on read the same entries.
 
-The tenant's own list of its people (section 21) holds everyone who holds a role in the
+The tenant's own list of its people (section 21) holds everyone who holds something in the
 tenant, whether or not they can sign in, so a person the flag keeps out stays in it with
 their roles; it holds everyone who signs in through the tenant's directory too, whatever
 they hold. Where the record declares the flag the list carries one more field,
@@ -4688,6 +4688,7 @@ GET  <prefix>/crew-session-identities, …/{id}              List, Read on CrewS
 GET  <prefix>/crew-listed-identities, …/{id}               List, Read on CrewListedIdentities (the sign-in identities with who manages each account, where the application has a tenant record)
 GET  <prefix>/crew-sign-in-ways?filter=userId:eq:{id}      List on CrewSignInWays (how one person signs in: the password, then the identities that count)
 GET  <prefix>/crew-session-tokens, …/{id}                  List, Read on CrewSessionTokens
+GET  <prefix>/crew-listed-tokens, …/{id}                   List, Read on CrewListedTokens (every token with whether it is live, newest first)
 GET  <prefix>/crew-listed-mail-links, …/{id}               List, Read on CrewListedMailLinks (the mailed links with what became of each and who sent it, newest first)
 GET  <prefix>/crew-session-mail-links, …/{id}              List, Read on CrewSessionMailLinks
 GET  <prefix>/crew-session-impersonations, …/{sessionId}   List, Read on CrewSessionImpersonations (newest first; `mask` is each session's mask in words)
@@ -4718,6 +4719,8 @@ GET  <prefix>/sectors/{sectorID}/crew-sector-user-roles, …/{id}    List, Read 
 GET  <prefix>/sectors/{sectorID}/crew-sector-held-roles            List on CrewSectorHeldRoles (the roles held in the sector, their own and through a group)
 GET  <prefix>/sectors/{sectorID}/crew-sector-invitations, …/{id}   List, Read on CrewSectorInvitations (newest first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-identities, …/{id}    List, Read on CrewSectorIdentities (newest first)
+GET  <prefix>/sectors/{sectorID}/crew-sector-tokens, …/{id}        List, Read on CrewSectorTokens (newest first)
+GET  <prefix>/sectors/{sectorID}/crew-sector-sessions, …/{id}      List, Read on CrewSectorSessions (most recently used first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-sign-in-ways?filter=userId:eq:{id}   List on CrewSectorSignInWays (how one of the sector's people signs in)
 GET  <prefix>/sectors/{sectorID}/crew-sector-groups, …/{id}             List, Read on CrewSectorGroups (the sector's own groups)
 GET  <prefix>/sectors/{sectorID}/crew-sector-group-users, …/{id}        List, Read on CrewSectorGroupUsers
@@ -4743,7 +4746,8 @@ POST <prefix>/end-crew-session                {"sessionId"}                    E
 POST <prefix>/end-crew-session-impersonation  {"sessionId"}                    Execute on EndCrewSessionImpersonation, targeting CrewSessionImpersonations
 POST <prefix>/unlink-crew-session-identity    {"identityId"}                   Execute on UnlinkCrewSessionIdentity, targeting CrewListedIdentities
 POST <prefix>/remove-crew-password            {"userId"}                       Execute on RemoveCrewPassword, targeting CrewListedUsers
-POST <prefix>/revoke-crew-session-token       {"tokenId"}                      Execute on RevokeCrewSessionToken, targeting CrewSessionTokens
+POST <prefix>/revoke-crew-session-token       {"tokenId"}                      Execute on RevokeCrewSessionToken, targeting CrewListedTokens
+POST <prefix>/revoke-crew-user-tokens         {"userId"}                       Execute on RevokeCrewUserTokens, targeting CrewListedUsers
 POST <prefix>/assign-crew-role                {"userId","role","domain","everyDomain","startsAt","endsAt","reason"}   Execute on AssignCrewRole
 POST <prefix>/take-crew-role                  {"domain","role","length","reason"}        Execute on TakeCrewRole (the caller takes the role themselves)
 POST <prefix>/remove-crew-role                {"userId","role","domain","everyDomain"}   Execute on RemoveCrewRole (declares a warning)
@@ -4763,6 +4767,9 @@ POST <prefix>/sectors/{sectorID}/resend-crew-sector-invitation   {"invitationId"
 POST <prefix>/sectors/{sectorID}/assign-crew-sector-role   {"userId","role","startsAt","endsAt","reason"}   Execute on AssignCrewSectorRole, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-role   {"userId","role"}            Execute on RemoveCrewSectorRole, targeting CrewSectorHeldRoles (declares a warning)
 POST <prefix>/sectors/{sectorID}/unlink-crew-sector-session-identity   {"identityId"}   Execute on UnlinkCrewSectorSessionIdentity, targeting CrewSectorIdentities
+POST <prefix>/sectors/{sectorID}/revoke-crew-sector-session-token      {"tokenId"}      Execute on RevokeCrewSectorSessionToken, targeting CrewSectorTokens
+POST <prefix>/sectors/{sectorID}/end-crew-sector-session               {"sessionId"}    Execute on EndCrewSectorSession, targeting CrewSectorSessions
+POST <prefix>/sectors/{sectorID}/revoke-crew-sector-user-tokens        {"userId"}       Execute on RevokeCrewSectorUserTokens, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-password           {"userId"}       Execute on RemoveCrewSectorPassword, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/create-crew-sector-group          {"name","description"} → {"id"}   Execute on CreateCrewSectorGroup
 POST <prefix>/sectors/{sectorID}/describe-crew-sector-group        {"groupId","description"}   Execute on DescribeCrewSectorGroup, targeting CrewSectorGroups
@@ -4786,7 +4793,13 @@ application that say where (`invite-crew-user`, `assign-crew-role`, `remove-crew
 nor `everyDomain`: every role is held and every group kept for the whole application, and
 a request that names either field is refused as any field the method does not have (400).
 Every resource over a table is global, none has a write route, and none
-carries a password hash or a token hash: no declaration has such a field. A method that
+carries a password hash or a token hash: no declaration has such a field. A person's
+username is personal data wherever one of these resources carries it (`conditions:"pii"`
+on `username`, and on `actorUsername` and `principalUsername` where a record names who
+acted or whom a session is held as), and so is an email address (`email`,
+`emailAtLink`), the Failed sign-ins list's `subject` and the audit log's `subjectName`,
+which hold a username or an address: a filter by it is sent in the request's body and
+refused in a URL (section 4), so no address and no request log holds one. A method that
 targets a resource is listed in that resource's rows' Execute answer
 (`capabilities=Execute`), so a page draws its buttons from the row. While a tenant is
 directory only, the methods that change how one of its administrators signs in or
@@ -4893,10 +4906,22 @@ tenant's list is named for what it holds, with the Auth's name and the applicati
 tenant record's before it. A tenant record whose name would give a list one of those
 names (a record named `Session`, `User` or `Listed`) is refused at generation:
 
-- `CrewSectorUsers`, the tenant's people: one row per person who holds a role in the
-  tenant or in every tenant, and, where the tenant has a directory, per person who signs
-  in through it, keyed by the account's id, with the columns of `CrewSessionUsers`. A
-  person who holds a role in two tenants is a row in each. Six facts: `heldElsewhere`
+- `CrewSectorUsers`, the tenant's people: one row per person who holds something in the
+  tenant, and, where the tenant has a directory, per person who signs in through it,
+  keyed by the account's id, with the columns of `CrewSessionUsers`. A person holds
+  something in a tenant by a role there or in every tenant, a place in one of its groups,
+  a place in a group of the whole application that holds a role there or in every tenant,
+  or a role on one of its records, each inside its period. The list reads who they are
+  from the table of each tenant's people (`CrewDomainUsers`), which every write of a
+  role, a place in a group, a group's role and a role on a record keeps in the same
+  transaction, so a person's name costs a list one join. Putting a person in an
+  application-wide group and giving that group a role in a tenant are two saves. Made in
+  one transaction, neither sees the other, and the person is not shown as one of that
+  tenant's people until the place or the role is taken away and given again, or given a
+  different period. While a group too large for one remove is being deleted, the people
+  already taken out of it stay on this list until the delete is finished. A person who
+  holds a role in two tenants
+  is a row in each. Six facts: `heldElsewhere`
   (the person also holds a role outside this tenant's own: in another tenant, or in
   every tenant), `heldGlobally` (the person holds a role for the whole application),
   `heldHere` (the person holds something in this tenant itself), `heldInEveryTenant`
@@ -4927,13 +4952,22 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
   `heldElsewhere`, `heldGlobally`, `managedHere` and `managedByAnotherDirectory`. The
   identity of a person who holds a role in two tenants is a row in each. A person's page
   lists their identities by `userId`.
+- `CrewSectorTokens` is the tokens of a sector's people, a row for each token of a person
+  of `CrewSectorUsers`, with the four facts of the person's row (`heldElsewhere`,
+  `heldGlobally`, `managedHere`, `managedByAnotherDirectory`): a token is the account's, so
+  what a sector may see and do of one is what it may of the account.
+- `CrewSectorSessions` is the sessions of a sector's people, a row for each session of a
+  person of `CrewSectorUsers`, with whether it is live as `CrewListedSessions` says it and
+  the four facts of the person's row: a session is the account's, so what a sector may see
+  and do of one is what it may of the account.
 
 The whole application reads who manages each account off two of its own lists, where the
 application has a tenant record: `CrewListedUsers`, the accounts, and
 `CrewListedIdentities`, their sign-in identities. Each carries `managedByTenant` (a tenant
-manages the account) and `managingTenant` (that tenant's key, empty where none does), read
-as each tenant's list reads `managedHere`, so a role file gives the application's own
-administrators the accounts no tenant manages (`"condition": "managedByTenant = false"`).
+manages the account) and `managingTenant` (that tenant's key, empty where none does),
+answering what each tenant's list answers as `managedHere`, so a role file gives the
+application's own administrators the accounts no tenant manages
+(`"condition": "managedByTenant = false"`).
 
 One party manages each account, and the lists say which. The tenant whose directory a
 person signs in through manages their account. A person who signs in through no tenant's
@@ -4945,7 +4979,11 @@ the same (its links stood before either tenant took its directory, or the applic
 wrote one itself with the store's `LinkIdentity`) is managed by both, and `managedHere`
 is true on both rows. On the whole application's side `managedByTenant` says a tenant
 manages the account and `managingTenant` which, and Lodestar's Headquarters holds each
-of the crew's account methods under `managedByTenant = false`.
+of the crew's account methods, revoke one token, revoke all of a person's tokens and end
+one session among them, under `managedByTenant = false`, and each account method of the
+members, whose management its console serves too, under the same condition. Its Sector
+Marshal holds the sector's method for each, the crew's and the members', under
+`managedHere = true`.
 
 Each fact is a column of the view under a bare `@attribute`, so a grant's condition reads
 it by name, and the role file says what a tenant's administrator sees of a person whose
@@ -4990,9 +5028,11 @@ identities list. The lists are published like any view
 (section 14): a role given, a person created or disabled, or an invitation written
 through the generated methods reaches the pages that have a tenant's list open.
 
-What a request of these lists reads. The people's list, the roles held and the identities
-read the tenant's memberships and then the account of each person: one row of the users
-table, found by its key, since a membership names its person by the id of their account.
+What a request of these lists reads. The people's list and the identities find who holds
+something in the tenant in the table of each tenant's people (`CrewDomainUsers`), the
+roles held read the tenant's memberships, and each then reads the account of each person:
+one row of the users table, found by its key, since a row of either table names its
+person by the id of their account.
 The identities and the invitations are read from two indexes of the Auth's schema that
 carry the columns the lists show (the identities by user, the mail links by tenant, newest
 first). The database joins before it cuts the page, so the cost follows the size of the
@@ -5002,18 +5042,21 @@ The lists were measured on Cloud Spanner over 1.07 million users in 2,200 tenant
 2026-11-15, on the smallest instance (100 processing units). A first page of people took
 12 ms for a tenant of 100, 18 ms for 500, 89 ms for 5,000 and 0.75 s for 50,000, and a
 count about the same; the roles held 10 ms, 34 ms, 0.1 s and 0.8 s; the identities 0.17 s
-for a tenant of 100 and 2 s for 50,000. Each reads the tenant's memberships and one
-account row per person: no request reads the users table whole, and the rows read are
+for a tenant of 100 and 2 s for 50,000. Each read the tenant's memberships and one
+account row per person: no request read the users table whole, and the rows read were
 those of the tenant, at any size of the application. (Read through an index by username,
 when a membership named its person by username, the people took 0.45 s at 50,000 and the
 roles and identities longer.) The invitations read their own page from the index (26 rows
-at any size). The lists were measured again on 2026-11-30 as they now stand, each row
-saying what the person holds and who manages the account, on an instance of the same
+at any size). The lists were measured again on 2026-11-30, as they stood before the
+library kept the table of each tenant's people, each row saying what the person holds
+and who manages the account, on an instance of the same
 size: 12,000 accounts, 32,000 memberships, 23,000 places in 442 groups and 20,500 roles
 held on records, read for a tenant of 2,020 people. A first page of the tenant's people
 read 14,291 rows and answered in 0.1 s, its identities 8,675 rows in 0.8 s and the roles
 held 4,061 rows in under 0.1 s; a first page of the whole application's accounts read
-72,191 rows in 2.6 s. Each time is the median of five requests, timed in the application
+72,191 rows in 2.6 s (59,124 of them every group's role and its group, read once for each
+account of the page; the page has since read, for each account, the roles of that
+person's own groups alone). Each time is the median of five requests, timed in the application
 running in the cloud beside the database; the slowest of the five, where the database
 planned the statement afresh, took up to six seconds.
 Three costs are worth knowing. A filter on one of the person's facts (`heldElsewhere`,
@@ -5025,11 +5068,16 @@ together with the period the check tests, and the person's identities besides fo
 manages them; seconds at 50,000 people on 2026-11-15, when the facts were two such
 reads, and 0.8 s and 39,079 rows for the tenant of 2,020 on 2026-11-30, filtered by
 `managedHere`; a condition on a field costs them for the page's rows alone). The whole
-application's two lists pay the same for each account:
-sorted or filtered by `managedByTenant`, `managingTenant` or `managingTenantName`, or read
-under a grant whose condition reads one of them, they make those index reads for every
-account of the application (12.6 s and 347,527 rows over the 12,000 accounts on
-2026-11-30, sorted by `managingTenant`). A reader who lists a tenant's own people reads
+application's lists that say who manages an account (the accounts, their sign-in
+identities, their sessions and their tokens) work it out from one read of each kind of
+row the person holds: their memberships, their places in groups, their roles on records
+and their identities, each found by the user. A page that is neither sorted nor filtered
+by it needs those reads for the accounts of the page alone (the first page of the
+accounts on 2026-11-30 made them for its 26). Sorted or filtered by `managedByTenant`,
+`managingTenant` or `managingTenantName`, or read under a grant whose condition reads one
+of them, a list makes them for every account of the application. (On 2026-11-30, when the
+fact was asked of each tenant a person belonged to, eleven checks a tenant, the accounts
+sorted by `managingTenant` took 12.6 s and read 347,527 rows over the 12,000 accounts.) A reader who lists a tenant's own people reads
 the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
 filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
@@ -5042,7 +5090,7 @@ three indexes by user, or with them as they stood before they stored the period
 (`StartsAt`, `EndsAt`), is refused nothing, since no statement names an index, and may
 pay for it on these lists: on a database just loaded, with the indexes as they stood
 before, the second page of the people of the tenant of 2,020 read 1,390,806 rows, where
-it reads 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
+it read 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
 `ANALYZE` (section 9): on the same database, loaded and not yet analyzed, the audit log
 filtered by one act read all 102,040 rows of its table for one page (0.7 s, against 318
 rows and 4 ms afterwards), and the roles one person holds read the tenant's 2,020
@@ -5552,9 +5600,14 @@ grants each like any resource.
   resource that holds an account's id, by a foreign key to the users table or by
   `@enumerate(CrewSessionUsers)`, gets a name field read from it (`userId` gives
   `userName`), shown to a reader who holds List on `username` there, asked for the whole
-  application. A tenant's roles hold nothing for the whole application, so a tenant's
-  record that should show a person to the tenant's own people picks from the tenant's
-  list (`@enumerate(CrewSectorUsers)`), whose name is granted in the tenant.
+  application. The username is personal data, so that name field is too: a filter by
+  `userName` travels in the request's body, and a list page keeps it in its history
+  entry, never in its address. The name a tenant's list shows a person by
+  (`displayName`) is the username of a person with no name, so it and the name fields
+  read from it are personal data too. A tenant's roles hold nothing for the whole
+  application, so a tenant's record that should show a person to the tenant's own people
+  picks from the tenant's list (`@enumerate(CrewSectorUsers)`), whose name is granted in
+  the tenant.
   `CrewListedUsers` declares no name: a field that should show the username points at
   `CrewSessionUsers`.
 - `CrewListedIdentities` is the sign-in identities with who manages each account,
@@ -5576,7 +5629,21 @@ grants each like any resource.
   own list, stays. A session's `userId` points at the list of the accounts
   (`CrewListedUsers`), which is what opens the account from a session's row. Where the
   schema holds no memberships table the accounts' list is `CrewSessionUsers` itself, the
-  session's `userId` points at nothing, and its row opens nothing.
+  session's `userId` points at nothing, and its row opens nothing. Where the application
+  has a tenant record a row also says who manages the session's account
+  (`managedByTenant`, `managingTenant`), as the accounts' list does; a session that names
+  no account is managed by no tenant.
+- `CrewListedTokens` is the tokens as a page lists them: what the token is, the outlet it
+  opens, its name or its client, when it was issued, when it expires, when it was last
+  used, and whether it is live. `live` says the token is neither revoked nor expired; it
+  judges the token alone, and a request is also refused where the token's account is
+  disabled or gone. The list of API keys under an account lists it, it filters by `id`,
+  `userId`, `live` and `createdAt`, and the method that revokes a token names its token by
+  its row. `CrewSessionTokens`, the tokens table's own list, stays. Neither carries the
+  token or its hash. Where the application has a tenant record a row also says who
+  manages the token's account (`managedByTenant`, `managingTenant`), as the accounts' list
+  does, so a role file can keep the whole application's revoke to the accounts no tenant
+  manages.
 - `CrewListedMailLinks` is the mailed links as a page lists them: the link's columns, its state
   (open, accepted, withdrawn, expired, not mailed), the sender's name, and whether the invitation
   makes a tenant.
@@ -5605,10 +5672,12 @@ the acts done in one tenant. Both are computed resources: the rows come from the
 and the three texts a person reads (`who`, `what`, `doneTo`) are written by the library as
 each row is read. A role file grants each as it grants any list, and the Audit log page
 draws it, newest first. A list filters by the time, the act, the username of the person
-who acted, the name of whom or what it was done to, and the role. A filter that matches
-part of a text (starts with, ends with, contains) is applied to the rows in memory, so on
-a long log it reads every row the other filters admit. It is not filtered or sorted by the
-three texts, which no column holds, and it shows no total. Both lists are read only.
+who acted, the name of whom or what it was done to, and the role. The username of the
+person who acted and the name of whom or what it was done to are personal data: a filter
+by either travels in the request's body. A filter that matches part of a text (starts
+with, ends with, contains) is applied to the rows in memory, so on a long log it reads
+every row the other filters admit. It is not filtered or sorted by the three texts, which
+no column holds, and it shows no total. Both lists are read only.
 
 **The custom roles' grants.** `CrewListedRoleGrants` is the custom roles' grants as the
 store holds them, each with `skipped`: empty for a grant its role holds, and for one the
@@ -5830,6 +5899,8 @@ every policy store's schema holds it).
   order, the password first.
 - A token is revoked with the rest of its device authorization; a token that is expired
   or already revoked is not found (404).
+- Revoking all of a person's tokens revokes each that is not revoked already, the expired
+  among them, and writes one audit record; for a person who holds none it does nothing.
 - A role is assigned in the global scope, in one domain, or in every domain, and must
   exist there: a default role of the role file, or a custom role, which is read in the
   caller's transaction. A membership committed by a method reaches the permission engine
@@ -6511,11 +6582,12 @@ description (`zz_gen_api.ts`) carries an `identity` block beside its resources a
 methods: for each Auth whose management the outlet serves, the Auth's name and label,
 the tenant record's name where the application has one, and a side for each scope
 (`global`, the whole application's; `domain`, a tenant's) that names the lists by what
-each holds (`users`, `roles`, `rolesToGive` (the list a role is picked from by the methods that give one), `identities`, `signInWays`, `invitations`, and for the whole application
+each holds (`users`, `roles`, `rolesToGive` (the list a role is picked from by the methods that give one), `identities`, `signInWays`, `invitations`, `tokens` (named where a machine outlet takes the auth's tokens (`Tokens`)), and for the whole application
 `sessions`, `signInAttempts`, `signInMethods`, `signUpRoles` and, for the Auth a tenant is made through, `invitedTenants`) and the methods by what each does (`invite`,
 `withdrawInvitation`, `resendInvitation`, `assignRole`, `removeRole`, `disable`, `enable`, `delete`,
 `rename`, `setEmail`, `sendPasswordResetLink`, `requirePasswordChange`,
-`endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`, `removePassword`, and for
+`endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`, `removePassword`, `revokeToken` and
+`revokeUserTokens` (named where a machine outlet takes the auth's tokens (`Tokens`)), and for
 the whole application `endSession`, `unlockSignIn`, `openSignUp`, `makeInviteOnly`, `setSelfServiceReset`, `inviteTenant` and `withdrawInvitedTenant`). The names differ in every application
 (`CrewSectorUsers`, `DisableCrewSectorUser`); the keys do not. A side names only
 what the outlet serves, so a method the Auth's shape leaves out, or a list the schema has
@@ -7254,7 +7326,7 @@ record (Staff and Project here):
 | `TakeStaffRoleOnProject` | takes it away |
 | `GiveStaffGroupRoleOnProject` | gives a group kept in the tenant a role on one project (where the auth keeps groups) |
 | `TakeStaffGroupRoleOnProject` | takes it away |
-| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address |
+| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address. The name is personal data, a person's being their username where they have no name: a filter by it travels in the request's body |
 | `StaffProjectRoles` | the roles the give dialogs pick from: the roles held on projects that the caller could give with the method, on the project, asked as `recordId:eq:<key>,method:eq:GiveStaffRoleOnProject` |
 
 Each method names the project by `@target`, so a caller who cannot reach the project

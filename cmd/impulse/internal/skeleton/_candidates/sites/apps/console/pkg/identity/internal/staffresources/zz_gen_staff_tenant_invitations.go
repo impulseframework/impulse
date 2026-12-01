@@ -28,7 +28,7 @@ func (StaffTenantInvitation) DefaultConfig() resource.Config {
 type staffTenantInvitationRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	DomainID        string        `json:"domainId"`
-	Email           string        `json:"email"`
+	Email           string        `json:"email"           pii:"true"`
 	Name            *string       `json:"name"`
 	RoleNames       []string      `json:"roleNames"`
 	InvitedByUserID *impulse.UUID `json:"invitedByUserId"`

@@ -46,7 +46,7 @@ type (
 		DomainID string `spanner:"DomainId" index:"true"`
 		// @primarykey
 		UserID   impulse.UUID `spanner:"UserId"   index:"true"`
-		Username string       `spanner:"Username" index:"true"`
+		Username string       `spanner:"Username" index:"true" conditions:"pii"`
 		// @primarykey
 		// @attribute(role)
 		// @roleOf(Members)

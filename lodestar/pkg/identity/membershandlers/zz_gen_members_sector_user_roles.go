@@ -22,7 +22,7 @@ func (h *Handlers) MembersSectorUserRoles() http.HandlerFunc {
 	type membersSectorUserRole struct {
 		DomainID    string       `json:"domainId"    index:"true"`
 		UserID      impulse.UUID `json:"userId"      index:"true" perm:"-"`
-		Username    string       `json:"username"    index:"true"`
+		Username    string       `json:"username"    index:"true" pii:"true"`
 		Role        string       `json:"role"        index:"true" perm:"-"`
 		EveryDomain bool         `json:"everyDomain" index:"true"`
 		CreatedAt   time.Time    `json:"createdAt"`
@@ -133,7 +133,7 @@ func (h *Handlers) MembersSectorUserRole() http.HandlerFunc {
 	type response struct {
 		DomainID    string       `json:"domainId"`
 		UserID      impulse.UUID `json:"userId"      index:"true" perm:"-"`
-		Username    string       `json:"username"`
+		Username    string       `json:"username"    pii:"true"`
 		Role        string       `json:"role"        index:"true" perm:"-"`
 		EveryDomain bool         `json:"everyDomain"`
 		CreatedAt   time.Time    `json:"createdAt"`
