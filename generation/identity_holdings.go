@@ -24,10 +24,10 @@ import (
 //     application's is a view beside the users table (<Auth>ListedUser), which the whole
 //     application's methods name a person by;
 //   - who manages each account, where the application has a tenant record: the accounts'
-//     view says whether a tenant does and which (managedByTenant, managingTenant), read as
-//     a tenant's list of its people reads managedHere (identity_lists.go), and the whole
-//     application's sign-in identities are a view beside the identities table that
-//     carries the same two (<Auth>ListedIdentity);
+//     view says whether a tenant does and which (managedByTenant, managingTenant),
+//     answering what a tenant's list of its people answers as managedHere
+//     (identity_lists.go), and the whole application's sign-in identities are a view
+//     beside the identities table that carries the same two (<Auth>ListedIdentity);
 //   - the roles a group holds, each with how many people lose it when the group stops
 //     holding it: a tenant's list carries the count, and the whole application's is a
 //     view beside the group roles table (<Auth>ListedGroupRole);

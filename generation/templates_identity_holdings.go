@@ -418,9 +418,9 @@ type (
 	// nothing anywhere else; otherwise the application's own administrators.
 	// ManagedByTenant (managedByTenant) says a {{ .TenantWord }} manages the account, and
 	// ManagingTenant (managingTenant) is that {{ .TenantWord }}'s key, empty where none does.
-	// They are read as each {{ .TenantWord }}'s own list reads ManagedHere ({{ .TenantUser }}), so
-	// the two always agree. A role file uses them to give the application's administrators
-	// the accounts no {{ .TenantWord }} manages (managedByTenant = false).
+	// They answer what each {{ .TenantWord }}'s own list answers as ManagedHere ({{ .TenantUser }}), so the
+	// two agree. A role file uses them to give the application's administrators the
+	// accounts no {{ .TenantWord }} manages (managedByTenant = false).
 	{{- if .TenantPicker }}
 	// ManagingTenant points to the {{ .TenantName }} record, so where the record marks its name a
 	// row carries that name beside the key (managingTenantName) for a reader who may list
