@@ -32,6 +32,7 @@ const sides: { name: string; auth: string; scope: 'global' | 'domain' }[] = [
   { name: "the crew's, for the whole service", auth: 'Crew', scope: 'global' },
   { name: "the crew's, for a sector", auth: 'Crew', scope: 'domain' },
   { name: "the members', for the whole service", auth: 'Members', scope: 'global' },
+  { name: "the members', for a sector", auth: 'Members', scope: 'domain' },
 ];
 
 /** Every list of a side's pages: each page's own, then the lists under a person's row. */
@@ -55,7 +56,7 @@ const sampleRows = (resource: Resource): RecordData[] => {
 };
 
 describe("the library's pages over an auth's generated management", () => {
-  it('are the accounts, groups, mailed links, sessions, failed sign-ins, audit log, sign-in methods and Break glass of the whole service, and the people, groups, invitations and audit log of a sector', () => {
+  it("are the accounts, groups, mailed links, sessions, failed sign-ins, audit log, sign-in methods and Break glass of the whole service, the people, groups, invitations and audit log of a sector, and the people, invitations and audit log of a sector's members", () => {
     const routes = (auth: string, scope: 'global' | 'domain'): (string | undefined)[] =>
       identityPages(apiDescriptor, resourceMeta, { auth, scope }).map((page) => page.routeData.route);
 
@@ -91,6 +92,13 @@ describe("the library's pages over an auth's generated management", () => {
       'members-audit-log',
       'members-sign-in',
     ]);
+    // A sector's side of the members, for the Marshal of the sector that manages a member's
+    // account: its Groups page lists nothing, so it has no configuration here either.
+    expect(routes('Members', 'domain')).toEqual([
+      'sectors/:sectorID/members-people',
+      'sectors/:sectorID/members-invitations',
+      'sectors/:sectorID/members-audit-log',
+    ]);
   });
 
   it("keep the Groups entry in the members' menu, with a page that lists nothing: the directory's groups do that job", () => {
@@ -107,6 +115,16 @@ describe("the library's pages over an auth's generated management", () => {
     // The description names the directory, in the words its sign-in button carries.
     const members = (apiDescriptor.identity ?? []).find((identity) => identity.auth === 'Members');
     expect(members?.rolesFrom).toBe('Company directory');
+  });
+
+  it("give a sector's menu the members' People, Groups, Invitations and Audit log, in that order", () => {
+    const entries = identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' });
+    expect(entries.map((entry) => [entry.label, entry.route])).toEqual([
+      ['People', ['sectors/:sectorID/members-people']],
+      ['Groups', ['sectors/:sectorID/members-groups']],
+      ['Invitations', ['sectors/:sectorID/members-invitations']],
+      ['Audit log', ['sectors/:sectorID/members-audit-log']],
+    ]);
   });
 
   it("offer nothing on the members' pages that gives or takes a role or invites a person: a directory writes the members' roles", () => {
@@ -136,6 +154,42 @@ describe("the library's pages over an auth's generated management", () => {
         Methods.UnlockMembersSignIn,
       ].sort(),
     );
+  });
+
+  it("offer on a sector's members pages the ten acts on a member's account, and list under a member the roles held here, the sign-in identities and the live sessions", () => {
+    // The Sector Marshal holds each of the ten for the members the sector manages; the
+    // pages present what the description names, and nothing gives or takes a role.
+    const pages = identityPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' });
+    const presented = new Set(
+      lists(pages).flatMap((list) =>
+        [...((list.rowMethods || []) as MethodPresentation[]), ...(list.listMethods ?? [])].map(
+          (presentation) => presentation.method,
+        ),
+      ),
+    );
+
+    expect([...presented].sort()).toEqual(
+      [
+        Methods.DeleteMembersSectorUser,
+        Methods.DisableMembersSectorUser,
+        Methods.EnableMembersSectorUser,
+        Methods.EndMembersSectorSession,
+        Methods.EndMembersSectorUserSessions,
+        Methods.RenameMembersSectorUser,
+        Methods.RevokeMembersSectorUserTrustedDevices,
+        Methods.SetMembersSectorUserEmail,
+        Methods.SetMembersSectorUserName,
+        Methods.UnlinkMembersSectorSessionIdentity,
+      ].sort(),
+    );
+    const children = (pages[0]?.relatedConfigs as ListViewConfig[] | undefined) ?? [];
+    expect(children.map((child) => child.title)).toEqual(['Roles held here', 'Sign-in identities', 'Live sessions']);
+  });
+
+  it("head the People lists of a sector's two sides by their auth: the crew's and the members'", () => {
+    const people = (auth: string): string | undefined =>
+      (identityPages(apiDescriptor, resourceMeta, { auth, scope: 'domain' })[0]?.parentConfig as ListViewConfig)?.title;
+    expect([people('Crew'), people('Members')]).toEqual(['Crew people', 'Members people']);
   });
 
   it("offer Remove password on a crew member's page above the ways they sign in, only where the server lists a password and an identity that counts, and none on a member's, who holds no password", () => {

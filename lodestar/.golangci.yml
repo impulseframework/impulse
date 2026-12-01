@@ -166,6 +166,7 @@ linters:
           TestChangeRecordTenant|\
           TestDeleteCascade_takesWhatIsUnder|TestDeleteCascade_byAnotherColumnAndUnderItsOwnKind|\
           TestManagedAccountSectorMethods|TestManagedAccountApplicationMethods|\
+          TestManagedMemberApplicationMethods|TestManagedMemberSectorMethods|\
           TestMethodRequestFieldsNoTarget|TestMethodRequestFieldsList|TestMethodRequestFieldsTarget|\
           TestRoleRemovalWarning|\
           TestRowsOfWrites|\
