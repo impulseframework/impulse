@@ -976,11 +976,19 @@ roles and clearing a lockout name no account's row and stay Headquarters' whoeve
 the account. Two things follow: a role Headquarters
 gives for the whole fleet, or in a second sector, makes the account of a person who
 signs in through no sector's directory the fleet's to manage; and the last thing
-it takes from a person leaves the account standing, holding nothing. The members' accounts are Headquarters' to change, all of them,
-whoever the list says manages each: a client's roles are their company directory's,
-held for the whole fleet or in every sector, and no sector's role holds a method on
-a member's account, so under the condition a member who signs in through a sector's
-directory would have nobody to manage the account. Those grants carry no condition.
+it takes from a person leaves the account standing, holding nothing. The members' accounts
+follow the same rule. Headquarters holds the methods that change a member's account, end
+one of their sessions or all of them, forget their remembered browsers or unlink a sign-in
+identity only for the accounts no sector manages (`managedByTenant = false`), and the
+Sector Marshal holds the sector's method for each (`disable-members-sector-user` and the
+rest, under the sector's address) for the members the sector manages
+(`managedHere = true`), of whom alone it reads the account, the sign-in identities and the
+sessions. A client's roles are their company directory's, held for the whole fleet or in
+every sector, so a sector manages a member's account in one case: the member signs in
+through the sector's directory. In the seeded world that is every client who has signed
+in: the members sign in through the fleet's Workspace alone, and the seed makes it
+Cinder's directory, so Cinder's Marshal changes their accounts and Headquarters changes
+none of them. Clearing a member's lockout names no account's row and stays Headquarters'.
 
 Lodestar has a tenant record, so the generated management also declares, per auth, the
 lists a sector keeps of the auth's people. An account is one row for the whole
@@ -1003,15 +1011,23 @@ The role file says what a sector sees with them. The Sector Marshal holds all th
 lists, and sees a person's name, their address and whether the account is disabled, and
 the rest of the account only where the sector manages it (`managedHere = true`); the
 Dispatcher sees the sector's own crew, the rows whose role the sector itself gave
-(`everyDomain = false`). A role given or a person's name changed through the generated
-methods reaches the open lists: the views' record is part of the application's live
+(`everyDomain = false`). Of the sector's members the Marshal holds the people, their
+sign-in identities and their sessions (`members-sector-users`, `members-sector-identities`,
+`members-sector-sessions`) for the accounts the sector manages alone, each under
+`managedHere = true`. A role given or a person's name changed through the generated methods
+reaches the open lists: the views' record is part of the application's live
 derivations. A sector changes its people through the methods the management writes
 beside the lists (`invite-crew-sector-user`, `assign-crew-sector-role`,
 `remove-crew-sector-role` and the account methods), each run against a row of the
 sector's lists, so a grant's condition decides row by row: the Sector Marshal disables a
 person whose account the sector manages and nobody else, and gives every role but its
 own. The sector's People, Invitations and Audit log pages ("Sector crew", under the
-sector's URL) are built by the library from the same description.
+sector's URL) are built by the library from the same description. The same pages over the
+sector's members stand beside them, in a group of their own in the sector's People menu
+(Members): People lists the members the sector manages, each with their roles, sign-in
+identities and live sessions, Groups says that the company directory decides the members'
+roles, and Audit log lists what was done to a member from the sector. The two sets are told
+apart by their headings ("Crew people", "Members people"), as the whole service's are.
 
 Who may enter a sector is the sector record's declaration, data of the application
 rather than deploy configuration: the sector's directory (`SectorDirectory`, one row at

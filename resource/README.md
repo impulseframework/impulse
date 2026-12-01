@@ -4980,7 +4980,10 @@ wrote one itself with the store's `LinkIdentity`) is managed by both, and `manag
 is true on both rows. On the whole application's side `managedByTenant` says a tenant
 manages the account and `managingTenant` which, and Lodestar's Headquarters holds each
 of the crew's account methods, revoke one token, revoke all of a person's tokens and end
-one session among them, under `managedByTenant = false`.
+one session among them, under `managedByTenant = false`, and each account method of the
+members, whose management its console serves too, under the same condition. Its Sector
+Marshal holds the sector's method for each, the crew's and the members', under
+`managedHere = true`.
 
 Each fact is a column of the view under a bare `@attribute`, so a grant's condition reads
 it by name, and the role file says what a tenant's administrator sees of a person whose

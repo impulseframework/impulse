@@ -192,6 +192,14 @@ export const routes: Routes = [
         //
         // Demonstrates: auth.generated-identity, auth.identity-pages, list.row-methods, method.rehearsal.
         ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' }),
+        // The same pages over the sector's side of the members' management, for the Marshal
+        // of the sector that manages a member's account: the members the sector manages,
+        // with their roles, sign-in identities and live sessions under each, a Groups page
+        // that says the company directory decides their roles, and the sector's audit log.
+        // The role file's conditions decide which members the Marshal sees and acts on.
+        //
+        // Demonstrates: auth.generated-identity, auth.identity-pages.
+        ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' }),
       ]),
       { path: '**', redirectTo: 'dashboard' },
     ],
