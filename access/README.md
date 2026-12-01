@@ -33,7 +33,7 @@ go get github.com/impulseframework/impulse/access
 
 ## Policy Stores
 
-Each store owns eight tables named `{Prefix}{Store}{Roles|UserRoles|RoleGrants|Groups|GroupMembers|GroupRoles|RecordUserRoles|RecordGroupRoles}` — defaults yield `AccessRoles`, `AccessUserRoles`, `AccessRoleGrants`, `AccessGroups`, `AccessGroupMembers`, `AccessGroupRoles`, `AccessRecordUserRoles`, `AccessRecordGroupRoles`. Applications with several independent permission stores in one database give each a store name (`WithStore("AdminPortal")` → `AccessAdminPortalRoles`, ...); separate tables make cross-store leakage structurally impossible.
+Each store owns nine tables named `{Prefix}{Store}{Roles|UserRoles|RoleGrants|Groups|GroupMembers|GroupRoles|RecordUserRoles|RecordGroupRoles|DomainUsers}` — defaults yield `AccessRoles`, `AccessUserRoles`, `AccessRoleGrants`, `AccessGroups`, `AccessGroupMembers`, `AccessGroupRoles`, `AccessRecordUserRoles`, `AccessRecordGroupRoles`, `AccessDomainUsers`. Applications with several independent permission stores in one database give each a store name (`WithStore("AdminPortal")` → `AccessAdminPortalRoles`, ...); separate tables make cross-store leakage structurally impossible.
 
 The tables hold what is written at run time: custom roles, their grants, role memberships, and the groups of people with their members and the roles they hold. The release's default roles have no rows. Each row records where it is held in its own columns, never in a distinguished domain value: `Kind` is `global`, `domain` or `every` and is checked in the database, `DomainId` carries the tenant's id on a `domain` row and is empty otherwise, and `Axis` is the empty string on every row today. Any tenant name is therefore ordinary data.
 
@@ -47,10 +47,31 @@ The `access.Store` interface the two subpackages implement is sealed: only this 
 - `Groups` holds the groups of people, each under an id the access package generates, with where it is kept (`Kind` is `global` or `domain`, checked in the database: no group is kept in every domain), its name and its description. A unique index (`{Prefix}{Store}GroupsByName`) holds a name to one group where the group is kept.
 - `GroupMembers` holds the people in each group and `GroupRoles` the roles each group holds, a role named by name alone as a membership names it (`InsertCustomGroupRole` reads a custom role's row as `InsertCustomUserRole` does). Both reference their group (a foreign key in both stores), and `DeleteGroup` deletes a group with its members and the roles it holds, in one transaction. A grant written to a role, or a person or a role given to a group, that was deleted at that moment is not written, and the caller is told the role or the group does not exist. An index led by the user (`{Prefix}{Store}GroupMembersByUserId`) serves the groups a person is in, and one led by where a role is held (`{Prefix}{Store}GroupRolesByScope`) serves the group roles held in one tenant.
 - `RecordUserRoles` and `RecordGroupRoles` hold the roles held on one record, a person's and a group's, each with its period (see Roles held on one record).
+- `<prefix>DomainUsers` holds one row for each way a user belongs to a domain, with the period that way counts in. Every write of a role, a place in a group, a group's role and a role on a record writes it in the same transaction, so who a domain's users are is one read by key. An application that writes one of those rows itself, past the store, writes this row with it (`access.DomainUserOf`).
 - `ReadPolicy` reads the custom roles, their grants, the memberships, the groups with their members and roles, and the roles held on records, with one consistent view of the store, for the snapshot to compile.
 - Inserting an existing row and deleting an absent one are no-ops, and list results are sorted.
 
 The library never runs DDL — applications own their schema lifecycle. `DDL()` returns the canonical schema rendered with the configured names; copy it into your migration file. The library's own test suites execute exactly these statements, so the shipped DDL is the tested DDL.
+
+The table of each domain's users, as `DDL()` renders it for Spanner with the default names. Its key leads with the domain and then the user, the order its readers ask in; a part of the key a way does not use is the empty string. Its one index, led by the group, serves the writes that follow a group.
+
+```sql
+CREATE TABLE AccessDomainUsers (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  UserId STRING(320) NOT NULL,
+  GroupId STRING(36) NOT NULL,
+  Role STRING(128) NOT NULL,
+  Resource STRING(128) NOT NULL,
+  RecordId STRING(MAX) NOT NULL,
+  StartsAt TIMESTAMP,
+  EndsAt TIMESTAMP,
+  CONSTRAINT AccessDomainUsersKind CHECK (Kind IN ('domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
+
+CREATE INDEX AccessDomainUsersByGroupId ON AccessDomainUsers (GroupId, UserId);
+```
 
 ### PostgreSQL
 

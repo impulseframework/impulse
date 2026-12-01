@@ -7,6 +7,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/access/internal/storetest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
@@ -69,6 +70,38 @@ func TestStore_conformance_namedStore(t *testing.T) {
 
 	store, database := prepareStore(ctx, t, WithStore("AdminPortal"))
 	storetest.Run(t, store, roleWriter(database, store))
+}
+
+// TestStore_domainUsers runs the shared sequence of the table of each domain's users on
+// Spanner, reading the table straight from the database.
+func TestStore_domainUsers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, database := prepareStore(ctx, t)
+	storetest.RunDomainUsers(t, store, func(t *testing.T) []access.DomainUser {
+		t.Helper()
+		iter := database.Single().Query(t.Context(), spanner.Statement{SQL: "SELECT Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId, StartsAt, EndsAt FROM " + store.names.domainUsers})
+		defer iter.Stop()
+		var rows []access.DomainUser
+		for {
+			row, err := iter.Next()
+			if errors.Is(err, iterator.Done) {
+				return rows
+			}
+			if err != nil {
+				t.Fatalf("read the domain users: %v", err)
+			}
+			var r access.DomainUser
+			var user, group, role string
+			var start, end spanner.NullTime
+			if err := row.Columns(&r.Kind, &r.Axis, &r.Domain, &user, &group, &role, &r.Resource, &r.Record, &start, &end); err != nil {
+				t.Fatalf("read the domain users: %v", err)
+			}
+			r.User, r.Group, r.Role, r.Period = accesstypes.User(user), accesstypes.Group(group), accesstypes.Role(role), periodOf(start, end)
+			rows = append(rows, r)
+		}
+	})
 }
 
 // TestStore_auditRecords runs the shared audit phase on Spanner: the store named the
@@ -277,6 +310,14 @@ func TestDDL_keys(t *testing.T) {
 			"PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, GroupId)",
 		}},
 		{name: "a group's roles on records by group", stmt: 13, want: []string{"CREATE INDEX AccessRecordGroupRolesByGroupId ON AccessRecordGroupRoles (GroupId)"}},
+		{name: "a domain's users lead with the domain, then the user", stmt: 14, want: []string{
+			"CREATE TABLE AccessDomainUsers (",
+			"UserId STRING(320) NOT NULL", "GroupId STRING(36) NOT NULL", "Role STRING(128) NOT NULL",
+			"Resource STRING(128) NOT NULL", "RecordId STRING(MAX) NOT NULL", "StartsAt TIMESTAMP,", "EndsAt TIMESTAMP,",
+			"CONSTRAINT AccessDomainUsersKind CHECK (Kind IN ('domain', 'every'))",
+			"PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId)",
+		}},
+		{name: "a domain's users by group", stmt: 15, want: []string{"CREATE INDEX AccessDomainUsersByGroupId ON AccessDomainUsers (GroupId, UserId)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

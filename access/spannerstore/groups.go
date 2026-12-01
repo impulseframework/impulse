@@ -3,6 +3,7 @@ package spannerstore
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
@@ -64,6 +65,7 @@ func newGroupStatements(n *tableNames) groupStatements {
 			fmt.Sprintf("DELETE FROM %s WHERE GroupId = @group", n.groupMembers),
 			fmt.Sprintf("DELETE FROM %s WHERE GroupId = @group", n.groupRoles),
 			fmt.Sprintf("DELETE FROM %s WHERE GroupId = @group", n.recordGroupRoles),
+			fmt.Sprintf("DELETE FROM %s WHERE GroupId = @group", n.domainUsers),
 		},
 		group: fmt.Sprintf("SELECT Id, Kind, Axis, DomainId, Name, Description FROM %s WHERE Id = @group", n.groups),
 		listGroups: fmt.Sprintf("SELECT Id, Kind, Axis, DomainId, Name, Description FROM %s@{FORCE_INDEX=%s} WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain ORDER BY Name",
@@ -241,8 +243,8 @@ func (s *Store) SetGroupDescription(ctx context.Context, group accesstypes.Group
 }
 
 // DeleteGroup deletes the group with its members and the roles it holds, in a tenant and
-// on records, in one transaction, whatever their periods, and reports whether the group
-// was there.
+// on records, and its rows of the table of each domain's users, in one transaction,
+// whatever their periods, and reports whether the group was there.
 func (s *Store) DeleteGroup(ctx context.Context, group accesstypes.Group) (bool, error) {
 	params := map[string]any{paramGroup: string(group)}
 	var deleted bool
@@ -329,12 +331,15 @@ func (s *Store) queryGroups(ctx context.Context, stmt spanner.Statement) ([]poli
 // InsertGroupMember gives one person's place in a group its period: the person
 // is added where they are not in the group, and their place given the new
 // period where they are. The group's row must exist: it is read first, and where
-// it is not there policy.ErrNoGroup is wrapped and nothing is written.
+// it is not there policy.ErrNoGroup is wrapped and nothing is written. The place's
+// rows of the table of each domain's users are written with it, worked out from
+// where the group is kept and, for an application-wide group, the roles it holds,
+// read in the same transaction.
 func (s *Store) InsertGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User, period accesstypes.Period) error {
 	return s.assign(ctx, s.names.groupMembers,
 		[]string{colGroupID, colUser},
 		spanner.Key{string(group), string(user)},
-		period, []requirement{s.groupHeld(group)}, nil, "spannertxn.Serializable() assign group member")
+		period, []requirement{s.groupHeld(group)}, s.placeDomainUsers(group, user, period), nil, "spannertxn.Serializable() assign group member")
 }
 
 // groupHeld is the requirement of a group's member or role: the group's row. Where it
@@ -352,12 +357,24 @@ func (s *Store) groupHeld(group accesstypes.Group) requirement {
 	}
 }
 
-// DeleteGroupMember removes one person from a group; removing one who is not
-// there is a no-op.
+// DeleteGroupMember removes one person from a group, with the place's rows of the table
+// of each domain's users, which it reads by the table's index led by the group; removing
+// one who is not there is a no-op.
 func (s *Store) DeleteGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User) error {
-	m := spanner.Delete(s.names.groupMembers, spanner.Key{string(group), string(user)})
-	if _, err := s.client.Apply(ctx, []*spanner.Mutation{m}); err != nil {
-		return errors.Wrap(err, "spanner.Client.Apply() delete group member")
+	key := spanner.Key{string(group), string(user)}
+	_, err := spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
+		rows, err := s.readGroupDomainUsers(ctx, txn, key)
+		if err != nil {
+			return err
+		}
+		if err := txn.BufferWrite(append(s.deleteDomainUsers(rows), spanner.Delete(s.names.groupMembers, key))); err != nil {
+			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
+		}
+
+		return nil
+	})
+	if err != nil {
+		return errors.Wrap(err, "spannertxn.Serializable() delete group member")
 	}
 
 	return nil
@@ -396,23 +413,41 @@ func (s *Store) InsertCustomGroupRole(ctx context.Context, group accesstypes.Gro
 }
 
 // assignGroupRole writes one role a group holds in scope with its period once each
-// of needs is there.
+// of needs is there, and the role's rows of the table of each domain's users with it,
+// worked out from where the group is kept and, for an application-wide group, its
+// members, read in the same transaction.
 func (s *Store) assignGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role, period accesstypes.Period, needs []requirement) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
 	return s.assign(ctx, s.names.groupRoles,
 		[]string{colGroupID, colKind, colAxis, colDomain, colRole},
 		spanner.Key{string(group), kind, axis, domain, string(role)},
-		period, needs, nil, "spannertxn.Serializable() assign group role")
+		period, needs, s.groupRoleDomainUsers(group, scope, role, period), nil, "spannertxn.Serializable() assign group role")
 }
 
-// DeleteGroupRole removes one role a group holds in scope; removing one it
-// does not hold there is a no-op.
+// DeleteGroupRole removes one role a group holds in scope, with the role's rows of the
+// table of each domain's users: the group's rows, read by the table's index led by the
+// group, that name the role where it is held. Removing one it does not hold there is a
+// no-op.
 func (s *Store) DeleteGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
-	m := spanner.Delete(s.names.groupRoles, spanner.Key{string(group), kind, axis, domain, string(role)})
-	if _, err := s.client.Apply(ctx, []*spanner.Mutation{m}); err != nil {
-		return errors.Wrap(err, "spanner.Client.Apply() delete group role")
+	_, err := spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
+		rows, err := s.readGroupDomainUsers(ctx, txn, spanner.Key{string(group)})
+		if err != nil {
+			return err
+		}
+		rows = slices.DeleteFunc(rows, func(r policy.DomainUser) bool {
+			return r.Kind != kind || r.Axis != axis || r.Domain != domain || r.Role != role
+		})
+		m := spanner.Delete(s.names.groupRoles, spanner.Key{string(group), kind, axis, domain, string(role)})
+		if err := txn.BufferWrite(append(s.deleteDomainUsers(rows), m)); err != nil {
+			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
+		}
+
+		return nil
+	})
+	if err != nil {
+		return errors.Wrap(err, "spannertxn.Serializable() delete group role")
 	}
 
 	return nil
