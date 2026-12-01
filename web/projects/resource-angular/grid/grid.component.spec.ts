@@ -680,9 +680,9 @@ describe('a text cut short', () => {
       { callSign: 'Anvil 2', notes: 'None', cleared: false },
     ]);
     fixture.componentRef.setInput('columnDefs', [
-      { id: 'callSign' },
-      { id: 'notes', header: notesHeader },
-      { id: 'cleared' },
+      { id: 'callSign', wraps: false },
+      { id: 'notes', header: notesHeader, wraps: false },
+      { id: 'cleared', wraps: false },
     ]);
     fixture.detectChanges();
     element = fixture.nativeElement as HTMLElement;
@@ -1044,7 +1044,10 @@ describe('a text cut short', () => {
         { callSign: 'Anvil 1', state: lines },
         { callSign: 'Anvil 2', state: quiet },
       ]);
-      fixture.componentRef.setInput('columnDefs', [{ id: 'callSign' }, { id: 'state', lines: true }]);
+      fixture.componentRef.setInput('columnDefs', [
+        { id: 'callSign', wraps: false },
+        { id: 'state', lines: true, wraps: false },
+      ]);
       fixture.detectChanges();
     });
 
@@ -1166,58 +1169,36 @@ describe('a text cut short', () => {
     });
   });
 
-  it('a header cut short offers the whole header, and a header that fits offers nothing', async () => {
-    const cut = measured(header(1), 300, 96);
-    await pointerOnto(cut);
-    expect(tooltip()).toBe(notesHeader);
-    await pointerOff(cut);
+  it('a heading offers nothing, however it measures', async () => {
+    const heading = measured(header(1), 300, 96);
+    await pointerOnto(heading);
     expect(tooltip()).toBeNull();
 
-    await pointerOnto(measured(header(0), 60, 96));
-    expect(tooltip()).toBeNull();
-  });
-
-  it('a header cut short offers the whole header to the keyboard: its sort button is the tab stop', async () => {
-    measured(header(1), 300, 96);
-    const button = header(1).closest('button');
+    const button = heading.closest('button');
     expect(button).not.toBeNull();
     button?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    await nextFrame();
-    expect(tooltip()).toBe(notesHeader);
-
-    button?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-    await settle();
-    expect(tooltip()).toBeNull();
-
-    // A header that fits says nothing more when its button takes the focus.
-    measured(header(0), 60, 96);
-    header(0)
-      .closest('button')
-      ?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     await nextFrame();
     expect(tooltip()).toBeNull();
   });
 
   it('offers what the focus arrived on once the scroll that brings it into view is over, so that scroll does not close it', async () => {
-    measured(header(1), 300, 96);
-    const button = header(1).closest('button');
-    // The focus lands on a header out of view: the list scrolls it into view at once.
-    button?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    const cut = measured(cell(0, 1), 620, 180);
+    // The focus lands on a cell out of view: the list scrolls it into view at once.
+    cut.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     element.querySelector('.impulse-grid-scroll')?.dispatchEvent(new Event('scroll'));
     await nextFrame();
-    expect(tooltip()).toBe(notesHeader);
+    expect(tooltip()).toBe(notes);
   });
 
   it('offers nothing for a focus that has left before its frame came', async () => {
-    measured(header(1), 300, 96);
-    const button = header(1).closest('button');
-    button?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    button?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    const cut = measured(cell(0, 1), 620, 180);
+    cut.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    cut.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     await nextFrame();
     expect(tooltip()).toBeNull();
   });
 
-  it("offers an empty list's message whole where it is cut short, and nothing where it fits", async () => {
+  it("an empty list's sentence offers nothing, however it measures", async () => {
     const refusal = 'You do not have permission to see this list. The sector keeps its roster to its own marshal.';
     fixture.componentRef.setInput('rowData', []);
     fixture.componentRef.setInput('emptyMessage', refusal);
@@ -1226,12 +1207,45 @@ describe('a text cut short', () => {
     expect(words.textContent?.trim()).toBe(refusal);
 
     await pointerOnto(measured(words, 560, 296));
-    expect(tooltip()).toBe(refusal);
-    await pointerOff(words);
     expect(tooltip()).toBeNull();
+  });
 
-    await pointerOnto(measured(words, 280, 296));
-    expect(tooltip()).toBeNull();
+  describe('a column that wraps', () => {
+    /** The same columns, none of them marked not to wrap. */
+    const wrapping = [{ id: 'callSign' }, { id: 'notes', header: notesHeader }, { id: 'cleared' }];
+    /** The Tab key pressed with the focus somewhere on the page, outside the list. */
+    const tab = async (): Promise<void> => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      await settle();
+    };
+    /** The cells that are stops of the Tab key. */
+    const stops = (): HTMLElement[] => {
+      return Array.from(element.querySelectorAll<HTMLElement>('tr.impulse-row td[tabindex]'));
+    };
+
+    it('a cell of a column that wraps offers nothing and is no stop, however it measures', async () => {
+      fixture.componentRef.setInput('columnDefs', wrapping);
+      await settle();
+      const long = measured(cell(0, 1), 620, 180);
+      await pointerOnto(long);
+      expect(tooltip()).toBeNull();
+
+      await tab();
+      expect(stops()).toEqual([]);
+    });
+
+    it('a cell loses its stop when its column wraps again', async () => {
+      measured(cell(0, 1), 620, 180);
+      await tab();
+      expect(cell(0, 1).getAttribute('tabindex')).toBe('0');
+
+      fixture.componentRef.setInput('columnDefs', wrapping);
+      await settle();
+      measured(cell(0, 1), 620, 180);
+      await tab();
+      expect(cell(0, 1).hasAttribute('tabindex')).toBe(false);
+      expect(stops()).toEqual([]);
+    });
   });
 
   it('offers nothing for a cell that draws its value: the check of a yes is not a text', async () => {
@@ -1395,6 +1409,15 @@ describe('a column that opens its row', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       fixture.detectChanges();
     };
+
+    // A text is cut short only in a column marked not to wrap.
+    beforeEach(() => {
+      fixture.componentRef.setInput('columnDefs', [
+        { id: 'name', opensRow: true, wraps: false },
+        { id: 'notes', wraps: false },
+      ]);
+      fixture.detectChanges();
+    });
     /** Says how wide the text is and how wide the box that holds it, as a browser's layout would. */
     const measured = (text: HTMLElement, textWidth: number, boxWidth: number): HTMLElement => {
       Object.defineProperty(text, 'scrollWidth', { configurable: true, value: textWidth });
@@ -3570,7 +3593,7 @@ describe('a list and the width of its frame', () => {
             leave();
           }
           await listOfActs({});
-          expect(declares(['impulse-grid-table', 'td'], ['th', 'one-line'])).toContain('overflow-wrap: anywhere');
+          expect(declares(['impulse-grid-table', 'td'], ['one-line'])).toContain('overflow-wrap: anywhere');
           leave();
 
           await listOfActs({ wraps: false });
@@ -3582,6 +3605,15 @@ describe('a list and the width of its frame', () => {
             expect(reason.classList.contains('one-line')).toBe(false);
             expect(getComputedStyle(reason).whiteSpace).toBe('normal');
           }
+        });
+
+        it('wraps a heading as a cell, over a column marked not to wrap too', async () => {
+          await listOfActs({ wraps: false });
+          expect(getComputedStyle(headers()[0]).whiteSpace).toBe('normal');
+          const words = declares(['col-header']);
+          expect(words).toContain('overflow-wrap: anywhere');
+          expect(words).not.toMatch(/(^|[\s;])overflow:/);
+          expect(words).not.toContain('text-overflow');
         });
 
         it('moves none of the room a frame has left over by either option', async () => {
@@ -3865,6 +3897,8 @@ describe('a list and the width of its frame', () => {
       it('looks again for the cells the Tab key stops on once a font has arrived, since a text is cut or whole by its letters', async () => {
         await plain();
         frameIs(phone);
+        // A text is cut short only in a column marked not to wrap: the first is.
+        await hand('columnDefs', [{ ...columns[0], wraps: false }, ...columns.slice(1)]);
         const text = element.querySelector('tr.impulse-row td.data-col') as HTMLElement;
         let looks = 0;
         Object.defineProperty(text, 'scrollWidth', {

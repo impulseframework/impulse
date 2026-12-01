@@ -88,11 +88,11 @@ const EXPAND_COLUMN_WIDTH = 40;
 export const MIN_TEXT_COLUMN_WIDTH = 160;
 
 /**
- * The room a column keeps beyond what its widest content measures, in pixels. A text that
- * comes within a pixel of its box counts as cut short (CutShortTooltipDirective), and a
- * table whose cells share their lines keeps half a pixel of its width for its own edge, so
- * a column drawn at exactly what its content measures would not hold on one line what it
- * was measured for.
+ * The room a column keeps beyond what its widest content measures, in pixels. A table whose
+ * cells share their lines keeps half a pixel of its width for its own edge, so a text drawn
+ * in a column exactly as wide as it measures can come out a fraction of a pixel short: it
+ * would then go onto a second line, or in a column marked not to wrap count as cut short,
+ * where a text that comes within a pixel of its box does (CutShortTooltipDirective).
  */
 const SPARE_WIDTH = 2;
 
@@ -291,7 +291,7 @@ export const COMPANION_FILTER_HINT =
  * expansion is as before. A cell of words is drawn over as many lines as its words take. A
  * column marked not to wrap (`wraps: false`) draws its cells on one line, and a text wider
  * than the column is cut with an ellipsis and offered whole in a tooltip
- * (CutShortTooltipDirective); a header is one line, and is cut and offered the same way.
+ * (CutShortTooltipDirective). A header wraps as a cell of words does, whatever its column.
  *
  * A column is never squeezed under the narrowest it is drawn (`narrowestFor`): what its
  * heading and the values it has shown need, measured off what is drawn, and never more
@@ -746,9 +746,9 @@ export class AppGridComponent {
       look.observe(page.body, { attributes: true });
       // A font that arrives changes how wide every text is drawn. A list that waited for it
       // is read now, for the first time, and drawn; one that was read before is read again,
-      // and what a column needs only grows, so nothing a person has seen narrows. A text is
-      // cut or whole by its letters, so the cells the Tab key stops on are looked for again
-      // at the key's next press.
+      // and what a column needs only grows, so nothing a person has seen narrows. A text in a
+      // column marked not to wrap is cut or whole by its letters, so the cells the Tab key
+      // stops on, which are of such columns, are looked for again at the key's next press.
       const lettered = (): void => {
         this.measureColumns();
         this.cutShort()?.redrawn();
@@ -780,10 +780,11 @@ export class AppGridComponent {
       },
     });
 
-    // The cells whose text is cut short are stops of the Tab key, and which they are is
-    // looked for when the key is pressed, never when the list is drawn. The list says here
-    // that what it draws has changed, its rows or anything a width comes from, so that the
-    // next press looks again: nothing is read off the page for it.
+    // The cells of a column marked not to wrap whose text is cut short are stops of the Tab
+    // key, and which they are is looked for when the key is pressed, never when the list is
+    // drawn. The list says here that what it draws has changed, its rows, its columns or
+    // anything a width comes from, so that the next press looks again: nothing is read off
+    // the page for it.
     effect(() => {
       this.visibleRows();
       this.columnDefs();
