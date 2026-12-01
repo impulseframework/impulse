@@ -2,10 +2,12 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
@@ -28,8 +30,8 @@ import (
 // nobody else (managedHere = true). Without the condition north's administrator could
 // rename, disable or delete an account that also manages the application. The same
 // reasoning keeps the rest of the account to those people (managedHere = true): beyond
-// the name, the address and whether the account is disabled, its dates, the identities
-// they sign in with and how they sign in. A password reset link goes to everyone but a
+// the name, the address and whether the account is disabled, its dates, their API keys,
+// the identities they sign in with and how they sign in. A password reset link goes to everyone but a
 // person another tenant's directory manages (managedHere = true OR
 // managedByAnotherDirectory = false). A role held in every tenant is the application's
 // administrator's to take (everyDomain = false), and an invitation is withdrawn while it
@@ -53,6 +55,9 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantUsers", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantIdentities", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantIdentities", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantTokens", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantTokens", "managedHere = true")
+	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantSessionToken", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EnableStaffTenantUser", "managedHere = true")
 	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DeleteStaffTenantUser", "managedHere = true")
@@ -120,9 +125,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	if status, body := tenantPost(ctx, member, south, "disable-staff-tenant-user", map[string]any{"userId": ids["sam"]}); status != http.StatusNotFound {
 		t.Fatalf("north's administrator calling a method of south's: status %d, want 404: %s", status, body)
 	}
-	// One identity link each, written as a directory sign-in writes one.
-	links := map[string]string{}
-	linkRows := make([]*spanner.Mutation, 0, len(ids))
+	// One identity link each, written as a directory sign-in writes one, and one API key
+	// each, written as the application issues one.
+	links, keys := map[string]string{}, map[string]string{}
+	linkRows := make([]*spanner.Mutation, 0, 2*len(ids))
 	for name, userID := range ids {
 		id, err := impulse.NewUUID()
 		if err != nil {
@@ -132,6 +138,16 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		linkRows = append(linkRows, spanner.InsertMap("StaffSessionIdentities", map[string]any{
 			"Id": id.String(), "UserId": userID, "Method": "google", "Connection": "example.com", "Subject": "subject-of-" + name,
 			"EmailAtLink": name + "@example.com", "CreatedAt": spanner.CommitTimestamp, "LastUsedAt": spanner.CommitTimestamp,
+		}))
+		key, err := impulse.NewUUID()
+		if err != nil {
+			t.Fatalf("impulse.NewUUID() error = %v", err)
+		}
+		keys[name] = key.String()
+		hash := sha256.Sum256([]byte(key.String()))
+		linkRows = append(linkRows, spanner.InsertMap("StaffSessionTokens", map[string]any{
+			"Id": key.String(), "TokenHash": hash[:], "Kind": "application", "UserId": userID, "Outlet": "default", "Name": name + "'s script",
+			"CreatedAt": spanner.CommitTimestamp, "ExpiresAt": time.Now().Add(time.Hour),
 		}))
 	}
 	// And a second one for nora, of another directory account, so that she keeps a way in
@@ -145,7 +161,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		"EmailAtLink": "nora@example.com", "CreatedAt": spanner.CommitTimestamp, "LastUsedAt": spanner.CommitTimestamp,
 	}))
 	if _, err := s.db.Apply(ctx, linkRows); err != nil {
-		t.Fatalf("writing the identity links: %v", err)
+		t.Fatalf("writing the identity links and the keys: %v", err)
 	}
 
 	// The rest of a person's account is answered where north manages it: for nora alone.
@@ -153,8 +169,13 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// of the whole application, so the application's administrators manage her account,
 	// and its rest is not north's to read, as sam's is not. The identities a person signs
 	// in with are read under the same condition: north lists nora's, and no identity of
-	// the others, whose links it does not find.
+	// the others, whose links it does not find. So are the person's API keys: north lists
+	// nora's key, and no key of the others.
+	northsKeys := tenantRows(ctx, t, member, north, "staff-tenant-tokens")
 	for name, managed := range map[string]bool{"nora": true, "gail": false, "sam": false} {
+		if _, listed := northsKeys[keys[name]]; listed != managed {
+			t.Errorf("%s: north lists the person's API key = %v, want %v", name, listed, managed)
+		}
 		people := tenantRows(ctx, t, member, north, "staff-tenant-users")
 		for where, row := range map[string]map[string]any{
 			"list": people[ids[name]],
@@ -253,6 +274,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		{"require-staff-tenant-password-change", user},
 		{"end-staff-tenant-user-sessions", user},
 		{"revoke-staff-tenant-user-trusted-devices", user},
+		// One key goes before every key does, which would leave it nothing to revoke.
+		{"revoke-staff-tenant-session-token", func(name string) map[string]any {
+			return map[string]any{"tokenId": keys[name]}
+		}},
 		{"revoke-staff-tenant-user-tokens", user},
 		{"disable-staff-tenant-user", user},
 		{"enable-staff-tenant-user", user},
@@ -277,7 +302,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		}
 	}
 	// Nothing a refused call asked for was done: both are listed as they were, by the
-	// name they were created with, and their links stand.
+	// name they were created with, and their links and their keys stand.
 	people := tenantRows(ctx, t, member, north, "staff-tenant-users")
 	for _, name := range []string{"sam", "gail"} {
 		if row := people[ids[name]]; row["username"] != name || row["name"] != name+" of north" || row["disabled"] != false {
@@ -285,6 +310,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		}
 		if _, err := s.db.Single().ReadRow(ctx, "StaffSessionIdentities", spanner.Key{links[name]}, []string{"Id"}); err != nil {
 			t.Errorf("%s's identity link after the refused calls: %v, want it kept", name, err)
+		}
+		var revoked spanner.NullTime
+		if row, err := s.db.Single().ReadRow(ctx, "StaffSessionTokens", spanner.Key{keys[name]}, []string{"RevokedAt"}); err != nil || row.Columns(&revoked) != nil || revoked.Valid {
+			t.Errorf("%s's key after the refused calls: revoked at %v (%v), want it live", name, revoked, err)
 		}
 	}
 

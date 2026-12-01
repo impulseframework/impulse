@@ -61,7 +61,8 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "RevokeStaffSessionToken"
+              "resource": "RevokeStaffSessionToken",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "DeleteStaffUser",
@@ -903,6 +904,10 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "RevokeStaffTenantSessionToken",
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "RemoveStaffTenantPassword",
               "condition": "managedHere = true"
             },
@@ -1075,6 +1080,25 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "StaffTenantTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "StaffTenantSignInWays",
               "fields": [
                 "password",
@@ -1230,6 +1254,25 @@
                 "tenant",
                 "emailAtLink",
                 "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "StaffTenantTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
                 "lastUsedAt",
                 "heldElsewhere",
                 "heldGlobally",

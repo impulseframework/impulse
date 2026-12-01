@@ -1400,7 +1400,8 @@
               "condition": "managedByTenant = false"
             },
             {
-              "resource": "RevokeCrewSessionToken"
+              "resource": "RevokeCrewSessionToken",
+              "condition": "managedByTenant = false"
             },
             {
               "resource": "UnlinkMembersSessionIdentity"
@@ -2173,6 +2174,25 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "CrewSectorTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "CrewSectorSignInWays",
               "fields": [
                 "password",
@@ -2534,6 +2554,25 @@
                 "tenant",
                 "emailAtLink",
                 "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "CrewSectorTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
                 "lastUsedAt",
                 "heldElsewhere",
                 "heldGlobally",
@@ -2976,6 +3015,10 @@
             },
             {
               "resource": "UnlinkCrewSectorSessionIdentity",
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "RevokeCrewSectorSessionToken",
               "condition": "managedHere = true"
             },
             {

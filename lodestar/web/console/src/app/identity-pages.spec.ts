@@ -204,6 +204,37 @@ describe("the library's pages over an auth's generated management", () => {
     expect(childOf('Members', 'global', 'Sign-in identities')?.listMethods ?? []).toEqual([]);
   });
 
+  it("list a crew member's API keys under the person on both sides, with Revoke on a key and Revoke all above the list, and none under a member, to whom no outlet issues a token", () => {
+    const childOf = (auth: string, scope: 'global' | 'domain', title: string): ListViewConfig | undefined => {
+      const people = identityPages(apiDescriptor, resourceMeta, { auth, scope })[0];
+      return (people?.relatedConfigs as ListViewConfig[] | undefined)?.find((child) => child.title === title);
+    };
+    const offered = (presentations: false | MethodPresentation[] | undefined): [Method, string | undefined][] =>
+      (presentations || []).map((presentation) => [presentation.method, presentation.label]);
+
+    for (const tt of [
+      {
+        scope: 'global' as const,
+        tokens: Resources.CrewListedTokens,
+        revoke: Methods.RevokeCrewSessionToken,
+        revokeAll: Methods.RevokeCrewUserTokens,
+      },
+      {
+        scope: 'domain' as const,
+        tokens: Resources.CrewSectorTokens,
+        revoke: Methods.RevokeCrewSectorSessionToken,
+        revokeAll: Methods.RevokeCrewSectorUserTokens,
+      },
+    ]) {
+      const keys = childOf('Crew', tt.scope, 'API keys');
+      expect(keys?.primaryResource).toBe(tt.tokens);
+      expect(offered(keys?.rowMethods)).toEqual([[tt.revoke, 'Revoke']]);
+      expect(offered(keys?.listMethods)).toEqual([[tt.revokeAll, 'Revoke all']]);
+    }
+    expect(childOf('Members', 'global', 'API keys')).toBeUndefined();
+    expect(childOf('Members', 'domain', 'API keys')).toBeUndefined();
+  });
+
   for (const side of sides) {
     describe(side.name, () => {
       const pages = identityPages(apiDescriptor, resourceMeta, { auth: side.auth, scope: side.scope });

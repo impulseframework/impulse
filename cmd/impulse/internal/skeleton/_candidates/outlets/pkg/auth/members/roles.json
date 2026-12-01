@@ -80,6 +80,10 @@
               "condition": "managedHere = true"
             },
             {
+              "resource": "RevokeMembersTenantSessionToken",
+              "condition": "managedHere = true"
+            },
+            {
               "resource": "CreateMembersTenantGroup"
             },
             {
@@ -191,6 +195,25 @@
                 "tenant",
                 "emailAtLink",
                 "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersTenantTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
                 "lastUsedAt",
                 "heldElsewhere",
                 "heldGlobally",
@@ -324,6 +347,25 @@
                 "tenant",
                 "emailAtLink",
                 "createdAt",
+                "lastUsedAt",
+                "heldElsewhere",
+                "heldGlobally",
+                "managedHere",
+                "managedByAnotherDirectory"
+              ],
+              "condition": "managedHere = true"
+            },
+            {
+              "resource": "MembersTenantTokens",
+              "fields": [
+                "userId",
+                "kind",
+                "outlet",
+                "name",
+                "clientId",
+                "live",
+                "createdAt",
+                "expiresAt",
                 "lastUsedAt",
                 "heldElsewhere",
                 "heldGlobally",

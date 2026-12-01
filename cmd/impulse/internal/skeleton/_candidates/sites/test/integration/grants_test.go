@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net/http"
@@ -144,13 +145,13 @@ func decisionFor(ctx context.Context, t *testing.T, checker *access.UserChecker,
 // role file puts on the Administrator's grants of the methods that change a person's
 // account, on the served stack: the application's own administrators manage the accounts
 // no tenant manages (managedByTenant = false), which the person's row of the whole
-// application's list of accounts says. Each of the thirteen methods pinned below is run.
+// application's list of accounts says. Each of the fourteen methods pinned below is run.
 // nell holds a role in north alone, so north manages her account and the administrator
 // is refused every one of them, and her account is as it was: its username, name,
-// address, password, disabled flag and sign-in identities. Once she holds a role in south
+// address, password, disabled flag, sign-in identities and API key. Once she holds a role in south
 // too, no tenant manages it, and each goes through, in an order that leaves the delete
 // last: the account is then gone. nell holds what each method needs: a password, an
-// address she confirmed, and two sign-in identities under a connection no tenant's
+// address she confirmed, an API key, and two sign-in identities under a connection no tenant's
 // directory takes, so the unlink of one leaves the other. The auth offers no sign-in but
 // the password, so no identity is a way in and the password's removal is refused by the
 // method's own rule (409): past the grant, which is what the test asks of it.
@@ -168,6 +169,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RequireStaffPasswordChange", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffUserSessions", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTokens", "managedByTenant = false")
+	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffSessionToken", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTrustedDevices", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "UnlinkStaffSessionIdentity", "managedByTenant = false")
 	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RemoveStaffPassword", "managedByTenant = false")
@@ -194,14 +196,21 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 			"CreatedAt": spanner.CommitTimestamp, "LastUsedAt": spanner.CommitTimestamp,
 		}))
 	}
+	// And what the application leaves when nell issues a key.
+	key := "e0000000-0000-4000-8000-000000000023"
+	hash := sha256.Sum256([]byte(key))
+	mutations = append(mutations, spanner.InsertMap("StaffSessionTokens", map[string]any{
+		"Id": key, "TokenHash": hash[:], "Kind": "application", "UserId": nell, "Outlet": "default", "Name": "nell's script",
+		"CreatedAt": spanner.CommitTimestamp, "ExpiresAt": time.Now().Add(time.Hour),
+	}))
 	if _, err := s.db.Apply(ctx, mutations); err != nil {
-		t.Fatalf("writing nell's confirmed address and identities: %v", err)
+		t.Fatalf("writing nell's confirmed address, identities and key: %v", err)
 	}
 	// account is what the methods change of nell's account, as the database holds it.
 	type account struct {
 		username                  string
 		name, email, passwordHash spanner.NullString
-		disabled                  bool
+		disabled, keyRevoked      bool
 		identities                int
 	}
 	read := func() (account, bool) {
@@ -222,10 +231,19 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 				a.identities++
 			}
 		}
+		row, err = s.db.Client.Single().ReadRow(ctx, "StaffSessionTokens", spanner.Key{key}, []string{"RevokedAt"})
+		if err != nil {
+			t.Fatalf("reading nell's key: %v", err)
+		}
+		var revoked spanner.NullTime
+		if err := row.Columns(&revoked); err != nil {
+			t.Fatalf("reading nell's key: %v", err)
+		}
+		a.keyRevoked = revoked.Valid
 
 		return a, true
 	}
-	// The thirteen methods, each with its body and the status it answers when it goes
+	// The fourteen methods, each with its body and the status it answers when it goes
 	// through: the two that mail answer whether the message went.
 	acts := []struct {
 		method, body string
@@ -237,6 +255,8 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 		{"require-staff-password-change", string(target), http.StatusNoContent},
 		{"end-staff-user-sessions", string(target), http.StatusNoContent},
 		{"revoke-staff-user-trusted-devices", string(target), http.StatusNoContent},
+		// One key goes before every key does, which would leave it nothing to revoke.
+		{"revoke-staff-session-token", `{"tokenId":"` + key + `"}`, http.StatusNoContent},
 		{"revoke-staff-user-tokens", string(target), http.StatusNoContent},
 		{"send-staff-user-password-reset-link", string(target), http.StatusOK},
 		{"unlink-staff-session-identity", `{"identityId":"` + identities[0] + `"}`, http.StatusNoContent},
