@@ -92,6 +92,17 @@ func RunDomainUsers(t *testing.T, store access.Store, rows DomainUserRows) {
 	}
 }
 
+// CheckDomainUsers fails the test where the store's table of each domain's users holds
+// other rows than the rules of the table answer from the source rows read back through
+// the store: the check RunDomainUsers makes after each change, for a store's own test of
+// changes it makes another way. after says what was done last.
+func CheckDomainUsers(t *testing.T, store access.Store, rows DomainUserRows, after string) {
+	t.Helper()
+
+	s := &domainUsersRun{t: t, store: store, rows: rows}
+	s.check(after)
+}
+
 // domainUsersRun is one run of the sequence: the store, the reader of its table, the
 // periods the changes are made with, and the source rows as the last check read them.
 type domainUsersRun struct {

@@ -18,8 +18,9 @@ import (
 // holds no foreign key and no CreatedAt: every write of a row it follows writes or removes
 // its rows in the same transaction. The writers that work rows out from a group's other
 // rows (a place, a group's role) read the group's row for no key update before they read
-// those rows, so two of them changing one group take turns, and the second reads what the
-// first committed.
+// those rows, and so do the removals of a place and of a group's role before they delete,
+// so two of them changing one group take turns, and the second reads what the first
+// committed.
 
 // domainUserStatements are the statements of the table of each domain's users, built once
 // with the store's table names.

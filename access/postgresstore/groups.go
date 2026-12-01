@@ -379,8 +379,12 @@ func (s *Store) groupRow(group accesstypes.Group) parent {
 
 // DeleteGroupMember removes one person from a group, with the place's rows of the table
 // of each domain's users, in one transaction; removing one who is not there is a no-op.
+// It first locks the group's row, as the writes that work rows out for the group do, so a
+// removal and such a write at the same moment take turns: neither leaves a row for a
+// place or a role that is gone. A group that is gone locks nothing.
 func (s *Store) DeleteGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User) error {
 	return s.inOneTransaction(ctx, "delete group member",
+		statement{sql: s.domainUsers.changeGroup, args: []any{group}},
 		statement{sql: s.groups.deleteMember, args: []any{group, user}},
 		statement{sql: s.domainUsers.deletePlace, args: []any{group, user}})
 }
@@ -428,11 +432,14 @@ func (s *Store) InsertCustomGroupRole(ctx context.Context, group accesstypes.Gro
 
 // DeleteGroupRole removes one role a group holds in scope, with the role's rows of the
 // table of each domain's users, in one transaction; removing one it does not hold there
-// is a no-op.
+// is a no-op. It first locks the group's row, as the writes that work rows out for the
+// group do, so a removal and such a write at the same moment take turns: neither leaves a
+// row for a place or a role that is gone. A group that is gone locks nothing.
 func (s *Store) DeleteGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
 	return s.inOneTransaction(ctx, "delete group role",
+		statement{sql: s.domainUsers.changeGroup, args: []any{group}},
 		statement{sql: s.groups.deleteRole, args: []any{group, kind, axis, domain, role}},
 		statement{sql: s.domainUsers.deleteRole, args: []any{group, kind, axis, domain, role}})
 }
