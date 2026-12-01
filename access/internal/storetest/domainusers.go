@@ -2,6 +2,10 @@ package storetest
 
 import (
 	"fmt"
+	// math/rand/v2 draws the domain users' sequence from a seed printed on failure, so a
+	// failure can be run again: a reproducible test, not a secret, so the scan's crypto/rand
+	// advice does not apply here.
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"math/rand/v2"
 	"slices"
 	"strings"

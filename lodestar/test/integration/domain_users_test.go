@@ -4,6 +4,10 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	// math/rand/v2 draws the sequence of changes from a seed logged on failure, so a failure
+	// can be run again: a reproducible test, not a secret, so the scan's crypto/rand advice
+	// does not apply here.
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"math/rand/v2"
 	"net/http"
 	"slices"
