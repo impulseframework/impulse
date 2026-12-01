@@ -765,21 +765,29 @@ func newSnapshot(records *policy.Records, defaults *defaultRoles, collection Per
 	return newSnapshotAt(records, defaults, collection, loadedAt, loadedAt)
 }
 
-// newSnapshotAt compiles the snapshot that answers at the instant at. An
+// newSnapshotAt compiles the snapshot that answers at the instant at, hashing
+// the records itself (newSnapshotHashed).
+func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
+	return newSnapshotHashed(records, records.Hash(), defaults, collection, loadedAt, at)
+}
+
+// newSnapshotHashed compiles the snapshot that answers at the instant at. An
 // assignment counts inside its period alone (accesstypes.Period), so the
 // compiler reads the memberships that count at that instant and no others, and
 // records the window around it in which the same ones count (holdsAt): a check
 // costs what it costs without periods, and nothing is written when a period
 // begins or ends. The findings do not depend on the instant: what the store
 // holds that the release cannot use is reported whether or not it counts now.
-func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
+// hash is the content hash of records (policy.Records.Hash), passed by a caller
+// that has it so the rows are hashed once.
+func newSnapshotHashed(records *policy.Records, hash [sha256.Size]byte, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
 	s := &snapshot{
 		perms:       make(map[accesstypes.Permission]uint16),
 		resources:   make(map[string]uint16),
 		condIDs:     make(map[string]uint16),
 		domains:     make(map[accesstypes.Domain]*scopePolicy),
 		loadedAt:    loadedAt,
-		recordsHash: records.Hash(),
+		recordsHash: hash,
 		collection:  collection,
 	}
 

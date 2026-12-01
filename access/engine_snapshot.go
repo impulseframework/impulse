@@ -550,9 +550,9 @@ func (s *snapshotEngine) windowAt(current *snapshot, at time.Time) (*snapshot, e
 	}
 	window := s.keptWindow(at)
 	if window == nil {
-		compiled, _, err := newSnapshotAt(current.timed, s.defaults, s.collection, current.loadedAt, at)
+		compiled, _, err := newSnapshotHashed(current.timed, current.recordsHash, s.defaults, s.collection, current.loadedAt, at)
 		if err != nil {
-			return nil, errors.Wrap(err, "newSnapshotAt()")
+			return nil, errors.Wrap(err, "newSnapshotHashed()")
 		}
 		// The window is compiled from the current snapshot's records, so the
 		// same people administer the same tenants in the same periods.
@@ -620,15 +620,17 @@ func (s *snapshotEngine) reload(ctx context.Context) error {
 		return errors.Wrap(err, "access.Store.ReadPolicy()")
 	}
 
-	if cur := s.snap.Load(); cur != nil && cur.recordsHash == records.Hash() {
+	hash := records.Hash()
+	if cur := s.snap.Load(); cur != nil && cur.recordsHash == hash {
 		// The store holds what the snapshot was compiled from: the snapshot
 		// stays, and fresh records that it was read again.
 		return nil
 	}
 
-	snap, findings, err := newSnapshot(records, s.defaults, s.collection, s.clock())
+	now := s.clock()
+	snap, findings, err := newSnapshotHashed(records, hash, s.defaults, s.collection, now, now)
 	if err != nil {
-		return errors.Wrap(err, "newSnapshot()")
+		return errors.Wrap(err, "newSnapshotHashed()")
 	}
 	snap.administrators = compileTenantAdministrators(records, s.tenantAdministrators)
 	s.snap.Store(snap)
