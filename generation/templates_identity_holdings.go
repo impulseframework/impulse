@@ -418,9 +418,9 @@ type (
 	// nothing anywhere else; otherwise the application's own administrators.
 	// ManagedByTenant (managedByTenant) says a {{ .TenantWord }} manages the account, and
 	// ManagingTenant (managingTenant) is that {{ .TenantWord }}'s key, empty where none does.
-	// They are read as each {{ .TenantWord }}'s own list reads ManagedHere ({{ .TenantUser }}), so
-	// the two always agree. A role file uses them to give the application's administrators
-	// the accounts no {{ .TenantWord }} manages (managedByTenant = false).
+	// They answer what each {{ .TenantWord }}'s own list answers as ManagedHere ({{ .TenantUser }}), so the
+	// two agree. A role file uses them to give the application's administrators the
+	// accounts no {{ .TenantWord }} manages (managedByTenant = false).
 	{{- if .TenantPicker }}
 	// ManagingTenant points to the {{ .TenantName }} record, so where the record marks its name a
 	// row carries that name beside the key (managingTenantName) for a reader who may list
@@ -473,7 +473,11 @@ type (
 
 // {{ GoCamel .ListedUser }}Query selects the accounts, each with the lines of the roles
 // it holds{{ if .CountsFailedSignIns }} and until when its sign-in is locked{{ end }}{{ if .HasTenant }}, and
-// who manages it{{ end }}.
+// who manages it{{ end }}. The lines are read over the tables, from the person's own
+// memberships{{ if .KeepsGroups }} and the roles of the groups the person has a place in, and do not take
+// {{ GoCamel .HeldRole }}Query in: written over that query, the database read every group's
+// roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
+// lines that list makes for the person, and a served test holds the two to each other.{{ else }}, and are the lines {{ GoCamel .HeldRole }}Query makes for the person.{{ end }}
 const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}
 SELECT
   *,
@@ -490,9 +494,12 @@ SELECT
   u.CreatedAt AS CreatedAt,
   u.LastSignInAt AS LastSignInAt,
   ARRAY(
-    SELECT DISTINCT {{ .PersonRoleLine "hr" }} AS Line
-    FROM (` + "`" + ` + {{ GoCamel .HeldRole }}Query + ` + "`" + `) hr{{ .PersonRoleTenant "hr" }}
-    WHERE hr.UserId = u.Id
+    SELECT DISTINCT hr.Line AS Line
+    FROM (
+      SELECT {{ .PersonRoleLine "o" }} AS Line
+      FROM {{ .Policy.UserRoles }} o
+      WHERE o.UserId = u.Id AND {{ .Standing "o" }}` + identityGroupAccountRoleLines + `
+    ) hr
     ORDER BY Line
   ) AS Roles{{ if .CountsFailedSignIns }},
 {{ .LockedUntil "u" }}{{ end }}{{ if .CountsTrustedDevices }},

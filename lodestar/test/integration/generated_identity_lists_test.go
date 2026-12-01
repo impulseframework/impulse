@@ -204,6 +204,119 @@ func (w *tenantListsWorld) managedPeople(ctx context.Context, t *testing.T) {
 	endNow(t, w.db, "CrewUserRoles", map[string]any{"Kind": "domain", "Axis": "", "DomainId": anvil, "Role": "Cadet", "UserId": w.ids["lu"]})
 }
 
+// moreManagedPeople writes the people of who manages an account by a place in a group, a
+// period and two directories, beside managedPeople's: each an account with no address.
+// Anvil's group, Bastion's and the fleet's hold no role. A period is given through the
+// generated methods, so the table of each sector's people follows it; the place that has
+// ended is given an end a moment away, and the method answers once it is past. Anvil
+// has a directory of its own here, written for the test under a connection nobody else
+// signs in through:
+//
+//	w1  a place in Anvil's group, and nothing else
+//	w2  a Cadet at Anvil, and a place in the fleet's group
+//	w3  a place in Anvil's group and a place in Bastion's
+//	w4  a place in Anvil's group from an hour from now, and nothing else
+//	w5  a Cadet at Anvil from an hour from now, and a place in Anvil's group now
+//	w6  a Cadet at Anvil now, and a Cadet at Bastion from an hour from now
+//	w7  a place in Anvil's group that has ended, and a Cadet at Bastion
+//	w8  through Cinder's directory and through Anvil's, and holds nothing
+//	w9  through Cinder's directory, a Cadet at Anvil and at Bastion, and a place in the fleet's group
+//	w10 a Cadet at Anvil now, and a place in Bastion's group from an hour from now
+//	w11 a Cadet at Anvil now, and a place in the fleet's group from an hour from now
+//	w12 a Cadet at Bastion, and a Cadet at Anvil whose role has ended, written as lu's is
+func (w *tenantListsWorld) moreManagedPeople(ctx context.Context, t *testing.T) {
+	t.Helper()
+
+	for _, name := range []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11", "w12"} {
+		w.ids[name] = string(makeCrewAccount(ctx, t, w.db, accesstypes.User(name)))
+	}
+	post := func(path, body string) (int, []byte) {
+		return doRequestAs(t, w.h, "governor", http.MethodPost, path, body)
+	}
+	done := func(status int, body []byte) {
+		t.Helper()
+		assertStatus(t, status, http.StatusNoContent, body)
+	}
+	group := func(path, body string) string {
+		t.Helper()
+		status, answer := post(path, body)
+		assertStatus(t, status, http.StatusOK, answer)
+
+		return cell[string](t, decodeRow(t, answer), "id")
+	}
+	hands := group(sectorPath(anvil, "create-crew-sector-group"), `{"name":"Hangar hands","description":"The crew who work Anvil's hangar deck."}`)
+	bridge := group(sectorPath(bastion, "create-crew-sector-group"), `{"name":"Bastion bridge","description":"The crew who stand Bastion's bridge."}`)
+	inspectors := group(consoleAPI+"/create-crew-group", `{"name":"Fleet inspectors","description":"Headquarters' inspectors, sent to a sector at a time."}`)
+	later := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+	place := func(name, groupID string, startsAt time.Time) {
+		t.Helper()
+		done(post(consoleAPI+"/add-crew-group-member", periodBody(t, map[string]any{"groupId": groupID, "userId": w.ids[name]}, startsAt, time.Time{})))
+	}
+	cadetFrom := func(name, sector string, startsAt time.Time) {
+		t.Helper()
+		done(post(consoleAPI+"/assign-crew-role", periodBody(t, map[string]any{"userId": w.ids[name], "role": "Cadet", "domain": sector}, startsAt, time.Time{})))
+	}
+
+	place("w1", hands, time.Time{})
+	w.giveCrewRole(ctx, t, "w2", "Cadet", crewScope(t, anvil, false))
+	place("w2", inspectors, time.Time{})
+	place("w3", hands, time.Time{})
+	place("w3", bridge, time.Time{})
+	place("w4", hands, later)
+	cadetFrom("w5", anvil, later)
+	place("w5", hands, time.Time{})
+	w.giveCrewRole(ctx, t, "w6", "Cadet", crewScope(t, anvil, false))
+	cadetFrom("w6", bastion, later)
+	w.giveCrewRole(ctx, t, "w7", "Cadet", crewScope(t, bastion, false))
+	w.giveCrewRole(ctx, t, "w9", "Cadet", crewScope(t, anvil, false))
+	w.giveCrewRole(ctx, t, "w9", "Cadet", crewScope(t, bastion, false))
+	place("w9", inspectors, time.Time{})
+	w.giveCrewRole(ctx, t, "w10", "Cadet", crewScope(t, anvil, false))
+	place("w10", bridge, later)
+	w.giveCrewRole(ctx, t, "w11", "Cadet", crewScope(t, anvil, false))
+	place("w11", inspectors, later)
+	w.giveCrewRole(ctx, t, "w12", "Cadet", crewScope(t, anvil, false))
+	w.giveCrewRole(ctx, t, "w12", "Cadet", crewScope(t, bastion, false))
+	endNow(t, w.db, "CrewUserRoles", map[string]any{"Kind": "domain", "Axis": "", "DomainId": anvil, "Role": "Cadet", "UserId": w.ids["w12"]})
+
+	// Anvil's directory, and the sign-in identities: w8's under Cinder's directory and
+	// Anvil's, w9's under Cinder's.
+	directory, err := impulse.NewUUID()
+	if err != nil {
+		t.Fatalf("impulse.NewUUID: %v", err)
+	}
+	const anvilConnection = "anvil.example"
+	rows := []*spanner.Mutation{spanner.Insert("SectorDirectories", []string{"Id", "SectorId", "Method", "Connection"}, []any{directory.String(), anvil, "google", anvilConnection})}
+	for _, link := range []struct{ name, connection string }{{"w8", "example"}, {"w8", anvilConnection}, {"w9", "example"}} {
+		id, err := impulse.NewUUID()
+		if err != nil {
+			t.Fatalf("impulse.NewUUID: %v", err)
+		}
+		rows = append(rows, spanner.InsertMap("CrewSessionIdentities", map[string]any{
+			"Id": id.String(), "UserId": w.ids[link.name], "Method": "google", "Connection": link.connection, "Subject": "subject-of-" + link.name + "-at-" + link.connection,
+			"CreatedAt": spanner.CommitTimestamp, "LastUsedAt": spanner.CommitTimestamp,
+		}))
+	}
+	if _, err := w.db.Apply(ctx, rows); err != nil {
+		t.Fatalf("writing Anvil's directory and the identity links: %v", err)
+	}
+
+	// w7's place in Anvil's group ends a moment away: the rule refuses an end that is past
+	// already, so a request that took longer than the moment is given a longer one.
+	for _, in := range []time.Duration{2 * time.Second, 10 * time.Second} {
+		ends := time.Now().UTC().Add(in).Truncate(time.Microsecond)
+		status, body := post(consoleAPI+"/add-crew-group-member", periodBody(t, map[string]any{"groupId": hands, "userId": w.ids["w7"]}, time.Time{}, ends))
+		if status == http.StatusBadRequest {
+			continue
+		}
+		done(status, body)
+		time.Sleep(time.Until(ends.Add(100 * time.Millisecond)))
+
+		return
+	}
+	t.Fatal("w7's place in Anvil's group was not given an end a moment away: each request took longer than its moment")
+}
+
 // sectorList lists one of a sector's lists as the user, by the rows' id.
 func sectorList(t *testing.T, h http.Handler, user accesstypes.User, sector, list string) map[string]map[string]any {
 	t.Helper()
@@ -495,9 +608,11 @@ func TestGeneratedIdentitySectorPeople(t *testing.T) {
 // managedHere, and nobody's where no sector's does; a person's sign-in identities say the
 // same two facts; a filter on the fact answers the accounts no sector manages; and a
 // person whose only role, in one sector, has not begun is in no sector's list, so no
-// sector manages the account until the role begins. Each row carries the name of the
-// sector that manages the account for a reader who lists the sectors' names, whatever
-// the reader holds in that sector, and the list filters and sorts by it.
+// sector manages the account until the role begins. A place in a group counts as a role
+// does, by its period and by whose the group is, and a person who signs in through two
+// sectors' directories is the lower key's. Each row carries the name of the sector that
+// manages the account for a reader who lists the sectors' names, whatever the reader
+// holds in that sector, and the list filters and sorts by it.
 func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -512,6 +627,7 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	}), domainUser(&inAnvil)}); err != nil {
 		t.Fatalf("writing mo's role to begin later: %v", err)
 	}
+	w.moreManagedPeople(ctx, t)
 
 	// The sectors whose list says it manages each person's account, by username.
 	managedAt := make(map[string][]string)
@@ -527,11 +643,19 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	}
 	// Anvil manages the account of the person it holds alone and of the one who signs in
 	// under the fleet connection, no sector's directory; Cinder manages everyone who signs
-	// in through its directory, whatever they hold. Everyone else is the fleet's own
-	// administrators' to manage: a person of two sectors (bo), a role in every sector or
-	// for the whole fleet beside a sector's, a role that has ended (lu) and one that has
-	// not begun (mo).
-	want := map[string]string{"ada": anvil, "kit": anvil, "gil": cinder, "hal": cinder, "ivy": cinder, "jo": cinder}
+	// in through its directory, whatever they hold. A place in a sector's own group holds
+	// the person there as a role does (w1, and w5, whose role there has not begun); a place
+	// or a role that has ended holds nobody (w7 and w12, Bastion's); a person who signs in
+	// through two sectors' directories is the lower key's (w8, Anvil's). Everyone else is
+	// the fleet's own administrators' to manage: a person of two sectors (bo, w3, and w6 and
+	// w10, whose role or place at Bastion has not begun), a role in every sector or for the
+	// whole fleet beside a sector's, a place in the fleet's group beside one (w2, and w11,
+	// whose place has not begun), a role that has ended (lu) and a role or a place that has
+	// not begun, with nothing else (mo, w4).
+	want := map[string]string{
+		"ada": anvil, "kit": anvil, "gil": cinder, "hal": cinder, "ivy": cinder, "jo": cinder,
+		"w1": anvil, "w5": anvil, "w7": bastion, "w8": anvil, "w9": cinder, "w12": bastion,
+	}
 	accounts := listedAccounts(t, w.h, "governor", "")
 	for name := range w.ids {
 		row := accounts[name]
@@ -554,6 +678,12 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	}
 	if sectors := listedIn["mo"]; len(sectors) != 0 {
 		t.Errorf("mo, whose only role has not begun, is listed by %v, want by no sector", sectors)
+	}
+	if sectors := listedIn["w4"]; len(sectors) != 0 {
+		t.Errorf("w4, whose only place has not begun, is listed by %v, want by no sector", sectors)
+	}
+	if sectors := managedAt["w8"]; !slices.Equal(sectors, []string{anvil, cinder}) {
+		t.Errorf("w8, who signs in through Anvil's directory and Cinder's, is managedHere at %v, want at both", sectors)
 	}
 
 	t.Run("a person's sign-in identities say who manages the account", func(t *testing.T) {
@@ -696,8 +826,8 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 				firstCinder, cinders = min(firstCinder, i), cinders+1
 			}
 		}
-		if anvils != 2 || cinders != 4 || lastAnvil > firstCinder {
-			t.Errorf("the walk %v holds %d accounts Anvil manages and %d Cinder manages, want 2 then 4, every Anvil one before every Cinder one", forward, anvils, cinders)
+		if anvils != 5 || cinders != 5 || lastAnvil > firstCinder {
+			t.Errorf("the walk %v holds %d accounts Anvil manages and %d Cinder manages, want 5 then 5, every Anvil one before every Cinder one", forward, anvils, cinders)
 		}
 	})
 }

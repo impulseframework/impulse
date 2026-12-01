@@ -70,7 +70,7 @@ func TestIdentityTokens_listed(t *testing.T) {
 		"// @attribute(managedByTenant)\nManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
 		"// @attribute(managingTenant)\nManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n}",
 		"const crewListedTokenQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n",
-		"  k.LastUsedAt AS LastUsedAt,\n  (SELECT MIN(mt.DomainId) FROM (",
+		"  k.LastUsedAt AS LastUsedAt,\n  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n",
 		"FROM CrewSessionTokens k\nJOIN CrewSessionUsers u ON u.Id = k.UserId\n) p\n`",
 		"// ManagedByTenant and ManagingTenant are the two facts of the person's row in\n// CrewListedUser, under the same names (managedByTenant, managingTenant): a token is\n// the account's, so who may revoke one is who may manage the account.",
 	}
@@ -85,7 +85,7 @@ func TestIdentityTokens_listed(t *testing.T) {
 			name:         "an application with a tenant record says who manages each token's account",
 			data:         tokensData(sector, identityUsers, identityMemberships, identityTokens),
 			wantContains: slices.Concat(common, facts),
-			wantOnce:     []string{"(SELECT MIN(mt.DomainId) FROM (", "WHERE mt.ManagedHere) AS ManagingTenant"},
+			wantOnce:     []string{"  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n", ") mh) AS ManagingTenant"},
 		},
 		{
 			name:            "an application with no tenant record names neither fact and reads no account",
