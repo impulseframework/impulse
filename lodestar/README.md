@@ -985,8 +985,10 @@ rest, under the sector's address) for the members the sector manages
 (`managedHere = true`), of whom alone it reads the account, the sign-in identities and the
 sessions. A client's roles are their company directory's, held for the whole fleet or in
 every sector, so a sector manages a member's account in one case: the member signs in
-through the sector's directory. Clearing a member's lockout names no account's row and
-stays Headquarters'.
+through the sector's directory. In the seeded world that is every client who has signed
+in: the members sign in through the fleet's Workspace alone, and the seed makes it
+Cinder's directory, so Cinder's Marshal changes their accounts and Headquarters changes
+none of them. Clearing a member's lockout names no account's row and stays Headquarters'.
 
 Lodestar has a tenant record, so the generated management also declares, per auth, the
 lists a sector keeps of the auth's people. An account is one row for the whole

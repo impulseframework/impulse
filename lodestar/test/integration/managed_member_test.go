@@ -404,6 +404,21 @@ func TestManagedMemberSectorMethods(t *testing.T) {
 		assertStatus(t, status, http.StatusNotFound, body)
 	})
 
+	t.Run("another sector lists the roles a member holds there, and no name with them", func(t *testing.T) {
+		// The list of the roles held in a sector says nothing of who manages an account, so
+		// its grant carries no condition: a sector reads the role of a member it does not
+		// manage by the account's id, and the grant leaves the person's name out.
+		held := listOf(t, "marshal", anvil, membersSectorHeldRolesPath, nan)
+		if len(held) != 1 || held[0]["everyDomain"] != true {
+			t.Errorf("Anvil lists nan's roles held as %v, want the one role she holds in every sector", held)
+		}
+		for _, row := range held {
+			if name := text(row, "username"); name != "" {
+				t.Errorf("Anvil's row of nan's role held names her %q, want no name of a member Anvil does not manage", name)
+			}
+		}
+	})
+
 	t.Run("a sector that does not manage a member is refused every act on the account", func(t *testing.T) {
 		before := make(map[string]memberFacts, len(everyone))
 		for _, m := range everyone {
