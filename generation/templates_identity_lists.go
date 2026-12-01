@@ -546,7 +546,7 @@ type (
 		ID impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
 		// @domain
 		DomainID string  ` + "`spanner:\"DomainId\" index:\"true\"`" + `
-		Username string  ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string  ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Name     *string ` + "`spanner:\"Name\"`" + `
 		// @name
 		DisplayName            string     ` + "`spanner:\"DisplayName\" allow_filter:\"true\"`" + `
@@ -731,7 +731,7 @@ type (
 		DomainID string ` + "`spanner:\"DomainId\" index:\"true\"`" + `
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		// @primarykey
 		// @attribute(role)
 		// @roleOf({{ .Auth }})
@@ -928,7 +928,7 @@ type (
 		// @domain
 		DomainID    string       ` + "`spanner:\"DomainId\" index:\"true\"`" + `
 		UserID      impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username    string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username    string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Method      string       ` + "`spanner:\"Method\" index:\"true\"`" + `
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
