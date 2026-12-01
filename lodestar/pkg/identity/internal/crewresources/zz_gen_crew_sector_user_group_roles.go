@@ -28,7 +28,7 @@ func (CrewSectorUserGroupRole) DefaultConfig() resource.Config {
 type crewSectorUserGroupRoleRead struct {
 	DomainID    string       `json:"domainId"`
 	UserID      impulse.UUID `json:"userId"      perm:"-"`
-	Username    string       `json:"username"`
+	Username    string       `json:"username"    pii:"true"`
 	GroupID     impulse.UUID `json:"groupId"     perm:"-"`
 	GroupName   string       `json:"groupName"`
 	Role        string       `json:"role"        perm:"-"`

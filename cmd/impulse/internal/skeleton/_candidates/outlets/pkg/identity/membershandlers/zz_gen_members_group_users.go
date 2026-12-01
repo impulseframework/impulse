@@ -22,7 +22,7 @@ func (h *Handlers) MembersGroupUsers() http.HandlerFunc {
 	type membersGroupUser struct {
 		GroupID   impulse.UUID `json:"groupId"   index:"true" perm:"-"`
 		UserID    impulse.UUID `json:"userId"    index:"true" perm:"-"`
-		Username  string       `json:"username"  index:"true"`
+		Username  string       `json:"username"  index:"true" pii:"true"`
 		Name      *string      `json:"name"`
 		GroupName string       `json:"groupName" index:"true"`
 		CreatedAt time.Time    `json:"createdAt"`
@@ -127,7 +127,7 @@ func (h *Handlers) MembersGroupUser() http.HandlerFunc {
 	type response struct {
 		GroupID   impulse.UUID `json:"groupId"   index:"true" perm:"-"`
 		UserID    impulse.UUID `json:"userId"    index:"true" perm:"-"`
-		Username  string       `json:"username"`
+		Username  string       `json:"username"  pii:"true"`
 		Name      *string      `json:"name"`
 		GroupName string       `json:"groupName"`
 		CreatedAt time.Time    `json:"createdAt"`

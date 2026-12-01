@@ -37,12 +37,12 @@ type (
 		// @domain
 		DomainID    string       `spanner:"DomainId"    index:"true"`
 		UserID      impulse.UUID `spanner:"UserId"      index:"true"`
-		Username    string       `spanner:"Username"    index:"true"`
+		Username    string       `spanner:"Username"    index:"true"     conditions:"pii"`
 		Method      string       `spanner:"Method"      index:"true"`
 		Connection  string       `spanner:"Connection"`
 		Subject     string       `spanner:"Subject"`
 		Tenant      *string      `spanner:"Tenant"`
-		EmailAtLink *string      `spanner:"EmailAtLink"`
+		EmailAtLink *string      `spanner:"EmailAtLink" conditions:"pii"`
 		CreatedAt   time.Time    `spanner:"CreatedAt"   index:"true"`
 		LastUsedAt  time.Time    `spanner:"LastUsedAt"`
 		// @attribute(heldElsewhere)

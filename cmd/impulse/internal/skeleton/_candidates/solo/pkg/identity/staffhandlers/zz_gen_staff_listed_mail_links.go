@@ -23,7 +23,7 @@ func (h *Handlers) StaffListedMailLinks() http.HandlerFunc {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		Kind            string        `json:"kind"            index:"true"`
 		State           string        `json:"state"           index:"true"`
-		Email           string        `json:"email"           index:"true"`
+		Email           string        `json:"email"           index:"true" pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`
@@ -173,7 +173,7 @@ func (h *Handlers) StaffListedMailLink() http.HandlerFunc {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		Kind            string        `json:"kind"`
 		State           string        `json:"state"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`

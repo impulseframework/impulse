@@ -22,7 +22,7 @@ func (h *Handlers) StaffSessions() http.HandlerFunc {
 	type staffSession struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		UserID          *impulse.UUID `json:"userId"          index:"true"`
-		Username        string        `json:"username"`
+		Username        string        `json:"username"        pii:"true"`
 		Expired         bool          `json:"expired"         index:"true"`
 		AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 		CreatedAt       time.Time     `json:"createdAt"`
@@ -122,7 +122,7 @@ func (h *Handlers) StaffSession() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		UserID          *impulse.UUID `json:"userId"`
-		Username        string        `json:"username"`
+		Username        string        `json:"username"        pii:"true"`
 		Expired         bool          `json:"expired"`
 		AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 		CreatedAt       time.Time     `json:"createdAt"`
@@ -201,7 +201,7 @@ func (h *Handlers) StaffSessionChangeHistory() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true" perm:"-"`
 		UserID          *impulse.UUID `json:"userId"`
-		Username        string        `json:"username"`
+		Username        string        `json:"username"        pii:"true"`
 		Expired         bool          `json:"expired"`
 		AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 		CreatedAt       time.Time     `json:"createdAt"`

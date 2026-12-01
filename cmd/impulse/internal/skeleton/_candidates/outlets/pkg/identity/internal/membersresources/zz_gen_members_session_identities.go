@@ -62,7 +62,7 @@ type membersSessionIdentityRead struct {
 	Connection  string       `json:"connection"`
 	Subject     string       `json:"subject"`
 	Tenant      *string      `json:"tenant"`
-	EmailAtLink *string      `json:"emailAtLink"`
+	EmailAtLink *string      `json:"emailAtLink" pii:"true"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	LastUsedAt  time.Time    `json:"lastUsedAt"`
 }

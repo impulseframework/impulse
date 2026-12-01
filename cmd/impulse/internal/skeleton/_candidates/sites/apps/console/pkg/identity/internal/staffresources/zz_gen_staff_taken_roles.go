@@ -36,7 +36,7 @@ func (StaffTakenRole) NameFields() []resource.NameField {
 // enforce; staffTakenRoleReadSets holds one Set per read operation.
 type staffTakenRoleRead struct {
 	UserID   impulse.UUID `json:"userId"   perm:"-"`
-	Username string       `json:"username"`
+	Username string       `json:"username" pii:"true"`
 	Name     *string      `json:"name"`
 	Kind     string       `json:"kind"     perm:"-"`
 	Axis     string       `json:"axis"     perm:"-"`

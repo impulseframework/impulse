@@ -84,6 +84,7 @@ func Test_prepareIdentity_holdings(t *testing.T) {
 		},
 		"internal/crewresources/crew_held_roles.go": {
 			"// @virtual\n\t// @suppress(readHandler)\n\t// @outlet(default)\n\t// @order(Username asc, Role asc, GroupName asc)",
+			"Username string       `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			"// @primarykey\n\t\t// @roleOf(Crew)\n\t\tRole string `spanner:\"Role\" index:\"true\"`",
 			"// @enumerate(CrewListedGroups)\n\t\t// @primarykey\n\t\tGroupID   string     `spanner:\"GroupId\"   index:\"true\"`",
 			"Reason    *string    `spanner:\"Reason\"`",
@@ -112,7 +113,7 @@ func Test_prepareIdentity_holdings(t *testing.T) {
 		// each account follows the lock (Test_prepareIdentity_trustedDevices).
 		"internal/crewresources/crew_listed_users.go": {
 			"// @virtual\n\t// @outlet(default)\n\t// @order(Username asc)\n\t// @page(default: 25, max: 200)\n\t// @rowWord(account)\n\tCrewListedUser struct {",
-			"// @primarykey\n\t\tID                     impulse.UUID `spanner:\"Id\"                     index:\"true\"`\n\t\tUsername               string       `spanner:\"Username\"               index:\"true\"`\n\t\tName                   *string      `spanner:\"Name\"                   index:\"true\"`\n\t\tEmail                  *string      `spanner:\"Email\"                  index:\"true\"`\n\t\tEmailVerifiedAt        *time.Time   `spanner:\"EmailVerifiedAt\"`",
+			"// @primarykey\n\t\tID                     impulse.UUID `spanner:\"Id\"                     index:\"true\"`\n\t\tUsername               string       `spanner:\"Username\"               index:\"true\" conditions:\"pii\"`\n\t\tName                   *string      `spanner:\"Name\"                   index:\"true\"`\n\t\tEmail                  *string      `spanner:\"Email\"                  index:\"true\" conditions:\"pii\"`\n\t\tEmailVerifiedAt        *time.Time   `spanner:\"EmailVerifiedAt\"`",
 			"// @roleOf(Crew)\n\t\tRoles          []string   `spanner:\"Roles\"`\n\t\tLockedUntil    *time.Time `spanner:\"LockedUntil\"`\n\t\tTrustedDevices int64      `spanner:\"TrustedDevices\"`\n\t}",
 			"  u.LastSignInAt AS LastSignInAt,\n  ARRAY(\n    SELECT DISTINCT hr.Role AS Line\n    FROM (` + crewHeldRoleQuery + `) hr\n    WHERE hr.UserId = u.Id\n    ORDER BY Line\n  ) AS Roles,\n" +
 				"  (SELECT MAX(la.LockedUntil) FROM CrewSessionSignInAttempts la\n   WHERE la.Name IN (u.NormalizedUsername, CONCAT('FIRST-PASSWORD:', u.Id), CONCAT('CODE-GUESS:', u.Id))\n     AND la.LockedUntil > CURRENT_TIMESTAMP()) AS LockedUntil,\n  (SELECT COUNT(*) FROM CrewSessionTrustedDevices td\n",
@@ -125,6 +126,7 @@ func Test_prepareIdentity_holdings(t *testing.T) {
 		},
 		"internal/crewresources/crew_taken_roles.go": {
 			"// @virtual\n\t// @suppress(readHandler)\n\t// @outlet(default)\n\t// @order(EndsAt desc, Username asc)",
+			"Username string       `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			"Reason   string     `spanner:\"Reason\"`",
 			"Ended    bool       `spanner:\"Ended\"    index:\"true\"`",
 			"  (m.EndsAt <= CURRENT_TIMESTAMP()) AS Ended\nFROM CrewUserRoles m\nJOIN CrewSessionUsers u ON u.Id = m.UserId\nWHERE m.EndsAt IS NOT NULL AND m.Reason IS NOT NULL AND m.Reason != ''\n`",
@@ -306,6 +308,7 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 	requireLines(t, map[string][]string{
 		"internal/crewresources/crew_ship_held_roles.go": {
 			"// @virtual\n\t// @suppress(readHandler)\n\t// @permissionScope(domain)\n",
+			"Username string       `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			"// @primarykey\n\t\t// @attribute(role)\n\t\t// @roleOf(Crew)\n\t\tRole string `spanner:\"Role\" index:\"true\"`",
 			"// @primarykey\n\t\tGroupID     string `spanner:\"GroupId\"     index:\"true\"`\n\t\tGroupName   string `spanner:\"GroupName\"   index:\"true\"`\n\t\tGlobalGroup bool   `spanner:\"GlobalGroup\"`",
 			// A row opens the page of a group the tenant keeps, and no other.
@@ -405,7 +408,7 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 	ending := "  WHERE mt.ManagedHere) AS ManagingTenant\nFROM CrewSessionUsers u\n) p\n`"
 	identities := []string{
 		"// @virtual\n // @outlet(default)\n // @order(CreatedAt desc)\n // @page(default: 25, max: 200)\n // @rowWord(sign-in identity)\n CrewListedIdentity struct {",
-		"// @primarykey\n ID impulse.UUID `spanner:\"Id\" index:\"true\"`\n UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`\n Username string `spanner:\"Username\" index:\"true\"`\n Method string `spanner:\"Method\" index:\"true\"`\n",
+		"// @primarykey\n ID impulse.UUID `spanner:\"Id\" index:\"true\"`\n UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`\n Username string `spanner:\"Username\" index:\"true\" conditions:\"pii\"`\n Method string `spanner:\"Method\" index:\"true\"`\n",
 		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
 		"func (CrewListedIdentity) Subquery() (query string, params map[string]any) {\n return crewListedIdentityQuery, nil\n}",
 	}

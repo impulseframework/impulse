@@ -53,8 +53,8 @@ const registry = (): ReturnType<typeof listViewConfig> =>
             label: 'Account',
             cols: 3,
             enumeratedConfig: enumeratedConfig({
-              listDisplay: [CrewSessionUsers.fieldName.username],
-              viewDisplay: [CrewSessionUsers.fieldName.username],
+              listDisplay: [CrewSessionUsers.piiFieldName.username],
+              viewDisplay: [CrewSessionUsers.piiFieldName.username],
             }),
           }),
           field({ name: Pilots.fieldName.clearance, label: 'Hazard clearance', cols: 3 }),
@@ -107,8 +107,8 @@ export const sectorPilotsConfig = rootConfig({
               readOnly: true,
               default: foreignKeyDefault({ parentId: Pilots.fieldName.userId }),
               enumeratedConfig: enumeratedConfig({
-                listDisplay: [CrewSectorUsers.fieldName.username],
-                viewDisplay: [CrewSectorUsers.fieldName.username],
+                listDisplay: [CrewSectorUsers.piiFieldName.username],
+                viewDisplay: [CrewSectorUsers.piiFieldName.username],
               }),
             }),
           ],

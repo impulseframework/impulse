@@ -21,9 +21,9 @@ import (
 func (h *Handlers) StaffSessionUsers() http.HandlerFunc {
 	type staffSessionUser struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"`
-		Email                  *string      `json:"email"`
+		Email                  *string      `json:"email"                  pii:"true"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 		Disabled               bool         `json:"disabled"`
 		PasswordChangeRequired bool         `json:"passwordChangeRequired"`
@@ -131,9 +131,9 @@ func (h *Handlers) StaffSessionUsers() http.HandlerFunc {
 func (h *Handlers) StaffSessionUser() http.HandlerFunc {
 	type response struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"`
-		Email                  *string      `json:"email"`
+		Email                  *string      `json:"email"                  pii:"true"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 		Disabled               bool         `json:"disabled"`
 		PasswordChangeRequired bool         `json:"passwordChangeRequired"`
@@ -220,9 +220,9 @@ func (h *Handlers) StaffSessionUser() http.HandlerFunc {
 func (h *Handlers) StaffSessionUserChangeHistory() http.HandlerFunc {
 	type response struct {
 		ID                     impulse.UUID `json:"id"                     index:"true" perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true" pii:"true"`
 		Name                   *string      `json:"name"`
-		Email                  *string      `json:"email"`
+		Email                  *string      `json:"email"                  pii:"true"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 		Disabled               bool         `json:"disabled"`
 		PasswordChangeRequired bool         `json:"passwordChangeRequired"`

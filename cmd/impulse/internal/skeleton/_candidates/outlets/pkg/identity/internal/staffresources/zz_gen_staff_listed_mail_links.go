@@ -38,7 +38,7 @@ type staffListedMailLinkRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	Kind            string        `json:"kind"`
 	State           string        `json:"state"`
-	Email           string        `json:"email"`
+	Email           string        `json:"email"           pii:"true"`
 	Name            *string       `json:"name"`
 	UserID          *impulse.UUID `json:"userId"`
 	TenantID        *string       `json:"tenantId"`

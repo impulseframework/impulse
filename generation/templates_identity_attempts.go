@@ -49,7 +49,7 @@ type (
 		// @primarykey
 		Name    string ` + "`spanner:\"Name\" index:\"true\"`" + `
 		Kind    string ` + "`spanner:\"Kind\" index:\"true\"`" + `
-		Subject string ` + "`spanner:\"Subject\" index:\"true\"`" + `
+		Subject string ` + "`spanner:\"Subject\" index:\"true\" conditions:\"pii\"`" + `
 		{{- if .Has "users" }}
 		// UserID names a row of the list of the accounts: a page links the row to the
 		// account's page by it.

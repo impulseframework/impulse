@@ -28,12 +28,12 @@ func (MembersListedIdentity) DefaultConfig() resource.Config {
 type membersListedIdentityRead struct {
 	ID              impulse.UUID `json:"id"              perm:"-"`
 	UserID          impulse.UUID `json:"userId"`
-	Username        string       `json:"username"`
+	Username        string       `json:"username"        pii:"true"`
 	Method          string       `json:"method"`
 	Connection      string       `json:"connection"`
 	Subject         string       `json:"subject"`
 	Tenant          *string      `json:"tenant"`
-	EmailAtLink     *string      `json:"emailAtLink"`
+	EmailAtLink     *string      `json:"emailAtLink"     pii:"true"`
 	CreatedAt       time.Time    `json:"createdAt"`
 	LastUsedAt      time.Time    `json:"lastUsedAt"`
 	ManagedByTenant bool         `json:"managedByTenant"`

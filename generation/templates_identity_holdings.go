@@ -50,7 +50,7 @@ type (
 	{{ .HeldRole }} struct {
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		// @primarykey
 		Kind string ` + "`spanner:\"Kind\" index:\"true\"`" + `
 		// @primarykey
@@ -213,7 +213,7 @@ type (
 		DomainID string ` + "`spanner:\"DomainId\" index:\"true\"`" + `
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		// @primarykey
 		// @attribute(role)
 		// @roleOf({{ .Auth }})
@@ -443,9 +443,9 @@ type (
 	{{ .ListedUser }} struct {
 		// @primarykey
 		ID                     impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
-		Username               string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username               string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Name                   *string      ` + "`spanner:\"Name\" index:\"true\"`" + `
-		Email                  *string      ` + "`spanner:\"Email\" index:\"true\"`" + `
+		Email                  *string      ` + "`spanner:\"Email\" index:\"true\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time   ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool         ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool         ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -553,12 +553,12 @@ type (
 		// @primarykey
 		ID          impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
 		UserID      impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username    string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username    string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Method      string       ` + "`spanner:\"Method\" index:\"true\"`" + `
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(managedByTenant)
@@ -854,7 +854,7 @@ type (
 	{{ .TakenRole }} struct {
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Name     *string      ` + "`spanner:\"Name\"`" + `
 		// @primarykey
 		Kind string ` + "`spanner:\"Kind\" index:\"true\"`" + `

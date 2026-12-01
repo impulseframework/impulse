@@ -20,7 +20,7 @@ import (
 func (h *Handlers) StaffTakenRoles() http.HandlerFunc {
 	type staffTakenRole struct {
 		UserID   impulse.UUID `json:"userId"   index:"true" perm:"-"`
-		Username string       `json:"username" index:"true"`
+		Username string       `json:"username" index:"true" pii:"true"`
 		Name     *string      `json:"name"`
 		Kind     string       `json:"kind"     index:"true" perm:"-"`
 		Axis     string       `json:"axis"     perm:"-"`

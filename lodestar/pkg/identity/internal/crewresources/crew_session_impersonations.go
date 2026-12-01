@@ -35,13 +35,13 @@ type (
 	// @rowWord(impersonation)
 	CrewSessionImpersonation struct {
 		SessionID         impulse.UUID  `spanner:"SessionId"`
-		ActorUsername     string        `spanner:"ActorUsername"`
+		ActorUsername     string        `spanner:"ActorUsername"     conditions:"pii"`
 		ActorUserID       *impulse.UUID `spanner:"ActorUserId"`
 		ActorRealm        *string       `spanner:"ActorRealm"`
 		SourceSessionID   *impulse.UUID `spanner:"SourceSessionId"`
 		PrincipalKind     string        `spanner:"PrincipalKind"`
 		PrincipalUserID   *string       `spanner:"PrincipalUserId"`
-		PrincipalUsername *string       `spanner:"PrincipalUsername"`
+		PrincipalUsername *string       `spanner:"PrincipalUsername" conditions:"pii"`
 		// @roleOf(Crew)
 		PrincipalRole *string                   `spanner:"PrincipalRole"`
 		Mask          accesstypes.NullMaskWords `spanner:"Mask"`

@@ -21,9 +21,9 @@ import (
 func (h *Handlers) StaffListedUsers() http.HandlerFunc {
 	type staffListedUser struct {
 		ID                     impulse.UUID `json:"id"                     index:"true"            perm:"-"`
-		Username               string       `json:"username"               index:"true"`
+		Username               string       `json:"username"               index:"true"            pii:"true"`
 		Name                   *string      `json:"name"                   index:"true"`
-		Email                  *string      `json:"email"                  index:"true"`
+		Email                  *string      `json:"email"                  index:"true"            pii:"true"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 		Disabled               bool         `json:"disabled"`
 		PasswordChangeRequired bool         `json:"passwordChangeRequired"`
@@ -162,9 +162,9 @@ func (h *Handlers) StaffListedUsers() http.HandlerFunc {
 func (h *Handlers) StaffListedUser() http.HandlerFunc {
 	type response struct {
 		ID                     impulse.UUID `json:"id"                     index:"true"            perm:"-"`
-		Username               string       `json:"username"`
+		Username               string       `json:"username"               pii:"true"`
 		Name                   *string      `json:"name"`
-		Email                  *string      `json:"email"`
+		Email                  *string      `json:"email"                  pii:"true"`
 		EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 		Disabled               bool         `json:"disabled"`
 		PasswordChangeRequired bool         `json:"passwordChangeRequired"`

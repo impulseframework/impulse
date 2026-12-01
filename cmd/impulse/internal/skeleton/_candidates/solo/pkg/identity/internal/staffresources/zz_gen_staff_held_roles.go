@@ -27,7 +27,7 @@ func (StaffHeldRole) DefaultConfig() resource.Config {
 // enforce; staffHeldRoleReadSets holds one Set per read operation.
 type staffHeldRoleRead struct {
 	UserID    impulse.UUID `json:"userId"    perm:"-"`
-	Username  string       `json:"username"`
+	Username  string       `json:"username"  pii:"true"`
 	Kind      string       `json:"kind"      perm:"-"`
 	Axis      string       `json:"axis"      perm:"-"`
 	DomainID  string       `json:"domainId"  perm:"-"`

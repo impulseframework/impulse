@@ -26,9 +26,9 @@ func (h *Handlers) StaffTenantAuditRecords() http.HandlerFunc {
 		Who           string        `json:"who"`
 		What          string        `json:"what"`
 		DoneTo        string        `json:"doneTo"`
-		ActorUsername *string       `json:"actorUsername" allow_filter:"true" search:"memory"`
+		ActorUsername *string       `json:"actorUsername" allow_filter:"true" pii:"true"      search:"memory"`
 		SubjectKind   string        `json:"subjectKind"`
-		SubjectName   *string       `json:"subjectName"   allow_filter:"true" search:"memory"`
+		SubjectName   *string       `json:"subjectName"   allow_filter:"true" pii:"true"      search:"memory"`
 		UserID        *impulse.UUID `json:"userId"`
 		Role          *string       `json:"role"          allow_filter:"true" search:"memory"`
 		Reason        *string       `json:"reason"`

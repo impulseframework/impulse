@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"net/http"
-	"net/url"
 	"testing"
 	"time"
 
@@ -16,11 +15,17 @@ import (
 // crewListedMailLinksPath is the route of the crew's mailed links as a page lists them.
 const crewListedMailLinksPath = "crew-listed-mail-links"
 
-// listedMailLinks reads the list at path as the browser's user, filtered by the filter.
+// listedMailLinks reads the list at path as the browser's user, filtered by the filter
+// where one is given. A filter is posted in the request's body, as the browser library
+// sends one that reaches personal data.
 func listedMailLinks(ctx context.Context, t *testing.T, b *browser, path, filter string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, path+"?limit=200&filter="+url.QueryEscape(filter), nil)
+	method, sent := http.MethodGet, []byte(nil)
+	if filter != "" {
+		method, sent = http.MethodPost, []byte(postedFilter(t, filter))
+	}
+	status, body := b.do(ctx, method, path+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)

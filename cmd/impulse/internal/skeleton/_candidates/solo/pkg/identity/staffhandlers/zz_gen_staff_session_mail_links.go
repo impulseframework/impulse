@@ -22,7 +22,7 @@ func (h *Handlers) StaffSessionMailLinks() http.HandlerFunc {
 	type staffSessionMailLink struct {
 		ID              impulse.UUID  `json:"id"              index:"true"    perm:"-"`
 		Kind            string        `json:"kind"            index:"true"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"          index:"true"`
 		TenantID        *string       `json:"tenantId"        index:"true"`
@@ -34,7 +34,7 @@ func (h *Handlers) StaffSessionMailLinks() http.HandlerFunc {
 		ConsumedAt      *time.Time    `json:"consumedAt"`
 		MailFailedAt    *time.Time    `json:"mailFailedAt"`
 		WithdrawnAt     *time.Time    `json:"withdrawnAt"`
-		UserName        *string       `json:"userName"        nameof:"UserID" index:"true"`
+		UserName        *string       `json:"userName"        nameof:"UserID" index:"true" pii:"true"`
 	}
 
 	type response []map[string]any
@@ -163,7 +163,7 @@ func (h *Handlers) StaffSessionMailLink() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true"    perm:"-"`
 		Kind            string        `json:"kind"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`
@@ -283,7 +283,7 @@ func (h *Handlers) StaffSessionMailLinkChangeHistory() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true"    perm:"-"`
 		Kind            string        `json:"kind"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`

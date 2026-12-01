@@ -52,7 +52,7 @@ type (
 		//
 		// @enumerate(CrewListedUsers)
 		UserID          *impulse.UUID `spanner:"UserId"          index:"true"`
-		Username        string        `spanner:"Username"        index:"true"`
+		Username        string        `spanner:"Username"        index:"true" conditions:"pii"`
 		Name            *string       `spanner:"Name"`
 		Expired         bool          `spanner:"Expired"         index:"true"`
 		Live            bool          `spanner:"Live"            index:"true"`

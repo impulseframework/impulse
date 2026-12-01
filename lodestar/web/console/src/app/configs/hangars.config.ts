@@ -102,8 +102,8 @@ export const hangarsConfig = rootConfig({
               // Each person by name, the login beside it: two people can share a name,
               // never a login.
               enumeratedConfig: enumeratedConfig({
-                listDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.fieldName.username],
-                viewDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.fieldName.username],
+                listDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.piiFieldName.username],
+                viewDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.piiFieldName.username],
               }),
             }),
             field({

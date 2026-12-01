@@ -38,7 +38,7 @@ type (
 		ID impulse.UUID `spanner:"Id" index:"true"`
 		// @domain
 		DomainID string  `spanner:"DomainId" index:"true"`
-		Email    string  `spanner:"Email"    index:"true"`
+		Email    string  `spanner:"Email"    index:"true" conditions:"pii"`
 		Name     *string `spanner:"Name"`
 		// @attribute(role)
 		// @roleOf(Crew)

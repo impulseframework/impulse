@@ -22,7 +22,7 @@ func (h *Handlers) MembersTenantUserGroupRoles() http.HandlerFunc {
 	type membersTenantUserGroupRole struct {
 		DomainID    string       `json:"domainId"    index:"true"`
 		UserID      impulse.UUID `json:"userId"      index:"true" perm:"-"`
-		Username    string       `json:"username"    index:"true"`
+		Username    string       `json:"username"    index:"true" pii:"true"`
 		GroupID     impulse.UUID `json:"groupId"     index:"true" perm:"-"`
 		GroupName   string       `json:"groupName"   index:"true"`
 		Role        string       `json:"role"        index:"true" perm:"-"`
@@ -143,7 +143,7 @@ func (h *Handlers) MembersTenantUserGroupRole() http.HandlerFunc {
 	type response struct {
 		DomainID    string       `json:"domainId"`
 		UserID      impulse.UUID `json:"userId"      index:"true" perm:"-"`
-		Username    string       `json:"username"`
+		Username    string       `json:"username"    pii:"true"`
 		GroupID     impulse.UUID `json:"groupId"     index:"true" perm:"-"`
 		GroupName   string       `json:"groupName"`
 		Role        string       `json:"role"        index:"true" perm:"-"`
