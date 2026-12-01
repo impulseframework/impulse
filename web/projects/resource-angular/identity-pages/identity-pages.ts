@@ -339,6 +339,7 @@ class SideBuilder {
       this.signInWaysOf(),
       this.identitiesOf(),
       this.sessionsOf(),
+      this.tokensOf(),
     ].filter((config): config is ChildResourceConfig => config !== undefined);
     return rootConfig({
       page: this.tenant ? { label: 'People', icon: 'group' } : { label: 'Accounts', icon: 'manage_accounts' },
@@ -1941,6 +1942,72 @@ class SideBuilder {
   }
 
   /**
+   * A person's API keys, under the person's row, on both sides: the tokens the server says
+   * are live, each named and said as the person's own API keys page says it, with when it
+   * was issued and when it expires. Each row offers Revoke, and Revoke all stands above the
+   * list while it shows a key; each is drawn where the server's answer for the row offers
+   * it. Where the side names no list of the tokens (the application issues the Auth's
+   * people none), there is no such list.
+   */
+  private tokensOf(): ChildResourceConfig | undefined {
+    const { lists, methods } = this.side;
+    if (!lists.tokens) {
+      return undefined;
+    }
+    const resource = lists.tokens as Resource;
+    return listViewConfig({
+      title: 'API keys',
+      primaryResource: resource,
+      parentRelation: { parentKey: 'id' as FieldName, childKey: 'userId' as FieldName },
+      // The list's own filter, sent beside the one by the person's id.
+      filter: () => 'live:eq:true',
+      showViewButton: false,
+      collapsible: false,
+      // A role file may keep a person's keys from a tenant's reader, so an empty list there
+      // says what is shown, not what is.
+      emptyMessage: this.tenant ? 'No API key is shown here.' : 'This person has no API keys.',
+      listColumns: [
+        {
+          id: 'name' as FieldName,
+          header: 'Name',
+          sortable: false,
+          filterable: false,
+          valueGetter: (row: RecordData) => tokenNamed(row),
+        },
+        {
+          id: 'kind' as FieldName,
+          header: 'Kind',
+          sortable: false,
+          filterable: false,
+          valueGetter: (row: RecordData) => tokenKindWords(row),
+        },
+        ...this.columns(resource, [
+          ['createdAt', 'Created'],
+          ['expiresAt', 'Expires'],
+        ]),
+        // Read with each row and not drawn: a program's token is named by its client.
+        { id: 'clientId' as FieldName, hidden: true },
+      ],
+      rowMethods: this.present([
+        [methods.revokeToken, { label: 'Revoke', icon: 'delete', confirm: (row) => revokeTokenQuestion(row) }],
+      ]),
+      listMethods: this.present([
+        [
+          methods.revokeUserTokens,
+          {
+            label: 'Revoke all',
+            icon: 'delete_sweep',
+            when: (_person, keys) => (keys ?? []).length > 0,
+            confirm: (person) =>
+              `Revoke all of ${String(person['username'] ?? 'this person')}'s API keys? Every device or program using one stops working at once.`,
+          },
+        ],
+      ]),
+      elements: [],
+    });
+  }
+
+  /**
    * How Give a role is presented, in the person's menu and above the list of the
    * person's roles. A tenant's method names the person's row; the whole application's
    * takes the id of the person's account, which the person's row fills: the row offered
@@ -2013,6 +2080,8 @@ class SideBuilder {
       ],
       // Offered above the ways the person signs in, on the person's page.
       [methods.removePassword, { hidden: true, group: 'sign-in' }],
+      // Offered above the person's API keys, on the person's page.
+      [methods.revokeUserTokens, { hidden: true, group: 'sign-in' }],
       [
         methods.endUserSessions,
         {
@@ -2652,6 +2721,8 @@ const doneWords: Partial<Record<MethodKind, string>> = {
   unlinkIdentity: 'The sign-in identity is unlinked.',
   removePassword: 'The password is removed.',
   endSession: 'The session is ended.',
+  revokeToken: 'The API key is revoked.',
+  revokeUserTokens: 'The API keys are revoked.',
   unlockSignIn: 'The name is unlocked.',
   createGroup: 'The group was added.',
   describeGroup: 'The description was changed.',
@@ -2856,6 +2927,39 @@ function linkWordsColumn(id: string, header: string, words: readonly { value: st
       return words.find((said) => said.value === stored)?.label ?? stored;
     },
   };
+}
+
+/**
+ * The words for a token of a person's API keys, as the person's own API keys page says
+ * them: an application token by its name, a program's token by its client.
+ */
+function tokenNamed(row: RecordData): string {
+  const said = row['kind'] === 'application' ? row['name'] : row['clientId'];
+  return typeof said === 'string' ? said : '';
+}
+
+/** What a token is, by the word stored for its kind, in the words of the person's own API keys page; a word it has none for is written as stored. */
+function tokenKindWords(row: RecordData): string {
+  switch (row['kind']) {
+    case 'application':
+      return 'Application token';
+    case 'access':
+      return 'Access token of a program';
+    case 'refresh':
+      return 'Refresh token of a program';
+    default:
+      return typeof row['kind'] === 'string' ? row['kind'] : '';
+  }
+}
+
+/**
+ * The question before a token is revoked: what stops working, and for a program's token
+ * that its access and refresh tokens go together.
+ */
+function revokeTokenQuestion(row: RecordData): string {
+  return row['kind'] === 'application'
+    ? `Revoke ${tokenNamed(row)}? A device or a program using it stops working at once.`
+    : `Revoke ${tokenNamed(row)}? Its access and refresh tokens go together, and the program holding them stops working at once.`;
 }
 
 /** The State column of the mailed links and a tenant's invitations (linkStateWords). */

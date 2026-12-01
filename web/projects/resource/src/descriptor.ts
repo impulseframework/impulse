@@ -315,7 +315,8 @@ export interface IdentityRecordSharing {
  * application's tenants, the invitations that make a tenant and still stand. Where the Auth keeps groups of people,
  * the side also names the groups, the people in them, the roles they hold and the roles
  * each person holds through one. Where the application gives the Auth's roles by hand,
- * the whole application's side names the roles held for a set time with a reason.
+ * the whole application's side names the roles held for a set time with a reason. Where a
+ * machine outlet takes the Auth's tokens, both sides name the people's tokens.
  */
 export interface IdentityLists {
   readonly users: string;
@@ -347,6 +348,11 @@ export interface IdentityLists {
   readonly signInWays?: string;
   readonly invitations?: string;
   readonly sessions?: string;
+  /**
+   * The auth's bearer tokens, each with whether it is live: the list a person's page shows
+   * their API keys from. Named only where a machine outlet takes the auth's tokens.
+   */
+  readonly tokens?: string;
   readonly signInAttempts?: string;
   /**
    * The audit log: what was done to the Auth's accounts, roles, groups and sign-in
@@ -418,7 +424,8 @@ export interface IdentityLists {
  * person's name, since a role may be held by a name that has no account.
  * `withdrawInvitation` and `resendInvitation` run against an invitation,
  * `unlinkIdentity` against an identity,
- * `endSession` against a session, `unlockSignIn` against a counted name, `openSignUp`
+ * `endSession` against a session, `revokeToken` against a token, `unlockSignIn` against a
+ * counted name, `openSignUp`
  * and `makeInviteOnly` name a sign-in method, which the page fills from its row, and the
  * rest run against a person. The methods over groups: `createGroup` names no row;
  * `describeGroup`, `deleteGroup`, `addGroupMember` and `giveGroupRole` run against a
@@ -452,6 +459,10 @@ export interface IdentityMethods {
   readonly unlinkIdentity?: string;
   readonly removePassword?: string;
   readonly endSession?: string;
+  /** Revokes one token, named by its row of `tokens`. */
+  readonly revokeToken?: string;
+  /** Revokes every token a person holds. */
+  readonly revokeUserTokens?: string;
   readonly unlockSignIn?: string;
   readonly openSignUp?: string;
   readonly makeInviteOnly?: string;

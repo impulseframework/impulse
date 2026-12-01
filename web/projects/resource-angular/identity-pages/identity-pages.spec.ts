@@ -81,6 +81,19 @@ const metas: Record<string, ResourceMeta> = {
     'tenantId',
   ),
   CrewSessions: fields('id', 'userId', 'username', 'expired', 'authenticatedAt', 'updatedAt'),
+  // A person's API keys: the tokens, each with whether it is live.
+  CrewListedTokens: fields(
+    'id',
+    'userId',
+    'kind',
+    'outlet',
+    'name',
+    'clientId',
+    'live',
+    'createdAt',
+    'expiresAt',
+    'lastUsedAt',
+  ),
   CrewSessionSignInAttempts: fields('name', 'failures', 'lockedUntil', 'updatedAt'),
   CrewSignInMethods: fields(
     'name',
@@ -120,6 +133,23 @@ const metas: Record<string, ResourceMeta> = {
     'lastUsedAt',
   ),
   CrewSectorInvitations: fields('id', 'email', 'name', 'roleNames', 'createdAt', 'expiresAt', 'pending'),
+  CrewSectorTokens: fields(
+    'id',
+    'domainId',
+    'userId',
+    'kind',
+    'outlet',
+    'name',
+    'clientId',
+    'live',
+    'createdAt',
+    'expiresAt',
+    'lastUsedAt',
+    'heldElsewhere',
+    'heldGlobally',
+    'managedHere',
+    'managedByAnotherDirectory',
+  ),
   // How a person signs in: the password and the identities that count, as the server judges it.
   CrewSignInWays: fields('userId', 'way', 'password', 'method', 'connection', 'through'),
   CrewSectorSignInWays: fields(
@@ -169,6 +199,7 @@ const crew: IdentityDescriptor = {
         identities: 'CrewSessionIdentities',
         invitations: 'CrewSessionMailLinks',
         sessions: 'CrewSessions',
+        tokens: 'CrewListedTokens',
         signInAttempts: 'CrewSessionSignInAttempts',
         signInMethods: 'CrewSignInMethods',
         signInSettings: 'CrewSignInSettings',
@@ -191,6 +222,8 @@ const crew: IdentityDescriptor = {
         revokeTrustedDevices: 'RevokeCrewUserTrustedDevices',
         unlinkIdentity: 'UnlinkCrewSessionIdentity',
         endSession: 'EndCrewSession',
+        revokeToken: 'RevokeCrewSessionToken',
+        revokeUserTokens: 'RevokeCrewUserTokens',
         unlockSignIn: 'UnlockCrewSignIn',
         openSignUp: 'OpenCrewSignUp',
         makeInviteOnly: 'MakeCrewInviteOnly',
@@ -208,6 +241,7 @@ const crew: IdentityDescriptor = {
         rolesToGive: 'CrewSectorRoles',
         identities: 'CrewSectorIdentities',
         invitations: 'CrewSectorInvitations',
+        tokens: 'CrewSectorTokens',
       },
       methods: {
         invite: 'InviteCrewSectorUser',
@@ -219,6 +253,8 @@ const crew: IdentityDescriptor = {
         delete: 'DeleteCrewSectorUser',
         setName: 'SetCrewSectorUserName',
         unlinkIdentity: 'UnlinkCrewSectorSessionIdentity',
+        revokeToken: 'RevokeCrewSectorSessionToken',
+        revokeUserTokens: 'RevokeCrewSectorUserTokens',
       },
     },
   ],
@@ -716,6 +752,8 @@ describe("identityPages, the whole application's side", () => {
       ['SetCrewUserEmail', 'Change the email address'],
       ['SendCrewUserPasswordResetLink', 'Send a password reset link'],
       ['RequireCrewPasswordChange', 'Require a new password'],
+      // Offered above the person's API keys alone.
+      ['RevokeCrewUserTokens', undefined],
       ['EndCrewUserSessions', 'Sign out everywhere'],
       ['RevokeCrewUserTrustedDevices', 'Forget trusted devices'],
       ['DisableCrewUser', 'Disable'],
@@ -905,6 +943,7 @@ describe("identityPages, the whole application's side", () => {
       ['Roles held', 'CrewUserRoles', { parentKey: 'id', childKey: 'userId' }, false],
       ['Sign-in identities', 'CrewSessionIdentities', { parentKey: 'id', childKey: 'userId' }, false],
       ['Sessions', 'CrewSessions', { parentKey: 'id', childKey: 'userId' }, false],
+      ['API keys', 'CrewListedTokens', { parentKey: 'id', childKey: 'userId' }, false],
     ]);
   });
 
@@ -1031,6 +1070,7 @@ describe("identityPages, the whole application's side", () => {
       ['SetCrewUserEmail', 'person'],
       ['SendCrewUserPasswordResetLink', 'sign-in'],
       ['RequireCrewPasswordChange', 'sign-in'],
+      ['RevokeCrewUserTokens', 'sign-in'],
       ['EndCrewUserSessions', 'sign-in'],
       ['RevokeCrewUserTrustedDevices', 'sign-in'],
       ['DisableCrewUser', 'account'],
@@ -1278,6 +1318,8 @@ describe("identityPages, a tenant's side", () => {
     expect(methodsOf(list(people).rowMethods)).toEqual([
       ['AssignCrewSectorRole', 'Give a role'],
       ['SetCrewSectorUserName', 'Change the name'],
+      // Offered above the person's API keys alone.
+      ['RevokeCrewSectorUserTokens', undefined],
       ['DisableCrewSectorUser', 'Disable'],
       ['EnableCrewSectorUser', 'Enable'],
       ['DeleteCrewSectorUser', 'Delete'],
@@ -1369,7 +1411,7 @@ describe("identityPages, a tenant's side", () => {
     ]);
     // The method's warning is the question before the role goes, in the server's words.
     expect(presentation(roles.rowMethods, 'RemoveCrewSectorRole').confirm).toBeUndefined();
-    expect(children(people).map((child) => child.title)).toEqual(['Roles held here', 'Sign-in identities']);
+    expect(children(people).map((child) => child.title)).toEqual(['Roles held here', 'Sign-in identities', 'API keys']);
   });
 
   it("offers Give a role above the list of the roles a person holds here, run against the person's row", () => {
@@ -1450,6 +1492,8 @@ describe("identityPages, a tenant's side that removes a person from the tenant",
     expect(methodsOf(list(people).rowMethods)).toEqual([
       ['AssignCrewSectorRole', 'Give a role'],
       ['SetCrewSectorUserName', 'Change the name'],
+      // Offered above the person's API keys alone.
+      ['RevokeCrewSectorUserTokens', undefined],
       ['DisableCrewSectorUser', 'Disable'],
       ['EnableCrewSectorUser', 'Enable'],
       ['RemoveCrewSectorUser', 'Remove from the sector'],
@@ -1476,10 +1520,12 @@ describe("identityPages, a tenant's side that removes a person from the tenant",
   });
 
   it("draws a person's menu in the groups the whole application's does, the removal from the sector with the account, and the button above the person's roles in none", () => {
-    // The description's tenant side has no sign-in method, so the menu holds three of the four groups.
+    // The description's tenant side has no sign-in method the menu draws (Revoke all is drawn
+    // above the person's API keys alone), so the menu holds three of the four groups.
     expect(groupsOf(list(people).rowMethods)).toEqual([
       ['AssignCrewSectorRole', 'roles'],
       ['SetCrewSectorUserName', 'person'],
+      ['RevokeCrewSectorUserTokens', 'sign-in'],
       ['DisableCrewSectorUser', 'account'],
       ['EnableCrewSectorUser', 'account'],
       ['RemoveCrewSectorUser', 'account'],
@@ -2143,6 +2189,170 @@ describe('identityPages, the sessions where the server says which are live', () 
       ['updatedAt', 'Last active'],
       ['expired', 'Expired'],
     ]);
+  });
+});
+
+// Where the application issues the Auth's people tokens (the side names `tokens`), a
+// person's page lists their API keys, the tokens the server says are live, on both sides,
+// in the words of the person's own API keys page, with Revoke on each and Revoke all
+// above the list while it shows a key.
+describe("identityPages, a person's API keys", () => {
+  const keysOf = (scope: 'global' | 'domain', over: ApiDescriptor = descriptor): ListViewConfig | undefined =>
+    children(identityPages(over, resourceMeta, { auth: 'Crew', scope })[0]).find((child) => child.title === 'API keys');
+  const keys = (scope: 'global' | 'domain'): ListViewConfig => {
+    const found = keysOf(scope);
+    if (!found) {
+      throw new Error('no list of API keys');
+    }
+    return found;
+  };
+  const named = (config: ListViewConfig): ((row: RecordData) => string) =>
+    columnOf(config, 'name').valueGetter as (row: RecordData) => string;
+  const kind = (config: ListViewConfig): ((row: RecordData) => string) =>
+    columnOf(config, 'kind').valueGetter as (row: RecordData) => string;
+  // A token a person issued on their own page, and the pair a program holds through a device grant.
+  const laptop = { id: 't-1', userId: 'u-1', kind: 'application', name: 'Build laptop', clientId: null };
+  const access = { id: 't-2', userId: 'u-1', kind: 'access', name: null, clientId: 'fleet-cli' };
+  const refresh = { id: 't-3', userId: 'u-1', kind: 'refresh', name: null, clientId: 'fleet-cli' };
+  const ada = { id: 'u-1', username: 'ada' };
+
+  it("lists a person's API keys under the person", () => {
+    const [people] = identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'global' });
+    // After the sessions, so every list before it keeps its place.
+    const listed = children(people)[3];
+    expect([listed.title, listed.primaryResource, listed.parentRelation, listed.showViewButton]).toEqual([
+      'API keys',
+      'CrewListedTokens',
+      { parentKey: 'id', childKey: 'userId' },
+      false,
+    ]);
+    // The list's own filter, sent beside the one by the person's id.
+    expect(listed.filter({ id: 'u-1', username: 'ada' })).toBe('live:eq:true');
+    expect(visibleColumns(listed)).toEqual([
+      ['name', 'Name'],
+      ['kind', 'Kind'],
+      ['createdAt', 'Created'],
+      ['expiresAt', 'Expires'],
+    ]);
+    // A program's token is named by its client, which is read with each row and not drawn.
+    expect(hiddenColumns(listed)).toEqual(['clientId']);
+    // Neither the name nor the kind is the stored value the server would sort or filter by.
+    for (const id of ['name', 'kind']) {
+      expect([columnOf(listed, id).sortable, columnOf(listed, id).filterable]).toEqual([false, false]);
+    }
+    expect(listed.more).toBeUndefined();
+    // On a tenant's side, which has no sessions, it follows the sign-in identities.
+    const titles = children(identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'domain' })[0]).map(
+      (child) => child.title,
+    );
+    expect(titles.indexOf('API keys')).toBe(titles.indexOf('Sign-in identities') + 1);
+    expect(keys('domain').primaryResource).toBe('CrewSectorTokens');
+  });
+
+  it("names an application token by its name and a program's token by its client", () => {
+    for (const scope of ['global', 'domain'] as const) {
+      expect(named(keys(scope))(laptop)).toBe('Build laptop');
+      expect(named(keys(scope))(access)).toBe('fleet-cli');
+      expect(named(keys(scope))(refresh)).toBe('fleet-cli');
+    }
+  });
+
+  it("says what a token is in the words of the person's own page", () => {
+    const said = kind(keys('global'));
+    expect([said(laptop), said(access), said(refresh)]).toEqual([
+      'Application token',
+      'Access token of a program',
+      'Refresh token of a program',
+    ]);
+    // A word the page has none for is written as stored.
+    expect(said({ kind: 'other' })).toBe('other');
+  });
+
+  it("asks before revoking a key, in the own page's words", () => {
+    for (const [scope, method] of [
+      ['global', 'RevokeCrewSessionToken'],
+      ['domain', 'RevokeCrewSectorSessionToken'],
+    ] as const) {
+      const listed = keys(scope);
+      // The method's target is a row of the list: each row offers it by its own answer.
+      expect(methodsOf(listed.rowMethods)).toEqual([[method, 'Revoke']]);
+      const revoke = presentation(listed.rowMethods, method);
+      expect(revoke.icon).toBe('delete');
+      const question = revoke.confirm as (row: RecordData) => string;
+      expect(question(laptop)).toBe('Revoke Build laptop? A device or a program using it stops working at once.');
+      expect(question(access)).toBe(
+        'Revoke fleet-cli? Its access and refresh tokens go together, and the program holding them stops working at once.',
+      );
+    }
+  });
+
+  it('offers Revoke all above the list only while the list shows a key', () => {
+    for (const [scope, method] of [
+      ['global', 'RevokeCrewUserTokens'],
+      ['domain', 'RevokeCrewSectorUserTokens'],
+    ] as const) {
+      const listed = keys(scope);
+      expect(methodsOf(listed.listMethods)).toEqual([[method, 'Revoke all']]);
+      const all = presentation(listed.listMethods, method);
+      expect(all.icon).toBe('delete_sweep');
+      // It runs against the person the list sits under: the page fills nothing.
+      expect(all.fill).toBeUndefined();
+      expect([all.when?.(ada, []), all.when?.(ada), all.when?.(ada, [laptop])]).toEqual([false, false, true]);
+      const question = all.confirm as (row: RecordData, listed?: readonly RecordData[]) => string;
+      expect(question(ada, [laptop])).toBe(
+        "Revoke all of ada's API keys? Every device or program using one stops working at once.",
+      );
+    }
+  });
+
+  it("does not draw Revoke all a second time in the person's menu", () => {
+    for (const [scope, method] of [
+      ['global', 'RevokeCrewUserTokens'],
+      ['domain', 'RevokeCrewSectorUserTokens'],
+    ] as const) {
+      const [people] = identityPages(descriptor, resourceMeta, { auth: 'Crew', scope });
+      expect(presentation(list(people).rowMethods, method)).toMatchObject({ hidden: true, group: 'sign-in' });
+    }
+  });
+
+  it('draws no API keys where the description names no tokens', () => {
+    const untokened = {
+      ...descriptor,
+      identity: [
+        {
+          ...crew,
+          sides: crew.sides.map((side) => ({
+            ...side,
+            lists: { ...side.lists, tokens: undefined },
+            methods: { ...side.methods, revokeToken: undefined, revokeUserTokens: undefined },
+          })),
+        },
+        members,
+      ],
+    } as ApiDescriptor;
+    for (const scope of ['global', 'domain'] as const) {
+      expect(keysOf(scope, untokened)).toBeUndefined();
+    }
+    // An Auth whose description names none has no such list either.
+    const [membersPeople] = identityPages(descriptor, resourceMeta, { auth: 'Members', scope: 'global' });
+    expect(children(membersPeople).map((child) => child.title)).not.toContain('API keys');
+  });
+
+  it('says a tenant shows no key', () => {
+    expect(keys('global').emptyMessage).toBe('This person has no API keys.');
+    // A role file may keep a person's keys from a tenant's reader: the sentence says what is shown, not what is.
+    expect(keys('domain').emptyMessage).toBe('No API key is shown here.');
+  });
+
+  it('says a key is revoked', () => {
+    for (const [scope, one, all] of [
+      ['global', 'RevokeCrewSessionToken', 'RevokeCrewUserTokens'],
+      ['domain', 'RevokeCrewSectorSessionToken', 'RevokeCrewSectorUserTokens'],
+    ] as const) {
+      const listed = keys(scope);
+      expect(presentation(listed.rowMethods, one).successMessage).toBe('The API key is revoked.');
+      expect(presentation(listed.listMethods, all).successMessage).toBe('The API keys are revoked.');
+    }
   });
 });
 
@@ -3476,6 +3686,7 @@ describe('identityPages, an Auth that keeps groups', () => {
       ['Roles held through a group', 'No role comes to this person through a group.'],
       ['Sign-in identities', 'No directory sign-in is linked.'],
       ['Sessions', 'This person has no session.'],
+      ['API keys', 'This person has no API keys.'],
     ]);
     // A tenant's side says what is shown: a role file may keep a shared person's
     // identities from a tenant's reader, so an empty list there does not say there are none.
@@ -3483,6 +3694,7 @@ describe('identityPages, an Auth that keeps groups', () => {
       ['Roles held here', 'This person holds no role here.'],
       ['Roles held here through a group', 'No role comes to this person through a group.'],
       ['Sign-in identities', 'No directory sign-in is shown here.'],
+      ['API keys', 'No API key is shown here.'],
     ]);
     for (const page of [global[1], domain[1]]) {
       expect(said(page)).toEqual([
@@ -3501,7 +3713,12 @@ describe('identityPages, an Auth that keeps groups', () => {
       'Failed sign-ins',
       'Sign-in',
     ]);
-    expect(children(without[0]).map((child) => child.title)).toEqual(['Roles held', 'Sign-in identities', 'Sessions']);
+    expect(children(without[0]).map((child) => child.title)).toEqual([
+      'Roles held',
+      'Sign-in identities',
+      'Sessions',
+      'API keys',
+    ]);
   });
 
   it('heads the Groups page by its words alone where the application manages one auth', () => {
@@ -3764,6 +3981,7 @@ describe('identityPages, an Auth that keeps groups', () => {
       ['Roles held through a group', 'CrewUserGroupRoles', { parentKey: 'id', childKey: 'userId' }],
       ['Sign-in identities', 'CrewSessionIdentities', { parentKey: 'id', childKey: 'userId' }],
       ['Sessions', 'CrewSessions', { parentKey: 'id', childKey: 'userId' }],
+      ['API keys', 'CrewListedTokens', { parentKey: 'id', childKey: 'userId' }],
     ]);
     const through = children(global[0])[1];
     expect(columns(through)).toEqual([
