@@ -215,12 +215,46 @@ func recordWayColumn(key string, path []deleteLink) (column string, hops []resou
 	return need, hops, nil
 }
 
+// servedAuths are the auths the program declares on an outlet (Auth), each import path
+// once, in the outlets' order: the auths whose people make requests of the site.
+func (r *resourceGenerator) servedAuths() []*outletAuth {
+	var auths []*outletAuth
+	seen := make(map[string]bool)
+	for _, outlet := range r.allOutlets() {
+		if outlet.auth == nil || seen[outlet.auth.importPath] {
+			continue
+		}
+		seen[outlet.auth.importPath] = true
+		auths = append(auths, outlet.auth)
+	}
+
+	return auths
+}
+
+// readAuthStores reads where each auth the program serves keeps its groups and the roles
+// held on records (recordRoleStore), in the order of servedAuths: none for a program that
+// declares no auth.
+func (r *resourceGenerator) readAuthStores() ([]resource.RecordRoleStoreData, error) {
+	var stores []resource.RecordRoleStoreData
+	for _, auth := range r.servedAuths() {
+		store, err := r.recordRoleStore(auth)
+		if err != nil {
+			return nil, err
+		}
+		stores = append(stores, store)
+	}
+
+	return stores, nil
+}
+
 // collectRecordRoleRegistrations marks in the collection the records a role can be held
-// on and the ways each resource's rows are under them, and, when the run marks one, where
-// each auth the program declares on an outlet keeps the roles held on records
-// (recordRoleStore), whether or not the run generates the auth's management: each site
-// that marks a record lowers a condition on it with its own collection, so each carries
-// the stores. A table the schema does not hold refuses the run.
+// on and the ways each resource's rows are under them, and where each auth the program
+// declares on an outlet keeps its groups and the roles held on records
+// (recordRoleStore), whether or not the run marks a record and whether or not it
+// generates the auth's management: each site lowers a condition on a record, and reads
+// the set of a person's groups, with its own collection, so each carries the stores. In
+// a run that marks a record, a table of the roles held on records the schema does not
+// hold refuses the run.
 func (r *resourceGenerator) collectRecordRoleRegistrations(b *resource.CollectionBuilder) error {
 	var first *resourceInfo
 	for _, res := range r.resources {
@@ -241,27 +275,18 @@ func (r *resourceGenerator) collectRecordRoleRegistrations(b *resource.Collectio
 			b.SetResourceUnder(scopeOrGlobal(res.PermissionScope), accesstypes.Resource(r.pluralize(res.Name())), res.recordWays)
 		}
 	}
-	if first == nil {
-		return nil
-	}
-
-	seen := make(map[string]bool)
-	for _, outlet := range r.allOutlets() {
-		if outlet.auth == nil || seen[outlet.auth.importPath] {
-			continue
-		}
-		seen[outlet.auth.importPath] = true
-		store, err := r.recordRoleStore(outlet.auth)
+	for _, auth := range r.servedAuths() {
+		store, err := r.recordRoleStore(auth)
 		if err != nil {
 			return err
 		}
 		for _, table := range []string{store.UserRoles, store.GroupRoles} {
-			if table == "" {
+			if first == nil || table == "" {
 				continue
 			}
 			if _, ok := r.tableMap[table]; !ok {
 				return errors.Newf("struct %s: the roles held on one %s are kept for Auth(%q) in the table %s, and the schema holds none. Add the policy store's tables for the auth to the schema.",
-					first.Name(), first.heldRecord.One, outlet.auth.importPath, table)
+					first.Name(), first.heldRecord.One, auth.importPath, table)
 			}
 		}
 		b.AddRecordRoleStore(&store)

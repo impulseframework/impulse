@@ -508,9 +508,19 @@ func TestNewGeneratedCollection_subjectSetParts(t *testing.T) {
 	}
 	level := SubjectColumnData{Name: "Level", Column: "Level", Type: AttributeTypeString}
 
+	// groups is the store of an auth that names its group tables, as the generator writes
+	// it in every site: a who: may name its set where no struct declares it.
+	groups := RecordRoleStoreData{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "crewGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"}
+	noTables := groups
+	noTables.GroupMembers, noTables.Groups = "", ""
+
 	tests := []struct {
 		name      string
 		resources []CollectionResource
+		stores    []RecordRoleStoreData
+		// fromStore is a set SubjectSet must then answer from the store: its anchor is
+		// the store's table of the groups' members.
+		fromStore string
 		wantErr   string
 	}{
 		{name: "the parts as the generator writes them", resources: []CollectionResource{
@@ -523,6 +533,18 @@ func TestNewGeneratedCollection_subjectSetParts(t *testing.T) {
 		{
 			name:      "a who: naming a set nothing declares",
 			resources: []CollectionResource{set("teams", who(SubjectWhoData{Column: "GroupId", Set: "crewGroups"}))},
+			wantErr:   `subject set "teams" tests GroupId against subject.crewGroups, which is not a declared subject set`,
+		},
+		{
+			name:      "a who: naming the set of a person's groups of a store the collection carries",
+			resources: []CollectionResource{set("teams", who(SubjectWhoData{Column: "GroupId", Set: "crewGroups"}))},
+			stores:    []RecordRoleStoreData{groups},
+			fromStore: "crewGroups",
+		},
+		{
+			name:      "a who: naming the set of a store that names no group tables",
+			resources: []CollectionResource{set("teams", who(SubjectWhoData{Column: "GroupId", Set: "crewGroups"}))},
+			stores:    []RecordRoleStoreData{noTables},
 			wantErr:   `subject set "teams" tests GroupId against subject.crewGroups, which is not a declared subject set`,
 		},
 		{
@@ -573,10 +595,17 @@ func TestNewGeneratedCollection_subjectSetParts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := NewGeneratedCollection(CollectionData{Resources: tt.resources})
+			g, err := NewGeneratedCollection(CollectionData{Resources: tt.resources, RecordRoleStores: tt.stores})
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("NewGeneratedCollection() error = %v", err)
+				}
+				if tt.fromStore == "" {
+					return
+				}
+				anchor, ok := g.SubjectSet(tt.fromStore)
+				if !ok || anchor.Resource != accesstypes.Resource(groups.GroupMembers) {
+					t.Errorf("SubjectSet(%s) = (%s, %v), want the store's set, read from %s", tt.fromStore, anchor.Resource, ok, groups.GroupMembers)
 				}
 
 				return

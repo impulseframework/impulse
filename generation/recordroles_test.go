@@ -307,12 +307,25 @@ func recordRoleStores(t *testing.T, r *resourceGenerator) []resource.RecordRoleS
 	return b.Data().RecordRoleStores
 }
 
-// Test_collectRecordRoleRegistrations_everySite pins that a run that marks a record
-// registers where each auth its program declares on an outlet keeps the roles held on
-// records, whether or not it generates the auth's management: a run that generates it and
-// one over the same schema that does not register the same store, groups and all, and the
-// generated management's set of a person's groups is the store's; a run whose program
-// declares no outlet of the auth registers none.
+// unmarkRecords takes every mark of a record a role can be held on out of r's run, and
+// the ways under one: a run of a site that marks no record.
+func unmarkRecords(r *resourceGenerator) {
+	for _, res := range r.resources {
+		res.heldRecord, res.recordWays = nil, nil
+	}
+	for _, res := range r.computedResources {
+		res.recordWays = nil
+	}
+}
+
+// Test_collectRecordRoleRegistrations_everySite pins that every run registers where each
+// auth its program declares on an outlet keeps its groups and the roles held on records,
+// whether or not it marks a record and whether or not it generates the auth's
+// management: each such run registers the same store, groups and all, and the generated
+// management's set of a person's groups is the store's. The check that the schema holds
+// the store's tables of roles held on records is a run's that marks a record: one that
+// marks none over a schema without them registers the store all the same. A run whose
+// program declares no outlet of the auth registers none.
 func Test_collectRecordRoleRegistrations_everySite(t *testing.T) {
 	t.Parallel()
 
@@ -342,6 +355,28 @@ func Test_collectRecordRoleRegistrations_everySite(t *testing.T) {
 	bare := recordRolesGenerator(t, tables)
 	if diff := cmp.Diff(want, recordRoleStores(t, bare)); diff != "" {
 		t.Errorf("the stores of a run that generates no management mismatch (-want +got):\n%s", diff)
+	}
+
+	unmarkRecords(managing)
+	if diff := cmp.Diff(want, recordRoleStores(t, managing)); diff != "" {
+		t.Errorf("the stores of a run that generates the management and marks no record mismatch (-want +got):\n%s", diff)
+	}
+	unmarkRecords(bare)
+	if diff := cmp.Diff(want, recordRoleStores(t, bare)); diff != "" {
+		t.Errorf("the stores of a run that generates no management and marks no record mismatch (-want +got):\n%s", diff)
+	}
+
+	without := recordRolesTables()
+	delete(without, "StaffRecordGroupRoles")
+	unmarked := recordRolesGenerator(t, without)
+	unmarkRecords(unmarked)
+	if diff := cmp.Diff(want, recordRoleStores(t, unmarked)); diff != "" {
+		t.Errorf("the stores of a run that marks no record over a schema without StaffRecordGroupRoles mismatch (-want +got):\n%s", diff)
+	}
+	marked := recordRolesGenerator(t, without)
+	refusal := `struct Project: the roles held on one project are kept for Auth("example.com/app/pkg/auth/staff") in the table StaffRecordGroupRoles, and the schema holds none.`
+	if err := marked.collectRecordRoleRegistrations(resource.NewCollectionBuilder()); err == nil || !strings.Contains(err.Error(), refusal) {
+		t.Errorf("a run that marks a record over a schema without StaffRecordGroupRoles: collectRecordRoleRegistrations() error = %v, want one containing %q", err, refusal)
 	}
 
 	none := recordRolesGenerator(t, tables)
