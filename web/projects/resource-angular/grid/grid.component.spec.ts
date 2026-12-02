@@ -169,6 +169,34 @@ describe('AppGridComponent', () => {
     ]);
   });
 
+  it('draws the cells of an icon column marked not to wrap on one line, and those of one that declares nothing over as many lines as their words take', async () => {
+    const rows: RecordData[] = [
+      { id: 'p-1', limitStatus: 'Grandfathered', [iconCellKey('limitStatus')]: 'warning' },
+      { id: 'p-2', limitStatus: 'Within the partner limit', [iconCellKey('limitStatus')]: null },
+    ];
+    await TestBed.configureTestingModule({
+      imports: [AppGridComponent],
+      providers: [provideResourceTesting()],
+    }).compileComponents();
+    const iconCells = (limit: { wraps?: boolean }): HTMLElement[] => {
+      const drawn = TestBed.createComponent(AppGridComponent);
+      drawn.componentRef.setInput('rowData', rows);
+      drawn.componentRef.setInput('columnDefs', [
+        { id: 'id' },
+        { id: 'limitStatus', header: 'Limit', iconConfig: { icons: { grandfathered: 'warning' } }, ...limit },
+      ]);
+      drawn.detectChanges();
+      return Array.from((drawn.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('td.icon-col'));
+    };
+
+    const oneLine = iconCells({ wraps: false });
+    expect(oneLine.map((cell) => cell.classList.contains('one-line'))).toEqual([true, true]);
+    // The words a row with no icon draws, where a cell is cut short.
+    expect(oneLine[1].textContent?.trim()).toBe('Within the partner limit');
+
+    expect(iconCells({}).map((cell) => cell.classList.contains('one-line'))).toEqual([false, false]);
+  });
+
   it('draws a header as a button that asks for a sort, and as words alone on a table whose rows have one order', async () => {
     await TestBed.configureTestingModule({
       imports: [AppGridComponent],
@@ -314,6 +342,21 @@ describe('AppGridComponent', () => {
     fixture.componentRef.setInput('enableVirtualScroll', true);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('tr.impulse-row').length).toBe(2);
+  });
+
+  it('draws the first fifty rows of a long list under virtual scroll, and no spacer, where nothing is laid out', async () => {
+    await create(
+      Array.from({ length: 60 }, (_, place) => ({ section: `Section ${place}` })),
+      undefined,
+    );
+    fixture.componentRef.setInput('enableVirtualScroll', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelectorAll('tr.impulse-row').length).toBe(50);
+    expect(element.querySelectorAll('tr.virtual-scroll-spacer').length).toBe(0);
   });
 });
 
@@ -652,9 +695,9 @@ describe('a text cut short', () => {
       { callSign: 'Anvil 2', notes: 'None', cleared: false },
     ]);
     fixture.componentRef.setInput('columnDefs', [
-      { id: 'callSign' },
-      { id: 'notes', header: notesHeader },
-      { id: 'cleared' },
+      { id: 'callSign', wraps: false },
+      { id: 'notes', header: notesHeader, wraps: false },
+      { id: 'cleared', wraps: false },
     ]);
     fixture.detectChanges();
     element = fixture.nativeElement as HTMLElement;
@@ -1016,7 +1059,10 @@ describe('a text cut short', () => {
         { callSign: 'Anvil 1', state: lines },
         { callSign: 'Anvil 2', state: quiet },
       ]);
-      fixture.componentRef.setInput('columnDefs', [{ id: 'callSign' }, { id: 'state', lines: true }]);
+      fixture.componentRef.setInput('columnDefs', [
+        { id: 'callSign', wraps: false },
+        { id: 'state', lines: true, wraps: false },
+      ]);
       fixture.detectChanges();
     });
 
@@ -1138,58 +1184,36 @@ describe('a text cut short', () => {
     });
   });
 
-  it('a header cut short offers the whole header, and a header that fits offers nothing', async () => {
-    const cut = measured(header(1), 300, 96);
-    await pointerOnto(cut);
-    expect(tooltip()).toBe(notesHeader);
-    await pointerOff(cut);
+  it('a heading offers nothing, however it measures', async () => {
+    const heading = measured(header(1), 300, 96);
+    await pointerOnto(heading);
     expect(tooltip()).toBeNull();
 
-    await pointerOnto(measured(header(0), 60, 96));
-    expect(tooltip()).toBeNull();
-  });
-
-  it('a header cut short offers the whole header to the keyboard: its sort button is the tab stop', async () => {
-    measured(header(1), 300, 96);
-    const button = header(1).closest('button');
+    const button = heading.closest('button');
     expect(button).not.toBeNull();
     button?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    await nextFrame();
-    expect(tooltip()).toBe(notesHeader);
-
-    button?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-    await settle();
-    expect(tooltip()).toBeNull();
-
-    // A header that fits says nothing more when its button takes the focus.
-    measured(header(0), 60, 96);
-    header(0)
-      .closest('button')
-      ?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     await nextFrame();
     expect(tooltip()).toBeNull();
   });
 
   it('offers what the focus arrived on once the scroll that brings it into view is over, so that scroll does not close it', async () => {
-    measured(header(1), 300, 96);
-    const button = header(1).closest('button');
-    // The focus lands on a header out of view: the list scrolls it into view at once.
-    button?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    const cut = measured(cell(0, 1), 620, 180);
+    // The focus lands on a cell out of view: the list scrolls it into view at once.
+    cut.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     element.querySelector('.impulse-grid-scroll')?.dispatchEvent(new Event('scroll'));
     await nextFrame();
-    expect(tooltip()).toBe(notesHeader);
+    expect(tooltip()).toBe(notes);
   });
 
   it('offers nothing for a focus that has left before its frame came', async () => {
-    measured(header(1), 300, 96);
-    const button = header(1).closest('button');
-    button?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    button?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    const cut = measured(cell(0, 1), 620, 180);
+    cut.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    cut.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     await nextFrame();
     expect(tooltip()).toBeNull();
   });
 
-  it("offers an empty list's message whole where it is cut short, and nothing where it fits", async () => {
+  it("an empty list's sentence offers nothing, however it measures", async () => {
     const refusal = 'You do not have permission to see this list. The sector keeps its roster to its own marshal.';
     fixture.componentRef.setInput('rowData', []);
     fixture.componentRef.setInput('emptyMessage', refusal);
@@ -1198,12 +1222,45 @@ describe('a text cut short', () => {
     expect(words.textContent?.trim()).toBe(refusal);
 
     await pointerOnto(measured(words, 560, 296));
-    expect(tooltip()).toBe(refusal);
-    await pointerOff(words);
     expect(tooltip()).toBeNull();
+  });
 
-    await pointerOnto(measured(words, 280, 296));
-    expect(tooltip()).toBeNull();
+  describe('a column that wraps', () => {
+    /** The same columns, none of them marked not to wrap. */
+    const wrapping = [{ id: 'callSign' }, { id: 'notes', header: notesHeader }, { id: 'cleared' }];
+    /** The Tab key pressed with the focus somewhere on the page, outside the list. */
+    const tab = async (): Promise<void> => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      await settle();
+    };
+    /** The cells that are stops of the Tab key. */
+    const stops = (): HTMLElement[] => {
+      return Array.from(element.querySelectorAll<HTMLElement>('tr.impulse-row td[tabindex]'));
+    };
+
+    it('a cell of a column that wraps offers nothing and is no stop, however it measures', async () => {
+      fixture.componentRef.setInput('columnDefs', wrapping);
+      await settle();
+      const long = measured(cell(0, 1), 620, 180);
+      await pointerOnto(long);
+      expect(tooltip()).toBeNull();
+
+      await tab();
+      expect(stops()).toEqual([]);
+    });
+
+    it('a cell loses its stop when its column wraps again', async () => {
+      measured(cell(0, 1), 620, 180);
+      await tab();
+      expect(cell(0, 1).getAttribute('tabindex')).toBe('0');
+
+      fixture.componentRef.setInput('columnDefs', wrapping);
+      await settle();
+      measured(cell(0, 1), 620, 180);
+      await tab();
+      expect(cell(0, 1).hasAttribute('tabindex')).toBe(false);
+      expect(stops()).toEqual([]);
+    });
   });
 
   it('offers nothing for a cell that draws its value: the check of a yes is not a text', async () => {
@@ -1367,6 +1424,15 @@ describe('a column that opens its row', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       fixture.detectChanges();
     };
+
+    // A text is cut short only in a column marked not to wrap.
+    beforeEach(() => {
+      fixture.componentRef.setInput('columnDefs', [
+        { id: 'name', opensRow: true, wraps: false },
+        { id: 'notes', wraps: false },
+      ]);
+      fixture.detectChanges();
+    });
     /** Says how wide the text is and how wide the box that holds it, as a browser's layout would. */
     const measured = (text: HTMLElement, textWidth: number, boxWidth: number): HTMLElement => {
       Object.defineProperty(text, 'scrollWidth', { configurable: true, value: textWidth });
@@ -1655,8 +1721,8 @@ describe('a list and the width of its frame', () => {
     };
   }
 
-  /** The frames a ResizeObserver was asked to watch, each with the call that reports a new size. */
-  let watched: { frame: Element; report: () => void }[];
+  /** The frames a ResizeObserver was asked to watch, each with the call that reports a new size, and the observer. */
+  let watched: { frame: Element; report: () => void; by: FrameObserver }[];
   let element: HTMLElement;
   let detect: () => void;
   /** Hands the plain list an input, as its page would. */
@@ -1666,10 +1732,18 @@ describe('a list and the width of its frame', () => {
   const ground = document.body.style.backgroundColor;
 
   class FrameObserver {
-    constructor(private readonly report: () => void) {}
+    constructor(private readonly report: (entries: { target: Element; contentRect: DOMRectReadOnly }[]) => void) {}
 
+    /** Watches the element: a report hands the observer the element's box as it is laid out then. */
     observe(frame: Element): void {
-      watched.push({ frame, report: this.report });
+      watched.push({
+        frame,
+        report: (): void => {
+          const contentRect = { width: frame.clientWidth, height: frame.clientHeight } as DOMRectReadOnly;
+          this.report([{ target: frame, contentRect }]);
+        },
+        by: this,
+      });
     }
 
     unobserve(): void {
@@ -1677,7 +1751,7 @@ describe('a list and the width of its frame', () => {
     }
 
     disconnect(): void {
-      watched = watched.filter((entry) => entry.report !== this.report);
+      watched = watched.filter((entry) => entry.by !== this);
     }
   }
 
@@ -2255,6 +2329,20 @@ describe('a list and the width of its frame', () => {
       expect(getComputedStyle(detail()).position).toBe('sticky');
       expect(getComputedStyle(detail().parentElement as HTMLElement).overflow).toBe('visible');
     });
+
+    it("wraps an empty list's message as any cell's words, inside the width it is given", async () => {
+      await plain([]);
+      const cell = element.querySelector('tr.no-records-row > td') as HTMLElement;
+
+      expect(getComputedStyle(cell).whiteSpace).toBe('normal');
+      expect(declares(['impulse-grid-across'])).not.toContain('text-overflow');
+    });
+
+    it("leaves how an expanded row's detail breaks its words to what it draws", async () => {
+      await withSelectAndExpand();
+
+      expect(declares(['detail-row', 'td'], ['impulse-grid-across'])).toContain('overflow-wrap: normal');
+    });
   });
 
   describe('the loading overlay', () => {
@@ -2369,6 +2457,311 @@ describe('a list and the width of its frame', () => {
     });
   });
 
+  // A list that draws only the rows in view keeps the height of each row it has drawn, by
+  // its place in the list, and leaves exactly that room where the row was once it scrolls
+  // out. jsdom lays nothing out, so each case says how tall the frame is and each row, by
+  // its place; the body's rows lie one under another, a spacer as tall as its style says,
+  // and every box is handed back as drawn, at the scale the list is drawn at.
+  describe('a list that draws only the rows in view', () => {
+    /** How tall the frame is laid out. */
+    let frameHeight: number;
+    /** How tall the row at each place is laid out. */
+    let heightAt: (place: number) => number;
+    /** How much larger or smaller than it is laid out the list is drawn: 1 unless a case says. */
+    let drawnAt: number;
+    let fixture: ComponentFixture<AppGridComponent>;
+    /** The length the list's stylesheet gives its scale rule. */
+    const ruleLength = 100;
+    /** 40 high at each even place and 80 at each odd one. */
+    const evenAndOdd = (place: number): number => (place % 2 === 0 ? 40 : 80);
+    /** A row's place in the list: the number its first cell says. */
+    const placeOf = (row: Element): number => Number((row as HTMLTableRowElement).cells[0].textContent?.trim());
+    /** Where each row of a body is laid out: one under another from the body's top. */
+    const laidOutRows = (body: HTMLTableSectionElement): Map<Element, { top: number; height: number }> => {
+      const laid = new Map<Element, { top: number; height: number }>();
+      let top = 0;
+      for (const row of Array.from(body.rows)) {
+        const height = row.classList.contains('impulse-row')
+          ? heightAt(placeOf(row))
+          : parseFloat(row.style.height) || 0;
+        laid.set(row, { top, height });
+        top += height;
+      }
+      return laid;
+    };
+    /** A box as the browser hands back what it draws: at the scale the list is drawn at. */
+    const asDrawn = (top: number, height: number): DOMRect => {
+      return {
+        top: top * drawnAt,
+        bottom: (top + height) * drawnAt,
+        height: height * drawnAt,
+        left: 0,
+        right: 0,
+        width: 0,
+      } as DOMRect;
+    };
+
+    beforeEach(() => {
+      frameHeight = 400;
+      heightAt = evenAndOdd;
+      drawnAt = 1;
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element): number {
+        return this.classList.contains('impulse-grid-scroll') ? frameHeight : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement): number {
+        return this.classList.contains('scale-rule') ? ruleLength : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ): DOMRect {
+        if (this.classList.contains('scale-rule')) {
+          return { left: 0, right: ruleLength * drawnAt, width: ruleLength * drawnAt, top: 0, bottom: 0 } as DOMRect;
+        }
+        if (this instanceof HTMLTableSectionElement && this.tagName === 'TBODY') {
+          const rows = Array.from(laidOutRows(this).values());
+          const last = rows.at(-1);
+          return asDrawn(0, last ? last.top + last.height : 0);
+        }
+        const body = this.parentElement;
+        if (
+          this instanceof HTMLTableRowElement &&
+          body instanceof HTMLTableSectionElement &&
+          body.tagName === 'TBODY'
+        ) {
+          const laid = laidOutRows(body).get(this) ?? { top: 0, height: 0 };
+          return asDrawn(laid.top, laid.height);
+        }
+        return asDrawn(0, 0);
+      });
+    });
+
+    /** A list of rows numbered by their place, drawing only the rows in view. */
+    const virtual = async (count: number): Promise<void> => {
+      fixture = TestBed.createComponent(AppGridComponent);
+      fixture.componentRef.setInput(
+        'rowData',
+        Array.from({ length: count }, (_, place) => ({ place: String(place), name: `Row ${place}` })),
+      );
+      fixture.componentRef.setInput('columnDefs', [{ id: 'place' }, { id: 'name' }]);
+      fixture.componentRef.setInput('enableVirtualScroll', true);
+      element = fixture.nativeElement as HTMLElement;
+      detect = (): void => fixture.detectChanges();
+      leave = (): void => fixture.destroy();
+      fixture.detectChanges();
+      // A frame scrolled by the browser: jsdom keeps no scroll place of its own, and lays out
+      // nothing it could scroll over: the frame scrolls over the rows of its body.
+      Object.defineProperty(frame(), 'scrollTop', { configurable: true, writable: true, value: 0 });
+      Object.defineProperty(frame(), 'scrollHeight', {
+        configurable: true,
+        get: (): number => {
+          return Array.from(laidOutRows(body() as HTMLTableSectionElement).values()).reduce(
+            (sum, row) => sum + row.height,
+            0,
+          );
+        },
+      });
+      await settle(fixture);
+    };
+    /** The frame is scrolled to `top`, and the list hears it and draws. */
+    const scrollTo = async (top: number): Promise<void> => {
+      frame().scrollTop = top;
+      frame().dispatchEvent(new Event('scroll'));
+      await settle(fixture);
+    };
+    /** The table reports a new size, and the list draws. */
+    const tableReports = async (): Promise<void> => {
+      const reports = watched.filter((entry) => entry.frame === table());
+      expect(reports.length).toBeGreaterThan(0);
+      reports.forEach((entry) => entry.report());
+      await settle(fixture);
+    };
+    /** The places of the rows drawn, in order. */
+    const drawnPlaces = (): number[] => {
+      return Array.from(element.querySelectorAll('tr.impulse-row')).map(placeOf);
+    };
+    /** How tall the spacer over the rows and the one under them are drawn, '' for one that is not. */
+    const spacers = (): [string, string] => {
+      const rows = Array.from(element.querySelectorAll<HTMLTableRowElement>('tbody > tr'));
+      const heightOf = (row: HTMLTableRowElement | undefined): string => {
+        return row?.classList.contains('virtual-scroll-spacer') ? row.style.height : '';
+      };
+      return [heightOf(rows[0]), heightOf(rows.length > 1 ? rows.at(-1) : undefined)];
+    };
+    const body = (): HTMLElement => {
+      return element.querySelector('tbody') as HTMLElement;
+    };
+
+    it('says in its body which row is its first', async () => {
+      await plain();
+      expect(body().hasAttribute('data-first-row-index')).toBe(false);
+      leave();
+
+      await virtual(60);
+      expect(body().getAttribute('data-first-row-index')).toBe('0');
+      await scrollTo(600);
+      expect(body().getAttribute('data-first-row-index')).toBe('5');
+    });
+
+    it('leaves exactly the room of the rows it does not draw', async () => {
+      await virtual(60);
+      // Ten rows of the shortest, 40, and five more. Under them the rest of the fifty first
+      // drawn, as read, and ten at the average of those, 60.
+      expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
+      expect(spacers()).toEqual(['', '2720px']);
+
+      await scrollTo(600);
+      expect(drawnPlaces()).toEqual(Array.from({ length: 20 }, (_, index) => 5 + index));
+      expect(spacers()).toEqual(['280px', '2120px']);
+    });
+
+    it('marks the spacer over the rows, and not the one under them', async () => {
+      await virtual(60);
+      await scrollTo(600);
+
+      const rows = Array.from(body().querySelectorAll(':scope > tr'));
+      const marks = (row: Element | undefined): [boolean, boolean] => {
+        return [
+          row?.classList.contains('virtual-scroll-spacer') ?? false,
+          row?.classList.contains('over-rows') ?? false,
+        ];
+      };
+      expect(marks(rows[0])).toEqual([true, true]);
+      expect(marks(rows.at(-1))).toEqual([true, false]);
+      expect(rows.filter((row) => row.classList.contains('over-rows')).length).toBe(1);
+    });
+
+    it('draws over the rows the line a row draws under itself', async () => {
+      await virtual(60);
+
+      /** Each declaration of `text` as its property and its value. */
+      const declarationsOf = (text: string): [string, string][] => {
+        return text
+          .split(';')
+          .map((declaration) => declaration.trim())
+          .filter((declaration) => declaration !== '')
+          .map((declaration) => {
+            const colon = declaration.indexOf(':');
+            return [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()];
+          });
+      };
+      const line = declarationsOf(declares(['impulse-grid-table', 'td'], ['one-line']))
+        .filter(([property]) => property === 'border-bottom')
+        .map(([, value]) => value);
+      expect(line).toEqual(['1px solid var(--mat-sys-outline-variant, #eee)']);
+      expect(declarationsOf(declares(['virtual-scroll-spacer', 'over-rows']))).toEqual([['border-bottom', line[0]]]);
+      expect(declarationsOf(declares(['virtual-scroll-spacer'], ['over-rows']))).toEqual([
+        ['padding', '0'],
+        ['border', 'none'],
+      ]);
+    });
+
+    it('reads its rows again when the table reports a new size', async () => {
+      await virtual(60);
+      // A font arrives, say, and every row is laid out 60 high.
+      heightAt = (): number => 60;
+      await tableReports();
+
+      expect(drawnPlaces()).toEqual(Array.from({ length: 12 }, (_, place) => place));
+      expect(spacers()).toEqual(['', '2880px']);
+    });
+
+    it('reads its rows as the page lays them out, however large it is drawn', async () => {
+      drawnAt = 0.8;
+      await virtual(60);
+
+      expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
+      expect(spacers()).toEqual(['', '2720px']);
+    });
+
+    describe('where rows turn out taller or shorter than it took them to be', () => {
+      /** The first fifty places 40 high, and every other place 100. */
+      const shortThenTall = (place: number): number => (place < 50 ? 40 : 100);
+      /** The places from `from` up to but not including `to`. */
+      const places = (from: number, to: number): number[] => {
+        return Array.from({ length: to - from }, (_, index) => from + index);
+      };
+
+      it('moves its scroll place alone: the browser does not anchor it', async () => {
+        await plain();
+        expect(frame().classList.contains('scrolls-virtually')).toBe(false);
+        leave();
+        await virtual(60);
+        expect(frame().classList.contains('scrolls-virtually')).toBe(true);
+
+        expect(declares(['impulse-grid-scroll', 'scrolls-virtually'])).toContain('overflow-anchor: none');
+        const sheet = Array.from(document.querySelectorAll('style'))
+          .map((style) => style.textContent ?? '')
+          .join('\n');
+        const anchoring = Array.from(sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)).filter(([, , declarations]) => {
+          return declarations.includes('overflow-anchor');
+        });
+        expect(anchoring.map(([, selector]) => selector.includes('scrolls-virtually'))).toEqual([true]);
+      });
+
+      it('keeps the rows in view where they are while rows over them are read taller', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        expect(frame().scrollTop).toBe(0);
+        await scrollTo(4000);
+
+        // Places 95 to 99, over the row at 4000, are each 60 taller than they were taken to be.
+        expect(frame().scrollTop).toBe(4300);
+        expect(drawnPlaces()).toEqual(places(95, 115));
+        expect(spacers()[0]).toBe('3800px');
+
+        await settle(fixture);
+        expect(frame().scrollTop).toBe(4300);
+        expect(drawnPlaces()).toEqual(places(95, 115));
+        expect(spacers()[0]).toBe('3800px');
+      });
+
+      it('keeps them where they are while rows over them are read again', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        await scrollTo(4000);
+        heightAt = (place): number => (place >= 95 && place < 100 ? 120 : shortThenTall(place));
+        await tableReports();
+
+        expect(frame().scrollTop).toBe(4400);
+      });
+
+      it('is moved by no row under the row in view first, and by nothing at its first drawing', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        expect(frame().scrollTop).toBe(0);
+        await scrollTo(4000);
+        heightAt = (place): number => (place >= 105 && place < 115 ? 120 : shortThenTall(place));
+        await tableReports();
+
+        expect(frame().scrollTop).toBe(4300);
+      });
+
+      it('stays at its end while its last rows are read', async () => {
+        heightAt = shortThenTall;
+        await virtual(200);
+        // As far as the frame goes while every place counts at 40.
+        expect(frame().scrollHeight).toBe(8000);
+        await scrollTo(7600);
+
+        expect(drawnPlaces()).toEqual(places(185, 200));
+        expect(frame().scrollHeight).toBe(8900);
+        expect(frame().scrollTop).toBe(8900 - 400);
+      });
+
+      it('is not at its end where it is not scrolled', async () => {
+        frameHeight = 800;
+        heightAt = (): number => 40;
+        await virtual(10);
+        // Scrolled sideways.
+        await scrollTo(0);
+        heightAt = (): number => 100;
+        await tableReports();
+
+        expect(frame().scrollTop).toBe(0);
+      });
+    });
+  });
+
   // A column is no wider than what it holds needs. The narrowest a column of text goes
   // is the widest of its heading, with the marks beside it, and the values the list is
   // showing, with the cell's padding and line and two pixels to spare, and never more
@@ -2434,6 +2827,17 @@ describe('a list and the width of its frame', () => {
     let scale: number;
     /** The length the list's stylesheet gives its rule, which a browser lays out and jsdom does not. */
     const ruleLength = 100;
+    /** How wide the list's space rule is laid out: a character's width unless a case says. */
+    let spaceRule: number;
+    /** How many times the space rule's drawn width was read. */
+    let spaceReads: number;
+    /**
+     * The elements whose text a case draws in a box of so many pixels, over as many lines as
+     * that takes, as a browser draws a text that wraps; every other text is on one line.
+     */
+    let boxed: Map<Element, number>;
+    /** How far below the one before it a line of a text drawn in a box starts. */
+    const lineHeight = 20;
     /** How wide the characters a range over part of a text takes in are laid out, on one line. */
     const wordOf = (range: Range): number => (range.endOffset - range.startOffset) * character * wider;
     /** How wide the box of an icon is laid out, whatever is drawn in it: a check's, any other icon's, and nothing for what is no icon. */
@@ -2447,6 +2851,67 @@ describe('a list and the width of its frame', () => {
     const asDrawn = (length: number): number => {
       return scale === 1 ? length : Math.fround(length * scale);
     };
+    /**
+     * How wide what an element holds is laid out on one line: an icon's box, with its
+     * letters where it is drawn as the letters of its name; the box of a line set on its
+     * own with the line's text; any other text's characters.
+     */
+    const oneLineOf = (drawn: Element): number => {
+      const icon = drawn.querySelector('mat-icon');
+      const letters = (drawn.textContent ?? '').trim().length * character * wider;
+      return icon
+        ? Math.max(iconBox(icon), iconsAsLetters ? letters : 0)
+        : drawn.querySelector('.cell-line')
+          ? Math.max(lineBox, letters)
+          : letters;
+    };
+    /** A word of a text drawn in a box: the text it is in, where it starts there, and its pieces, each on its line. */
+    interface LaidWord {
+      node: Node;
+      at: number;
+      pieces: { line: number; width: number }[];
+    }
+    /**
+     * A text drawn in a box so many pixels wide, as a browser draws a text that wraps: its
+     * words laid one after another, a space as wide as the space rule between two words on
+     * a line and none at a line's end; a word that does not fit after the last on its line
+     * begins the next, and a word longer than the box is drawn in pieces, each on a line of
+     * its own. Answers how wide each line is, and each word (its text and where it starts
+     * there) with its pieces, each on its line.
+     */
+    const layOut = (drawn: Element, box: number): { lines: number[]; words: LaidWord[] } => {
+      const lines = [0];
+      const words: LaidWord[] = [];
+      const walker = document.createTreeWalker(drawn, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const text = node.textContent ?? '';
+        const runs = /\S+/g;
+        for (let run = runs.exec(text); run !== null; run = runs.exec(text)) {
+          const word: LaidWord = { node, at: run.index, pieces: [] };
+          let left = run[0].length * character * wider;
+          if (lines[lines.length - 1] > 0) {
+            if (lines[lines.length - 1] + spaceRule + left <= box) {
+              lines[lines.length - 1] += spaceRule;
+            } else {
+              lines.push(0);
+            }
+          }
+          for (;;) {
+            const line = lines.length - 1;
+            const piece = Math.min(left, box - lines[line]);
+            word.pieces.push({ line, width: piece });
+            lines[line] += piece;
+            left -= piece;
+            if (left <= 0) {
+              break;
+            }
+            lines.push(0);
+          }
+          words.push(word);
+        }
+      }
+      return { lines, words };
+    };
 
     beforeEach(() => {
       reads = 0;
@@ -2455,6 +2920,9 @@ describe('a list and the width of its frame', () => {
       startsFont = false;
       iconsAsLetters = false;
       lineBox = 0;
+      spaceRule = character;
+      spaceReads = 0;
+      boxed = new Map();
       placed = new Map();
       told = new Map();
       fonts = {
@@ -2484,20 +2952,36 @@ describe('a list and the width of its frame', () => {
         }
         // What a range over what an element holds takes in, as a browser has it: the box
         // of each element in it and the line of each text in it, an icon's letters with
-        // its box and the box of a line set on its own with the line's text.
+        // its box and the box of a line set on its own with the line's text. A text drawn
+        // in a box is as wide as its widest line.
         const drawn = this.startContainer as HTMLElement;
-        const icon = drawn.querySelector('mat-icon');
-        const letters = (drawn.textContent ?? '').trim().length * character * wider;
-        const width = icon
-          ? Math.max(iconBox(icon), iconsAsLetters ? letters : 0)
-          : drawn.querySelector('.cell-line')
-            ? Math.max(lineBox, letters)
-            : letters;
+        const box = boxed.get(drawn);
+        const width = box === undefined ? oneLineOf(drawn) : Math.max(...layOut(drawn, box).lines);
         return { width: asDrawn(width) } as DOMRect;
       };
-      // Each piece of a word broken over lines is a box of its own, as wide as the column's
-      // text at the library's width, the last what is left.
       ranges.getClientRects = function (this: Range): DOMRectList {
+        const boxes = (pieces: { line: number; width: number }[]): DOMRectList => {
+          return pieces.map(({ line, width }) => {
+            return { width: asDrawn(width), top: asDrawn(line * lineHeight) } as DOMRect;
+          }) as unknown as DOMRectList;
+        };
+        // What an element holds: one box a line, each at a height of its own; on one line
+        // unless a case draws it in a box.
+        if (this.startContainer.nodeType !== Node.TEXT_NODE) {
+          const drawn = this.startContainer as HTMLElement;
+          const box = boxed.get(drawn);
+          const lines = box === undefined ? [oneLineOf(drawn)] : layOut(drawn, box).lines;
+          return boxes(lines.map((width, line) => ({ line, width })));
+        }
+        // A word of a text drawn in a box: its pieces, each on its line.
+        const container = this.startContainer;
+        const holder = Array.from(boxed.keys()).find((drawn) => drawn.contains(container));
+        if (holder !== undefined) {
+          const { words } = layOut(holder, boxed.get(holder) as number);
+          return boxes(words.find((word) => word.node === container && word.at === this.startOffset)?.pieces ?? []);
+        }
+        // Each piece of a word broken over lines is a box of its own, as wide as the column's
+        // text at the library's width, the last what is left.
         const pieces: DOMRect[] = [];
         for (let left = wordOf(this); left > 0; left -= text - aroundCell) {
           pieces.push({ width: asDrawn(Math.min(left, text - aroundCell)) } as DOMRect);
@@ -2527,9 +3011,14 @@ describe('a list and the width of its frame', () => {
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
         this: HTMLElement,
       ): DOMRect {
+        if (this.classList.contains('space-rule')) {
+          spaceReads++;
+        }
         const laid = this.classList.contains('scale-rule')
           ? { left: 0, right: ruleLength }
-          : (placed.get(this) ?? { left: 0, right: this.closest('td') ? iconBox(this) : 0 });
+          : this.classList.contains('space-rule')
+            ? { left: 0, right: spaceRule }
+            : (placed.get(this) ?? { left: 0, right: this.closest('td') ? iconBox(this) : 0 });
         const at = { left: asDrawn(laid.left), right: asDrawn(laid.right) };
         return { ...at, width: at.right - at.left, top: 0, bottom: 0, height: 0 } as DOMRect;
       });
@@ -2589,6 +3078,11 @@ describe('a list and the width of its frame', () => {
     const shorter = { name: 'Tugs', description: 'None.', enabled: false, changedBy: 'mo' };
 
     describe('the narrowest a column of text goes', () => {
+      // Every text here is on one line, and is read as it always was: the space rule is not read.
+      afterEach(() => {
+        expect(spaceReads).toBe(0);
+      });
+
       it("is what its heading and the longest value it shows need, with the cell's padding and line and two pixels to spare", async () => {
         await plain();
         frameIs(phone);
@@ -2598,7 +3092,7 @@ describe('a list and the width of its frame', () => {
         expect(widths()).toEqual([`${name}px`, `${text}px`, '64px', `${changedBy}px`, '66px']);
       });
 
-      it("is never more than the library's one width: a column whose values need more stays at it and cuts them short, as before", async () => {
+      it("is never more than the library's one width: a column whose values need more stays at it and wraps them there", async () => {
         await plain();
         frameIs(phone);
 
@@ -3062,25 +3556,25 @@ describe('a list and the width of its frame', () => {
     });
 
     describe('when a list scrolls', () => {
-      it("a list that fits with every value whole is drawn as it always was, no column of text given a width; at the library's width for each, the room left over is the column's that cuts a value", async () => {
+      it("a list that fits with every value whole is drawn as it always was, no column of text given a width; at the library's width for each, the room left over is the column's whose value does not fit on one line", async () => {
         await plain();
         frameIs(wide);
 
         expect(widths()).toEqual(['', '', '64px', '', '66px']);
         expect(held()).toBe(false);
-        // A frame that holds each column of text at the library's width: Description cuts its
-        // longest value there, so what the frame has over the columns at their narrowest is
-        // Description's. Name and Changed By are held at what they need, and Description,
+        // A frame that holds each column of text at the library's width: Description's longest
+        // value does not fit on one line there, so what the frame has over the columns at their
+        // narrowest is Description's. Name and Changed By are held at what they need, and Description,
         // given no width, takes all that they leave.
         frameIs(columnsAtTheirNarrowest);
         expect(held()).toBe(false);
         expect(widths()).toEqual([`${name}px`, '', '64px', `${changedBy}px`, '66px']);
       });
 
-      it('a list that fits once its columns are as narrow as they need does not scroll: what the frame has over that goes to the column that cuts a value, and the others stay at what they need', async () => {
+      it('a list that fits once its columns are as narrow as they need does not scroll: what the frame has over that goes to the column whose value does not fit on one line, and the others stay at what they need', async () => {
         await plain();
-        // Ten more than the columns need. Description cuts its longest value at its
-        // narrowest: the ten are Description's. Name and Changed By are held at what they
+        // Ten more than the columns need. Description's longest value does not fit on one line
+        // at its narrowest: the ten are Description's. Name and Changed By are held at what they
         // need, and Description is the column given no width, which takes what is left.
         const descriptionTakesTheRest = [`${name}px`, '', '64px', `${changedBy}px`, '66px'];
         frameIs(narrowest + 10);
@@ -3093,8 +3587,8 @@ describe('a list and the width of its frame', () => {
         expect(held()).toBe(false);
         expect(widths()).toEqual(descriptionTakesTheRest);
 
-        // Seventy-eight more, where a third of the frame is the library's width: the value is
-        // still cut there, and the frame's room is still Description's.
+        // Seventy-eight more, where a third of the frame is the library's width: the value
+        // still does not fit on one line there, and the frame's room is still Description's.
         frameIs(narrowest + 78);
         expect(held()).toBe(false);
         expect(widths()).toEqual(descriptionTakesTheRest);
@@ -3106,8 +3600,8 @@ describe('a list and the width of its frame', () => {
           frameIs(width);
           return [held(), widths()];
         };
-        // Description cuts its longest value at its narrowest. In a frame the columns fit it
-        // is the one given no width, and takes what the others leave: nothing over what it
+        // Description's longest value does not fit on one line at its narrowest. In a frame
+        // the columns fit it is the one given no width, and takes what the others leave: nothing over what it
         // needs in the frame that holds them to the pixel, and a pixel in the next.
         const fits: [boolean, string[]] = [false, [`${name}px`, '', '64px', `${changedBy}px`, '66px']];
         const scrolls: [boolean, string[]] = [true, [`${name}px`, `${text}px`, '64px', `${changedBy}px`, '66px']];
@@ -3140,7 +3634,7 @@ describe('a list and the width of its frame', () => {
           expect(withAWidth()).toBe(3);
         };
 
-        // One column that cuts a value at its narrowest, and then two.
+        // One column whose value does not fit on one line at its narrowest, and then two.
         await plain();
         frameIs(wide);
         everyFrameFrom(narrowest);
@@ -3170,16 +3664,19 @@ describe('a list and the width of its frame', () => {
 
     describe('the room a frame has left over', () => {
       // Description's longest value, "Cites a pilot for a sortie flown well.", is thirty-eight
-      // characters: more than the library's width holds, so the column cuts it at its narrowest.
+      // characters: more than the library's width holds, so it does not fit on one line in its
+      // column at its narrowest.
       const whole = cellOf(38);
-      // "Commendations and citations" is twenty-seven: a Name that is cut at its narrowest too.
+      // "Commendations and citations" is twenty-seven: a Name that does not fit on one line at
+      // its narrowest either.
       const longName = cellOf(27);
 
-      it('goes first to the column that cuts a value: in a frame wide enough for every value, every value is whole', async () => {
+      it('goes first to the column whose value does not fit on one line: in a frame wide enough for every value, every value is whole', async () => {
         await plain();
         expect(whole).toBeGreaterThan(text);
         // An equal share of this frame is more than Name and Changed By need and less than
-        // Description does: shared equally, the one column with a value to cut would cut it.
+        // Description does: shared equally, the one column whose value does not fit on one line
+        // would still wrap it.
         // Description and Name keep what they need, and Changed By, the last to share, is
         // given no width and takes what is left, which is what it needs to the pixel.
         frameIs(name + whole + 64 + changedBy + 66);
@@ -3188,13 +3685,13 @@ describe('a list and the width of its frame', () => {
         expect(widths()).toEqual([`${name}px`, `${whole}px`, '64px', '', '66px']);
       });
 
-      it('is shared by two columns that cut a value, the least cut made whole first', async () => {
+      it('is shared by two columns whose values do not fit on one line, the one that lacks least given all it lacks first', async () => {
         await plain([longer, ...rows]);
         expect(longName).toBeGreaterThan(text);
         const bothAtTheirNarrowest = text + text + 64 + changedBy + 66;
 
         // A hundred over: fifty each, and neither is whole. Name is given its fifty, and
-        // Description, the more cut of the two, is given no width and takes what is left.
+        // Description, the one of the two that lacks more, is given no width and takes what is left.
         frameIs(bothAtTheirNarrowest + 100);
         expect(widths()).toEqual([`${text + 50}px`, '', '64px', `${changedBy}px`, '66px']);
         // Two hundred and fifty over: Name lacks 83 and is whole; Description takes the rest.
@@ -3264,8 +3761,8 @@ describe('a list and the width of its frame', () => {
 
       describe('beside a column that draws its list a line each', () => {
         // Groups, the roles each holds a line each, and how many people are in it. "Inspectors
-        // of the far harbor" is twenty-eight characters, a Name the column cuts at its
-        // narrowest. "Harbormaster in sector Bastion", thirty, is the longest line: as a column
+        // of the far harbor" is twenty-eight characters, a Name that does not fit on one line
+        // in its column at its narrowest. "Harbormaster in sector Bastion", thirty, is the longest line: as a column
         // of text it would need more than the library's width as well.
         const groups: RecordData[] = [
           { name: 'Inspectors of the far harbor', roles: ['Harbormaster in sector Bastion', 'Pilot'], members: 2 },
@@ -3276,7 +3773,9 @@ describe('a list and the width of its frame', () => {
         // "Members" is seven characters, more than "2" needs.
         const members = headingOf(7);
         /** The list of groups, its Roles column drawn a line each unless a case says otherwise. */
-        const listOfGroups = async (roles: { lines?: boolean; width?: number } = { lines: true }): Promise<void> => {
+        const listOfGroups = async (
+          roles: { lines?: boolean; width?: number; wraps?: boolean } = { lines: true },
+        ): Promise<void> => {
           const fixture = TestBed.createComponent(AppGridComponent);
           fixture.componentRef.setInput('rowData', groups);
           fixture.componentRef.setInput('columnDefs', [{ id: 'name' }, { id: 'roles', ...roles }, { id: 'members' }]);
@@ -3289,7 +3788,7 @@ describe('a list and the width of its frame', () => {
           lineBox = text - aroundCell;
         };
 
-        it('gives a long line no room of its own: the column that cuts a value is given what it needs, and the column of lines shares what is left as a column that cuts nothing', async () => {
+        it('gives a long line no room of its own: the column whose value does not fit on one line is given what it needs, and the column of lines shares what is left as a column whose values fit does', async () => {
           await listOfGroups();
           expect(groupName).toBeGreaterThan(text);
           expect(longestLine).toBeGreaterThan(text);
@@ -3318,11 +3817,11 @@ describe('a list and the width of its frame', () => {
           expect(widths()).toEqual(['', '', '']);
         });
 
-        it('stays at its narrowest where not every value can be whole: the room goes to the column of text that cuts', async () => {
+        it('stays at its narrowest where not every value can be whole: the room goes to the column of text whose value does not fit on one line', async () => {
           await listOfGroups();
           // Fifty over the columns at their narrowest. Roles and Members keep their narrowest,
-          // and the Name, the one column that cuts a value, takes all fifty: the last to take,
-          // it is given no width and takes what is left.
+          // and the Name, the one column whose value does not fit on one line, takes all fifty:
+          // the last to take, it is given no width and takes what is left.
           frameIs(text + text + members + 50);
 
           expect(held()).toBe(false);
@@ -3356,99 +3855,161 @@ describe('a list and the width of its frame', () => {
           frameIs(3 * longestLine);
           expect(widths()[1]).toBe('285px');
         });
+
+        it('draws a line longer than its column over more lines, and cuts it short in a column marked not to wrap', async () => {
+          await listOfGroups();
+          expect(cells(0)[1].classList.contains('one-line')).toBe(false);
+          // Each item on a line of its own, which wraps as any cell's words do.
+          expect(declares(['cell-line'], ['one-line'])).toContain('display: block');
+          expect(declares(['cell-line'], ['one-line'])).not.toMatch(/overflow/);
+
+          leave();
+          await listOfGroups({ lines: true, wraps: false });
+          expect(cells(0)[1].classList.contains('one-line')).toBe(true);
+          expect(declares(['one-line', 'cell-line'])).toContain('overflow: hidden');
+          expect(declares(['one-line', 'cell-line'])).toContain('text-overflow: ellipsis');
+        });
       });
 
-      describe('beside a column whose words wrap over several lines', () => {
+      describe('a value longer than its column', () => {
         // An audit log's rows: what was done, and why. "Gave the role Briefing clerk for the
-        // whole application" is fifty-four characters, a sentence the What column draws whole
-        // over several lines where it wraps; as a column of one line it would need far more
-        // than the library's width. "Covering the briefing desk", twenty-six, is a Reason the
-        // column cuts at its narrowest.
+        // whole application" is fifty-four characters, a sentence that needs far more than the
+        // library's width on one line. "Covering the briefing desk", twenty-six, is a Reason
+        // that needs more than it too.
         const acts: RecordData[] = [
           { what: 'Gave the role Briefing clerk for the whole application', reason: 'Covering the briefing desk' },
           { what: 'Required a new password', reason: '' },
         ];
         const sentence = cellOf(54);
         const why = cellOf(26);
-        /** The list of acts, its What column wrapping unless a case says otherwise. */
-        const listOfActs = async (what: { wraps?: boolean } = { wraps: true }): Promise<void> => {
+        // Who acted, through an RPC whose name, "GiveCrewSectorGroupRole", is twenty-three
+        // characters: one word that needs more than the library's width. The whole value is
+        // forty-nine.
+        const who = cellOf(49);
+        const word = cellOf(23);
+        /** Draws a list of these columns over these rows, a list of its own: what a column needs only grows. */
+        const listOf = async (rows: RecordData[], columns: ColumnConfig[]): Promise<void> => {
           const fixture = TestBed.createComponent(AppGridComponent);
-          fixture.componentRef.setInput('rowData', acts);
-          fixture.componentRef.setInput('columnDefs', [{ id: 'what', ...what }, { id: 'reason' }]);
+          fixture.componentRef.setInput('rowData', rows);
+          fixture.componentRef.setInput('columnDefs', columns);
           element = fixture.nativeElement as HTMLElement;
           detect = (): void => fixture.detectChanges();
           give = (name, value): void => fixture.componentRef.setInput(name, value);
           leave = (): void => fixture.destroy();
           await settle(fixture);
         };
+        /** The list of acts, its What column declaring what a case gives it. */
+        const listOfActs = async (what: Partial<ColumnConfig>): Promise<void> => {
+          await listOf(acts, [{ id: 'what', ...what }, { id: 'reason' }] as ColumnConfig[]);
+        };
+        /** The list of who acted and why, its Who column declaring what a case gives it. */
+        const listOfWho = async (whoAs: Partial<ColumnConfig>): Promise<void> => {
+          await listOf(
+            [{ who: 'governor, through the RPC GiveCrewSectorGroupRole', reason: 'Covering the briefing desk' }],
+            [{ id: 'who', ...whoAs }, { id: 'reason' }] as ColumnConfig[],
+          );
+        };
 
-        it('draws a long text whole over as many lines as its words take, and gives it no room of its own', async () => {
-          await listOfActs();
+        it('wraps a cell unless its column says not', async () => {
+          for (const what of [{}, { wraps: true }]) {
+            await listOfActs(what);
+            const cell = cells(0)[0];
+            expect(cell.textContent?.trim()).toBe('Gave the role Briefing clerk for the whole application');
+            expect(getComputedStyle(cell).whiteSpace).toBe('normal');
+            expect(getComputedStyle(cell).textOverflow).not.toBe('ellipsis');
+            expect([cell.classList.contains('wraps'), cell.classList.contains('one-line')]).toEqual([false, false]);
+            leave();
+          }
+          await listOfActs({});
+          expect(declares(['impulse-grid-table', 'td'], ['one-line'])).toContain('overflow-wrap: anywhere');
+          leave();
+
+          await listOfActs({ wraps: false });
+          for (const row of [0, 1]) {
+            const [what, reason] = cells(row);
+            expect(what.classList.contains('one-line')).toBe(true);
+            expect(getComputedStyle(what).whiteSpace).toBe('nowrap');
+            expect(getComputedStyle(what).textOverflow).toBe('ellipsis');
+            expect(reason.classList.contains('one-line')).toBe(false);
+            expect(getComputedStyle(reason).whiteSpace).toBe('normal');
+          }
+        });
+
+        it('wraps a heading as a cell, over a column marked not to wrap too', async () => {
+          await listOfActs({ wraps: false });
+          expect(getComputedStyle(headers()[0]).whiteSpace).toBe('normal');
+          const words = declares(['col-header']);
+          expect(words).toContain('overflow-wrap: anywhere');
+          expect(words).not.toMatch(/(^|[\s;])overflow:/);
+          expect(words).not.toContain('text-overflow');
+        });
+
+        it('moves none of the room a frame has left over by either option', async () => {
           expect(sentence).toBeGreaterThan(text);
           expect(why).toBeGreaterThan(text);
-          // An equal share of the frame holds the Reason whole and not the sentence on one
-          // line. The sentence asks no room of its own: no column is given a width.
-          frameIs(700);
+          // Room for both on one line, and an equal share of it holds the Reason and not the
+          // sentence: the What is given what its sentence needs on one line, and the Reason,
+          // given no width, takes the rest.
+          expect(sentence + why).toBeLessThan(700);
           expect(700 / 2).toBeGreaterThan(why);
           expect(700 / 2).toBeLessThan(sentence);
+          for (const what of [{}, { wraps: true }, { wraps: false }, { wholeWords: true }]) {
+            await listOfActs(what);
+            frameIs(700);
 
-          expect(held()).toBe(false);
-          expect(widths()).toEqual(['', '']);
-          const cell = cells(0)[0];
-          expect(cell.textContent?.trim()).toBe('Gave the role Briefing clerk for the whole application');
-          expect(getComputedStyle(cell).whiteSpace).toBe('normal');
-          expect(declares(['td', 'wraps'])).toContain('overflow-wrap: anywhere');
+            expect(held()).toBe(false);
+            expect(widths(), JSON.stringify(what)).toEqual([`${sentence}px`, '']);
+            leave();
+          }
         });
 
-        it('leaves a column without it cut short on one line, and given the room first: the column that wraps keeps its narrowest', async () => {
-          await listOfActs();
-          // Fifty over the columns at their narrowest. The Reason, the one column that cuts a
-          // value, takes all fifty: the last to take, it is given no width and takes what is
-          // left. The What keeps the library's width and wraps there.
-          frameIs(text + text + 50);
-
-          expect(held()).toBe(false);
-          expect(widths()).toEqual([`${text}px`, '']);
-          const reason = cells(0)[1];
-          expect(reason.textContent?.trim()).toBe('Covering the briefing desk');
-          expect(getComputedStyle(reason).whiteSpace).toBe('nowrap');
-          expect(getComputedStyle(reason).textOverflow).toBe('ellipsis');
-        });
-
-        it('is at least as wide as its longest word while the frame has room, so no word is broken', async () => {
-          // Who acted, through an RPC whose name, "GiveCrewSectorGroupRole", is twenty-three
-          // characters: one word that needs more than the library's width.
-          const word = cellOf(23);
-          const fixture = TestBed.createComponent(AppGridComponent);
-          fixture.componentRef.setInput('rowData', [
-            { who: 'governor, through the RPC GiveCrewSectorGroupRole', reason: 'Covering the briefing desk' },
-          ]);
-          fixture.componentRef.setInput('columnDefs', [{ id: 'who', wraps: true }, { id: 'reason' }]);
-          element = fixture.nativeElement as HTMLElement;
-          detect = (): void => fixture.detectChanges();
-          leave = (): void => fixture.destroy();
-          await settle(fixture);
+        it("makes its column no wider for a word longer than the library's width", async () => {
+          expect(who).toBeGreaterThan(text);
           expect(word).toBeGreaterThan(text);
-          // Fifty over the word and the Reason at its narrowest: the column that wraps keeps
-          // what its longest word needs, and the Reason, which cuts, takes what is left.
-          frameIs(word + text + 50);
+          for (const whoAs of [{}, { wraps: true }]) {
+            // A phone 360 wide: the columns do not fit at the library's width, and the frame scrolls.
+            await listOfWho(whoAs);
+            frameIs(smallPhone);
 
-          expect(held()).toBe(false);
-          expect(widths()).toEqual([`${word}px`, '']);
-          expect(cells(0)[0].textContent?.trim()).toBe('governor, through the RPC GiveCrewSectorGroupRole');
+            expect(widths(), JSON.stringify(whoAs)).toEqual([`${text}px`, `${text}px`]);
+            expect(table().style.minWidth).toBe(`${2 * text}px`);
+            expect(cells(0)[0].textContent?.trim()).toBe('governor, through the RPC GiveCrewSectorGroupRole');
+            leave();
+          }
         });
 
-        it('is a rule of the column: the same column drawn on one line asks what its sentence needs', async () => {
-          await listOfActs({});
-          frameIs(700);
+        it('makes its column as wide as its longest word where the column keeps its words whole', async () => {
+          await listOfWho({ wholeWords: true });
+          frameIs(smallPhone);
 
-          expect(widths()).toEqual([`${sentence}px`, '']);
-          expect(getComputedStyle(cells(0)[0]).whiteSpace).toBe('nowrap');
+          expect(widths()).toEqual([`${word}px`, `${text}px`]);
+          expect(table().style.minWidth).toBe(`${word + text}px`);
+        });
+
+        it('makes a column that keeps its words whole no wider than its frame: a word longer than that still breaks', async () => {
+          await listOfWho({ wholeWords: true });
+          frameIs(200);
+
+          expect(word).toBeGreaterThan(200);
+          expect(widths()).toEqual(['200px', `${text}px`]);
+        });
+
+        it('keeps the words whole and the cells on one line where a column sets both options', async () => {
+          await listOfWho({ wholeWords: true, wraps: false });
+          frameIs(smallPhone);
+
+          expect(widths()).toEqual([`${word}px`, `${text}px`]);
+          expect(cells(0)[0].classList.contains('one-line')).toBe(true);
         });
       });
     });
 
     describe('reading what is drawn', () => {
+      // Every text here is on one line, and is read as it always was: the space rule is not read.
+      afterEach(() => {
+        expect(spaceReads).toBe(0);
+      });
+
       it('reads once when the list is first laid out, and nothing more for a frame that only changes width', async () => {
         await plain();
         expect(reads).toBe(0);
@@ -3664,6 +4225,8 @@ describe('a list and the width of its frame', () => {
       it('looks again for the cells the Tab key stops on once a font has arrived, since a text is cut or whole by its letters', async () => {
         await plain();
         frameIs(phone);
+        // A text is cut short only in a column marked not to wrap: the first is.
+        await hand('columnDefs', [{ ...columns[0], wraps: false }, ...columns.slice(1)]);
         const text = element.querySelector('tr.impulse-row td.data-col') as HTMLElement;
         let looks = 0;
         Object.defineProperty(text, 'scrollWidth', {
@@ -3999,6 +4562,136 @@ describe('a list and the width of its frame', () => {
         expect(drawn()).toBe(true);
         // "Commendations" under "Flag".
         expect(widths()[0]).toBe(`${name}px`);
+      });
+    });
+
+    // A browser draws a text over several lines where its column wraps its words, and a
+    // heading over two where it has too little room: the box around the text is then no
+    // wider than the room it was drawn in, wherever its lines happened to break. The list
+    // reads what the text takes on one line all the same: its words, each as it is drawn,
+    // and a space, as wide as the list's space rule, between each two.
+    describe('a text drawn over several lines', () => {
+      /** "Covers the desk": fifteen characters, three words. */
+      const desk = cellOf(15);
+      /** A list holding these values in its What column, beside a Reason column that holds none. */
+      const listOf = async (values: string[]): Promise<void> => {
+        const fixture = TestBed.createComponent(AppGridComponent);
+        fixture.componentRef.setInput(
+          'rowData',
+          values.map((what) => ({ what, reason: '' })),
+        );
+        fixture.componentRef.setInput('columnDefs', [{ id: 'what' }, { id: 'reason' }]);
+        element = fixture.nativeElement as HTMLElement;
+        detect = (): void => fixture.detectChanges();
+        give = (name, value): void => fixture.componentRef.setInput(name, value);
+        leave = (): void => fixture.destroy();
+        await settle(fixture);
+      };
+      /** How many lines what an element holds is drawn over. */
+      const linesOf = (drawn: Element): number => {
+        const range = document.createRange();
+        range.selectNodeContents(drawn);
+        return range.getClientRects().length;
+      };
+
+      it('needs what it needs on one line, wherever its lines broke', async () => {
+        // Its lines broken at spaces, two words on the first; and every word on a line of its own.
+        for (const [box, lines] of [
+          [90, 2],
+          [50, 3],
+        ]) {
+          await listOf(['Covers the desk']);
+          boxed.set(cells(0)[0], box);
+          expect(linesOf(cells(0)[0])).toBe(lines);
+          frameIs(100);
+
+          expect(widths()[0]).toBe(`${desk}px`);
+          leave();
+        }
+        // A word longer than its box, drawn in pieces: "Extraordinary", thirteen characters,
+        // in a box of 60, and "go" on a line after it.
+        await listOf(['Extraordinary go']);
+        boxed.set(cells(0)[0], 60);
+        expect(linesOf(cells(0)[0])).toBe(3);
+        frameIs(100);
+
+        expect(widths()[0]).toBe(`${cellOf(16)}px`);
+      });
+
+      it("reads how wide a space is off the list's rule, once in a pass", async () => {
+        spaceRule = 5;
+        await listOf(['Covers the desk', 'Holds the bay']);
+        boxed.set(cells(0)[0], 50);
+        boxed.set(cells(1)[0], 50);
+        expect([linesOf(cells(0)[0]), linesOf(cells(1)[0])]).toEqual([3, 3]);
+        frameIs(100);
+
+        // Thirteen characters of words and two spaces of five: 141.
+        expect(widths()[0]).toBe(`${13 * character + 2 * 5 + aroundCell + spare}px`);
+        expect(spaceReads).toBe(1);
+      });
+
+      it('needs what it is laid out at, not what it is drawn at', async () => {
+        scale = 0.8;
+        await listOf(['Covers the desk']);
+        boxed.set(cells(0)[0], 50);
+        expect(linesOf(cells(0)[0])).toBe(3);
+        frameIs(100);
+
+        expect(widths()[0]).toBe(`${desk}px`);
+      });
+
+      it('reads a line of a cell drawn a line each, itself drawn over two lines, by what the line needs on one', async () => {
+        const fixture = TestBed.createComponent(AppGridComponent);
+        fixture.componentRef.setInput('rowData', [{ name: 'Ada', roles: ['Reader', 'Deck warden'] }]);
+        fixture.componentRef.setInput('columnDefs', [{ id: 'name' }, { id: 'roles', lines: true }, { id: 'more' }]);
+        element = fixture.nativeElement as HTMLElement;
+        detect = (): void => fixture.detectChanges();
+        await settle(fixture);
+        const line = cells(0)[1].querySelectorAll('.cell-line')[1];
+        expect(line.textContent).toBe('Deck warden');
+        boxed.set(line, 50);
+        expect(linesOf(line)).toBe(2);
+        frameIs(100);
+
+        // "Deck warden" is eleven characters.
+        expect(widths()[1]).toBe(`${cellOf(11)}px`);
+      });
+
+      it("reads a heading's words drawn over two lines by what they need on one, with the room of the marks beside them", async () => {
+        const fixture = TestBed.createComponent(AppGridComponent);
+        fixture.componentRef.setInput('rowData', [{ changedWhen: 'today', more: '' }]);
+        fixture.componentRef.setInput('columnDefs', [{ id: 'changedWhen', header: 'Changed when' }, { id: 'more' }]);
+        element = fixture.nativeElement as HTMLElement;
+        detect = (): void => fixture.detectChanges();
+        await settle(fixture);
+        const words = headers()[0].querySelector('.col-header') as HTMLElement;
+        expect(words.textContent?.trim()).toBe('Changed when');
+        // One word to a line in a box of 64.
+        boxed.set(words, 64);
+        expect(linesOf(words)).toBe(2);
+        frameIs(100);
+
+        expect(widths()[0]).toBe(`${headingOf(12)}px`);
+        expect(headingOf(12)).toBe(127);
+      });
+
+      it("lays a rule out with the list, one space in the list's type, that takes no room, holds no text and is not seen", async () => {
+        await listOf(['Covers the desk']);
+        const rule = element.querySelector('.impulse-grid-host > .space-rule');
+        expect(rule).not.toBeNull();
+        expect(rule?.textContent).toBe('');
+        // What jsdom lays out for it, the spec does (`spaceRule`): the stylesheet is what a browser goes by.
+        const drawnAs = declares(['.space-rule'], ['::before']);
+        expect(drawnAs).toMatch(/position:\s*absolute/);
+        expect(drawnAs).toMatch(/top:\s*0/);
+        expect(drawnAs).toMatch(/left:\s*0/);
+        expect(drawnAs).toMatch(/visibility:\s*hidden/);
+        expect(drawnAs).toMatch(/pointer-events:\s*none/);
+        expect(drawnAs).toMatch(/white-space:\s*pre\s*(;|$)/m);
+        expect(declares(['.space-rule', '::before'])).toMatch(/content:\s*["'] ["']/);
+        // Its type size is the table's, in the one declaration that sets both.
+        expect(declares(['.impulse-grid-table', '.space-rule'])).toMatch(/font-size:\s*14px/);
       });
     });
   });

@@ -72,21 +72,23 @@ function wordsOf(text: HTMLElement): string {
 }
 
 /**
- * Offers the whole text of a table cell or a column header that is cut short. Every cell
- * of the grid is one line, and a text wider than its column ends in an ellipsis; while
- * the pointer or the keyboard's focus is on such a text, the whole of it shows in the
- * library's tooltip, as an icon cell shows its words. A text that fits offers nothing.
- * A cell that draws a list a line each is offered by its lines: where any one of them is
- * cut, the tooltip says them all, with a comma between them, under the pointer on any of
- * its lines and at the Tab key, and the tooltip is hung over the whole cell.
+ * Offers the whole text of a cell of a column marked not to wrap (`wraps: false`), the one
+ * text a list cuts short: every other cell and every heading wraps, is all on the screen,
+ * and is offered nothing. A cell of such a column is one line, and a text wider than the
+ * column ends in an ellipsis; while the pointer or the keyboard's focus is on such a text,
+ * the whole of it shows in the library's tooltip, as an icon cell shows its words. A text
+ * that fits offers nothing. A cell that draws a list a line each is offered by its lines:
+ * where any one of them is cut, the tooltip says them all, with a comma between them, under
+ * the pointer on any of its lines and at the Tab key, and the tooltip is hung over the
+ * whole cell.
  *
  * A text is cut short when it is wider than its box, measured as the pointer or the focus
  * arrives, so the answer follows a column being resized and the window changing width
  * with nothing watching either. The keyboard's focus arrives only on what takes it, and a
  * cell of text does not: when the Tab key is pressed, wherever the focus is then, each
- * cell whose text is cut is made a stop of the Tab key before the browser picks the next
- * stop, and the stop is taken from each cell whose text fits. The cells are looked at for
- * that at the key and never when the table is drawn, and not again until the table's
+ * cell of such a column whose text is cut is made a stop of the Tab key before the browser
+ * picks the next stop, and the stop is taken from every other cell. The cells are looked at
+ * for that at the key and never when the table is drawn, and not again until the table's
  * owner says that what it draws has changed (`redrawn`).
  *
  * One tooltip and a handful of listeners serve every cell: the grid draws every row of
@@ -198,13 +200,14 @@ export class CutShortTooltipDirective implements OnInit {
   }
 
   /**
-   * Lets the keyboard reach the cells whose text is cut short: each is made a stop of the
-   * Tab key, where its whole text is offered as it is under the pointer, and a cell whose
-   * text fits, or that draws its value, is no stop. A cell whose words are the link that
-   * opens its row is no stop either: the link is, and the link taking the focus offers the
-   * whole text as the cell would. One read of each cell of this table,
-   * and none of a table inside it, every read before the first stop is set; nothing at all
-   * where the stops are already those of what the table draws.
+   * Lets the keyboard reach the cells whose text is cut short, which are of columns marked
+   * not to wrap: each is made a stop of the Tab key, where its whole text is offered as it
+   * is under the pointer, and a cell whose text fits, that draws its value, or of a column
+   * that wraps is no stop. A cell whose words are the link that opens its row is no stop
+   * either: the link is, and the link taking the focus offers the whole text as the cell
+   * would. One read of each cell of this table's columns marked not to wrap, none of any
+   * other cell and none of a table inside it, every read before the first stop is set;
+   * nothing at all where the stops are already those of what the table draws.
    */
   private reach(): void {
     if (this.reached) {
@@ -321,23 +324,20 @@ export class CutShortTooltipDirective implements OnInit {
   }
 
   /**
-   * The text an element of the table stands for: a header's label, for the header's
-   * button and anything in it, or the cell the element is or is in, where the cell holds
-   * text alone, a list drawn a line each, or its words as the link that opens its row. A
-   * row that is one cell across the table holds its words in a box of their own (the empty
-   * list's message), and that box is the text. A cell that draws its value (an icon, a
-   * check, a button, an expanded row's detail) has none, and a cell of a table inside this
-   * one belongs to that table's own tooltip.
+   * The text an element of the table stands for: the cell the element is or is in, where
+   * the cell is this table's own, is of a column marked not to wrap (it carries `one-line`)
+   * and holds text alone, a list drawn a line each, or its words as the link that opens its
+   * row. Anything else stands for none: a heading and anything in it, a cell of a column
+   * that wraps, the empty list's sentence, an expanded row's detail, a cell that draws its
+   * value (an icon, a check, a button), and a cell of a table inside this one, which
+   * belongs to that table's own tooltip.
    */
   private textAt(target: Element): HTMLElement | null {
-    const label = target.closest('.header-label')?.querySelector<HTMLElement>('.col-header') ?? null;
-    const cell = label ?? target.closest('td');
-    if (cell === null || cell.closest('table') !== this.table()) {
+    const cell = target.closest('td');
+    if (cell === null || cell.closest('table') !== this.table() || !cell.classList.contains('one-line')) {
       return null;
     }
-    const only = label === null && cell.childElementCount === 1 ? cell.firstElementChild : null;
-    const text = only instanceof HTMLElement && only.classList.contains('impulse-grid-across') ? only : cell;
-    return label === null && text.childElementCount > 0 && linesOf(text) === null && !holdsRowLink(text) ? null : text;
+    return cell.childElementCount > 0 && linesOf(cell) === null && !holdsRowLink(cell) ? null : cell;
   }
 
   /**

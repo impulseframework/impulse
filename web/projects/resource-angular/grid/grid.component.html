@@ -4,6 +4,7 @@
       class="impulse-grid-scroll"
       #scrollContainer
       [class.holds-first-column]="holdsFirstColumn()"
+      [class.scrolls-virtually]="enableVirtualScroll()"
       [style.--impulse-grid-expand-left.px]="expandColumnLeft()"
       [style.--impulse-grid-first-left.px]="firstColumnLeft()"
       [style.--impulse-grid-ground]="ground()"
@@ -216,7 +217,7 @@
             }
           </tr>
         </thead>
-        <tbody #tableBody>
+        <tbody #tableBody [attr.data-first-row-index]="firstRowIndex()">
           @if (rowData().length === 0) {
             <tr class="no-records-row">
               <td [attr.colspan]="totalColumnCount()">
@@ -225,7 +226,7 @@
             </tr>
           }
           @if (enableVirtualScroll() && virtualTopPadding() > 0) {
-            <tr class="virtual-scroll-spacer" aria-hidden="true" [style.height.px]="virtualTopPadding()">
+            <tr class="virtual-scroll-spacer over-rows" aria-hidden="true" [style.height.px]="virtualTopPadding()">
               <td [attr.colspan]="totalColumnCount()"></td>
             </tr>
           }
@@ -326,7 +327,11 @@
                     }
                   </td>
                 } @else if (col.iconConfig) {
-                  <td class="data-col icon-col" [class.first-col]="$first" [style.width.px]="widthFor(col)">
+                  <td
+                    class="data-col icon-col"
+                    [class.first-col]="$first"
+                    [class.one-line]="col.wraps === false"
+                    [style.width.px]="widthFor(col)">
                     @if (row[iconKeyOf(col)]; as icon) {
                       <mat-icon
                         class="cell-icon"
@@ -346,7 +351,7 @@
                   <td
                     class="data-col"
                     [class.first-col]="$first"
-                    [class.wraps]="col.wraps"
+                    [class.one-line]="col.wraps === false"
                     [style.width.px]="widthFor(col)">
                     @if (row[col.id] === true) {
                       <mat-icon class="cell-yes" role="img" aria-hidden="false" aria-label="Yes">check</mat-icon>
@@ -395,6 +400,7 @@
   </div>
   <span class="cut-short-anchor" [impulseCutShortTooltip]="table"></span>
   <span class="scale-rule" #rule></span>
+  <span class="space-rule" #space></span>
 
   @if (page(); as position) {
     <div class="impulse-grid-pager">
