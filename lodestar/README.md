@@ -797,6 +797,14 @@ The seed gives every persona who sets one of these the role that lists it
 (`cmd/bootstrap/users.json`), and so does the cast for its warden
 (`pkg/auth/crew/cast.json`).
 
+The logbook is the one table that is neither a sector's nor Headquarters': each entry
+belongs to the crew member who wrote it (`@belongsToAccount`). No role names it. A crew
+member opens Your logbook from their own menu in Headquarters and in every sector and finds
+the same entries; nobody else reads them; and they go when the account is deleted, by
+Headquarters or by the sector that manages the account. An entry can continue an earlier
+one, and its history names that entry by its title to the crew member who wrote it, still
+after the earlier entry is deleted.
+
 ## Two populations, two auths
 
 Each auth is one `session.Auth` with its sign-in methods registered on it, and the

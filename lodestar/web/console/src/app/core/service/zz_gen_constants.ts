@@ -86,6 +86,7 @@ export const Resources = {
   FeeByKinds: 'FeeByKinds' as Resource,
   HangarPasses: 'HangarPasses' as Resource,
   Hangars: 'Hangars' as Resource,
+  LogbookEntries: 'LogbookEntries' as Resource,
   MembersHeldRoles: 'MembersHeldRoles' as Resource,
   MembersListedAuditRecords: 'MembersListedAuditRecords' as Resource,
   MembersListedIdentities: 'MembersListedIdentities' as Resource,
@@ -2018,6 +2019,29 @@ export namespace Hangars {
     name: 'Hangars.name' as Resource,
     sectorId: 'Hangars.sectorId' as Resource,
     zone: 'Hangars.zone' as Resource,
+  };
+}
+
+export namespace LogbookEntries {
+  export const fieldName = {
+    continuesId: 'continuesId' as FieldName,
+    entry: 'entry' as FieldName,
+    id: 'id' as FieldName,
+    title: 'title' as FieldName,
+    userId: 'userId' as FieldName,
+    writtenOn: 'writtenOn' as FieldName,
+    continuesName: 'continuesName' as FieldName,
+  };
+  export const piiFieldName = {
+    userName: 'userName' as FieldName,
+  };
+  export const resourceName = {
+    continuesId: 'LogbookEntries.continuesId' as Resource,
+    entry: 'LogbookEntries.entry' as Resource,
+    id: 'LogbookEntries.id' as Resource,
+    title: 'LogbookEntries.title' as Resource,
+    userId: 'LogbookEntries.userId' as Resource,
+    writtenOn: 'LogbookEntries.writtenOn' as Resource,
   };
 }
 
