@@ -34,6 +34,14 @@ ALTER TABLE "Sessions" ADD COLUMN "Browser" character varying;
 CREATE INDEX "Sessions_UserId_idx" ON "Sessions" USING btree ("UserId");
 CREATE INDEX "Sessions_ProviderSessionId_idx" ON "Sessions" USING btree ("ProviderSessionId");
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The key names Id after UpdatedAt, as the list's order
+-- does: two sessions written at one time are read in the order of their ids. The
+-- activity update changes UpdatedAt, so with this index it is not a heap-only update
+-- and writes the sessions table's indexes.
+CREATE INDEX "Sessions_UpdatedAt_idx" ON "Sessions" USING btree ("UpdatedAt" DESC, "Id") INCLUDE ("Username", "Expired", "UserId", "AuthenticatedAt", "Browser", "CreatedAt");
+
 -- The email address on a user, in two states. Email is the address as the person gave
 -- it, NormalizedEmail the form uniqueness and lookups use (the address with its ASCII
 -- capital letters lowercased and every other character as written, which is how the
@@ -75,6 +83,13 @@ ALTER TABLE "SessionUsers" ADD COLUMN "Name" character varying;
 ALTER TABLE "SessionUsers" ADD COLUMN "LookScheme" character varying;
 ALTER TABLE "SessionUsers" ADD COLUMN "LookPalette" character varying;
 ALTER TABLE "SessionUsers" ADD CONSTRAINT "CK_SessionUsersLookScheme" CHECK ("LookScheme" IN ('light', 'dark', 'device'));
+
+-- The username as written is unique. As in the Spanner set, the index is in the order a
+-- list of people is read in, by username, and carries the columns such a list shows and
+-- the normalized username, by which the list reads until when a person's sign-in is
+-- locked, so a page of people can be read from it alone. It includes the table's key,
+-- which an index on Spanner carries unasked.
+CREATE UNIQUE INDEX "SessionUsers_Username_idx" ON "SessionUsers" USING btree ("Username") INCLUDE ("Id", "Email", "EmailVerifiedAt", "Disabled", "PasswordChangeRequired", "CreatedAt", "LastSignInAt", "Name", "NormalizedUsername");
 
 CREATE TABLE "SessionIdentities"
 (

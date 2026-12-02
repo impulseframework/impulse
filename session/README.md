@@ -87,6 +87,32 @@ shapes the address columns take, "A person's name" and "Invitations".
 **PostgreSQL time columns are `timestamp with time zone`.** The driver writes `time.Time`
 values as instants, which `timestamptz` stores faithfully whatever zone the host runs in.
 
+**The sessions are indexed by their last activity.** The auth set creates an index of the
+sessions with the most recently used first, carrying the columns a list of sessions shows
+(`SessionsByUpdatedAt` on Spanner, `Sessions_UpdatedAt_idx` on PostgreSQL), so a page of
+the newest sessions is read from the index and stops at the page, where without it every
+session is read and sorted. The activity update writes the index: a request moves its
+session's entry when the session's last recorded activity is more than five seconds old.
+A sessions table named per group, or kept in the application's own migrations, needs the
+same statement under its name. On Spanner:
+
+```sql
+CREATE INDEX SessionsByUpdatedAt ON Sessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+```
+
+On PostgreSQL:
+
+```sql
+CREATE INDEX "Sessions_UpdatedAt_idx" ON "Sessions" USING btree ("UpdatedAt" DESC, "Id") INCLUDE ("Username", "Expired", "UserId", "AuthenticatedAt", "Browser", "CreatedAt");
+```
+
+The two are one index. Spanner adds a table's key to every index, so its statement does
+not name `Id`; PostgreSQL adds nothing, so its key names `Id` after `UpdatedAt`, and two
+sessions written at one time are read in the order of their ids on both. On PostgreSQL an
+update that changes a column an index holds is not a heap-only update, so with the auth
+set the activity update writes the sessions table's indexes; a store on the base set
+alone keeps the cheaper update (see "Rows that are over are removed" below).
+
 **Rows that are over are removed.** Seven tables would otherwise keep every row ever
 written, and each removes its own:
 
@@ -142,8 +168,10 @@ logged. Sessions are counted by the UTC day of their last activity (`UpdatedOn`,
 column the database works out from `UpdatedAt`): a session goes once that day is more
 than 30 days back, so 30 to 31 days after its last activity and never sooner. The store
 reads the sessions that are due by an index on `UpdatedOn`, which changes once a day for
-a session in use, so the activity update most requests make writes no index while its
-row's page has room.
+a session in use: on the base set alone, a `Preauth` store's, the activity update most
+requests make changes no column an index holds and writes no index while its row's page
+has room. With the auth set the sessions are also indexed by their last activity
+(above), and there the activity update writes the table's indexes.
 
 The shipped sets carry all of this: the sessions table's in the base set of each store,
 and the other six tables' in the auth set (on Spanner their policies and the `EndsAt`
@@ -256,10 +284,10 @@ must be a plain identifier (a letter or underscore, then up to 127 letters, digi
 underscores): the store refuses any other, and the constructor reports it under the
 option's name, so a name never reaches SQL unchecked. Name the users
 table's unique indexes after the table as the shipped DDL does
-(`<UsersTable>_NormalizedUsername_idx` and `<UsersTable>_NormalizedEmail_idx` on
-PostgreSQL, `<UsersTable>ByNormalizedUsername`, `<UsersTable>ByUsername` and
-`<UsersTable>ByNormalizedEmail` on Spanner): the drivers read a username or an address
-conflict by those names. Build the
+(`<UsersTable>_NormalizedUsername_idx`, `<UsersTable>_Username_idx` and
+`<UsersTable>_NormalizedEmail_idx` on PostgreSQL, `<UsersTable>ByNormalizedUsername`,
+`<UsersTable>ByUsername` and `<UsersTable>ByNormalizedEmail` on Spanner): the drivers
+read a username or an address conflict by those names. Build the
 storage with `NewSpannerAuth` / `NewPostgresAuth`. The application's rules are given to
 the `Auth` and to each method,
 typed to the storage's transaction (`*spanner.ReadWriteTransaction` or `pgx.Tx`) so

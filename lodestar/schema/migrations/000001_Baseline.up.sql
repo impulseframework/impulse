@@ -131,6 +131,11 @@ CREATE INDEX CrewSessionsByUserId ON CrewSessions(UserId);
 
 CREATE INDEX CrewSessionsByProviderSessionId ON CrewSessions(ProviderSessionId);
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX CrewSessionsByUpdatedAt ON CrewSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
 ALTER TABLE CrewSessions ADD ROW DELETION POLICY (OLDER_THAN(UpdatedAt, INTERVAL 30 DAY));
@@ -300,6 +305,11 @@ CREATE INDEX MembersSessions_Expired_idx
 CREATE INDEX MembersSessionsByUserId ON MembersSessions(UserId);
 
 CREATE INDEX MembersSessionsByProviderSessionId ON MembersSessions(ProviderSessionId);
+
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX MembersSessionsByUpdatedAt ON MembersSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
 
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
@@ -1446,9 +1456,10 @@ CREATE NULL_FILTERED INDEX CrewSessionAuditRecordsByTenant ON CrewSessionAuditRe
 CREATE UNIQUE NULL_FILTERED INDEX CrewSessionUsersByNormalizedEmail ON CrewSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX CrewSessionUsersByUsername ON CrewSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX CrewSessionUsersByUsername ON CrewSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);
 
 -- The crew's mail links: the single-use links the auth mails (the session library's
 -- auth set, under the auth's prefix). A row is one link: an invitation
@@ -1628,9 +1639,10 @@ CREATE NULL_FILTERED INDEX MembersSessionAuditRecordsByTenant ON MembersSessionA
 CREATE UNIQUE NULL_FILTERED INDEX MembersSessionUsersByNormalizedEmail ON MembersSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);
 
 -- The members' mail links: the single-use links the auth mails (the session library's
 -- auth set, under the auth's prefix). A row is one link: an invitation

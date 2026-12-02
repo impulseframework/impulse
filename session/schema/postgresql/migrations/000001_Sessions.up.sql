@@ -8,11 +8,13 @@ BEGIN;
 -- once UpdatedOn is more than 30 days back, with the rows that reference it by a
 -- cascading foreign key, as it writes a new session: a sign-in, a Preauth store's
 -- Login, a session the application starts, an impersonated session. It reads the
--- sessions that are due by this index. The sessions are indexed by the day, not by
--- UpdatedAt: an index on UpdatedAt would be written by every activity update, the most
--- frequent write there is, while UpdatedOn changes once a day for a session in use, and
--- an update that changes no indexed column writes no index while its row's page has
--- room. A session in use is never removed: every request it serves moves UpdatedAt.
+-- sessions that are due by this index. The removal reads the day, not UpdatedAt:
+-- UpdatedOn changes once a day for a session in use, so on this set alone the activity
+-- update, the most frequent write there is, changes no column an index holds and writes
+-- no index while its row's page has room. The auth set indexes the sessions by UpdatedAt
+-- as well, for a list of them by last use, and with it the activity update writes the
+-- table's indexes. A session in use is never removed: every request it serves moves
+-- UpdatedAt.
 CREATE TABLE "Sessions"
 (
     "Id" UUID NOT NULL,

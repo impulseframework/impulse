@@ -11,7 +11,13 @@ const (
 	// session timeout, read as @{{ .SessionTimeoutParam }} in milliseconds, and, where the
 	// schema holds the impersonation records, the session's record neither ended nor past
 	// its time. The whole application's list of the sessions and a tenant's list of its
-	// people's sessions both select from it, so the two judge a session alike.
+	// people's sessions both select from it, so the two judge a session alike. Every column
+	// it reads from the sessions table is the key or a stored column of the session
+	// library's index of the sessions by last use (SessionsByUpdatedAt on Spanner, which the
+	// PostgreSQL set's Sessions_UpdatedAt_idx repeats), so a page of the whole application's
+	// list, the most recently used first, is read from the index and not from every session.
+	// A column added here is added to both (TestIdentityLiveSessions_readFromTheIndex, and
+	// the session package's TestSessionsByLastUseSchema).
 	identityLiveSessions = `  SELECT
     s.Id AS Id,
     s.UserId AS UserId,
