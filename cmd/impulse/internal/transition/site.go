@@ -1415,8 +1415,8 @@ func declaresBrand(a *app.App, webDir string) bool {
 
 // dropIdentityPages takes the pages of the auths' generated management out of the copied
 // workspace's routes and menu file: the new site's program generates none, so its API
-// description names no such page. The projects are read again, since the copy renamed
-// one.
+// description names no such page. A project they were taken out of loses the test of its
+// menu file that expected them. The projects are read again, since the copy renamed one.
 func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 	projects, err := a.ReadAngular(webDir)
 	if err != nil {
@@ -1429,8 +1429,14 @@ func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 		if source == "" {
 			source = path.Join(projects[i].Root, "src")
 		}
+		dropped := false
 		for _, bound := range pagesFiles {
-			s.dropFrom(a, path.Join(webDir, source, bound.file), ch)
+			if s.dropFrom(a, path.Join(webDir, source, bound.file), ch) {
+				dropped = true
+			}
+		}
+		if dropped {
+			s.dropUnplacedTest(a, path.Join(webDir, source, appMenusSpecFile), ch)
 		}
 	}
 }
@@ -1457,6 +1463,26 @@ func (s Site) dropFrom(a *app.App, rel string, ch *Change) bool {
 	ch.didf("%s: without the pages of the auths' generated management (%s and what they alone used%s), which the %s site does not serve", rel, callsNamed(drop.taken), drop.emptiedClause(), s.Name)
 
 	return true
+}
+
+// dropUnplacedTest takes out of a project's test of its menu file the test of a page the
+// routes carry and no menu places, which expected the pages taken out of the routes and the
+// menu file. A project with no such spec or no such test in it is left without a word.
+func (s Site) dropUnplacedTest(a *app.App, rel string, ch *Change) {
+	data, mode, err := readFile(a, rel)
+	if err != nil {
+		return // a project with no spec of its menu file expects no page
+	}
+	edited, held := withoutUnplacedTest(string(data))
+	if !held {
+		return
+	}
+	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		ch.skipf("%s: not rewritten (%v); take its test of a page the routes carry and no menu places out, since it expects pages the %s site does not serve", rel, err, s.Name)
+
+		return
+	}
+	ch.didf("%s: without its test of a page the routes carry and no menu places: it expected pages of the auths' generated management, which the %s site does not serve; its test that every page the routes carry is placed stays", rel, s.Name)
 }
 
 // writeCI rewrites the owned workflows from the code once the browser workspaces changed:

@@ -610,7 +610,14 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 					t.Errorf("the console site's %s changed:\n%s\nwant\n%s", rel, got, text)
 				}
 			}
-			for _, want := range tt.wantDid {
+			// The copied menu test keeps its test that every routed page is placed, and loses
+			// the one that expected the pages taken out.
+			spec := read(t, a, portal+appMenusSpecFile)
+			if !strings.Contains(spec, "places every page the routes carry") || strings.Contains(spec, "names a page the routes carry and no menu places") || !strings.HasSuffix(spec, "  });\n});\n") {
+				t.Errorf("the portal site's %s keeps the test of a page no menu places, or lost the other:\n%s", appMenusSpecFile, spec)
+			}
+			wantDid := append(slices.Clone(tt.wantDid), portal+appMenusSpecFile+": without its test of a page the routes carry and no menu places: it expected pages of the auths' generated management, which the portal site does not serve; its test that every page the routes carry is placed stays")
+			for _, want := range wantDid {
 				if !slices.Contains(ch.Did, want) {
 					t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
 				}
@@ -621,6 +628,35 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSiteApplyUnmanagedWebAsItWas holds a second site made beside a console whose
+// program generates no management to a copy of the console's browser files as they were:
+// nothing was taken out of the routes or the menu file, so the menu file's test is not
+// touched either, and nothing is said of it.
+func TestSiteApplyUnmanagedWebAsItWas(t *testing.T) {
+	t.Parallel()
+
+	files := flatSiteFiles(t)
+	for _, rel := range siteWebFiles {
+		files["web/console/src/"+rel] = skeletonWeb(t, rel)
+	}
+	a := beacon(t, files)
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+
+	for _, rel := range siteWebFiles {
+		if got, want := read(t, a, "apps/portal/web/portal/src/"+rel), read(t, a, "apps/console/web/console/src/"+rel); got != want {
+			t.Errorf("the portal site's %s =\n%s\nwant the console's\n%s", rel, got, want)
+		}
+	}
+	for _, line := range append(slices.Clone(ch.Did), ch.Skipped...) {
+		if strings.Contains(line, "apps/portal/web/portal/src/"+appMenusSpecFile) {
+			t.Errorf("a line names the portal site's %s, which nothing changed: %q", appMenusSpecFile, line)
+		}
 	}
 }
 

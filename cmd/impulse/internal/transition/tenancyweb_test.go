@@ -882,3 +882,50 @@ func TestRecordWordsInCode(t *testing.T) {
 		})
 	}
 }
+
+// TestWithoutUnplacedTest pins the helper that takes the menu file's test of a page the
+// routes carry and no menu places out of a spec: the test goes with the blank line before
+// it, the tests around it keep one blank line between them, and a spec without it comes
+// back as it was.
+func TestWithoutUnplacedTest(t *testing.T) {
+	t.Parallel()
+
+	base := skeletonWeb(t, appMenusSpecFile)
+	if !strings.Contains(base, unplacedTestOpening) {
+		t.Fatalf("the base skeleton's %s has no test %q:\n%s", appMenusSpecFile, unplacedTestOpening, base)
+	}
+	got, held := withoutUnplacedTest(base)
+	if !held || strings.Contains(got, "names a page the routes carry and no menu places") || !strings.Contains(got, "places every page the routes carry") || !strings.HasSuffix(got, "  });\n});\n") {
+		t.Errorf("withoutUnplacedTest(the base skeleton's spec) = %t,\n%s\nwant it without that test alone, ending with the describe's close", held, got)
+	}
+
+	followed := "describe('appMenus', () => {\n" +
+		"  it('places every page the routes carry', () => {\n" +
+		"    expect(1).toBe(1);\n" +
+		"  });\n" +
+		"\n" +
+		unplacedTestOpening +
+		"    expect(2).toBe(2);\n" +
+		"  });\n" +
+		"\n" +
+		"  it('draws the bar', () => {\n" +
+		"    expect(3).toBe(3);\n" +
+		"  });\n" +
+		"});\n"
+	want := "describe('appMenus', () => {\n" +
+		"  it('places every page the routes carry', () => {\n" +
+		"    expect(1).toBe(1);\n" +
+		"  });\n" +
+		"\n" +
+		"  it('draws the bar', () => {\n" +
+		"    expect(3).toBe(3);\n" +
+		"  });\n" +
+		"});\n"
+	if got, held := withoutUnplacedTest(followed); !held || got != want {
+		t.Errorf("withoutUnplacedTest(a spec another test follows) = %t,\n%s\nwant\n%s", held, got, want)
+	}
+
+	if got, held := withoutUnplacedTest(want); held || got != want {
+		t.Errorf("withoutUnplacedTest(a spec without the test) = %t,\n%s\nwant it as it was", held, got)
+	}
+}

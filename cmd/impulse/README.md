@@ -1611,8 +1611,10 @@ The skeleton's test of the dialog that invites a person (`app/app.dialogs.spec.t
 follows the auth where nobody edited it: it is rendered again for the new auth, or written
 without that test where the program generates no management; one edited since that still
 asks for the old auth's pages is left as it is, and a Skipped line says what to change.
-The migrate command's test is brought to a release that invites the new auth's first
-administrator where the test is as the command writes it: the cases that give the first
+Where the pages are taken out, the menu file's test (`app/app.menus.spec.ts`) loses its
+test of a page the routes carry and no menu places, which expected them. The migrate
+command's test is brought to a release that invites the new auth's first administrator
+where the test is as the command writes it: the cases that give the first
 auth a holder of the Super Administrator role give the new auth one too, and the test of
 a start whose directory gives every role says that a release stops for the new auth's
 first administrator and that `-reinvite-administrator` takes that auth's name alone.
@@ -2040,9 +2042,10 @@ and its routes and its menu file ask the library for none of the pages: the spre
 `identityRoutes` and `identityMenuPages` are taken out and, in an application with tenants,
 the tenants page, the invitation of a tenant and the tenant's Sign-in settings with them
 (`tenantsRoute`, `tenantsPage`, `inviteTenantAction`, `tenantSignInRoute`,
-`tenantSignInPage`), with what they alone used and each menu group and menu left empty; a
-call of the accessor in code that was kept is named for the agent. People are managed on
-the existing site.
+`tenantSignInPage`), with what they alone used and each menu group and menu left empty; the
+copied test of the menu file (`app/app.menus.spec.ts`) loses its test of a page the routes
+carry and no menu places, which expected those pages; a call of the accessor in code that
+was kept is named for the agent. People are managed on the existing site.
 A site bound to an auth of its own takes that auth's management: `impulse add auth
 <name> --outlet <site>` adds `GenerateIdentity` with a tree under the site to a program
 that generates none, where the new auth is the only auth the program declares, and names
