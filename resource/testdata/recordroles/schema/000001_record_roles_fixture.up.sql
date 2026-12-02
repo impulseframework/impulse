@@ -37,6 +37,7 @@ CREATE TABLE Milestones (
   Id STRING(36) NOT NULL,
   DomainId STRING(128) NOT NULL,
   ProjectId STRING(36),
+  GroupId STRING(36),
   CONSTRAINT MilestonesProject FOREIGN KEY (ProjectId) REFERENCES Projects (Id),
 ) PRIMARY KEY (Id);
 
