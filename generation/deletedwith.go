@@ -171,7 +171,11 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 // refused first, whatever it names: a tenant is deleted by its own delete. A column the
 // schema holds to a record of the application's (the tenant record and a read-only table
 // each in a sentence of its own), a read-only table and any other column are refused,
-// each in a sentence that says what to write.
+// each in a sentence that says what to write. A column the schema holds to the groups
+// table of an auth whose management the run does not generate (an auth the program
+// serves, client.authStores, whose group record library does not hold) is refused in a
+// sentence of its own: the group is deleted by the site that generates the management,
+// and its delete takes only the records that site declares.
 func (c *client) deletedWithStep(res *resourceInfo, field *resourceField, application, library map[string]*resourceInfo) (deleteLink, error) {
 	if res.IsTenant {
 		return deleteLink{}, errors.Newf("@%s on %s.%s: %s is the tenant record, and a tenant is deleted by its own delete. Remove @%s.",
@@ -205,6 +209,19 @@ func (c *client) deletedWithStep(res *resourceInfo, field *resourceField, applic
 	for _, foreignKey := range table.ForeignKeys {
 		if _, ok := library[foreignKey.ReferencedTable]; ok && slices.Equal(foreignKey.Columns, []string{column}) && slices.Equal(foreignKey.ReferencedColumns, c.tableMap[foreignKey.ReferencedTable].keyColumns()) {
 			return foreignKey.link(table), nil
+		}
+	}
+	for _, foreignKey := range table.ForeignKeys {
+		if _, ok := library[foreignKey.ReferencedTable]; ok || !slices.Contains(foreignKey.Columns, column) {
+			continue
+		}
+		for _, store := range c.authStores {
+			if store.Groups == "" || store.Groups != foreignKey.ReferencedTable {
+				continue
+			}
+
+			return deleteLink{}, errors.Newf("@%s on %s.%s: %s names a group of the auth %s, and this program does not generate the management of %s (GenerateIdentity). A group is deleted by the site that generates that management, and its delete takes rows only of the records that site declares, so nothing written here can make a row of %s go with the group. Remove @%s. To have the rows go with the group, declare %s in the site that generates the management of %s and put @%s on the column there; otherwise the group cannot be deleted while a row of %s names it.",
+				deletedWithKeyword, res.Name(), field.Name(), field.Name(), store.Auth, store.Auth, res.Name(), deletedWithKeyword, res.Name(), store.Auth, deletedWithKeyword, res.Name())
 		}
 	}
 
