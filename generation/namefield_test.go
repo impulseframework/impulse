@@ -94,6 +94,11 @@ func nameFixtureTables() map[string]*tableMetadata {
 			"Id": pk, "BadgeId": indexedTo("Badges"), "Grade": indexedTo("Grades"), "SealId": indexedTo("Seals"),
 			"SpareSealId": to("Seals"), "LooseBadgeId": to("Badges"), "KitId": indexedTo("Kits"), "WardId": indexedTo("Wards"),
 		}},
+		"Charts": {PkCount: 1, Columns: map[string]columnMeta{"Id": pk, "SailorId": plain, "Title": plain}},
+		"Passages": {PkCount: 1, Columns: map[string]columnMeta{
+			"Id": pk, "BaseId": to("Bases"), "ChartId": to("Charts"), "SheetChartId": to("Charts"), "LooseChartId": plain, "KitId": to("Kits"),
+		}},
+		"Bearings": {PkCount: 1, Columns: map[string]columnMeta{"Id": pk, "SailorId": plain, "ChartId": to("Charts")}},
 	}
 }
 
@@ -288,6 +293,11 @@ func Test_recordedNames(t *testing.T) {
 	group := func(key string) string {
 		return `{Field: "", Key: "` + key + `", Resource: "CrewGroups", Tag: "name", Table: "CrewGroups", KeyColumn: "Id", NameColumn: "Name", TenantColumn: ""}`
 	}
+	// chart is the name kept beside key of a row of a table whose rows each belong to one
+	// account: with the column that names the account.
+	chart := func(key string) string {
+		return `{Field: "", Key: "` + key + `", Resource: "Charts", Tag: "title", Table: "Charts", KeyColumn: "Id", NameColumn: "Title", TenantColumn: "", AccountColumn: "SailorId"}`
+	}
 
 	tests := []struct {
 		name     string
@@ -435,6 +445,24 @@ func Test_recordedNames(t *testing.T) {
 			lists:    crew,
 			want:     []string{account("HolderID"), group("GroupID"), account("AssigneeID"), group("TeamID")},
 		},
+		{
+			name:     "a tenant's record pointing at a person's chart by a foreign key, through a view over it, and by picking the table with no foreign key: each keeps the account column; a kit keeps none",
+			structs:  []string{"Base", "Kit", "Chart", "Sheet", "Passage"},
+			resource: "Passage",
+			want: []string{
+				base,
+				chart("ChartID"),
+				chart("SheetChartID"),
+				chart("LooseChartID"),
+				`{Field: "", Key: "KitID", Resource: "Kits", Tag: "label", Table: "Kits", KeyColumn: "Id", NameColumn: "Label", TenantColumn: ""}`,
+			},
+		},
+		{
+			name:     "a person's own record pointing at a person's chart: the same",
+			structs:  []string{"Chart", "Bearing"},
+			resource: "Bearing",
+			want:     []string{chart("ChartID")},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -518,6 +546,33 @@ func Test_recordedNames(t *testing.T) {
 		loose.declaredResource = "Tallies"
 		if name := c.recordedNameOf(byName["Passes"], &loose, byName); name != nil {
 			t.Errorf("a computed list on a column with no foreign key is described %s, want none", name.GoLiteral())
+		}
+	})
+
+	t.Run("a list's name field beside an id that points at a person's chart carries no account column", func(t *testing.T) {
+		t.Parallel()
+
+		c, err := nameFixtureResources(t, "Base", "Kit", "Chart", "Sheet", "Passage")
+		if err != nil {
+			t.Fatalf("nameFixtureResources() error = %v", err)
+		}
+		var got []string
+		for _, res := range c.resources {
+			if res.Name() != "Passage" {
+				continue
+			}
+			for _, name := range res.NameFields {
+				if name.Table == "Charts" {
+					got = append(got, name.GoLiteral())
+				}
+			}
+		}
+		want := []string{
+			`{Field: "ChartName", Key: "ChartID", Resource: "Charts", Tag: "title", Table: "Charts", KeyColumn: "Id", NameColumn: "Title", TenantColumn: ""}`,
+			`{Field: "LooseChartName", Key: "LooseChartID", Resource: "Charts", Tag: "title", Table: "Charts", KeyColumn: "Id", NameColumn: "Title", TenantColumn: ""}`,
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("Passage's name fields into Charts mismatch (-want +got):\n%s", diff)
 		}
 	})
 
