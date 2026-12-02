@@ -38,7 +38,12 @@ func NewGenerator(ctx context.Context) (generation.Generator, error) {
 		// pkg/identity/internal/crewresources/crew_listed_users.go, and its neighbors):
 		// sorted or filtered by who manages an account, a list reads the sort-filter
 		// query, which works the fact out for every account at once, and every other
-		// read keeps the view's own query.
+		// read keeps the view's own query. A sector's lists of its people's sessions and
+		// tokens mark the four facts of the person's row the same way (CrewSectorSession
+		// and CrewSectorToken, in the same package): read under the Sector Marshal's
+		// grant, which holds each list to the accounts the sector manages, a list reads
+		// its sort-filter query, which works the facts out once for each person of the
+		// sector.
 		//
 		// Demonstrates: auth.generated-identity, auth.tenant-lists, auth.tenant-methods, auth.tenant-role-picker, auth.role-picker, condition.list-attribute, computed.row-condition, virtual.sort-filter-query.
 		generation.GenerateIdentity("pkg/identity"),

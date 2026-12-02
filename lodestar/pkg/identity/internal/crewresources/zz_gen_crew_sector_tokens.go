@@ -22,6 +22,18 @@ func (CrewSectorToken) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery (HeldElsewhere, HeldGlobally, ManagedHere, ManagedByAnotherDirectory):
+// a list that has to know one of them for every row reads the view's sort-filter query
+// (SortFilterSubquery).
+func (CrewSectorToken) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{
+		"HeldElsewhere",
+		"HeldGlobally",
+		"ManagedHere",
+		"ManagedByAnotherDirectory",
+	}
+}
+
 // crewSectorTokenRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; crewSectorTokenReadSets holds one Set per read operation.
