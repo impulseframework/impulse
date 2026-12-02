@@ -176,14 +176,14 @@ func onlyStatement(t *testing.T, file, prefix string) string {
 // indexColumns answers an index statement's key, the text between on and carried, and the
 // columns the index carries, the text between carried and the statement's closing
 // parenthesis.
-func indexColumns(t *testing.T, statement, on, carried string) (string, string) {
+func indexColumns(t *testing.T, statement, on, carried string) (key, stored string) {
 	t.Helper()
 
 	_, columns, ok := strings.Cut(statement, on)
 	if !ok {
 		t.Fatalf("%s is not on %q", statement, strings.TrimSpace(on))
 	}
-	key, stored, ok := strings.Cut(columns, carried)
+	key, stored, ok = strings.Cut(columns, carried)
 	if !ok || !strings.HasSuffix(stored, ")") {
 		t.Fatalf("%s does not end in %q, the columns it carries and a closing parenthesis", statement, carried)
 	}

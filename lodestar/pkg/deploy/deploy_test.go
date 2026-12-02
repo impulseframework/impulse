@@ -1,6 +1,7 @@
 package deploy_test
 
 import (
+	"bytes"
 	"os"
 	"reflect"
 	"strings"
@@ -292,7 +293,7 @@ func TestSessionsByLastUse(t *testing.T) {
 		"DROP INDEX CrewSessionsByUpdatedAt;":    "DROP TABLE CrewSessions;",
 		"DROP INDEX MembersSessionsByUpdatedAt;": "DROP TABLE MembersSessions;",
 	} {
-		if i := strings.Index(string(down), drop); i < 0 || i > strings.Index(string(down), table) {
+		if i := bytes.Index(down, []byte(drop)); i < 0 || i > bytes.Index(down, []byte(table)) {
 			t.Errorf("the down migration does not carry the statement before %q:\n%s", table, drop)
 		}
 	}

@@ -694,7 +694,7 @@ func TestAuth_ActivityUpdateWritesTheIndexes(t *testing.T) {
 // activityUpdateCounters runs the store's activity update of the session id over raw in a
 // transaction of its own, rolled back, and answers that transaction's counters of the
 // sessions table: the rows it updated, and how many of those updates were heap-only.
-func activityUpdateCounters(ctx context.Context, t *testing.T, raw any, id impulse.UUID) (int64, int64) {
+func activityUpdateCounters(ctx context.Context, t *testing.T, raw any, id impulse.UUID) (updated, heapOnly int64) {
 	t.Helper()
 
 	tx, err := queryer(t, raw).BeginTx(ctx, pgx.TxOptions{})
@@ -707,7 +707,6 @@ func activityUpdateCounters(ctx context.Context, t *testing.T, raw any, id impul
 		t.Fatalf("UpdateSessionActivity() error = %v", err)
 	}
 
-	var updated, heapOnly int64
 	if err := tx.QueryRow(ctx, `SELECT n_tup_upd, n_tup_hot_upd FROM pg_stat_xact_user_tables WHERE relid = '"Sessions"'::regclass`).Scan(&updated, &heapOnly); err != nil {
 		t.Fatalf("QueryRow().Scan() error = %v", err)
 	}
