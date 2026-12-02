@@ -16,6 +16,8 @@ import (
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
+	"github.com/impulseframework/impulse/resource/live"
 )
 
 // The logbook is each crew member's own: LogbookEntries is a table whose rows each belong
@@ -514,5 +516,59 @@ func TestLogbook_sessionsAsSomeone(t *testing.T) {
 	}
 	if entry, ok := digest[logbookTable]; ok {
 		t.Errorf("the governor acting as the role Dispatcher holds %v on %s, want nothing", entry, logbookTable)
+	}
+}
+
+// TestLogbook_tellsNoPage follows three saves of a crew member's own entries while she
+// and another crew member each have the logbook's list and the first entry's page open:
+// a save on a table whose rows each belong to one account is published to nobody, so
+// neither change set is told of it and the write's answer names no change for the tab
+// that wrote. Nobody learns that somebody saved something, and nobody's page reads its
+// list again because of it.
+func TestLogbook_tellsNoPage(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	fake := live.NewFake()
+	w := newIdentityWorldWithLive(t, fake)
+	// Neither holds a role anywhere.
+	nell := crew.Name + live.AuthSeparator + string(makeCrewAccount(ctx, t, w.db, "nell"))
+	keeper := crew.Name + live.AuthSeparator + string(makeCrewAccount(ctx, t, w.db, "keeper"))
+
+	first := logbookEntry(t, w.h, "nell", entryValue("First watch", ""))
+	expiry := time.Now().Add(time.Hour)
+	var subs []live.Subscription
+	for i, principal := range []string{nell, keeper} {
+		tab := fmt.Sprintf("tab-logbook-%d", i+1)
+		subs = append(subs,
+			live.Subscription{Principal: principal, Tab: tab, Resource: logbookTable, Expiry: expiry},
+			live.Subscription{Principal: principal, Tab: tab, Resource: logbookTable, Key: first, Expiry: expiry},
+		)
+	}
+	if err := fake.Register(ctx, subs); err != nil {
+		t.Fatalf("live.Fake.Register() error = %v", err)
+	}
+
+	for _, save := range []struct {
+		name            string
+		op, path, value string
+	}{
+		{name: "a change of the entry", op: "patch", path: "/logbook-entries/" + first, value: `{"title":"First watch, amended"}`},
+		{name: "another entry", op: "add", path: "/logbook-entries", value: entryValue("Second watch", "")},
+		{name: "the delete of the first", op: "remove", path: "/logbook-entries/" + first},
+	} {
+		rr := doRequestRecordedAs(t, w.h, "nell", http.MethodPatch, "/console/api/resources", operations(save.op, save.path, save.value))
+		assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
+		if answer := answeredChanges(t, rr); answer != nil {
+			t.Errorf("%s answers %s = %+v, want no header", save.name, live.ChangesHeader, *answer)
+		}
+		for _, principal := range []string{nell, keeper} {
+			if got := changeNames(fake.Changes(principal)); len(got) != 0 {
+				t.Errorf("after %s, the change set of %s holds %v, want nothing", save.name, principal, got)
+			}
+		}
+	}
+	if n := entriesOf(ctx, t, w.db, strings.TrimPrefix(nell, crew.Name+live.AuthSeparator)); n != 1 {
+		t.Errorf("nell's account holds %d entries, want the second alone", n)
 	}
 }

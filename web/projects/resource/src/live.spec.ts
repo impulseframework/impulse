@@ -1601,6 +1601,15 @@ describe('pageIsLive', () => {
       expect(warnings).toEqual(tt.announced ? [unpublishedLiveWarning('Ships')] : []);
     });
   }
+
+  it('announces the three kinds whose changes are not published, and which of them can be made published', () => {
+    expect(unpublishedLiveWarning('SavedFilters')).toBe(
+      'The SavedFilters page asked to be live, but the generated metadata says changes to SavedFilters are not ' +
+        'published (a view, a computed resource, or a table whose rows each belong to one account), so the page ' +
+        'asks as a plain one. Drop live: true from its config. A view or a computed resource can be made one whose ' +
+        'changes are published; a table whose rows each belong to one account cannot.',
+    );
+  });
 });
 
 // One subscription over a set of tenants: a list across tenants is plain unless the page

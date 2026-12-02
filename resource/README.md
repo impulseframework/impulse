@@ -3003,7 +3003,9 @@ scaling to zero.
 client-minted tab id of 1 to 64 characters of `[A-Za-z0-9_-]`; the client library sends
 it only on a live page's requests (list pages and record pages, live by default on a
 table-backed resource, whose generated metadata says its changes are published, unless
-the page says `live: false`), never from a picker, an edit form or an export. On a permitted list or read the generated handler
+the page says `live: false`; a table whose rows each belong to one account is the one
+table whose changes are not published, below), never from a picker, an edit form or an
+export. On a permitted list or read the generated handler
 registers the subscription — who, which tab, which resource, which key or which tenant
 domain, until when — *before* it runs the query, so a commit that lands during the
 query is not missed; a refused request registers nothing. A row is named by its key as
@@ -3120,6 +3122,20 @@ when the request registered nothing
 beside its own subscription, and none when the record did not take them. Reading the lists
 is best effort: where it fails, the request's own subscription is registered alone and the
 failure is logged.
+
+**A table whose rows each belong to one account** (section 27) tells no page. A
+save on it publishes no row, list or resource document of its own, whoever is
+subscribed, and the write's answer names none. Its metadata says `live: false`, so
+its list page and its record page ask plainly and hold no subscription, and
+`live: true` on such a page is announced once and asks plainly, as on a view whose
+changes are not published. The page reads again after its own save, as any plain
+page does, and another tab shows the save when it is reloaded. Every account can
+open such a table's page, so one person's save would otherwise send a document to
+everyone who has the page open and make each of them read their own rows again.
+The generator names these tables in the handler package's `liveDerivations`
+(`Derivations.Unpublished`), and `Derivations.Expand` leaves them out of every
+publish, a request's and an announcement's alike. A view that reads such a table is
+told as any view is.
 
 **Derived resources.** A virtual or computed resource has no rows of its own, so a commit
 reaches it through the tables it reads, which the generator records next to the resource:
@@ -7654,6 +7670,13 @@ address outside every tenant, and shows the same rows in each. Mount
 `resourceRoutes(config, resourceMeta)` in the children of the place outside every
 tenant and of the tenant segment, and place `resourcePage(config, resourceMeta)` in
 the menu file, in the person's menu or in any other.
+
+**No live updates.** The pages of such a table do not update on their own
+(section 14): a save on the table tells no page. The person's page reads again
+after their own save, and a second tab of theirs shows it when it is reloaded. So
+does the page of a person whose role lists the whole table. A name read from such
+a table and shown on another table's live page changes there when that page next
+reads its rows.
 
 **Deletes.** The rows go when the account is deleted, and the question counts them:
 "Delete this account and everything under it: 3 saved filters. This can't be undone." No

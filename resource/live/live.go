@@ -14,10 +14,13 @@
 // inside the window is the browser's own. Every document a write publishes carries
 // the write's id, and the write's answer names the id and the documents that went
 // into the caller's own change set (ChangesHeader), so the tab that wrote fetches at
-// once and knows its own change when the change set reports it. Subscriptions expire
-// unless the tab renews them through the renew route, where the server re-checks each
-// against the user's grants; a tab unsubscribes when it leaves, and a logout
-// unsubscribes everything and revokes the browser's identity.
+// once and knows its own change when the change set reports it. A table the
+// application's derivations name as unpublished (Derivations.Unpublished: a table whose
+// rows each belong to one account) is the exception: a commit to it publishes no
+// document of its own. Subscriptions expire unless the tab renews them through the
+// renew route, where the server re-checks each against the user's grants; a tab
+// unsubscribes when it leaves, and a logout unsubscribes everything and revokes the
+// browser's identity.
 //
 // A subscription and a change set belong to a principal id (PrincipalID): the name of the
 // auth the request came through, the separator "|", and the session principal's user name

@@ -208,6 +208,14 @@ func Test_belongsToAccount_generates(t *testing.T) {
 	if _, after, _ := strings.Cut(string(out), "[Resources.SavedFilters]: {"); !strings.Contains(strings.SplitN(after, "[Resources.", 2)[0], "belongsToAccount: true,") {
 		t.Errorf("SavedFilters' entry lacks belongsToAccount: true:\n%s", out)
 	}
+	// A save on a table whose rows each belong to one account tells no page, so its pages
+	// stay plain; a table of the whole application stays live.
+	for resource, want := range map[string]string{"SavedFilters": "live: false,", "Manifests": "live: true,"} {
+		_, after, _ := strings.Cut(string(out), "[Resources."+resource+"]: {")
+		if !strings.Contains(strings.SplitN(after, "[Resources.", 2)[0], want) {
+			t.Errorf("%s' entry lacks %s:\n%s", resource, want, out)
+		}
+	}
 
 	tree := run["CrewSessionUser"].DeleteTree
 	if tree == nil {

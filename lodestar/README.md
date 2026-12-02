@@ -322,9 +322,12 @@ How it is wired:
   the browser's feed connects there directly ([`live.pages`](app/app.go)).
 - The browser. Every list page and record page on a table-backed resource is live by
   default: the generated metadata's `live` says the resource's changes are published, and
-  the library makes such a page live unless its config says `live: false`. A page on a
-  virtual or computed resource stays plain until that resource's changes are published,
-  and a config asking `live: true` of one is announced once in the browser console. So
+  the library makes such a page live unless its config says `live: false`. The logbook is
+  the one table whose pages are not: its rows each belong to one account, so a save on it
+  is published to nobody and its metadata says `live: false`. A page on a virtual or
+  computed resource stays plain until that resource's changes are published, and a
+  config asking `live: true` of a page that stays plain is announced once in the browser
+  console. So
   [`ships.config.ts`](web/console/src/app/configs/ships.config.ts) says nothing about it
   and the fleet board and its row page are live, while the pickers and the edit form on
   them stay plain; [`app.config.ts`](web/console/src/app/app.config.ts) provides
@@ -803,7 +806,8 @@ member opens Your logbook from their own menu in Headquarters and in every secto
 the same entries; nobody else reads them; and they go when the account is deleted, by
 Headquarters or by the sector that manages the account. An entry can continue an earlier
 one, and its history names that entry by its title to the crew member who wrote it, still
-after the earlier entry is deleted.
+after the earlier entry is deleted. The logbook's pages do not update on their own: a
+second tab shows a new entry when it is reloaded.
 
 ## Two populations, two auths
 

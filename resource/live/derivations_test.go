@@ -91,6 +91,38 @@ func TestDerivations_Expand(t *testing.T) {
 			touched:     map[accesstypes.Resource][]resource.RowChange{"Hangars": {{Key: "h1"}}},
 			want:        Writes{Rows: map[accesstypes.Resource][]resource.RowChange{"Hangars": {{Key: "h1"}}}},
 		},
+		{
+			name:        "an unpublished table's rows: no rows and no whole change",
+			derivations: &Derivations{Unpublished: []accesstypes.Resource{"Ships"}},
+			touched:     map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}}},
+			want:        Writes{Rows: map[accesstypes.Resource][]resource.RowChange{}},
+		},
+		{
+			name:        "an unpublished table's rows beside another table's: the other's rows alone",
+			derivations: &Derivations{Unpublished: []accesstypes.Resource{"Ships"}},
+			touched:     map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}}, "Hangars": {{Key: "h1"}}},
+			want:        Writes{Rows: map[accesstypes.Resource][]resource.RowChange{"Hangars": {{Key: "h1"}}}},
+		},
+		{
+			name:        "a derived resource rooted at an unpublished table takes its rows under the same keys, and the table none",
+			derivations: &Derivations{Resources: fixtureDerivations().Resources, Unpublished: []accesstypes.Resource{"Ships"}},
+			touched:     map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}, {Key: "s2", Deleted: true}}},
+			want: Writes{Rows: map[accesstypes.Resource][]resource.RowChange{
+				"FleetBoards": {{Key: "s1"}, {Key: "s2", Deleted: true}},
+			}},
+		},
+		{
+			name: "a derived resource reading an unpublished table is changed wholesale, and the table takes no rows",
+			derivations: &Derivations{
+				Resources:   []DerivedResource{{Resource: "Manifests", Tables: []SourceTable{{Name: "Ships"}}}},
+				Unpublished: []accesstypes.Resource{"Ships"},
+			},
+			touched: map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}}},
+			want: Writes{
+				Rows:  map[accesstypes.Resource][]resource.RowChange{},
+				Whole: []WholeChange{{Resource: "Manifests"}},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -181,6 +213,22 @@ func TestDerivations_Expand_tables(t *testing.T) {
 				Whole: []WholeChange{
 					{Resource: "MissionBoards", AllDomains: true},
 					{Resource: "Squadrons", AllDomains: true},
+				},
+			},
+		},
+		{
+			name: "an unpublished table touched whole: the resources rooted at it and reading it, each whole in every domain, and none of the table",
+			derivations: &Derivations{
+				Resources:   derivations.Resources,
+				Unpublished: []accesstypes.Resource{"Ships"},
+			},
+			touched: map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}}},
+			tables:  []accesstypes.Resource{"Ships"},
+			want: Writes{
+				Rows: map[accesstypes.Resource][]resource.RowChange{},
+				Whole: []WholeChange{
+					{Resource: "FleetBoards", AllDomains: true},
+					{Resource: "Manifests", AllDomains: true},
 				},
 			},
 		},
@@ -310,13 +358,15 @@ func TestFanout_derived(t *testing.T) {
 	}
 }
 
-// TestMerge pins the assembly: the packages' values in order, a nil part adding
-// nothing, and no parts the empty value.
+// TestMerge pins the assembly: the packages' values in order, their unpublished tables
+// joined in order, a nil part adding nothing, and no parts the empty value.
 func TestMerge(t *testing.T) {
 	t.Parallel()
 
 	boards := &Derivations{Resources: []DerivedResource{{Resource: "MissionBoards", Root: "Missions"}}}
 	hazards := &Derivations{Resources: []DerivedResource{{Resource: "SectorHazardBoards", Tables: []SourceTable{{Name: "Ships"}}}}}
+	logbooks := &Derivations{Unpublished: []accesstypes.Resource{"Logbooks"}}
+	filters := &Derivations{Unpublished: []accesstypes.Resource{"SavedFilters"}}
 
 	tests := []struct {
 		name  string
@@ -325,6 +375,11 @@ func TestMerge(t *testing.T) {
 	}{
 		{name: "no parts", want: &Derivations{}},
 		{name: "two parts in order, a nil between them", parts: []*Derivations{hazards, nil, boards}, want: &Derivations{Resources: []DerivedResource{hazards.Resources[0], boards.Resources[0]}}},
+		{
+			name:  "the unpublished tables joined in order, from parts that name only them and a part that names none",
+			parts: []*Derivations{filters, boards, logbooks},
+			want:  &Derivations{Resources: boards.Resources, Unpublished: []accesstypes.Resource{"SavedFilters", "Logbooks"}},
+		},
 	}
 
 	for _, tt := range tests {
