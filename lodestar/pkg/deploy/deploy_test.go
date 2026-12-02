@@ -1,6 +1,7 @@
 package deploy_test
 
 import (
+	"bytes"
 	"os"
 	"reflect"
 	"slices"
@@ -307,6 +308,38 @@ func TestSessionRowDeletionPolicies(t *testing.T) {
 	} {
 		if !strings.Contains(string(migration), stmt+";") {
 			t.Errorf("the migration does not carry the statement:\n%s", stmt)
+		}
+	}
+}
+
+// TestSessionsByLastUse pins the index of the sessions by last use on each of Lodestar's two
+// auths, which a page of the whole application's Sessions page is read through, as the
+// session library declares it, and its drop before its table's.
+func TestSessionsByLastUse(t *testing.T) {
+	t.Parallel()
+
+	up, err := os.ReadFile("../../schema/migrations/000001_Baseline.up.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	down, err := os.ReadFile("../../schema/migrations/000001_Baseline.down.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	for _, stmt := range []string{
+		"CREATE INDEX CrewSessionsByUpdatedAt ON CrewSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt)",
+		"CREATE INDEX MembersSessionsByUpdatedAt ON MembersSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt)",
+	} {
+		if !strings.Contains(string(up), stmt+";") {
+			t.Errorf("the migration does not carry the statement:\n%s", stmt)
+		}
+	}
+	for drop, table := range map[string]string{
+		"DROP INDEX CrewSessionsByUpdatedAt;":    "DROP TABLE CrewSessions;",
+		"DROP INDEX MembersSessionsByUpdatedAt;": "DROP TABLE MembersSessions;",
+	} {
+		if i := bytes.Index(down, []byte(drop)); i < 0 || i > bytes.Index(down, []byte(table)) {
+			t.Errorf("the down migration does not carry the statement before %q:\n%s", table, drop)
 		}
 	}
 }
