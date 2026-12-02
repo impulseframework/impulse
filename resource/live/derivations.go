@@ -22,14 +22,9 @@ import (
 // what this design refuses; the page refetches what it holds, which is one row or one
 // page.
 
-// Derivations says which virtual and computed resources a table's changes reach, and
-// which tables' own changes reach no page.
+// Derivations says which virtual and computed resources a table's changes reach.
 type Derivations struct {
 	Resources []DerivedResource
-	// Unpublished are the tables whose own changes are published to nobody: a table
-	// whose rows each belong to one account. A derived resource rooted at one or reading
-	// one is reached as from any table.
-	Unpublished []accesstypes.Resource
 }
 
 // DerivedResource is one published virtual or computed resource: its root table, when it
@@ -68,18 +63,6 @@ type Writes struct {
 	Whole []WholeChange
 }
 
-// empty reports whether the writes hold no row and no whole change, so a publish of them
-// would write nothing.
-func (w Writes) empty() bool {
-	for _, rows := range w.Rows {
-		if len(rows) > 0 {
-			return false
-		}
-	}
-
-	return len(w.Whole) == 0
-}
-
 // WholeChange is a derived resource a commit changed in rows the publish cannot name.
 type WholeChange struct {
 	Resource accesstypes.Resource
@@ -100,10 +83,6 @@ type WholeChange struct {
 // any rows of it are left out; so is every derived resource rooted at it or reading it,
 // which takes no rows. A resource reached by two whole changes is one, told in every
 // domain if either says so.
-//
-// A table the derivations name as unpublished is then taken out of the result, its rows
-// and its whole change alike; the derived resources it reaches are reached as from any
-// table.
 func (d *Derivations) Expand(touched map[accesstypes.Resource][]resource.RowChange, tables ...accesstypes.Resource) Writes {
 	whole := make(map[accesstypes.Resource]bool, len(tables))
 	for _, table := range tables {
@@ -145,10 +124,6 @@ func (d *Derivations) Expand(touched map[accesstypes.Resource][]resource.RowChan
 			}
 			writes.Rows[derived.Resource] = append(writes.Rows[derived.Resource], rows...)
 		}
-		for _, table := range d.Unpublished {
-			delete(writes.Rows, table)
-			delete(whole, table)
-		}
 	}
 	for res, allDomains := range whole {
 		writes.Whole = append(writes.Whole, WholeChange{Resource: res, AllDomains: allDomains})
@@ -160,16 +135,14 @@ func (d *Derivations) Expand(touched map[accesstypes.Resource][]resource.RowChan
 	return writes
 }
 
-// Merge joins several packages' derivations into one value, in order, their resources
-// and their unpublished tables alike; a nil part adds nothing. The generated application
-// file assembles the publishing packages' generated values with it, and the tables it
-// names as unpublished.
+// Merge joins several packages' derivations into one value, in order; a nil part adds
+// nothing. The generated application file assembles the publishing packages' generated
+// values with it.
 func Merge(parts ...*Derivations) *Derivations {
 	merged := &Derivations{}
 	for _, part := range parts {
 		if part != nil {
 			merged.Resources = append(merged.Resources, part.Resources...)
-			merged.Unpublished = append(merged.Unpublished, part.Unpublished...)
 		}
 	}
 
