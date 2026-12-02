@@ -1539,7 +1539,7 @@ describe('a live read answered not there', () => {
     h.client.live.watch(ships.subscription(['s1']), () => undefined);
     h.client.live.watch(ships.subscription(['s2']), () => undefined);
 
-    expect(await ships.read(['s1'], { live: true })).toBeNull();
+    expect(await ships.read(['s1'], { live: true })).toBe(null);
     expect(renewal(h)).toEqual(['Ships|s2|anvil']);
     await h.client.live.stop();
   });
