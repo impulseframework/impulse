@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -656,7 +657,13 @@ func Test_resourceGenerator_sessionListSources(t *testing.T) {
 func TestIdentityLiveSessions_readFromTheIndex(t *testing.T) {
 	t.Parallel()
 
-	file := filepath.Join("..", "session", "schema", "spanner", "auth", "migrations", "000001_Auth.up.sql")
+	// The file is found from this source file, not the working directory: a generator a
+	// test makes moves the test process to the module's root.
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller() failed")
+	}
+	file := filepath.Join(filepath.Dir(thisFile), "..", "session", "schema", "spanner", "auth", "migrations", "000001_Auth.up.sql")
 	library, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatalf("os.ReadFile(%s) error = %v", file, err)
