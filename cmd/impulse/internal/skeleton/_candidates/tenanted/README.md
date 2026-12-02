@@ -26,7 +26,7 @@ the 404 every route under the tenant gives — and never switches to another ten
 dashboard is every place's first page, the global digest in Configuration and the
 tenant's under a tenant, and the staff auth's people are managed in both places the same
 way: the whole application's accounts at `/staff-accounts`, a tenant's people at
-`/tenants/{tenantID}/staff-people`. Groups of people are kept beside them
+`/tenants/{tenantID}/staff-accounts`. Groups of people are kept beside them
 (`/staff-groups`, `/tenants/{tenantID}/staff-groups`): a group holds roles the way a
 person does, a person in it holds the group's roles, and the role file gives a place's
 groups, their members and their roles to whoever manages its people (`Administrator`
@@ -46,8 +46,10 @@ own tenant, holds no grant of the page and takes none for a set time. The librar
 (`identityRoutes` in `app.routes.ts`, placed by `identityMenuPages` in the menu file), and
 a tenant's pages read the tenant from the URL (the frame provides `RESOURCE_DOMAIN`).
 The menu file (`app.menus.ts`) shows Tenants (All tenants, the library's list of tenants
-with a tenant's page, and Invite a tenant…, which opens the invitation there) and System (the staff's accounts and Feature flags) in
-Configuration, and People and Tenant (Sign-in settings) inside a tenant; the person's own
+with a tenant's page, and Invite a tenant…, which opens the invitation there) and System
+(the staff's accounts and Feature flags) in Configuration, and Tenant (Sign-in settings)
+and System (the tenant's accounts, groups, invitations and audit log) inside a tenant,
+System being one menu that shows each place its own entries; the person's own
 menu holds Your account (the username, name, email address and password, as lines that
 open in place to change them, and where the person is signed in),
 Appearance and Sign out; Help ends with About, a pop-up that carries the release and, outside production, the environment's name (the server's `APP_ENVIRONMENT`, which a deployment sets everywhere but production). A spec beside
@@ -159,7 +161,7 @@ directory", by the label of its button). Making the tenant invite only, turning
 directory only off and removing the directory are plain confirmations; while a tenant is directory only its
 routes answer the people it admits, so a tenant whose directory has stopped working is
 opened again by its own administrator, signed in with a password and the code, or by a
-super administrator. The tenant's People page marks the people it
+super administrator. The tenant's Accounts page marks the people it
 keeps out for as long as it is on. Both records write change events, the audit of every
 edit. Nobody types a directory in. It is set from a sign-in: an invitation that makes a
 tenant, accepted through an organization's directory, sets it as the tenant is made,

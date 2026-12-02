@@ -92,7 +92,7 @@ func freshConsole(ctx context.Context, t *testing.T, s *served) *browser {
 
 // TestSignInLive_personaSignIn signs a persona in on the console with her password and
 // sign-in code. The page that lists the crew's sessions is told of the list, the page that
-// shows her account is told of its row, and a sector's People list is told in a sector the
+// shows her account is told of its row, and a sector's Accounts list is told in a sector the
 // sign-in names nowhere, since the account a sector's people are read from is global.
 func TestSignInLive_personaSignIn(t *testing.T) {
 	t.Parallel()
@@ -119,7 +119,7 @@ func TestSignInLive_personaSignIn(t *testing.T) {
 
 	wantTold(t, s, sessions, "CrewListedSessions", "", "the page listing the crew's sessions")
 	wantTold(t, s, account, "CrewSessionUsers", id.String(), "the page showing the marshal's account")
-	wantTold(t, s, people, crewSectorPeople, "", "Bastion's People list")
+	wantTold(t, s, people, crewSectorPeople, "", "Bastion's Accounts list")
 }
 
 // TestSignInLive_invitationAcceptedBeforeTheSecondFactor invites a stranger's Gmail
@@ -165,7 +165,7 @@ func TestSignInLive_invitationAcceptedBeforeTheSecondFactor(t *testing.T) {
 	}
 
 	wantTold(t, s, accounts, "CrewSessionUsers", "", "the Accounts list")
-	wantTold(t, s, people, crewSectorPeople, "", "Anvil's People list")
+	wantTold(t, s, people, crewSectorPeople, "", "Anvil's Accounts list")
 	wantTold(t, s, held, "CrewHeldRoles", "", "the stranger's held-roles list")
 	wantTold(t, s, links, "CrewListedMailLinks", "", "the mailed links list")
 	wantTold(t, s, identities, "CrewSessionIdentities", "", "the sign-in identities list")
@@ -233,7 +233,7 @@ func TestSignInLive_invitationMakesASector(t *testing.T) {
 
 // TestSignInLive_directorySeatsAtTheFirstSignIn signs a stranger in through the fleet's
 // directory for the first time: Cinder's directory seats them with its default role, and
-// Cinder's People list is told.
+// Cinder's Accounts list is told.
 func TestSignInLive_directorySeatsAtTheFirstSignIn(t *testing.T) {
 	t.Parallel()
 
@@ -249,11 +249,11 @@ func TestSignInLive_directorySeatsAtTheFirstSignIn(t *testing.T) {
 		t.Fatalf("the seafarer's first sign-in through the directory: status %d to %q, want %d to %q", status, location, http.StatusFound, consolePage)
 	}
 
-	wantTold(t, s, people, crewSectorPeople, "", "Cinder's People list")
+	wantTold(t, s, people, crewSectorPeople, "", "Cinder's Accounts list")
 }
 
 // TestSignInLive_aPersonLeavesASector has the hazard analyst, crew in Anvil and in
-// Cinder, leave Cinder from her own account page: Cinder's People list is told.
+// Cinder, leave Cinder from her own account page: Cinder's Accounts list is told.
 func TestSignInLive_aPersonLeavesASector(t *testing.T) {
 	t.Parallel()
 
@@ -269,7 +269,7 @@ func TestSignInLive_aPersonLeavesASector(t *testing.T) {
 		t.Fatalf("leaving Cinder answered %s, want no body", got)
 	}
 
-	wantTold(t, s, people, crewSectorPeople, "", "Cinder's People list")
+	wantTold(t, s, people, crewSectorPeople, "", "Cinder's Accounts list")
 }
 
 // TestSignInLive_portalSignIn signs a member in on the portal through its directory,

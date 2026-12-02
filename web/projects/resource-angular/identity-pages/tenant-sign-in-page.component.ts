@@ -50,7 +50,7 @@ type KeptOutLink = FilterLink & { route: string };
  * tenant's directory by the name people know it by, the role a person gets when they sign
  * in through it and hold nothing in the tenant, in plain words, and whether the tenant is
  * directory only, with how many of its people that keeps out, a count that opens those
- * people on the People page.
+ * people on the tenant's Accounts page.
  * Where the application's directories carry it, the page also says whether the tenant
  * vouches for its directory's own second factor, with the control that says so or takes it
  * back.
@@ -327,7 +327,7 @@ export class TenantSignInPageComponent {
   });
 
   /**
-   * The link to the tenant's People page that the people line is, or undefined: its
+   * The link to the tenant's Accounts page that the people line is, or undefined: its
    * address and the kept-out filter it opens the page at (keptOutPage). It
    * is drawn only where the read counts somebody directory only keeps out, the application
    * mounts a page of the tenant's people, the digest grants List on them in the tenant, and
@@ -406,7 +406,7 @@ export class TenantSignInPageComponent {
       (this.facts()?.passwords
         ? ` An administrator of this ${this.word} who has a password still gets in with it and a code sent to their email.`
         : '') +
-      ' The People page says who is kept out.',
+      ' The Accounts page says who is kept out.',
   );
 
   /** True while a write is in flight. */

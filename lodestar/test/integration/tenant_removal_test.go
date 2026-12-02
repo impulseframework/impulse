@@ -414,7 +414,7 @@ func TestTenantRemoval_seatedAgainBySignIn(t *testing.T) {
 }
 
 // TestTenantDeletion_newAccountBySignIn holds what the warning of deleting a person from a
-// sector's People page says of a sector open to its directory: Cinder is open to the
+// sector's Accounts page says of a sector open to its directory: Cinder is open to the
 // fleet's Workspace with a starting role, so deleting a person who signs in through the
 // Workspace says what the delete takes and that they can sign in again and will get a new
 // account with the starting role. A person with no sign-in through it is told what the

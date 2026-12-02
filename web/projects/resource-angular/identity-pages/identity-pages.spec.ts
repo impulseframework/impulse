@@ -1309,7 +1309,7 @@ describe("identityPages, a tenant's side", () => {
 
   it("builds the people and the invitations under the API's tenant segment", () => {
     expect(pages.map((page) => [page.routeData.route, page.page?.label, page.page?.icon])).toEqual([
-      ['sectors/:sectorID/crew-people', 'People', 'group'],
+      ['sectors/:sectorID/crew-accounts', 'Accounts', 'manage_accounts'],
       ['sectors/:sectorID/crew-invitations', 'Invitations', 'mail'],
     ]);
   });
@@ -1394,8 +1394,8 @@ describe("identityPages, a tenant's side", () => {
   });
 
   it("heads a person's page by the person, and says there that another sector also holds them", () => {
-    expect(personSection(people).label).toBe('Person');
-    expect((list(people).rowTitle as (row: RecordData) => string)({})).toBe('Person');
+    expect(personSection(people).label).toBe('Account');
+    expect((list(people).rowTitle as (row: RecordData) => string)({})).toBe('Account');
     expect(pageFields(people)).toEqual([
       ['field', 'username', true],
       ['field', 'name', true],
@@ -2027,10 +2027,10 @@ describe('identityRoutes', () => {
   });
 });
 
-// A page of the whole application's side is headed by what it lists, and by the Auth's
-// label before it only where the description manages more than one Auth: with one there is
-// no other Auth's page to tell it from.
-describe("identityPages, the headings of the whole application's pages", () => {
+// A page of either side is headed by what it lists, and by the Auth's label before it only
+// where the description manages more than one Auth: with one there is no other Auth's page
+// to tell it from.
+describe("identityPages, the headings of both sides' pages", () => {
   const titles = (on: ApiDescriptor): [string | undefined, string][] =>
     identityPages(on, resourceMeta, { auth: 'Crew', scope: 'global' })
       .filter((config) => ['Mailed links', 'Sessions', 'Failed sign-ins', 'Sign-in'].includes(config.page?.label ?? ''))
@@ -2054,14 +2054,19 @@ describe("identityPages, the headings of the whole application's pages", () => {
     ]);
   });
 
-  it("leave a tenant's headings as they are", () => {
-    const tenant = identityPages({ ...descriptor, identity: [crew] } as ApiDescriptor, resourceMeta, {
-      auth: 'Crew',
-      scope: 'domain',
-    });
-    expect(tenant.map((config) => list(config).title)).toEqual(
-      identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'domain' }).map((config) => list(config).title),
-    );
+  it("head a tenant's pages the same way", () => {
+    const tenant = (on: ApiDescriptor): [string | undefined, string][] =>
+      identityPages(on, resourceMeta, { auth: 'Crew', scope: 'domain' })
+        .filter((config) => ['Accounts', 'Groups', 'Invitations', 'Audit log'].includes(config.page?.label ?? ''))
+        .map((config) => [config.page?.label, list(config).title]);
+    expect(tenant({ ...descriptor, identity: [crew] } as ApiDescriptor)).toEqual([
+      ['Accounts', 'Accounts'],
+      ['Invitations', 'Invitations'],
+    ]);
+    expect(tenant(descriptor)).toEqual([
+      ['Accounts', 'Crew accounts'],
+      ['Invitations', 'Crew invitations'],
+    ]);
   });
 });
 
@@ -2073,7 +2078,7 @@ describe("identityPages, the people lists lead with the person's name", () => {
   const [people] = identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'domain' });
   const sides: [string, RootConfig][] = [
     ['the Accounts list', accounts],
-    ['the People list', people],
+    ["a tenant's Accounts list", people],
   ];
 
   for (const [side, config] of sides) {
@@ -2122,7 +2127,7 @@ describe("identityPages, the people lists lead with the person's name", () => {
     });
     expect(list(alone).title).toBe('Accounts');
     expect(list(accounts).title).toBe('Crew accounts');
-    expect(list(people).title).toBe('People');
+    expect(list(people).title).toBe('Crew accounts');
   });
 });
 
@@ -2804,7 +2809,7 @@ describe('identityPages, the Audit log page', () => {
         page.page?.icon,
       ]),
     ).toEqual([
-      ['sectors/:sectorID/crew-people', 'People', 'group'],
+      ['sectors/:sectorID/crew-accounts', 'Accounts', 'manage_accounts'],
       ['sectors/:sectorID/crew-invitations', 'Invitations', 'mail'],
       ['sectors/:sectorID/crew-audit-log', 'Audit log', 'fact_check'],
     ]);
@@ -2967,8 +2972,8 @@ describe('identityPages, the Audit log page', () => {
     expect([unlinked.showViewButton, unlinked.rowRoute]).toEqual([false, undefined]);
   });
 
-  it("is headed by the auth's label beside other auths on the whole application side alone", () => {
-    expect([list(global()).title, list(domain()).title]).toEqual(['Crew audit log', 'Audit log']);
+  it("is headed by the auth's label beside other auths on both sides", () => {
+    expect([list(global()).title, list(domain()).title]).toEqual(['Crew audit log', 'Crew audit log']);
     expect(list(auditPage(pagesOf([audited], 'global'))).title).toBe('Audit log');
   });
 });
@@ -3320,7 +3325,7 @@ describe("identityPages, what Invite's dialog says", () => {
   const [accounts] = identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'global' });
   const [people, invitations] = identityPages(descriptor, resourceMeta, { auth: 'Crew', scope: 'domain' });
 
-  it("says that the person is mailed a link and given the roles once they use it, above the Accounts list and a tenant's People and Invitations", () => {
+  it("says that the person is mailed a link and given the roles once they use it, above the Accounts list and a tenant's Accounts and Invitations", () => {
     const said = 'The person is mailed a link. They sign in or sign up with it, and are then given the roles.';
     expect([
       presentation(list(accounts).listMethods, 'InviteCrewUser').says,
@@ -3342,7 +3347,7 @@ describe('identityPages, the people lists say what each person holds, and a lock
   const [people] = identityPages({ ...descriptor }, holding, { auth: 'Crew', scope: 'domain' });
   const sides: [string, RootConfig][] = [
     ['the Accounts list', accounts],
-    ['the People list', people],
+    ["a tenant's Accounts list", people],
   ];
 
   for (const [side, config] of sides) {
@@ -3605,7 +3610,7 @@ describe('identityPages, who manages an account', () => {
     expect(columns(list(staffAccounts)).map(([id]) => id)).not.toContain('managingTenant');
   });
 
-  it("a sector's People list keeps its columns, and says in State that another sector's directory signs a person in", () => {
+  it("a sector's Accounts list keeps its columns, and says in State that another sector's directory signs a person in", () => {
     expect(visibleColumns(list(people))).toEqual([
       ['name', 'Name'],
       ['username', 'Username'],
@@ -3761,7 +3766,7 @@ describe('identityPages, an Auth that keeps groups', () => {
       ['crew-sign-in', 'Sign-in', 'login', false],
     ]);
     expect(domain.map((page) => [page.routeData.route, page.page?.label, list(page).primaryResource])).toEqual([
-      ['sectors/:sectorID/crew-people', 'People', 'CrewSectorUsers'],
+      ['sectors/:sectorID/crew-accounts', 'Accounts', 'CrewSectorUsers'],
       ['sectors/:sectorID/crew-groups', 'Groups', 'CrewSectorGroups'],
       ['sectors/:sectorID/crew-invitations', 'Invitations', 'CrewSectorInvitations'],
     ]);
@@ -4040,7 +4045,7 @@ describe('identityPages, an Auth that keeps groups', () => {
 
   it("lists a tenant's own groups, whose roles are the tenant's alone, and runs each method against the row it names", () => {
     const groups = list(domain[1]);
-    expect(groups.title).toBe('Groups');
+    expect(groups.title).toBe('Crew groups');
     expect(columns(groups)).toEqual([
       ['name', 'Name'],
       ['description', 'Description'],

@@ -2170,7 +2170,7 @@ says what to write.
   undone." Each row goes through its own kind's delete, as the part before says of every
   taken row. The generated methods that delete a group and a person ask the same way:
   sent without `everythingUnder` for one that rows go with, each answers 428 with the
-  question and its token, and the Groups page and the People page show it and send the
+  question and its token, and the Groups page and the Accounts page show it and send the
   delete again with `everythingUnder` and the token.
 - **A group's rows are checked as the person who asked,** though the library's own delete
   of the group is not armed (`DeleteKind.AsCaller`): whoever deletes the group needs what
@@ -4021,7 +4021,7 @@ whether the person has a password and not whether a session of theirs carries th
 second factor, which is asked at the sign-in. The sentence speaks of the tenant's
 directory and does not name it: the list is a query, which reads the directory's
 connection and not what the sign-in registrations call it, and a connection is never
-said to a person. The library's People page shows it as a column
+said to a person. A tenant's Accounts page shows it as a column
 ("Cannot enter") to a role that is granted the field, so the tenant's administrator sees
 who the flag keeps out for as long as it is on.
 
@@ -4970,7 +4970,11 @@ application's own administrators the accounts no tenant manages
 (`"condition": "managedByTenant = false"`).
 
 One party manages each account, and the lists say which. The tenant whose directory a
-person signs in through manages their account. A person who signs in through no tenant's
+person signs in through manages their account. A directory is matched by its sign-in
+method and connection, whichever Auth the identity belongs to: where two Auths'
+registrations give their identities the same connection, as an application whose staff
+and customers sign in through one organization does, the tenant that holds it as its
+directory manages the accounts of both. A person who signs in through no tenant's
 directory, and holds something in one tenant and nothing anywhere else, is managed by
 that tenant. Every other account is the application's own administrators' to manage.
 `managedHere` is true on the row of the tenant that manages the account. No sign-in
@@ -4980,7 +4984,10 @@ wrote one itself with the store's `LinkIdentity`) is managed by both, and `manag
 is true on both rows. On the whole application's side `managedByTenant` says a tenant
 manages the account and `managingTenant` which, and Lodestar's Headquarters holds each
 of the crew's account methods, revoke one token, revoke all of a person's tokens and end
-one session among them, under `managedByTenant = false`.
+one session among them, under `managedByTenant = false`, and each account method of the
+members, whose management its console serves too, under the same condition. Its Sector
+Marshal holds the sector's method for each, the crew's and the members', under
+`managedHere = true`.
 
 Each fact is a column of the view under a bare `@attribute`, so a grant's condition reads
 it by name, and the role file says what a tenant's administrator sees of a person whose

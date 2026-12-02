@@ -4,8 +4,8 @@ import { Route } from '@angular/router';
 import { apiDescriptor } from '@app/service/zz_gen_api';
 import { Methods, Resources } from '@app/service/zz_gen_constants';
 import { resourceMeta } from '@app/service/zz_gen_resources';
-import { isPage, Menu, pageDataKey, unplacedPages } from '@impulseframework/resource-angular/auth-frame';
-import { tenantsConfig } from '@impulseframework/resource-angular/identity-pages';
+import { isPage, Menu, MenuEntry, pageDataKey, unplacedPages } from '@impulseframework/resource-angular/auth-frame';
+import { identityMenuPages, tenantsConfig } from '@impulseframework/resource-angular/identity-pages';
 import { ListViewConfig } from '@impulseframework/resource-angular/types';
 import { appMenus } from './app.menus';
 import { routes } from './app.routes';
@@ -19,6 +19,20 @@ function menus(): Menu[] {
 describe('the menu file', () => {
   it('places every page the routes carry', () => {
     expect(unplacedPages(routes, menus()).map((page) => page.label)).toEqual([]);
+  });
+
+  it("places a sector's pages in System, the last menu, each auth's in its group after the whole service's, and has no People menu", () => {
+    expect(menus().map((menu) => menu.label)).toEqual(['Records', 'Operations', 'Decks', 'Sector', 'System']);
+    const system = menus().find((menu) => menu.label === 'System');
+    expect((system?.groups ?? []).map((group) => group.label)).toEqual(['Crew', 'Members', undefined]);
+    // The library answers the same page objects for the same request, so the entries are the
+    // file's own: the whole service's side, then the sector's.
+    const sides = (auth: string): MenuEntry[] => [
+      ...identityMenuPages(apiDescriptor, resourceMeta, { auth, scope: 'global' }),
+      ...identityMenuPages(apiDescriptor, resourceMeta, { auth, scope: 'domain' }),
+    ];
+    expect(system?.groups[0]?.entries).toEqual(sides('Crew'));
+    expect(system?.groups[1]?.entries).toEqual(sides('Members'));
   });
 
   it('names a page the routes carry and no menu places', () => {

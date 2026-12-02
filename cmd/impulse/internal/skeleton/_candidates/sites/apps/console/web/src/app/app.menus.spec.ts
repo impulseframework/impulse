@@ -15,14 +15,15 @@ describe('the menu file', () => {
   });
 
   it('names a page the routes carry and no menu places', () => {
-    const withoutTenant = menus().filter((menu) => menu.label !== 'Tenant');
-    expect(unplacedPages(routes, withoutTenant).map((page) => page.label)).toEqual(['Sign-in settings']);
+    const withoutTenants = menus().filter((menu) => menu.label !== 'Tenants');
+    expect(unplacedPages(routes, withoutTenants).map((page) => page.label)).toEqual(['All tenants']);
   });
 
-  it("places the staff's pages for the whole application under System, and no page of the invitations that make a tenant", () => {
+  it("places the staff's pages under System, the whole application's and then a tenant's, and no page of the invitations that make a tenant", () => {
     // The library builds the pages from the generated description, which names the list of
     // the invitations that make a tenant: that list is no page of these, but is shown on All
-    // tenants, above the tenants.
+    // tenants, above the tenants. The one menu holds both sides, and the frame shows each
+    // place its own.
     const system = menus().find((menu) => menu.label === 'System');
     expect((system?.groups ?? []).flatMap((group) => group.entries).map((entry) => entry.label)).toEqual([
       'Accounts',
@@ -33,6 +34,10 @@ describe('the menu file', () => {
       'Audit log',
       'Sign-in',
       'Break glass',
+      'Accounts',
+      'Groups',
+      'Invitations',
+      'Audit log',
       'Feature flags',
     ]);
   });
@@ -47,5 +52,11 @@ describe('the menu file', () => {
       'outside',
       { resource: Methods.InviteStaffTenant, permission: 'Execute' },
     ]);
+  });
+
+  it("puts the tenant's own menu ahead of System: Tenants, Tenant, System", () => {
+    // The frame draws the menus in the file's order, each in its place: Configuration shows
+    // Tenants and System, and a tenant shows Tenant and System.
+    expect(menus().map((menu) => menu.label)).toEqual(['Tenants', 'Tenant', 'System']);
   });
 });

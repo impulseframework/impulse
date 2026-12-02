@@ -954,7 +954,7 @@ describe('TenantSignInPageComponent', () => {
       '1 of 4 people here has never signed in through the directory and is kept out.',
     ]);
     expect(texts('.impulse-tenant-sign-in-end-only + .impulse-tenant-sign-in-note')).toEqual([
-      'Everyone else who holds a role here is kept out while this is on, and keeps their roles. An administrator of this team who has a password still gets in with it and a code sent to their email. The People page says who is kept out.',
+      'Everyone else who holds a role here is kept out while this is on, and keeps their roles. An administrator of this team who has a password still gets in with it and a code sent to their email. The Accounts page says who is kept out.',
     ]);
     expect(button('make-only')).toBeNull();
 
@@ -1215,8 +1215,8 @@ describe('TenantSignInPageComponent', () => {
     });
   });
 
-  describe("links the count of the people directory only keeps out to the team's People page, filtered to them", () => {
-    // The application mounts the list of the team's people at its People page; a record of
+  describe("links the count of the people directory only keeps out to the team's Accounts page, filtered to them", () => {
+    // The application mounts the list of the team's people at its Accounts page; a record of
     // people it mounts no page for is the second.
     const people = 'StaffTeamUsers' as Resource;
     const unmounted = 'StaffTeamGuests' as Resource;
@@ -1307,7 +1307,7 @@ describe('TenantSignInPageComponent', () => {
       expect(link()).toBeNull();
     });
 
-    // The link opens the People page filtered by the mark, so it is drawn only where the
+    // The link opens the Accounts page filtered by the mark, so it is drawn only where the
     // list will filter by it: where the reader's List on the people names no field (nothing
     // narrows the list), or names the mark as granted, conditional on time or conditional
     // with the list.
