@@ -142,9 +142,9 @@ export type PageTurn = 'first' | 'prev' | 'next';
 
 export interface VirtualScrollConfig {
   /**
-   * Fixed row height in pixels. When omitted, the grid measures the average
-   * rendered height of the rows initially visible in the viewport and uses
-   * that measurement for the rest of the grid's lifetime.
+   * The height the grid takes a row at before it has drawn it, in pixels. A row that has
+   * been drawn counts at the height it was drawn at, whatever this says. When omitted, the
+   * grid takes a row it has not drawn yet at the average height of the rows it has drawn.
    */
   rowHeight?: number;
   /**
