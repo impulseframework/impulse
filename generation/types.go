@@ -1620,9 +1620,14 @@ func (r *resourceInfo) IsDomainScoped() bool {
 }
 
 // Published reports whether the resource's changes are published to live pages, the
-// metadata's live: a table's always, a virtual resource's once the tables its query
-// reads are known (resolvePublished).
+// metadata's live: a table's unless its rows each belong to one account
+// (@belongsToAccount), whose saves tell no page; a virtual resource's once the tables its
+// query reads are known (resolvePublished).
 func (r *resourceInfo) Published() bool {
+	if r.AccountBinding != nil {
+		return false
+	}
+
 	return !r.IsVirtual || r.IsPublished()
 }
 

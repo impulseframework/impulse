@@ -133,8 +133,8 @@ export class ResourceStore {
   /**
    * Whether the page is live: its own choice resolved against the resource's metadata
    * (`ResourceMeta.live`, whether the resource's changes are published) by pageIsLive in
-   * @impulseframework/resource, so a page on a table-backed resource is live unless its config
-   * says `live: false`. The list page's requests and the row's read then carry the
+   * @impulseframework/resource, so a page on a resource whose changes are published is live
+   * unless its config says `live: false`. The list page's requests and the row's read then carry the
    * client's live option, and the page and the row are refetched when the client's live
    * session reports a change to them, or a resync. Nothing changes until the application's
    * live session runs (see LiveSession in @impulseframework/resource): until then the requests are
