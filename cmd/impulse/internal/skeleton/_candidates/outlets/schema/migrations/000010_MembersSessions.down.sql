@@ -27,6 +27,7 @@ DROP TABLE MembersSessionAuthEvents;
 DROP INDEX MembersSessionIdentitiesByUserId;
 DROP INDEX MembersSessionIdentitiesByKey;
 DROP TABLE MembersSessionIdentities;
+DROP INDEX MembersSessionsByUpdatedAt;
 DROP INDEX MembersSessionsByProviderSessionId;
 DROP INDEX MembersSessionsByUserId;
 DROP INDEX MembersSessions_Expired_idx;

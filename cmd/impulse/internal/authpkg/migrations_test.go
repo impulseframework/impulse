@@ -261,3 +261,42 @@ func TestMigrations_sessionsNameTheirUser(t *testing.T) {
 		t.Error("the migrations add a constraint to the sessions table, want none")
 	}
 }
+
+// TestMigrations_sessionsByLastUse holds the sessions' index by last use, which the whole
+// application's list of the sessions is read through, to the session library's statement
+// letter for letter under the auth's prefix, and its drop to coming before the sessions
+// table's.
+func TestMigrations_sessionsByLastUse(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join("..", "..", "..", "..", "session", "schema", "spanner", "auth", "migrations", "000001_Auth.up.sql")
+	library, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%s) error = %v", file, err)
+	}
+	var statements []string
+	for _, line := range strings.SplitAfter(string(library), "\n") {
+		if strings.HasPrefix(line, "CREATE INDEX SessionsByUpdatedAt ON Sessions(") {
+			statements = append(statements, line)
+		}
+	}
+	if len(statements) != 1 {
+		t.Fatalf("%s has %d lines of the SessionsByUpdatedAt index, want 1", file, len(statements))
+	}
+	statement := strings.Replace(statements[0], "SessionsByUpdatedAt ON Sessions(", "StaffSessionsByUpdatedAt ON StaffSessions(", 1)
+
+	var up, down strings.Builder
+	for _, m := range Migrations("Staff", "staff", false) {
+		up.WriteString(m.Up)
+		down.WriteString(m.Down)
+	}
+	if !strings.Contains(up.String(), statement) {
+		t.Errorf("the migrations lack %q", statement)
+	}
+	const index, table = "DROP INDEX StaffSessionsByUpdatedAt;", "DROP TABLE StaffSessions;"
+	if !strings.Contains(down.String(), index) {
+		t.Errorf("the down migrations lack %q", index)
+	} else if strings.Index(down.String(), index) > strings.Index(down.String(), table) {
+		t.Errorf("%q comes after %q", index, table)
+	}
+}

@@ -158,6 +158,11 @@ CREATE INDEX %[1]sSessionsByUserId ON %[1]sSessions(UserId);
 
 CREATE INDEX %[1]sSessionsByProviderSessionId ON %[1]sSessions(ProviderSessionId);
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX %[1]sSessionsByUpdatedAt ON %[1]sSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
 ALTER TABLE %[1]sSessions ADD ROW DELETION POLICY (OLDER_THAN(UpdatedAt, INTERVAL 30 DAY));
@@ -566,6 +571,7 @@ func sessionsDown(p string) string {
 		"DROP INDEX %[1]sSessionIdentitiesByUserId;",
 		"DROP INDEX %[1]sSessionIdentitiesByKey;",
 		"DROP TABLE %[1]sSessionIdentities;",
+		"DROP INDEX %[1]sSessionsByUpdatedAt;",
 		"DROP INDEX %[1]sSessionsByProviderSessionId;",
 		"DROP INDEX %[1]sSessionsByUserId;",
 		"DROP INDEX %[1]sSessions_Expired_idx;",
