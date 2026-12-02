@@ -16,10 +16,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/resource/live"
@@ -628,5 +630,156 @@ func TestLivePages_derivedResources(t *testing.T) {
 	}
 	if got := changeNames(fake.Changes(principalID(liveBooking))); len(got) != 0 {
 		t.Errorf("the writer subscribed to nothing and receives nothing; change set = %v", got)
+	}
+}
+
+// TestLivePages_rowNotThere pins what a live read keeps when it is answered that the row
+// is not there: nothing. The harbormaster's tab holds Anvil's fleet board live and asks,
+// live, for an id no ship has and for the Patient Heron through Bastion's route, where she
+// is not: each is answered 404, the record holds the board's subscription alone, and when
+// the Heron's refit then writes her row the tab is told of the board and of no row. Asked
+// through Anvil's route, where she is, the Heron is answered and her row's subscription
+// stays.
+func TestLivePages_rowNotThere(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db, err := prepareDatabase(ctx, t, migrationsSource, demoSeedSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := live.NewFake()
+	h := newTestAppWithLive(db, grants{
+		accesstypes.List:    {"Ships"},
+		accesstypes.Read:    {"Ships"},
+		accesstypes.Execute: {"StartFlightTest", "PassFlightTest"},
+	}, fake)
+	nowhere, err := impulse.NewUUID()
+	if err != nil {
+		t.Fatalf("impulse.NewUUID: %v", err)
+	}
+
+	ask := func(target string, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		rr := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodGet, versioned(target, liveSeed), "", liveHeaders(liveTabAnvil))
+		assertStatus(t, rr.Code, wantStatus, rr.Body.Bytes())
+
+		return rr
+	}
+	board := fmt.Sprintf("%s|%s|Ships||%s", principalID(liveHarbormaster), liveTabAnvil, anvil)
+	heron := fmt.Sprintf("%s|%s|Ships|%s|", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID)
+	holds := func(when string, want ...string) {
+		t.Helper()
+
+		slices.Sort(want)
+		if got := subscriptionNames(fake.Subscriptions()); !slices.Equal(got, want) {
+			t.Errorf("%s: the record holds %v, want %v", when, got, want)
+		}
+	}
+
+	ask(sectorPath(anvil, "ships"), http.StatusOK)
+	holds("after the fleet board", board)
+
+	for _, tt := range []struct {
+		name   string
+		target string
+	}{
+		{name: "an id no ship has", target: sectorPath(anvil, "ships/"+nowhere.String())},
+		{name: "the Heron through Bastion's route", target: sectorPath(bastion, "ships/"+shipPatientHeronID)},
+	} {
+		rr := ask(tt.target, http.StatusNotFound)
+		if got := rr.Header().Get("Cache-Control"); got == live.CacheControl {
+			t.Errorf("%s: Cache-Control = %q, want the 404 not marked cacheable", tt.name, got)
+		}
+		if got := rr.Header().Get(live.NamesHeader); got != "" {
+			t.Errorf("%s: %s = %q, want none", tt.name, live.NamesHeader, got)
+		}
+		holds("after "+tt.name, board)
+	}
+
+	for _, transition := range []string{"start-flight-test", "pass-flight-test"} {
+		status, body := doRequestAs(t, h, liveEngineer, http.MethodPost, sectorPath(anvil, transition), fmt.Sprintf(`{"refitId":%q}`, refitHeronID))
+		assertStatus(t, status, http.StatusOK, body)
+	}
+	if got, want := changeNames(fake.Changes(principalID(liveHarbormaster))), []string{"list|Ships||" + anvil + "|false"}; !slices.Equal(got, want) {
+		t.Errorf("the harbormaster's change set after the refit = %v, want %v: the board, and no row", got, want)
+	}
+
+	rr := ask(sectorPath(anvil, "ships/"+shipPatientHeronID), http.StatusOK)
+	if got := rr.Header().Get("Cache-Control"); got != live.CacheControl {
+		t.Errorf("the Heron through Anvil's route: Cache-Control = %q, want %q", got, live.CacheControl)
+	}
+	holds("after the Heron through Anvil's route", board, heron)
+}
+
+// TestLivePages_rowOfAnotherAccount pins the same for a row the person may not see: a crew
+// member's logbook entry, which belongs to her account, asked for live by its id from
+// another member's tab. The answer is the 404 of an id that is no entry, the record holds
+// no subscription to the entry for that tab while the tab's own list stays, and the
+// owner's own live read of it keeps hers.
+func TestLivePages_rowOfAnotherAccount(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	fake := live.NewFake()
+	w := newIdentityWorldWithLive(t, fake)
+	// Neither holds a role anywhere.
+	nell := crew.Name + live.AuthSeparator + string(makeCrewAccount(ctx, t, w.db, "nell"))
+	keeper := crew.Name + live.AuthSeparator + string(makeCrewAccount(ctx, t, w.db, "keeper"))
+	const nellTab, keeperTab = "tab-nell", "tab-keeper"
+	nowhere, err := impulse.NewUUID()
+	if err != nil {
+		t.Fatalf("impulse.NewUUID: %v", err)
+	}
+
+	first := logbookEntry(t, w.h, "nell", entryValue("First watch", ""))
+	read := func(user accesstypes.User, tab, target string) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return doRequestRecordedWithHeaders(t, w.h, user, http.MethodGet, versioned(target, liveSeed), "", liveHeaders(tab))
+	}
+
+	list := read("keeper", keeperTab, logbookRoute)
+	assertStatus(t, list.Code, http.StatusOK, list.Body.Bytes())
+	asked := read("keeper", keeperTab, logbookRoute+"/"+first)
+	noEntry := read("keeper", keeperTab, logbookRoute+"/"+nowhere.String())
+	if asked.Code != http.StatusNotFound || asked.Code != noEntry.Code || asked.Body.String() != strings.ReplaceAll(noEntry.Body.String(), nowhere.String(), first) {
+		t.Errorf("keeper's live read of nell's entry = %d %s, want 404 as of an id that is no entry: %d %s", asked.Code, asked.Body, noEntry.Code, noEntry.Body)
+	}
+	if got := asked.Header().Get(live.NamesHeader); got != "" {
+		t.Errorf("keeper's live read of nell's entry: %s = %q, want none", live.NamesHeader, got)
+	}
+	own := read("nell", nellTab, logbookRoute+"/"+first)
+	assertStatus(t, own.Code, http.StatusOK, own.Body.Bytes())
+
+	var keeperRows, keeperLists, nellRows []string
+	for _, sub := range fake.Subscriptions() {
+		switch {
+		case sub.Principal == keeper && sub.Key != "":
+			keeperRows = append(keeperRows, sub.Key)
+		case sub.Principal == keeper && sub.Tab == keeperTab && sub.Resource == logbookTable:
+			keeperLists = append(keeperLists, string(sub.Domain))
+		case sub.Principal == nell && sub.Tab == nellTab && sub.Resource == logbookTable && sub.Key != "":
+			nellRows = append(nellRows, sub.Key)
+		}
+	}
+	if len(keeperRows) != 0 {
+		t.Errorf("the record holds keeper's subscriptions to the rows %v, want none", keeperRows)
+	}
+	if !slices.Equal(keeperLists, []string{""}) {
+		t.Errorf("the record holds keeper's lists of %s in %q, want the one list of the whole application", logbookTable, keeperLists)
+	}
+	if !slices.Equal(nellRows, []string{first}) {
+		t.Errorf("the record holds nell's subscriptions to the rows %v, want her entry %s", nellRows, first)
+	}
+
+	status, body := logbookOp(t, w.h, "nell", "patch", "/logbook-entries/"+first, `{"title":"First watch, amended"}`)
+	assertStatus(t, status, http.StatusOK, body)
+	changes := fake.Changes(keeper)
+	for i := range changes {
+		if changes[i].Kind == live.RowChange {
+			t.Errorf("keeper's change set holds %s, want no row", changeName(&changes[i]))
+		}
 	}
 }
