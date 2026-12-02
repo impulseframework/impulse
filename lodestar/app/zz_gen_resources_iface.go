@@ -15,7 +15,7 @@ type Resourcer interface {
 	resources.Client | resources.ClientContact | virtualresources.ClientRoster |
 		resources.Commendation | resources.Consignment | resources.DistressCall |
 		resources.DistressRelay | resources.DroidReport | virtualresources.FeeByKind |
-		resources.Hangar | resources.HangarPass | resources.Mission |
+		resources.Hangar | resources.HangarPass | resources.LogbookEntry | resources.Mission |
 		virtualresources.MissionBoard | resources.MissionDocument |
 		virtualresources.OpenMissionsBySquadron | resources.Pilot |
 		virtualresources.PilotAssignment | resources.PilotCertification | resources.Refit |

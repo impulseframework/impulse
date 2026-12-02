@@ -1,6 +1,6 @@
 import { apiDescriptor } from '@app/service/zz_gen_api';
 import { resourceMeta } from '@app/service/zz_gen_resources';
-import { Menu } from '@impulseframework/resource-angular/auth-frame';
+import { Menu, MenuGroup } from '@impulseframework/resource-angular/auth-frame';
 import { featureFlagsPage } from '@impulseframework/resource-angular/feature-flags';
 import { identityMenuPages, inviteTenantAction, tenantsPage } from '@impulseframework/resource-angular/identity-pages';
 import { resourcePage } from '@impulseframework/resource-angular/resource-route-generator';
@@ -12,6 +12,7 @@ import { crewSessionImpersonationsConfig } from './configs/crewSessionImpersonat
 import { distressCallsConfig } from './configs/distressCalls.config';
 import { expenseManifestsConfig } from './configs/expenseManifests.config';
 import { hangarsConfig } from './configs/hangars.config';
+import { logbookEntriesConfig } from './configs/logbookEntries.config';
 import { sectorsPage } from './configs/issue-bulletin.config';
 import { missionDocumentsConfig } from './configs/missionDocuments.config';
 import { missionsConfig } from './configs/missions.config';
@@ -32,7 +33,8 @@ import { standingOrdersConfig } from './configs/standingOrders.config';
  * inside a sector; System in both, with the whole service's pages in Headquarters and the
  * sector's inside a sector; and each entry only under its grant, so a menu left with
  * nothing is not drawn. The library adds Help last, ending with About Lodestar, and the
- * person's own menu at the right (Your account, Your API keys, Appearance, Sign out).
+ * person's own menu at the right (Your account, Your API keys, Appearance, Sign out), where
+ * the frame places the console's own entries of that menu (personMenu) after Your API keys.
  * A page added to the routes and forgotten here fails app.menus.spec.ts, naming the page.
  *
  * The frame calls the function once, in an injection context, so an entry of the
@@ -150,3 +152,13 @@ export function appMenus(): Menu[] {
     },
   ];
 }
+
+/**
+ * The console's own entries in the person's menu, which the frame draws after Your account
+ * and Your API keys (provideFrame's `person`, in app.config.ts): Your logbook, the page of
+ * the crew member's own entries, a page every place has, so it opens in Headquarters and in
+ * every sector alike.
+ *
+ * Demonstrates: @belongsToAccount.
+ */
+export const personMenu: MenuGroup[] = [{ entries: [resourcePage(logbookEntriesConfig, resourceMeta)] }];

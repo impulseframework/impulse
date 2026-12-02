@@ -76,6 +76,32 @@ type DomainBindingData struct {
 	Path   []BindingHop
 }
 
+// AccountBindingData marks a table whose rows each belong to one account: a table of
+// the whole application, with no tenant, whose every account holds its own rows with no
+// role (access answers them through AccountRecords). Column is the table's column that
+// names the account a row belongs to, which a create fills from the caller and no
+// request sets. Auth is the auth whose accounts they are, as the auth's package names it
+// (the same spelling CollectionData.Auths lists). The resource's attributes carry
+// AccountAttribute over Column, the attribute the condition of every such grant reads
+// (AccountCondition).
+type AccountBindingData struct {
+	Column string
+	Auth   string
+}
+
+// AccountAttribute is the attribute the collection makes on a table whose rows each
+// belong to one account: the column that names the account a row belongs to
+// (AccountBindingData.Column), with no path.
+const AccountAttribute = ReservedBindingPrefix + "account"
+
+// AccountCondition is the condition under which every account holds its own rows of a
+// table whose rows each belong to one account: the row's account is the person asking.
+// The permission engine gives each such grant this condition, and a record's history
+// looks for it in the reader's grant before it answers the kept name of a row to the
+// person whose row it was. The text is the condition language's own rendering of the
+// comparison, so a condition is compared with it by its text.
+const AccountCondition = AccountAttribute + " = subject"
+
 // SubjectBindingData is one entry of the subject-side vocabulary
 // (subject.<name>), anchored on the declaring resource's user-id column.
 // UserColumn correlates rows to the requester; Column is the local column the
@@ -169,17 +195,19 @@ func (w *SubjectWhereData) attributes() []AttributeData {
 	return attributes
 }
 
-// Bindings is one resource's complete binding vocabulary.
+// Bindings is one resource's complete binding vocabulary. Account marks a table whose
+// rows each belong to one account; nil for every other resource.
 type Bindings struct {
 	Attributes    []AttributeData
 	Domain        *DomainBindingData
+	Account       *AccountBindingData
 	SubjectSets   []SubjectBindingData
 	SubjectValues []SubjectBindingData
 }
 
 // isZero reports whether no vocabulary is declared.
 func (r *Bindings) isZero() bool {
-	return len(r.Attributes) == 0 && r.Domain == nil && len(r.SubjectSets) == 0 && len(r.SubjectValues) == 0
+	return len(r.Attributes) == 0 && r.Domain == nil && r.Account == nil && len(r.SubjectSets) == 0 && len(r.SubjectValues) == 0
 }
 
 // sorted returns the canonical form: attributes and subject vocabulary sorted
@@ -229,6 +257,25 @@ func (g *GeneratedCollection) Bindings(scope accesstypes.PermissionScope, res ac
 	bindings, ok := g.bindings[scope][res]
 
 	return bindings, ok
+}
+
+// AccountRecords returns, sorted, the tables of the whole application whose rows each
+// belong to one account of auth (Bindings.Account): the resources every account of that
+// auth holds its own rows of, with no role. An empty auth returns every such table.
+func (g *GeneratedCollection) AccountRecords(auth string) []accesstypes.Resource {
+	var records []accesstypes.Resource
+	for res, bindings := range g.bindings[accesstypes.GlobalPermissionScope] {
+		if bindings.Account == nil {
+			continue
+		}
+		if auth != "" && bindings.Account.Auth != auth {
+			continue
+		}
+		records = append(records, res)
+	}
+	slices.Sort(records)
+
+	return records
 }
 
 // The flat vocabulary accessors below answer with basic types only, so
@@ -435,7 +482,8 @@ func (g *GeneratedCollection) attributeData(scope accesstypes.PermissionScope, r
 // on a tenant's resource it would take the place of the filter every other
 // query of the resource is kept to its tenant by. The generator refuses the
 // same with the struct named; reaching it here means the collection was
-// written by hand.
+// written by hand. A table whose rows each belong to one account is held to
+// what validateAccountBinding says.
 func validateCollectionBindings(resources []CollectionResource) error {
 	type subjectClaim struct {
 		resource accesstypes.Resource
@@ -478,6 +526,9 @@ func validateCollectionBindings(resources []CollectionResource) error {
 				return errors.Newf("resource %q subject value %q writes a domain:, which is a part of a subject set alone — remove the value's domain", res.Name, value.Name)
 			}
 		}
+		if err := validateAccountBinding(res); err != nil {
+			return err
+		}
 		subjects := slices.Concat(res.SubjectSets, res.SubjectValues)
 		for i := range subjects {
 			subject := &subjects[i]
@@ -495,6 +546,34 @@ func validateCollectionBindings(resources []CollectionResource) error {
 	}
 
 	return nil
+}
+
+// validateAccountBinding holds a table whose rows each belong to one account
+// (CollectionResource.Account) to what the generator makes of one: a table of the whole
+// application, with no tenant column, whose account column is named and carries
+// AccountAttribute with no path, the attribute every such grant's condition reads. The
+// generator refuses a wrong declaration with the struct named; reaching one here means
+// the collection was written by hand.
+func validateAccountBinding(res *CollectionResource) error {
+	if res.Account == nil {
+		return nil
+	}
+	if res.Scope == accesstypes.DomainPermissionScope {
+		return errors.Newf("resource %q marks an account column and is registered for a tenant: a table whose rows belong to accounts is a table of the whole application — regenerate the collection", res.Name)
+	}
+	if res.Domain != nil {
+		return errors.Newf("resource %q marks an account column and a tenant column: a row belongs to an account or to a tenant, not both — regenerate the collection", res.Name)
+	}
+	if res.Account.Column == "" {
+		return errors.Newf("resource %q marks an account column with no name — regenerate the collection", res.Name)
+	}
+	for _, attr := range res.Attributes {
+		if attr.Name == AccountAttribute && attr.Column == res.Account.Column && len(attr.Path) == 0 {
+			return nil
+		}
+	}
+
+	return errors.Newf("resource %q marks the account column %s and carries no %s attribute over it — regenerate the collection", res.Name, res.Account.Column, AccountAttribute)
 }
 
 // validateSubjectSetParts enforces what the runtime can check of the two parts

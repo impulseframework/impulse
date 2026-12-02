@@ -4769,6 +4769,9 @@ const resourceMap = defineResourceMap({
     {{- if $resource.Feature }}
     feature: '{{ $resource.Feature.Name }}',
     {{- end }}
+    {{- if $resource.AccountBinding }}
+    belongsToAccount: true,
+    {{- end }}
     {{- if $resource.IsConsolidated }}
     consolidatedRoute: '{{ $consolidatedRoute }}',
     {{- end }}
@@ -5587,6 +5590,9 @@ func Collection() *resource.GeneratedCollection {
 				{{- end }}
 				{{- with .Domain }}
 				Domain: &resource.DomainBindingData{Column: "{{ .Column }}"{{ BindingHops .Path }}},
+				{{- end }}
+				{{- with .Account }}
+				Account: &resource.AccountBindingData{Column: "{{ .Column }}", Auth: "{{ .Auth }}"},
 				{{- end }}
 				{{- with .SubjectSets }}
 				SubjectSets: []resource.SubjectBindingData{

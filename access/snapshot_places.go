@@ -35,7 +35,9 @@ type compiledPlace struct {
 // the places, since every tenant reads it; or a grant a place keeps names a permission, a
 // resource, a field or a condition the snapshot has not compiled (known). It never changes
 // s. The snapshot answered shares s's tables, every, and the part of each place not
-// compiled again.
+// compiled again. Where the whole application's place is compiled again, each person's
+// grants there are joined again with those every account holds on its own rows
+// (joinAccountGrants), as the whole compile joins them.
 func (s *snapshot) rebuilt(
 	next *policySource, moved []accesstypes.PolicyScope, defaults *defaultRoles, collection PermissionCollection, administrators []accesstypes.Role, now time.Time,
 ) (*snapshot, bool) {
@@ -104,6 +106,9 @@ func (s *snapshot) rebuilt(
 		}
 	}
 	sortFindings(rebuilt.findings)
+	if slices.ContainsFunc(places, accesstypes.PolicyScope.IsGlobal) {
+		rebuilt.joinAccountGrants()
+	}
 
 	return &rebuilt, true
 }
@@ -242,11 +247,14 @@ func placeRecords(next *policySource, place accesstypes.PolicyScope) *policy.Rec
 }
 
 // compilePlace compiles one place alone, by the whole compile's functions in its order:
-// the place's roles and grants, its grants held to the tables (known), its groups' roles
-// folded, its memberships resolved with its custom roles and, for a tenant, those held in
-// every tenant, a tenant's roles on records, the memberships that count at now, and the
-// whole application's part (compileScope) or a tenant's overlay on every (overlayScope).
-// It answers false where known does.
+// the place's roles and grants, with, for the whole application, the role file's grants
+// there and the grants every account holds on its own rows (accountRecordGrants), its
+// grants held to the tables (known), its groups' roles folded, its memberships resolved
+// with its custom roles and, for a tenant, those held in every tenant, a tenant's roles on
+// records, the memberships that count at now, and the whole application's part
+// (compileScope) or a tenant's overlay on every (overlayScope). It answers false where
+// known does, and where the account grants cannot be rendered, which the whole compile
+// reports.
 func (s *snapshot) compilePlace(
 	next *policySource, place accesstypes.PolicyScope, defaults *defaultRoles, collection PermissionCollection, administrators []accesstypes.Role, now time.Time,
 ) (*compiledPlace, bool) {
@@ -262,6 +270,11 @@ func (s *snapshot) compilePlace(
 				released = append(released, all[i])
 			}
 		}
+		accountGrants, err := accountRecordGrants(defaults, collection)
+		if err != nil {
+			return nil, false
+		}
+		released = append(released, accountGrants...)
 	}
 	grants, skipped, ok := s.known(released, storeGrants, collection, defaults.authName())
 	if !ok {

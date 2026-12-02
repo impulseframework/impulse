@@ -171,4 +171,17 @@ func TestNameField_GoLiteral(t *testing.T) {
 	if got := field.GoLiteral(); got != want {
 		t.Errorf("GoLiteral() with GrantInTenant = %s, want %s", got, want)
 	}
+
+	// A name a change record keeps of a row of a table whose rows each belong to one
+	// account: the account column, after GrantInTenant's place and before the features'.
+	field = NameField{Key: "ContinuesID", Resource: "LogbookEntries", Tag: "title", Table: "LogbookEntries", KeyColumn: "Id", NameColumn: "Title", AccountColumn: "UserId"}
+	want = `{Field: "", Key: "ContinuesID", Resource: "LogbookEntries", Tag: "title", Table: "LogbookEntries", KeyColumn: "Id", NameColumn: "Name", TenantColumn: "", AccountColumn: "UserId"}`
+	want = strings.Replace(want, `NameColumn: "Name"`, `NameColumn: "Title"`, 1)
+	if got := field.GoLiteral(); got != want {
+		t.Errorf("GoLiteral() with AccountColumn = %s, want %s", got, want)
+	}
+	field.GrantInTenant, field.Features = true, []Feature{"logbook"}
+	if got := field.GoLiteral(); !strings.Contains(got, `TenantColumn: "", GrantInTenant: true, AccountColumn: "UserId", Features: `) {
+		t.Errorf("GoLiteral() with GrantInTenant, AccountColumn and a feature = %s, want AccountColumn between GrantInTenant and Features", got)
+	}
 }

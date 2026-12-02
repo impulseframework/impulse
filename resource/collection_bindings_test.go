@@ -75,6 +75,119 @@ func TestGeneratedCollection_bindings(t *testing.T) {
 	}
 }
 
+// TestGeneratedCollection_accountBinding pins the mark of a table whose rows each belong to
+// one account: it survives the round trip through Data() and NewGeneratedCollection, and
+// Bindings answers it on the resource it marks and on no other.
+func TestGeneratedCollection_accountBinding(t *testing.T) {
+	t.Parallel()
+
+	g, err := NewGeneratedCollection(CollectionData{Resources: []CollectionResource{
+		{
+			Name:        "SavedFilters",
+			Scope:       accesstypes.GlobalPermissionScope,
+			Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.Read},
+			Attributes:  []AttributeData{{Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString}},
+			Account:     &AccountBindingData{Column: "UserId", Auth: "crew"},
+		},
+		{
+			Name:        "Manifests",
+			Scope:       accesstypes.GlobalPermissionScope,
+			Permissions: []accesstypes.Permission{accesstypes.Read},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("NewGeneratedCollection() error = %v", err)
+	}
+
+	want := &AccountBindingData{Column: "UserId", Auth: "crew"}
+	bindings, ok := g.Bindings(accesstypes.GlobalPermissionScope, "SavedFilters")
+	if !ok {
+		t.Fatal("Bindings(SavedFilters) ok = false, want true")
+	}
+	if diff := cmp.Diff(want, bindings.Account); diff != "" {
+		t.Errorf("Bindings(SavedFilters).Account mismatch (-want +got):\n%s", diff)
+	}
+	if _, ok := g.Bindings(accesstypes.GlobalPermissionScope, "Manifests"); ok {
+		t.Error("Bindings(Manifests) ok = true for a resource declaring none")
+	}
+
+	roundTripped, err := NewGeneratedCollection(g.Data())
+	if err != nil {
+		t.Fatalf("NewGeneratedCollection(round trip) error = %v", err)
+	}
+	if diff := cmp.Diff(g.Data(), roundTripped.Data()); diff != "" {
+		t.Errorf("Data() round trip mismatch (-first +second):\n%s", diff)
+	}
+	var kept *AccountBindingData
+	for _, res := range roundTripped.Data().Resources {
+		if res.Name == "SavedFilters" {
+			kept = res.Account
+		}
+	}
+	if diff := cmp.Diff(want, kept); diff != "" {
+		t.Errorf("the data read back: SavedFilters' Account mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestGeneratedCollection_AccountRecords pins the tables the engine gives each account
+// of an auth its own rows of: those marked for that auth, sorted, and every marked table
+// for no auth named.
+func TestGeneratedCollection_AccountRecords(t *testing.T) {
+	t.Parallel()
+
+	marked := func(name accesstypes.Resource, auth string) CollectionResource {
+		return CollectionResource{
+			Name:        name,
+			Scope:       accesstypes.GlobalPermissionScope,
+			Permissions: []accesstypes.Permission{accesstypes.Read},
+			Attributes:  []AttributeData{{Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString}},
+			Account:     &AccountBindingData{Column: "UserId", Auth: auth},
+		}
+	}
+	g, err := NewGeneratedCollection(CollectionData{Resources: []CollectionResource{
+		marked("SavedFilters", "crew"),
+		marked("Bookmarks", "crew"),
+		marked("Preferences", "members"),
+		{Name: "Manifests", Scope: accesstypes.GlobalPermissionScope, Permissions: []accesstypes.Permission{accesstypes.Read}},
+	}})
+	if err != nil {
+		t.Fatalf("NewGeneratedCollection() error = %v", err)
+	}
+
+	tests := []struct {
+		auth string
+		want []accesstypes.Resource
+	}{
+		{auth: "crew", want: []accesstypes.Resource{"Bookmarks", "SavedFilters"}},
+		{auth: "members", want: []accesstypes.Resource{"Preferences"}},
+		{auth: "staff"},
+		{auth: "", want: []accesstypes.Resource{"Bookmarks", "Preferences", "SavedFilters"}},
+	}
+	for _, tt := range tests {
+		if diff := cmp.Diff(tt.want, g.AccountRecords(tt.auth), cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("AccountRecords(%q) mismatch (-want +got):\n%s", tt.auth, diff)
+		}
+	}
+}
+
+// TestAccountCondition pins the condition every account's grant on its own rows carries
+// to the condition language's own rendering of it, which a record's history compares a
+// grant's condition with by its text.
+func TestAccountCondition(t *testing.T) {
+	t.Parallel()
+
+	cond, err := accesstypes.NewCondition(AccountCondition)
+	if err != nil {
+		t.Fatalf("accesstypes.NewCondition(%q) error = %v", AccountCondition, err)
+	}
+	if got := cond.Expr().String(); got != AccountCondition {
+		t.Errorf("NewCondition(AccountCondition).Expr().String() = %q, want %q", got, AccountCondition)
+	}
+	if AccountCondition != "held_account = subject" {
+		t.Errorf("AccountCondition = %q, want %q", AccountCondition, "held_account = subject")
+	}
+}
+
 // TestGeneratedCollection_subjectComparisonTypes pins the typed subject
 // accessors deploy validation reads: the comparison type of the column a set
 // or value yields, and ok false for a name the collection does not declare in
@@ -245,6 +358,69 @@ func TestNewGeneratedCollection_bindingValidation(t *testing.T) {
 				Attributes: []AttributeData{{Column: "CrewId"}},
 			}}},
 			wantContain: "empty name",
+		},
+		{
+			name: "an account column on a tenant's resource",
+			data: CollectionData{Resources: []CollectionResource{{
+				Name:       "SavedFilters",
+				Scope:      accesstypes.DomainPermissionScope,
+				Attributes: []AttributeData{{Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString}},
+				Account:    &AccountBindingData{Column: "UserId", Auth: "crew"},
+			}}},
+			wantContain: `resource "SavedFilters" marks an account column and is registered for a tenant: a table whose rows belong to accounts is a table of the whole application — regenerate the collection`,
+		},
+		{
+			name: "an account column beside a tenant column",
+			data: CollectionData{Resources: []CollectionResource{{
+				Name:       "SavedFilters",
+				Scope:      accesstypes.GlobalPermissionScope,
+				Attributes: []AttributeData{{Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString}},
+				Domain:     &DomainBindingData{Column: "StationId"},
+				Account:    &AccountBindingData{Column: "UserId", Auth: "crew"},
+			}}},
+			wantContain: `resource "SavedFilters" marks an account column and a tenant column: a row belongs to an account or to a tenant, not both — regenerate the collection`,
+		},
+		{
+			name: "an account column with no name",
+			data: CollectionData{Resources: []CollectionResource{{
+				Name:       "SavedFilters",
+				Scope:      accesstypes.GlobalPermissionScope,
+				Attributes: []AttributeData{{Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString}},
+				Account:    &AccountBindingData{Auth: "crew"},
+			}}},
+			wantContain: `resource "SavedFilters" marks an account column with no name — regenerate the collection`,
+		},
+		{
+			name: "an account column with no attribute over it",
+			data: CollectionData{Resources: []CollectionResource{{
+				Name:    "SavedFilters",
+				Scope:   accesstypes.GlobalPermissionScope,
+				Account: &AccountBindingData{Column: "UserId", Auth: "crew"},
+			}}},
+			wantContain: `resource "SavedFilters" marks the account column UserId and carries no held_account attribute over it — regenerate the collection`,
+		},
+		{
+			name: "an account column whose attribute reads another column",
+			data: CollectionData{Resources: []CollectionResource{{
+				Name:       "SavedFilters",
+				Scope:      accesstypes.GlobalPermissionScope,
+				Attributes: []AttributeData{{Name: AccountAttribute, Column: "CreatedBy", Type: AttributeTypeString}},
+				Account:    &AccountBindingData{Column: "UserId", Auth: "crew"},
+			}}},
+			wantContain: `resource "SavedFilters" marks the account column UserId and carries no held_account attribute over it`,
+		},
+		{
+			name: "an account column whose attribute follows a path",
+			data: CollectionData{Resources: []CollectionResource{{
+				Name:  "SavedFilters",
+				Scope: accesstypes.GlobalPermissionScope,
+				Attributes: []AttributeData{{
+					Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString,
+					Path: []BindingHop{{Table: "Users", JoinColumn: "Id", Column: "Id"}},
+				}},
+				Account: &AccountBindingData{Column: "UserId", Auth: "crew"},
+			}}},
+			wantContain: `resource "SavedFilters" marks the account column UserId and carries no held_account attribute over it`,
 		},
 	}
 

@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/accesstypes/condition"
 	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/spxscan"
@@ -166,7 +167,8 @@ func (h *ChangeHistoryQuery[Resource]) QuerySet() *QuerySet[Resource] {
 // newest delete's record, so that their condition is never judged on a row that is gone.
 // Last it shapes the page (ChangeHistoryPage): beside the values of a field that points at
 // another row it answers the names the record kept, to a reader who may list the
-// pointed-to resource's names as a list would show them (namedFields).
+// pointed-to resource's names as a list would show them, and to the person a kept name's
+// row belonged to (namedFields).
 func (h *ChangeHistoryQuery[Resource]) Read(ctx context.Context, client Client) (*ChangeHistoryPage, error) {
 	if client.DBType() != SpannerDBType {
 		return nil, errChangeHistoryUnsupportedDatabase
@@ -215,11 +217,16 @@ func (h *ChangeHistoryQuery[Resource]) Read(ctx context.Context, client Client) 
 // where the reader holds List on the pointed-to resource's name field (grantResource),
 // asked in the request's scope where that resource belongs to a tenant and globally where
 // it does not (nameGrantScope), and granted with no condition, since a condition is judged
-// on a row and the row whose name was kept is the row as it was then; and none while a
-// flag the name stands behind is off for the request (flaggedNames). On a set that
-// enforces no grants every name is answered. The grants are asked once a request, in one
-// Check for each scope, and only where a visible field has a recorded name.
-func (h *ChangeHistoryQuery[Resource]) namedFields(ctx context.Context, visible []accesstypes.Field) (map[accesstypes.Field]bool, error) {
+// on a row and the row whose name was kept is the row as it was then. One condition is
+// judged all the same: where the pointed-to table is one whose rows each belong to one
+// account (NameField.AccountColumn) and the reader's grant holds, as one of its
+// alternatives, the condition every account holds its own rows under (AccountCondition),
+// the reader is answered the names of the rows that were theirs, by the account each
+// change record kept beside the name. None is answered while a flag the name stands
+// behind is off for the request (flaggedNames). On a set that enforces no grants every
+// name is answered. The grants are asked once a request, in one Check for each scope, and
+// only where a visible field has a recorded name.
+func (h *ChangeHistoryQuery[Resource]) namedFields(ctx context.Context, visible []accesstypes.Field) (map[accesstypes.Field]keptNames, error) {
 	var res Resource
 	namer, ok := any(res).(recordedNamer)
 	if !ok {
@@ -230,9 +237,10 @@ func (h *ChangeHistoryQuery[Resource]) namedFields(ctx context.Context, visible 
 		field accesstypes.Field
 		res   accesstypes.Resource
 		scope accesstypes.Scope
+		own   bool
 	}
 	q := h.querySet
-	named := make(map[accesstypes.Field]bool)
+	named := make(map[accesstypes.Field]keptNames)
 	var asks []pending
 	var scopes []accesstypes.Scope
 	resources := make(map[accesstypes.Scope][]accesstypes.Resource)
@@ -244,7 +252,7 @@ func (h *ChangeHistoryQuery[Resource]) namedFields(ctx context.Context, visible 
 		}
 		grant := name.grantResource()
 		if grant == "" || q.resourceSet == nil {
-			named[name.Key] = true
+			named[name.Key] = everyKeptName
 
 			continue
 		}
@@ -255,7 +263,7 @@ func (h *ChangeHistoryQuery[Resource]) namedFields(ctx context.Context, visible 
 		if !slices.Contains(resources[scope], grant) {
 			resources[scope] = append(resources[scope], grant)
 		}
-		asks = append(asks, pending{field: name.Key, res: grant, scope: scope})
+		asks = append(asks, pending{field: name.Key, res: grant, scope: scope, own: name.AccountColumn != ""})
 	}
 
 	answers := make(map[accesstypes.Scope]accesstypes.Decisions, len(scopes))
@@ -267,12 +275,49 @@ func (h *ChangeHistoryQuery[Resource]) namedFields(ctx context.Context, visible 
 		answers[scope] = decisions
 	}
 	for _, ask := range asks {
-		if answers[ask.scope][ask.res].IsGranted() {
-			named[ask.field] = true
+		decision := answers[ask.scope][ask.res]
+		switch {
+		case decision.IsGranted():
+			named[ask.field] = everyKeptName
+		case ask.own && decision.IsConditional():
+			own, err := holdsAccountCondition(ask.res, decision)
+			if err != nil {
+				return nil, err
+			}
+			if own {
+				named[ask.field] = ownKeptNames
+			}
 		}
 	}
 
 	return named, nil
+}
+
+// keptNames is which of the names a field's change records kept a reader of a record's
+// history is answered (namedFields): none, every one, or those of the rows that were the
+// reader's, by the account each record kept beside the name (DiffElem.OldNameAccount,
+// NewNameAccount).
+type keptNames int
+
+const (
+	noKeptName keptNames = iota
+	everyKeptName
+	ownKeptNames
+)
+
+// holdsAccountCondition reports whether one alternative at the top of the conditional
+// decision's condition on res is the condition every account holds its own rows under
+// (AccountCondition), by its text: a conjunction that holds it, a negation and a list of
+// accounts are not.
+func holdsAccountCondition(res accesstypes.Resource, decision accesstypes.Decision) (bool, error) {
+	expr, err := conditionalExpr(res, decision)
+	if err != nil {
+		return false, errors.Wrap(err, "the condition of the grant on a kept name")
+	}
+
+	return slices.ContainsFunc(condition.Disjuncts(expr), func(alternative condition.Expr) bool {
+		return alternative.String() == AccountCondition
+	}), nil
 }
 
 // visibleFields answers the fields of the record the reader may see in its history, as
@@ -315,9 +360,9 @@ func (h *ChangeHistoryQuery[Resource]) visibleFields(row *Row[Resource], notFoun
 }
 
 // readPage reads and shapes the page of the record's history that the request asks for,
-// with visible the fields the reader may see (visibleFields), named those whose kept
-// names the reader is answered (namedFields) and notFound as there.
-func (h *ChangeHistoryQuery[Resource]) readPage(ctx context.Context, txn ReadOnlyTransaction, visible []accesstypes.Field, named map[accesstypes.Field]bool, notFound error) (*ChangeHistoryPage, error) {
+// with visible the fields the reader may see (visibleFields), named which of each field's
+// kept names the reader is answered (namedFields) and notFound as there.
+func (h *ChangeHistoryQuery[Resource]) readPage(ctx context.Context, txn ReadOnlyTransaction, visible []accesstypes.Field, named map[accesstypes.Field]keptNames, notFound error) (*ChangeHistoryPage, error) {
 	q := h.querySet
 	records := changeRecordsQuery{
 		table: string(q.Resource()),
@@ -357,7 +402,18 @@ func (h *ChangeHistoryQuery[Resource]) readPage(ctx context.Context, txn ReadOnl
 		rows = cutAtDelete(rows)
 	}
 
-	return changeHistoryPage(rows, visible, named, q.jsonName, q.rMeta.secret)
+	return changeHistoryPage(rows, visible, named, h.reader(), q.jsonName, q.rMeta.secret)
+}
+
+// reader is the person reading the history, as a condition's subject is bound to them,
+// empty where the request names nobody: the account a kept name's row belonged to is
+// compared with it (ownKeptNames).
+func (h *ChangeHistoryQuery[Resource]) reader() string {
+	if h.querySet.userPermissions == nil {
+		return ""
+	}
+
+	return string(h.querySet.userPermissions.User())
 }
 
 // underCondition reports whether the reader's grant on the record carries a condition:
@@ -429,8 +485,10 @@ type ChangedField struct {
 	// New is the value after the change, JSON null where there is none.
 	New json.RawMessage `json:"new"`
 	// OldName and NewName are the names of the rows Old and New pointed at, as the change
-	// record kept them. Each is left out where the record kept none, and both where the
-	// caller may not list the pointed-to resource's names: the ids are answered alone.
+	// record kept them. Each is left out where the record kept none, and where the caller
+	// may not read it: a caller who may list the pointed-to resource's names reads both,
+	// and the person a row of a table whose rows each belong to one account belonged to
+	// reads that row's. Anyone else is answered the ids alone.
 	OldName string `json:"oldName,omitempty"`
 	NewName string `json:"newName,omitempty"`
 	// Secret says the field holds a secret, by the resource's declaration or by the
@@ -607,24 +665,27 @@ func deleteAtOrAbove(ctx context.Context, txn ReadOnlyTransaction, records *chan
 }
 
 // changeSetEntry is one field's entry in a change set as the history reads it: each
-// value kept as the change set holds it, byte for byte, the names kept beside them, and
-// the marks of a secret and of a value set to the commit's own time.
+// value kept as the change set holds it, byte for byte, the names kept beside them and the
+// accounts kept beside those, and the marks of a secret and of a value set to the commit's
+// own time.
 type changeSetEntry struct {
-	Old        json.RawMessage
-	New        json.RawMessage
-	OldName    string
-	NewName    string
-	Secret     bool
-	CommitTime bool
+	Old            json.RawMessage
+	New            json.RawMessage
+	OldName        string
+	NewName        string
+	OldNameAccount string
+	NewNameAccount string
+	Secret         bool
+	CommitTime     bool
 }
 
 // changeHistoryPage shapes the rows a read gave, newest first, into a page: at most
 // ChangeHistoryPageSize records, Next the token of the last where a further row came
 // back, and in each record the entries of the fields in visible, in its order, under
 // their JSON names (jsonName), a secret's (secret) with no value, and the kept names of
-// the fields in named. An entry of any other field is left out, and a record left with
-// none is listed all the same.
-func changeHistoryPage(rows []changeRecordRow, visible []accesstypes.Field, named map[accesstypes.Field]bool, jsonName func(accesstypes.Field) string, secret func(accesstypes.Field) bool) (*ChangeHistoryPage, error) {
+// the fields in named that the reader is answered (changedFields). An entry of any other
+// field is left out, and a record left with none is listed all the same.
+func changeHistoryPage(rows []changeRecordRow, visible []accesstypes.Field, named map[accesstypes.Field]keptNames, reader string, jsonName func(accesstypes.Field) string, secret func(accesstypes.Field) bool) (*ChangeHistoryPage, error) {
 	page := &ChangeHistoryPage{Changes: make([]ChangeRecord, 0, min(len(rows), ChangeHistoryPageSize))}
 	if len(rows) > ChangeHistoryPageSize {
 		rows = rows[:ChangeHistoryPageSize]
@@ -634,7 +695,7 @@ func changeHistoryPage(rows []changeRecordRow, visible []accesstypes.Field, name
 
 	for i := range rows {
 		row := &rows[i]
-		fields, err := changedFields(row.ChangeSet, row.EventTime, visible, named, jsonName, secret)
+		fields, err := changedFields(row.ChangeSet, row.EventTime, visible, named, reader, jsonName, secret)
 		if err != nil {
 			return nil, errors.Wrapf(err, "the change record of %s at sequence %d", row.EventTime.UTC().Format(time.RFC3339Nano), row.Sequence)
 		}
@@ -655,10 +716,13 @@ func changeHistoryPage(rows []changeRecordRow, visible []accesstypes.Field, name
 // a field that is a secret, by the resource's declaration (secret) or by the entry's own
 // mark, is answered with both values JSON null, whatever the entry holds, and no name. An
 // entry marked as set to the commit's own time is answered with its old value and, as its
-// new one, the record's time (at), in UTC. Any other entry of a field in named is answered
-// with the names it kept beside its values (OldName, NewName), each left out where it
-// kept none; of any other field, with its values alone.
-func changedFields(changeSet spanner.NullString, at time.Time, visible []accesstypes.Field, named map[accesstypes.Field]bool, jsonName func(accesstypes.Field) string, secret func(accesstypes.Field) bool) ([]ChangedField, error) {
+// new one, the record's time (at), in UTC. Any other entry of a field whose every kept name
+// is answered (everyKeptName) is answered with the names it kept beside its values
+// (OldName, NewName), each left out where it kept none; of a field whose own names are
+// answered (ownKeptNames), with each name whose kept account is the reader, each side
+// decided alone, an empty kept account being nobody's; of any other field, with its
+// values alone.
+func changedFields(changeSet spanner.NullString, at time.Time, visible []accesstypes.Field, named map[accesstypes.Field]keptNames, reader string, jsonName func(accesstypes.Field) string, secret func(accesstypes.Field) bool) ([]ChangedField, error) {
 	fields := []ChangedField{}
 	if !changeSet.Valid {
 		return fields, nil
@@ -688,8 +752,17 @@ func changedFields(changeSet spanner.NullString, at time.Time, visible []accesst
 			continue
 		}
 		changed := ChangedField{Field: jsonName(field), Old: jsonValue(entry.Old), New: jsonValue(entry.New)}
-		if named[field] {
+		switch named[field] {
+		case everyKeptName:
 			changed.OldName, changed.NewName = entry.OldName, entry.NewName
+		case ownKeptNames:
+			if entry.OldNameAccount != "" && entry.OldNameAccount == reader {
+				changed.OldName = entry.OldName
+			}
+			if entry.NewNameAccount != "" && entry.NewNameAccount == reader {
+				changed.NewName = entry.NewName
+			}
+		case noKeptName:
 		}
 		fields = append(fields, changed)
 	}

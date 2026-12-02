@@ -3,7 +3,15 @@ import { CanMatchFn, PartialMatchRouteSnapshot, Route } from '@angular/router';
 import { createClient } from '@impulseframework/resource';
 import { scriptedTransport } from '@impulseframework/resource/testing';
 import { AuthorizationGuard } from '@impulseframework/resource-angular/auth-authorization-guard';
-import { pageDataKey } from '@impulseframework/resource-angular/auth-frame';
+import {
+  fillRoute,
+  here,
+  Menu,
+  MenuContext,
+  pageDataKey,
+  shownMenus,
+  showsOutside,
+} from '@impulseframework/resource-angular/auth-frame';
 import { resourcePageRoute, rowPageRoute } from '@impulseframework/resource-angular/resource-nav';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
@@ -188,6 +196,57 @@ describe('resourceRoutes', () => {
       expect(route.path).toBe('sectors/:sectorID/missions');
       expect(rowRoute(route)).toBeDefined();
       expect(resourcePageRoute(missions)).toBe('sectors/:sectorID/missions');
+    });
+  });
+
+  // A table whose rows each belong to one account is reached in every place: its page is
+  // one every place has, declared under `here`, and its route is mounted as written in the
+  // children of each place.
+  describe('over a table whose rows each belong to one account', () => {
+    const logbook = 'LogbookEntries' as Resource;
+    const logbookMeta = (): ResourceMeta => keyed('logbook-entries', { belongsToAccount: true });
+    const logbookConfig = (routeData?: RootRouteData) =>
+      rootConfig({
+        ...(routeData ? { routeData } : {}),
+        page: { label: 'Your logbook', icon: 'menu_book' },
+        parentConfig: listViewConfig({ primaryResource: logbook, listColumns: [], elements: [] }),
+      });
+
+    it('declares the page under here, at the metadata route or the configured one, needing List', () => {
+      expect(resourcePage(logbookConfig(), logbookMeta)).toEqual({
+        label: 'Your logbook',
+        icon: 'menu_book',
+        route: [here, 'logbook-entries'],
+        permission: { resource: logbook, permission: ListPermission },
+        feature: undefined,
+      });
+      expect(resourcePage(logbookConfig({ route: 'logbook' }), logbookMeta).route).toEqual([here, 'logbook']);
+    });
+
+    it('declares the page of a resource whose metadata does not say so where it does today', () => {
+      expect(resourcePage(logbookConfig(), () => keyed('logbook-entries')).route).toEqual(['logbook-entries']);
+    });
+
+    it('mounts the route with no marker in its path, and registers the page and its rows under here', () => {
+      const route = resourceRoutes(logbookConfig(), logbookMeta);
+      expect(route.path).toBe('logbook-entries');
+      expect(rowRoute(route)).toBeDefined();
+      expect(resourcePageRoute(logbook)).toBe(`${here}/logbook-entries`);
+      expect(rowPageRoute(logbook)).toBe(`${here}/logbook-entries`);
+    });
+
+    it('shows the page in the menus with a tenant open and with none, and is no reason to be outside every tenant', () => {
+      const menus: Menu[] = [{ label: 'You', groups: [{ entries: [resourcePage(logbookConfig(), logbookMeta)] }] }];
+      const context = (tenant: string): MenuContext => ({
+        allows: () => true,
+        enabled: () => true,
+        link: (route) => fillRoute(route, tenant, 'sectors', 'sectorID'),
+        inTenant: () => tenant !== '',
+      });
+      const link = (tenant: string) => shownMenus(menus, context(tenant))[0]?.groups[0]?.entries[0]?.link;
+      expect(link('anvil')).toEqual(['sectors/anvil', 'logbook-entries']);
+      expect(link('')).toEqual(['logbook-entries']);
+      expect(showsOutside(menus, context(''))).toBe(false);
     });
   });
 

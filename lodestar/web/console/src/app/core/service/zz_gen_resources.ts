@@ -656,6 +656,17 @@ export interface HangarPasses {
   levelName?: string;
 }
 
+export interface LogbookEntries {
+  id: string;
+  userId?: string;
+  writtenOn?: Date;
+  title?: string;
+  continuesId?: string;
+  entry?: string;
+  userName?: string;
+  continuesName?: string;
+}
+
 export interface MembersHeldRoles {
   userId: string;
   username?: string;
@@ -2391,6 +2402,23 @@ const resourceMap = defineResourceMap({
     ],
     nameFields: [{ fieldName: 'sectorName', of: 'sectorId', filterable: 'always' }, { fieldName: 'hangarName', of: 'hangarId', filterable: 'always', search: ['startswith'] }, { fieldName: 'userName', of: 'userId', filterable: 'withIndexed', pii: true }, { fieldName: 'squadronName', of: 'squadronId', filterable: 'always', search: ['contains', 'startswith', 'endswith'] }, { fieldName: 'groupName', of: 'groupId', filterable: 'always' }, { fieldName: 'levelName', of: 'levelId', filterable: 'always' }],
   },
+  [Resources.LogbookEntries]: {
+    route: 'logbook-entries',
+    belongsToAccount: true,
+    consolidatedRoute: 'resources',
+    live: true,
+    rowWords: { one: 'logbook entry', many: 'logbook entries' },
+    nameField: 'title',
+    fields: [
+      { fieldName: 'id', primaryKey: { ordinalPosition: 0 }, displayType: 'uuid', required: false, isIndex: true, filterable: 'always' },
+      { fieldName: 'userId', displayType: 'enumerated', required: true, isIndex: true, filterable: 'always', enumeratedResource: Resources.CrewSessionUsers, readOnly: true },
+      { fieldName: 'writtenOn', displayType: 'civildate', required: true, isIndex: false },
+      { fieldName: 'title', displayType: 'string', required: true, isIndex: false, maxLength: 200 },
+      { fieldName: 'continuesId', displayType: 'enumerated', required: false, isIndex: false, enumeratedResource: Resources.LogbookEntries },
+      { fieldName: 'entry', displayType: 'string', required: true, isIndex: false },
+    ],
+    nameFields: [{ fieldName: 'userName', of: 'userId', filterable: 'always', pii: true }, { fieldName: 'continuesName', of: 'continuesId' }],
+  },
   [Resources.MembersHeldRoles]: {
     route: 'members-held-roles',
     readDisabled: true,
@@ -3738,6 +3766,7 @@ export const ResourceScopes: Record<Resource, PermissionScope> = {
   [Resources.FeeByKinds]: PermissionScopes.global,
   [Resources.Hangars]: PermissionScopes.domain,
   [Resources.HangarPasses]: PermissionScopes.domain,
+  [Resources.LogbookEntries]: PermissionScopes.global,
   [Resources.MembersHeldRoles]: PermissionScopes.global,
   [Resources.MembersListedIdentities]: PermissionScopes.global,
   [Resources.MembersListedMailLinks]: PermissionScopes.global,

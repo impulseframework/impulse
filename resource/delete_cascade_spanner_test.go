@@ -17,6 +17,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
@@ -1415,7 +1416,9 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			if diff := cmp.Diff(tt.wantMade, run.made); diff != "" {
 				t.Errorf("the rows and kinds taken (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantRound, run.round, cmp.AllowUnexported(takenRound{})); diff != "" {
+			// What the round's rows cost is the round's answer to a handed delete alone
+			// (TestOwnRows).
+			if diff := cmp.Diff(tt.wantRound, run.round, cmp.AllowUnexported(takenRound{}), cmpopts.IgnoreFields(takenRound{}, "mutations")); diff != "" {
 				t.Errorf("the round (-want +got):\n%s", diff)
 			}
 			if diff := cmp.Diff(tt.wantCounted, run.counted); diff != "" {
@@ -1516,7 +1519,7 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		if run.err != nil {
 			t.Fatalf("the remove's error = %v, want none", run.err)
 		}
-		if diff := cmp.Diff(&takenRound{deleted: 0, finished: true}, run.round, cmp.AllowUnexported(takenRound{})); diff != "" {
+		if diff := cmp.Diff(&takenRound{deleted: 0, finished: true}, run.round, cmp.AllowUnexported(takenRound{}), cmpopts.IgnoreFields(takenRound{}, "mutations")); diff != "" {
 			t.Errorf("the round (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{"roles counted"}, run.counted); diff != "" {

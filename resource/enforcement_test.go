@@ -123,6 +123,9 @@ type fakeUserPermissions struct {
 	// testCondition.
 	conditions map[accesstypes.Resource]string
 	err        error
+	// user is the person the fake answers for, "testUser" where it is nil; an empty one
+	// is a request that names nobody.
+	user *accesstypes.User
 
 	// mu guards the record of the Check calls below.
 	mu           sync.Mutex
@@ -187,6 +190,10 @@ func (f *fakeUserPermissions) HeldDomains(context.Context) ([]accesstypes.Domain
 }
 
 func (f *fakeUserPermissions) User() accesstypes.User {
+	if f.user != nil {
+		return *f.user
+	}
+
 	return "testUser"
 }
 
