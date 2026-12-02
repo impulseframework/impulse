@@ -666,7 +666,7 @@ func (u *unionCollection) NoRoleActions() []accesstypes.Resource {
 // each belong to one account of auth, each once: the union refuses two members that
 // register one table and mark it differently (refuseAccountRecordsTwoWays).
 func (u *unionCollection) AccountRecords(auth string) []accesstypes.Resource {
-	var records []accesstypes.Resource
+	records := make([]accesstypes.Resource, 0, len(u.collections))
 	for _, c := range u.collections {
 		records = append(records, markedAccountRecords(c, auth)...)
 	}

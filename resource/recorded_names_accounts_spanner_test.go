@@ -2,6 +2,7 @@ package resource
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -169,11 +170,11 @@ func storedEntryKeys(t *testing.T, db *spanner.Client, id string, field accessty
 	if err := db.Single().Query(t.Context(), stmt).Do(func(row *spanner.Row) error {
 		var text string
 		if err := row.Column(0, &text); err != nil {
-			return err
+			return fmt.Errorf("spanner.Row.Column(): %w", err)
 		}
 		var entries map[accesstypes.Field]map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(text), &entries); err != nil {
-			return err
+			return fmt.Errorf("json.Unmarshal(): %w", err)
 		}
 		var held []string
 		for key := range entries[field] {

@@ -117,47 +117,9 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 		}
 	}
 
-	// marked holds, by the library record's table, each record's steps up to it from the
-	// columns that say its row goes with that record, by the record's table.
-	marked := make(map[string]map[string][]deleteLink)
-	var errs, accountErrs []error
-	for _, res := range records {
-		for _, field := range res.Fields {
-			if !field.deletedWith {
-				continue
-			}
-			// The column that names the account each row belongs to says the row goes with
-			// the account (@belongsToAccount), held to the schema in its own sentences.
-			if field.IsAccountKey {
-				step, err := r.accountStep(res, field, library)
-				if err != nil {
-					accountErrs = append(accountErrs, err)
-
-					continue
-				}
-				markStep(marked, step, r.pluralize(res.Name()))
-
-				continue
-			}
-			step, err := r.deletedWithStep(res, field, application, library)
-			if err != nil {
-				errs = append(errs, err)
-
-				continue
-			}
-			markStep(marked, step, r.pluralize(res.Name()))
-		}
-	}
-	if len(errs) > 0 || len(accountErrs) > 0 {
-		var wrapped []error
-		if len(errs) > 0 {
-			wrapped = append(wrapped, errors.Wrapf(errors.Join(errs...), "@%s annotation error", deletedWithKeyword))
-		}
-		if len(accountErrs) > 0 {
-			wrapped = append(wrapped, errors.Wrapf(errors.Join(accountErrs...), "@%s annotation error", belongsToAccountKeyword))
-		}
-
-		return errors.Join(wrapped...)
+	marked, err := r.markLibrarySteps(records, application, library)
+	if err != nil {
+		return err
 	}
 
 	var tenants *resource.DeleteTenants
@@ -179,6 +141,52 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 	}
 
 	return nil
+}
+
+// markLibrarySteps answers, by the library record's table, each record's steps up to it
+// from the columns that say its row goes with that record, by the record's table: each
+// column that says @deletedWith (deletedWithStep), and the column that names the account
+// each row belongs to (@belongsToAccount), held to the schema in its own sentences
+// (accountStep). It refuses every column it cannot hold, each annotation's refusals under
+// its own name.
+func (r *resourceGenerator) markLibrarySteps(records []*resourceInfo, application, library map[string]*resourceInfo) (map[string]map[string][]deleteLink, error) {
+	marked := make(map[string]map[string][]deleteLink)
+	var errs, accountErrs []error
+	for _, res := range records {
+		for _, field := range res.Fields {
+			if !field.deletedWith {
+				continue
+			}
+			if field.IsAccountKey {
+				step, err := r.accountStep(res, field, library)
+				if err != nil {
+					accountErrs = append(accountErrs, err)
+
+					continue
+				}
+				markStep(marked, step, r.pluralize(res.Name()))
+
+				continue
+			}
+			step, err := r.deletedWithStep(res, field, application, library)
+			if err != nil {
+				errs = append(errs, err)
+
+				continue
+			}
+			markStep(marked, step, r.pluralize(res.Name()))
+		}
+	}
+	switch {
+	case len(errs) > 0 && len(accountErrs) > 0:
+		return nil, errors.Wrapf(errors.Join(append(errs, accountErrs...)...), "@%s and @%s annotation error", deletedWithKeyword, belongsToAccountKeyword)
+	case len(errs) > 0:
+		return nil, errors.Wrapf(errors.Join(errs...), "@%s annotation error", deletedWithKeyword)
+	case len(accountErrs) > 0:
+		return nil, errors.Wrapf(errors.Join(accountErrs...), "@%s annotation error", belongsToAccountKeyword)
+	}
+
+	return marked, nil
 }
 
 // markStep records a column's step up to a record of an auth's (step.Table) from the

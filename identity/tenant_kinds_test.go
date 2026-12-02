@@ -290,11 +290,13 @@ func TestManager_TenantKinds_ownRows(t *testing.T) {
 
 	if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 		if _, err := kinds[0].Count(ctx, txn); err != nil {
-			return err
+			return errors.Wrap(err, "the first kind's Count")
 		}
-		_, err := kinds[1].Count(ctx, txn)
+		if _, err := kinds[1].Count(ctx, txn); err != nil {
+			return errors.Wrap(err, "the second kind's Count")
+		}
 
-		return err
+		return nil
 	}); err != nil {
 		t.Fatalf("inTransaction() error = %v", err)
 	}

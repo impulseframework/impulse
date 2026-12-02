@@ -63,7 +63,7 @@ func createdEntry(t *testing.T, body []byte) string {
 }
 
 // logbookOp sends one operation on the logbook as user through the consolidated route.
-func logbookOp(t *testing.T, h http.Handler, user accesstypes.User, op, path, value string) (int, []byte) {
+func logbookOp(t *testing.T, h http.Handler, user accesstypes.User, op, path, value string) (status int, body []byte) {
 	t.Helper()
 
 	return doRequestAs(t, h, user, http.MethodPatch, "/console/api/resources", operations(op, path, value))
@@ -273,7 +273,7 @@ func TestLogbook_aRoleOfTheWholeApplication(t *testing.T) {
 }
 
 // logbookHistory reads the history of an entry as user, and the raw page with it.
-func logbookHistory(t *testing.T, h http.Handler, user accesstypes.User, id string) (changeHistoryPage, []byte) {
+func logbookHistory(t *testing.T, h http.Handler, user accesstypes.User, id string) (page changeHistoryPage, raw []byte) {
 	t.Helper()
 
 	status, body := doRequestAs(t, h, user, http.MethodGet, logbookRoute+"/"+id+"/changes", "")

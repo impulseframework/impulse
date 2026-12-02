@@ -239,51 +239,10 @@ func (t *transactionRows) writtenName(read *nameRead, name *NameField) (answer n
 // column of the row as text, NULL for a side of any other table; where no side's is, the
 // statement reads the two items alone.
 func readNames(ctx context.Context, txn ReadWriteTransaction, rows *transactionRows, asked []*nameSide) error {
-	gen, err := loweredSQLGenerator(SpannerDBType)
+	accounts := slices.ContainsFunc(asked, func(side *nameSide) bool { return side.name.AccountColumn != "" })
+	lookups, params, err := nameStatement(asked, accounts)
 	if err != nil {
 		return err
-	}
-	registry := newParamRegistry()
-	accounts := slices.ContainsFunc(asked, func(side *nameSide) bool { return side.name.AccountColumn != "" })
-	lookups := make([]string, 0, len(asked))
-	for i, side := range asked {
-		alias := registry.alias()
-		var where ExpressionNode = &loweredComparisonNode{left: columnComparand(alias, side.name.KeyColumn), op: "=", right: valueComparand(side.value)}
-		if side.read.tenant != "" {
-			if held := nameTenantTest(side.name, alias, registry); held != nil {
-				where = &LogicalOpNode{Left: where, Operator: OperatorAnd, Right: held}
-			}
-		}
-		test, err := gen.generateLowered(where, registry)
-		if err != nil {
-			return errors.Wrapf(err, "the name of field %s", side.field)
-		}
-		account := ""
-		if accounts {
-			account = ", CAST(NULL AS STRING) AS Account"
-			if side.name.AccountColumn != "" {
-				account = fmt.Sprintf(", CAST(%s AS STRING) AS Account", gen.renderColumnRef(columnRef{qualifier: alias, column: side.name.AccountColumn}))
-			}
-		}
-		lookups = append(lookups, fmt.Sprintf("(SELECT %d AS Asked, CAST(%s AS STRING) AS Name%s FROM %s WHERE %s LIMIT 2)",
-			i, gen.renderColumnRef(columnRef{qualifier: alias, column: side.name.NameColumn}), account, gen.fromItem(side.name.Table, "", alias), test))
-	}
-
-	params := make(map[string]any, len(registry.boundParams())+1)
-	for _, param := range registry.boundParams() {
-		params[param.Name] = param.Value
-	}
-	tenants := make(map[string]bool)
-	for _, side := range asked {
-		if side.read.tenant != "" {
-			tenants[side.read.tenant] = true
-		}
-	}
-	if len(tenants) > 1 {
-		return errors.New("resource: a change record's names are held to one tenant")
-	}
-	for tenant := range tenants {
-		params[domainParamName] = tenant
 	}
 
 	answers := make([]nameAnswer, len(asked))
@@ -322,4 +281,57 @@ func readNames(ctx context.Context, txn ReadWriteTransaction, rows *transactionR
 	}
 
 	return nil
+}
+
+// nameStatement makes readNames' statement: a lookup of each asked side, by its index in
+// asked, and the statement's parameters, the read's tenant among them. The lookups read
+// the account column as a third item where accounts says a side's table has one.
+func nameStatement(asked []*nameSide, accounts bool) (lookups []string, params map[string]any, err error) {
+	gen, err := loweredSQLGenerator(SpannerDBType)
+	if err != nil {
+		return nil, nil, err
+	}
+	registry := newParamRegistry()
+	lookups = make([]string, 0, len(asked))
+	for i, side := range asked {
+		alias := registry.alias()
+		var where ExpressionNode = &loweredComparisonNode{left: columnComparand(alias, side.name.KeyColumn), op: "=", right: valueComparand(side.value)}
+		if side.read.tenant != "" {
+			if held := nameTenantTest(side.name, alias, registry); held != nil {
+				where = &LogicalOpNode{Left: where, Operator: OperatorAnd, Right: held}
+			}
+		}
+		test, err := gen.generateLowered(where, registry)
+		if err != nil {
+			return nil, nil, errors.Wrapf(err, "the name of field %s", side.field)
+		}
+		account := ""
+		if accounts {
+			account = ", CAST(NULL AS STRING) AS Account"
+			if side.name.AccountColumn != "" {
+				account = fmt.Sprintf(", CAST(%s AS STRING) AS Account", gen.renderColumnRef(columnRef{qualifier: alias, column: side.name.AccountColumn}))
+			}
+		}
+		lookups = append(lookups, fmt.Sprintf("(SELECT %d AS Asked, CAST(%s AS STRING) AS Name%s FROM %s WHERE %s LIMIT 2)",
+			i, gen.renderColumnRef(columnRef{qualifier: alias, column: side.name.NameColumn}), account, gen.fromItem(side.name.Table, "", alias), test))
+	}
+
+	params = make(map[string]any, len(registry.boundParams())+1)
+	for _, param := range registry.boundParams() {
+		params[param.Name] = param.Value
+	}
+	tenants := make(map[string]bool)
+	for _, side := range asked {
+		if side.read.tenant != "" {
+			tenants[side.read.tenant] = true
+		}
+	}
+	if len(tenants) > 1 {
+		return nil, nil, errors.New("resource: a change record's names are held to one tenant")
+	}
+	for tenant := range tenants {
+		params[domainParamName] = tenant
+	}
+
+	return lookups, params, nil
 }

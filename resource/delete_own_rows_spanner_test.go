@@ -70,7 +70,11 @@ func ownRowsOn(t *testing.T, db *spanner.Client, accounts []string, each func(ct
 	if len(kinds) != 2 {
 		t.Fatalf("OwnRows() answered %d kinds, want 2", len(kinds))
 	}
-	kinds[0].(*ownKind).rows.refuses = func(string) error {
+	own, ok := kinds[0].(*ownKind)
+	if !ok {
+		t.Fatalf("OwnRows()'s first kind is a %T, want *ownKind", kinds[0])
+	}
+	own.rows.refuses = func(string) error {
 		statements++
 
 		return nil
@@ -125,18 +129,18 @@ func TestOwnRows(t *testing.T) {
 		statements, err := ownRowsOn(t, db, accounts, func(ctx context.Context, txn ReadWriteTransaction, kinds []TakenKind, sent func() int) error {
 			var err error
 			if columns, err = kinds[0].Count(ctx, txn); err != nil {
-				return err
+				return fmt.Errorf("the columns' Count: %w", err)
 			}
 			first := sent()
 			if filters, err = kinds[1].Count(ctx, txn); err != nil {
-				return err
+				return fmt.Errorf("the filters' Count: %w", err)
 			}
 			if more := sent() - first; more != 0 {
 				t.Errorf("the second kind's Count on the transaction sent %d statements, want none: the first's count answers it", more)
 			}
 			for _, kind := range kinds {
 				if err := kind.Check(ctx, txn); err != nil {
-					return err
+					return fmt.Errorf("a kind's Check: %w", err)
 				}
 			}
 
@@ -172,14 +176,18 @@ func TestOwnRows(t *testing.T) {
 
 	var sqls []string
 	_, err = ownRowsOn(t, db, two, func(ctx context.Context, txn ReadWriteTransaction, kinds []TakenKind, _ func() int) error {
-		kinds[0].(*ownKind).rows.refuses = func(sql string) error {
+		own, ok := kinds[0].(*ownKind)
+		if !ok {
+			return fmt.Errorf("OwnRows()'s first kind is a %T, want *ownKind", kinds[0])
+		}
+		own.rows.refuses = func(sql string) error {
 			sqls = append(sqls, sql)
 
 			return nil
 		}
 		rows, mutations, more, err := kinds[0].Take(ctx, txn, DeleteMutationLimit, eventsource.ProcessEvent("test"))
 		if err != nil {
-			return err
+			return fmt.Errorf("the first kind's Take: %w", err)
 		}
 		if want := 3*column + 3; rows != 6 || mutations != want || more {
 			t.Errorf("the first kind's Take with room = %d rows, %d mutations, more %v, want 6, %d, false", rows, mutations, more, want)
@@ -188,8 +196,11 @@ func TestOwnRows(t *testing.T) {
 		if rows != 0 || mutations != 0 || more || err != nil {
 			t.Errorf("the second kind's Take = %d rows, %d mutations, more %v, %v, want nothing and none left", rows, mutations, more, err)
 		}
+		if err != nil {
+			return fmt.Errorf("the second kind's Take: %w", err)
+		}
 
-		return err
+		return nil
 	})
 	if err != nil {
 		t.Fatalf("the Take with room = %v", err)
@@ -227,8 +238,11 @@ func TestOwnRows(t *testing.T) {
 		if _, err := ownRowsOn(t, db, accounts, func(ctx context.Context, txn ReadWriteTransaction, kinds []TakenKind, _ func() int) error {
 			var err error
 			rows, mutations, more, err = kinds[0].Take(ctx, txn, budget, eventsource.ProcessEvent("test"))
+			if err != nil {
+				return fmt.Errorf("the Take: %w", err)
+			}
 
-			return err
+			return nil
 		}); err != nil {
 			t.Fatalf("the Take of %v with budget %d = %v", accounts, budget, err)
 		}
@@ -249,8 +263,11 @@ func TestOwnRows(t *testing.T) {
 		if rows != 0 || mutations != 0 || more {
 			t.Errorf("the Take of no accounts = %d rows, %d mutations, more %v, want nothing and none left", rows, mutations, more)
 		}
+		if err != nil {
+			return fmt.Errorf("the Take of no accounts: %w", err)
+		}
 
-		return err
+		return nil
 	})
 	if err != nil || sentNone != 0 {
 		t.Errorf("the Take of no accounts = %v in %d statements, want nil in none", err, sentNone)
