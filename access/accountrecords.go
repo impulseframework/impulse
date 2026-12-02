@@ -88,9 +88,11 @@ func accountRecordGrants(defaults *defaultRoles, collection PermissionCollection
 // joinAccountGrants gives every person of the global partition the grants every account
 // holds on its own rows (accountRoleName's), merged once with each person's own grants
 // there. It adds no person to the partition: one it holds no entry for answers the
-// account grants alone (userGrants).
+// account grants alone (userGrants). It replaces what it joined before, so a snapshot
+// whose global partition is compiled again joins it again (rebuilt).
 func (s *snapshot) joinAccountGrants() {
 	s.accountGrants = s.global.roleGrants[accountRoleName]
+	s.accountUserGrants = nil
 	if len(s.accountGrants) == 0 {
 		return
 	}
