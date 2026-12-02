@@ -96,13 +96,21 @@ type NameSubqueryer interface {
 // where its statement has to know a marked column for every row: where it orders or
 // filters by the field, a name beside the field counting as the field, or where a grant
 // holds the list's rows, or a field the statement orders or filters by, to a condition
-// that reads the field's attribute, which is a filter the grant adds to every read.
-// Every other statement reads Subquery: a page in another order, a row read by its key,
-// the check a method makes of the row it names, a name read from the view, a row a
-// write names, and a statement that only returns the column. Within one answer the
-// order, the filter and the cells come from the one query read. The view's generated
-// SortFilterQueryFields names the marked fields. The two queries must answer the same;
-// nothing checks it but the application's own tests.
+// that reads the field's attribute, which is a filter the grant adds to every read. A
+// sort the application sets in Go (SetSortFields) orders the statement as a request's
+// does, and a filter it builds in Go (the generated query builder's Where,
+// SetWhereClause, SetFilterAst) chooses the sort-filter query where one of its
+// conditions names a marked field's column. The search box does not choose it: a field
+// the box searches does not count as filtered by, and neither does a condition a grant
+// holds that field to. Every other statement reads Subquery: a page in another order, a
+// row read by its key, the check a method makes of the row it names, a name read from
+// the view, a row a write names, and a statement that only returns the column. Within
+// one answer the order, the filter and the cells come from the one query read. The
+// view's generated SortFilterQueryFields names the marked fields. The same file holds
+// the view to this interface with a line the compiler checks, so a SortFilterSubquery
+// the library could not call, one written with a pointer receiver or with another
+// signature, fails to compile. The two queries must answer the same; nothing checks it
+// but the application's own tests.
 type SortFilterSubqueryer interface {
 	View
 	SortFilterSubquery() (query string, params map[string]any)

@@ -177,6 +177,12 @@ func ({{ .Resource.Name }}) SortFilterQueryFields() []accesstypes.Field {
 	{{- end }}
 	}
 }
+
+// The view gives its sort-filter query the way the library reads it: SortFilterSubquery
+// on the view's value, with the signature of resource.SortFilterSubqueryer. A build that
+// fails on this line has the method written another way, with a pointer receiver or
+// another signature: correct the method.
+var _ resource.SortFilterSubqueryer = {{ .Resource.Name }}{}
 {{- end }}
 {{- if .Resource.RecordedNames }}
 
