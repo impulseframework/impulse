@@ -230,6 +230,8 @@ func TestPatchSet_writeRefusal_ownRows_onSpanner(t *testing.T) {
 		{name: "a delete", patchType: DeletePatchType},
 	} {
 		t.Run(tt.name+" of another sailor's chart is answered as for a chart that is not there", func(t *testing.T) {
+			t.Parallel()
+
 			missing := ownChartPatch(t, collection, AccountCondition, tt.patchType, "chart-missing").Apply(ctx, db)
 			if !httpio.HasNotFound(missing) {
 				t.Fatalf("the same request for a chart no row is = %v, want a not found", missing)
@@ -243,6 +245,8 @@ func TestPatchSet_writeRefusal_ownRows_onSpanner(t *testing.T) {
 			}
 		})
 		t.Run(tt.name+" of another sailor's chart under a role's own condition as well is told today's sentence", func(t *testing.T) {
+			t.Parallel()
+
 			err := ownChartPatch(t, collection, withATitle, tt.patchType, "chart-b").Apply(ctx, db)
 			if !httpio.HasForbidden(err) {
 				t.Fatalf("error = %v, want a forbidden", err)
@@ -257,6 +261,8 @@ func TestPatchSet_writeRefusal_ownRows_onSpanner(t *testing.T) {
 	}
 
 	t.Run("sailor A's own chart is changed and deleted", func(t *testing.T) {
+		t.Parallel()
+
 		if err := ownChartPatch(t, collection, AccountCondition, UpdatePatchType, "chart-a").Apply(ctx, db); err != nil {
 			t.Fatalf("the change of sailor A's chart: error = %v", err)
 		}
