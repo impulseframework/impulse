@@ -2003,10 +2003,10 @@ describe('a list and the width of its frame', () => {
       await plain();
       for (const column of ['.select-col', '.expand-col', '.first-col']) {
         const cell = ['holds-first-column', 'impulse-row', column];
-        expect(declares(cell, [':hover', '.selected', 'nth-child'])).toMatch(
+        expect(declares(cell, [':hover', '.selected', 'impulse-row-shaded'])).toMatch(
           /background-color:\s*var\(--impulse-grid-ground,\s*var\(--mat-sys-surface,/,
         );
-        expect(declares([...cell, ':nth-child(even)'])).toMatch(
+        expect(declares([...cell, 'impulse-row-shaded'])).toMatch(
           /background-color:\s*var\(--mat-sys-surface-container-low,/,
         );
         expect(declares([...cell, ':hover'])).toMatch(
@@ -2345,6 +2345,59 @@ describe('a list and the width of its frame', () => {
     });
   });
 
+  describe('the shade of every second row', () => {
+    /** For each row of the list in order, whether it is marked for its shade. */
+    const marks = (): boolean[] => {
+      return Array.from(element.querySelectorAll('tr.impulse-row')).map((row) => {
+        return row.classList.contains('impulse-row-shaded');
+      });
+    };
+
+    it('shades the second row, the fourth and the sixth of a list that draws all its rows', async () => {
+      const again = rows.map((row) => ({ ...row, name: `${String(row['name'])} again` }));
+      await plain([...rows, ...again]);
+
+      expect(marks()).toEqual([false, true, false, true, false, true]);
+    });
+
+    it("changes no row's shade when a row is opened", async () => {
+      await withSelectAndExpand();
+      const toggles = (): HTMLButtonElement[] => {
+        return Array.from(element.querySelectorAll<HTMLButtonElement>('tr.impulse-row button.expand-toggle'));
+      };
+      const bodyRows = (): HTMLTableRowElement[] => {
+        return Array.from(element.querySelectorAll<HTMLTableRowElement>('tbody > tr'));
+      };
+      expect(marks()).toEqual([false, true, false]);
+
+      toggles()[0].click();
+      detect();
+      expect(bodyRows()[1].classList.contains('detail-row')).toBe(true);
+      expect(bodyRows()[1].classList.contains('impulse-row-shaded')).toBe(false);
+      expect(marks()).toEqual([false, true, false]);
+
+      toggles()[1].click();
+      detect();
+      expect(bodyRows().map((row) => (row.classList.contains('detail-row') ? 'detail' : 'row'))).toEqual([
+        'row',
+        'detail',
+        'row',
+        'detail',
+        'row',
+      ]);
+      expect(marks()).toEqual([false, true, false]);
+    });
+
+    it('shades in its stylesheet the row the component marks, and counts nothing', async () => {
+      await plain();
+
+      expect(declares(['impulse-row', 'impulse-row-shaded'], ['holds-first-column'])).toMatch(
+        /background-color:\s*var\(--mat-sys-surface-container-low,/,
+      );
+      expect(declares(['impulse-row', 'nth-child'])).toBe('');
+    });
+  });
+
   describe('the loading overlay', () => {
     it('is laid over the frame, not inside what scrolls, so it covers what is in view however far the list is scrolled', async () => {
       await plain();
@@ -2671,6 +2724,44 @@ describe('a list and the width of its frame', () => {
 
       expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
       expect(spacers()).toEqual(['', '2720px']);
+    });
+
+    it("keeps each row's shade as it is scrolled", async () => {
+      /** Each row drawn, by its place in the list. */
+      const drawnRows = (): Map<number, Element> => {
+        return new Map(Array.from(element.querySelectorAll('tr.impulse-row')).map((row) => [placeOf(row), row]));
+      };
+      /** Each row drawn is marked for its shade exactly where its place is odd. */
+      const expectShadedByPlace = (): void => {
+        for (const [place, row] of drawnRows()) {
+          expect([place, row.classList.contains('impulse-row-shaded')]).toEqual([place, place % 2 === 1]);
+        }
+      };
+      await virtual(60);
+      expect(drawnPlaces()).toEqual(Array.from({ length: 15 }, (_, place) => place));
+      expect(spacers()[0]).toBe('');
+      expectShadedByPlace();
+
+      await scrollTo(600);
+      expect(body().getAttribute('data-first-row-index')).toBe('5');
+      expect(drawnPlaces()).toEqual(Array.from({ length: 20 }, (_, index) => 5 + index));
+      expectShadedByPlace();
+      const at600 = drawnRows();
+      const marksAt600 = new Map(
+        Array.from(at600).map(([place, row]) => [place, row.classList.contains('impulse-row-shaded')]),
+      );
+
+      // Place 11 begins at 640, and the list draws five rows over the first in view: the first
+      // row drawn moves on by one.
+      await scrollTo(640);
+      expect(body().getAttribute('data-first-row-index')).toBe('6');
+      expect(drawnPlaces()).toEqual(Array.from({ length: 20 }, (_, index) => 6 + index));
+      expectShadedByPlace();
+      const at640 = drawnRows();
+      for (let place = 6; place <= 24; place++) {
+        expect(at640.get(place)).toBe(at600.get(place));
+        expect(at640.get(place)?.classList.contains('impulse-row-shaded')).toBe(marksAt600.get(place));
+      }
     });
 
     describe('where rows turn out taller or shorter than it took them to be', () => {
