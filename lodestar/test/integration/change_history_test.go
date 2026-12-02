@@ -755,6 +755,7 @@ func TestChangeHistory_keepsHolderNames(t *testing.T) {
 			"Id": group, "Kind": key.Kind, "Axis": key.Axis, "DomainId": key.Domain, "Name": "Dock watch", "Description": "Keeps the dock, for the history's suite.",
 			"UpdatedAt": spanner.CommitTimestamp,
 		}),
+		crewPolicyChanged(key.Kind, key.Axis, key.Domain),
 	}); err != nil {
 		t.Fatalf("writing the person's name and the group: %v", err)
 	}
@@ -841,7 +842,9 @@ func TestChangeHistory_keepsHolderNames(t *testing.T) {
 	if got := stored(groupPass, "GroupID").NewName; got != "Dock watch" {
 		t.Errorf("the create's GroupID entry keeps %q, want the group's name", got)
 	}
-	if _, err := db.Apply(ctx, []*spanner.Mutation{spanner.UpdateMap("CrewGroups", map[string]any{"Id": group, "Name": "Night watch"})}); err != nil {
+	if _, err := db.Apply(ctx, []*spanner.Mutation{
+		spanner.UpdateMap("CrewGroups", map[string]any{"Id": group, "Name": "Night watch"}), crewPolicyChanged(key.Kind, key.Axis, key.Domain),
+	}); err != nil {
 		t.Fatalf("renaming the group: %v", err)
 	}
 	if got := holderName(&staticAccess{g: grants{accesstypes.Read: read, accesstypes.List: {groups}}}, groupPass, "groupId"); got != "Dock watch" {

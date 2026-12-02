@@ -518,7 +518,7 @@ func TestGroupShare_places(t *testing.T) {
 	// method refuses an end that is past already, so the end is written as the clock
 	// would have brought it.
 	ended := spanner.UpdateMap("CrewGroupMembers", map[string]any{"GroupId": group, "UserId": string(novice), "EndsAt": time.Now().UTC().Add(-time.Minute)})
-	if _, err := w.db.Apply(w.ctx, []*spanner.Mutation{ended}); err != nil {
+	if _, err := w.db.Apply(w.ctx, []*spanner.Mutation{ended, crewPolicyChanged("domain", "", anvil)}); err != nil {
 		t.Fatalf("ending the novice's place: %v", err)
 	}
 	open("the novice's place has ended", "novice")

@@ -120,3 +120,11 @@ CREATE TABLE MembersDomainUsers (
 ) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
 
 CREATE INDEX MembersDomainUsersByGroupId ON MembersDomainUsers (GroupId, UserId);
+
+CREATE TABLE MembersPolicyChanges (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+  CONSTRAINT MembersPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId);

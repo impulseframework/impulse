@@ -55,6 +55,20 @@ type groupStatements struct {
 	readGroups     string
 	readMembers    string
 	readRoles      string
+
+	// endedInDomainPlaces selects the places of the rows endedInDomain deletes, and
+	// rolePlaces and recordRolePlaces the places of a group's roles and of its roles on
+	// records, which a group's deletion deletes: each read before its delete, so the
+	// changed rows of those places are written with it.
+	endedInDomainPlaces string
+	rolePlaces          string
+	recordRolePlaces    string
+
+	// readGroupsAt, readMembersAt and readRolesAt read the rows of one place
+	// (placeReads): the groups kept there, their members, and the roles groups hold there.
+	readGroupsAt  string
+	readMembersAt string
+	readRolesAt   string
 }
 
 func newGroupStatements(n *tableNames) groupStatements {
@@ -91,10 +105,19 @@ WHERE g.Kind = @kind AND g.Axis = @axis AND g.DomainId = @domain AND %s ORDER BY
 		deleteEndedOf: fmt.Sprintf("DELETE FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s", n.groupRoles, ended),
 		// The group roles held in one domain that read a role's every-domain row.
 		heldInDomain:  fmt.Sprintf("SELECT u.DomainId FROM %s u WHERE %s AND %s ORDER BY u.DomainId LIMIT 1", n.groupRoles, readsEveryDomainRow(n.roles), standing("u.")),
-		endedInDomain: fmt.Sprintf("DELETE FROM %s u WHERE %s AND u.%s", n.groupRoles, readsEveryDomainRow(n.roles), ended),
+		endedInDomain: "DELETE " + endedInDomain(n.groupRoles, n.roles),
 		readGroups:    fmt.Sprintf("SELECT Id, Kind, Axis, DomainId FROM %s", n.groups),
 		readMembers:   fmt.Sprintf("SELECT GroupId, UserId, StartsAt, EndsAt FROM %s", n.groupMembers),
 		readRoles:     fmt.Sprintf("SELECT GroupId, Kind, Axis, DomainId, Role, StartsAt, EndsAt FROM %s", n.groupRoles),
+
+		endedInDomainPlaces: "SELECT DISTINCT u.Kind, u.Axis, u.DomainId " + endedInDomain(n.groupRoles, n.roles),
+		rolePlaces:          fmt.Sprintf("SELECT DISTINCT Kind, Axis, DomainId FROM %s WHERE GroupId = @group", n.groupRoles),
+		recordRolePlaces:    fmt.Sprintf("SELECT DISTINCT '%s' AS Kind, Axis, DomainId FROM %s WHERE GroupId = @group", policy.KindDomain, n.recordGroupRoles),
+
+		readGroupsAt: fmt.Sprintf("SELECT Id, Kind, Axis, DomainId FROM %s %s", n.groups, wherePlace),
+		readMembersAt: fmt.Sprintf("SELECT m.GroupId, m.UserId, m.StartsAt, m.EndsAt FROM %s m JOIN %s g ON g.Id = m.GroupId WHERE g.Kind = @kind AND g.Axis = @axis AND g.DomainId = @domain",
+			n.groupMembers, n.groups),
+		readRolesAt: fmt.Sprintf("SELECT GroupId, Kind, Axis, DomainId, Role, StartsAt, EndsAt FROM %s %s", n.groupRoles, wherePlace),
 	}
 }
 
@@ -142,9 +165,9 @@ func (s *Store) groupDDL() []string {
 }
 
 // readGroups reads the groups, their members and the roles they hold into the
-// records, inside the policy read's transaction.
-func (s *Store) readGroups(ctx context.Context, txn *spanner.ReadOnlyTransaction, records *policy.Records) error {
-	err := txn.Query(ctx, spanner.Statement{SQL: s.groups.readGroups}).Do(func(row *spanner.Row) error {
+// records, inside the policy read's transaction, by the statements of reads.
+func (s *Store) readGroups(ctx context.Context, txn *spanner.ReadOnlyTransaction, reads *policyReads, records *policy.Records) error {
+	err := txn.Query(ctx, reads.groups).Do(func(row *spanner.Row) error {
 		var id, kind, axis, domain string
 		if err := row.Columns(&id, &kind, &axis, &domain); err != nil {
 			return errors.Wrap(err, "spanner.Row.Columns()")
@@ -161,7 +184,7 @@ func (s *Store) readGroups(ctx context.Context, txn *spanner.ReadOnlyTransaction
 		return errors.Wrap(err, "spanner.ReadOnlyTransaction.Query() groups")
 	}
 
-	err = txn.Query(ctx, spanner.Statement{SQL: s.groups.readMembers}).Do(func(row *spanner.Row) error {
+	err = txn.Query(ctx, reads.groupMembers).Do(func(row *spanner.Row) error {
 		var group, user string
 		var start, end spanner.NullTime
 		if err := row.Columns(&group, &user, &start, &end); err != nil {
@@ -175,7 +198,7 @@ func (s *Store) readGroups(ctx context.Context, txn *spanner.ReadOnlyTransaction
 		return errors.Wrap(err, "spanner.ReadOnlyTransaction.Query() group members")
 	}
 
-	err = txn.Query(ctx, spanner.Statement{SQL: s.groups.readRoles}).Do(func(row *spanner.Row) error {
+	err = txn.Query(ctx, reads.groupRoles).Do(func(row *spanner.Row) error {
 		var group, kind, axis, domain, role string
 		var start, end spanner.NullTime
 		if err := row.Columns(&group, &kind, &axis, &domain, &role, &start, &end); err != nil {
@@ -201,8 +224,9 @@ func (s *Store) readGroups(ctx context.Context, txn *spanner.ReadOnlyTransaction
 	return nil
 }
 
-// InsertGroup creates the group's row. An id already taken, or a name another
-// group kept in the same place holds, is reported as taken and writes nothing.
+// InsertGroup creates the group's row, with the changed row of where it is kept. An id
+// already taken, or a name another group kept in the same place holds, is reported as
+// taken and writes nothing.
 func (s *Store) InsertGroup(ctx context.Context, group *policy.GroupRow) (bool, error) {
 	kind, axis, domain, err := policy.GroupColumns(group.Scope)
 	if err != nil {
@@ -211,7 +235,7 @@ func (s *Store) InsertGroup(ctx context.Context, group *policy.GroupRow) (bool, 
 	m := spanner.Insert(s.names.groups,
 		[]string{colID, colKind, colAxis, colDomain, colName, colDescription, colUpdatedAt},
 		[]any{string(group.ID), kind, axis, domain, group.Name, group.Description, spanner.CommitTimestamp})
-	if _, err := s.client.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+	if _, err := s.client.Apply(ctx, append([]*spanner.Mutation{m}, s.policyChanged(group.Scope)...)); err != nil {
 		if spanner.ErrCode(err) == codes.AlreadyExists {
 			return true, nil
 		}
@@ -244,11 +268,28 @@ func (s *Store) SetGroupDescription(ctx context.Context, group accesstypes.Group
 
 // DeleteGroup deletes the group with its members and the roles it holds, in a tenant and
 // on records, and its rows of the table of each domain's users, in one transaction,
-// whatever their periods, and reports whether the group was there.
+// whatever their periods, and reports whether the group was there. It writes the changed
+// row of every place it deletes a row of: where the group is kept, each place it holds a
+// role in, and the domain of each record it holds a role on, read before the deletes.
 func (s *Store) DeleteGroup(ctx context.Context, group accesstypes.Group) (bool, error) {
 	params := map[string]any{paramGroup: string(group)}
 	var deleted bool
 	_, err := spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
+		var changed []accesstypes.PolicyScope
+		kept, found, err := s.groupKeptPlace(ctx, txn, group)
+		if err != nil {
+			return err
+		}
+		if found {
+			changed = append(changed, kept)
+		}
+		for _, sql := range []string{s.groups.rolePlaces, s.groups.recordRolePlaces} {
+			places, err := readPlaces(ctx, txn, spanner.Statement{SQL: sql, Params: params})
+			if err != nil {
+				return errors.Wrap(err, "the group's roles")
+			}
+			changed = append(changed, places...)
+		}
 		for _, sql := range s.groups.deleteHeld {
 			if _, err := txn.Update(ctx, spanner.Statement{SQL: sql, Params: params}); err != nil {
 				return errors.Wrap(err, "spanner.ReadWriteTransaction.Update() the group's members and roles")
@@ -259,6 +300,9 @@ func (s *Store) DeleteGroup(ctx context.Context, group accesstypes.Group) (bool,
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.Update()")
 		}
 		deleted = count > 0
+		if err := txn.BufferWrite(s.policyChanged(changed...)); err != nil {
+			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
+		}
 
 		return nil
 	})
@@ -335,12 +379,12 @@ func (s *Store) queryGroups(ctx context.Context, stmt spanner.Statement) ([]poli
 // it is not there policy.ErrNoGroup is wrapped and nothing is written. The place's
 // rows of the table of each domain's users are written with it, worked out from
 // where the group is kept and, for an application-wide group, the roles it holds,
-// read in the same transaction.
+// read in the same transaction, and so is the changed row of where the group is kept.
 func (s *Store) InsertGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User, period accesstypes.Period) error {
 	return s.assign(ctx, s.names.groupMembers,
 		[]string{colGroupID, colUser},
 		spanner.Key{string(group), string(user)},
-		period, []requirement{s.groupHeld(group)}, s.placeDomainUsers(group, user, period), nil, "spannertxn.Serializable() assign group member")
+		period, []requirement{s.groupHeld(group)}, s.placeDomainUsers(group, user, period), s.groupPlace(group), nil, "spannertxn.Serializable() assign group member")
 }
 
 // groupHeld is the requirement of a group's member or role: the group's row. Where it
@@ -359,8 +403,9 @@ func (s *Store) groupHeld(group accesstypes.Group) requirement {
 }
 
 // DeleteGroupMember removes one person from a group, with the place's rows of the table
-// of each domain's users, which it reads by the table's index led by the group; removing
-// one who is not there is a no-op.
+// of each domain's users, which it reads by the table's index led by the group, and the
+// changed row of where the group is kept, which it reads too; removing one who is not
+// there is a no-op.
 func (s *Store) DeleteGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User) error {
 	key := spanner.Key{string(group), string(user)}
 	_, err := spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
@@ -368,7 +413,12 @@ func (s *Store) DeleteGroupMember(ctx context.Context, group accesstypes.Group, 
 		if err != nil {
 			return err
 		}
-		if err := txn.BufferWrite(append(s.deleteDomainUsers(rows), spanner.Delete(s.names.groupMembers, key))); err != nil {
+		changed, err := s.groupPlace(group)(ctx, txn)
+		if err != nil {
+			return err
+		}
+		ms := slices.Concat(s.deleteDomainUsers(rows), []*spanner.Mutation{spanner.Delete(s.names.groupMembers, key)}, s.policyChanged(changed...))
+		if err := txn.BufferWrite(ms); err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 		}
 
@@ -423,13 +473,13 @@ func (s *Store) assignGroupRole(ctx context.Context, group accesstypes.Group, sc
 	return s.assign(ctx, s.names.groupRoles,
 		[]string{colGroupID, colKind, colAxis, colDomain, colRole},
 		spanner.Key{string(group), kind, axis, domain, string(role)},
-		period, needs, s.groupRoleDomainUsers(group, scope, role, period), nil, "spannertxn.Serializable() assign group role")
+		period, needs, s.groupRoleDomainUsers(group, scope, role, period), placesAt(scope), nil, "spannertxn.Serializable() assign group role")
 }
 
 // DeleteGroupRole removes one role a group holds in scope, with the role's rows of the
 // table of each domain's users: the group's rows, read by the table's index led by the
-// group, that name the role where it is held. Removing one it does not hold there is a
-// no-op.
+// group, that name the role where it is held; and with the changed row of scope.
+// Removing one it does not hold there is a no-op.
 func (s *Store) DeleteGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 	_, err := spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
@@ -441,7 +491,7 @@ func (s *Store) DeleteGroupRole(ctx context.Context, group accesstypes.Group, sc
 			return r.Kind != kind || r.Axis != axis || r.Domain != domain || r.Role != role
 		})
 		m := spanner.Delete(s.names.groupRoles, spanner.Key{string(group), kind, axis, domain, string(role)})
-		if err := txn.BufferWrite(append(s.deleteDomainUsers(rows), m)); err != nil {
+		if err := txn.BufferWrite(slices.Concat(s.deleteDomainUsers(rows), []*spanner.Mutation{m}, s.policyChanged(scope))); err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 		}
 

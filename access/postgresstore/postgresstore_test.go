@@ -284,6 +284,12 @@ func TestDDL_keys(t *testing.T) {
 			`CONSTRAINT "AccessDomainUsersKind" CHECK ("Kind" IN ('domain', 'every'))`,
 		}},
 		{name: "a domain's users by group", stmt: 15, want: []string{`CREATE INDEX "AccessDomainUsersByGroupId" ON "AccessDomainUsers" ("GroupId", "UserId")`}},
+		{name: "a place's changed row is keyed by the place", stmt: 16, want: []string{
+			`CREATE TABLE "AccessPolicyChanges" (`,
+			`"Kind" TEXT NOT NULL`, `"Axis" TEXT NOT NULL`, `"DomainId" TEXT NOT NULL`, `"ChangedAt" TIMESTAMPTZ NOT NULL`,
+			`PRIMARY KEY ("Kind", "Axis", "DomainId")`,
+			`CONSTRAINT "AccessPolicyChangesKind" CHECK ("Kind" IN ('global', 'domain', 'every'))`,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,6 +300,46 @@ func TestDDL_keys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStore_policyChanges runs the shared sequence of the table of changes on PostgreSQL:
+// after every write, the rows read by place through ReadPolicyChanges are the store's rows.
+func TestStore_policyChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, _ := prepareStore(ctx, t)
+	storetest.RunPolicyChanges(t, store)
+}
+
+// TestStore_policyChanged_isLaterEachTime pins that every write of a place's changed row
+// leaves a value later than the one it replaces, though two writes fall inside one tick
+// of the clock: the engine tells a change by the value differing, and a write that left
+// the value it found would not be read.
+func TestStore_policyChanged_isLaterEachTime(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, _ := prepareStore(ctx, t)
+	tenant := accesstypes.DomainPolicyScope("acme")
+	var last time.Time
+	for i := range 20 {
+		if err := store.InsertUserRole(ctx, tenant, "maria", "Editor", accesstypes.Period{}, "", nil); err != nil {
+			t.Fatalf("write %d: InsertUserRole() error = %v", i, err)
+		}
+		changes, err := store.ReadPolicyChanges(ctx, nil)
+		if err != nil {
+			t.Fatalf("write %d: ReadPolicyChanges() error = %v", i, err)
+		}
+		at, ok := changes.Changed[tenant]
+		if !ok {
+			t.Fatalf("write %d: the table of changes holds no row of %s", i, tenant)
+		}
+		if !at.After(last) {
+			t.Fatalf("write %d: the changed row holds %s, want later than %s", i, at, last)
+		}
+		last = at
 	}
 }
 

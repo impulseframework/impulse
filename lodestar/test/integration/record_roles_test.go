@@ -653,7 +653,7 @@ func TestRecordRoles_heldElsewhere(t *testing.T) {
 	if _, err := w.db.Apply(t.Context(), []*spanner.Mutation{spanner.InsertMap("CrewRecordUserRoles", map[string]any{
 		"Axis": "", "DomainId": bastion, "Resource": "Missions", "RecordId": missionBeaconID, "Role": "MissionObserver",
 		"UserId": w.ids["cy"], "CreatedAt": spanner.CommitTimestamp,
-	}), domainUser(&onMissionRow)}); err != nil {
+	}), domainUser(&onMissionRow), crewPolicyChanged("domain", "", bastion)}); err != nil {
 		t.Fatalf("writing cy's role on Bastion's beacon mission: %v", err)
 	}
 	if got := facts(); got != "true false" {
