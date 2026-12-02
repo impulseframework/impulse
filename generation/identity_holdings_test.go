@@ -747,6 +747,81 @@ func assertSortFilterQuery(t *testing.T, file, source, list, managingTenants str
 	return join
 }
 
+// tenantSortFilterQueryOf is a tenant's list's own query as its sort-filter query writes
+// it: the person's facts, from the line after lastColumn to the line before the people's
+// FROM, become factsOfAll, and the people's FROM, from that FROM to the account's JOIN
+// line, becomes withFactsFrom.
+func tenantSortFilterQueryOf(t *testing.T, own, lastColumn, factsOfAll, withFactsFrom string) string {
+	t.Helper()
+
+	head, rest, found := strings.Cut(own, "\n"+lastColumn+"\n")
+	if !found {
+		t.Fatalf("the query has no line %q:\n%s", lastColumn, own)
+	}
+	_, from, found := strings.Cut(rest, "\nFROM (\n")
+	if !found {
+		t.Fatalf("the query selects its people from no FROM after %q:\n%s", lastColumn, own)
+	}
+	_, account, found := strings.Cut(from, "\n) t\nJOIN ")
+	if !found {
+		t.Fatalf("the query joins no account to its people:\n%s", own)
+	}
+	_, tail, found := strings.Cut(account, "\n")
+	if !found {
+		t.Fatalf("the query ends at the account's JOIN line:\n%s", own)
+	}
+
+	return head + "\n" + lastColumn + "\n" + factsOfAll + "\n" + withFactsFrom + "\n" + tail
+}
+
+// assertTenantSortFilterQuery holds a tenant's list's sort-filter query, out of the
+// written source, to the list's own query with two changes and no other
+// (tenantSortFilterQueryOf), the facts' columns and the people's FROM rendered alone from
+// the same data; to facts asked of no row, no EXISTS and no u.Id between lastColumn and
+// the people's FROM; and to the tables the list's own query reads, which queryTables
+// answers the same for the two.
+func assertTenantSortFilterQuery(t *testing.T, file, source, list, lastColumn string, data *identitySourceData, tables map[string]string) {
+	t.Helper()
+
+	c := &client{}
+	render := func(name, text string) string {
+		t.Helper()
+
+		out, err := c.generateTemplateOutput(name, text, data)
+		if err != nil {
+			t.Fatalf("generateTemplateOutput(%s) error = %v", name, err)
+		}
+
+		return string(out)
+	}
+	own := queryConstant(t, source, list+"Query")
+	sortFilter := queryConstant(t, source, list+"SortFilterQuery")
+	want := tenantSortFilterQueryOf(t, own, lastColumn,
+		render("identityTenantPersonFactsOfAll", identityTenantPersonFactsOfAll),
+		render("identityTenantPeopleWithFactsFrom", identityTenantPeopleWithFactsFrom))
+	if diff := cmp.Diff(want, sortFilter); diff != "" {
+		t.Errorf("%s: the sort-filter query is not the list's own query with the facts and the people's FROM changed (-want +got):\n%s", file, diff)
+	}
+	_, facts, _ := strings.Cut(sortFilter, "\n"+lastColumn+"\n")
+	facts, _, _ = strings.Cut(facts, "\nFROM (\n")
+	for _, unwanted := range []string{"EXISTS", "u.Id"} {
+		if strings.Contains(facts, unwanted) {
+			t.Errorf("%s: the sort-filter query's facts hold %q, asked of each row:\n%s", file, unwanted, facts)
+		}
+	}
+	ownTables, err := queryTables(own, tables)
+	if err != nil {
+		t.Fatalf("%s: queryTables(the list's own query) error = %v", file, err)
+	}
+	sortFilterTables, err := queryTables(sortFilter, tables)
+	if err != nil {
+		t.Fatalf("%s: queryTables(the sort-filter query) error = %v", file, err)
+	}
+	if len(ownTables) == 0 || !slices.Equal(ownTables, sortFilterTables) {
+		t.Errorf("%s: the list's own query reads %v, its sort-filter query %v; want the same", file, ownTables, sortFilterTables)
+	}
+}
+
 // assertSortFilterQueryMethod holds a written source to the list's SortFilterSubquery
 // and the assertion that the list gives a sort-filter query.
 func assertSortFilterQueryMethod(t *testing.T, file, source, listType, list string) {
@@ -877,6 +952,169 @@ func TestIdentityManagingTenants(t *testing.T) {
 			for _, read := range reads {
 				if first, _, _ := strings.Cut(read, "\n"); !strings.HasPrefix(first, "      m") || !strings.HasSuffix(first, ".UserId AS UserId,") {
 					t.Errorf("a read selects %q first, want its UserId:\n%s", first, read)
+				}
+			}
+		})
+	}
+}
+
+// TestIdentityTenantPeopleWithFacts pins the people of every tenant with their facts as
+// one select: the people identityTenantPeopleFrom selects, each left-joined to the reads
+// of who manages one account (identityManagingTenant) with the person in the account's
+// place and Everywhere selected first, grouped by the tenant and the person, the reads
+// the application does not keep left out as they are there.
+func TestIdentityTenantPeopleWithFacts(t *testing.T) {
+	t.Parallel()
+
+	// An auth with memberships alone, under a tenant record that declares no directory.
+	memberships := announceData(false, identityUsers, identityMemberships)
+	memberships.tenant = &identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}
+	memberships.Policy.DomainUsers = "CrewDomainUsers"
+	// The fullest application the data can say: an auth that keeps groups, roles on a
+	// record and identities, under a tenant record that declares a directory.
+	fullest := announceData(false, identityUsers, identityMemberships, identityGroups, identityRecordUserRoles, identityIdentities)
+	fullest.tenant = &identityTenant{
+		name: "Sector", table: "Sectors", key: "Id", word: "sector",
+		directory: &identityTenantDirectory{OnlyColumn: "DirectoryOnly", Table: "SectorDirectories", TenantColumn: "SectorId", MethodColumn: "Method", ConnectionColumn: "Connection"},
+	}
+	fullest.heldRecords = []identityHeldRecord{{}}
+	fullest.Policy = access.Tables{UserRoles: "CrewUserRoles", Groups: "CrewGroups", GroupMembers: "CrewGroupMembers", RecordUserRoles: "CrewRecordUserRoles", DomainUsers: "CrewDomainUsers"}
+
+	people := "FROM (\n" +
+		"  SELECT p.DomainId AS DomainId, p.UserId AS UserId\n" +
+		"  FROM CrewDomainUsers p\n" +
+		"  WHERE p.Kind = 'domain' AND p.Axis = '' AND " + countingSQL("p") + "\n" +
+		"  UNION DISTINCT\n" +
+		"  SELECT s.Id AS DomainId, eu AS UserId\n" +
+		"  FROM Sectors s, UNNEST(ARRAY(\n" +
+		"    SELECT e.UserId FROM CrewDomainUsers e\n" +
+		"    WHERE e.Kind = 'every' AND e.Axis = '' AND " + countingSQL("e") + "\n" +
+		"  )) AS eu\n"
+	heldFacts := "SELECT\n" +
+		"  tp.DomainId AS DomainId,\n" +
+		"  tp.UserId AS UserId,\n" +
+		"  COUNTIF(ph.Everywhere OR ph.Held != tp.DomainId) > 0 AS HeldElsewhere,\n" +
+		"  COUNTIF(ph.Wider AND NOT ph.Everywhere) > 0 AS HeldGlobally,\n" +
+		"  COUNTIF(ph.Held = tp.DomainId) > 0 AS HeldHere"
+	tests := []struct {
+		name  string
+		data  *identitySourceData
+		reads int
+		want  string
+	}{
+		{
+			name:  "an auth with memberships alone and a tenant record with no directory reads the memberships",
+			data:  memberships,
+			reads: 1,
+			want: heldFacts + "\n" +
+				people +
+				") tp\n" +
+				"LEFT JOIN UNNEST(ARRAY(\n" +
+				"  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider\n" +
+				"  FROM (\n" +
+				"    SELECT\n" +
+				"      (mm.Kind = 'every' AND mm.Axis = '') AS Everywhere,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE mm.UserId = tp.UserId AND " + standingSQL("mm") + "\n" +
+				"  ) mh\n" +
+				")) AS ph ON TRUE\n" +
+				"GROUP BY tp.DomainId, tp.UserId",
+		},
+		{
+			name:  "an auth with groups, roles on records and identities and a tenant record with a directory reads all four",
+			data:  fullest,
+			reads: 4,
+			want: heldFacts + ",\n" +
+				"  COUNTIF(ph.Directory = tp.DomainId) > 0 AS ThroughHere,\n" +
+				"  COUNTIF(ph.Directory != tp.DomainId) > 0 AS ThroughAnother\n" +
+				people +
+				"  UNION DISTINCT\n" +
+				"  SELECT dr.SectorId AS DomainId, du AS UserId\n" +
+				"  FROM SectorDirectories dr, UNNEST(ARRAY(\n" +
+				"    SELECT dl.UserId FROM CrewSessionIdentities dl\n" +
+				"    WHERE dl.Method = dr.Method AND dl.Connection = dr.Connection\n" +
+				"  )) AS du\n" +
+				") tp\n" +
+				"LEFT JOIN UNNEST(ARRAY(\n" +
+				"  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider, mh.Directory AS Directory\n" +
+				"  FROM (\n" +
+				"    SELECT\n" +
+				"      (mm.Kind = 'every' AND mm.Axis = '') AS Everywhere,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE mm.UserId = tp.UserId AND " + standingSQL("mm") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      FALSE AS Everywhere,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '' AND " + countingSQL("mp") + ", mg.DomainId, NULL) AS HeldNow,\n" +
+				"      (mg.Kind = 'global') AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewGroupMembers mp, UNNEST(ARRAY(\n" +
+				"      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM CrewGroups g\n" +
+				"      WHERE g.Id = mp.GroupId\n" +
+				"    )) AS mg\n" +
+				"    WHERE mp.UserId = tp.UserId AND " + standingSQL("mp") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      FALSE AS Everywhere,\n" +
+				"      mr.DomainId AS Held,\n" +
+				"      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewRecordUserRoles mr\n" +
+				"    WHERE mr.UserId = tp.UserId AND mr.Axis = '' AND " + standingSQL("mr") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      FALSE AS Everywhere,\n" +
+				"      CAST(NULL AS STRING) AS Held,\n" +
+				"      CAST(NULL AS STRING) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      md AS Directory\n" +
+				"    FROM CrewSessionIdentities mi, UNNEST(ARRAY(\n" +
+				"      SELECT d.SectorId FROM SectorDirectories d\n" +
+				"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
+				"    )) AS md\n" +
+				"    WHERE mi.UserId = tp.UserId\n" +
+				"  ) mh\n" +
+				")) AS ph ON TRUE\n" +
+				"GROUP BY tp.DomainId, tp.UserId",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityTenantPeopleWithFacts", identityTenantPeopleWithFacts, tt.data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			got := string(out)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("the people of every tenant with their facts (-want +got):\n%s", diff)
+			}
+			if strings.Contains(got, "u.Id") {
+				t.Errorf("the people of every tenant with their facts read an account u.Id:\n%s", got)
+			}
+			// Each read starts at a SELECT of its own line, four spaces in, selects
+			// Everywhere first and tests the person of the row in its WHERE.
+			reads := strings.Split(got, "\n    SELECT\n")[1:]
+			if len(reads) != tt.reads {
+				t.Errorf("the people of every tenant with their facts have %d reads, want %d:\n%s", len(reads), tt.reads, got)
+			}
+			for _, read := range reads {
+				if first, _, _ := strings.Cut(read, "\n"); !strings.HasPrefix(first, "      ") || !strings.HasSuffix(first, " AS Everywhere,") {
+					t.Errorf("a read selects %q first, want Everywhere:\n%s", first, read)
+				}
+				if !strings.Contains(read, "\n    WHERE m") || !strings.Contains(read, ".UserId = tp.UserId") {
+					t.Errorf("a read does not test the person of the row in its WHERE:\n%s", read)
 				}
 			}
 		})

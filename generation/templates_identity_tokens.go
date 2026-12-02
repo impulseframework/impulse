@@ -144,6 +144,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -156,7 +157,11 @@ type (
 	// HeldElsewhere, HeldGlobally, ManagedHere and ManagedByAnotherDirectory are four
 	// facts of the person's row in {{ .TenantUser }}, under the same names (heldElsewhere,
 	// heldGlobally, managedHere, managedByAnotherDirectory): a token is the account's, so
-	// what a tenant may see and do of one is what it may of the account.
+	// what a tenant may see and do of one is what it may of the account. The four are
+	// marked @usesSortFilterQuery: a list sorted or filtered by one, or read under a grant
+	// whose condition reads one, works them out once for each person of the tenant
+	// ({{ GoCamel .TenantToken }}SortFilterQuery); every other read works them out for the
+	// tokens it reads.
 	//
 	// @virtual
 	// @permissionScope(domain)
@@ -179,12 +184,16 @@ type (
 		ExpiresAt  time.Time    ` + "`spanner:\"ExpiresAt\"`" + `
 		LastUsedAt *time.Time   ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(heldElsewhere)
+		// @usesSortFilterQuery
 		HeldElsewhere bool ` + "`spanner:\"HeldElsewhere\" index:\"true\"`" + `
 		// @attribute(heldGlobally)
+		// @usesSortFilterQuery
 		HeldGlobally bool ` + "`spanner:\"HeldGlobally\" index:\"true\"`" + `
 		// @attribute(managedHere)
+		// @usesSortFilterQuery
 		ManagedHere bool ` + "`spanner:\"ManagedHere\" index:\"true\"`" + `
 		// @attribute(managedByAnotherDirectory)
+		// @usesSortFilterQuery
 		ManagedByAnotherDirectory bool ` + "`spanner:\"ManagedByAnotherDirectory\" index:\"true\"`" + `
 	}
 )
@@ -193,7 +202,38 @@ type (
 // people as {{ .TenantUser }} selects them, each joined to the rows of {{ .Tables.Tokens }}
 // that are the account's. Who manages the account is read as {{ .TenantUser }} reads it,
 // over the columns of that select.
-const {{ GoCamel .TenantToken }}Query = ` + "`" + `
+const {{ GoCamel .TenantToken }}Query = ` + "`" + identityTenantTokenSelect + identityTenantPersonFacts + identityTenantPersonHeldHere + identityTenantThroughFacts + `
+` + identityTenantPeopleFrom + identityTenantTokenJoin + "`" + `
+
+// {{ GoCamel .TenantToken }}SortFilterQuery is {{ GoCamel .TenantToken }}Query with the four facts
+// worked out once for each person of a tenant, where that query works them out for each
+// token: the people of every tenant, each with one read of each kind of row the person
+// holds, grouped by the tenant and the person and joined to the account and its tokens. A
+// list reads it where it has to know a fact for every token
+// (resource.SortFilterSubqueryer). The two answer the same, and a served test holds them
+// to each other.
+const {{ GoCamel .TenantToken }}SortFilterQuery = ` + "`" + identityTenantTokenSelect + identityTenantPersonFactsOfAll + `
+` + identityTenantPeopleWithFactsFrom + identityTenantTokenJoin + "`" + `
+
+// Subquery is the query the rows are read from.
+func ({{ .TenantToken }}) Subquery() (query string, params map[string]any) {
+	return {{ GoCamel .TenantToken }}Query, nil
+}
+
+// SortFilterSubquery is the query the list reads where it has to know one of the
+// person's four facts for every token: sorted or filtered by it, or held to a condition
+// on it.
+func ({{ .TenantToken }}) SortFilterSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .TenantToken }}SortFilterQuery, nil
+}
+
+var _ resource.SortFilterSubqueryer = {{ .TenantToken }}{}
+`
+
+	// identityTenantTokenSelect is the select of a tenant's tokens up to the person's
+	// facts, the tokens under k and the person under t and u, with who manages the account
+	// read over the inner select's columns. Both of the list's queries write it.
+	identityTenantTokenSelect = `
 SELECT
   * EXCEPT (HeldHere{{ if and .TenantDirectory .HasIdentities }}, ThroughHere, ThroughAnother{{ end }}),
   ` + identityTenantManagedFacts + `
@@ -210,16 +250,15 @@ SELECT
   k.CreatedAt AS CreatedAt,
   k.ExpiresAt AS ExpiresAt,
   k.LastUsedAt AS LastUsedAt,
-` + identityTenantPersonFacts + identityTenantPersonHeldHere + identityTenantThroughFacts + `
-` + identityTenantPeopleFrom + `
+`
+
+	// identityTenantTokenJoin joins the tokens under k to the account under u, after the
+	// people's FROM, and closes the inner select. Both of the list's queries write it.
+	//
+	//nolint:gosec // SQL text of the tokens' list, not a credential
+	identityTenantTokenJoin = `
 JOIN {{ .Tables.Tokens }} k ON k.UserId = u.Id
 ) p
-` + "`" + `
-
-// Subquery is the query the rows are read from.
-func ({{ .TenantToken }}) Subquery() (query string, params map[string]any) {
-	return {{ GoCamel .TenantToken }}Query, nil
-}
 `
 
 	// identityTenantRevokeNote is the paragraph a tenant's method that names a token adds

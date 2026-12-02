@@ -235,6 +235,7 @@ func TestIdentityTokens_tenant(t *testing.T) {
 
 	data := tokensData(&identityTenant{name: "Sector", table: "Sectors", key: "Id"}, identityUsers, identityMemberships, identityTokens)
 	data.Package = "crewresources"
+	data.Policy.DomainUsers = "CrewDomainUsers"
 	c := &client{}
 	out, err := c.generateTemplateOutput("identityTenantTokensTemplate", identityTenantTokensTemplate, data)
 	if err != nil {
@@ -254,15 +255,18 @@ func TestIdentityTokens_tenant(t *testing.T) {
 		"CreatedAt time.Time `spanner:\"CreatedAt\" index:\"true\"`",
 		"ExpiresAt time.Time `spanner:\"ExpiresAt\"`",
 		"LastUsedAt *time.Time `spanner:\"LastUsedAt\"`",
-		"// @attribute(heldElsewhere)\nHeldElsewhere bool `spanner:\"HeldElsewhere\" index:\"true\"`",
-		"// @attribute(heldGlobally)\nHeldGlobally bool `spanner:\"HeldGlobally\" index:\"true\"`",
-		"// @attribute(managedHere)\nManagedHere bool `spanner:\"ManagedHere\" index:\"true\"`",
-		"// @attribute(managedByAnotherDirectory)\nManagedByAnotherDirectory bool `spanner:\"ManagedByAnotherDirectory\" index:\"true\"`\n}",
+		"// @attribute(heldElsewhere)\n// @usesSortFilterQuery\nHeldElsewhere bool `spanner:\"HeldElsewhere\" index:\"true\"`",
+		"// @attribute(heldGlobally)\n// @usesSortFilterQuery\nHeldGlobally bool `spanner:\"HeldGlobally\" index:\"true\"`",
+		"// @attribute(managedHere)\n// @usesSortFilterQuery\nManagedHere bool `spanner:\"ManagedHere\" index:\"true\"`",
+		"// @attribute(managedByAnotherDirectory)\n// @usesSortFilterQuery\nManagedByAnotherDirectory bool `spanner:\"ManagedByAnotherDirectory\" index:\"true\"`\n}",
 		"SELECT\n  k.Id AS Id,\n  t.DomainId AS DomainId,\n  u.Id AS UserId,\n  k.Kind AS Kind,\n  k.Outlet AS Outlet,\n  k.Name AS Name,\n  k.ClientId AS ClientId,\n",
 		"\n  (k.RevokedAt IS NULL AND k.ExpiresAt > CURRENT_TIMESTAMP()) AS Live,\n",
 		"  k.CreatedAt AS CreatedAt,\n  k.ExpiresAt AS ExpiresAt,\n  k.LastUsedAt AS LastUsedAt,\n",
 		"\nJOIN CrewSessionTokens k ON k.UserId = u.Id\n) p\n`",
 		"func (CrewSectorToken) Subquery() (query string, params map[string]any) {\n\treturn crewSectorTokenQuery, nil\n}",
+		"func (CrewSectorToken) SortFilterSubquery() (query string, params map[string]any) {\n\treturn crewSectorTokenSortFilterQuery, nil\n}",
+		"var _ resource.SortFilterSubqueryer = CrewSectorToken{}",
+		"\"github.com/impulseframework/impulse/resource\"",
 		"// CrewSectorToken is one bearer token of a person of one\n// Sector: a row for each token of a person of CrewSectorUser, with the columns of\n// CrewListedToken.",
 	} {
 		if !strings.Contains(got, want) && !strings.Contains(squashSpace(got), squashSpace(want)) {
@@ -276,6 +280,11 @@ func TestIdentityTokens_tenant(t *testing.T) {
 			t.Errorf("the list names %s", unwanted)
 		}
 	}
+	// The four facts are worked out once for each person in the list's sort-filter query,
+	// its own query with the facts' columns and the people's FROM changed and nothing
+	// else, which reads the tables the own query reads.
+	assertTenantSortFilterQuery(t, "crew_sector_tokens.go", got, "crewSectorToken", "  k.LastUsedAt AS LastUsedAt,", data,
+		tableNames("CrewSessionTokens", "CrewSessionUsers", "CrewUserRoles", "CrewDomainUsers", "Sectors"))
 }
 
 // revokeTokenWholeApplication is the method that revokes one token as the whole

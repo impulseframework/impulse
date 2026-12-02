@@ -22,6 +22,24 @@ func (MembersTenantSession) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery (HeldElsewhere, HeldGlobally, ManagedHere, ManagedByAnotherDirectory):
+// a list that has to know one of them for every row reads the view's sort-filter query
+// (SortFilterSubquery).
+func (MembersTenantSession) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{
+		"HeldElsewhere",
+		"HeldGlobally",
+		"ManagedHere",
+		"ManagedByAnotherDirectory",
+	}
+}
+
+// The view gives its sort-filter query the way the library reads it: SortFilterSubquery
+// on the view's value, with the signature of resource.SortFilterSubqueryer. A build that
+// fails on this line has the method written another way, with a pointer receiver or
+// another signature: correct the method.
+var _ resource.SortFilterSubqueryer = MembersTenantSession{}
+
 // membersTenantSessionRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; membersTenantSessionReadSets holds one Set per read operation.

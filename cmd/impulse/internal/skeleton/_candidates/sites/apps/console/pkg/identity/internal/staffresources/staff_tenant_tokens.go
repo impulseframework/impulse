@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -19,7 +20,11 @@ type (
 	// HeldElsewhere, HeldGlobally, ManagedHere and ManagedByAnotherDirectory are four
 	// facts of the person's row in StaffTenantUser, under the same names (heldElsewhere,
 	// heldGlobally, managedHere, managedByAnotherDirectory): a token is the account's, so
-	// what a tenant may see and do of one is what it may of the account.
+	// what a tenant may see and do of one is what it may of the account. The four are
+	// marked @usesSortFilterQuery: a list sorted or filtered by one, or read under a grant
+	// whose condition reads one, works them out once for each person of the tenant
+	// (staffTenantTokenSortFilterQuery); every other read works them out for the
+	// tokens it reads.
 	//
 	// @virtual
 	// @permissionScope(domain)
@@ -42,12 +47,16 @@ type (
 		ExpiresAt  time.Time    `spanner:"ExpiresAt"`
 		LastUsedAt *time.Time   `spanner:"LastUsedAt"`
 		// @attribute(heldElsewhere)
+		// @usesSortFilterQuery
 		HeldElsewhere bool `spanner:"HeldElsewhere" index:"true"`
 		// @attribute(heldGlobally)
+		// @usesSortFilterQuery
 		HeldGlobally bool `spanner:"HeldGlobally" index:"true"`
 		// @attribute(managedHere)
+		// @usesSortFilterQuery
 		ManagedHere bool `spanner:"ManagedHere" index:"true"`
 		// @attribute(managedByAnotherDirectory)
+		// @usesSortFilterQuery
 		ManagedByAnotherDirectory bool `spanner:"ManagedByAnotherDirectory" index:"true"`
 	}
 )
@@ -144,7 +153,116 @@ JOIN StaffSessionTokens k ON k.UserId = u.Id
 ) p
 `
 
+// staffTenantTokenSortFilterQuery is staffTenantTokenQuery with the four facts
+// worked out once for each person of a tenant, where that query works them out for each
+// token: the people of every tenant, each with one read of each kind of row the person
+// holds, grouped by the tenant and the person and joined to the account and its tokens. A
+// list reads it where it has to know a fact for every token
+// (resource.SortFilterSubqueryer). The two answer the same, and a served test holds them
+// to each other.
+const staffTenantTokenSortFilterQuery = `
+SELECT
+  * EXCEPT (HeldHere, ThroughHere, ThroughAnother),
+  (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,
+  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory
+FROM (
+SELECT
+  k.Id AS Id,
+  t.DomainId AS DomainId,
+  u.Id AS UserId,
+  k.Kind AS Kind,
+  k.Outlet AS Outlet,
+  k.Name AS Name,
+  k.ClientId AS ClientId,
+  (k.RevokedAt IS NULL AND k.ExpiresAt > CURRENT_TIMESTAMP()) AS Live,
+  k.CreatedAt AS CreatedAt,
+  k.ExpiresAt AS ExpiresAt,
+  k.LastUsedAt AS LastUsedAt,
+  t.HeldElsewhere AS HeldElsewhere,
+  t.HeldGlobally AS HeldGlobally,
+  t.HeldHere AS HeldHere,
+  t.ThroughHere AS ThroughHere,
+  t.ThroughAnother AS ThroughAnother
+FROM (
+SELECT
+  tp.DomainId AS DomainId,
+  tp.UserId AS UserId,
+  COUNTIF(ph.Everywhere OR ph.Held != tp.DomainId) > 0 AS HeldElsewhere,
+  COUNTIF(ph.Wider AND NOT ph.Everywhere) > 0 AS HeldGlobally,
+  COUNTIF(ph.Held = tp.DomainId) > 0 AS HeldHere,
+  COUNTIF(ph.Directory = tp.DomainId) > 0 AS ThroughHere,
+  COUNTIF(ph.Directory != tp.DomainId) > 0 AS ThroughAnother
+FROM (
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM StaffDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
+  UNION DISTINCT
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Tenants s, UNNEST(ARRAY(
+    SELECT e.UserId FROM StaffDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
+  UNION DISTINCT
+  SELECT dr.TenantId AS DomainId, du AS UserId
+  FROM TenantDirectories dr, UNNEST(ARRAY(
+    SELECT dl.UserId FROM StaffSessionIdentities dl
+    WHERE dl.Method = dr.Method AND dl.Connection = dr.Connection
+  )) AS du
+) tp
+LEFT JOIN UNNEST(ARRAY(
+  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider, mh.Directory AS Directory
+  FROM (
+    SELECT
+      (mm.Kind = 'every' AND mm.Axis = '') AS Everywhere,
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffUserRoles mm
+    WHERE mm.UserId = tp.UserId AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,
+      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,
+      IF(mg.Kind = 'domain' AND mg.Axis = '' AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP()), mg.DomainId, NULL) AS HeldNow,
+      (mg.Kind = 'global') AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffGroupMembers mp, UNNEST(ARRAY(
+      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM StaffGroups g
+      WHERE g.Id = mp.GroupId
+    )) AS mg
+    WHERE mp.UserId = tp.UserId AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM StaffSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.TenantId FROM TenantDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+    WHERE mi.UserId = tp.UserId
+  ) mh
+)) AS ph ON TRUE
+GROUP BY tp.DomainId, tp.UserId
+) t
+JOIN StaffSessionUsers u ON u.Id = t.UserId
+JOIN StaffSessionTokens k ON k.UserId = u.Id
+) p
+`
+
 // Subquery is the query the rows are read from.
 func (StaffTenantToken) Subquery() (query string, params map[string]any) {
 	return staffTenantTokenQuery, nil
 }
+
+// SortFilterSubquery is the query the list reads where it has to know one of the
+// person's four facts for every token: sorted or filtered by it, or held to a condition
+// on it.
+func (StaffTenantToken) SortFilterSubquery() (query string, params map[string]any) {
+	return staffTenantTokenSortFilterQuery, nil
+}
+
+var _ resource.SortFilterSubqueryer = StaffTenantToken{}

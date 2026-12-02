@@ -1049,6 +1049,8 @@ func provesFieldGrant(t *testing.T, roles access.RoleFile, role, permission, fie
 // holds on the resource, for a suite that proves what holds without it. It fails where
 // the role holds no such grant under a condition, so it never hands back the file
 // unchanged.
+//
+//nolint:unparam // The suites take conditions off the Sector Marshal's grants alone today; a suite of another role names its own.
 func withoutCondition(t *testing.T, roles access.RoleFile, role, permission, res string) access.RoleFile {
 	t.Helper()
 

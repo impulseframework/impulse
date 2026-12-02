@@ -28,6 +28,10 @@ const (
 	// A membership that has ended is no role held anywhere. One that has not begun is one:
 	// the person is known there and will hold it, as the rules on where a person belongs
 	// read it (identitySourceData.Standing).
+	//
+	// Where a list of several rows for one person has to know the facts for every row, it
+	// reads identityTenantPeopleWithFacts in their place (identityTenantPersonFactsOfAll):
+	// another text of these facts, so a change to what a fact counts is made in both.
 	identityTenantPersonFacts = `  (EXISTS (
     SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindEvery }} AND o.Axis = {{ .ScopeAxis }}
@@ -297,8 +301,13 @@ FROM (`
 	identityHeldMemberships = `
       IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }}, mm.DomainId, NULL) AS Held,
       IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }} AND {{ .Counting "mm" }}, mm.DomainId, NULL) AS HeldNow,
-      (mm.Kind = {{ .KindGlobal }} OR (mm.Kind = {{ .KindEvery }} AND mm.Axis = {{ .ScopeAxis }})) AS Wider` + identityNoDirectory + `
+      (mm.Kind = {{ .KindGlobal }} OR ` + identityHeldEverywhere + `) AS Wider` + identityNoDirectory + `
     FROM {{ .Policy.UserRoles }} mm`
+
+	// identityHeldEverywhere is the memberships' read's test that a membership is a role
+	// held in every tenant: Wider reads it, and the people of every tenant with their
+	// facts select it as Everywhere (identityTenantPeopleWithFacts).
+	identityHeldEverywhere = `(mm.Kind = {{ .KindEvery }} AND mm.Axis = {{ .ScopeAxis }})`
 
 	// identityHeldMembershipsWhere is what the memberships' read tests beside the user:
 	// the membership has not ended.
@@ -374,7 +383,14 @@ FROM (`
 	// stands in the table (identitySourceData.Counting). Where the tenant record declares a
 	// directory and the auth keeps identities, a person who signs in through a tenant's
 	// directory is one of its people whatever they hold (identityTenantDirectoryPeople).
-	identityTenantPeopleFrom = `FROM (
+	identityTenantPeopleFrom = `FROM (` + identityTenantPeople + `
+) t
+` + identityTenantAccountJoin
+
+	// identityTenantPeople are the selects of the people of every tenant, DomainId and
+	// UserId, as one union, after the opening parenthesis of the FROM they are read under:
+	// identityTenantPeopleFrom and identityTenantPeopleWithFacts both write them.
+	identityTenantPeople = `
   SELECT p.DomainId AS DomainId, p.UserId AS UserId
   FROM {{ .Policy.DomainUsers }} p
   WHERE p.Kind = {{ .KindDomain }} AND p.Axis = {{ .ScopeAxis }} AND {{ .Counting "p" }}
@@ -383,9 +399,96 @@ FROM (`
   FROM {{ .TenantTable }} s, UNNEST(ARRAY(
     SELECT e.UserId FROM {{ .Policy.DomainUsers }} e
     WHERE e.Kind = {{ .KindEvery }} AND e.Axis = {{ .ScopeAxis }} AND {{ .Counting "e" }}
-  )) AS eu` + identityTenantDirectoryPeople + `
+  )) AS eu` + identityTenantDirectoryPeople
+
+	// identityTenantAccountJoin joins the account of a person of the people of every
+	// tenant, read under t, as u, on the users table's key.
+	identityTenantAccountJoin = `JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
+
+	// identityTenantPeopleWithFacts is the people of every tenant, each with the facts of
+	// where the person holds roles and whose directory they sign in through, as one select:
+	// a row for each person of each tenant, the people identityTenantPeopleFrom selects,
+	// with DomainId, UserId and the columns a list's own query works out for each of its
+	// rows (identityTenantPersonFacts, identityTenantPersonHeldHere,
+	// identityTenantThroughFacts): HeldElsewhere, HeldGlobally, HeldHere and, where the
+	// tenant record declares a directory and the auth keeps identities, ThroughHere and
+	// ThroughAnother. A person's rows are read once: the reads of who manages one account
+	// (identityManagingTenant), the person in the account's place, left-joined to the
+	// person as an array unnested beside their row, which Spanner counts as no join, and
+	// grouped by the tenant and the person. A person who holds no row is one row whose
+	// facts are all false. Everywhere says a row is a role held in every tenant, which is
+	// held elsewhere and not for the whole application. A list that holds several rows for
+	// one person, their sessions or their tokens, reads it where it has to know a fact for
+	// every row, so the facts are worked out once for each person and not once for each
+	// row. The select names no tenant: it groups by DomainId, so that the test of the
+	// tenant a list's statement makes can be carried through the grouping to the people's
+	// selects, and a list held to one tenant then reads the rows of that tenant's people
+	// and nothing of the rest of the application. Worked out for each session, a tenant of
+	// 2,020 people with 12,184 sessions, listed under a grant held to the accounts the
+	// tenant manages, took 8.8 s and 180,669 rows, a dozen look-ups a session, and 139,888
+	// calls with the rows on two servers (measured on Spanner, 2026-12-02). The reads are
+	// one text with identityManagingTenant's: a change to a read changes both. The checks a
+	// list's own query makes (identityTenantPersonFacts, identityTenantPersonHeldHere,
+	// identityTenantThroughFacts) are another text of the same facts: a change to what a
+	// fact counts is made in both, and the served test that holds these facts to the ones
+	// the lists' own queries work out fails where it is made in one.
+	identityTenantPeopleWithFacts = `SELECT
+  tp.DomainId AS DomainId,
+  tp.UserId AS UserId,
+  COUNTIF(ph.Everywhere OR ph.Held != tp.DomainId) > 0 AS HeldElsewhere,
+  COUNTIF(ph.Wider AND NOT ph.Everywhere) > 0 AS HeldGlobally,
+  COUNTIF(ph.Held = tp.DomainId) > 0 AS HeldHere{{ if and .TenantDirectory .HasIdentities }},
+  COUNTIF(ph.Directory = tp.DomainId) > 0 AS ThroughHere,
+  COUNTIF(ph.Directory != tp.DomainId) > 0 AS ThroughAnother{{ end }}
+FROM (` + identityTenantPeople + `
+) tp
+LEFT JOIN UNNEST(ARRAY(
+  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider{{ if and .TenantDirectory .HasIdentities }}, mh.Directory AS Directory{{ end }}
+  FROM (
+    SELECT
+      ` + identityHeldEverywhere + ` AS Everywhere,` + identityHeldMemberships + `
+    WHERE mm.UserId = tp.UserId AND ` + identityHeldMembershipsWhere + `
+{{- if .KeepsGroups }}
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,` + identityHeldPlaces + `
+    WHERE mp.UserId = tp.UserId AND ` + identityHeldPlacesWhere + `
+{{- end }}
+{{- if .HoldsRecordRoles }}
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,` + identityHeldRecordRoles + `
+    WHERE mr.UserId = tp.UserId AND ` + identityHeldRecordRolesWhere + `
+{{- end }}
+{{- if and .TenantDirectory .HasIdentities }}
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,` + identitySignInDirectories + `
+    WHERE mi.UserId = tp.UserId
+{{- end }}
+  ) mh
+)) AS ph ON TRUE
+GROUP BY tp.DomainId, tp.UserId`
+
+	// identityTenantPeopleWithFactsFrom is the FROM of a tenant's list's sort-filter
+	// query: the people of every tenant with their facts (identityTenantPeopleWithFacts)
+	// under t, joined to the account under u as identityTenantPeopleFrom joins it, so every
+	// line of a list's select that reads t or u is the line its own query writes.
+	identityTenantPeopleWithFactsFrom = `FROM (
+` + identityTenantPeopleWithFacts + `
 ) t
-JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
+` + identityTenantAccountJoin
+
+	// identityTenantPersonFactsOfAll are the columns of the person's facts in a tenant's
+	// list's sort-filter query, read off identityTenantPeopleWithFactsFrom in the place of
+	// identityTenantPersonFacts, identityTenantPersonHeldHere and
+	// identityTenantThroughFacts, under the same names in the same order, so
+	// identityTenantManagedFacts reads them as it reads those.
+	identityTenantPersonFactsOfAll = `  t.HeldElsewhere AS HeldElsewhere,
+  t.HeldGlobally AS HeldGlobally,
+  t.HeldHere AS HeldHere{{ if and .TenantDirectory .HasIdentities }},
+  t.ThroughHere AS ThroughHere,
+  t.ThroughAnother AS ThroughAnother{{ end }}`
 
 	// identityTenantRecordsHeldOn is the records of the tenant a person of its list of
 	// people holds a role on, as a column of the list's select after the roles, where the

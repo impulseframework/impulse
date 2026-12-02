@@ -227,6 +227,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -240,7 +241,11 @@ type (
 	// HeldElsewhere, HeldGlobally, ManagedHere and ManagedByAnotherDirectory are four
 	// facts of the person's row in {{ .TenantUser }}, under the same names (heldElsewhere,
 	// heldGlobally, managedHere, managedByAnotherDirectory): a session is the account's,
-	// so what a tenant may see and do of one is what it may of the account.
+	// so what a tenant may see and do of one is what it may of the account. The four are
+	// marked @usesSortFilterQuery: a list sorted or filtered by one, or read under a grant
+	// whose condition reads one, works them out once for each person of the tenant
+	// ({{ GoCamel .TenantSession }}SortFilterQuery); every other read works them out for
+	// the sessions it reads.
 	//
 	// @virtual
 	// @permissionScope(domain)
@@ -261,12 +266,16 @@ type (
 		CreatedAt       time.Time    ` + "`spanner:\"CreatedAt\"`" + `
 		UpdatedAt       time.Time    ` + "`spanner:\"UpdatedAt\" index:\"true\"`" + `
 		// @attribute(heldElsewhere)
+		// @usesSortFilterQuery
 		HeldElsewhere bool ` + "`spanner:\"HeldElsewhere\" index:\"true\"`" + `
 		// @attribute(heldGlobally)
+		// @usesSortFilterQuery
 		HeldGlobally bool ` + "`spanner:\"HeldGlobally\" index:\"true\"`" + `
 		// @attribute(managedHere)
+		// @usesSortFilterQuery
 		ManagedHere bool ` + "`spanner:\"ManagedHere\" index:\"true\"`" + `
 		// @attribute(managedByAnotherDirectory)
+		// @usesSortFilterQuery
 		ManagedByAnotherDirectory bool ` + "`spanner:\"ManagedByAnotherDirectory\" index:\"true\"`" + `
 	}
 )
@@ -276,7 +285,43 @@ type (
 // account, each with whether it is live as {{ .ListedSession }} says it, by the same
 // select. Who manages the account is read as {{ .TenantUser }} reads it, over the columns
 // of that select. The timeout is read as @{{ .SessionTimeoutParam }}, in milliseconds.
-const {{ GoCamel .TenantSession }}Query = ` + "`" + `
+const {{ GoCamel .TenantSession }}Query = ` + "`" + identityTenantSessionSelect + identityTenantPersonFacts + identityTenantPersonHeldHere + identityTenantThroughFacts + `
+` + identityTenantPeopleFrom + identityTenantSessionJoin + "`" + `
+
+// {{ GoCamel .TenantSession }}SortFilterQuery is {{ GoCamel .TenantSession }}Query with the four
+// facts worked out once for each person of a tenant, where that query works them out for
+// each session: the people of every tenant, each with one read of each kind of row the
+// person holds, grouped by the tenant and the person and joined to the account and its
+// sessions. A list reads it where it has to know a fact for every session
+// (resource.SortFilterSubqueryer). The two answer the same, and a served test holds them
+// to each other.
+const {{ GoCamel .TenantSession }}SortFilterQuery = ` + "`" + identityTenantSessionSelect + identityTenantPersonFactsOfAll + `
+` + identityTenantPeopleWithFactsFrom + identityTenantSessionJoin + "`" + `
+
+// Subquery is the query the rows are read from, with the session timeout it reads: the
+// parameters of {{ .ListedSession }}'s, so the two lists judge a session by one length.
+func ({{ .TenantSession }}) Subquery() (query string, params map[string]any) {
+	_, params = {{ .ListedSession }}{}.Subquery()
+
+	return {{ GoCamel .TenantSession }}Query, params
+}
+
+// SortFilterSubquery is the query the list reads where it has to know one of the
+// person's four facts for every session: sorted or filtered by it, or held to a condition
+// on it, with the session timeout it reads: the parameters of {{ .ListedSession }}'s.
+func ({{ .TenantSession }}) SortFilterSubquery() (query string, params map[string]any) {
+	_, params = {{ .ListedSession }}{}.Subquery()
+
+	return {{ GoCamel .TenantSession }}SortFilterQuery, params
+}
+
+var _ resource.SortFilterSubqueryer = {{ .TenantSession }}{}
+`
+
+	// identityTenantSessionSelect is the select of a tenant's sessions up to the person's
+	// facts, the sessions under ls and the person under t and u, with who manages the
+	// account read over the inner select's columns. Both of the list's queries write it.
+	identityTenantSessionSelect = `
 SELECT
   * EXCEPT (HeldHere{{ if and .TenantDirectory .HasIdentities }}, ThroughHere, ThroughAnother{{ end }}),
   ` + identityTenantManagedFacts + `
@@ -295,21 +340,16 @@ SELECT
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
   ls.UpdatedAt AS UpdatedAt,
-` + identityTenantPersonFacts + identityTenantPersonHeldHere + identityTenantThroughFacts + `
-` + identityTenantPeopleFrom + `
+`
+
+	// identityTenantSessionJoin joins the live sessions under ls to the account under u,
+	// after the people's FROM, and closes the inner select. Both of the list's queries
+	// write it.
+	identityTenantSessionJoin = `
 JOIN (
 ` + identityLiveSessions + `
 ) ls ON ls.UserId = u.Id
 ) p
-` + "`" + `
-
-// Subquery is the query the rows are read from, with the session timeout it reads: the
-// parameters of {{ .ListedSession }}'s, so the two lists judge a session by one length.
-func ({{ .TenantSession }}) Subquery() (query string, params map[string]any) {
-	_, params = {{ .ListedSession }}{}.Subquery()
-
-	return {{ GoCamel .TenantSession }}Query, params
-}
 `
 
 	// identityTenantSessionNote is the paragraph a tenant's method that names a session
