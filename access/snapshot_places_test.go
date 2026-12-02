@@ -3,6 +3,11 @@ package access
 import (
 	"fmt"
 	"maps"
+
+	// math/rand/v2 draws the random policies from a seed printed on failure, so a failure can
+	// be run again: a reproducible test, not a secret, so the scan's crypto/rand advice does
+	// not apply here.
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -405,9 +410,9 @@ func Test_snapshot_rebuilt_random(t *testing.T) {
 	const rounds = 300
 	release := placesRelease()
 	defaults := placesDefaults(t, release)
-	seed := rand.Uint64() //nolint:gosec // a test's random policies, seeded so a failure can be run again
+	seed := rand.Uint64()
 	p := &placesPolicy{
-		rng: rand.New(rand.NewPCG(seed, 7)), //nolint:gosec // as above
+		rng: rand.New(rand.NewPCG(seed, 7)),
 		now: time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC),
 	}
 	rebuiltRounds := 0
@@ -429,10 +434,7 @@ func Test_snapshot_rebuilt_random(t *testing.T) {
 		moved := slices.SortedFunc(maps.Keys(changed), policy.CompareScopes)
 		at := p.now.Add(time.Duration(p.rng.IntN(30)) * time.Minute)
 
-		got, ok, err := cur.rebuilt(next, moved, defaults, release, placesAdministrators, at)
-		if err != nil {
-			t.Fatalf("seed %d round %d: rebuilt() error = %v", seed, round, err)
-		}
+		got, ok := cur.rebuilt(next, moved, defaults, release, placesAdministrators, at)
 		if !ok {
 			continue
 		}
@@ -672,10 +674,7 @@ func Test_snapshot_rebuilt(t *testing.T) {
 			next := changedSource(before, changed)
 			moved := slices.SortedFunc(maps.Keys(changed), policy.CompareScopes)
 
-			got, ok, err := cur.rebuilt(next, moved, defaults, release, placesAdministrators, at)
-			if err != nil {
-				t.Fatalf("rebuilt() error = %v", err)
-			}
+			got, ok := cur.rebuilt(next, moved, defaults, release, placesAdministrators, at)
 			if ok != tt.rebuilds {
 				t.Fatalf("rebuilt() answered a snapshot = %v, want %v", ok, tt.rebuilds)
 			}

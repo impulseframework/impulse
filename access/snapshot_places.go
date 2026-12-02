@@ -38,20 +38,20 @@ type compiledPlace struct {
 // compiled again.
 func (s *snapshot) rebuilt(
 	next *policySource, moved []accesstypes.PolicyScope, defaults *defaultRoles, collection PermissionCollection, administrators []accesstypes.Role, now time.Time,
-) (*snapshot, bool, error) {
+) (*snapshot, bool) {
 	if s.source == nil || !s.holdsAt(now) {
-		return nil, false, nil
+		return nil, false
 	}
 	places := s.placesToCompile(next, moved)
 	if slices.ContainsFunc(places, accesstypes.PolicyScope.IsEveryDomain) {
-		return nil, false, nil
+		return nil, false
 	}
 
 	compiled := make(map[accesstypes.PolicyScope]*compiledPlace, len(places))
 	for _, place := range places {
 		part, ok := s.compilePlace(next, place, defaults, collection, administrators, now)
 		if !ok {
-			return nil, false, nil
+			return nil, false
 		}
 		compiled[place] = part
 	}
@@ -105,7 +105,7 @@ func (s *snapshot) rebuilt(
 	}
 	sortFindings(rebuilt.findings)
 
-	return &rebuilt, true, nil
+	return &rebuilt, true
 }
 
 // placesToCompile answers the places a change compiles again, sorted: the places moved,
@@ -256,9 +256,10 @@ func (s *snapshot) compilePlace(
 	customs, storeGrants, findings := definedRoles(records, defaults)
 	var released []policy.Grant
 	if place.IsGlobal() {
-		for _, g := range defaults.allGrants() {
-			if g.Scope.IsGlobal() {
-				released = append(released, g)
+		all := defaults.allGrants()
+		for i := range all {
+			if all[i].Scope.IsGlobal() {
+				released = append(released, all[i])
 			}
 		}
 	}
@@ -324,16 +325,18 @@ func (s *snapshot) known(released, stored []policy.Grant, collection PermissionC
 	}
 
 	kept = make([]policy.Grant, 0, len(released)+len(stored))
-	for i, g := range slices.Concat(released, stored) {
-		if reason := rule.unusable(&g, i >= len(released), parse); reason != nil {
-			skipped = append(skipped, newSkippedGrant(&g, reason))
+	all := slices.Concat(released, stored)
+	for i := range all {
+		g := &all[i]
+		if reason := rule.unusable(g, i >= len(released), parse); reason != nil {
+			skipped = append(skipped, newSkippedGrant(g, reason))
 
 			continue
 		}
-		if !s.holdsNames(&g) {
+		if !s.holdsNames(g) {
 			return nil, nil, false
 		}
-		kept = append(kept, g)
+		kept = append(kept, *g)
 	}
 
 	return kept, skipped, true

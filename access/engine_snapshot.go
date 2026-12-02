@@ -667,11 +667,7 @@ func (s *snapshotEngine) reload(ctx context.Context) error {
 func (s *snapshotEngine) compiled(cur *snapshot, source *policySource, changes *policy.Changes, now time.Time) (*snapshot, error) {
 	if cur != nil && !changes.Whole {
 		moved := slices.SortedFunc(maps.Keys(changes.Places), policy.CompareScopes)
-		snap, ok, err := cur.rebuilt(source, moved, s.defaults, s.collection, s.tenantAdministrators, now)
-		if err != nil {
-			return nil, errors.Wrap(err, "snapshot.rebuilt()")
-		}
-		if ok {
+		if snap, ok := cur.rebuilt(source, moved, s.defaults, s.collection, s.tenantAdministrators, now); ok {
 			return snap, nil
 		}
 	}

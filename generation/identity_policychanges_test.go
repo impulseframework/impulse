@@ -18,7 +18,7 @@ import (
 // holds write the place their row names; a group and a person's place in it where the
 // group is kept; a role on a record its record's tenant. A group's delete writes every
 // place the group has a row in, before the delete is buffered.
-func Test_prepareIdentity_policyChanges(t *testing.T) {
+func Test_prepareIdentity_policyChanges(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
 	if !ownProcess(t) {
 		return
 	}
@@ -134,7 +134,7 @@ func Test_prepareIdentity_policyChanges(t *testing.T) {
 // whole: a function that buffers a patch of a permission table writes a place's row of
 // the table of changes, through one of the four writes. A patch of the domain users, the
 // table of changes or a table outside the permission store is not held to it.
-func Test_prepareIdentity_policyChanges_everyWrite(t *testing.T) {
+func Test_prepareIdentity_policyChanges_everyWrite(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
 	if !ownProcess(t) {
 		return
 	}

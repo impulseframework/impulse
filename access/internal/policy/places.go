@@ -60,13 +60,13 @@ func ByPlace(records *Records) map[accesstypes.PolicyScope]*Records {
 		return held
 	}
 
-	for _, grant := range records.Grants {
-		held := at(grant.Scope)
-		held.Grants = append(held.Grants, grant)
+	for i := range records.Grants {
+		held := at(records.Grants[i].Scope)
+		held.Grants = append(held.Grants, records.Grants[i])
 	}
-	for _, membership := range records.Memberships {
-		held := at(membership.Scope)
-		held.Memberships = append(held.Memberships, membership)
+	for i := range records.Memberships {
+		held := at(records.Memberships[i].Scope)
+		held.Memberships = append(held.Memberships, records.Memberships[i])
 	}
 	for _, role := range records.Roles {
 		held := at(role.Scope)
@@ -86,9 +86,9 @@ func ByPlace(records *Records) map[accesstypes.PolicyScope]*Records {
 		held := at(where)
 		held.GroupMembers = append(held.GroupMembers, member)
 	}
-	for _, membership := range records.RecordMemberships {
-		held := at(RecordPlace(membership.Scope))
-		held.RecordMemberships = append(held.RecordMemberships, membership)
+	for i := range records.RecordMemberships {
+		held := at(RecordPlace(records.RecordMemberships[i].Scope))
+		held.RecordMemberships = append(held.RecordMemberships, records.RecordMemberships[i])
 	}
 
 	return places

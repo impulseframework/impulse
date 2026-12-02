@@ -63,7 +63,7 @@ type policyChangeStep struct {
 func RunPolicyChanges(t *testing.T, store PolicyChangesStore) {
 	t.Helper()
 
-	steps := policyChangeSteps(store, newPeriods())
+	steps := policyChangeSteps(store)
 	t.Run("the table names every write", func(t *testing.T) { runPolicyChangesNamesEveryWrite(t, steps) })
 	t.Run("every write", func(t *testing.T) { runPolicyChangesSteps(t, store, steps) })
 	t.Run("one place", func(t *testing.T) { runPolicyChangesOnePlace(t, store) })
@@ -79,64 +79,33 @@ func RunPolicyChanges(t *testing.T, store PolicyChangesStore) {
 // kind of place and on records; roles on records given and taken one by one and together;
 // and each group deleted while it holds members, roles in two tenants and a role on a
 // record.
-func policyChangeSteps(store PolicyChangesStore, p periods) []policyChangeStep {
-	app, crew := pcAppGroup.ID, pcTenantGroup.ID
-	deleteRole := func(scope accesstypes.PolicyScope, role accesstypes.Role) func(ctx context.Context) error {
-		return func(ctx context.Context) error {
-			deleted, err := store.DeleteRole(ctx, scope, role)
-			if err == nil && !deleted {
-				return errors.Newf("DeleteRole(%s, %q) deleted no row", scope, role)
-			}
+func policyChangeSteps(store PolicyChangesStore) []policyChangeStep {
+	w := &policyChangeWrites{store: store, p: newPeriods()}
 
-			return err
-		}
-	}
-	deleteGroup := func(group accesstypes.Group) func(ctx context.Context) error {
-		return func(ctx context.Context) error {
-			deleted, err := store.DeleteGroup(ctx, group)
-			if err == nil && !deleted {
-				return errors.Newf("DeleteGroup(%s) deleted no group", group)
-			}
+	return slices.Concat(w.roleSteps(), w.groupSteps(), w.recordSteps(), w.groupDeleteSteps())
+}
 
-			return err
-		}
-	}
-	insertGroup := func(group *policy.GroupRow) func(ctx context.Context) error {
-		return func(ctx context.Context) error {
-			taken, err := store.InsertGroup(ctx, group)
-			if err == nil && taken {
-				return errors.Newf("InsertGroup(%s) found the group taken", group.ID)
-			}
+// policyChangeWrites makes the steps of the sequence over one store: a section of the
+// sequence each, and a step each for the writes the sequence makes more than twice.
+type policyChangeWrites struct {
+	store PolicyChangesStore
+	p     periods
+}
 
-			return err
-		}
-	}
+// roleSteps gives and takes a person's role in each kind of place, then makes a custom role
+// in a tenant, grants to it in every way, gives it, takes it and deletes it.
+func (w *policyChangeWrites) roleSteps() []policyChangeStep {
+	store, p := w.store, w.p
 
 	return []policyChangeStep{
-		{"InsertUserRole", "a person's role given in the whole application", func(ctx context.Context) error {
-			return store.InsertUserRole(ctx, globalScope, alice, chief, accesstypes.Period{}, "", nil)
-		}},
-		{"InsertUserRole", "a person's role given in every tenant", func(ctx context.Context) error {
-			return store.InsertUserRole(ctx, everyDomain, alice, chief, accesstypes.Period{}, "", nil)
-		}},
-		{"InsertUserRole", "a person's role given in a tenant", func(ctx context.Context) error {
-			return store.InsertUserRole(ctx, tenant1, alice, chief, accesstypes.Period{}, "", nil)
-		}},
-		{"InsertUserRole", "a period replaced on a role already held", func(ctx context.Context) error {
-			return store.InsertUserRole(ctx, tenant1, alice, chief, p.current, "", nil)
-		}},
-		{"DeleteUserRole", "a person's role taken in the whole application", func(ctx context.Context) error {
-			return store.DeleteUserRole(ctx, globalScope, alice, chief, nil)
-		}},
-		{"DeleteUserRole", "a person's role taken in every tenant", func(ctx context.Context) error {
-			return store.DeleteUserRole(ctx, everyDomain, alice, chief, nil)
-		}},
-		{"DeleteUserRole", "a person's role taken in a tenant", func(ctx context.Context) error {
-			return store.DeleteUserRole(ctx, tenant1, alice, chief, nil)
-		}},
-		{"InsertRole", "a custom role made in a tenant", func(ctx context.Context) error {
-			return store.InsertRole(ctx, tenant1, editor, editorDescription)
-		}},
+		w.insertUserRole("a person's role given in the whole application", globalScope, accesstypes.Period{}),
+		w.insertUserRole("a person's role given in every tenant", everyDomain, accesstypes.Period{}),
+		w.insertUserRole("a person's role given in a tenant", tenant1, accesstypes.Period{}),
+		w.insertUserRole("a period replaced on a role already held", tenant1, p.current),
+		w.deleteUserRole("a person's role taken in the whole application", globalScope, alice, chief),
+		w.deleteUserRole("a person's role taken in every tenant", everyDomain, alice, chief),
+		w.deleteUserRole("a person's role taken in a tenant", tenant1, alice, chief),
+		w.insertRole("a custom role made in a tenant", tenant1, editor, editorDescription),
 		{"InsertGrant", "a grant to the custom role", func(ctx context.Context) error {
 			return store.InsertGrant(ctx, tenant1, editor, readPerm, widgets, "", "")
 		}},
@@ -160,22 +129,33 @@ func policyChangeSteps(store PolicyChangesStore, p periods) []policyChangeStep {
 		{"InsertCustomUserRole", "the custom role given", func(ctx context.Context) error {
 			return store.InsertCustomUserRole(ctx, tenant1, bob, editor, accesstypes.Period{}, "", nil)
 		}},
-		{"DeleteUserRole", "the custom role taken", func(ctx context.Context) error {
-			return store.DeleteUserRole(ctx, tenant1, bob, editor, nil)
-		}},
-		{"DeleteRole", "the custom role deleted", deleteRole(tenant1, editor)},
-		{"InsertRole", "a custom role of every tenant made", func(ctx context.Context) error {
-			return store.InsertRole(ctx, everyDomain, viewer, viewerDescription)
-		}},
-		{"InsertGroup", "a group kept for the whole application made", insertGroup(&pcAppGroup)},
-		{"InsertGroup", "a group kept in a tenant made", insertGroup(&pcTenantGroup)},
+		w.deleteUserRole("the custom role taken", tenant1, bob, editor),
+		w.deleteRole("the custom role deleted", tenant1, editor),
+	}
+}
+
+// groupSteps makes a custom role of every tenant, held with an ended period in one tenant by
+// a person and by a group, and deletes it; and makes a group kept for the whole application
+// and one kept in a tenant, describes one, puts members in and out, and gives and takes the
+// groups' roles in each kind of place.
+func (w *policyChangeWrites) groupSteps() []policyChangeStep {
+	store, p := w.store, w.p
+	app, crew := pcAppGroup.ID, pcTenantGroup.ID
+
+	return []policyChangeStep{
+		w.insertRole("a custom role of every tenant made", everyDomain, viewer, viewerDescription),
+		w.insertGroup("a group kept for the whole application made", &pcAppGroup),
+		w.insertGroup("a group kept in a tenant made", &pcTenantGroup),
 		{"SetGroupDescription", "a group described", func(ctx context.Context) error {
 			found, err := store.SetGroupDescription(ctx, app, "Everyone the application employs.")
-			if err == nil && !found {
+			if err != nil {
+				return errors.Wrap(err, "access.Store.SetGroupDescription()")
+			}
+			if !found {
 				return errors.Newf("SetGroupDescription(%s) found no group", app)
 			}
 
-			return err
+			return nil
 		}},
 		{"InsertCustomUserRole", "the role of every tenant held with an ended period in one tenant by a person", func(ctx context.Context) error {
 			return store.InsertCustomUserRole(ctx, tenant2, carol, viewer, p.ended, "", nil)
@@ -183,40 +163,36 @@ func policyChangeSteps(store PolicyChangesStore, p periods) []policyChangeStep {
 		{"InsertCustomGroupRole", "the role of every tenant held with an ended period in one tenant by a group", func(ctx context.Context) error {
 			return store.InsertCustomGroupRole(ctx, app, tenant3, viewer, p.ended)
 		}},
-		{"DeleteRole", "the role of every tenant deleted with its ended holdings in one tenant", deleteRole(everyDomain, viewer)},
-		{"InsertGroupMember", "a member in a group kept for the whole application", func(ctx context.Context) error {
-			return store.InsertGroupMember(ctx, app, alice, accesstypes.Period{})
-		}},
-		{"InsertGroupMember", "a member in a group kept in a tenant", func(ctx context.Context) error {
-			return store.InsertGroupMember(ctx, crew, bob, p.current)
-		}},
+		w.deleteRole("the role of every tenant deleted with its ended holdings in one tenant", everyDomain, viewer),
+		w.insertGroupMember("a member in a group kept for the whole application", app, alice, accesstypes.Period{}),
+		w.insertGroupMember("a member in a group kept in a tenant", crew, bob, p.current),
 		{"DeleteGroupMember", "a member out", func(ctx context.Context) error {
 			return store.DeleteGroupMember(ctx, app, alice)
 		}},
-		{"InsertGroupRole", "a group's role in a tenant", func(ctx context.Context) error {
-			return store.InsertGroupRole(ctx, app, tenant1, chief, accesstypes.Period{})
-		}},
-		{"InsertGroupRole", "a group's role in every tenant", func(ctx context.Context) error {
-			return store.InsertGroupRole(ctx, app, everyDomain, chief, accesstypes.Period{})
-		}},
-		{"InsertGroupRole", "a group's role in the whole application", func(ctx context.Context) error {
-			return store.InsertGroupRole(ctx, app, globalScope, chief, accesstypes.Period{})
-		}},
-		{"InsertRole", "a custom role made in the second tenant", func(ctx context.Context) error {
-			return store.InsertRole(ctx, tenant2, editor, editorDescription)
-		}},
+		w.insertGroupRole("a group's role in a tenant", app, tenant1, accesstypes.Period{}),
+		w.insertGroupRole("a group's role in every tenant", app, everyDomain, accesstypes.Period{}),
+		w.insertGroupRole("a group's role in the whole application", app, globalScope, accesstypes.Period{}),
+		w.insertRole("a custom role made in the second tenant", tenant2, editor, editorDescription),
 		{"InsertCustomGroupRole", "the custom role given to the tenant's group", func(ctx context.Context) error {
 			return store.InsertCustomGroupRole(ctx, crew, tenant2, editor, accesstypes.Period{})
 		}},
 		{"DeleteGroupRole", "a group's role taken", func(ctx context.Context) error {
 			return store.DeleteGroupRole(ctx, app, globalScope, chief)
 		}},
+	}
+}
+
+// recordSteps gives and takes roles on records one by one, a person's and a group's, and
+// deletes a record's roles together.
+func (w *policyChangeWrites) recordSteps() []policyChangeStep {
+	store, p := w.store, w.p
+	app, crew := pcAppGroup.ID, pcTenantGroup.ID
+
+	return []policyChangeStep{
 		{"InsertRecordUserRole", "a person's role on a record", func(ctx context.Context) error {
 			return store.InsertRecordUserRole(ctx, pcRecord1, alice, chief, accesstypes.Period{})
 		}},
-		{"InsertRecordGroupRole", "a group's role on a record", func(ctx context.Context) error {
-			return store.InsertRecordGroupRole(ctx, app, pcRecord1, chief, accesstypes.Period{})
-		}},
+		w.insertRecordGroupRole("a group's role on a record", app, pcRecord1),
 		{"DeleteRecordUserRole", "a person's role on a record taken", func(ctx context.Context) error {
 			return store.DeleteRecordUserRole(ctx, pcRecord1, alice, chief)
 		}},
@@ -226,30 +202,116 @@ func policyChangeSteps(store PolicyChangesStore, p periods) []policyChangeStep {
 		{"InsertRecordUserRole", "a person's role on the second tenant's record", func(ctx context.Context) error {
 			return store.InsertRecordUserRole(ctx, pcRecord2, carol, chief, p.current)
 		}},
-		{"InsertRecordGroupRole", "the tenant's group's role on its record", func(ctx context.Context) error {
-			return store.InsertRecordGroupRole(ctx, crew, pcRecord2, chief, accesstypes.Period{})
-		}},
+		w.insertRecordGroupRole("the tenant's group's role on its record", crew, pcRecord2),
 		{"DeleteRecordRoles", "the record's roles deleted together", func(ctx context.Context) error {
 			return store.DeleteRecordRoles(ctx, pcRecord2)
 		}},
-		{"InsertGroupMember", "a member in the group kept for the whole application again", func(ctx context.Context) error {
-			return store.InsertGroupMember(ctx, app, alice, accesstypes.Period{})
-		}},
-		{"InsertGroupRole", "the group's role in a second tenant", func(ctx context.Context) error {
-			return store.InsertGroupRole(ctx, app, tenant2, chief, p.upcoming)
-		}},
-		{"InsertRecordGroupRole", "the group's role on a record of a third tenant", func(ctx context.Context) error {
-			return store.InsertRecordGroupRole(ctx, app, pcRecord3, chief, accesstypes.Period{})
-		}},
-		{"DeleteGroup", "the group kept for the whole application deleted with its members and roles", deleteGroup(app)},
-		{"InsertGroupRole", "the tenant's group's role in another tenant", func(ctx context.Context) error {
-			return store.InsertGroupRole(ctx, crew, tenant1, chief, accesstypes.Period{})
-		}},
-		{"InsertRecordGroupRole", "the tenant's group's role on a record of a third tenant", func(ctx context.Context) error {
-			return store.InsertRecordGroupRole(ctx, crew, pcRecord3, chief, accesstypes.Period{})
-		}},
-		{"DeleteGroup", "the group kept in a tenant deleted with its members and roles", deleteGroup(crew)},
 	}
+}
+
+// groupDeleteSteps deletes each group while it holds members, roles in two tenants and a
+// role on a record.
+func (w *policyChangeWrites) groupDeleteSteps() []policyChangeStep {
+	app, crew := pcAppGroup.ID, pcTenantGroup.ID
+
+	return []policyChangeStep{
+		w.insertGroupMember("a member in the group kept for the whole application again", app, alice, accesstypes.Period{}),
+		w.insertGroupRole("the group's role in a second tenant", app, tenant2, w.p.upcoming),
+		w.insertRecordGroupRole("the group's role on a record of a third tenant", app, pcRecord3),
+		w.deleteGroup("the group kept for the whole application deleted with its members and roles", app),
+		w.insertGroupRole("the tenant's group's role in another tenant", crew, tenant1, accesstypes.Period{}),
+		w.insertRecordGroupRole("the tenant's group's role on a record of a third tenant", crew, pcRecord3),
+		w.deleteGroup("the group kept in a tenant deleted with its members and roles", crew),
+	}
+}
+
+// insertUserRole is the step that gives alice the role chief in scope for period.
+func (w *policyChangeWrites) insertUserRole(what string, scope accesstypes.PolicyScope, period accesstypes.Period) policyChangeStep {
+	return policyChangeStep{"InsertUserRole", what, func(ctx context.Context) error {
+		return w.store.InsertUserRole(ctx, scope, alice, chief, period, "", nil)
+	}}
+}
+
+// deleteUserRole is the step that takes user's role in scope.
+func (w *policyChangeWrites) deleteUserRole(what string, scope accesstypes.PolicyScope, user accesstypes.User, role accesstypes.Role) policyChangeStep {
+	return policyChangeStep{"DeleteUserRole", what, func(ctx context.Context) error {
+		return w.store.DeleteUserRole(ctx, scope, user, role, nil)
+	}}
+}
+
+// insertRole is the step that makes the custom role in scope.
+func (w *policyChangeWrites) insertRole(what string, scope accesstypes.PolicyScope, role accesstypes.Role, description string) policyChangeStep {
+	return policyChangeStep{"InsertRole", what, func(ctx context.Context) error {
+		return w.store.InsertRole(ctx, scope, role, description)
+	}}
+}
+
+// deleteRole is the step that deletes the custom role in scope, failing where it deleted no
+// row.
+func (w *policyChangeWrites) deleteRole(what string, scope accesstypes.PolicyScope, role accesstypes.Role) policyChangeStep {
+	return policyChangeStep{"DeleteRole", what, func(ctx context.Context) error {
+		deleted, err := w.store.DeleteRole(ctx, scope, role)
+		if err != nil {
+			return errors.Wrap(err, "access.Store.DeleteRole()")
+		}
+		if !deleted {
+			return errors.Newf("DeleteRole(%s, %q) deleted no row", scope, role)
+		}
+
+		return nil
+	}}
+}
+
+// insertGroup is the step that makes group, failing where it found the group taken.
+func (w *policyChangeWrites) insertGroup(what string, group *policy.GroupRow) policyChangeStep {
+	return policyChangeStep{"InsertGroup", what, func(ctx context.Context) error {
+		taken, err := w.store.InsertGroup(ctx, group)
+		if err != nil {
+			return errors.Wrap(err, "access.Store.InsertGroup()")
+		}
+		if taken {
+			return errors.Newf("InsertGroup(%s) found the group taken", group.ID)
+		}
+
+		return nil
+	}}
+}
+
+// deleteGroup is the step that deletes group, failing where it deleted no group.
+func (w *policyChangeWrites) deleteGroup(what string, group accesstypes.Group) policyChangeStep {
+	return policyChangeStep{"DeleteGroup", what, func(ctx context.Context) error {
+		deleted, err := w.store.DeleteGroup(ctx, group)
+		if err != nil {
+			return errors.Wrap(err, "access.Store.DeleteGroup()")
+		}
+		if !deleted {
+			return errors.Newf("DeleteGroup(%s) deleted no group", group)
+		}
+
+		return nil
+	}}
+}
+
+// insertGroupMember is the step that puts user in group for period.
+func (w *policyChangeWrites) insertGroupMember(what string, group accesstypes.Group, user accesstypes.User, period accesstypes.Period) policyChangeStep {
+	return policyChangeStep{"InsertGroupMember", what, func(ctx context.Context) error {
+		return w.store.InsertGroupMember(ctx, group, user, period)
+	}}
+}
+
+// insertGroupRole is the step that gives group the role chief in scope for period.
+func (w *policyChangeWrites) insertGroupRole(what string, group accesstypes.Group, scope accesstypes.PolicyScope, period accesstypes.Period) policyChangeStep {
+	return policyChangeStep{"InsertGroupRole", what, func(ctx context.Context) error {
+		return w.store.InsertGroupRole(ctx, group, scope, chief, period)
+	}}
+}
+
+// insertRecordGroupRole is the step that gives group the role chief on the record at, with
+// no period.
+func (w *policyChangeWrites) insertRecordGroupRole(what string, group accesstypes.Group, at accesstypes.RecordScope) policyChangeStep {
+	return policyChangeStep{"InsertRecordGroupRole", what, func(ctx context.Context) error {
+		return w.store.InsertRecordGroupRole(ctx, group, at, chief, accesstypes.Period{})
+	}}
 }
 
 // runPolicyChangesNamesEveryWrite fails for a write of access.Store the sequence does not
@@ -257,21 +319,25 @@ func policyChangeSteps(store PolicyChangesStore, p periods) []policyChangeStep {
 func runPolicyChangesNamesEveryWrite(t *testing.T, steps []policyChangeStep) {
 	t.Helper()
 
-	stores := reflect.TypeFor[access.Store]()
 	named := make(map[string]bool, len(steps))
 	for _, step := range steps {
-		if _, ok := stores.MethodByName(step.write); !ok {
-			t.Errorf("the step %q names %s, which is not a method of access.Store", step.what, step.write)
-		}
 		named[step.write] = true
 	}
+	stores := reflect.TypeFor[access.Store]()
+	methods := make(map[string]bool, stores.NumMethod())
 	for i := range stores.NumMethod() {
 		name := stores.Method(i).Name
+		methods[name] = true
 		if !slices.ContainsFunc(writePrefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
 			continue
 		}
 		if !named[name] {
 			t.Errorf("the write %s is not in the table of RunPolicyChanges", name)
+		}
+	}
+	for _, step := range steps {
+		if !methods[step.write] {
+			t.Errorf("the step %q names %s, which is not a method of access.Store", step.what, step.write)
 		}
 	}
 }

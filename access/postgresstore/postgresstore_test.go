@@ -321,17 +321,20 @@ func TestStore_policyChanged_isLaterEachTime(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	store, database := prepareStore(ctx, t)
+	store, _ := prepareStore(ctx, t)
 	tenant := accesstypes.DomainPolicyScope("acme")
-	read := `select "ChangedAt" from ` + store.names.policyChanges + ` where "Kind" = 'domain' and "Axis" = '' and "DomainId" = 'acme'`
 	var last time.Time
 	for i := range 20 {
 		if err := store.InsertUserRole(ctx, tenant, "maria", "Editor", accesstypes.Period{}, "", nil); err != nil {
 			t.Fatalf("write %d: InsertUserRole() error = %v", i, err)
 		}
-		var at time.Time
-		if err := database.Pool.QueryRow(ctx, read).Scan(&at); err != nil {
-			t.Fatalf("write %d: read the changed row: %v", i, err)
+		changes, err := store.ReadPolicyChanges(ctx, nil)
+		if err != nil {
+			t.Fatalf("write %d: ReadPolicyChanges() error = %v", i, err)
+		}
+		at, ok := changes.Changed[tenant]
+		if !ok {
+			t.Fatalf("write %d: the table of changes holds no row of %s", i, tenant)
 		}
 		if !at.After(last) {
 			t.Fatalf("write %d: the changed row holds %s, want later than %s", i, at, last)

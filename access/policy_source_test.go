@@ -99,7 +99,7 @@ func Test_policySource_with(t *testing.T) {
 	if source.records().Hash() != records.Hash() {
 		t.Error("records() does not join the rows ReadPolicy gives")
 	}
-	if source.records() != source.records() {
+	if first, again := source.records(), source.records(); first != again {
 		t.Error("records() joined the rows again: they are joined once and kept")
 	}
 }
