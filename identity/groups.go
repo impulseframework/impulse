@@ -61,8 +61,12 @@ type GroupStore interface {
 	// @deleteToken, it takes them on code's word, every remove asking everything again
 	// (resource.PatchSet.DeleteEverythingUnder). It answers the rows one remove deleted (nil
 	// where the group went), and is not armed against a caller: the members and the roles
-	// are taken trusted.
-	DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error)
+	// are taken trusted. leaving is what the caller buffers beside the delete in the remove
+	// that takes the group's row, in mutations. The store adds what its own rows of the
+	// table of changes cost, one for each place the group has a row in
+	// (TenantDeleteCosts.PolicyChange), and every remove leaves the sum unspent
+	// (resource.PatchSet.DeleteLeaving).
+	DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error)
 	// DeleteGroupWithTenant buffers the delete of a group that goes with its tenant: its
 	// members and the roles it holds with it, and nothing of the application's. The
 	// tenant's delete takes the application's rows under the tenant itself, on its one
@@ -210,7 +214,8 @@ func (m *Manager) DescribeGroup(ctx context.Context, txn resource.ReadWriteTrans
 // where the group had more under it than one remove holds (nil once the group is gone). The
 // remove that deletes the group's own row writes the row of its removal, done to the group
 // by its name, in the tenant it is kept in; a remove that leaves the group standing writes
-// none, and its members and roles have no row of their own.
+// none, and its members and roles have no row of their own. Every remove leaves room for
+// that row, which the rule writes in the remove that takes the group's row.
 func (m *Manager) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -259,12 +264,19 @@ func (m *Manager) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransac
 			return nil, err
 		}
 	}
-	left, err := m.store.DeleteGroup(ctx, txn, groupID, everythingUnder)
+	// The row of the group's removal is built and filled before the delete, so every
+	// remove leaves room for it: the remove that takes the group's row writes it.
+	removed := groupRecord(auditlog.ActGroupRemoved, groupID, group.Name, groupTenant(group.Kind, group.Axis, group.Domain))
+	m.fill(ctx, removed)
+	room, err := auditRecordMutations(removed)
+	if err != nil {
+		return nil, err
+	}
+	left, err := m.store.DeleteGroup(ctx, txn, groupID, everythingUnder, room)
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.DeleteGroup()")
 	}
 	if left == nil {
-		removed := groupRecord(auditlog.ActGroupRemoved, groupID, group.Name, groupTenant(group.Kind, group.Axis, group.Domain))
 		if err := m.record(ctx, txn, removed); err != nil {
 			return nil, err
 		}
@@ -758,20 +770,17 @@ func (m *Manager) holds(ctx context.Context, txn resource.ReadWriteTransaction, 
 
 // removeGroupPlaces buffers the removal of every place in a group the person has, for an
 // account that goes: a place left behind would keep its group from ever being deleted.
-// It reports whether the person was in a group. A place goes with the account and has no
-// row of the audit log of its own: the account's delete is the row.
-func (m *Manager) removeGroupPlaces(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) (bool, error) {
-	places, err := m.store.UserGroups(ctx, txn, userID)
-	if err != nil {
-		return false, errors.Wrap(err, "identity.Store.UserGroups()")
-	}
+// The places are those read before the account's delete was buffered
+// (Manager.accountRoom); it reads nothing. A place goes with the account and has no row of
+// the audit log of its own: the account's delete is the row.
+func (m *Manager) removeGroupPlaces(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID, places []GroupPlace) error {
 	for _, place := range places {
 		if err := m.store.DeleteGroupMember(ctx, txn, &access.GroupMemberKey{Group: GroupID(place.ID), User: User(userID)}); err != nil {
-			return false, errors.Wrap(err, "identity.Store.DeleteGroupMember()")
+			return errors.Wrap(err, "identity.Store.DeleteGroupMember()")
 		}
 	}
 
-	return len(places) > 0, nil
+	return nil
 }
 
 // requireTenantGroup reads a group of the tenant, or answers NotFound: a group kept

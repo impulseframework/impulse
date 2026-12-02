@@ -247,7 +247,7 @@ func (store) DescribeGroup(ctx context.Context, txn resource.ReadWriteTransactio
 	return nil
 }
 
-func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	// The group's delete takes its members and its roles (its @deleteCascade), and the
 	// application's rows that go with it (@deletedWith), and is handed the group's rows of
 	// {{ .Policy.DomainUsers }} (groupDomainUsers). The patch is not armed against a
@@ -256,11 +256,13 @@ func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransactio
 	// request's caller. In a person's request the delete is that person's (deletedBy): a
 	// row it takes that keeps a change history records its delete as theirs. Each call, one
 	// for each remove, first writes the row of {{ .Policy.PolicyChanges }} of every place
-	// the group has a row in (policyChangedOfGroup).
-	if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
+	// the group has a row in (policyChangedOfGroup). The delete leaves room for those rows,
+	// and for what the rule that called writes beside the delete (leaving).
+	places, err := s.policyChangedOfGroup(ctx, txn, id)
+	if err != nil {
 		return nil, err
 	}
-	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).DeleteAlso(groupDomainUsers{id: id})
+	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).DeleteAlso(groupDomainUsers{id: id}).Leaving(leaving + places*s.DeleteCosts().PolicyChange)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
@@ -283,12 +285,13 @@ func (s store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWrite
 	// the groups: the group's delete takes its members and its roles, and its rows of
 	// {{ .Policy.DomainUsers }} (groupDomainUsers), and leaves the application's rows out.
 	// Each call first writes the row of {{ .Policy.PolicyChanges }} of every place the
-	// group has a row in (policyChangedOfGroup).
+	// group has a row in (policyChangedOfGroup). It leaves no room for them: the tenant's
+	// delete counts them in the group's cost.
 	{{- if .KeepsRecordGroupRoles }}
 	// Its roles on records keep a change history, which records their delete as the
 	// request's person's (deletedBy).
 	{{- end }}
-	if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
+	if _, err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
 		return nil, err
 	}
 	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})
@@ -615,7 +618,7 @@ func (store) DescribeGroup(context.Context, resource.ReadWriteTransaction, impul
 	return errNoGroups
 }
 
-func (store) DeleteGroup(context.Context, resource.ReadWriteTransaction, impulse.UUID, bool) (*resource.DeleteLeft, error) {
+func (store) DeleteGroup(context.Context, resource.ReadWriteTransaction, impulse.UUID, bool, int) (*resource.DeleteLeft, error) {
 	return nil, errNoGroups
 }
 

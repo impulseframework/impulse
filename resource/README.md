@@ -1956,6 +1956,15 @@ with nothing gone where it cannot be made whole:
   (`resource.DeleteMutationLimit`), and a remove stops one in a hundred short of that: the
   count is exact for every write the library knows of, and the 800 kept back are a margin,
   so that a remove still commits where the count missed a write.
+- `DeleteLeaving(n)` leaves n mutations of every remove unspent, for rows your code buffers
+  beside the delete in the same transaction (`Leaving(n)` on a generated delete patch). A
+  delete counts only what it buffers itself: without the room, a remove it filled goes over
+  Spanner's limit by those rows, and the commit fails the same way each time it is tried.
+  The library's deletes of a group and of an account leave room this way: a group's for
+  the rows that say its places changed and for its row of the audit log; an account's for
+  the roles, the places in groups, the identity links and the ended sessions its last
+  remove takes with the account, for what the database removes with the account's row,
+  and for its row of the audit log.
 - A row is under a record of a tenant only where it is that tenant's. For a kind whose
   rows are a tenant's (`@domain`), each statement reads the rows of the record's own tenant
   alone: the tenant the record's key holds (the tenant record, or a record keyed by its

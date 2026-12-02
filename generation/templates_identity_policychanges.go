@@ -108,21 +108,23 @@ func (s store) policyChangedWhereKept(ctx context.Context, txn resource.ReadWrit
 // group has a row in, each place once: where it is kept, each place it holds a role in
 {{- if .KeepsRecordGroupRoles }}, and the tenant of each record it holds a role on{{ end }}.
 // The group's delete calls it in every remove, before the delete is buffered, so each
-// remove writes the rows of the places whose rows it may take. The remove's size does not
-// count them, as it does not count the record of the act the rule writes in the last
-// remove: a group kept in a tenant writes one, and a group kept for the whole application
-// one for each place it holds a role in. A group that is gone writes none.
-func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) error {
+// remove writes the rows of the places whose rows it may take. The delete does not count
+// them: the group's own delete leaves room for them in every remove, by the number this
+// answers (DeleteGroup), and a tenant's delete counts them in the group's cost
+// (DeleteGroupWithTenant). A group kept in a tenant writes one, and a group kept for the
+// whole application one for each place it holds a role in. A group that is gone writes
+// none and answers none.
+func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (int, error) {
 	group, found, err := s.Group(ctx, txn, id)
 	if err != nil || !found {
-		return err
+		return 0, err
 	}
 	type place struct{ kind, axis, domain string }
 	places := make([]place, 0, 1)
 	places = append(places, place{kind: group.Kind, axis: group.Axis, domain: group.Domain})
 	roles, err := s.GroupRoles(ctx, txn, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, role := range roles {
 		places = append(places, place{kind: role.Kind, axis: role.Axis, domain: role.Domain})
@@ -135,7 +137,7 @@ func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteT
 		Where({{ .ResourcesPackage }}.New{{ .RecordGroupRole }}QueryClause().GroupID().Equal(id))
 	for row, err := range held.List(ctx, txn) {
 		if err != nil {
-			return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .RecordGroupRole }}Query.List()")
+			return 0, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .RecordGroupRole }}Query.List()")
 		}
 		tenant := access.NewMembershipKey(accesstypes.DomainPolicyScope(accesstypes.Domain(row.Data.DomainID)), "", "")
 		places = append(places, place{kind: tenant.Kind, axis: row.Data.Axis, domain: tenant.Domain})
@@ -148,11 +150,11 @@ func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteT
 		}
 		written[at] = true
 		if err := policyChanged(ctx, txn, at.kind, at.axis, at.domain); err != nil {
-			return err
+			return 0, err
 		}
 	}
 
-	return nil
+	return len(written), nil
 }
 {{- end }}
 {{ end }}`

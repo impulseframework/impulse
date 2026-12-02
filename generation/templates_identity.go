@@ -1452,12 +1452,12 @@ func deletedBy(ctx context.Context) []eventsource.EventSource {
 	return []eventsource.EventSource{eventsource.UserEvent(ctx)}
 }
 
-func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	// The row's delete takes the application's rows that go with the account
 	// (@deletedWith), where it is told to. In a person's request the delete is that
 	// person's (deletedBy): a row it takes that keeps a change history records its
 	// delete as theirs.
-	patch := {{ .ResourcesPackage }}.New{{ .User }}DeletePatch(id)
+	patch := {{ .ResourcesPackage }}.New{{ .User }}DeletePatch(id).Leaving(leaving)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove

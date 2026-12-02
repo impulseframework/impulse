@@ -2121,7 +2121,8 @@ const tokenWriteMutations = 2
 
 // removeSize is the most mutations one remove of the delete the patch carries holds: the
 // size a test set (deleteRemoveSize), or DeleteRemoveSize where none was set, less the
-// token's write where the delete goes on a token (onToken).
+// token's write where the delete goes on a token (onToken), and less the room the delete
+// was told to leave (DeleteLeaving), where that is above zero.
 func (p *PatchSet[Resource]) removeSize(onToken bool) int {
 	size := p.deleteRemoveSize
 	if size == 0 {
@@ -2130,6 +2131,9 @@ func (p *PatchSet[Resource]) removeSize(onToken bool) int {
 	if onToken {
 		// The token's own write, in the remove's commit (writeTokenAfterRemove).
 		size -= tokenWriteMutations
+	}
+	if p.deleteLeaves > 0 {
+		size -= p.deleteLeaves
 	}
 
 	return size

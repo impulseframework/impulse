@@ -21,7 +21,8 @@ const (
 	// that takes rows: DeleteMutationLimit less one mutation in a hundred, 79,200. A remove
 	// is counted exactly, by what each write the library knows of costs; the hundredth is a
 	// margin, so that a remove still commits where the count missed a write. A remove on a
-	// token takes the token's write off this size.
+	// token takes the token's write off this size, and a delete told to leave room
+	// (PatchSet.DeleteLeaving) the room.
 	DeleteRemoveSize = DeleteMutationLimit - DeleteMutationLimit/100
 
 	// DefaultDeleteRemoveTime is how long one remove of a delete that takes rows runs where

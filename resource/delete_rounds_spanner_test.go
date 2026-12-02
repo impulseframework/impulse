@@ -185,6 +185,27 @@ func deleteRoundRefused[R Resourcer](t *testing.T, db *spanner.Client, id string
 	return left, err
 }
 
+// deleteRoundLeaving is deleteRound with the delete told to leave room in each remove
+// (PatchSet.DeleteLeaving).
+func deleteRoundLeaving[R Resourcer](t *testing.T, db *spanner.Client, id string, size, leaving int, source eventsource.EventSource) (*DeleteLeft, error) {
+	t.Helper()
+
+	var left *DeleteLeft
+	err := NewSpannerClient(db).ExecuteFunc(t.Context(), func(ctx context.Context, txn ReadWriteTransaction) error {
+		record := NewPatchSet(NewMetadata[R]()).SetPatchType(DeletePatchType).DeleteEverythingUnder().DeleteLeaving(leaving)
+		record.SetKey("ID", id)
+		record.deleteRemoveSize = size
+		if err := record.Buffer(ctx, txn, source); err != nil {
+			return err
+		}
+		left = record.DeleteLeft()
+
+		return nil
+	})
+
+	return left, err
+}
+
 // askRound runs one request's delete of the record R with the id that asks before it
 // takes anything, each statement asked of refuses first (PatchSet.deleteRefuses), and
 // returns what it answered: the question, where the delete would take rows.
@@ -308,6 +329,8 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 		task("two-1", "two", ""), task("two-2", "two", ""),
 		spanner.InsertMap("CascadeProjects", map[string]any{"Id": "exact"}),
 		task("exact-1", "exact", ""), task("exact-2", "exact", ""),
+		spanner.InsertMap("CascadeProjects", map[string]any{"Id": "room"}),
+		task("room-1", "room", ""), task("room-2", "room", ""), task("room-3", "room", ""), task("room-4", "room", ""),
 	}); err != nil {
 		t.Fatalf("spanner.Client.Apply() error = %v", err)
 	}
@@ -359,6 +382,39 @@ func TestPatchSet_deleteTaken_rounds(t *testing.T) {
 		}
 		if got := roundCount(t, db, "SELECT COUNT(*) FROM DataChangeEvents WHERE TableName = 'CascadeTasks' AND STARTS_WITH(RowId, @project)", "big"); got != 9 {
 			t.Errorf("the tasks have %d change records, want one each, 9", got)
+		}
+	})
+
+	t.Run("a delete told to leave room takes less in each remove by the room, and still takes everything", func(t *testing.T) {
+		t.Parallel()
+
+		// The record and three tasks, of which the room takes one.
+		size := recordCost + 3*taskCost
+		for i := 1; ; i++ {
+			got, err := deleteRoundLeaving[roundProject](t, db, "room", size, taskCost, eventsource.ProcessEvent("test"))
+			if err != nil {
+				t.Fatalf("remove %d: the delete error = %v", i, err)
+			}
+			if i == 1 {
+				if diff := cmp.Diff(&DeleteLeft{Deleted: 2}, got); diff != "" {
+					t.Errorf("remove 1: DeleteLeft() (-want +got):\n%s", diff)
+				}
+				if state := readRoundState(t, db, "room"); !state.record {
+					t.Error("remove 1 took the project, want it left standing")
+				}
+			}
+			if got == nil {
+				break
+			}
+			if got.Deleted > 2 {
+				t.Errorf("remove %d deleted %d tasks, more than the two its room leaves", i, got.Deleted)
+			}
+			if i > 4 {
+				t.Fatalf("the delete has not finished after %d removes", i)
+			}
+		}
+		if state := readRoundState(t, db, "room"); state.record || state.tasks != 0 {
+			t.Errorf("once the delete finished the record is there = %t with %d tasks, want both gone", state.record, state.tasks)
 		}
 	})
 

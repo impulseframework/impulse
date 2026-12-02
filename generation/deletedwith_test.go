@@ -666,6 +666,7 @@ func Test_deletedWith_accountRecord(t *testing.T) {
 		"func (p *CrewSessionUserDeletePatch) WithEverythingUnder() *CrewSessionUserDeletePatch {",
 		"func (p *CrewSessionUserDeletePatch) Left() *resource.DeleteLeft {",
 		"func (p *CrewSessionUserDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *CrewSessionUserDeletePatch {",
+		"func (p *CrewSessionUserDeletePatch) Leaving(mutations int) *CrewSessionUserDeletePatch {",
 		"func (p *CrewSessionUserDeletePatch) WithLibraryRowsAlone() *CrewSessionUserDeletePatch {",
 	} {
 		if !strings.Contains(file, want) {

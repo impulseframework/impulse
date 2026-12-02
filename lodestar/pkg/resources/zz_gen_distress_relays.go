@@ -865,6 +865,15 @@ func (p *DistressRelayDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *Dist
 	return p
 }
 
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *DistressRelayDeletePatch) Leaving(mutations int) *DistressRelayDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
+
 func (p *DistressRelayDeletePatch) Apply(ctx context.Context, client resource.Client, eventSource ...eventsource.EventSource) error {
 	return p.patchSet.Apply(ctx, client, eventSource...)
 }

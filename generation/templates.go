@@ -969,6 +969,15 @@ func (p *{{ .Resource.Name }}DeletePatch) DeleteAlso(kinds ...resource.TakenKind
 
 	return p
 }
+
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *{{ .Resource.Name }}DeletePatch) Leaving(mutations int) *{{ .Resource.Name }}DeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
 {{ end }}
 {{- if .Resource.ApplicationCanName }}
 // WithLibraryRowsAlone says the delete leaves the application's rows that name the
