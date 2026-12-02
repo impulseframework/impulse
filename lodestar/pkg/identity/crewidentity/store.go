@@ -1410,7 +1410,7 @@ func (store) DeleteCosts() identity.TenantDeleteCosts {
 		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
 		RecordGroupRole:  resource.DeleteCost{IndexEntries: 2}.Mutations(resource.ChangeRecordMutations()) + 4,
 		Invitation:       8,
-		SessionEnd:       5,
+		SessionEnd:       7,
 		ImpersonationEnd: 3,
 	}
 }

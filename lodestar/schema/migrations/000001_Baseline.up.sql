@@ -131,6 +131,11 @@ CREATE INDEX CrewSessionsByUserId ON CrewSessions(UserId);
 
 CREATE INDEX CrewSessionsByProviderSessionId ON CrewSessions(ProviderSessionId);
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX CrewSessionsByUpdatedAt ON CrewSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
 ALTER TABLE CrewSessions ADD ROW DELETION POLICY (OLDER_THAN(UpdatedAt, INTERVAL 30 DAY));
@@ -300,6 +305,11 @@ CREATE INDEX MembersSessions_Expired_idx
 CREATE INDEX MembersSessionsByUserId ON MembersSessions(UserId);
 
 CREATE INDEX MembersSessionsByProviderSessionId ON MembersSessions(ProviderSessionId);
+
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX MembersSessionsByUpdatedAt ON MembersSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
 
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.

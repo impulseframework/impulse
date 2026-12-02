@@ -236,6 +236,10 @@ func (p StaffSessionQueryPartialClause) Expired() StaffSessionQueryIdent[bool] {
 	return StaffSessionQueryIdent[bool]{Ident: resource.NewIdent[bool]("Expired", p.partialClause, true)}
 }
 
+func (p StaffSessionQueryPartialClause) UpdatedAt() StaffSessionQueryIdent[time.Time] {
+	return StaffSessionQueryIdent[time.Time]{Ident: resource.NewIdent[time.Time]("UpdatedAt", p.partialClause, true)}
+}
+
 type StaffSessionQueryClause struct {
 	clause resource.QueryClause
 }
