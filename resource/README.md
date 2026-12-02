@@ -5645,8 +5645,12 @@ grants each like any resource.
   or gone, and disabling or deleting an account ends its sessions. The Sessions page and
   the list of live sessions under an account list it, it filters by `id`, `userId`,
   `username`, `expired`, `live`, `state`, `signedInWith` and `updatedAt`, and the method
-  that ends a session names its session by its row. `CrewSessions`, the sessions table's
-  own list, stays. A session's `userId` points at the list of the accounts
+  that ends a session names its session by its row. It lists the most recently used
+  first, and a page is read through the index of the sessions by their last activity
+  (`CrewSessionsByUpdatedAt`, which the session library's schema declares and which holds
+  every column the list reads from the sessions table), not by reading every session.
+  `CrewSessions`, the sessions table's own list, stays. A session's `userId` points at
+  the list of the accounts
   (`CrewListedUsers`), which is what opens the account from a session's row. Where the
   schema holds no memberships table the accounts' list is `CrewSessionUsers` itself, the
   session's `userId` points at nothing, and its row opens nothing. Where the application

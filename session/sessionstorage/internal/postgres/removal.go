@@ -47,15 +47,20 @@ type removal struct {
 var (
 	// sessionsRemoval finds the sessions that are due by the UTC day of their last
 	// activity (UpdatedOn, which the database works out from UpdatedAt) and holds each to
-	// UpdatedAt itself. Every session in the index's range is due, so the write that
-	// carries the removal reads the rows it removes and no others, and UpdatedOn changes
-	// once a day for a session in use, where an index on UpdatedAt would be written by
-	// every activity update. A session goes 30 to 31 days after its last activity, never
+	// UpdatedAt itself. Every session in the range it reads of the day's index is due, so
+	// the write that carries the removal reads the rows it removes and no others, and
+	// UpdatedOn changes once a day for a session in use. The condition on UpdatedAt adds
+	// its 720 hours to the column, where the other removals take theirs from now(), so that
+	// no index on UpdatedAt serves it. The auth set has such an index, for a list of the
+	// sessions by last use, and below the cutoff it holds the sessions last used on the
+	// cutoff's own day as well, up to a day of them: they are not due, and a removal that
+	// found its sessions through that index would read them and pass them over with every
+	// write that carries it. A session goes 30 to 31 days after its last activity, never
 	// sooner.
 	sessionsRemoval = removal{
 		what:  "sessions idle more than 30 days",
 		key:   idKey,
-		due:   `"UpdatedOn" < (now() AT TIME ZONE 'UTC')::date - 30 AND "UpdatedAt" < now() - interval '720 hours'`,
+		due:   `"UpdatedOn" < (now() AT TIME ZONE 'UTC')::date - 30 AND "UpdatedAt" + interval '720 hours' < now()`,
 		order: `"UpdatedOn"`,
 	}
 	// attemptsRemoval takes the sign-in attempts rows that stopped counting before $1, a

@@ -36,6 +36,7 @@ DROP INDEX SessionUsersByNormalizedEmail;
 ALTER TABLE SessionUsers DROP COLUMN EmailVerifiedAt;
 ALTER TABLE SessionUsers DROP COLUMN NormalizedEmail;
 ALTER TABLE SessionUsers DROP COLUMN Email;
+DROP INDEX SessionsByUpdatedAt;
 DROP INDEX SessionsByProviderSessionId;
 DROP INDEX SessionsByUserId;
 ALTER TABLE Sessions DROP COLUMN Browser;
