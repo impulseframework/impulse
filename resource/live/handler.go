@@ -466,11 +466,9 @@ func Announce(ctx context.Context, svc Service, derivations *Derivations, touche
 
 // publishTouched makes a collector's publishes: one per domain its rows were written in,
 // the rows without a domain under fallback, and the tables touched whole in fallback's,
-// which is made even when no row was written in it. A domain whose expanded writes hold
-// no row and no whole change, the rows of a table the derivations name as unpublished
-// alone, makes no publish. Every document carries write. It answers the documents that
-// went into caller's own change set, and whether any publish failed; a failure is
-// logged and the other domains are still published.
+// which is made even when no row was written in it. Every document carries write. It
+// answers the documents that went into caller's own change set, and whether any publish
+// failed; a failure is logged and the other domains are still published.
 func publishTouched(ctx context.Context, svc Service, derivations *Derivations, fallback accesstypes.Domain, touched *resource.TouchedRows, write, caller string) ([]ChangeDocument, bool) {
 	own := make(Changes)
 	failed := false
@@ -485,9 +483,6 @@ func publishTouched(ctx context.Context, svc Service, derivations *Derivations, 
 			whole = tables
 		}
 		writes := derivations.Expand(byDomain[changeDomain], whole...)
-		if writes.empty() {
-			continue
-		}
 		writes.ID = write
 		changes, err := svc.Publish(ctx, changeDomain, writes)
 		if err != nil {

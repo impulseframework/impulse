@@ -2406,7 +2406,7 @@ const resourceMap = defineResourceMap({
     route: 'logbook-entries',
     belongsToAccount: true,
     consolidatedRoute: 'resources',
-    live: false,
+    live: true,
     rowWords: { one: 'logbook entry', many: 'logbook entries' },
     nameField: 'title',
     fields: [

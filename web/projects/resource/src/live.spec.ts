@@ -1571,7 +1571,15 @@ describe('leaving and logging out', () => {
 describe('pageIsLive', () => {
   // The metadata decides the default; the page's own word declines, or asks where the
   // metadata is silent; asking of a resource whose changes are not published is announced.
-  const cases: { name: string; choice?: boolean; meta?: { live?: boolean }; want: boolean; announced: boolean }[] = [
+  // A table whose rows each belong to one account is published, and its page is live only
+  // when it asks.
+  const cases: {
+    name: string;
+    choice?: boolean;
+    meta?: { live?: boolean; belongsToAccount?: true };
+    want: boolean;
+    announced: boolean;
+  }[] = [
     { name: 'published, no choice: live', meta: { live: true }, want: true, announced: false },
     { name: 'published, asked: live', choice: true, meta: { live: true }, want: true, announced: false },
     { name: 'published, declined: plain', choice: false, meta: { live: true }, want: false, announced: false },
@@ -1593,6 +1601,39 @@ describe('pageIsLive', () => {
     { name: 'metadata without the field, no choice: plain', meta: {}, want: false, announced: false },
     { name: 'metadata without the field, asked: live', choice: true, meta: {}, want: true, announced: false },
     { name: 'no metadata yet, asked: live', choice: true, want: true, announced: false },
+    {
+      name: "a person's own table, declined: plain, nothing said",
+      choice: false,
+      meta: { live: true, belongsToAccount: true },
+      want: false,
+      announced: false,
+    },
+    {
+      name: "a person's own table, no choice: plain, nothing said",
+      meta: { live: true, belongsToAccount: true },
+      want: false,
+      announced: false,
+    },
+    {
+      name: "a person's own table, asked: live, nothing said",
+      choice: true,
+      meta: { live: true, belongsToAccount: true },
+      want: true,
+      announced: false,
+    },
+    {
+      name: "a person's own table, metadata without live, no choice: plain",
+      meta: { belongsToAccount: true },
+      want: false,
+      announced: false,
+    },
+    {
+      name: "a person's own table, metadata without live, asked: live",
+      choice: true,
+      meta: { belongsToAccount: true },
+      want: true,
+      announced: false,
+    },
   ];
   for (const tt of cases) {
     it(tt.name, () => {
@@ -1602,12 +1643,11 @@ describe('pageIsLive', () => {
     });
   }
 
-  it('announces the three kinds whose changes are not published, and which of them can be made published', () => {
-    expect(unpublishedLiveWarning('SavedFilters')).toBe(
-      'The SavedFilters page asked to be live, but the generated metadata says changes to SavedFilters are not ' +
-        'published (a view, a computed resource, or a table whose rows each belong to one account), so the page ' +
-        'asks as a plain one. Drop live: true from its config. A view or a computed resource can be made one whose ' +
-        'changes are published; a table whose rows each belong to one account cannot.',
+  it('announces a page that asked to be live on a view or a computed resource in these words', () => {
+    expect(unpublishedLiveWarning('Manifests')).toBe(
+      'The Manifests page asked to be live, but the generated metadata says changes to Manifests are not ' +
+        'published (a view or a computed resource), so the page asks as a plain one. Drop live: true from its ' +
+        'config, or make the resource one whose changes are published.',
     );
   });
 });

@@ -3003,8 +3003,8 @@ scaling to zero.
 client-minted tab id of 1 to 64 characters of `[A-Za-z0-9_-]`; the client library sends
 it only on a live page's requests (list pages and record pages, live by default on a
 table-backed resource, whose generated metadata says its changes are published, unless
-the page says `live: false`; a table whose rows each belong to one account is the one
-table whose changes are not published, below), never from a picker, an edit form or an
+the page says `live: false`; the pages of a table whose rows each belong to one account
+are live only when they say `live: true`, below), never from a picker, an edit form or an
 export. On a permitted list or read the generated handler
 registers the subscription — who, which tab, which resource, which key or which tenant
 domain, until when — *before* it runs the query, so a commit that lands during the
@@ -3123,19 +3123,20 @@ beside its own subscription, and none when the record did not take them. Reading
 is best effort: where it fails, the request's own subscription is registered alone and the
 failure is logged.
 
-**A table whose rows each belong to one account** (section 27) tells no page. A
-save on it publishes no row, list or resource document of its own, whoever is
-subscribed, and the write's answer names none. Its metadata says `live: false`, so
-its list page and its record page ask plainly and hold no subscription, and
-`live: true` on such a page is announced once and asks plainly, as on a view whose
-changes are not published. The page reads again after its own save, as any plain
-page does, and another tab shows the save when it is reloaded. Every account can
-open such a table's page, so one person's save would otherwise send a document to
-everyone who has the page open and make each of them read their own rows again.
-The generator names these tables in the handler package's `liveDerivations`
-(`Derivations.Unpublished`), and `Derivations.Expand` leaves them out of every
-publish, a request's and an announcement's alike. A view that reads such a table is
-told as any view is.
+**A table whose rows each belong to one account** (section 27) is published like any
+other table: a save on it tells every page that asked to be live on it, and the write's
+answer names what it put into the caller's own change set. What differs is the default
+of its pages. Its metadata says `live: true` beside `belongsToAccount: true`, and for
+such a table the library's list page and record page ask plainly and hold no
+subscription unless their config says `live: true`. Every account can open the table's
+page and reads only its own rows there, so a page that listened would be told of every
+person's save and would read its own unchanged rows again each time. With no page
+asking, a save tells nobody: the page reads again after its own save, as any plain page
+does, and another tab shows the save when it is reloaded. A page for the people whose
+role lists the whole table says `live: true` on its config and stays current as people
+save, and an application's own live request on the table is told like any other.
+`live: true` on the page every account opens brings the cost back: each person's save
+tells everyone who has the page open.
 
 **Derived resources.** A virtual or computed resource has no rows of its own, so a commit
 reaches it through the tables it reads, which the generator records next to the resource:
@@ -7693,12 +7694,14 @@ address outside every tenant, and shows the same rows in each. Mount
 tenant and of the tenant segment, and place `resourcePage(config, resourceMeta)` in
 the menu file, in the person's menu or in any other.
 
-**No live updates.** The pages of such a table do not update on their own
-(section 14): a save on the table tells no page. The person's page reads again
-after their own save, and a second tab of theirs shows it when it is reloaded. So
-does the page of a person whose role lists the whole table. A name read from such
-a table and shown on another table's live page changes there when that page next
-reads its rows.
+**Live only when asked.** The pages of such a table do not update on their own unless
+their config says `live: true` (section 14). A save on the table is published like any
+other and tells the pages that asked to be live on it. The person's own page does not
+ask, so it reads again after their own save, and a second tab of theirs shows the save
+when it is reloaded. A page for the people whose role lists the whole table can say
+`live: true` and stay current as people save. A live page of another table that shows a
+name read from such a table is told when a row of the table is saved, as for any name
+(section 14).
 
 **Deletes.** The rows go when the account is deleted, and the question counts them:
 "Delete this account and everything under it: 3 saved filters. This can't be undone." No

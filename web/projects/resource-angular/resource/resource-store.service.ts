@@ -132,13 +132,15 @@ export class ResourceStore {
   liveChoice = signal<boolean | undefined>(undefined);
   /**
    * Whether the page is live: its own choice resolved against the resource's metadata
-   * (`ResourceMeta.live`, whether the resource's changes are published) by pageIsLive in
-   * @impulseframework/resource, so a page on a resource whose changes are published is live
-   * unless its config says `live: false`. The list page's requests and the row's read then carry the
-   * client's live option, and the page and the row are refetched when the client's live
-   * session reports a change to them, or a resync. Nothing changes until the application's
-   * live session runs (see LiveSession in @impulseframework/resource): until then the requests are
-   * plain.
+   * (`ResourceMeta.live`, whether the resource's changes are published, and
+   * `ResourceMeta.belongsToAccount`) by pageIsLive in @impulseframework/resource, so a
+   * page on a resource whose changes are published is live unless its config says
+   * `live: false`, and a page of a table whose rows each belong to one account only
+   * when its config says `live: true`. The list page's requests and the row's read then
+   * carry the client's live option, and the page and the row are refetched when the
+   * client's live session reports a change to them, or a resync. Nothing changes until
+   * the application's live session runs (see LiveSession in @impulseframework/resource):
+   * until then the requests are plain.
    */
   live = computed(() =>
     // A list across tenants is plain unless its page asks: only `live: true` on the

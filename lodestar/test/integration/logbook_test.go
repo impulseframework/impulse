@@ -519,13 +519,13 @@ func TestLogbook_sessionsAsSomeone(t *testing.T) {
 	}
 }
 
-// TestLogbook_tellsNoPage follows three saves of a crew member's own entries while she
-// and another crew member each have the logbook's list and the first entry's page open:
-// a save on a table whose rows each belong to one account is published to nobody, so
-// neither change set is told of it and the write's answer names no change for the tab
-// that wrote. Nobody learns that somebody saved something, and nobody's page reads its
-// list again because of it.
-func TestLogbook_tellsNoPage(t *testing.T) {
+// TestLogbook_tellsThePagesThatAsked follows three saves of a crew member's own entries
+// while her tab holds the logbook's list and her first entry live, and another crew
+// member's tab holds the list live: a save on a table whose rows each belong to one
+// account is published like a save on any other table, so each tab is told of what it
+// holds and the write's answer names the writer's own documents. The logbook's own pages
+// do not ask to be live; these requests are what a page that asked would send.
+func TestLogbook_tellsThePagesThatAsked(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -536,36 +536,76 @@ func TestLogbook_tellsNoPage(t *testing.T) {
 	keeper := crew.Name + live.AuthSeparator + string(makeCrewAccount(ctx, t, w.db, "keeper"))
 
 	first := logbookEntry(t, w.h, "nell", entryValue("First watch", ""))
-	expiry := time.Now().Add(time.Hour)
-	var subs []live.Subscription
-	for i, principal := range []string{nell, keeper} {
-		tab := fmt.Sprintf("tab-logbook-%d", i+1)
-		subs = append(subs,
-			live.Subscription{Principal: principal, Tab: tab, Resource: logbookTable, Expiry: expiry},
-			live.Subscription{Principal: principal, Tab: tab, Resource: logbookTable, Key: first, Expiry: expiry},
-		)
+	// One tab of nell's asks for the list and for the first entry, one of keeper's for the
+	// list. The entry's request also registers the list, for the title of the entry it
+	// continues, which is the same subscription of the same tab.
+	const nellTab, keeperTab = "tab-logbook-1", "tab-logbook-2"
+	for _, ask := range []struct {
+		user   accesstypes.User
+		tab    string
+		target string
+	}{
+		{user: "nell", tab: nellTab, target: logbookRoute},
+		{user: "nell", tab: nellTab, target: logbookRoute + "/" + first},
+		{user: "keeper", tab: keeperTab, target: logbookRoute},
+	} {
+		rr := doRequestRecordedWithHeaders(t, w.h, ask.user, http.MethodGet, versioned(ask.target, liveSeed), "", liveHeaders(ask.tab))
+		assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
 	}
-	if err := fake.Register(ctx, subs); err != nil {
-		t.Fatalf("live.Fake.Register() error = %v", err)
+	wantSubs := []string{
+		nell + "|" + nellTab + "|" + logbookTable + "||",
+		nell + "|" + nellTab + "|" + logbookTable + "|" + first + "|",
+		keeper + "|" + keeperTab + "|" + logbookTable + "||",
+	}
+	slices.Sort(wantSubs)
+	if got := subscriptionNames(fake.Subscriptions()); !slices.Equal(got, wantSubs) {
+		t.Fatalf("subscriptions = %v, want %v", got, wantSubs)
 	}
 
+	list := live.ChangeDocument{Kind: live.ListChange, Resource: logbookTable}
+	row := live.ChangeDocument{Kind: live.RowChange, Resource: logbookTable, Key: first}
+	deleted := live.ChangeDocument{Kind: live.RowChange, Resource: logbookTable, Key: first, Deleted: true}
 	for _, save := range []struct {
 		name            string
 		op, path, value string
+		want            []live.ChangeDocument
 	}{
-		{name: "a change of the entry", op: "patch", path: "/logbook-entries/" + first, value: `{"title":"First watch, amended"}`},
-		{name: "another entry", op: "add", path: "/logbook-entries", value: entryValue("Second watch", "")},
-		{name: "the delete of the first", op: "remove", path: "/logbook-entries/" + first},
+		{name: "a change of the entry", op: "patch", path: "/logbook-entries/" + first, value: `{"title":"First watch, amended"}`, want: []live.ChangeDocument{list, row}},
+		{name: "another entry", op: "add", path: "/logbook-entries", value: entryValue("Second watch", ""), want: []live.ChangeDocument{list}},
+		{name: "the delete of the first", op: "remove", path: "/logbook-entries/" + first, want: []live.ChangeDocument{list, deleted}},
 	} {
 		rr := doRequestRecordedAs(t, w.h, "nell", http.MethodPatch, "/console/api/resources", operations(save.op, save.path, save.value))
 		assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
-		if answer := answeredChanges(t, rr); answer != nil {
-			t.Errorf("%s answers %s = %+v, want no header", save.name, live.ChangesHeader, *answer)
+		answer := answeredChanges(t, rr)
+		switch {
+		case answer == nil:
+			t.Errorf("%s answers no %s header, want one naming %+v", save.name, live.ChangesHeader, save.want)
+			answer = &live.Answer{}
+		case answer.Write == "":
+			t.Errorf("%s answers %s naming no write", save.name, live.ChangesHeader)
+		case !slices.Equal(answer.Changes, save.want) || answer.All:
+			t.Errorf("%s answers %+v (all %t), want %+v", save.name, answer.Changes, answer.All, save.want)
 		}
-		for _, principal := range []string{nell, keeper} {
-			if got := changeNames(fake.Changes(principal)); len(got) != 0 {
-				t.Errorf("after %s, the change set of %s holds %v, want nothing", save.name, principal, got)
+		// Every document the answer names is in nell's set, written by this write; keeper's
+		// set holds the list's, and never a row.
+		hers := fake.Changes(nell)
+		for _, doc := range save.want {
+			if !slices.ContainsFunc(hers, func(change live.FakeChange) bool {
+				return change.ChangeDocument == doc && change.Write == answer.Write
+			}) {
+				t.Errorf("after %s, nell's change set %v holds no %+v written by %q", save.name, changeNames(hers), doc, answer.Write)
 			}
+		}
+		his := fake.Changes(keeper)
+		if !slices.ContainsFunc(his, func(change live.FakeChange) bool {
+			return change.ChangeDocument == list && change.Write == answer.Write
+		}) {
+			t.Errorf("after %s, keeper's change set %v holds no %+v written by %q", save.name, changeNames(his), list, answer.Write)
+		}
+		if slices.ContainsFunc(his, func(change live.FakeChange) bool {
+			return change.Kind == live.RowChange
+		}) {
+			t.Errorf("after %s, keeper's change set %v holds a row, want the list alone", save.name, changeNames(his))
 		}
 	}
 	if n := entriesOf(ctx, t, w.db, strings.TrimPrefix(nell, crew.Name+live.AuthSeparator)); n != 1 {

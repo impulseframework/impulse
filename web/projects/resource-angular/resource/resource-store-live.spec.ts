@@ -710,8 +710,13 @@ describe('ResourceStore live by default', () => {
   // The metadata's word decides: a resource whose changes are published (ResourceMeta.live)
   // makes its page live unless the config says false; one whose changes are not makes it
   // plain, and a config asking anyway is announced once; metadata without the field, from a
-  // generator that predates it, leaves the config's own word standing.
-  const page = (store: ResourceStore, meta: { live?: boolean }, choice: boolean | undefined): void => {
+  // generator that predates it, leaves the config's own word standing. A table whose rows
+  // each belong to one account is published, and its page is live only when its config asks.
+  const page = (
+    store: ResourceStore,
+    meta: { live?: boolean; belongsToAccount?: true },
+    choice: boolean | undefined,
+  ): void => {
     store.resourceName.set('Ships' as Resource);
     store.resourceMeta.set({ route: 'sectors/{sectorID}/ships', fields: [], ...meta });
     store.listColumns.set([{ id: 'name' } as ColumnConfig]);
@@ -761,6 +766,28 @@ describe('ResourceStore live by default', () => {
     store.liveChoice.set(true);
     await settle(() => false, 3);
     expect(warnings).toHaveLength(1);
+  });
+
+  it("a page of a person's own table is plain when its config says nothing", async () => {
+    const warnings: string[] = [];
+    const script = fleet();
+    const { store, client } = storeOver(script, signal('anvil' as Domain), warnings);
+    page(store, { live: true, belongsToAccount: true }, undefined);
+    await settle(() => store.pageStatus() === 'resolved');
+    expect(store.live()).toBe(false);
+    expect(client.live.subscriptions()).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("a page of a person's own table is live when its config says live: true, and nothing is announced", async () => {
+    const warnings: string[] = [];
+    const script = fleet();
+    const { store, client } = storeOver(script, signal('anvil' as Domain), warnings);
+    page(store, { live: true, belongsToAccount: true }, true);
+    await settle(() => store.pageStatus() === 'resolved');
+    expect(store.live()).toBe(true);
+    expect(client.live.subscriptions()).toEqual([{ resource: 'Ships', domain: 'anvil' }]);
+    expect(warnings).toEqual([]);
   });
 });
 
