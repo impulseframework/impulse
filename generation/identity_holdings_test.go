@@ -883,6 +883,169 @@ func TestIdentityManagingTenants(t *testing.T) {
 	}
 }
 
+// TestIdentityTenantPeopleWithFacts pins the people of every tenant with their facts as
+// one select: the people identityTenantPeopleFrom selects, each left-joined to the reads
+// of who manages one account (identityManagingTenant) with the person in the account's
+// place and Everywhere selected first, grouped by the tenant and the person, the reads
+// the application does not keep left out as they are there.
+func TestIdentityTenantPeopleWithFacts(t *testing.T) {
+	t.Parallel()
+
+	// An auth with memberships alone, under a tenant record that declares no directory.
+	memberships := announceData(false, identityUsers, identityMemberships)
+	memberships.tenant = &identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}
+	memberships.Policy.DomainUsers = "CrewDomainUsers"
+	// The fullest application the data can say: an auth that keeps groups, roles on a
+	// record and identities, under a tenant record that declares a directory.
+	fullest := announceData(false, identityUsers, identityMemberships, identityGroups, identityRecordUserRoles, identityIdentities)
+	fullest.tenant = &identityTenant{
+		name: "Sector", table: "Sectors", key: "Id", word: "sector",
+		directory: &identityTenantDirectory{OnlyColumn: "DirectoryOnly", Table: "SectorDirectories", TenantColumn: "SectorId", MethodColumn: "Method", ConnectionColumn: "Connection"},
+	}
+	fullest.heldRecords = []identityHeldRecord{{}}
+	fullest.Policy = access.Tables{UserRoles: "CrewUserRoles", Groups: "CrewGroups", GroupMembers: "CrewGroupMembers", RecordUserRoles: "CrewRecordUserRoles", DomainUsers: "CrewDomainUsers"}
+
+	people := "FROM (\n" +
+		"  SELECT p.DomainId AS DomainId, p.UserId AS UserId\n" +
+		"  FROM CrewDomainUsers p\n" +
+		"  WHERE p.Kind = 'domain' AND p.Axis = '' AND " + countingSQL("p") + "\n" +
+		"  UNION DISTINCT\n" +
+		"  SELECT s.Id AS DomainId, eu AS UserId\n" +
+		"  FROM Sectors s, UNNEST(ARRAY(\n" +
+		"    SELECT e.UserId FROM CrewDomainUsers e\n" +
+		"    WHERE e.Kind = 'every' AND e.Axis = '' AND " + countingSQL("e") + "\n" +
+		"  )) AS eu\n"
+	heldFacts := "SELECT\n" +
+		"  tp.DomainId AS DomainId,\n" +
+		"  tp.UserId AS UserId,\n" +
+		"  COUNTIF(ph.Everywhere OR ph.Held != tp.DomainId) > 0 AS HeldElsewhere,\n" +
+		"  COUNTIF(ph.Wider AND NOT ph.Everywhere) > 0 AS HeldGlobally,\n" +
+		"  COUNTIF(ph.Held = tp.DomainId) > 0 AS HeldHere"
+	tests := []struct {
+		name  string
+		data  *identitySourceData
+		reads int
+		want  string
+	}{
+		{
+			name:  "an auth with memberships alone and a tenant record with no directory reads the memberships",
+			data:  memberships,
+			reads: 1,
+			want: heldFacts + "\n" +
+				people +
+				") tp\n" +
+				"LEFT JOIN UNNEST(ARRAY(\n" +
+				"  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider\n" +
+				"  FROM (\n" +
+				"    SELECT\n" +
+				"      (mm.Kind = 'every' AND mm.Axis = '') AS Everywhere,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE mm.UserId = tp.UserId AND " + standingSQL("mm") + "\n" +
+				"  ) mh\n" +
+				")) AS ph ON TRUE\n" +
+				"GROUP BY tp.DomainId, tp.UserId",
+		},
+		{
+			name:  "an auth with groups, roles on records and identities and a tenant record with a directory reads all four",
+			data:  fullest,
+			reads: 4,
+			want: heldFacts + ",\n" +
+				"  COUNTIF(ph.Directory = tp.DomainId) > 0 AS ThroughHere,\n" +
+				"  COUNTIF(ph.Directory != tp.DomainId) > 0 AS ThroughAnother\n" +
+				people +
+				"  UNION DISTINCT\n" +
+				"  SELECT dr.SectorId AS DomainId, du AS UserId\n" +
+				"  FROM SectorDirectories dr, UNNEST(ARRAY(\n" +
+				"    SELECT dl.UserId FROM CrewSessionIdentities dl\n" +
+				"    WHERE dl.Method = dr.Method AND dl.Connection = dr.Connection\n" +
+				"  )) AS du\n" +
+				") tp\n" +
+				"LEFT JOIN UNNEST(ARRAY(\n" +
+				"  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider, mh.Directory AS Directory\n" +
+				"  FROM (\n" +
+				"    SELECT\n" +
+				"      (mm.Kind = 'every' AND mm.Axis = '') AS Everywhere,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE mm.UserId = tp.UserId AND " + standingSQL("mm") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      FALSE AS Everywhere,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '' AND " + countingSQL("mp") + ", mg.DomainId, NULL) AS HeldNow,\n" +
+				"      (mg.Kind = 'global') AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewGroupMembers mp, UNNEST(ARRAY(\n" +
+				"      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM CrewGroups g\n" +
+				"      WHERE g.Id = mp.GroupId\n" +
+				"    )) AS mg\n" +
+				"    WHERE mp.UserId = tp.UserId AND " + standingSQL("mp") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      FALSE AS Everywhere,\n" +
+				"      mr.DomainId AS Held,\n" +
+				"      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewRecordUserRoles mr\n" +
+				"    WHERE mr.UserId = tp.UserId AND mr.Axis = '' AND " + standingSQL("mr") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      FALSE AS Everywhere,\n" +
+				"      CAST(NULL AS STRING) AS Held,\n" +
+				"      CAST(NULL AS STRING) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      md AS Directory\n" +
+				"    FROM CrewSessionIdentities mi, UNNEST(ARRAY(\n" +
+				"      SELECT d.SectorId FROM SectorDirectories d\n" +
+				"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
+				"    )) AS md\n" +
+				"    WHERE mi.UserId = tp.UserId\n" +
+				"  ) mh\n" +
+				")) AS ph ON TRUE\n" +
+				"GROUP BY tp.DomainId, tp.UserId",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityTenantPeopleWithFacts", identityTenantPeopleWithFacts, tt.data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			got := string(out)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("the people of every tenant with their facts (-want +got):\n%s", diff)
+			}
+			if strings.Contains(got, "u.Id") {
+				t.Errorf("the people of every tenant with their facts read an account u.Id:\n%s", got)
+			}
+			// Each read starts at a SELECT of its own line, four spaces in, selects
+			// Everywhere first and tests the person of the row in its WHERE.
+			reads := strings.Split(got, "\n    SELECT\n")[1:]
+			if len(reads) != tt.reads {
+				t.Errorf("the people of every tenant with their facts have %d reads, want %d:\n%s", len(reads), tt.reads, got)
+			}
+			for _, read := range reads {
+				if first, _, _ := strings.Cut(read, "\n"); !strings.HasPrefix(first, "      ") || !strings.HasSuffix(first, " AS Everywhere,") {
+					t.Errorf("a read selects %q first, want Everywhere:\n%s", first, read)
+				}
+				if !strings.Contains(read, "\n    WHERE m") || !strings.Contains(read, ".UserId = tp.UserId") {
+					t.Errorf("a read does not test the person of the row in its WHERE:\n%s", read)
+				}
+			}
+		})
+	}
+}
+
 // Test_prepareIdentity_statementsNameNoIndex pins that no file generated for the two
 // fixtures carries a hint, and that the reads of one person's memberships, places in
 // groups and roles on records are still written: the tenant's list of its people holds
