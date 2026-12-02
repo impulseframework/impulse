@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -61,8 +62,10 @@ type (
 		CreatedAt       time.Time     `spanner:"CreatedAt"`
 		UpdatedAt       time.Time     `spanner:"UpdatedAt"       index:"true"`
 		// @attribute(managedByTenant)
+		// @usesSortFilterQuery
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
+		// @usesSortFilterQuery
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -140,6 +143,85 @@ LEFT JOIN MembersSessionUsers u ON u.Id = ls.UserId
 ) p
 `
 
+// membersListedSessionSortFilterQuery is membersListedSessionQuery with who manages each
+// account worked out for every account together: the same reads without the user, each
+// table once, grouped by the user and joined to the account. A list reads it where it has
+// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
+// same, and a served test holds them to each other.
+const membersListedSessionSortFilterQuery = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
+SELECT
+  ls.Id AS Id,
+  ls.UserId AS UserId,
+  COALESCE(u.Username, ls.Username) AS Username,
+  NULLIF(u.Name, '') AS Name,
+  ls.Expired AS Expired,
+  ls.Live AS Live,
+  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
+  (SELECT CASE e.Method
+      WHEN 'google' THEN 'Company directory'
+      WHEN 'impersonation' THEN 'Viewing as someone else'
+      WHEN 'password' THEN e.Method
+      WHEN 'azure' THEN e.Method
+      WHEN 'workos' THEN e.Method
+      WHEN 'oidc' THEN e.Method
+      ELSE 'Started by the application'
+    END
+    FROM MembersSessionAuthEvents e
+    WHERE e.SessionId = ls.Id
+    ORDER BY e.Seq
+    LIMIT 1) AS SignedInWith,
+  ls.Browser AS Browser,
+  ls.AuthenticatedAt AS AuthenticatedAt,
+  ls.CreatedAt AS CreatedAt,
+  ls.UpdatedAt AS UpdatedAt,
+  mt.ManagingTenant AS ManagingTenant
+FROM (
+  SELECT
+    s.Id AS Id,
+    s.UserId AS UserId,
+    s.Username AS Username,
+    s.Expired AS Expired,
+    (NOT s.Expired
+      AND s.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) AS Live,
+    s.Browser AS Browser,
+    s.AuthenticatedAt AS AuthenticatedAt,
+    s.CreatedAt AS CreatedAt,
+    s.UpdatedAt AS UpdatedAt
+  FROM MembersSessions s
+) ls
+LEFT JOIN MembersSessionUsers u ON u.Id = ls.UserId
+LEFT JOIN (
+SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
+FROM (
+    SELECT
+      mm.UserId AS UserId,
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM MembersUserRoles mm
+    WHERE (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      mi.UserId AS UserId,
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM MembersSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.SectorId FROM SectorDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+) mh
+GROUP BY mh.UserId
+) mt ON mt.UserId = u.Id
+) p
+`
+
 // membersListedSessionTimeout is how long a session of the Members auth may sit
 // idle, in milliseconds: what the list's query reads as @sessionTimeoutMilliseconds. Zero
 // until the auth's identity client is built, and then no session is live.
@@ -158,3 +240,12 @@ func SetMembersListedSessionTimeout(timeout time.Duration) {
 func (MembersListedSession) Subquery() (query string, params map[string]any) {
 	return membersListedSessionQuery, map[string]any{"sessionTimeoutMilliseconds": membersListedSessionTimeout.Load()}
 }
+
+// SortFilterSubquery is the query the list reads where it has to know who manages every
+// account: sorted or filtered by it, or held to a condition on it, with the session
+// timeout it reads.
+func (MembersListedSession) SortFilterSubquery() (query string, params map[string]any) {
+	return membersListedSessionSortFilterQuery, map[string]any{"sessionTimeoutMilliseconds": membersListedSessionTimeout.Load()}
+}
+
+var _ resource.SortFilterSubqueryer = MembersListedSession{}

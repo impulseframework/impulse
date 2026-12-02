@@ -22,6 +22,16 @@ func (MembersListedToken) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery (ManagedByTenant, ManagingTenant):
+// a list that has to know one of them for every row reads the view's sort-filter query
+// (SortFilterSubquery).
+func (MembersListedToken) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{
+		"ManagedByTenant",
+		"ManagingTenant",
+	}
+}
+
 // membersListedTokenRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; membersListedTokenReadSets holds one Set per read operation.

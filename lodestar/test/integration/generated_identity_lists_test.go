@@ -1,4 +1,4 @@
-// Demonstrates: auth.tenant-lists, auth.generated-identity, @attribute.view, virtual.keyed-read.
+// Demonstrates: auth.tenant-lists, auth.generated-identity, @attribute.view, virtual.keyed-read, virtual.sort-filter-query.
 package integration
 
 // generated_identity_lists_test: the lists a sector keeps of the crew, which the
