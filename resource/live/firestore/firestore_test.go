@@ -397,11 +397,11 @@ func TestService_unregister(t *testing.T) {
 	handed := first
 	handed.Domain = "anvil"
 	handed.Expiry = now.Add(time.Hour)
-	if err := svc.Unregister(t.Context(), handed); err != nil {
+	if err := svc.Unregister(t.Context(), &handed); err != nil {
 		t.Fatalf("Unregister() error = %v", err)
 	}
 	never := live.Subscription{Principal: bosun, Tab: "tab-9", Resource: res, Key: "s9"}
-	if err := svc.Unregister(t.Context(), never); err != nil {
+	if err := svc.Unregister(t.Context(), &never); err != nil {
 		t.Fatalf("Unregister() of a subscription the record never held error = %v, want nil", err)
 	}
 

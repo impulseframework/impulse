@@ -37,7 +37,7 @@ func (g Registration) NotThere(ctx context.Context, w http.ResponseWriter) {
 	// reach the record.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RecordTimeout)
 	defer cancel()
-	if err := g.svc.Unregister(ctx, *g.registered); err != nil {
+	if err := g.svc.Unregister(ctx, g.registered); err != nil {
 		logger.FromCtx(ctx).Errorf("live: taking back the %s subscription of tab %s, whose read did not answer the row, failed; it stays until it expires or the tab leaves: %v", g.registered.Resource, g.registered.Tab, err)
 	}
 }

@@ -453,7 +453,7 @@ func (s *Service) UnsubscribeAll(ctx context.Context, principal string) error {
 
 // Unregister deletes the one subscription's document, by its id: one delete, with no
 // query and no read before it. A document that is not there is no failure.
-func (s *Service) Unregister(ctx context.Context, sub live.Subscription) error { //nolint:gocritic // hugeParam: the record's methods take subscriptions by value, as Register and Renew do, and Unregister is the one the read hands back
+func (s *Service) Unregister(ctx context.Context, sub *live.Subscription) error {
 	if _, err := s.subscriptions().Doc(sub.ID()).Delete(ctx); err != nil {
 		return errors.Wrap(err, "firestore.DocumentRef.Delete()")
 	}

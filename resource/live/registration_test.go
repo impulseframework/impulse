@@ -76,7 +76,7 @@ func TestFake_Unregister(t *testing.T) {
 			}
 			fake.Err = tt.err
 			for range tt.times {
-				err := fake.Unregister(t.Context(), handed)
+				err := fake.Unregister(t.Context(), &handed)
 				if (tt.wantErr == nil) != (err == nil) || (err != nil && err.Error() != tt.wantErr.Error()) {
 					t.Fatalf("Unregister() error = %v, want %v", err, tt.wantErr)
 				}
@@ -102,9 +102,9 @@ type unregisterRecorded struct {
 	ctxs []context.Context
 }
 
-func (u *unregisterRecorded) Unregister(ctx context.Context, sub Subscription) error { //nolint:gocritic // hugeParam: the record's methods take subscriptions by value, as Register and Renew do, and Unregister is the one the read hands back
+func (u *unregisterRecorded) Unregister(ctx context.Context, sub *Subscription) error {
 	u.mu.Lock()
-	u.subs = append(u.subs, sub)
+	u.subs = append(u.subs, *sub)
 	u.ctxs = append(u.ctxs, ctx)
 	u.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -471,7 +471,7 @@ func TestFake_Renew_rows(t *testing.T) {
 	if err := fake.Register(t.Context(), []Subscription{held, expired, taken}); err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
-	if err := fake.Unregister(t.Context(), taken); err != nil {
+	if err := fake.Unregister(t.Context(), &taken); err != nil {
 		t.Fatalf("Unregister() error = %v", err)
 	}
 	renewed := at.Add(SubscriptionTTL)

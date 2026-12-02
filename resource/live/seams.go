@@ -45,7 +45,7 @@ type SubscriptionRecord interface {
 	// ID), and leaves every other subscription as it is, the same tab's among them. A
 	// subscription the record does not hold is no failure. A read that does not answer
 	// the row takes its registration back through it (Registration).
-	Unregister(ctx context.Context, sub Subscription) error
+	Unregister(ctx context.Context, sub *Subscription) error
 	// SubscribersOfRow lists the live (unexpired) subscriptions to the row.
 	SubscribersOfRow(ctx context.Context, res accesstypes.Resource, key string) ([]Subscription, error)
 	// SubscribersOfList lists the live subscriptions to the resource's list in the

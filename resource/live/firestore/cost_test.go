@@ -284,7 +284,7 @@ func TestService_cost(t *testing.T) {
 		{
 			name: "a row's subscription is taken back: its one document is deleted, nothing is read",
 			run: func(ctx context.Context) error {
-				return svc.Unregister(ctx, engineerRow)
+				return svc.Unregister(ctx, &engineerRow)
 			},
 			want:       storeCost{Written: 1},
 			wantStored: 3,
