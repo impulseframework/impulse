@@ -519,7 +519,6 @@ func TestLogbook_sessionsAsSomeone(t *testing.T) {
 	}
 }
 
-
 // TestLogbook_tellsThePagesThatAsked follows three saves of a crew member's own entries
 // while her tab holds the logbook's list and her first entry live, and another crew
 // member's tab holds the list live: a save on a table whose rows each belong to one
