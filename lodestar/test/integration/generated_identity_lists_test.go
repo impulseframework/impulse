@@ -70,8 +70,16 @@ type tenantListsWorld struct {
 
 func newTenantListsWorld(t *testing.T) *tenantListsWorld {
 	t.Helper()
+
+	return newTenantListsWorldOver(t, crew.Roles())
+}
+
+// newTenantListsWorldOver is the world of the people above over the crew's role file as
+// given: the one the release ships, or a suite's variant of it.
+func newTenantListsWorldOver(t *testing.T, crewRoles access.RoleFile) *tenantListsWorld {
+	t.Helper()
 	ctx := t.Context()
-	w := &tenantListsWorld{identityWorld: buildIdentityWorld(t, false), ids: make(map[string]string)}
+	w := &tenantListsWorld{identityWorld: buildIdentityWorldOver(t, false, crewRoles), ids: make(map[string]string)}
 
 	anvilSector, bastionSector := anvil, bastion
 	type hold struct {
@@ -330,6 +338,23 @@ func sectorList(t *testing.T, h http.Handler, user accesstypes.User, sector, lis
 	assertStatus(t, status, http.StatusOK, body)
 
 	return rowsByID(t, decodeRows(t, body), "id")
+}
+
+// personFacts are the four facts a sector's lists say of a person: what else the person
+// holds and who manages the account.
+type personFacts struct {
+	heldElsewhere, heldGlobally            bool
+	managedHere, managedByAnotherDirectory bool
+}
+
+// factsOf reads the four facts from a row of one of a sector's lists.
+func factsOf(t *testing.T, row map[string]any) personFacts {
+	t.Helper()
+
+	return personFacts{
+		heldElsewhere: cell[bool](t, row, "heldElsewhere"), heldGlobally: cell[bool](t, row, "heldGlobally"),
+		managedHere: cell[bool](t, row, "managedHere"), managedByAnotherDirectory: cell[bool](t, row, "managedByAnotherDirectory"),
+	}
 }
 
 // sectorRoles lists the roles held in a sector as one user and answers the rows by
@@ -619,7 +644,10 @@ func TestGeneratedIdentitySectorPeople(t *testing.T) {
 // manages the account for a reader who lists the sectors' names, whatever the reader
 // holds in that sector, and the list filters and sorts by it. Each list that says who
 // manages an account (the accounts, their sign-in identities, their sessions and their
-// tokens) answers, filtered, counted and sorted by it, what its rows say unfiltered.
+// tokens) answers, filtered, counted and sorted by it, what its rows say unfiltered. A
+// sector's list of its people's sessions, as the Marshal's grants hold it, answers the
+// sessions of the people the sector manages, each with what the person's row of the
+// sector's people says, and a session read by its key under the sector the same.
 func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -711,6 +739,25 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 		writtenToken{userID: w.ids["w7"], kind: "application", lasts: time.Hour},
 		writtenToken{userID: w.ids["bo"], kind: "application", lasts: time.Hour},
 	)
+	// Every other person has a session too, so each sector's list of its people's
+	// sessions holds a row of each person the sector manages. sessionOf names the person
+	// each session written for a person is of.
+	sessionOf := map[string]string{managedSessions[0]: "ada", managedSessions[1]: "gil", managedSessions[2]: "w7", managedSessions[3]: "bo"}
+	var (
+		others       []string
+		everyoneElse []writtenSession
+	)
+	for _, name := range slices.Sorted(maps.Keys(w.ids)) {
+		switch name {
+		case "ada", "gil", "w7", "bo":
+		default:
+			others = append(others, name)
+			everyoneElse = append(everyoneElse, writtenSession{userID: w.ids[name], username: name})
+		}
+	}
+	for i, id := range writeCrewSessions(ctx, t, w.db, everyoneElse...) {
+		sessionOf[id] = others[i]
+	}
 
 	t.Run("a person's sign-in identities say who manages the account", func(t *testing.T) {
 		t.Parallel()
@@ -1038,6 +1085,259 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("a sector's list of its people's sessions holds the sessions of the people the sector manages", func(t *testing.T) {
+		t.Parallel()
+
+		// The Marshal's grants on the list hold it to managedHere = true; the governor holds
+		// the Marshal's role in every sector.
+		for _, sector := range []string{anvil, bastion, cinder} {
+			people := sectorList(t, w.h, "governor", sector, sectorPeoplePath)
+			listed := sectorList(t, w.h, "governor", sector, crewSectorSessionsPath)
+			if len(listed) == 0 {
+				t.Fatalf("%s's list of its people's sessions is empty: the checks would hold nothing", sectorNames[sector])
+			}
+
+			// The sessions of the people whose row of the sector's people says managedHere.
+			managed := make(map[string]bool)
+			for id, name := range sessionOf {
+				if row := people[w.ids[name]]; row != nil && cell[bool](t, row, "managedHere") {
+					managed[id] = true
+				}
+			}
+			for id, row := range listed {
+				name, written := sessionOf[id]
+				if !managed[id] {
+					t.Errorf("%s's list holds the session %s (%s's, written = %v), whose person the sector's people's list does not say it manages: %v", sectorNames[sector], id, name, written, row)
+
+					continue
+				}
+				if got, want := factsOf(t, row), factsOf(t, people[w.ids[name]]); got != want {
+					t.Errorf("%s's list says %+v of %s's session %s, and the sector's people's list %+v of %s", sectorNames[sector], got, name, id, want, name)
+				}
+			}
+			for id := range managed {
+				if listed[id] == nil {
+					t.Errorf("%s's list is missing %s's session %s, whose person the sector manages", sectorNames[sector], sessionOf[id], id)
+				}
+			}
+
+			counted := doRequestRecordedAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, crewSectorSessionsPath+"?limit=1&count=true"), "")
+			assertStatus(t, counted.Code, http.StatusOK, counted.Body.Bytes())
+			if total, want := counted.Header().Get(resource.TotalCountHeader), strconv.Itoa(len(managed)); total != want {
+				t.Errorf("%s's list counted: Total-Count = %q, want %q, the sessions of the people the sector manages", sectorNames[sector], total, want)
+			}
+
+			// Each session read by its key under the sector is found where the list holds it,
+			// with the same facts, and not where the list does not.
+			for id, name := range sessionOf {
+				status, body := doRequestAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, crewSectorSessionsPath+"/"+id), "")
+				if !managed[id] {
+					if status == http.StatusOK {
+						t.Errorf("%s's session %s, which %s's list does not hold, is read by its key: %s", name, id, sectorNames[sector], body)
+					}
+
+					continue
+				}
+				assertStatus(t, status, http.StatusOK, body)
+				if got, want := factsOf(t, decodeRow(t, body)), factsOf(t, listed[id]); got != want {
+					t.Errorf("%s's session %s read by its key at %s says %+v, and the list %+v", name, id, sectorNames[sector], got, want)
+				}
+			}
+		}
+	})
+}
+
+// TestGeneratedIdentitySectorListsByAFact holds a sector's list of its people's sessions,
+// read under a role file that shows every row, to the sector's people's list on each of
+// the four facts the list carries of a person: read plainly, filtered by each fact,
+// counted and sorted, it answers each row of a person of the sector with the facts the
+// person's row says, and the rows whose cell meets a filter, in the order a sort asks.
+func TestGeneratedIdentitySectorListsByAFact(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	// The lists that carry the four facts of a person, each with the resource whose
+	// Marshal's List and Read grants lose their condition, and how a row of it is written
+	// for each person named, in the same order.
+	lists := []struct {
+		name, path, resource string
+		write                func(ctx context.Context, t *testing.T, w *tenantListsWorld, names []string) []string
+	}{
+		{
+			name: "the sessions", path: crewSectorSessionsPath, resource: "CrewSectorSessions",
+			write: func(ctx context.Context, t *testing.T, w *tenantListsWorld, names []string) []string {
+				t.Helper()
+
+				sessions := make([]writtenSession, 0, len(names))
+				for _, name := range names {
+					sessions = append(sessions, writtenSession{userID: w.ids[name], username: name})
+				}
+
+				return writeCrewSessions(ctx, t, w.db, sessions...)
+			},
+		},
+	}
+	roles := crew.Roles()
+	for _, list := range lists {
+		roles = withoutCondition(t, roles, "SectorMarshal", "List", list.resource)
+		roles = withoutCondition(t, roles, "SectorMarshal", "Read", list.resource)
+	}
+	w := newTenantListsWorldOver(t, roles)
+	w.managedPeople(ctx, t)
+	w.moreManagedPeople(ctx, t)
+	names := slices.Sorted(maps.Keys(w.ids))
+	// whose names, for each list, the person each written row is of, by the row's id.
+	whose := make([]map[string]string, len(lists))
+	for i, list := range lists {
+		whose[i] = make(map[string]string, len(names))
+		for j, id := range list.write(ctx, t, w, names) {
+			whose[i][id] = names[j]
+		}
+	}
+
+	facts := []string{"heldElsewhere", "heldGlobally", "managedHere", "managedByAnotherDirectory"}
+	for i, list := range lists {
+		t.Run(list.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, sector := range []string{anvil, bastion, cinder} {
+				t.Run(sectorNames[sector], func(t *testing.T) {
+					t.Parallel()
+
+					read := func(t *testing.T, query, filter string) *httptest.ResponseRecorder {
+						t.Helper()
+
+						target := sectorPath(sector, list.path+"?"+query)
+						if filter != "" {
+							target += "&filter=" + url.QueryEscape(filter)
+						}
+						rr := doRequestRecordedAs(t, w.h, "governor", http.MethodGet, target, "")
+						assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
+
+						return rr
+					}
+					people := sectorList(t, w.h, "governor", sector, sectorPeoplePath)
+
+					// Plainly: a row for each row written for each person of the sector's
+					// people, and no other, each with the facts of the person's row.
+					rows := rowsByID(t, decodeRows(t, read(t, "limit=200", "").Body.Bytes()), "id")
+					if len(rows) == 200 {
+						t.Fatal("the list filled its page of 200 rows: the test reads every row on one page")
+					}
+					for id, row := range rows {
+						name, written := whose[i][id]
+						if !written || people[w.ids[name]] == nil {
+							t.Errorf("the list holds the row %s, which the test did not write for a person of the sector's people: %v", id, row)
+
+							continue
+						}
+						if got, want := factsOf(t, row), factsOf(t, people[w.ids[name]]); got != want {
+							t.Errorf("the list says %+v of %s's row %s, and the sector's people's list %+v of %s", got, name, id, want, name)
+						}
+					}
+					for id, name := range whose[i] {
+						if people[w.ids[name]] != nil && rows[id] == nil {
+							t.Errorf("the list is missing %s's row %s, and %s is a person of the sector", name, id, name)
+						}
+					}
+
+					// Filtered by each fact: the plain read's rows whose cell meets the
+					// filter, each with the facts it has in the plain read.
+					answered := make(map[string]int)
+					for _, fact := range facts {
+						for _, value := range []bool{true, false} {
+							filter := fact + ":eq:" + strconv.FormatBool(value)
+							got := rowsByID(t, decodeRows(t, read(t, "limit=200", filter).Body.Bytes()), "id")
+							for id, row := range rows {
+								if _, ok := got[id]; ok != (cell[bool](t, row, fact) == value) {
+									t.Errorf("%s: the row %s is answered = %v, and its %s is %v", filter, id, ok, fact, row[fact])
+								}
+							}
+							for id, row := range got {
+								all := rows[id]
+								if all == nil {
+									t.Errorf("%s answered the row %s, which the list without the filter does not hold", filter, id)
+
+									continue
+								}
+								if got, want := factsOf(t, row), factsOf(t, all); got != want {
+									t.Errorf("%s: the row %s says %+v, and without the filter %+v", filter, id, got, want)
+								}
+							}
+							answered[filter] = len(got)
+							if sector == anvil && len(got) == 0 {
+								t.Errorf("%s answers no row at Anvil: the check holds nothing", filter)
+							}
+						}
+					}
+
+					// Counted: the number of rows the filter answers.
+					for _, filter := range []string{"managedHere:eq:true", "heldElsewhere:eq:false"} {
+						counted := read(t, "limit=1&count=true", filter)
+						if total, want := counted.Header().Get(resource.TotalCountHeader), strconv.Itoa(answered[filter]); total != want {
+							t.Errorf("%s: Total-Count = %q, want %q, the rows the filter answers", filter, total, want)
+						}
+					}
+
+					// Sorted by managedHere, a page at a time, both ways.
+					keysOf := func(t *testing.T, body []byte) []string {
+						t.Helper()
+
+						var keys []string
+						for _, row := range decodeRows(t, body) {
+							keys = append(keys, cell[string](t, row, "id")+" "+strconv.FormatBool(cell[bool](t, row, "managedHere")))
+						}
+
+						return keys
+					}
+					for _, direction := range []string{"asc", "desc"} {
+						by := "managedHere:" + direction
+						forward, backward, pages := walkBothWays(t, w.h, "governor", sectorPath(sector, list.path+"?sort="+by+"&limit=3"), keysOf)
+						if pages < 2 {
+							t.Errorf("%s: the walk turned %d pages, want more than one", by, pages)
+						}
+						if !slices.Equal(forward, backward) {
+							t.Errorf("%s: the walk forward %v and the walk back %v differ", by, forward, backward)
+						}
+						seen := make(map[string]bool, len(forward))
+						cells := make([]bool, 0, len(forward))
+						for _, key := range forward {
+							id, managed, _ := strings.Cut(key, " ")
+							if seen[id] {
+								t.Errorf("%s: the row %s is answered twice in the walk", by, id)
+							}
+							seen[id] = true
+							if all := rows[id]; all == nil {
+								t.Errorf("%s: the walk answered the row %s, which the list without a sort does not hold", by, id)
+							} else if managed != strconv.FormatBool(cell[bool](t, all, "managedHere")) {
+								t.Errorf("%s: the row %s says managedHere = %s in the walk, %v without the sort", by, id, managed, all["managedHere"])
+							}
+							cells = append(cells, managed == "true")
+						}
+						for id := range rows {
+							if !seen[id] {
+								t.Errorf("%s: the walk never answered the row %s", by, id)
+							}
+						}
+						// false sorts before true: ascending no true comes before a false,
+						// descending no false before a true.
+						before, after := true, false
+						if direction == "desc" {
+							before, after = false, true
+						}
+						for k := 1; k < len(cells); k++ {
+							if cells[k-1] == before && cells[k] == after {
+								t.Errorf("%s: the walk answers managedHere %v, out of order", by, cells)
+
+								break
+							}
+						}
+					}
+				})
+			}
+		})
+	}
 }
 
 // TestGeneratedIdentityUnlinkNamesTheListedIdentity holds the whole application's unlink
