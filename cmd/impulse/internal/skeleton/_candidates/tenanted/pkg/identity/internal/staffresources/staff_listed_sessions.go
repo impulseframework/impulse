@@ -71,9 +71,10 @@ type (
 )
 
 // staffListedSessionQuery selects the sessions, each with whether it is live,
-// written once in the inner query, its state, which reads it, and who manages the
-// session's account as StaffListedUser reads it, over the account the session names. The
-// timeout is read as @sessionTimeoutMilliseconds, in milliseconds.
+// written in the inner query, its state, which writes the same rule again over the
+// session's columns, and who manages the session's account as StaffListedUser reads it,
+// over the account the session names. The timeout is read as @sessionTimeoutMilliseconds,
+// in milliseconds.
 const staffListedSessionQuery = `
 SELECT
   *,
@@ -86,7 +87,8 @@ SELECT
   NULLIF(u.Name, '') AS Name,
   ls.Expired AS Expired,
   ls.Live AS Live,
-  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
+  CASE WHEN (NOT ls.Expired
+      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
   (SELECT CASE e.Method
       WHEN 'password' THEN 'Password'
       WHEN 'google' THEN 'Google'
@@ -171,7 +173,8 @@ SELECT
   NULLIF(u.Name, '') AS Name,
   ls.Expired AS Expired,
   ls.Live AS Live,
-  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
+  CASE WHEN (NOT ls.Expired
+      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
   (SELECT CASE e.Method
       WHEN 'password' THEN 'Password'
       WHEN 'google' THEN 'Google'

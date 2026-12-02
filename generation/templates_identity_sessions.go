@@ -17,19 +17,18 @@ const (
 	// PostgreSQL set's Sessions_UpdatedAt_idx repeats), so a page of the whole application's
 	// list, the most recently used first, is read from the index and not from every session.
 	// A column added here is added to both (TestIdentityLiveSessions_readFromTheIndex, and
-	// the session package's TestSessionsByLastUseSchema).
+	// the session package's TestSessionsByLastUseSchema). The whole application's list
+	// writes its State with the same rule again over the session's columns (LiveRule), and
+	// not from the Live column, so that no select reads Live twice: read twice, Live is
+	// worked out where the sessions are scanned, below any join above them, for every
+	// session (52,330 look-ups of the impersonations for a page of 26 sessions), and read
+	// once, for the rows of the page.
 	identityLiveSessions = `  SELECT
     s.Id AS Id,
     s.UserId AS UserId,
     s.Username AS Username,
     s.Expired AS Expired,
-    (NOT s.Expired
-      AND s.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @{{ .SessionTimeoutParam }} MILLISECOND)
-{{- if .Has "impersonations" }}
-      AND NOT EXISTS (
-        SELECT 1 FROM {{ .Tables.Impersonations }} i
-        WHERE i.SessionId = s.Id AND (i.EndedAt IS NOT NULL OR i.ExpiresAt <= CURRENT_TIMESTAMP()))
-{{- end }}) AS Live,
+    {{ .LiveRule "s" }} AS Live,
     s.Browser AS Browser,
     s.AuthenticatedAt AS AuthenticatedAt,
     s.CreatedAt AS CreatedAt,
@@ -122,13 +121,14 @@ type (
 
 {{ if and .SaysWhoManages (.Has "users") -}}
 // {{ GoCamel .ListedSession }}Query selects the sessions, each with whether it is live,
-// written once in the inner query, its state, which reads it, and who manages the
-// session's account as {{ .ListedUser }} reads it, over the account the session names. The
-// timeout is read as @{{ .SessionTimeoutParam }}, in milliseconds.
+// written in the inner query, its state, which writes the same rule again over the
+// session's columns, and who manages the session's account as {{ .ListedUser }} reads it,
+// over the account the session names. The timeout is read as @{{ .SessionTimeoutParam }},
+// in milliseconds.
 {{ else -}}
 // {{ GoCamel .ListedSession }}Query selects the sessions, each with whether it is live,
-// written once in the inner query, and its state, which reads it. The timeout is read
-// as @{{ .SessionTimeoutParam }}, in milliseconds.
+// written in the inner query, and its state, which writes the same rule again over the
+// session's columns. The timeout is read as @{{ .SessionTimeoutParam }}, in milliseconds.
 {{ end -}}
 const {{ GoCamel .ListedSession }}Query = ` + "`" + `{{ if and .SaysWhoManages (.Has "users") }}` + identityManagedByTenantOver + `{{ end }}` + identityListedSessionSelect + `{{ if and .SaysWhoManages (.Has "users") }},
 ` + identityManagingTenant + `{{ end }}` + identityListedSessionFrom + `{{ if and .SaysWhoManages (.Has "users") }}
@@ -195,7 +195,7 @@ SELECT
 {{- end }}
   ls.Expired AS Expired,
   ls.Live AS Live,
-  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
+  CASE WHEN {{ .LiveRule "ls" }} THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
 {{- if .Has "authEvents" }}
 {{ .SignedInWith "ls" }},
 {{- else }}

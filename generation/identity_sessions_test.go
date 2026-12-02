@@ -21,8 +21,9 @@ import (
 // lists the most recently used first. Live is the session library's rule for a request:
 // not ended, used within the session timeout the query reads as a parameter, and, where
 // the schema holds the impersonation records, the session's record neither ended nor
-// past its time; it is written once and the state reads it. The auth's identity client
-// tells the list the timeout where it is built, from the session library.
+// past its time; the state writes the same rule again over the session's columns, so the
+// list's select reads Live once. The auth's identity client tells the list the timeout
+// where it is built, from the session library.
 func Test_prepareIdentity_listedSessions(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
 	if !ownProcess(t) {
 		return
@@ -57,7 +58,9 @@ func Test_prepareIdentity_listedSessions(t *testing.T) { //nolint:paralleltest /
 			"  ls.Id AS Id,\n  ls.UserId AS UserId,\n" +
 			"  COALESCE(u.Username, ls.Username) AS Username,\n  NULLIF(u.Name, '') AS Name,\n" +
 			"  ls.Expired AS Expired,\n  ls.Live AS Live,\n" +
-			"  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,\n" +
+			"  CASE WHEN (NOT ls.Expired\n      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)\n" +
+			"      AND NOT EXISTS (\n        SELECT 1 FROM CrewSessionImpersonations i\n" +
+			"        WHERE i.SessionId = ls.Id AND (i.EndedAt IS NOT NULL OR i.ExpiresAt <= CURRENT_TIMESTAMP()))) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,\n" +
 			"  (SELECT CASE e.Method\n" +
 			"      WHEN 'password' THEN 'Password'\n" +
 			"      WHEN 'google' THEN 'Fleet directory'\n" +
@@ -295,8 +298,8 @@ type (
 )
 
 // crewListedSessionQuery selects the sessions, each with whether it is live,
-// written once in the inner query, and its state, which reads it. The timeout is read
-// as @sessionTimeoutMilliseconds, in milliseconds.
+// written in the inner query, and its state, which writes the same rule again over the
+// session's columns. The timeout is read as @sessionTimeoutMilliseconds, in milliseconds.
 const crewListedSessionQuery = ` + "`" + `
 SELECT
   ls.Id AS Id,
@@ -305,7 +308,8 @@ SELECT
   NULLIF(u.Name, '') AS Name,
   ls.Expired AS Expired,
   ls.Live AS Live,
-  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
+  CASE WHEN (NOT ls.Expired
+      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
   CAST(NULL AS STRING) AS SignedInWith,
   ls.Browser AS Browser,
   ls.AuthenticatedAt AS AuthenticatedAt,
@@ -373,7 +377,7 @@ func TestIdentityListedSessions_whoManages(t *testing.T) {
 	facts := []string{
 		"UpdatedAt time.Time `spanner:\"UpdatedAt\" index:\"true\"`\n\t\t// @attribute(managedByTenant)\n\t\t// @usesSortFilterQuery\n\t\tManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
 		"// @attribute(managingTenant)\n\t\t// @usesSortFilterQuery\n\t\tManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n\t}",
-		"// written once in the inner query, its state, which reads it, and who manages the\n// session's account as CrewListedUser reads it, over the account the session names.",
+		"// written in the inner query, its state, which writes the same rule again over the\n// session's columns, and who manages the session's account as CrewListedUser reads it,\n// over the account the session names.",
 		"const crewListedSessionQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  ls.Id AS Id,",
 		"  ls.UpdatedAt AS UpdatedAt,\n  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n",
 		"  FROM CrewSessions s\n) ls\nLEFT JOIN CrewSessionUsers u ON u.Id = ls.UserId\n) p\n`",
@@ -707,6 +711,55 @@ func Test_resourceGenerator_sessionListSources(t *testing.T) {
 	}
 }
 
+// TestIdentityListedSessions_liveReadOnce pins that the select of the whole application's
+// list of the sessions reads the Live column of the live sessions once: its State writes
+// the rule that a session is live again, over the session's own columns, and does not
+// read Live. Read twice, Live is worked out where the sessions are scanned, for every
+// session, wherever a join stands above them; read once, for the rows of the page.
+func TestIdentityListedSessions_liveReadOnce(t *testing.T) {
+	t.Parallel()
+
+	rule := "(NOT ls.Expired\n      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)"
+	state := " THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,\n"
+	tests := []struct {
+		name      string
+		tables    []identityTable
+		wantState string
+	}{
+		{
+			name:   "a schema that holds the impersonation records",
+			tables: []identityTable{identitySessions, identityUsers, identityImpersonations},
+			wantState: "\n  CASE WHEN " + rule + "\n      AND NOT EXISTS (\n        SELECT 1 FROM CrewSessionImpersonations i\n" +
+				"        WHERE i.SessionId = ls.Id AND (i.EndedAt IS NOT NULL OR i.ExpiresAt <= CURRENT_TIMESTAMP())))" + state,
+		},
+		{
+			name:      "a schema that holds no impersonation records",
+			tables:    []identityTable{identitySessions, identityUsers},
+			wantState: "\n  CASE WHEN " + rule + ")" + state,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := announceData(false, tt.tables...)
+			data.Tables.Impersonations = "CrewSessionImpersonations"
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityListedSessionSelect", identityListedSessionSelect, data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			got := string(out)
+			if !strings.Contains(got, tt.wantState) {
+				t.Errorf("the select does not write State from the rule over ls, want %q in:\n%s", tt.wantState, got)
+			}
+			if n := strings.Count(got, "ls.Live"); n != 1 {
+				t.Errorf("the select reads ls.Live %d times, want once:\n%s", n, got)
+			}
+		})
+	}
+}
+
 // TestIdentityLiveSessions_readFromTheIndex holds the columns the list of an auth's
 // sessions reads from the sessions table to the session library's index of the sessions by
 // last use, whose key is the list's order: a column the index does not hold would have a
@@ -747,8 +800,12 @@ func TestIdentityLiveSessions_readFromTheIndex(t *testing.T) {
 	for _, column := range strings.Split(strings.TrimSuffix(stored, ");"), ", ") {
 		held[column] = true
 	}
+	// The select writes the rule that a session is live through LiveRule: its columns are
+	// read as the rule renders over s for a schema that holds the impersonation records.
+	data := announceData(false, identitySessions, identityImpersonations)
+	data.Tables.Impersonations = "CrewSessionImpersonations"
 	read := map[string]bool{}
-	for _, match := range regexp.MustCompile(`\bs\.(\w+)`).FindAllStringSubmatch(identityLiveSessions, -1) {
+	for _, match := range regexp.MustCompile(`\bs\.(\w+)`).FindAllStringSubmatch(identityLiveSessions+data.LiveRule("s"), -1) {
 		if column := match[1]; !held[column] && !read[column] {
 			read[column] = true
 			t.Errorf("the list of the sessions reads %s from the sessions table, which the index SessionsByUpdatedAt does not hold: add it to the index's STORING in session/schema/spanner/auth/migrations/000001_Auth.up.sql, in cmd/impulse/internal/authpkg/migrations.go and in lodestar/schema/migrations, and to the INCLUDE of Sessions_UpdatedAt_idx in session/schema/postgresql/auth/migrations/000001_Auth.up.sql, or a page of the sessions reads the table whole", column)

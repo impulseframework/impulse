@@ -62,6 +62,29 @@ func (d *identitySourceData) SessionTimeoutParam() string {
 	return sessionTimeoutParam
 }
 
+// LiveRule is the SQL of the rule that a session is live, row being the alias of the
+// session's row, in parentheses: the session library's rule for a request, that the
+// session was not ended, was used within the session timeout read as
+// @sessionTimeoutMilliseconds, and, where the schema holds the impersonation records, has
+// no record that ended or ran past its time. The live sessions' select writes it once as
+// their Live column, and the whole application's list writes it again as the first test of
+// its State, so that the list's select reads Live once.
+func (d *identitySourceData) LiveRule(row string) string {
+	lines := []string{
+		"(NOT " + row + ".Expired",
+		"      AND " + row + ".UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @" + sessionTimeoutParam + " MILLISECOND)",
+	}
+	if d.has(identityImpersonations) {
+		lines = append(lines,
+			"      AND NOT EXISTS (",
+			"        SELECT 1 FROM "+d.Tables.Impersonations+" i",
+			"        WHERE i.SessionId = "+row+".Id AND (i.EndedAt IS NOT NULL OR i.ExpiresAt <= CURRENT_TIMESTAMP()))",
+		)
+	}
+
+	return strings.Join(lines, "\n") + ")"
+}
+
 // What the list of the sessions says of a session no registration of the Auth signed in:
 // one established as someone else, and one the application started itself, whose first
 // auth event is a step of the application's own.
