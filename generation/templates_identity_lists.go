@@ -30,7 +30,8 @@ const (
 	// read it (identitySourceData.Standing).
 	//
 	// Where a list of several rows for one person has to know the facts for every row, it
-	// reads identityTenantPeopleWithFacts in their place (identityTenantPersonFactsOfAll).
+	// reads identityTenantPeopleWithFacts in their place (identityTenantPersonFactsOfAll):
+	// another text of these facts, so a change to what a fact counts is made in both.
 	identityTenantPersonFacts = `  (EXISTS (
     SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindEvery }} AND o.Axis = {{ .ScopeAxis }}
@@ -418,14 +419,19 @@ FROM (`
 	// facts are all false. Everywhere says a row is a role held in every tenant, which is
 	// held elsewhere and not for the whole application. A list that holds several rows for
 	// one person, their sessions or their tokens, reads it where it has to know a fact for
-	// every row, so the facts are worked out once for each person of the tenant and not
-	// once for each row, from the rows of the tenant's people and nothing of the rest of
-	// the application: worked out for each session, a tenant of 2,020 people with 12,184
-	// sessions, listed under a grant held to the accounts the tenant manages, took 8.8 s and
-	// 180,669 rows, a dozen look-ups a session, and 139,888 calls with the rows on two
-	// servers (measured on Spanner, 2026-12-02). The reads are one text with
-	// identityManagingTenant's: a change to a read changes both. A served test holds these
-	// facts to the ones the lists' own queries work out.
+	// every row, so the facts are worked out once for each person and not once for each
+	// row. The select names no tenant: it groups by DomainId, so that the test of the
+	// tenant a list's statement makes can be carried through the grouping to the people's
+	// selects, and a list held to one tenant then reads the rows of that tenant's people
+	// and nothing of the rest of the application. Worked out for each session, a tenant of
+	// 2,020 people with 12,184 sessions, listed under a grant held to the accounts the
+	// tenant manages, took 8.8 s and 180,669 rows, a dozen look-ups a session, and 139,888
+	// calls with the rows on two servers (measured on Spanner, 2026-12-02). The reads are
+	// one text with identityManagingTenant's: a change to a read changes both. The checks a
+	// list's own query makes (identityTenantPersonFacts, identityTenantPersonHeldHere,
+	// identityTenantThroughFacts) are another text of the same facts: a change to what a
+	// fact counts is made in both, and the served test that holds these facts to the ones
+	// the lists' own queries work out fails where it is made in one.
 	identityTenantPeopleWithFacts = `SELECT
   tp.DomainId AS DomainId,
   tp.UserId AS UserId,

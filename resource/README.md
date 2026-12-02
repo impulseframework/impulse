@@ -5129,9 +5129,14 @@ answered in 8.8 s, and in 135 s with the rows on two servers, which made 139,888
 between them. So those two lists mark the four facts `@usesSortFilterQuery` and give a
 sort-filter query, which works the facts out once for each person of the tenant, from
 one read of each kind of row the person holds, and joins them to the person's sessions or
-tokens. Filtered or sorted by a fact, or read under such a grant, a list reads it, and
-the cost follows the people of the tenant, whatever the number of their sessions and
-whatever the size of the application. Read under a grant with no condition on a fact, a
+tokens. Filtered or sorted by a fact, or read under such a grant, a list reads it. The
+sort-filter query names no tenant, as the list's own query names none: it selects every
+tenant's people, grouped by the tenant and the person, and the list's statement tests the
+tenant's column. Where the database carries that test through the grouping to the select
+of the tenant's people, the facts are worked out for the people of the one tenant alone,
+once for each person, whatever the number of the person's sessions or tokens and whatever
+the size of the application; the statement still reads every session or token of those
+people, once each. Read under a grant with no condition on a fact, a
 page that is neither filtered nor sorted by one keeps the list's own query. The whole
 application's lists that say who manages an account (the accounts, their sign-in
 identities, their sessions and their tokens) work it out from one read of each kind of
