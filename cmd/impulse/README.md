@@ -2036,9 +2036,14 @@ site, and the new site is laid in without it, since an auth's package builds its
 client from one tree and so one program generates an auth's management. The new site's
 program carries no `GenerateIdentity`, its copied packages leave out what names the tree
 (the accessor on the Configurer and the App, the client the authorization harness builds),
-and its routes ask the library for none of the pages (`identityRoutes`); a call of the
-accessor in code that was kept is named for the agent. People are managed on the existing
-site. A site bound to an auth of its own takes that auth's management: `impulse add auth
+and its routes and its menu file ask the library for none of the pages: the spreads of
+`identityRoutes` and `identityMenuPages` are taken out and, in an application with tenants,
+the tenants page, the invitation of a tenant and the tenant's Sign-in settings with them
+(`tenantsRoute`, `tenantsPage`, `inviteTenantAction`, `tenantSignInRoute`,
+`tenantSignInPage`), with what they alone used and each menu group and menu left empty; a
+call of the accessor in code that was kept is named for the agent. People are managed on
+the existing site.
+A site bound to an auth of its own takes that auth's management: `impulse add auth
 <name> --outlet <site>` adds `GenerateIdentity` with a tree under the site to a program
 that generates none, where the new auth is the only auth the program declares, and names
 the routes' request for the pages as the agent's. The new site's resources, its place in the integration suite, its browser

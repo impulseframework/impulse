@@ -1420,7 +1420,7 @@ func declaresBrand(a *app.App, webDir string) bool {
 func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 	projects, err := a.ReadAngular(webDir)
 	if err != nil {
-		ch.skipf("%s: its projects could not be read (%v); take the identityRoutes spreads out of the %s site's routes and the identityMenuPages spreads out of its menu file, since its program generates no management", webDir, err, s.Name)
+		ch.skipf("%s: its projects could not be read (%v); take the pages of the auths' generated management out of the %s site's routes (the identityRoutes spreads, tenantsRoute, tenantSignInRoute) and out of its menu file (the identityMenuPages spreads, tenantsPage, inviteTenantAction, tenantSignInPage), since its program generates no management", webDir, err, s.Name)
 
 		return
 	}
@@ -1430,30 +1430,33 @@ func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 			source = path.Join(projects[i].Root, "src")
 		}
 		for _, bound := range pagesFiles {
-			s.dropFrom(a, path.Join(webDir, source, bound.file), bound.call, ch)
+			s.dropFrom(a, path.Join(webDir, source, bound.file), ch)
 		}
 	}
 }
 
-// dropFrom takes the spreads of call out of one file of the copy.
-func (s Site) dropFrom(a *app.App, rel, call string, ch *Change) {
+// dropFrom takes the pages of the auths' generated management out of one file of the
+// copy, and reports whether it took any out.
+func (s Site) dropFrom(a *app.App, rel string, ch *Change) bool {
 	data, mode, err := readFile(a, rel)
 	if err != nil {
-		return // a project with no such file names no page
+		return false // a project with no such file names no page
 	}
-	edited, found := dropIdentityRoutes(string(data))
-	if strings.Contains(edited, call+"(") {
-		ch.skipf("%s: still calls %s where the tool does not rewrite it (a spread that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", rel, call, s.Name)
+	edited, drop := dropIdentityRoutes(string(data))
+	if len(drop.left) > 0 {
+		ch.skipf("%s: still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", rel, strings.Join(drop.left, ", "), s.Name)
 	}
-	if !found {
-		return
+	if len(drop.taken) == 0 {
+		return false
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
-		ch.skipf("%s: not rewritten (%v); take the %s spreads out of it, since the %s site's program generates no management", rel, err, call, s.Name)
+		ch.skipf("%s: not rewritten (%v); take %s out of it, since the %s site's program generates no management", rel, err, callsNamed(drop.taken), s.Name)
 
-		return
+		return false
 	}
-	ch.didf("%s: without the pages of the auths' generated management (the %s spreads and what they alone used), which the %s site does not serve", rel, call, s.Name)
+	ch.didf("%s: without the pages of the auths' generated management (%s and what they alone used%s), which the %s site does not serve", rel, callsNamed(drop.taken), drop.emptiedClause(), s.Name)
+
+	return true
 }
 
 // writeCI rewrites the owned workflows from the code once the browser workspaces changed:

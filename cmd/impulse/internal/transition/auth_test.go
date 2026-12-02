@@ -1070,8 +1070,8 @@ func sitesApp(t *testing.T, edits map[string]func(text string) string) *app.App 
 		if site == "portal" {
 			// As impulse add site lays the copy in: without the pages of the management.
 			for _, rel := range []string{appRoutesFile, appMenusFile} {
-				edited, found := dropIdentityRoutes(files[source+rel])
-				if !found {
+				edited, drop := dropIdentityRoutes(files[source+rel])
+				if len(drop.taken) == 0 {
 					t.Fatalf("the base skeleton's %s asks for no pages of the auth's management: the fixture is not the copy add site makes", rel)
 				}
 				files[source+rel] = edited
@@ -1194,7 +1194,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 			edits: map[string]func(string) string{portalProgram: secondOutlet, portalRoutes: keptPages, portalMenus: keptMenus},
 			wantDid: []string{
 				portalRoutes + ": without the pages of the staff auth's management (the identityRoutes spreads and what they alone used): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
-				portalMenus + ": without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+				portalMenus + ": without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
 				renderedConfig,
 			},
 			wantSkipped: []string{portalProgram + ": the program generates no management of its auths' people (no generation.GenerateIdentity) and declares another auth beside the members auth, so the tool adds none: the members auth is rendered without an identity client, and nothing creates its people, gives them a role or invites an address until the application does; impulse check refuses an auth whose roles the application gives while it builds no identity client (first-administrator). To have it generated, add generation.GenerateIdentity with a tree of the program's own: it generates the management of every auth the program declares, and each auth's package builds its client from that tree in New, as an auth the tool renders for such a program does"},

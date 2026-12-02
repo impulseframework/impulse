@@ -400,15 +400,7 @@ func TestSiteApplyPromotes(t *testing.T) {
 func TestSiteApplyPromotesIdentityTree(t *testing.T) {
 	t.Parallel()
 
-	files := flatSiteFiles(t)
-	files[programFile] = strings.Replace(beaconProgram, "\t\tgeneration.GenerateHandlers(\"app\"),\n", "\t\tgeneration.GenerateHandlers(\"app\"),\n\t\t// The management of the auth's people.\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1)
-	if !strings.Contains(files[programFile], "GenerateIdentity") {
-		t.Fatal("the fixture program took no GenerateIdentity option: its GenerateHandlers line is not where the test looks")
-	}
-	files["pkg/identity/internal/staffresources/resources.go"] = "package staffresources\n"
-	files["pkg/identity/staffidentity/client.go"] = "package staffidentity\n\nimport _ \"example.com/acme/beacon/pkg/identity/internal/staffresources\"\n\n// Client is the staff auth's management.\ntype Client struct{}\n"
-	files["pkg/identity/staffhandlers/handlers.go"] = "package staffhandlers\n\nimport _ \"example.com/acme/beacon/pkg/identity/staffidentity\"\n"
-	files["app/identity.go"] = "package app\n\nimport \"example.com/acme/beacon/pkg/identity/staffidentity\"\n\n// StaffIdentity hands the generated handlers the staff auth's management.\nfunc (a *App) StaffIdentity() *staffidentity.Client {\n\treturn nil\n}\n"
+	files := managedSiteFiles(t)
 	const routes = "web/console/src/app/app.routes.ts"
 	files[routes] = "import { identityRoutes } from '@impulseframework/resource-angular/identity-pages';\n\nexport const routes = [\n  // The staff's accounts.\n  ...identityRoutes(api, meta, { auth: 'Staff', scope: 'global' }),\n  { path: '**', redirectTo: 'dashboard' },\n];\n"
 	const menus = "web/console/src/app/app.menus.ts"
@@ -456,7 +448,8 @@ func TestSiteApplyPromotesIdentityTree(t *testing.T) {
 	if got, want := read(t, a, "apps/portal/web/portal/src/app/app.routes.ts"), "export const routes = [\n  { path: '**', redirectTo: 'dashboard' },\n];\n"; got != want {
 		t.Errorf("the portal site's routes =\n%s\nwant\n%s", got, want)
 	}
-	if got, want := read(t, a, "apps/portal/web/portal/src/app/app.menus.ts"), "export const appMenus = [\n  {\n    label: 'System',\n    groups: [\n      {\n        entries: [\n        ],\n      },\n    ],\n  },\n];\n"; got != want {
+	// The group the spread emptied goes, then the menu, and the array is written empty.
+	if got, want := read(t, a, "apps/portal/web/portal/src/app/app.menus.ts"), "export const appMenus = [];\n"; got != want {
 		t.Errorf("the portal site's menu file =\n%s\nwant\n%s", got, want)
 	}
 	did := strings.Join(ch.Did, "\n")
@@ -468,6 +461,166 @@ func TestSiteApplyPromotesIdentityTree(t *testing.T) {
 		if !strings.Contains(did, want) {
 			t.Errorf("Did lacks %q:\n%s", want, did)
 		}
+	}
+	for _, line := range ch.Skipped {
+		if strings.Contains(line, "still calls") {
+			t.Errorf("Skipped names a call the tool took out: %q", line)
+		}
+	}
+}
+
+// managedSiteFiles is the flat site's file set with a program that generates the
+// management of the auth's people into pkg/identity, and the tree it generates there.
+func managedSiteFiles(t *testing.T) map[string]string {
+	t.Helper()
+
+	files := flatSiteFiles(t)
+	files[programFile] = strings.Replace(beaconProgram, "\t\tgeneration.GenerateHandlers(\"app\"),\n", "\t\tgeneration.GenerateHandlers(\"app\"),\n\t\t// The management of the auth's people.\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1)
+	if !strings.Contains(files[programFile], "GenerateIdentity") {
+		t.Fatal("the fixture program took no GenerateIdentity option: its GenerateHandlers line is not where the test looks")
+	}
+	files["pkg/identity/internal/staffresources/resources.go"] = "package staffresources\n"
+	files["pkg/identity/staffidentity/client.go"] = "package staffidentity\n\nimport _ \"example.com/acme/beacon/pkg/identity/internal/staffresources\"\n\n// Client is the staff auth's management.\ntype Client struct{}\n"
+	files["pkg/identity/staffhandlers/handlers.go"] = "package staffhandlers\n\nimport _ \"example.com/acme/beacon/pkg/identity/staffidentity\"\n"
+	files["app/identity.go"] = "package app\n\nimport \"example.com/acme/beacon/pkg/identity/staffidentity\"\n\n// StaffIdentity hands the generated handlers the staff auth's management.\nfunc (a *App) StaffIdentity() *staffidentity.Client {\n\treturn nil\n}\n"
+
+	return files
+}
+
+// siteWebFiles are the files of the console's browser project that place the pages of
+// the auth's management, and their tests, by their path under the project's source root.
+var siteWebFiles = []string{appRoutesFile, appMenusFile, appMenusSpecFile, appDialogsSpecFile}
+
+// TestSiteApplyWebAsksForNoManagedPage holds a second site made beside a console whose
+// browser application places the pages of the auth's management, the base skeleton's and
+// one with tenants as impulse add tenancy writes it, to a browser application that asks
+// the library for none of them, so it loads: no page of the management among its routes
+// or in its menu file, no group or menu left empty, and the console's files as they were.
+func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
+	t.Parallel()
+
+	const (
+		portal  = "apps/portal/web/portal/src/"
+		console = "apps/console/web/console/src/"
+	)
+	tests := []struct {
+		name    string
+		web     func(t *testing.T) map[string]string
+		tenants bool
+		wantDid []string
+	}{
+		{
+			name: "the base skeleton's console",
+			web: func(t *testing.T) map[string]string {
+				t.Helper()
+
+				web := map[string]string{}
+				for _, rel := range siteWebFiles {
+					web[rel] = skeletonWeb(t, rel)
+				}
+
+				return web
+			},
+			wantDid: []string{
+				portal + appRoutesFile + ": without the pages of the auths' generated management (the identityRoutes spreads and what they alone used), which the portal site does not serve",
+				portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty), which the portal site does not serve",
+			},
+		},
+		{
+			name: "a console with tenants, as impulse add tenancy writes it",
+			web: func(t *testing.T) map[string]string {
+				t.Helper()
+
+				a, _ := applyTenancy(t, "Tenants", tenancyWithBrowser(t, func(files map[string]string) {
+					for _, rel := range []string{appMenusSpecFile, appDialogsSpecFile} {
+						files["web/console/src/"+rel] = skeletonWeb(t, rel)
+					}
+				}))
+				web := map[string]string{}
+				for _, rel := range siteWebFiles {
+					web[rel] = read(t, a, "web/console/src/"+rel)
+				}
+
+				return web
+			},
+			tenants: true,
+			wantDid: []string{
+				portal + appRoutesFile + ": without the pages of the auths' generated management (the identityRoutes spreads, tenantsRoute, tenantSignInRoute and what they alone used), which the portal site does not serve",
+				portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads, tenantsPage, inviteTenantAction, tenantSignInPage and what they alone used, and the groups and menus that were left empty), which the portal site does not serve",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			web := tt.web(t)
+			files := managedSiteFiles(t)
+			for rel, text := range web {
+				files["web/console/src/"+rel] = text
+			}
+			a := beacon(t, files)
+			ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+
+			routes, menus := read(t, a, portal+appRoutesFile), read(t, a, portal+appMenusFile)
+			never := []string{"identity-pages", "apiDescriptor"}
+			for _, call := range identityPagesCalls {
+				never = append(never, call+"(")
+			}
+			for rel, text := range map[string]string{appRoutesFile: routes, appMenusFile: menus} {
+				for _, word := range never {
+					if strings.Contains(text, word) {
+						t.Errorf("the portal site's %s still names %s:\n%s", rel, word, text)
+					}
+				}
+			}
+			if emptyArrayRE.MatchString(menus) {
+				t.Errorf("the portal site's menu file keeps an array the removal left empty:\n%s", menus)
+			}
+			wantText := map[string][]string{
+				appMenusFile:  {"label: 'System'", "featureFlagsPage(resourceMeta)"},
+				appRoutesFile: {"featureFlagsRoute(resourceMeta)"},
+			}
+			neverText := map[string][]string{}
+			if tt.tenants {
+				wantText[appRoutesFile] = append(wantText[appRoutesFile], "path: DomainRoutePath,")
+				neverText[appRoutesFile] = []string{"underTenant"}
+				neverText[appMenusFile] = []string{"label: 'Tenants'", "label: 'Tenant'"}
+			}
+			texts := map[string]string{appRoutesFile: routes, appMenusFile: menus}
+			for rel, wants := range wantText {
+				for _, want := range wants {
+					if !strings.Contains(texts[rel], want) {
+						t.Errorf("the portal site's %s lacks %s:\n%s", rel, want, texts[rel])
+					}
+				}
+			}
+			for rel, nevers := range neverText {
+				for _, word := range nevers {
+					if strings.Contains(texts[rel], word) {
+						t.Errorf("the portal site's %s still holds %s:\n%s", rel, word, texts[rel])
+					}
+				}
+			}
+			for rel, text := range web {
+				if got := read(t, a, console+rel); got != text {
+					t.Errorf("the console site's %s changed:\n%s\nwant\n%s", rel, got, text)
+				}
+			}
+			for _, want := range tt.wantDid {
+				if !slices.Contains(ch.Did, want) {
+					t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
+				}
+			}
+			for _, line := range ch.Skipped {
+				if strings.Contains(line, "still calls") {
+					t.Errorf("Skipped names a call the tool took out: %q", line)
+				}
+			}
+		})
 	}
 }
 
