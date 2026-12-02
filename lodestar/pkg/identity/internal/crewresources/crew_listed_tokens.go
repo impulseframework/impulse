@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -42,8 +43,10 @@ type (
 		ExpiresAt  time.Time    `spanner:"ExpiresAt"`
 		LastUsedAt *time.Time   `spanner:"LastUsedAt"`
 		// @attribute(managedByTenant)
+		// @usesSortFilterQuery
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
+		// @usesSortFilterQuery
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -112,7 +115,88 @@ JOIN CrewSessionUsers u ON u.Id = k.UserId
 ) p
 `
 
+// crewListedTokenSortFilterQuery is crewListedTokenQuery with who manages each account
+// worked out for every account together: the same reads without the user, each table
+// once, grouped by the user and joined to the account. A list reads it where it has to
+// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
+// same, and a served test holds them to each other.
+const crewListedTokenSortFilterQuery = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
+SELECT
+  k.Id AS Id,
+  k.UserId AS UserId,
+  k.Kind AS Kind,
+  k.Outlet AS Outlet,
+  k.Name AS Name,
+  k.ClientId AS ClientId,
+  (k.RevokedAt IS NULL AND k.ExpiresAt > CURRENT_TIMESTAMP()) AS Live,
+  k.CreatedAt AS CreatedAt,
+  k.ExpiresAt AS ExpiresAt,
+  k.LastUsedAt AS LastUsedAt,
+  mt.ManagingTenant AS ManagingTenant
+FROM CrewSessionTokens k
+JOIN CrewSessionUsers u ON u.Id = k.UserId
+LEFT JOIN (
+SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
+FROM (
+    SELECT
+      mm.UserId AS UserId,
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM CrewUserRoles mm
+    WHERE (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      mp.UserId AS UserId,
+      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,
+      IF(mg.Kind = 'domain' AND mg.Axis = '' AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP()), mg.DomainId, NULL) AS HeldNow,
+      (mg.Kind = 'global') AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM CrewGroupMembers mp, UNNEST(ARRAY(
+      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM CrewGroups g
+      WHERE g.Id = mp.GroupId
+    )) AS mg
+    WHERE (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      mr.UserId AS UserId,
+      mr.DomainId AS Held,
+      IF((mr.StartsAt IS NULL OR mr.StartsAt <= CURRENT_TIMESTAMP()) AND (mr.EndsAt IS NULL OR mr.EndsAt > CURRENT_TIMESTAMP()), mr.DomainId, NULL) AS HeldNow,
+      FALSE AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM CrewRecordUserRoles mr
+    WHERE mr.Axis = '' AND (mr.EndsAt IS NULL OR mr.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      mi.UserId AS UserId,
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM CrewSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.SectorId FROM SectorDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+) mh
+GROUP BY mh.UserId
+) mt ON mt.UserId = u.Id
+) p
+`
+
 // Subquery is the query the rows are read from.
 func (CrewListedToken) Subquery() (query string, params map[string]any) {
 	return crewListedTokenQuery, nil
 }
+
+// SortFilterSubquery is the query the list reads where it has to know who manages every
+// account: sorted or filtered by it, or held to a condition on it.
+func (CrewListedToken) SortFilterSubquery() (query string, params map[string]any) {
+	return crewListedTokenSortFilterQuery, nil
+}
+
+var _ resource.SortFilterSubqueryer = CrewListedToken{}

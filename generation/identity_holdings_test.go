@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
@@ -427,7 +428,9 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 // answering TenantsToEnter where the record declares the directory-only switch. The
 // accounts' ManagingTenant points to the tenant record where every outlet of the auth's
 // management serves it, so the list carries the tenant's name; the identities' points to
-// nothing.
+// nothing. Both lists mark the two facts @usesSortFilterQuery and give a sort-filter
+// query: the list's own query with who manages every account joined to the account in
+// place of the column worked out for each.
 func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
 	if !ownProcess(t) {
 		return
@@ -435,8 +438,8 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 
 	facts := "LockedUntil *time.Time `spanner:\"LockedUntil\"`\n" +
 		" TrustedDevices int64 `spanner:\"TrustedDevices\"`\n" +
-		" // @attribute(managedByTenant)\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
-		" // @attribute(managingTenant)\n // @enumerate(Ships)\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }\n)"
+		" // @attribute(managedByTenant)\n // @usesSortFilterQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
+		" // @attribute(managingTenant)\n // @enumerate(Ships)\n // @usesSortFilterQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }\n)"
 	wrapped := "const crewListedUserQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  u.Id AS Id,\n"
 	// The one tenant the person holds something in, nothing in a second and nothing wider,
 	// once something they hold there has begun.
@@ -464,12 +467,34 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 			"    WHERE mp.UserId = u.Id AND " + standingSQL("mp") + "\n"
 	}
 	ending := "  ) mh) AS ManagingTenant\nFROM CrewSessionUsers u\n) p\n`"
+	// The same reads for every account: the user selected first, and not tested.
+	heldOfAll := func(noDirectory string) string {
+		return "    SELECT\n" +
+			"      mm.UserId AS UserId,\n" +
+			"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+			"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+			"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider" + noDirectory + "\n" +
+			"    FROM CrewUserRoles mm\n" +
+			"    WHERE " + standingSQL("mm") + "\n" +
+			"    UNION ALL\n" +
+			"    SELECT\n" +
+			"      mp.UserId AS UserId,\n" +
+			"      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,\n" +
+			"      IF(mg.Kind = 'domain' AND mg.Axis = '' AND " + countingSQL("mp") + ", mg.DomainId, NULL) AS HeldNow,\n" +
+			"      (mg.Kind = 'global') AS Wider" + noDirectory + "\n" +
+			"    FROM CrewGroupMembers mp, UNNEST(ARRAY(\n" +
+			"      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM CrewGroups g\n" +
+			"      WHERE g.Id = mp.GroupId\n" +
+			"    )) AS mg\n" +
+			"    WHERE " + standingSQL("mp") + "\n"
+	}
+	groupedOfAll := ") mh\nGROUP BY mh.UserId"
 	// The facts of a tenant's list, asked of each tenant, are not the whole application's.
 	asked := []string{"HeldElsewhere", "HeldGlobally", "ThroughHere", "mt.ManagedHere", "MIN(mt.DomainId)", " JOIN CrewGroups"}
 	identities := []string{
 		"// @virtual\n // @outlet(default)\n // @order(CreatedAt desc)\n // @page(default: 25, max: 200)\n // @rowWord(sign-in identity)\n CrewListedIdentity struct {",
 		"// @primarykey\n ID impulse.UUID `spanner:\"Id\" index:\"true\"`\n UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`\n Username string `spanner:\"Username\" index:\"true\" conditions:\"pii\"`\n Method string `spanner:\"Method\" index:\"true\"`\n",
-		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
+		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n // @usesSortFilterQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n // @usesSortFilterQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
 		"func (CrewListedIdentity) Subquery() (query string, params map[string]any) {\n return crewListedIdentityQuery, nil\n}",
 	}
 	identitiesQuery := "const crewListedIdentityQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  i.Id AS Id,\n  u.Id AS UserId,\n  u.Username AS Username,\n"
@@ -523,6 +548,29 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 		// Their schema keeps no groups: the fact reads no place in one.
 		assertContains(t, "members_listed_users.go", managingTenantColumn(t, readTreeFile(t, "internal/membersresources/members_listed_users.go")),
 			[]string{"    FROM MembersUserRoles mm\n    WHERE mm.UserId = u.Id AND " + standingSQL("mm") + "\n  ) mh) AS ManagingTenant"}, []string{"GroupMembers", "UNNEST"})
+
+		// A list sorted or filtered by who manages the account reads the same reads for
+		// every account at once, joined to the account.
+		ofAll := "SELECT mh.UserId AS UserId, " + heldInOne + " AS ManagingTenant\nFROM (\n" + heldOfAll("") + groupedOfAll
+		assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_users.go", listed, "CrewListedUser", "crewListedUser")
+		assertContains(t, "crew_listed_users.go", listed, []string{
+			"// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read\n // under a grant whose condition reads one, works them out for every account together\n // (crewListedUserSortFilterQuery); every other read works them out for the\n // accounts it reads.",
+			"// crewListedUserSortFilterQuery is crewListedUserQuery with who manages each account\n// worked out for every account together: the same reads without the user, each table\n// once, grouped by the user and joined to the account. A list reads it where it has to\n// know the fact for every account (resource.SortFilterSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
+		}, nil)
+		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
+		// The members keep no groups: the join reads their memberships alone.
+		assertSortFilterQuery(t, "members_listed_users.go", readTreeFile(t, "internal/membersresources/members_listed_users.go"), "membersListedUser",
+			"SELECT mh.UserId AS UserId, "+heldInOne+" AS ManagingTenant\nFROM (\n"+
+				"    SELECT\n"+
+				"      mm.UserId AS UserId,\n"+
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n"+
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND "+countingSQL("mm")+", mm.DomainId, NULL) AS HeldNow,\n"+
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n"+
+				"    FROM MembersUserRoles mm\n"+
+				"    WHERE "+standingSQL("mm")+"\n"+groupedOfAll)
+		assertSortFilterQueryMethod(t, "members_listed_users.go", members, "MembersListedUser", "membersListedUser")
 	})
 
 	t.Run("a tenant record with a directory", func(t *testing.T) {
@@ -565,6 +613,25 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 			"func (CrewListedIdentity) TenantsToEnter() resource.TenantsToEnter {\n return crewSessionUserTenantsToEnter(\"UserId\")\n}",
 			"Tenant is the link's own column, the organization its directory\n // vouched for, and is not the citadel that manages the account.",
 		), nil)
+
+		// For every account at once, the directories decide first as they do for one.
+		ofAll := "SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), " + heldInOne + ") AS ManagingTenant\nFROM (\n" +
+			heldOfAll(",\n      CAST(NULL AS STRING) AS Directory") +
+			"    UNION ALL\n" +
+			"    SELECT\n" +
+			"      mi.UserId AS UserId,\n" +
+			"      CAST(NULL AS STRING) AS Held,\n" +
+			"      CAST(NULL AS STRING) AS HeldNow,\n" +
+			"      FALSE AS Wider,\n" +
+			"      md AS Directory\n" +
+			"    FROM CrewSessionIdentities mi, UNNEST(ARRAY(\n" +
+			"      SELECT d.CitadelId FROM CitadelDirectories d\n" +
+			"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
+			"    )) AS md\n" + groupedOfAll
+		assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
+		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
 	})
 
 	t.Run("a tenant record whose people hold roles on records", func(t *testing.T) {
@@ -583,6 +650,15 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 			"    UNION ALL\n    SELECT\n      mr.DomainId AS Held,\n      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n      FALSE AS Wider\n",
 			"    FROM CrewRecordUserRoles mr\n    WHERE mr.UserId = u.Id AND mr.Axis = '' AND " + standingSQL("mr") + "\n",
 		}, asked)
+
+		// For every account at once, the same read with the user selected first.
+		join := assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "")
+		assertContains(t, "crew_listed_users.go", join, []string{
+			"    UNION ALL\n    SELECT\n      mr.UserId AS UserId,\n      mr.DomainId AS Held,\n      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n      FALSE AS Wider\n",
+			"    FROM CrewRecordUserRoles mr\n    WHERE mr.Axis = '' AND " + standingSQL("mr") + "\n",
+		}, asked)
+		assertSortFilterQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
+		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", join)
 	})
 }
 
@@ -598,6 +674,213 @@ func managingTenantColumn(t *testing.T, query string) string {
 	}
 
 	return query[start : end+len(") AS ManagingTenant")]
+}
+
+// queryConstant is the text of a query constant of a written source, between its quotes.
+func queryConstant(t *testing.T, source, name string) string {
+	t.Helper()
+
+	head := "const " + name + " = `"
+	start := strings.Index(source, head)
+	if start < 0 {
+		t.Fatalf("the source declares no %s:\n%s", name, source)
+	}
+	body := source[start+len(head):]
+	end := strings.Index(body, "`")
+	if end < 0 {
+		t.Fatalf("%s never closes:\n%s", name, source)
+	}
+
+	return body[:end]
+}
+
+// sortFilterQueryOf is a list's own query as its sort-filter query writes it, over the
+// text of who manages every account given: the column of who manages the account read
+// off the join, and the join after the last FROM or JOIN line of the inner select,
+// before ") p".
+func sortFilterQueryOf(t *testing.T, own, managingTenants string) string {
+	t.Helper()
+
+	sortFilter := strings.Replace(own, managingTenantColumn(t, own), "\n  mt.ManagingTenant AS ManagingTenant", 1)
+	end := strings.LastIndex(sortFilter, "\n) p\n")
+	if end < 0 {
+		t.Fatalf("the query does not close its inner select with ) p:\n%s", own)
+	}
+
+	return sortFilter[:end] + "\nLEFT JOIN (\n" + managingTenants + "\n) mt ON mt.UserId = u.Id" + sortFilter[end:]
+}
+
+// assertSortFilterQuery holds a list's sort-filter query, out of the written source, to
+// the list's own query with two changes and no other (sortFilterQueryOf), and to who
+// manages every account worked out in the join alone: no column of it asks the account,
+// and no read of it tests the account. Where managingTenants is not empty the join
+// holds that text, which is who manages every account in the application. It answers
+// the join's text.
+func assertSortFilterQuery(t *testing.T, file, source, list, managingTenants string) string {
+	t.Helper()
+
+	own := queryConstant(t, source, list+"Query")
+	sortFilter := queryConstant(t, source, list+"SortFilterQuery")
+	_, joined, found := strings.Cut(sortFilter, "\nLEFT JOIN (\n")
+	join, _, closed := strings.Cut(joined, "\n) mt ON mt.UserId = u.Id\n")
+	if !found || !closed {
+		t.Fatalf("%s: the sort-filter query joins no one select of who manages every account:\n%s", file, sortFilter)
+	}
+	if managingTenants != "" {
+		if diff := cmp.Diff(managingTenants, join); diff != "" {
+			t.Errorf("%s: who manages every account in the sort-filter query (-want +got):\n%s", file, diff)
+		}
+	}
+	if diff := cmp.Diff(sortFilterQueryOf(t, own, join), sortFilter); diff != "" {
+		t.Errorf("%s: the sort-filter query is not the list's own query with the column and the join changed (-want +got):\n%s", file, diff)
+	}
+	_, fact, _ := strings.Cut(sortFilter, "  mt.ManagingTenant AS ManagingTenant")
+	for _, unwanted := range []string{"(SELECT COALESCE(", "(SELECT IF("} {
+		if strings.Contains(sortFilter, unwanted) {
+			t.Errorf("%s: the sort-filter query asks %q for each row:\n%s", file, unwanted, sortFilter)
+		}
+	}
+	if strings.Contains(fact, "u.Id AND") || strings.Contains(join, "u.Id") {
+		t.Errorf("%s: the sort-filter query works who manages an account out for the account read:\n%s", file, sortFilter)
+	}
+
+	return join
+}
+
+// assertSortFilterQueryMethod holds a written source to the list's SortFilterSubquery
+// and the assertion that the list gives a sort-filter query.
+func assertSortFilterQueryMethod(t *testing.T, file, source, listType, list string) {
+	t.Helper()
+
+	assertContains(t, file, source, []string{
+		"// SortFilterSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (" + listType + ") SortFilterSubquery() (query string, params map[string]any) {\n return " + list + "SortFilterQuery, nil\n}",
+		"var _ resource.SortFilterSubqueryer = " + listType + "{}",
+		"\"github.com/impulseframework/impulse/resource\"",
+	}, nil)
+}
+
+// TestIdentityManagingTenants pins who manages every account as one select: each read of
+// who manages one account (identityManagingTenant) with the user selected first and the
+// test of the user taken out of its WHERE, the reads the application does not keep left
+// out as they are there, grouped by the user under identityManagedBy.
+func TestIdentityManagingTenants(t *testing.T) {
+	t.Parallel()
+
+	// An auth with memberships alone, under a tenant record that declares no directory.
+	memberships := announceData(false, identityUsers, identityMemberships)
+	memberships.tenant = &identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}
+	// The fullest application the data can say: an auth that keeps groups, roles on a
+	// record and identities, under a tenant record that declares a directory.
+	fullest := announceData(false, identityUsers, identityMemberships, identityGroups, identityRecordUserRoles, identityIdentities)
+	fullest.tenant = &identityTenant{
+		name: "Sector", table: "Sectors", key: "Id", word: "sector",
+		directory: &identityTenantDirectory{OnlyColumn: "DirectoryOnly", Table: "SectorDirectories", TenantColumn: "SectorId", MethodColumn: "Method", ConnectionColumn: "Connection"},
+	}
+	fullest.heldRecords = []identityHeldRecord{{}}
+	fullest.Policy = access.Tables{UserRoles: "CrewUserRoles", Groups: "CrewGroups", GroupMembers: "CrewGroupMembers", RecordUserRoles: "CrewRecordUserRoles"}
+
+	heldInOne := "IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)"
+	tests := []struct {
+		name  string
+		data  *identitySourceData
+		reads int
+		want  string
+	}{
+		{
+			name:  "an auth with memberships alone and a tenant record with no directory reads the memberships",
+			data:  memberships,
+			reads: 1,
+			want: "SELECT mh.UserId AS UserId, " + heldInOne + " AS ManagingTenant\n" +
+				"FROM (\n" +
+				"    SELECT\n" +
+				"      mm.UserId AS UserId,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE " + standingSQL("mm") + "\n" +
+				") mh\n" +
+				"GROUP BY mh.UserId",
+		},
+		{
+			name:  "an auth with groups, roles on records and identities and a tenant record with a directory reads all four",
+			data:  fullest,
+			reads: 4,
+			want: "SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), " + heldInOne + ") AS ManagingTenant\n" +
+				"FROM (\n" +
+				"    SELECT\n" +
+				"      mm.UserId AS UserId,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE " + standingSQL("mm") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      mp.UserId AS UserId,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '' AND " + countingSQL("mp") + ", mg.DomainId, NULL) AS HeldNow,\n" +
+				"      (mg.Kind = 'global') AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewGroupMembers mp, UNNEST(ARRAY(\n" +
+				"      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM CrewGroups g\n" +
+				"      WHERE g.Id = mp.GroupId\n" +
+				"    )) AS mg\n" +
+				"    WHERE " + standingSQL("mp") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      mr.UserId AS UserId,\n" +
+				"      mr.DomainId AS Held,\n" +
+				"      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewRecordUserRoles mr\n" +
+				"    WHERE mr.Axis = '' AND " + standingSQL("mr") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      mi.UserId AS UserId,\n" +
+				"      CAST(NULL AS STRING) AS Held,\n" +
+				"      CAST(NULL AS STRING) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      md AS Directory\n" +
+				"    FROM CrewSessionIdentities mi, UNNEST(ARRAY(\n" +
+				"      SELECT d.SectorId FROM SectorDirectories d\n" +
+				"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
+				"    )) AS md\n" +
+				") mh\n" +
+				"GROUP BY mh.UserId",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityManagingTenants", identityManagingTenants, tt.data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			got := string(out)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("who manages every account (-want +got):\n%s", diff)
+			}
+			if strings.Contains(got, "u.Id") {
+				t.Errorf("who manages every account reads an account u.Id:\n%s", got)
+			}
+			// Each read starts at a SELECT of its own line, four spaces in, and selects
+			// the user first.
+			reads := strings.Split(got, "\n    SELECT\n")[1:]
+			if len(reads) != tt.reads {
+				t.Errorf("who manages every account has %d reads, want %d:\n%s", len(reads), tt.reads, got)
+			}
+			for _, read := range reads {
+				if first, _, _ := strings.Cut(read, "\n"); !strings.HasPrefix(first, "      m") || !strings.HasSuffix(first, ".UserId AS UserId,") {
+					t.Errorf("a read selects %q first, want its UserId:\n%s", first, read)
+				}
+			}
+		})
+	}
 }
 
 // Test_prepareIdentity_statementsNameNoIndex pins that no file generated for the two

@@ -29,9 +29,18 @@ func NewGenerator(ctx context.Context) (generation.Generator, error) {
 		// identities), the methods a sector changes them through, each naming a row
 		// of one of the lists, and for the crew, whose roles a sector gives by hand, the
 		// roles a sector picks from: a computed resource the permission engine answers,
-		// which the Sector Marshal's grant trims by a condition on the role's name.
+		// which the Sector Marshal's grant trims by a condition on the role's name. With
+		// the tenant record the application's own lists of accounts, sign-in identities,
+		// sessions and tokens also say which sector manages each account, a fact worked
+		// out from what the person holds and the directory they sign in through. Each of
+		// those views marks the fact @usesSortFilterQuery and gives a sort-filter query
+		// beside its own (CrewListedUser in
+		// pkg/identity/internal/crewresources/crew_listed_users.go, and its neighbors):
+		// sorted or filtered by who manages an account, a list reads the sort-filter
+		// query, which works the fact out for every account at once, and every other
+		// read keeps the view's own query.
 		//
-		// Demonstrates: auth.generated-identity, auth.tenant-lists, auth.tenant-methods, auth.tenant-role-picker, auth.role-picker, condition.list-attribute, computed.row-condition.
+		// Demonstrates: auth.generated-identity, auth.tenant-lists, auth.tenant-methods, auth.tenant-role-picker, auth.role-picker, condition.list-attribute, computed.row-condition, virtual.sort-filter-query.
 		generation.GenerateIdentity("pkg/identity"),
 		// The router is generated: the default outlet is the console, the crew auth's
 		// sessions under /console/api, opened with a password or through the fleet's
