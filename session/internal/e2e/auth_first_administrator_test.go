@@ -406,9 +406,16 @@ func seamFirstAdministratorThroughDirectory[Tx any](ctx context.Context, t *test
 // seamFirstAdministratorReleases is the scenario "a second release while the
 // invitation stands mails nothing".
 func seamFirstAdministratorReleases[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
-	a := newFirstAdministratorApp(ctx, t, be, firstAdministratorShape{workspaces: lakesideAlone(), stands: 2 * time.Second})
+	limit := time.Hour
+	a := newFirstAdministratorApp(ctx, t, be, firstAdministratorShape{workspaces: lakesideAlone(), stands: limit})
 
+	before := time.Now()
 	first := a.release(ctx, t, firstAdministrator)
+	after := time.Now()
+	// The limit the application set is how long the invitation stands.
+	if first.ExpiresAt.Before(before.Add(limit-time.Millisecond)) || first.ExpiresAt.After(after.Add(limit+time.Millisecond)) {
+		t.Errorf("the first release's invitation stands until %s, want %s after the release: the limit the application set", first.ExpiresAt, limit)
+	}
 	old := lastInvitationToken(t, a.mail)
 	second := a.release(ctx, t, firstAdministrator)
 	// A database keeps the moment to its own precision, a microsecond on PostgreSQL.
@@ -419,8 +426,17 @@ func seamFirstAdministratorReleases[Tx any](ctx context.Context, t *testing.T, b
 		t.Fatalf("messages mailed after the second release = %d, want the first release's one", got)
 	}
 
-	// The invitation runs out.
-	time.Sleep(2*time.Second + 200*time.Millisecond)
+	// The invitation runs out: its row's time limit is put behind the clock, which is all
+	// that running out is to the library. The case does not wait a short limit out. The
+	// limit is the Auth's, so the invitation the next release mails has it too, and so has
+	// the time the case takes to reach the second release and to open the new link: with a
+	// limit of two seconds the new invitation had run out before it was opened on a slow
+	// runner.
+	standing := a.standingInvitations(ctx, t)
+	if len(standing) != 1 {
+		t.Fatalf("standing invitations after the second release = %d, want the first release's one", len(standing))
+	}
+	a.db.expireMailLink(ctx, t, standing[0].ID)
 	third := a.release(ctx, t, firstAdministrator)
 	if third.Outcome != session.FirstAdministratorInvited || len(third.Withdrawn) != 0 {
 		t.Errorf("the release after the invitation ran out = %+v, want a new one mailed and nothing to withdraw", third)
