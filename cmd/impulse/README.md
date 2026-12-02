@@ -2048,6 +2048,9 @@ carry and no menu places, which expected those pages; and the skeleton's test of
 that invites a person (`app/app.dialogs.spec.ts`) is written without that test where nobody
 edited it, and named for the agent where somebody did; a call of the accessor in code that
 was kept is named for the agent. People are managed on the existing site.
+The files the pages were taken out of are not wrapped again: where prettier would write
+what is left of an array on one line, the `prettier` check names the file once the new web
+root's packages are installed, and `impulse check --only prettier --fix` formats it.
 A site bound to an auth of its own takes that auth's management: `impulse add auth
 <name> --outlet <site>` adds `GenerateIdentity` with a tree under the site to a program
 that generates none, where the new auth is the only auth the program declares, and names
