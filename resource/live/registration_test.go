@@ -388,39 +388,40 @@ func TestRegistration_NotThere_failureIsLogged(t *testing.T) { //nolint:parallel
 	}
 }
 
-// TestRegistration_ReadFailed pins which failed reads take the registration back: an
-// error that answers 404, however it is wrapped, does; any other leaves the row's
-// subscription in the record.
+// TestRegistration_ReadFailed pins that every failed read takes the registration back:
+// the read did not answer the row, whatever the failure was, so the record keeps no
+// subscription to it.
 func TestRegistration_ReadFailed(t *testing.T) {
 	t.Parallel()
 
 	notFound := httpio.NewNotFoundMessage("This ship does not exist.")
 	tests := []struct {
-		name      string
-		err       error
-		wantTaken bool
+		name string
+		err  error
 	}{
 		{
-			name:      "a 404 takes it back",
-			err:       notFound,
-			wantTaken: true,
+			name: "a 404 takes it back",
+			err:  notFound,
 		},
 		{
-			name:      "a 404 wrapped twice takes it back",
-			err:       perrors.Wrap(perrors.Wrap(notFound, "Reader[Ships].Read()"), "QuerySet.Read()"),
-			wantTaken: true,
+			name: "a 404 wrapped twice takes it back",
+			err:  perrors.Wrap(perrors.Wrap(notFound, "Reader[Ships].Read()"), "QuerySet.Read()"),
 		},
 		{
-			name: "a 403 leaves it",
+			name: "a 403 takes it back",
 			err:  httpio.NewForbiddenMessage("You may not see this ship."),
 		},
 		{
-			name: "a 400 leaves it",
+			name: "a 400 takes it back",
 			err:  httpio.NewBadRequestMessage("The ship's id is not one."),
 		},
 		{
-			name: "a plain failure leaves it",
+			name: "a plain failure takes it back",
 			err:  errors.New("the database is down"),
+		},
+		{
+			name: "a canceled context's error takes it back",
+			err:  perrors.Wrap(context.Canceled, "Reader[Ships].Read()"),
 		},
 	}
 
@@ -434,9 +435,8 @@ func TestRegistration_ReadFailed(t *testing.T) {
 
 			registration.ReadFailed(ctx, answer, tt.err)
 
-			held := len(svc.Subscriptions()) == 1
-			if held == tt.wantTaken {
-				t.Errorf("the record holds the row = %v, want %v", held, !tt.wantTaken)
+			if subs := svc.Subscriptions(); len(subs) != 0 {
+				t.Errorf("the record holds %+v, want nothing: the read did not answer the row", subs)
 			}
 		})
 	}

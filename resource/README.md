@@ -3008,11 +3008,12 @@ are live only when they say `live: true`, below), never from a picker, an edit f
 export. On a permitted list or read the generated handler
 registers the subscription — who, which tab, which resource, which key or which tenant
 domain, until when — *before* it runs the query, so a commit that lands during the
-query is not missed; a refused request registers nothing. A read that answers that the
-row is not there, because no such row exists or the person may not see it (the two are
-one answer), takes the row's subscription back as it answers: one delete in the record,
-which leaves the tab's other subscriptions alone. So a tab is not told when a row it was
-never shown is saved or deleted. A row is named by its key as
+query is not missed; a refused request registers nothing. A read that does not answer
+the row, because the row is not there (no such row exists or the person may not see it:
+the two are one answer), or because the read was refused or failed, takes the row's
+subscription back as it answers: one delete in the record, which leaves the tab's other
+subscriptions alone. So a tab is not told when a row it was never shown is saved or
+deleted. A row is named by its key as
 the read route spells it: a single key's string form, a compound key's parts joined with
 `/` in route order (`resource.RowKey`). A list is named by its resource and the request's
 domain, empty for a global resource; filter, sort and cursor are not part of a

@@ -783,3 +783,35 @@ func TestLivePages_rowOfAnotherAccount(t *testing.T) {
 		}
 	}
 }
+
+// TestLivePages_rowRefusedPastTheGate pins that a live read refused past the gate keeps no
+// listener. The harbormaster may list and read Ships and some of their fields, not every
+// one: each field of a ship but its id needs a grant of its own, and she holds those on the
+// name and the registry, none on lastRefitAt. Her tab holds Anvil's fleet board live and
+// asks, live, for the Patient Heron's lastRefitAt: the gate admits the request, so the row's
+// listener is registered before the read, and the read refuses it with 403. The record holds
+// the board's subscription alone.
+func TestLivePages_rowRefusedPastTheGate(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db, err := prepareDatabase(ctx, t, migrationsSource, demoSeedSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := live.NewFake()
+	h := newTestAppWithLive(db, grants{
+		accesstypes.List: withFields("Ships", "name", "registry"),
+		accesstypes.Read: withFields("Ships", "name", "registry"),
+	}, fake)
+
+	board := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodGet, versioned(sectorPath(anvil, "ships"), liveSeed), "", liveHeaders(liveTabAnvil))
+	assertStatus(t, board.Code, http.StatusOK, board.Body.Bytes())
+	refused := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodGet, versioned(sectorPath(anvil, "ships/"+shipPatientHeronID), liveSeed)+"&columns=name,lastRefitAt", "", liveHeaders(liveTabAnvil))
+	assertStatus(t, refused.Code, http.StatusForbidden, refused.Body.Bytes())
+
+	want := []string{fmt.Sprintf("%s|%s|Ships||%s", principalID(liveHarbormaster), liveTabAnvil, anvil)}
+	if got := subscriptionNames(fake.Subscriptions()); !slices.Equal(got, want) {
+		t.Errorf("the record holds %v after the refused read, want the board's subscription alone, %v", got, want)
+	}
+}

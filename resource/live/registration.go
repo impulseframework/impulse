@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/logger"
 )
 
@@ -42,12 +41,11 @@ func (g Registration) NotThere(ctx context.Context, w http.ResponseWriter) {
 	}
 }
 
-// ReadFailed is what a read handler calls with the error its read failed with: where the
-// error says the row is not there (httpio.HasNotFound), the registration is taken back
-// (NotThere). Any other failure leaves it.
-func (g Registration) ReadFailed(ctx context.Context, w http.ResponseWriter, err error) {
-	if !httpio.HasNotFound(err) {
-		return
-	}
+// ReadFailed is what a read handler calls with the error its read failed with: the read
+// did not answer the row, so the registration is taken back (NotThere), whatever the
+// failure was. A read that is refused past the gate (a field the caller may not read),
+// one whose request ended, and one the database failed all leave the tab listening to
+// nothing it was not shown.
+func (g Registration) ReadFailed(ctx context.Context, w http.ResponseWriter, _ error) {
 	g.NotThere(ctx, w)
 }
