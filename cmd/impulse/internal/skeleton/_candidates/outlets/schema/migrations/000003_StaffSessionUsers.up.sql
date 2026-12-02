@@ -52,6 +52,7 @@ CREATE UNIQUE INDEX StaffSessionUsersByNormalizedUsername ON StaffSessionUsers(N
 CREATE UNIQUE NULL_FILTERED INDEX StaffSessionUsersByNormalizedEmail ON StaffSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX StaffSessionUsersByUsername ON StaffSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX StaffSessionUsersByUsername ON StaffSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);

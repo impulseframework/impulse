@@ -3,6 +3,7 @@ package authpkg
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ import (
 func TestMigrations_listIndexes(t *testing.T) {
 	t.Parallel()
 
-	const usersIndex = "CREATE UNIQUE INDEX StaffSessionUsersByUsername ON StaffSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);"
+	const usersIndex = "CREATE UNIQUE INDEX StaffSessionUsersByUsername ON StaffSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);"
 	tests := []struct {
 		name            string
 		usernameIsEmail bool
@@ -260,4 +261,165 @@ func TestMigrations_sessionsNameTheirUser(t *testing.T) {
 	if strings.Contains(up.String(), "ALTER TABLE StaffSessions ADD CONSTRAINT") {
 		t.Error("the migrations add a constraint to the sessions table, want none")
 	}
+}
+
+// TestMigrations_usersIndexCopies holds the other places that write the users' index by
+// username to this package's rendering of it: the session library's Spanner auth set
+// (the same key and the same stored columns, in the set's own order), the example
+// application's baseline, for each of its two auths (the statement itself), and the
+// session library's PostgreSQL auth set (a unique index on the username that includes
+// the table's key, which an index on Spanner carries unasked, and the same stored
+// columns). No statement names the index, so a copy left behind is refused nothing: the
+// list of accounts reads the users table whole where the index lacks a column it reads
+// (measured on Cloud Spanner, 2026-12-01).
+func TestMigrations_usersIndexCopies(t *testing.T) {
+	t.Parallel()
+
+	library := filepath.Join("..", "..", "..", "..", "session", "schema", "spanner", "auth", "migrations", "000001_Auth.up.sql")
+	baseline := filepath.Join("..", "..", "..", "..", "lodestar", "schema", "migrations", "000001_Baseline.up.sql")
+	postgres := filepath.Join("..", "..", "..", "..", "session", "schema", "postgresql", "auth", "migrations", "000001_Auth.up.sql")
+	tests := []struct {
+		name   string
+		file   string
+		prefix string
+		// exact is whether the file holds the statement as this package renders it; the
+		// library's set holds the same columns in an order of its own.
+		exact bool
+		// postgres is whether the file is a PostgreSQL set: its index is named by
+		// PostgreSQL's pattern and includes the table's key with the stored columns.
+		postgres bool
+	}{
+		{name: "the session library's Spanner auth set", file: library},
+		{name: "the example application's baseline, its crew's auth", file: baseline, prefix: "Crew", exact: true},
+		{name: "the example application's baseline, its members' auth", file: baseline, prefix: "Members", exact: true},
+		{name: "the session library's PostgreSQL auth set", file: postgres, postgres: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var up strings.Builder
+			for _, m := range Migrations(tt.prefix, strings.ToLower(tt.prefix), false) {
+				up.WriteString(m.Up)
+			}
+			rendered := usersIndexStatements(up.String(), tt.prefix)
+			if len(rendered) != 1 {
+				t.Fatalf("the migrations have %d statements that create %sSessionUsersByUsername, want 1", len(rendered), tt.prefix)
+			}
+			data, err := os.ReadFile(tt.file)
+			if err != nil {
+				t.Fatalf("os.ReadFile(%s) error = %v", tt.file, err)
+			}
+			if tt.postgres {
+				want, ok := usersIndexStored(rendered[0], tt.prefix)
+				if !ok {
+					t.Fatalf("the migrations' statement %q is not a unique index by Username with stored columns", rendered[0])
+				}
+				want = append(want, "Id")
+				slices.Sort(want)
+				statements := postgresUsersIndexStatements(string(data))
+				if len(statements) != 1 {
+					t.Fatalf("%s has %d statements that create \"SessionUsers_Username_idx\", want 1", tt.file, len(statements))
+				}
+				got, ok := postgresUsersIndexIncluded(statements[0])
+				if !ok {
+					t.Fatalf("%s does not create \"SessionUsers_Username_idx\" as a unique index on \"Username\" with included columns: %s", tt.file, statements[0])
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("%s includes %v in the users' index by username, and the table's key with the columns the auth package's migration stores are %v: write the same columns in both", tt.file, got, want)
+				}
+
+				return
+			}
+			statements := usersIndexStatements(string(data), tt.prefix)
+			if len(statements) != 1 {
+				t.Fatalf("%s has %d statements that create %sSessionUsersByUsername, want 1", tt.file, len(statements), tt.prefix)
+			}
+			if tt.exact {
+				if statements[0] != rendered[0] {
+					t.Errorf("%s lacks %q: copy the statement of the auth package's migration into it", tt.file, rendered[0])
+				}
+
+				return
+			}
+			want, ok := usersIndexStored(rendered[0], tt.prefix)
+			if !ok {
+				t.Fatalf("the migrations' statement %q is not a unique index by Username with stored columns", rendered[0])
+			}
+			got, ok := usersIndexStored(statements[0], tt.prefix)
+			if !ok {
+				t.Fatalf("%s lacks %q: copy the statement of the auth package's migration into it", tt.file, rendered[0])
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s stores %v in the users' index by username and the auth package's migration stores %v: write the same columns in both", tt.file, got, want)
+			}
+		})
+	}
+}
+
+// usersIndexStatements are the lines of ddl that create the users' index by username
+// under prefix, whatever the kind of index they create.
+func usersIndexStatements(ddl, prefix string) []string {
+	var statements []string
+	for _, line := range strings.Split(ddl, "\n") {
+		if strings.HasPrefix(line, "CREATE ") && strings.Contains(line, " INDEX "+prefix+"SessionUsersByUsername ON ") {
+			statements = append(statements, line)
+		}
+	}
+
+	return statements
+}
+
+// usersIndexStored are the columns statement stores, sorted, where it is a unique index of
+// the users by Username under prefix with stored columns; ok is false where it is not.
+func usersIndexStored(statement, prefix string) (columns []string, ok bool) {
+	head := "CREATE UNIQUE INDEX " + prefix + "SessionUsersByUsername ON " + prefix + "SessionUsers(Username) STORING ("
+	list, ok := strings.CutPrefix(statement, head)
+	if !ok {
+		return nil, false
+	}
+	list, ok = strings.CutSuffix(list, ");")
+	if !ok {
+		return nil, false
+	}
+	for column := range strings.SplitSeq(list, ",") {
+		columns = append(columns, strings.TrimSpace(column))
+	}
+	slices.Sort(columns)
+
+	return columns, true
+}
+
+// postgresUsersIndexStatements are the lines of ddl that create the PostgreSQL users'
+// index by username, "SessionUsers_Username_idx", whatever the kind of index they create.
+func postgresUsersIndexStatements(ddl string) []string {
+	var statements []string
+	for _, line := range strings.Split(ddl, "\n") {
+		if strings.HasPrefix(line, "CREATE ") && strings.Contains(line, ` INDEX "SessionUsers_Username_idx" ON `) {
+			statements = append(statements, line)
+		}
+	}
+
+	return statements
+}
+
+// postgresUsersIndexIncluded are the columns statement includes, their quotes taken off
+// and sorted, where it is a unique index of the users on "Username" with included
+// columns; ok is false where it is not.
+func postgresUsersIndexIncluded(statement string) (columns []string, ok bool) {
+	head := `CREATE UNIQUE INDEX "SessionUsers_Username_idx" ON "SessionUsers" USING btree ("Username") INCLUDE (`
+	list, ok := strings.CutPrefix(statement, head)
+	if !ok {
+		return nil, false
+	}
+	list, ok = strings.CutSuffix(list, ");")
+	if !ok {
+		return nil, false
+	}
+	for column := range strings.SplitSeq(list, ",") {
+		columns = append(columns, strings.Trim(strings.TrimSpace(column), `"`))
+	}
+	slices.Sort(columns)
+
+	return columns, true
 }
