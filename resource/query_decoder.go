@@ -125,7 +125,7 @@ func (d *QueryDecoder[Resource, Request]) WithFeatures(features *FeatureSet) *Qu
 // decoder's, in the request type's order, is read from a view the map holds no entry
 // for, or from a view whose query opens with a WITH clause, which the statement of the
 // list that shows the name cannot hold where the name is read, or, where the decoder's
-// own resource is a view whose query, or whose whole-list query (WholeListSubqueryer),
+// own resource is a view whose query, or whose sort-filter query (SortFilterSubqueryer),
 // opens with WITH tables, from a view whose query uses the name of one of them, which
 // the statement would read in that place, or from a view that binds a parameter and
 // whose query cannot be read to its end, since the statement writes each parameter of
@@ -383,8 +383,8 @@ func NewQueryDecoder[Resource Resourcer, Request any](resSet *Set[Resource]) (*Q
 	}, nil
 }
 
-// refuseWithTableNamedAsNames refuses a view whose query, or whose whole-list query
-// (WholeListSubqueryer), opens with a WITH table spelled as the table one of the
+// refuseWithTableNamedAsNames refuses a view whose query, or whose sort-filter query
+// (SortFilterSubqueryer), opens with a WITH table spelled as the table one of the
 // request's names is read from, or as a table such a name is held to its tenant
 // through: every statement over the view lifts the WITH clause of the query it reads
 // to lead it (viewFromItem), so the name's lookup, or its tenant test, would

@@ -212,16 +212,16 @@ func (q *QuerySet[Resource]) Resource() accesstypes.Resource {
 }
 
 // query returns the FROM item the statement reads: the resource's table, or a view's
-// query (viewFromItem), its whole-list query where wholeListQuery says the statement
-// reads it (readsWholeListQuery, wholeListQueryFromItem).
-func (q *QuerySet[Resource]) query(wholeListQuery bool) (withClause, query string, params map[string]any) {
+// query (viewFromItem), its sort-filter query where sortFilterQuery says the statement
+// reads it (readsSortFilterQuery, sortFilterQueryFromItem).
+func (q *QuerySet[Resource]) query(sortFilterQuery bool) (withClause, query string, params map[string]any) {
 	var r Resource
 
 	switch t := any(r).(type) {
 	case View:
 		var err error
-		if whole, ok := t.(WholeListSubqueryer); ok && wholeListQuery {
-			withClause, query, params, err = wholeListQueryFromItem(r.Resource(), whole)
+		if sortFilter, ok := t.(SortFilterSubqueryer); ok && sortFilterQuery {
+			withClause, query, params, err = sortFilterQueryFromItem(r.Resource(), sortFilter)
 		} else {
 			withClause, query, params, err = viewFromItem(r.Resource(), t)
 		}
@@ -1424,11 +1424,11 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "QuerySet.cursorPredicate()")
 	}
 
-	wholeListQuery, err := q.readsWholeListQuery(dbType, false)
+	sortFilterQuery, err := q.readsSortFilterQuery(dbType, false)
 	if err != nil {
 		return nil, err
 	}
-	withClause, query, subqueryParams := q.query(wholeListQuery)
+	withClause, query, subqueryParams := q.query(sortFilterQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, cursorPredicate, registry, query)
 	if err != nil {
@@ -1641,11 +1641,11 @@ func (q *QuerySet[Resource]) countStmt(dbType DBType) (*Statement, error) {
 		return nil, err
 	}
 
-	wholeListQuery, err := q.readsWholeListQuery(dbType, true)
+	sortFilterQuery, err := q.readsSortFilterQuery(dbType, true)
 	if err != nil {
 		return nil, err
 	}
-	withClause, query, subqueryParams := q.query(wholeListQuery)
+	withClause, query, subqueryParams := q.query(sortFilterQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, "", registry, query)
 	if err != nil {

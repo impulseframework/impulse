@@ -108,13 +108,13 @@ func declareViewDeclarations(annotations genlang.StructAnnotations, rowsOf *rows
 
 // resolveViewDeclarations resolves the views' struct-scope declarations in their order:
 // @rowsOf first, since the published set must hold the root it names, then each view's
-// @wholeListQuery marks against its WholeListSubquery method, then the tables each
+// @usesSortFilterQuery marks against its SortFilterSubquery method, then the tables each
 // view's changes come from.
 func (c *client) resolveViewDeclarations(resources []*resourceInfo, computed []*computedResource) error {
 	if err := c.resolveRowsOf(resources, computed); err != nil {
 		return err
 	}
-	if err := c.resolveWholeListQueries(resources); err != nil {
+	if err := c.resolveSortFilterQueries(resources); err != nil {
 		return err
 	}
 
@@ -170,9 +170,9 @@ func (c *client) schemaTableNames() map[string]string {
 }
 
 // resolveVirtualPublished resolves one virtual resource. Its queries are the one behind
-// Subquery and, where the view gives one, its whole-list query (WholeListSubquery): the
-// reading is the tables of the two together. Its declaration, when it has one, is the
-// published set, the root checked; the queries are still read, and a reading that
+// Subquery and, where the view gives one, its sort-filter query (SortFilterSubquery):
+// the reading is the tables of the two together. Its declaration, when it has one, is
+// the published set, the root checked; the queries are still read, and a reading that
 // differs from the declaration is a warning, not a refusal, while a reading the walk
 // cannot make is nothing, since the declaration replaces it. Without a declaration the
 // reading is the set, and whatever stops the reading of either query refuses under that
@@ -183,8 +183,8 @@ func (c *client) resolveVirtualPublished(res *resourceInfo, tables map[string]st
 		return err
 	}
 	methods := []string{subqueryMethodName}
-	if c.hasWholeListQuery(res) {
-		methods = append(methods, wholeListSubqueryMethodName)
+	if c.hasSortFilterQuery(res) {
+		methods = append(methods, sortFilterSubqueryMethodName)
 	}
 	if res.hasChangedBy {
 		if res.HasRowsOf() && !slices.Contains(declared, res.RowsOf) {
@@ -267,17 +267,17 @@ func appendNew(list []string, names ...string) []string {
 // changedByWarnings compares a virtual resource's declaration with what its query
 // names: a difference either way is one warning, since the declaration is what is
 // published and its author should see what it departs from. written is the declaration
-// as written, derived and declared the two sets in the schema's spelling. wholeListQuery
+// as written, derived and declared the two sets in the schema's spelling. sortFilterQuery
 // says derived is the reading of the resource's two queries together (Subquery and
-// WholeListSubquery).
-func changedByWarnings(structName string, written, derived, declared []string, wholeListQuery bool) []Warning {
+// SortFilterSubquery).
+func changedByWarnings(structName string, written, derived, declared []string, sortFilterQuery bool) []Warning {
 	undeclared := difference(derived, declared)
 	unread := difference(declared, derived)
 	if len(undeclared) == 0 && len(unread) == 0 {
 		return nil
 	}
 
-	return []Warning{ChangedByWarning{Resource: structName, Declared: written, Undeclared: undeclared, Unread: unread, WholeListQuery: wholeListQuery}}
+	return []Warning{ChangedByWarning{Resource: structName, Declared: written, Undeclared: undeclared, Unread: unread, SortFilterQuery: sortFilterQuery}}
 }
 
 // resolveComputedPublished resolves one computed resource: its declaration alone, the
@@ -349,7 +349,7 @@ func difference(a, b []string) []string {
 }
 
 // subqueryText reads the text of a virtual resource's query behind the method named
-// (Subquery, or WholeListSubquery for its whole-list query): what the method returns
+// (Subquery, or SortFilterSubquery for its sort-filter query): what the method returns
 // first, when that is a constant the compiler knows, a package-level variable filled by
 // a go:embed directive, or a concatenation of those. readable is false for a query the
 // generator cannot read: a method with no single return, or a value built at run time.

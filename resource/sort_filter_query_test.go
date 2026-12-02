@@ -1,8 +1,8 @@
 package resource
 
 // These tests pin which query a statement over a view reads where the view gives a
-// whole-list query (WholeListSubqueryer): the whole-list query where the statement has
-// to know a marked column for every row, the view's own query (Subquery) everywhere
+// sort-filter query (SortFilterSubqueryer): the sort-filter query where the statement
+// has to know a marked column for every row, the view's own query (Subquery) everywhere
 // else.
 
 import (
@@ -19,16 +19,16 @@ import (
 // time, its parameter leaving the gray notes out.
 const tallyRowsQuery = "SELECT Id, SectorId, SquadronId, Visits, Note FROM TallyRows WHERE Note != @leftOutNote"
 
-// tallyTotalsQuery is the view's whole-list query: the visits of every pass counted
+// tallyTotalsQuery is the view's sort-filter query: the visits of every pass counted
 // at once in a WITH table, its parameter leaving the east gate out, and joined to the
 // passes.
 const tallyTotalsQuery = "WITH Totals AS (SELECT PassId, COUNT(*) AS Visits FROM TallyVisits WHERE Gate != @leftOutGate GROUP BY PassId) " +
 	"SELECT TallyPasses.Id, TallyPasses.SectorId, TallyPasses.SquadronId, Totals.Visits, TallyPasses.Note FROM TallyPasses JOIN Totals ON Totals.PassId = TallyPasses.Id"
 
-// tallyQueries gives a pass tally view its whole-list query, the fields it marks and
+// tallyQueries gives a pass tally view its sort-filter query, the fields it marks and
 // its name fields.
 type tallyQueries interface {
-	wholeList() (query string, params map[string]any)
+	sortFilterQuery() (query string, params map[string]any)
 	marked() []accesstypes.Field
 	names() []NameField
 }
@@ -37,7 +37,7 @@ type tallyQueries interface {
 // from the view of squadron labels.
 type markedTallies struct{}
 
-func (markedTallies) wholeList() (query string, params map[string]any) {
+func (markedTallies) sortFilterQuery() (query string, params map[string]any) {
 	return tallyTotalsQuery, map[string]any{"leftOutGate": "east"}
 }
 
@@ -57,38 +57,38 @@ func (acrossTallies) names() []NameField {
 	return nil
 }
 
-// unmarkedTallies gives the whole-list query and marks no field.
+// unmarkedTallies gives the sort-filter query and marks no field.
 type unmarkedTallies struct{ markedTallies }
 
 func (unmarkedTallies) marked() []accesstypes.Field {
 	return nil
 }
 
-// underscoreTallies binds a parameter of its whole-list query whose name starts with an
-// underscore.
+// underscoreTallies binds a parameter of its sort-filter query whose name starts with
+// an underscore.
 type underscoreTallies struct{ markedTallies }
 
-func (underscoreTallies) wholeList() (query string, params map[string]any) {
+func (underscoreTallies) sortFilterQuery() (query string, params map[string]any) {
 	return strings.Replace(tallyTotalsQuery, "@leftOutGate", "@_gate", 1), map[string]any{"_gate": "east"}
 }
 
-// labelsWithTallies opens its whole-list query with a WITH table spelled as the table
+// labelsWithTallies opens its sort-filter query with a WITH table spelled as the table
 // the squadron's name is read from.
 type labelsWithTallies struct{ markedTallies }
 
-func (labelsWithTallies) wholeList() (query string, params map[string]any) {
+func (labelsWithTallies) sortFilterQuery() (query string, params map[string]any) {
 	return strings.ReplaceAll(tallyTotalsQuery, "Totals", "SquadronLabels"), map[string]any{"leftOutGate": "east"}
 }
 
-// squadronsWithTallies opens its whole-list query with a WITH table spelled as a table
+// squadronsWithTallies opens its sort-filter query with a WITH table spelled as a table
 // the squadron labels' view reads.
 type squadronsWithTallies struct{ markedTallies }
 
-func (squadronsWithTallies) wholeList() (query string, params map[string]any) {
+func (squadronsWithTallies) sortFilterQuery() (query string, params map[string]any) {
 	return strings.ReplaceAll(tallyTotalsQuery, "Totals", "Squadrons"), map[string]any{"leftOutGate": "east"}
 }
 
-// passTally is a view of the passes' tallies, with the whole-list query, the marked
+// passTally is a view of the passes' tallies, with the sort-filter query, the marked
 // fields and the name fields Q gives.
 type passTally[Q tallyQueries] struct {
 	ID         string  `spanner:"Id"         postgres:"Id"`
@@ -120,15 +120,15 @@ func (passTally[Q]) Subquery() (query string, params map[string]any) {
 	return tallyRowsQuery, map[string]any{"leftOutNote": "gray"}
 }
 
-// WholeListSubquery is the view's whole-list query.
-func (passTally[Q]) WholeListSubquery() (query string, params map[string]any) {
+// SortFilterSubquery is the view's sort-filter query.
+func (passTally[Q]) SortFilterSubquery() (query string, params map[string]any) {
 	var q Q
 
-	return q.wholeList()
+	return q.sortFilterQuery()
 }
 
-// WholeListFields names the fields the view marks @wholeListQuery.
-func (passTally[Q]) WholeListFields() []accesstypes.Field {
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery.
+func (passTally[Q]) SortFilterQueryFields() []accesstypes.Field {
 	var q Q
 
 	return q.marked()
@@ -225,16 +225,17 @@ func tallyDecoderOf[Q tallyQueries, Request any](t *testing.T, paging Paging) *Q
 }
 
 // whatTallyStatementReads names the view's query a statement reads: "own" for the
-// view's own query (Subquery), "whole" for its whole-list query, "both" or "neither".
+// view's own query (Subquery), "sort-filter" for its sort-filter query, "both" or
+// "neither".
 func whatTallyStatementReads(sql string) string {
-	own, whole := strings.Contains(sql, "FROM TallyRows"), strings.Contains(sql, "FROM TallyVisits")
+	own, sortFilter := strings.Contains(sql, "FROM TallyRows"), strings.Contains(sql, "FROM TallyVisits")
 	switch {
-	case own && whole:
+	case own && sortFilter:
 		return "both"
 	case own:
 		return "own"
-	case whole:
-		return "whole"
+	case sortFilter:
+		return "sort-filter"
 	default:
 		return "neither"
 	}
@@ -248,13 +249,13 @@ func noteHeldOn(perm accesstypes.Permission, source string) *nameGrantPermission
 	}}
 }
 
-// TestWholeListQuery_statement pins which of a view's two queries a list's statement,
-// and its count, reads: the whole-list query where the statement orders or filters by a
-// marked field, a name beside it counting as the field, or where a condition the
+// TestSortFilterQuery_statement pins which of a view's two queries a list's statement,
+// and its count, reads: the sort-filter query where the statement orders or filters by
+// a marked field, a name beside it counting as the field, or where a condition the
 // statement's WHERE or ORDER BY carries reads a marked field's attribute; the view's
 // own query everywhere else, whatever the statement only returns and however much of
 // the list the request reads.
-func TestWholeListQuery_statement(t *testing.T) {
+func TestSortFilterQuery_statement(t *testing.T) {
 	t.Parallel()
 
 	const visitsHeld = "visits > 3"
@@ -284,18 +285,18 @@ func TestWholeListQuery_statement(t *testing.T) {
 		{
 			name:      "ordered by the marked number",
 			target:    "/?columns=id,note&sort=visits&limit=2",
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "filtered by the marked number",
 			target:    "/?columns=id,note&filter=visits:gt:3&sort=id&limit=2",
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "filtered by the marked number, counted",
 			target:    "/?columns=id,note&filter=visits:gt:3&sort=id&limit=2",
 			count:     true,
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "filtered by the text",
@@ -322,24 +323,24 @@ func TestWholeListQuery_statement(t *testing.T) {
 		{
 			name:      "ordered by the name beside the marked id",
 			target:    "/?columns=id,note&sort=squadronName&limit=2",
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "filtered by the name beside the marked id",
 			target:    "/?columns=id,note&filter=squadronName:eq:Red&sort=id&limit=2",
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "no sort, the decoder's declared order names the marked number",
 			target:    "/?columns=id,note&limit=2",
 			paging:    Paging{Order: []SortField{{Field: "Visits", Direction: SortAscending}}},
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "ordered by the key, the one field returned held under a condition on the marked number",
 			target:    "/?columns=id,note&sort=id&limit=2",
 			perms:     noteHeldOn(accesstypes.List, visitsHeld),
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "ordered by the key, one field returned held under that condition, another outright",
@@ -351,7 +352,7 @@ func TestWholeListQuery_statement(t *testing.T) {
 			name:      "ordered by the text, the key alone returned, the text held under that condition",
 			target:    "/?columns=id&sort=note&limit=2",
 			perms:     noteHeldOn(accesstypes.List, visitsHeld),
-			wantReads: "whole",
+			wantReads: "sort-filter",
 		},
 		{
 			name:      "ordered by the key, the one field returned held under a condition on the text",
@@ -383,7 +384,7 @@ func TestWholeListQuery_statement(t *testing.T) {
 				t.Errorf("statement reads %s, want %s:\n%s", got, tt.wantReads, sql)
 			}
 			wantParam, wantValue := "leftOutNote", "gray"
-			if tt.wantReads == "whole" {
+			if tt.wantReads == "sort-filter" {
 				wantParam, wantValue = "leftOutGate", "east"
 			}
 			if stmt.Params[wantParam] != wantValue {
@@ -407,8 +408,8 @@ func TestWholeListQuery_statement(t *testing.T) {
 			t.Fatalf("stmt() of the next page error = %v", err)
 		}
 		sql := oneLine(stmt.SQL)
-		if got := whatTallyStatementReads(sql); got != "whole" {
-			t.Errorf("the next page's statement reads %s, want whole:\n%s", got, sql)
+		if got := whatTallyStatementReads(sql); got != "sort-filter" {
+			t.Errorf("the next page's statement reads %s, want sort-filter:\n%s", got, sql)
 		}
 		if !strings.Contains(sql, "`Visits` > @") {
 			t.Errorf("the next page's statement =\n%s\nwant the boundary compared with the visits", sql)
@@ -445,7 +446,7 @@ func TestWholeListQuery_statement(t *testing.T) {
 		}
 	})
 
-	t.Run("a view that gives the whole-list query and marks no field, ordered by the number", func(t *testing.T) {
+	t.Run("a view that gives the sort-filter query and marks no field, ordered by the number", func(t *testing.T) {
 		t.Parallel()
 
 		qSet := decodeLabels(t, tallyDecoder[unmarkedTallies](t, Paging{}), "/?columns=id,note&sort=visits&limit=2", &nameGrantPermissions{}, SpannerDBType)
@@ -459,11 +460,11 @@ func TestWholeListQuery_statement(t *testing.T) {
 	})
 }
 
-// TestWholeListQuery_acrossTenants pins that a list over several tenants reads the
-// whole-list query where, in one of its tenants, the list's rows are held to a
+// TestSortFilterQuery_acrossTenants pins that a list over several tenants reads the
+// sort-filter query where, in one of its tenants, the list's rows are held to a
 // condition on a marked field, and the view's own query where no tenant's condition
 // reads one.
-func TestWholeListQuery_acrossTenants(t *testing.T) {
+func TestSortFilterQuery_acrossTenants(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -471,7 +472,7 @@ func TestWholeListQuery_acrossTenants(t *testing.T) {
 		source    string
 		wantReads string
 	}{
-		{name: "in one tenant the rows are held to a condition on the marked number", source: "visits > 3", wantReads: "whole"},
+		{name: "in one tenant the rows are held to a condition on the marked number", source: "visits > 3", wantReads: "sort-filter"},
 		{name: "no tenant's condition reads a marked field", source: "note != 'gray'", wantReads: "own"},
 	}
 	for _, tt := range tests {
@@ -507,10 +508,10 @@ func TestWholeListQuery_acrossTenants(t *testing.T) {
 	}
 }
 
-// TestWholeListQuery_fromItem pins how a statement reads the whole-list query: its
+// TestSortFilterQuery_fromItem pins how a statement reads the sort-filter query: its
 // parameter bound under its own name, its WITH clause leading the statement, and a
 // parameter whose name starts with an underscore refused.
-func TestWholeListQuery_fromItem(t *testing.T) {
+func TestSortFilterQuery_fromItem(t *testing.T) {
 	t.Parallel()
 
 	t.Run("the parameter is bound and the WITH clause leads the statement", func(t *testing.T) {
@@ -523,7 +524,7 @@ func TestWholeListQuery_fromItem(t *testing.T) {
 		}
 		sql := oneLine(stmt.SQL)
 		if !strings.HasPrefix(sql, "WITH Totals AS (SELECT PassId, COUNT(*) AS Visits FROM TallyVisits WHERE Gate != @leftOutGate GROUP BY PassId) SELECT ") {
-			t.Errorf("statement =\n%s\nwant it to open with the whole-list query's WITH clause", sql)
+			t.Errorf("statement =\n%s\nwant it to open with the sort-filter query's WITH clause", sql)
 		}
 		if want := "FROM ( SELECT TallyPasses.Id, TallyPasses.SectorId, TallyPasses.SquadronId, Totals.Visits, TallyPasses.Note FROM TallyPasses JOIN Totals ON Totals.PassId = TallyPasses.Id ) AS PassTallies"; !strings.Contains(sql, want) {
 			t.Errorf("statement =\n%s\nwant it to read:\n%s", sql, want)
@@ -537,7 +538,7 @@ func TestWholeListQuery_fromItem(t *testing.T) {
 		t.Parallel()
 
 		qSet := decodeLabels(t, tallyDecoder[underscoreTallies](t, Paging{}), "/?columns=id,note&sort=visits&limit=2", &nameGrantPermissions{}, SpannerDBType)
-		const want = "WholeListSubquery params for PassTallies can not start with an _"
+		const want = "SortFilterSubquery params for PassTallies can not start with an _"
 		defer func() {
 			if got := fmt.Sprint(recover()); !strings.Contains(got, want) {
 				t.Errorf("stmt() panicked with %q, want it to contain %q", got, want)
@@ -547,11 +548,11 @@ func TestWholeListQuery_fromItem(t *testing.T) {
 	})
 }
 
-// TestWholeListQuery_withTables pins that the WITH tables of the whole-list query are
+// TestSortFilterQuery_withTables pins that the WITH tables of the sort-filter query are
 // checked where the view's own are: where its list's decoder is built, against the
 // tables the request's names are read from, and where it is handed the views its names
 // are read from, against the tables those views read.
-func TestWholeListQuery_withTables(t *testing.T) {
+func TestSortFilterQuery_withTables(t *testing.T) {
 	t.Parallel()
 
 	t.Run("a WITH table spelled as the table a name is read from", func(t *testing.T) {

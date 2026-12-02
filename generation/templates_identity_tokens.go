@@ -57,10 +57,10 @@ type (
 		LastUsedAt *time.Time   ` + "`spanner:\"LastUsedAt\"`" + `
 		{{- if .SaysWhoManages }}
 		// @attribute(managedByTenant)
-		// @wholeListQuery
+		// @usesSortFilterQuery
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
-		// @wholeListQuery
+		// @usesSortFilterQuery
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -75,12 +75,12 @@ const {{ GoCamel .ListedToken }}Query = ` + "`" + `{{ if .SaysWhoManages }}` + i
 ` + "`" + `
 {{- if .SaysWhoManages }}
 
-// {{ GoCamel .ListedToken }}WholeListQuery is {{ GoCamel .ListedToken }}Query with who manages each account
+// {{ GoCamel .ListedToken }}SortFilterQuery is {{ GoCamel .ListedToken }}Query with who manages each account
 // worked out for every account together: the same reads without the user, each table
 // once, grouped by the user and joined to the account. A list reads it where it has to
-// know the fact for every account (resource.WholeListSubqueryer). The two answer the
+// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
 // same, and a served test holds them to each other.
-const {{ GoCamel .ListedToken }}WholeListQuery = ` + "`" + identityManagedByTenantOver + identityListedTokenSelect + `,
+const {{ GoCamel .ListedToken }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedTokenSelect + `,
 ` + identityManagingTenantOfAll + identityListedTokenFrom + identityListedTokenUserJoin + `
 ` + identityManagingTenantsJoin + `
 ) p
@@ -93,13 +93,13 @@ func ({{ .ListedToken }}) Subquery() (query string, params map[string]any) {
 }
 {{- if .SaysWhoManages }}
 
-// WholeListSubquery is the query the list reads where it has to know who manages every
+// SortFilterSubquery is the query the list reads where it has to know who manages every
 // account: sorted or filtered by it, or held to a condition on it.
-func ({{ .ListedToken }}) WholeListSubquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedToken }}WholeListQuery, nil
+func ({{ .ListedToken }}) SortFilterSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedToken }}SortFilterQuery, nil
 }
 
-var _ resource.WholeListSubqueryer = {{ .ListedToken }}{}
+var _ resource.SortFilterSubqueryer = {{ .ListedToken }}{}
 {{- end }}
 `
 

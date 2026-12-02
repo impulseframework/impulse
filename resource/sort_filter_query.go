@@ -1,9 +1,9 @@
 package resource
 
-// A view's whole-list query (WholeListSubqueryer) gives the view's rows with the
-// columns it marks @wholeListQuery worked out for the whole list at once. A list or a
+// A view's sort-filter query (SortFilterSubqueryer) gives the view's rows with the
+// columns it marks @usesSortFilterQuery worked out for every row at once. A list or a
 // count reads it where its statement has to know a marked column for every row
-// (readsWholeListQuery); every other statement reads the view's own query (Subquery).
+// (readsSortFilterQuery); every other statement reads the view's own query (Subquery).
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes/condition"
 )
 
-// readsWholeListQuery reports whether the statement reads the view's whole-list query
+// readsSortFilterQuery reports whether the statement reads the view's sort-filter query
 // in place of its own: the resource gives the query and marks at least one field, the
 // query set holds no key (it is a list or a count), and the statement has to know a
 // marked column for every row. It has to where it orders or filters by a marked field,
@@ -27,16 +27,16 @@ import (
 // that is only returned. How much of the list the request reads plays no part: a page
 // and a list read whole (limit=all) are judged alike. A count has no order, so counting
 // leaves the order out.
-func (q *QuerySet[Resource]) readsWholeListQuery(dbType DBType, counting bool) (bool, error) {
+func (q *QuerySet[Resource]) readsSortFilterQuery(dbType DBType, counting bool) (bool, error) {
 	var r Resource
-	if _, ok := any(r).(WholeListSubqueryer); !ok {
+	if _, ok := any(r).(SortFilterSubqueryer); !ok {
 		return false, nil
 	}
-	fielder, ok := any(r).(wholeListFielder)
+	fielder, ok := any(r).(sortFilterQueryFielder)
 	if !ok {
 		return false, nil
 	}
-	marked := fielder.WholeListFields()
+	marked := fielder.SortFilterQueryFields()
 	if len(marked) == 0 || q.KeySet().Len() != 0 {
 		return false, nil
 	}
@@ -166,16 +166,16 @@ func (p *readConditionPlan) carriedConditions(named []accesstypes.Field) []condi
 	return carried
 }
 
-// wholeListQueryFromItem renders a view's whole-list query as the FROM item a statement
-// that reads it selects from, as viewFromItem renders the view's own: the query in
-// parentheses under the resource's name, its WITH clause lifted out to lead the
-// statement, and the parameters the query binds. A parameter whose name starts with an
-// underscore is refused: that namespace is the statement's own.
-func wholeListQueryFromItem(res accesstypes.Resource, view WholeListSubqueryer) (withClause, item string, params map[string]any, err error) {
-	query, params := view.WholeListSubquery()
+// sortFilterQueryFromItem renders a view's sort-filter query as the FROM item a
+// statement that reads it selects from, as viewFromItem renders the view's own: the
+// query in parentheses under the resource's name, its WITH clause lifted out to lead
+// the statement, and the parameters the query binds. A parameter whose name starts with
+// an underscore is refused: that namespace is the statement's own.
+func sortFilterQueryFromItem(res accesstypes.Resource, view SortFilterSubqueryer) (withClause, item string, params map[string]any, err error) {
+	query, params := view.SortFilterSubquery()
 	for name := range params {
 		if strings.HasPrefix(name, "_") {
-			return "", "", nil, errors.Newf("WholeListSubquery params for %s can not start with an _", res)
+			return "", "", nil, errors.Newf("SortFilterSubquery params for %s can not start with an _", res)
 		}
 	}
 	withClause, query = extractWithClause(query)
@@ -185,13 +185,13 @@ func wholeListQueryFromItem(res accesstypes.Resource, view WholeListSubqueryer) 
 }
 
 // viewWithTables returns the names of the WITH tables the view's queries open with: its
-// own query's, then its whole-list query's where it gives one. Every statement over the
-// view lifts the WITH clause of the query it reads to lead it.
+// own query's, then its sort-filter query's where it gives one. Every statement over
+// the view lifts the WITH clause of the query it reads to lead it.
 func viewWithTables(view View) []string {
 	query, _ := view.Subquery()
 	withTables := withTableNames(query)
-	if whole, ok := view.(WholeListSubqueryer); ok {
-		query, _ := whole.WholeListSubquery()
+	if sortFilter, ok := view.(SortFilterSubqueryer); ok {
+		query, _ := sortFilter.SortFilterSubquery()
 		withTables = append(withTables, withTableNames(query)...)
 	}
 

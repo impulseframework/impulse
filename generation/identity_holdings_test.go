@@ -428,9 +428,9 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 // answering TenantsToEnter where the record declares the directory-only switch. The
 // accounts' ManagingTenant points to the tenant record where every outlet of the auth's
 // management serves it, so the list carries the tenant's name; the identities' points to
-// nothing. Both lists mark the two facts @wholeListQuery and give a whole-list query: the
-// list's own query with who manages every account joined to the account in place of the
-// column worked out for each.
+// nothing. Both lists mark the two facts @usesSortFilterQuery and give a sort-filter
+// query: the list's own query with who manages every account joined to the account in
+// place of the column worked out for each.
 func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
 	if !ownProcess(t) {
 		return
@@ -438,8 +438,8 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 
 	facts := "LockedUntil *time.Time `spanner:\"LockedUntil\"`\n" +
 		" TrustedDevices int64 `spanner:\"TrustedDevices\"`\n" +
-		" // @attribute(managedByTenant)\n // @wholeListQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
-		" // @attribute(managingTenant)\n // @enumerate(Ships)\n // @wholeListQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }\n)"
+		" // @attribute(managedByTenant)\n // @usesSortFilterQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
+		" // @attribute(managingTenant)\n // @enumerate(Ships)\n // @usesSortFilterQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }\n)"
 	wrapped := "const crewListedUserQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  u.Id AS Id,\n"
 	// The one tenant the person holds something in, nothing in a second and nothing wider,
 	// once something they hold there has begun.
@@ -494,7 +494,7 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 	identities := []string{
 		"// @virtual\n // @outlet(default)\n // @order(CreatedAt desc)\n // @page(default: 25, max: 200)\n // @rowWord(sign-in identity)\n CrewListedIdentity struct {",
 		"// @primarykey\n ID impulse.UUID `spanner:\"Id\" index:\"true\"`\n UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`\n Username string `spanner:\"Username\" index:\"true\" conditions:\"pii\"`\n Method string `spanner:\"Method\" index:\"true\"`\n",
-		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n // @wholeListQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n // @wholeListQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
+		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n // @usesSortFilterQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n // @usesSortFilterQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
 		"func (CrewListedIdentity) Subquery() (query string, params map[string]any) {\n return crewListedIdentityQuery, nil\n}",
 	}
 	identitiesQuery := "const crewListedIdentityQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  i.Id AS Id,\n  u.Id AS UserId,\n  u.Username AS Username,\n"
@@ -552,16 +552,16 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 		// A list sorted or filtered by who manages the account reads the same reads for
 		// every account at once, joined to the account.
 		ofAll := "SELECT mh.UserId AS UserId, " + heldInOne + " AS ManagingTenant\nFROM (\n" + heldOfAll("") + groupedOfAll
-		assertWholeList(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
-		assertWholeListMethod(t, "crew_listed_users.go", listed, "CrewListedUser", "crewListedUser")
+		assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_users.go", listed, "CrewListedUser", "crewListedUser")
 		assertContains(t, "crew_listed_users.go", listed, []string{
-			"// Both are marked @wholeListQuery: a list sorted or filtered by either, or read under a\n // grant whose condition reads one, works them out for every account together\n // (crewListedUserWholeListQuery); every other read works them out for the\n // accounts it reads.",
-			"// crewListedUserWholeListQuery is crewListedUserQuery with who manages each account\n// worked out for every account together: the same reads without the user, each table\n// once, grouped by the user and joined to the account. A list reads it where it has to\n// know the fact for every account (resource.WholeListSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
+			"// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read\n // under a grant whose condition reads one, works them out for every account together\n // (crewListedUserSortFilterQuery); every other read works them out for the\n // accounts it reads.",
+			"// crewListedUserSortFilterQuery is crewListedUserQuery with who manages each account\n// worked out for every account together: the same reads without the user, each table\n// once, grouped by the user and joined to the account. A list reads it where it has to\n// know the fact for every account (resource.SortFilterSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
 		}, nil)
-		assertWholeList(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
-		assertWholeListMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
+		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
 		// The members keep no groups: the join reads their memberships alone.
-		assertWholeList(t, "members_listed_users.go", readTreeFile(t, "internal/membersresources/members_listed_users.go"), "membersListedUser",
+		assertSortFilterQuery(t, "members_listed_users.go", readTreeFile(t, "internal/membersresources/members_listed_users.go"), "membersListedUser",
 			"SELECT mh.UserId AS UserId, "+heldInOne+" AS ManagingTenant\nFROM (\n"+
 				"    SELECT\n"+
 				"      mm.UserId AS UserId,\n"+
@@ -570,7 +570,7 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n"+
 				"    FROM MembersUserRoles mm\n"+
 				"    WHERE "+standingSQL("mm")+"\n"+groupedOfAll)
-		assertWholeListMethod(t, "members_listed_users.go", members, "MembersListedUser", "membersListedUser")
+		assertSortFilterQueryMethod(t, "members_listed_users.go", members, "MembersListedUser", "membersListedUser")
 	})
 
 	t.Run("a tenant record with a directory", func(t *testing.T) {
@@ -628,10 +628,10 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 			"      SELECT d.CitadelId FROM CitadelDirectories d\n" +
 			"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
 			"    )) AS md\n" + groupedOfAll
-		assertWholeList(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
-		assertWholeListMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
-		assertWholeList(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
-		assertWholeListMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
+		assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
+		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
+		assertSortFilterQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
 	})
 
 	t.Run("a tenant record whose people hold roles on records", func(t *testing.T) {
@@ -652,13 +652,13 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 		}, asked)
 
 		// For every account at once, the same read with the user selected first.
-		join := assertWholeList(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "")
+		join := assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "")
 		assertContains(t, "crew_listed_users.go", join, []string{
 			"    UNION ALL\n    SELECT\n      mr.UserId AS UserId,\n      mr.DomainId AS Held,\n      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n      FALSE AS Wider\n",
 			"    FROM CrewRecordUserRoles mr\n    WHERE mr.Axis = '' AND " + standingSQL("mr") + "\n",
 		}, asked)
-		assertWholeListMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
-		assertWholeList(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", join)
+		assertSortFilterQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
+		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", join)
 	})
 }
 
@@ -694,65 +694,67 @@ func queryConstant(t *testing.T, source, name string) string {
 	return body[:end]
 }
 
-// wholeListOf is a list's own query as its whole-list query writes it, over the text of
-// who manages every account given: the column of who manages the account read off the
-// join, and the join after the last FROM or JOIN line of the inner select, before ") p".
-func wholeListOf(t *testing.T, own, managingTenants string) string {
+// sortFilterQueryOf is a list's own query as its sort-filter query writes it, over the
+// text of who manages every account given: the column of who manages the account read
+// off the join, and the join after the last FROM or JOIN line of the inner select,
+// before ") p".
+func sortFilterQueryOf(t *testing.T, own, managingTenants string) string {
 	t.Helper()
 
-	whole := strings.Replace(own, managingTenantColumn(t, own), "\n  mt.ManagingTenant AS ManagingTenant", 1)
-	end := strings.LastIndex(whole, "\n) p\n")
+	sortFilter := strings.Replace(own, managingTenantColumn(t, own), "\n  mt.ManagingTenant AS ManagingTenant", 1)
+	end := strings.LastIndex(sortFilter, "\n) p\n")
 	if end < 0 {
 		t.Fatalf("the query does not close its inner select with ) p:\n%s", own)
 	}
 
-	return whole[:end] + "\nLEFT JOIN (\n" + managingTenants + "\n) mt ON mt.UserId = u.Id" + whole[end:]
+	return sortFilter[:end] + "\nLEFT JOIN (\n" + managingTenants + "\n) mt ON mt.UserId = u.Id" + sortFilter[end:]
 }
 
-// assertWholeList holds a list's whole-list query, out of the written source, to the
-// list's own query with two changes and no other (wholeListOf), and to who manages every
-// account worked out in the join alone: no column of it asks the account, and no read of
-// it tests the account. Where managingTenants is not empty the join holds that text,
-// which is who manages every account in the application. It answers the join's text.
-func assertWholeList(t *testing.T, file, source, list, managingTenants string) string {
+// assertSortFilterQuery holds a list's sort-filter query, out of the written source, to
+// the list's own query with two changes and no other (sortFilterQueryOf), and to who
+// manages every account worked out in the join alone: no column of it asks the account,
+// and no read of it tests the account. Where managingTenants is not empty the join
+// holds that text, which is who manages every account in the application. It answers
+// the join's text.
+func assertSortFilterQuery(t *testing.T, file, source, list, managingTenants string) string {
 	t.Helper()
 
 	own := queryConstant(t, source, list+"Query")
-	whole := queryConstant(t, source, list+"WholeListQuery")
-	_, joined, found := strings.Cut(whole, "\nLEFT JOIN (\n")
+	sortFilter := queryConstant(t, source, list+"SortFilterQuery")
+	_, joined, found := strings.Cut(sortFilter, "\nLEFT JOIN (\n")
 	join, _, closed := strings.Cut(joined, "\n) mt ON mt.UserId = u.Id\n")
 	if !found || !closed {
-		t.Fatalf("%s: the whole-list query joins no one select of who manages every account:\n%s", file, whole)
+		t.Fatalf("%s: the sort-filter query joins no one select of who manages every account:\n%s", file, sortFilter)
 	}
 	if managingTenants != "" {
 		if diff := cmp.Diff(managingTenants, join); diff != "" {
-			t.Errorf("%s: who manages every account in the whole-list query (-want +got):\n%s", file, diff)
+			t.Errorf("%s: who manages every account in the sort-filter query (-want +got):\n%s", file, diff)
 		}
 	}
-	if diff := cmp.Diff(wholeListOf(t, own, join), whole); diff != "" {
-		t.Errorf("%s: the whole-list query is not the list's own query with the column and the join changed (-want +got):\n%s", file, diff)
+	if diff := cmp.Diff(sortFilterQueryOf(t, own, join), sortFilter); diff != "" {
+		t.Errorf("%s: the sort-filter query is not the list's own query with the column and the join changed (-want +got):\n%s", file, diff)
 	}
-	_, fact, _ := strings.Cut(whole, "  mt.ManagingTenant AS ManagingTenant")
+	_, fact, _ := strings.Cut(sortFilter, "  mt.ManagingTenant AS ManagingTenant")
 	for _, unwanted := range []string{"(SELECT COALESCE(", "(SELECT IF("} {
-		if strings.Contains(whole, unwanted) {
-			t.Errorf("%s: the whole-list query asks %q for each row:\n%s", file, unwanted, whole)
+		if strings.Contains(sortFilter, unwanted) {
+			t.Errorf("%s: the sort-filter query asks %q for each row:\n%s", file, unwanted, sortFilter)
 		}
 	}
 	if strings.Contains(fact, "u.Id AND") || strings.Contains(join, "u.Id") {
-		t.Errorf("%s: the whole-list query works who manages an account out for the account read:\n%s", file, whole)
+		t.Errorf("%s: the sort-filter query works who manages an account out for the account read:\n%s", file, sortFilter)
 	}
 
 	return join
 }
 
-// assertWholeListMethod holds a written source to the list's WholeListSubquery and the
-// assertion that the list gives a whole-list query.
-func assertWholeListMethod(t *testing.T, file, source, listType, list string) {
+// assertSortFilterQueryMethod holds a written source to the list's SortFilterSubquery
+// and the assertion that the list gives a sort-filter query.
+func assertSortFilterQueryMethod(t *testing.T, file, source, listType, list string) {
 	t.Helper()
 
 	assertContains(t, file, source, []string{
-		"// WholeListSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (" + listType + ") WholeListSubquery() (query string, params map[string]any) {\n return " + list + "WholeListQuery, nil\n}",
-		"var _ resource.WholeListSubqueryer = " + listType + "{}",
+		"// SortFilterSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (" + listType + ") SortFilterSubquery() (query string, params map[string]any) {\n return " + list + "SortFilterQuery, nil\n}",
+		"var _ resource.SortFilterSubqueryer = " + listType + "{}",
 		"\"github.com/impulseframework/impulse/resource\"",
 	}, nil)
 }

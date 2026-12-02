@@ -428,9 +428,9 @@ type (
 	// the record.
 	{{- end }}
 	//
-	// Both are marked @wholeListQuery: a list sorted or filtered by either, or read under a
-	// grant whose condition reads one, works them out for every account together
-	// ({{ GoCamel .ListedUser }}WholeListQuery); every other read works them out for the
+	// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read
+	// under a grant whose condition reads one, works them out for every account together
+	// ({{ GoCamel .ListedUser }}SortFilterQuery); every other read works them out for the
 	// accounts it reads.
 	//
 	// The list filters by the username, the name and the email address, and by the two
@@ -466,13 +466,13 @@ type (
 		{{- end }}
 		{{- if .HasTenant }}
 		// @attribute(managedByTenant)
-		// @wholeListQuery
+		// @usesSortFilterQuery
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
 		{{- if .TenantPicker }}
 		// @enumerate({{ .TenantPicker }})
 		{{- end }}
-		// @wholeListQuery
+		// @usesSortFilterQuery
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -491,12 +491,12 @@ const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}` + identit
 ` + "`" + `
 {{- if .HasTenant }}
 
-// {{ GoCamel .ListedUser }}WholeListQuery is {{ GoCamel .ListedUser }}Query with who manages each account
+// {{ GoCamel .ListedUser }}SortFilterQuery is {{ GoCamel .ListedUser }}Query with who manages each account
 // worked out for every account together: the same reads without the user, each table
 // once, grouped by the user and joined to the account. A list reads it where it has to
-// know the fact for every account (resource.WholeListSubqueryer). The two answer the
+// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
 // same, and a served test holds them to each other.
-const {{ GoCamel .ListedUser }}WholeListQuery = ` + "`" + identityManagedByTenantOver + identityListedUserSelect + `,
+const {{ GoCamel .ListedUser }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedUserSelect + `,
 ` + identityManagingTenantOfAll + identityListedUserFrom + `
 ` + identityManagingTenantsJoin + `
 ) p
@@ -509,13 +509,13 @@ func ({{ .ListedUser }}) Subquery() (query string, params map[string]any) {
 }
 {{- if .HasTenant }}
 
-// WholeListSubquery is the query the list reads where it has to know who manages every
+// SortFilterSubquery is the query the list reads where it has to know who manages every
 // account: sorted or filtered by it, or held to a condition on it.
-func ({{ .ListedUser }}) WholeListSubquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedUser }}WholeListQuery, nil
+func ({{ .ListedUser }}) SortFilterSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedUser }}SortFilterQuery, nil
 }
 
-var _ resource.WholeListSubqueryer = {{ .ListedUser }}{}
+var _ resource.SortFilterSubqueryer = {{ .ListedUser }}{}
 {{- end }}
 {{- if .OffersToEntering }}
 
@@ -602,10 +602,10 @@ type (
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(managedByTenant)
-		// @wholeListQuery
+		// @usesSortFilterQuery
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
-		// @wholeListQuery
+		// @usesSortFilterQuery
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 	}
 )
@@ -618,12 +618,12 @@ const {{ GoCamel .ListedIdentity }}Query = ` + "`" + identityManagedByTenantOver
 ) p
 ` + "`" + `
 
-// {{ GoCamel .ListedIdentity }}WholeListQuery is {{ GoCamel .ListedIdentity }}Query with who manages each
+// {{ GoCamel .ListedIdentity }}SortFilterQuery is {{ GoCamel .ListedIdentity }}Query with who manages each
 // account worked out for every account together: the same reads without the user, each
 // table once, grouped by the user and joined to the account. A list reads it where it has
-// to know the fact for every account (resource.WholeListSubqueryer). The two answer the
+// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
 // same, and a served test holds them to each other.
-const {{ GoCamel .ListedIdentity }}WholeListQuery = ` + "`" + identityManagedByTenantOver + identityListedIdentitySelect + `
+const {{ GoCamel .ListedIdentity }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedIdentitySelect + `
 ` + identityManagingTenantOfAll + identityListedIdentityFrom + `
 ` + identityManagingTenantsJoin + `
 ) p
@@ -634,13 +634,13 @@ func ({{ .ListedIdentity }}) Subquery() (query string, params map[string]any) {
 	return {{ GoCamel .ListedIdentity }}Query, nil
 }
 
-// WholeListSubquery is the query the list reads where it has to know who manages every
+// SortFilterSubquery is the query the list reads where it has to know who manages every
 // account: sorted or filtered by it, or held to a condition on it.
-func ({{ .ListedIdentity }}) WholeListSubquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedIdentity }}WholeListQuery, nil
+func ({{ .ListedIdentity }}) SortFilterSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedIdentity }}SortFilterQuery, nil
 }
 
-var _ resource.WholeListSubqueryer = {{ .ListedIdentity }}{}
+var _ resource.SortFilterSubqueryer = {{ .ListedIdentity }}{}
 {{- if .OffersToEntering }}
 
 ` + identityTenantsToEnterDoc + `

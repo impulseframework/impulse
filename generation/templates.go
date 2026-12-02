@@ -165,14 +165,14 @@ func ({{ .Resource.Name }}) NameFields() []resource.NameField {
 	}
 }
 {{- end }}
-{{- if .Resource.WholeListFields }}
+{{- if .Resource.SortFilterQueryFields }}
 
-// WholeListFields names the fields the view marks @wholeListQuery ({{ range $i, $field := .Resource.WholeListFields }}{{ if $i }}, {{ end }}{{ $field.Name }}{{ end }}):
-// a list that has to know one of them for every row reads the view's whole-list query
-// (WholeListSubquery).
-func ({{ .Resource.Name }}) WholeListFields() []accesstypes.Field {
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery ({{ range $i, $field := .Resource.SortFilterQueryFields }}{{ if $i }}, {{ end }}{{ $field.Name }}{{ end }}):
+// a list that has to know one of them for every row reads the view's sort-filter query
+// (SortFilterSubquery).
+func ({{ .Resource.Name }}) SortFilterQueryFields() []accesstypes.Field {
 	return []accesstypes.Field{
-	{{- range $field := .Resource.WholeListFields }}
+	{{- range $field := .Resource.SortFilterQueryFields }}
 		"{{ $field.Name }}",
 	{{- end }}
 	}

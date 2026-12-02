@@ -266,7 +266,7 @@ FROM (
 GROUP BY mh.UserId`
 
 	// identityManagingTenantOfAll is the column of who manages an account in a list's
-	// whole-list query: ManagingTenant read off identityManagingTenantsJoin, NULL for an
+	// sort-filter query: ManagingTenant read off identityManagingTenantsJoin, NULL for an
 	// account it holds no row of.
 	identityManagingTenantOfAll = `  mt.ManagingTenant AS ManagingTenant`
 

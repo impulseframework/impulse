@@ -551,23 +551,23 @@ func enumerationSizeWarning(typeName, table string, values []*enumData, fields [
 // are published from, differs from the tables the generator read off its query:
 // Undeclared are the tables the query names that the declaration leaves out, Unread the
 // declared tables the query does not name, either empty but not both. Declared is the
-// declaration as written. WholeListQuery says the resource gives a whole-list query too
-// (WholeListSubquery): the reading is then of its two queries together, so Undeclared
-// are the tables either query names, Unread the declared tables neither names, and the
-// line names both methods.
+// declaration as written. SortFilterQuery says the resource gives a sort-filter query
+// too (SortFilterSubquery): the reading is then of its two queries together, so
+// Undeclared are the tables either query names, Unread the declared tables neither
+// names, and the line names both methods.
 type ChangedByWarning struct {
-	Resource       string
-	Declared       []string
-	Undeclared     []string
-	Unread         []string
-	WholeListQuery bool
+	Resource        string
+	Declared        []string
+	Undeclared      []string
+	Unread          []string
+	SortFilterQuery bool
 }
 
 func (ChangedByWarning) warning() {}
 
 // String renders the one-line warning, names verbatim from the schema.
 func (w ChangedByWarning) String() string {
-	if w.WholeListQuery {
+	if w.SortFilterQuery {
 		return w.bothQueriesString()
 	}
 	var findings []string
@@ -582,7 +582,7 @@ func (w ChangedByWarning) String() string {
 		w.Resource, changedByKeyword, strings.Join(w.Declared, ", "), subqueryMethodName, strings.Join(findings, "; "))
 }
 
-// bothQueriesString renders the one-line warning of a resource that gives a whole-list
+// bothQueriesString renders the one-line warning of a resource that gives a sort-filter
 // query, whose reading is of its two queries together.
 func (w ChangedByWarning) bothQueriesString() string {
 	var findings []string
@@ -594,5 +594,5 @@ func (w ChangedByWarning) bothQueriesString() string {
 	}
 
 	return fmt.Sprintf("%s publishes its changes from @%s(%s), which differs from what the queries behind %s and %s name between them: %s",
-		w.Resource, changedByKeyword, strings.Join(w.Declared, ", "), subqueryMethodName, wholeListSubqueryMethodName, strings.Join(findings, "; "))
+		w.Resource, changedByKeyword, strings.Join(w.Declared, ", "), subqueryMethodName, sortFilterSubqueryMethodName, strings.Join(findings, "; "))
 }

@@ -86,32 +86,33 @@ type NameSubqueryer interface {
 	NameSubquery() (query string, params map[string]any)
 }
 
-// WholeListSubqueryer is a view that gives a second query beside the one its rows are
-// read from (Subquery): its whole-list query. The two give the same rows and the same
-// columns. They differ in how they work out the columns the view marks @wholeListQuery,
+// SortFilterSubqueryer is a view that gives a second query beside the one its rows are
+// read from (Subquery): its sort-filter query, the query a list reads when a request
+// sorts or filters by a column the view marks @usesSortFilterQuery. The two give the
+// same rows and the same columns. They differ in how they work out the marked columns,
 // each costly to know for every row when it is worked out a row at a time: the
-// whole-list query works them out for the whole list at once, the other tables read
-// once, grouped by the row's key and joined. A list or a count reads the whole-list
-// query where its statement has to know a marked column for every row: where it orders
-// or filters by the field, a name beside the field counting as the field, or where a
-// grant holds the list's rows, or a field the statement orders or filters by, to a
-// condition that reads the field's attribute. Every other statement reads Subquery: a
-// page in another order, a row read by its key, the check a method makes of the row it
-// names, a name read from the view, a row a write names, and a statement that only
-// returns the column. Within one answer the order, the filter and the cells come from
-// the one query read. The view's generated WholeListFields names the marked fields.
-// The two queries must answer the same; nothing checks it but the application's own
-// tests.
-type WholeListSubqueryer interface {
+// sort-filter query works them out for every row at once, the other tables read once,
+// grouped by the row's key and joined. A list or a count reads the sort-filter query
+// where its statement has to know a marked column for every row: where it orders or
+// filters by the field, a name beside the field counting as the field, or where a grant
+// holds the list's rows, or a field the statement orders or filters by, to a condition
+// that reads the field's attribute, which is a filter the grant adds to every read.
+// Every other statement reads Subquery: a page in another order, a row read by its key,
+// the check a method makes of the row it names, a name read from the view, a row a
+// write names, and a statement that only returns the column. Within one answer the
+// order, the filter and the cells come from the one query read. The view's generated
+// SortFilterQueryFields names the marked fields. The two queries must answer the same;
+// nothing checks it but the application's own tests.
+type SortFilterSubqueryer interface {
 	View
-	WholeListSubquery() (query string, params map[string]any)
+	SortFilterSubquery() (query string, params map[string]any)
 }
 
-// wholeListFielder is the generated half of a view's whole-list query: the fields the
-// view marks @wholeListQuery (WholeListFields), whose columns the whole-list query works
-// out for the whole list at once.
-type wholeListFielder interface {
-	WholeListFields() []accesstypes.Field
+// sortFilterQueryFielder is the generated half of a view's sort-filter query: the
+// fields the view marks @usesSortFilterQuery (SortFilterQueryFields), whose columns the
+// sort-filter query works out for every row at once.
+type sortFilterQueryFielder interface {
+	SortFilterQueryFields() []accesstypes.Field
 }
 
 // Set holds metadata about a resource, including its permissions and field-to-tag mappings.
