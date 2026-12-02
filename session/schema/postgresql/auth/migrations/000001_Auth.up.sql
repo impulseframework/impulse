@@ -34,6 +34,14 @@ ALTER TABLE "Sessions" ADD COLUMN "Browser" character varying;
 CREATE INDEX "Sessions_UserId_idx" ON "Sessions" USING btree ("UserId");
 CREATE INDEX "Sessions_ProviderSessionId_idx" ON "Sessions" USING btree ("ProviderSessionId");
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The key names Id after UpdatedAt, as the list's order
+-- does: two sessions written at one time are read in the order of their ids. The
+-- activity update changes UpdatedAt, so with this index it is not a heap-only update
+-- and writes the sessions table's indexes.
+CREATE INDEX "Sessions_UpdatedAt_idx" ON "Sessions" USING btree ("UpdatedAt" DESC, "Id") INCLUDE ("Username", "Expired", "UserId", "AuthenticatedAt", "Browser", "CreatedAt");
+
 -- The email address on a user, in two states. Email is the address as the person gave
 -- it, NormalizedEmail the form uniqueness and lookups use (the address with its ASCII
 -- capital letters lowercased and every other character as written, which is how the

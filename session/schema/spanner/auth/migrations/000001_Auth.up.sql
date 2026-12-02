@@ -33,6 +33,11 @@ ALTER TABLE Sessions ADD COLUMN Browser STRING(MAX);
 CREATE INDEX SessionsByUserId ON Sessions(UserId);
 CREATE INDEX SessionsByProviderSessionId ON Sessions(ProviderSessionId);
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX SessionsByUpdatedAt ON Sessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+
 -- The email address on a user, in two states. Email is the address as the person gave
 -- it, NormalizedEmail the form uniqueness and lookups use (the address with its ASCII
 -- capital letters lowercased and every other character as written, which is how the

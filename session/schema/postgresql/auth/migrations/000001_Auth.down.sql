@@ -19,6 +19,7 @@ DROP INDEX "SessionUsers_NormalizedEmail_idx";
 ALTER TABLE "SessionUsers" DROP COLUMN "EmailVerifiedAt";
 ALTER TABLE "SessionUsers" DROP COLUMN "NormalizedEmail";
 ALTER TABLE "SessionUsers" DROP COLUMN "Email";
+DROP INDEX "Sessions_UpdatedAt_idx";
 DROP INDEX "Sessions_ProviderSessionId_idx";
 DROP INDEX "Sessions_UserId_idx";
 ALTER TABLE "Sessions" DROP COLUMN "Browser";

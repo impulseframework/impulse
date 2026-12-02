@@ -658,19 +658,46 @@ func (q txQueryer) BeginTx(ctx context.Context, _ pgx.TxOptions) (pgx.Tx, error)
 	return savepoint, nil
 }
 
-// TestAuth_ActivityUpdateWritesNoIndex proves what the sessions removal's index rests on:
-// the store's activity update moves UpdatedAt and leaves the day of it where it was, so
-// it changes no indexed column, and PostgreSQL makes it a heap-only update, one that
-// writes no index entry, while the row's page has room, as it has here. The
-// transaction's own counters read the one update.
-func TestAuth_ActivityUpdateWritesNoIndex(t *testing.T) {
+// TestSessions_ActivityUpdateWritesNoIndex proves what the sessions removal's index rests
+// on, for a store on the base set alone: the store's activity update moves UpdatedAt and
+// leaves the day of it where it was, so it changes no column an index holds, and
+// PostgreSQL makes it a heap-only update, one that writes no index entry, while the row's
+// page has room, as it has here. The transaction's own counters read the one update.
+func TestSessions_ActivityUpdateWritesNoIndex(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	in := newImpersonationInstance(ctx, t, drivertest.Sessions, drivertest.Config{})
+	id := insertSessionAs(ctx, t, in.Driver, "pat")
+
+	if updated, heapOnly := activityUpdateCounters(ctx, t, in.Raw, id); updated != 1 || heapOnly != 1 {
+		t.Errorf("the activity update's counters: %d updated, %d heap-only; want 1 and 1, an update that writes no index", updated, heapOnly)
+	}
+}
+
+// TestAuth_ActivityUpdateWritesTheIndexes proves what the auth set's index of the sessions
+// by last use costs: it holds UpdatedAt, which the store's activity update moves, so
+// PostgreSQL cannot make that update a heap-only one, and it writes the sessions table's
+// indexes. The transaction's own counters read the one update.
+func TestAuth_ActivityUpdateWritesTheIndexes(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
 	in := newAuthInstance(ctx, t, drivertest.Auth, drivertest.AuthConfig{Auth: true})
 	id := signInAs(ctx, t, in, "pat@lakeside.edu")
 
-	tx, err := queryer(t, in.Raw).BeginTx(ctx, pgx.TxOptions{})
+	if updated, heapOnly := activityUpdateCounters(ctx, t, in.Raw, id); updated != 1 || heapOnly != 0 {
+		t.Errorf("the activity update's counters: %d updated, %d heap-only; want 1 and 0: the index by last use holds UpdatedAt, so the update writes the table's indexes", updated, heapOnly)
+	}
+}
+
+// activityUpdateCounters runs the store's activity update of the session id over raw in a
+// transaction of its own, rolled back, and answers that transaction's counters of the
+// sessions table: the rows it updated, and how many of those updates were heap-only.
+func activityUpdateCounters(ctx context.Context, t *testing.T, raw any, id impulse.UUID) (int64, int64) {
+	t.Helper()
+
+	tx, err := queryer(t, raw).BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		t.Fatalf("BeginTx() error = %v", err)
 	}
@@ -684,9 +711,8 @@ func TestAuth_ActivityUpdateWritesNoIndex(t *testing.T) {
 	if err := tx.QueryRow(ctx, `SELECT n_tup_upd, n_tup_hot_upd FROM pg_stat_xact_user_tables WHERE relid = '"Sessions"'::regclass`).Scan(&updated, &heapOnly); err != nil {
 		t.Fatalf("QueryRow().Scan() error = %v", err)
 	}
-	if updated != 1 || heapOnly != 1 {
-		t.Errorf("the activity update's counters: %d updated, %d heap-only; want 1 and 1, an update that writes no index", updated, heapOnly)
-	}
+
+	return updated, heapOnly
 }
 
 // TestAuth_RemovalsReadTheirIndexes proves that each removal reads the rows that are due
@@ -753,6 +779,42 @@ func TestAuth_RemovalsReadTheirIndexes(t *testing.T) {
 			t.Errorf("the removal from \"Sessions\" over the base set alone does not read the index Sessions_UpdatedOn_idx; the plan:\n%s", plan)
 		}
 	})
+}
+
+// TestAuth_NewestSessionsReadTheIndex proves what the auth set's index of the sessions by
+// last use is for: a page of the sessions, the most recently used first and then by id,
+// with the columns a list of them shows, is read from the index alone and in its order,
+// with no sort and no read of the table. Sequential scans are switched off for the plan,
+// so the planner takes the index wherever it can.
+func TestAuth_NewestSessionsReadTheIndex(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	db, err := prepareDatabase(ctx, t, authSources(drivertest.Auth)...)
+	if err != nil {
+		t.Fatalf("prepareDatabase() error = %v", err)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatalf("Begin() error = %v", err)
+	}
+	// Rolled back on every path: the transaction only reads a plan.
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+		t.Fatalf("SET LOCAL enable_seqscan error = %v", err)
+	}
+
+	rows, err := tx.Query(ctx, `EXPLAIN (COSTS OFF) SELECT "Id", "UserId", "Username", "Expired", "UpdatedAt", "Browser", "AuthenticatedAt", "CreatedAt" FROM "Sessions" ORDER BY "UpdatedAt" DESC, "Id" LIMIT 26`)
+	if err != nil {
+		t.Fatalf("EXPLAIN error = %v", err)
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("pgx.CollectRows() error = %v", err)
+	}
+	if plan := strings.Join(lines, "\n"); !strings.Contains(plan, "Index Only Scan") || !strings.Contains(plan, "Sessions_UpdatedAt_idx") || strings.Contains(plan, "Sort") {
+		t.Errorf("a page of the newest sessions is not read from the index Sessions_UpdatedAt_idx alone and in its order; the plan:\n%s", plan)
+	}
 }
 
 // removalPlan is the plan the removal's statement over table has in tx.
