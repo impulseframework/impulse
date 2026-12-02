@@ -308,6 +308,23 @@ func (r *resourceGenerator) validateTypescriptOutletTargets() error {
 	return nil
 }
 
+// prepareRun readies what a run reads before it loads the packages: the generated
+// management of every declared auth (prepareIdentity), and where each auth the program
+// serves keeps its groups (readAuthStores), whether or not the run generates the auth's
+// management.
+func (r *resourceGenerator) prepareRun() error {
+	if err := r.prepareIdentity(); err != nil {
+		return err
+	}
+	stores, err := r.readAuthStores()
+	if err != nil {
+		return err
+	}
+	r.authStores = stores
+
+	return nil
+}
+
 func (r *resourceGenerator) Generate() error {
 	log.Println("Starting ResourceGenerator Generation")
 
@@ -316,8 +333,10 @@ func (r *resourceGenerator) Generate() error {
 	r.findings = nil
 
 	// The generated management of every declared auth is written first, declarations and
-	// methods, so the load below reads them beside the application's own.
-	if err := r.prepareIdentity(); err != nil {
+	// methods, so the load below reads them beside the application's own; then where each
+	// auth the program serves keeps its groups, which the checks of every extraction below
+	// read (prepareRun).
+	if err := r.prepareRun(); err != nil {
 		return err
 	}
 

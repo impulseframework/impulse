@@ -18,7 +18,7 @@ var onRecordPostgresSchema = []string{
 	`CREATE TABLE "Projects" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL, "ClientId" text REFERENCES "Clients" ("Id"))`,
 	`CREATE TABLE "Tasks" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL, "ProjectId" text REFERENCES "Projects" ("Id"), "FormerProjectId" text REFERENCES "Projects" ("Id"))`,
 	`CREATE TABLE "Comments" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL, "TaskId" text REFERENCES "Tasks" ("Id"), "Body" text)`,
-	`CREATE TABLE "Milestones" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL, "ProjectId" text REFERENCES "Projects" ("Id"))`,
+	`CREATE TABLE "Milestones" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL, "ProjectId" text REFERENCES "Projects" ("Id"), "GroupId" text)`,
 	`CREATE TABLE "Invoices" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL)`,
 	`CREATE TABLE "StaffGroups" ("Id" text PRIMARY KEY, "DomainId" text NOT NULL)`,
 	`CREATE TABLE "StaffGroupMembers" ("GroupId" text NOT NULL REFERENCES "StaffGroups" ("Id"), "UserId" text NOT NULL, "StartsAt" timestamptz, "EndsAt" timestamptz, PRIMARY KEY ("GroupId", "UserId"))`,
@@ -27,9 +27,10 @@ var onRecordPostgresSchema = []string{
 }
 
 // TestGeneratedCollection_RecordCondition_onPostgres holds the conditions a role held on a
-// record counts under to the fixture's rows on a real PostgreSQL (askOnRecord, and a
-// second site's, askOnRecordSecondSite), the same rows and the same expectations as on
-// Spanner.
+// record counts under to the fixture's rows on a real PostgreSQL (askOnRecord, a second
+// site's, askOnRecordSecondSite, and a site's own rule that reads the set of a person's
+// groups from the auth's store, askOnRecordGroupSite), the same rows and the same
+// expectations as on Spanner.
 func TestGeneratedCollection_RecordCondition_onPostgres(t *testing.T) {
 	t.Parallel()
 
@@ -113,4 +114,5 @@ func TestGeneratedCollection_RecordCondition_onPostgres(t *testing.T) {
 	}
 	askOnRecord(t, postgresDB)
 	askOnRecordSecondSite(t, postgresDB)
+	askOnRecordGroupSite(t, postgresDB)
 }
