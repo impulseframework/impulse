@@ -45,6 +45,14 @@ type snapshot struct {
 	every   *scopePolicy
 	domains map[accesstypes.Domain]*scopePolicy
 
+	// accountGrants are the grants every account holds on its own rows of the
+	// tables whose rows each belong to one account (accountRecordGrants), and
+	// accountUserGrants each person of the global partition's own grants there
+	// merged with them, once, when the snapshot is compiled (joinAccountGrants).
+	// Both are empty where the release marks no such table.
+	accountGrants     grantMap
+	accountUserGrants map[accesstypes.User]grantMap
+
 	// permNames and resourceNames are the reverse of perms and resources,
 	// aligned by dense ID: the digest enumeration walks grant maps and needs
 	// names back out of keys.
@@ -419,9 +427,11 @@ func (s *snapshot) decideResources(grants grantMap, perm accesstypes.Permission,
 // userHasGrants reports whether user holds at least one grant in scope —
 // any permission, resource-attached or scope-wide, unconditional or
 // conditional. Role membership alone is not a grant: a user whose roles
-// resolve to nothing can observe nothing in the scope.
+// resolve to nothing can observe nothing in the scope. What every account
+// holds on its own rows is not counted: holding it is no foothold in the
+// whole application's place.
 func (s *snapshot) userHasGrants(scope accesstypes.Scope, user accesstypes.User) bool {
-	return len(s.userGrants(scope, user)) > 0
+	return len(s.ownUserGrants(scope, user)) > 0
 }
 
 // userIsSuperAdministrator reports whether user holds the Super Administrator
@@ -558,10 +568,12 @@ func (s *snapshot) conditionalState(terms condTerms) accesstypes.DigestState {
 // name: the permissions held scope-wide and the permissions held on each
 // resource, all-fields grants as Resource.* and field grants as
 // Resource.field, a conditional grant counted as held. The management
-// listing answers from the same compiled policy the checks do.
+// listing answers from the same compiled policy the checks do, with the
+// person's own grants: what every account holds on its own rows is no one's
+// to list.
 func (s *snapshot) userPermissions(scope accesstypes.Scope, user accesstypes.User) accesstypes.UserScopePermissions {
 	out := accesstypes.UserScopePermissions{Resources: make(map[accesstypes.Resource][]accesstypes.Permission)}
-	s.forEachHeld(s.userGrants(scope, user), func(perm accesstypes.Permission, res accesstypes.Resource) {
+	s.forEachHeld(s.ownUserGrants(scope, user), func(perm accesstypes.Permission, res accesstypes.Resource) {
 		if res == "" {
 			out.ScopeWide = append(out.ScopeWide, perm)
 
@@ -626,10 +638,29 @@ func (s *snapshot) forEachHeld(grants grantMap, visit func(perm accesstypes.Perm
 	}
 }
 
-// userGrants resolves user's effective grants within scope: the global
-// partition's entry for the global scope; in a domain, the domain's own entry
-// when its rows touched the user and every's otherwise.
+// userGrants resolves user's effective grants within scope, the ones a check
+// and the digest read: in the global scope, the person's own grants there
+// (ownUserGrants) with those every account holds on its own rows
+// (accountGrants), and the latter alone for a person the partition holds no
+// entry for; in a domain, the person's own grants.
 func (s *snapshot) userGrants(scope accesstypes.Scope, user accesstypes.User) grantMap {
+	if scope.IsGlobal() && len(s.accountGrants) > 0 {
+		if merged, ok := s.accountUserGrants[user]; ok {
+			return merged
+		}
+
+		return s.accountGrants
+	}
+
+	return s.ownUserGrants(scope, user)
+}
+
+// ownUserGrants resolves the grants user holds within scope by their own
+// memberships and direct grants: the global partition's entry for the global
+// scope; in a domain, the domain's own entry when its rows touched the user
+// and every's otherwise. What every account holds on its own rows is not
+// among them.
+func (s *snapshot) ownUserGrants(scope accesstypes.Scope, user accesstypes.User) grantMap {
 	if scope.IsGlobal() {
 		return s.global.userGrants[user]
 	}
@@ -787,7 +818,13 @@ func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection P
 	// The roles held on records are the release's roles, compiled for what a record
 	// reaches (snapshot_records.go).
 	heldGrants, heldMemberships, heldFindings := compileRecordRoles(records, defaults, collection)
-	grants, skipped, err := s.intern(slices.Concat(defaults.allGrants(), heldGrants), storeGrants, collection, defaults.authName())
+	// Every account holds its own rows of the tables whose rows each belong to one
+	// account, with no role (accountrecords.go).
+	accountGrants, err := accountRecordGrants(defaults, collection)
+	if err != nil {
+		return nil, nil, err
+	}
+	grants, skipped, err := s.intern(slices.Concat(defaults.allGrants(), heldGrants, accountGrants), storeGrants, collection, defaults.authName())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -814,6 +851,7 @@ func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection P
 	// its own is then an overlay on every.
 	global, every, byDomain := groupByScope(grants, memberships)
 	s.global = s.compileScope(global.grants, global.memberships)
+	s.joinAccountGrants()
 	s.every = s.compileScope(every.grants, every.memberships)
 	for domain, sr := range byDomain {
 		s.domains[domain] = s.overlayScope(s.every, sr.grants, sr.memberships)

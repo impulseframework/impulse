@@ -37,6 +37,10 @@ import (
 // that names it is refused, and a collection that registers the same name for roles is
 // refused here.
 //
+// A table one collection marks as one whose rows each belong to one account is marked so
+// by every collection that registers it, or the collections are refused
+// (refuseAccountRecordsTwoWays).
+//
 // The subject namespace is one for the whole application: collections that say one set
 // describes two auths' people are refused (refuseSetOfTwoAuths), collections that
 // declare one set in two different ways are refused (refuseSetDefinedTwoWays), and so
@@ -109,6 +113,9 @@ func UnionCollection(collections ...PermissionCollection) (PermissionCollection,
 	if err := refusePlacedTwoWays(collections, first, u.Auths()); err != nil {
 		return nil, err
 	}
+	if err := refuseAccountRecordsTwoWays(collections); err != nil {
+		return nil, err
+	}
 	if err := refuseSetOfTwoAuths(collections); err != nil {
 		return nil, err
 	}
@@ -123,6 +130,28 @@ func UnionCollection(collections ...PermissionCollection) (PermissionCollection,
 	}
 
 	return u, nil
+}
+
+// refuseAccountRecordsTwoWays refuses two collections that both register a resource where
+// one marks it as a table whose rows each belong to one account and the other does not: a
+// collection that does not answer accountRecords, one written by hand among them, marks
+// none. Every account holds its own rows of such a table in the whole application, so two
+// sites that disagree would give the accounts the table in one and not in the other.
+func refuseAccountRecordsTwoWays(collections []PermissionCollection) error {
+	for i, c := range collections {
+		for _, res := range markedAccountRecords(c, "") {
+			for j, other := range collections {
+				if j == i || !registers(other, res) {
+					continue
+				}
+				if !slices.Contains(markedAccountRecords(other, ""), res) {
+					return errors.Newf("%s is a table whose rows each belong to one account in one of the collections and not in another: the two were generated from different declarations. Generate both again from the same resources.", res)
+				}
+			}
+		}
+	}
+
+	return nil
 }
 
 // placedRole is the role's name the union asks two members' conditions under a record
@@ -631,6 +660,19 @@ func (u *unionCollection) NoRoleActions() []accesstypes.Resource {
 	slices.Sort(actions)
 
 	return slices.Compact(actions)
+}
+
+// AccountRecords lists, sorted, the tables any of the collections marks as ones whose rows
+// each belong to one account of auth, each once: the union refuses two members that
+// register one table and mark it differently (refuseAccountRecordsTwoWays).
+func (u *unionCollection) AccountRecords(auth string) []accesstypes.Resource {
+	var records []accesstypes.Resource
+	for _, c := range u.collections {
+		records = append(records, markedAccountRecords(c, auth)...)
+	}
+	slices.Sort(records)
+
+	return slices.Compact(records)
 }
 
 // RecordsHoldingRoles lists the records any of the collections marks as ones a role can
