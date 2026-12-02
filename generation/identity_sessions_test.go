@@ -1,6 +1,9 @@
 package generation
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -643,6 +646,49 @@ func Test_resourceGenerator_sessionListSources(t *testing.T) {
 	}}
 	if diff := cmp.Diff(want, r.sessionListSources(inst), cmp.AllowUnexported(identitySourceFile{})); diff != "" {
 		t.Errorf("sessionListSources() (-want +got):\n%s", diff)
+	}
+}
+
+// TestIdentityLiveSessions_readFromTheIndex holds the columns the list of an auth's
+// sessions reads from the sessions table to the session library's index of the sessions by
+// last use, whose key is the list's order: a column the index does not hold would have a
+// page of the sessions read from the table, every session of it, and not from the index.
+func TestIdentityLiveSessions_readFromTheIndex(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join("..", "session", "schema", "spanner", "auth", "migrations", "000001_Auth.up.sql")
+	library, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%s) error = %v", file, err)
+	}
+	const prefix = "CREATE INDEX SessionsByUpdatedAt ON Sessions("
+	var statements []string
+	for _, line := range strings.Split(string(library), "\n") {
+		if strings.HasPrefix(line, prefix) {
+			statements = append(statements, line)
+		}
+	}
+	if len(statements) != 1 {
+		t.Fatalf("%s has %d lines that begin %q, want 1", file, len(statements), prefix)
+	}
+	key, stored, ok := strings.Cut(strings.TrimPrefix(statements[0], prefix), ") STORING (")
+	if !ok {
+		t.Fatalf("%s: the index SessionsByUpdatedAt stores no columns: %s", file, statements[0])
+	}
+	if key != "UpdatedAt DESC" {
+		t.Fatalf("%s: the index SessionsByUpdatedAt has the key %s, want UpdatedAt DESC alone, the list's order", file, key)
+	}
+
+	held := map[string]bool{"Id": true, "UpdatedAt": true}
+	for _, column := range strings.Split(strings.TrimSuffix(stored, ");"), ", ") {
+		held[column] = true
+	}
+	read := map[string]bool{}
+	for _, match := range regexp.MustCompile(`\bs\.(\w+)`).FindAllStringSubmatch(identityLiveSessions, -1) {
+		if column := match[1]; !held[column] && !read[column] {
+			read[column] = true
+			t.Errorf("the list of the sessions reads %s from the sessions table, which the index SessionsByUpdatedAt does not hold: add it to the index's STORING in session/schema/spanner/auth/migrations/000001_Auth.up.sql, in cmd/impulse/internal/authpkg/migrations.go and in lodestar/schema/migrations, and to the INCLUDE of Sessions_UpdatedAt_idx in session/schema/postgresql/auth/migrations/000001_Auth.up.sql, or a page of the sessions reads the table whole", column)
+		}
 	}
 }
 
