@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,50 @@ func TestRoles_validateAgainstTheCollection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCollection_secondSiteReadsTheGroupSetFromTheStore pins that a site that does not
+// generate the crew auth's management reads the set of a person's groups from the auth's
+// store as the generated declaration defines it: the generated collection with the
+// declaration of crewGroups taken out, its resource left, still builds, though the hangar
+// passes test a column against crewGroups, and answers crewGroups as the whole collection
+// does. Were the two ever to part, a person would be granted in one site and not in the
+// other, and the union of two sites, which compares only the sets a person wrote, would
+// not say so.
+func TestCollection_secondSiteReadsTheGroupSetFromTheStore(t *testing.T) {
+	t.Parallel()
+
+	collection := router.Collection()
+	data := collection.Data()
+	removed := false
+	for i := range data.Resources {
+		before := len(data.Resources[i].SubjectSets)
+		data.Resources[i].SubjectSets = slices.DeleteFunc(slices.Clone(data.Resources[i].SubjectSets), func(set resource.SubjectBindingData) bool {
+			return set.Name == "crewGroups"
+		})
+		removed = removed || len(data.Resources[i].SubjectSets) < before
+	}
+	if !removed {
+		t.Fatal("no resource of the generated collection declares crewGroups")
+	}
+	second, err := resource.NewGeneratedCollection(data)
+	if err != nil {
+		t.Fatalf("resource.NewGeneratedCollection() without the declaration of crewGroups: error = %v", err)
+	}
+	declared, ok := collection.SubjectSet("crewGroups")
+	if !ok {
+		t.Fatal("router.Collection() does not answer crewGroups")
+	}
+	read, ok := second.SubjectSet("crewGroups")
+	if !ok {
+		t.Fatal("the collection without the declaration of crewGroups does not answer it from the store")
+	}
+	if !reflect.DeepEqual(declared, read) {
+		t.Errorf("SubjectSet(crewGroups) read from the store = %+v, want the generated declaration's %+v", read, declared)
+	}
+	if got, want := second.SubjectSetDefinition("crewGroups"), collection.SubjectSetDefinition("crewGroups"); !reflect.DeepEqual(got, want) {
+		t.Errorf("SubjectSetDefinition(crewGroups) read from the store = %q, want the generated declaration's %q", got, want)
 	}
 }
 
