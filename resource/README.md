@@ -5076,12 +5076,20 @@ application's lists that say who manages an account (the accounts, their sign-in
 identities, their sessions and their tokens) work it out from one read of each kind of
 row the person holds: their memberships, their places in groups, their roles on records
 and their identities, each found by the user. A page that is neither sorted nor filtered
-by it needs those reads for the accounts of the page alone (the first page of the
-accounts on 2026-11-30 made them for its 26). Sorted or filtered by `managedByTenant`,
-`managingTenant` or `managingTenantName`, or read under a grant whose condition reads one
-of them, a list makes them for every account of the application. (On 2026-11-30, when the
-fact was asked of each tenant a person belonged to, eleven checks a tenant, the accounts
-sorted by `managingTenant` took 12.6 s and read 347,527 rows over the 12,000 accounts.) A reader who lists a tenant's own people reads
+by it needs those reads for the accounts of the page alone: measured the same way on the
+same accounts on 2026-12-01, the first page of the accounts read 12,477 rows and
+answered in 72 ms, 12,057 of the rows the accounts themselves, read whole to put the
+page in order by username. On the Spanner emulator a page pays those reads for every row
+that passes the list's filter, not for the page's rows alone as on Cloud Spanner, so on
+a developer's machine the Sessions page slows with the sessions in the local database
+(on the emulator on 2026-12-01 the time followed the rows that passed, 900 sessions and
+1,200, and not the pages of 25 and 200). Sorted or filtered by `managedByTenant`,
+`managingTenant` or `managingTenantName`, or read under a grant whose condition reads
+one of them, a list makes them for every account of the application: on 2026-12-01 the
+accounts sorted by `managingTenant` read 111,146 rows over the 12,000 accounts and
+answered in 3.2 s. (On 2026-11-30, when the fact was asked of each tenant a person
+belonged to, eleven checks a tenant, the same sort took 12.6 s and read 347,527 rows.) A
+reader who lists a tenant's own people reads
 the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
 filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
