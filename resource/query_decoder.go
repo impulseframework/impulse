@@ -125,18 +125,18 @@ func (d *QueryDecoder[Resource, Request]) WithFeatures(features *FeatureSet) *Qu
 // decoder's, in the request type's order, is read from a view the map holds no entry
 // for, or from a view whose query opens with a WITH clause, which the statement of the
 // list that shows the name cannot hold where the name is read, or, where the decoder's
-// own resource is a view whose query opens with WITH tables, from a view whose query
-// uses the name of one of them, which the statement would read in that place, or from
-// a view that binds a parameter and whose query cannot be read to its end, since the
-// statement writes each parameter of the view under a name of its own. Each check is
-// made of the view's name query too, where the view gives one (NameSubqueryer). A
-// decoder whose names are all read from tables accepts any map, nil included.
+// own resource is a view whose query, or whose whole-list query (WholeListSubqueryer),
+// opens with WITH tables, from a view whose query uses the name of one of them, which
+// the statement would read in that place, or from a view that binds a parameter and
+// whose query cannot be read to its end, since the statement writes each parameter of
+// the view under a name of its own. Each check is made of the view's name query too,
+// where the view gives one (NameSubqueryer). A decoder whose names are all read from
+// tables accepts any map, nil included.
 func (d *QueryDecoder[Resource, Request]) WithNameViews(views NameViews) *QueryDecoder[Resource, Request] {
 	var res Resource
 	var withTables []string
 	if own, ok := any(res).(View); ok {
-		ownQuery, _ := own.Subquery()
-		withTables = withTableNames(ownQuery)
+		withTables = viewWithTables(own)
 	}
 	for i := range d.names {
 		name := &d.names[i]
@@ -383,10 +383,11 @@ func NewQueryDecoder[Resource Resourcer, Request any](resSet *Set[Resource]) (*Q
 	}, nil
 }
 
-// refuseWithTableNamedAsNames refuses a view whose query opens with a WITH table
-// spelled as the table one of the request's names is read from, or as a table such a
-// name is held to its tenant through: every statement over the view lifts the WITH
-// clause to lead it (viewFromItem), so the name's lookup, or its tenant test, would
+// refuseWithTableNamedAsNames refuses a view whose query, or whose whole-list query
+// (WholeListSubqueryer), opens with a WITH table spelled as the table one of the
+// request's names is read from, or as a table such a name is held to its tenant
+// through: every statement over the view lifts the WITH clause of the query it reads
+// to lead it (viewFromItem), so the name's lookup, or its tenant test, would
 // read the WITH table's rows. The names are checked in the request type's order, each
 // WITH table against the name's table first, then against the tables of its way to
 // its tenant, in the way's order.
@@ -396,8 +397,7 @@ func refuseWithTableNamedAsNames[Resource Resourcer](names []requestName) error 
 	if !ok || len(names) == 0 {
 		return nil
 	}
-	query, _ := view.Subquery()
-	withTables := withTableNames(query)
+	withTables := viewWithTables(view)
 	for i := range names {
 		for _, withTable := range withTables {
 			if strings.EqualFold(withTable, names[i].Table) {

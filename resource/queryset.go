@@ -211,12 +211,20 @@ func (q *QuerySet[Resource]) Resource() accesstypes.Resource {
 	return r.Resource()
 }
 
-func (q *QuerySet[Resource]) query() (withClause, query string, params map[string]any) {
+// query returns the FROM item the statement reads: the resource's table, or a view's
+// query (viewFromItem), its whole-list query where wholeListQuery says the statement
+// reads it (readsWholeListQuery, wholeListQueryFromItem).
+func (q *QuerySet[Resource]) query(wholeListQuery bool) (withClause, query string, params map[string]any) {
 	var r Resource
 
 	switch t := any(r).(type) {
 	case View:
-		withClause, query, params, err := viewFromItem(r.Resource(), t)
+		var err error
+		if whole, ok := t.(WholeListSubqueryer); ok && wholeListQuery {
+			withClause, query, params, err = wholeListQueryFromItem(r.Resource(), whole)
+		} else {
+			withClause, query, params, err = viewFromItem(r.Resource(), t)
+		}
 		if err != nil {
 			panic(err.Error())
 		}
@@ -1416,7 +1424,11 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "QuerySet.cursorPredicate()")
 	}
 
-	withClause, query, subqueryParams := q.query()
+	wholeListQuery, err := q.readsWholeListQuery(dbType, false)
+	if err != nil {
+		return nil, err
+	}
+	withClause, query, subqueryParams := q.query(wholeListQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, cursorPredicate, registry, query)
 	if err != nil {
@@ -1629,7 +1641,11 @@ func (q *QuerySet[Resource]) countStmt(dbType DBType) (*Statement, error) {
 		return nil, err
 	}
 
-	withClause, query, subqueryParams := q.query()
+	wholeListQuery, err := q.readsWholeListQuery(dbType, true)
+	if err != nil {
+		return nil, err
+	}
+	withClause, query, subqueryParams := q.query(wholeListQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, "", registry, query)
 	if err != nil {
