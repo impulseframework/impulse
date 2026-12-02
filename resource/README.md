@@ -5077,7 +5077,8 @@ identities, their sessions and their tokens) work it out from one read of each k
 row the person holds: their memberships, their places in groups, their roles on records
 and their identities, each found by the user. A page that is neither sorted nor filtered
 by it needs those reads for the accounts of the page alone: measured the same way on the
-same accounts on 2026-12-01, the first page of the accounts read 12,477 rows and
+same accounts on 2026-12-01, with the users' index by username as it then stood (see
+below), the first page of the accounts read 12,477 rows and
 answered in 72 ms, 12,057 of the rows the accounts themselves, read whole to put the
 page in order by username. On the Spanner emulator a page pays those reads for every row
 that passes the list's filter, not for the page's rows alone as on Cloud Spanner, so on
@@ -5107,8 +5108,9 @@ users by username is as it stood before it stored `NormalizedUsername`, the colu
 list reads a person's sign-in lock by, is refused nothing either, and pays for it on the
 whole application's accounts: a first page reads and sorts every account, where with the
 index as the Auth's schema declares it the page reads its own rows of the index and
-stops (over 12,057 accounts on 2026-12-01, 12,477 rows and 0.2 s against 446 rows and 12
-to 29 ms). After a bulk load, run `ANALYZE` (section 9): on the same database, loaded
+stops (on the same 12,057 accounts on 2026-12-01, 446 rows in place of the 12,477; the
+database timed the statement at 12 to 29 ms in three runs). After a bulk load, run
+`ANALYZE` (section 9): on the same database, loaded
 and not yet analyzed, the audit log filtered by one act read all 102,040 rows of its
 table for one page (0.7 s, against 318 rows and 4 ms afterwards), and the roles one
 person holds read the tenant's 2,020 memberships (0.25 s against 7 ms); every answer was
