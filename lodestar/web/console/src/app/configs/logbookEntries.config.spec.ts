@@ -4,7 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { createApi } from '@app/service/zz_gen_api';
 import { Resources } from '@app/service/zz_gen_constants';
 import { resourceMeta } from '@app/service/zz_gen_resources';
-import { ClientBase, TransportRequest, TransportResponse } from '@impulseframework/resource';
+import { ClientBase, pageIsLive, TransportRequest, TransportResponse } from '@impulseframework/resource';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { CompoundResourceComponent, ResourceListComponent } from '@impulseframework/resource-angular/resource';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
@@ -137,7 +137,15 @@ describe("a crew member's logbook", () => {
     }
   });
 
-  it('is a plain page: the generated metadata says changes to logbook entries are not published', () => {
-    expect(resourceMeta(Resources.LogbookEntries).live).toBe(false);
+  it('is a plain page: logbook entries are published, and the page does not ask to be live on a table whose rows each belong to one account', () => {
+    const meta = resourceMeta(Resources.LogbookEntries);
+    expect(meta.live).toBe(true);
+    expect(meta.belongsToAccount).toBe(true);
+    const config = logbookEntriesConfig.parentConfig;
+    const choice = 'live' in config ? config.live : undefined;
+    expect(choice).toBeUndefined();
+    const warnings: string[] = [];
+    expect(pageIsLive(Resources.LogbookEntries, choice, meta, (message) => warnings.push(message))).toBe(false);
+    expect(warnings).toEqual([]);
   });
 });

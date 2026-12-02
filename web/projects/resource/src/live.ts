@@ -1325,18 +1325,20 @@ export class LiveSession {
 /**
  * Whether a page is live, from its own choice (`live` on its config, undefined when it made
  * none) and its resource's metadata (`ResourceMeta.live`, whether the resource's changes
- * are published). The metadata decides the default: a resource whose changes are published
- * makes its page live unless the page said false; one whose changes are not, a view, a
- * computed resource, or a table whose rows each belong to one account, whose saves are
- * published to nobody, makes it plain, and a page that asked anyway is announced once
- * through `warn` and asks plainly, since its subscription would never hear a change.
- * Metadata without the field, from a generator that predates it, leaves the page's own
- * choice standing, plain when it made none.
+ * are published, and `ResourceMeta.belongsToAccount`). The metadata decides the default: a
+ * resource whose changes are published makes its page live unless the page said false; one
+ * whose changes are not, a view or a computed resource, makes it plain, and a page that
+ * asked anyway is announced once through `warn` and asks plainly, since its subscription
+ * would never hear a change. A table whose rows each belong to one account is published
+ * like any other table, and its page is live only when the page said true: every account
+ * opens that page and reads only its own rows there, so a page that listened would be told
+ * of every person's save. Metadata without the field, from a generator that predates it,
+ * leaves the page's own choice standing, plain when it made none.
  */
 export function pageIsLive(
   resource: string,
   choice: boolean | undefined,
-  meta: { live?: boolean } | undefined,
+  meta: { live?: boolean; belongsToAccount?: true } | undefined,
   warn: Warn,
 ): boolean {
   if (choice === false) {
@@ -1350,7 +1352,7 @@ export function pageIsLive(
     return false;
   }
   if (published === true) {
-    return true;
+    return meta?.belongsToAccount === true ? choice === true : true;
   }
   return choice === true;
 }
@@ -1359,8 +1361,7 @@ export function pageIsLive(
 export function unpublishedLiveWarning(resource: string): string {
   return (
     `The ${resource} page asked to be live, but the generated metadata says changes to ${resource} are not ` +
-    'published (a view, a computed resource, or a table whose rows each belong to one account), so the page ' +
-    'asks as a plain one. Drop live: true from its config. A view or a computed resource can be made one whose ' +
-    'changes are published; a table whose rows each belong to one account cannot.'
+    'published (a view or a computed resource), so the page asks as a plain one. Drop live: true from its ' +
+    'config, or make the resource one whose changes are published.'
   );
 }
