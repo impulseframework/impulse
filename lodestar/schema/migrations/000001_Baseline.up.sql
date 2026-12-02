@@ -415,6 +415,23 @@ CREATE UNIQUE INDEX PilotsByUserId ON Pilots(UserId);
 -- filtered by that name through this index.
 CREATE INDEX PilotsByDisplayName ON Pilots(DisplayName);
 
+CREATE TABLE LogbookEntries (
+  Id STRING(36) NOT NULL,
+  UserId STRING(36) NOT NULL,
+  WrittenOn DATE NOT NULL,
+  Title STRING(200) NOT NULL,
+  -- ContinuesId is the earlier entry this one continues. It has no foreign key on
+  -- purpose: an entry can be deleted while a later one still names it, and the later
+  -- entry's change history keeps the earlier one's title.
+  ContinuesId STRING(36),
+  Entry STRING(MAX) NOT NULL,
+
+  CONSTRAINT CK_LogbookEntries_Id CHECK (REGEXP_CONTAINS(Id, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
+  CONSTRAINT FK_LogbookEntries_UserId FOREIGN KEY (UserId) REFERENCES CrewSessionUsers(Id)
+) PRIMARY KEY (Id);
+
+CREATE INDEX LogbookEntriesByUserIdWrittenOn ON LogbookEntries(UserId, WrittenOn DESC);
+
 CREATE TABLE ClientContacts (
   Id STRING(36) NOT NULL,
   UserId STRING(36) NOT NULL,

@@ -237,3 +237,74 @@ func TestValidateRoles_heldOnGeneratedCollection(t *testing.T) {
 		t.Errorf("ValidateRoles() of a role held on a resource not marked: error = %v, want one containing %q", err, want)
 	}
 }
+
+// TestAccountRecords_generatedCollection pins that the engine's names for a table whose rows
+// each belong to one account are the generated collection's: the attribute that names a
+// row's account and the condition every account's grant on its own rows carries; and that
+// the generated collection answers which tables are such, for its auth.
+func TestAccountRecords_generatedCollection(t *testing.T) {
+	t.Parallel()
+
+	if accountAttribute != resource.AccountAttribute {
+		t.Errorf("accountAttribute = %q, want resource.AccountAttribute %q", accountAttribute, resource.AccountAttribute)
+	}
+	if accountCondition != resource.AccountCondition {
+		t.Errorf("accountCondition = %q, want resource.AccountCondition %q", accountCondition, resource.AccountCondition)
+	}
+
+	collection := generated(t, &resource.CollectionData{Resources: []resource.CollectionResource{accountTable("SavedFilters", "crew")}})
+	if got := markedAccountRecords(collection, "crew"); !slices.Equal(got, []accesstypes.Resource{"SavedFilters"}) {
+		t.Errorf("markedAccountRecords(crew) = %v, want [SavedFilters]", got)
+	}
+	if got := markedAccountRecords(collection, "members"); len(got) != 0 {
+		t.Errorf("markedAccountRecords(members) = %v, want none", got)
+	}
+}
+
+// TestUnionCollection_accountRecords pins the union of sites that mark tables whose rows each
+// belong to one account: it answers each table any site marks, once, sorted; and it refuses
+// two sites that both register a table where one marks it and the other does not.
+func TestUnionCollection_accountRecords(t *testing.T) {
+	t.Parallel()
+
+	first := generated(t, &resource.CollectionData{Resources: []resource.CollectionResource{
+		accountTable("SavedFilters", "crew"), accountTable("Preferences", "members"),
+	}})
+	second := generated(t, &resource.CollectionData{Resources: []resource.CollectionResource{
+		accountTable("SavedFilters", "crew"), accountTable("Bookmarks", "crew"),
+	}})
+	union, err := UnionCollection(first, second)
+	if err != nil {
+		t.Fatalf("UnionCollection() error = %v", err)
+	}
+	for auth, want := range map[string][]accesstypes.Resource{
+		"crew":    {"Bookmarks", "SavedFilters"},
+		"members": {"Preferences"},
+		"":        {"Bookmarks", "Preferences", "SavedFilters"},
+	} {
+		if got := markedAccountRecords(union, auth); !slices.Equal(got, want) {
+			t.Errorf("the union's AccountRecords(%q) = %v, want %v", auth, got, want)
+		}
+	}
+
+	unmarked := accountTable("SavedFilters", "crew")
+	unmarked.Account = nil
+	unmarked.Attributes = nil
+	third := generated(t, &resource.CollectionData{Resources: []resource.CollectionResource{unmarked}})
+	want := "SavedFilters is a table whose rows each belong to one account in one of the collections and not in another: the two were generated from different declarations. Generate both again from the same resources."
+	for _, pair := range [][]PermissionCollection{{first, third}, {third, first}} {
+		if _, err := UnionCollection(pair...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("UnionCollection() error = %v, want one containing %q", err, want)
+		}
+	}
+}
+
+// accountTable is a table of the whole application whose rows each belong to one account
+// of auth, named by UserId.
+func accountTable(name accesstypes.Resource, auth string) resource.CollectionResource {
+	return resource.CollectionResource{
+		Name: name, Scope: accesstypes.GlobalPermissionScope, Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+		Attributes: []resource.AttributeData{{Name: resource.AccountAttribute, Column: "UserId", Type: resource.AttributeTypeString}},
+		Account:    &resource.AccountBindingData{Column: "UserId", Auth: auth},
+	}
+}

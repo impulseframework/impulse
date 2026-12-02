@@ -4,21 +4,47 @@ import { Route } from '@angular/router';
 import { apiDescriptor } from '@app/service/zz_gen_api';
 import { Methods, Resources } from '@app/service/zz_gen_constants';
 import { resourceMeta } from '@app/service/zz_gen_resources';
-import { isPage, Menu, MenuEntry, pageDataKey, unplacedPages } from '@impulseframework/resource-angular/auth-frame';
+import {
+  here,
+  isPage,
+  Menu,
+  MenuEntry,
+  pageDataKey,
+  unplacedPages,
+} from '@impulseframework/resource-angular/auth-frame';
+import { resourcePage } from '@impulseframework/resource-angular/resource-route-generator';
 import { identityMenuPages, tenantsConfig } from '@impulseframework/resource-angular/identity-pages';
 import { ListViewConfig } from '@impulseframework/resource-angular/types';
-import { appMenus } from './app.menus';
+import { appMenus, personMenu } from './app.menus';
 import { routes } from './app.routes';
 import { issueBulletin, sectorsPage } from './configs/issue-bulletin.config';
+import { logbookEntriesConfig } from './configs/logbookEntries.config';
 
 /** The menu file as the frame reads it: called once, in an injection context. */
 function menus(): Menu[] {
   return TestBed.runInInjectionContext(() => appMenus());
 }
 
+/** The person's own menu as the frame draws the console's entries in it (personMenu). */
+const person: Menu = { label: 'Person', groups: personMenu };
+
 describe('the menu file', () => {
-  it('places every page the routes carry', () => {
-    expect(unplacedPages(routes, menus()).map((page) => page.label)).toEqual([]);
+  it("places every page the routes carry, in the menus or in the person's own menu", () => {
+    expect(unplacedPages(routes, [...menus(), person]).map((page) => page.label)).toEqual([]);
+  });
+
+  it("places Your logbook in the person's own menu, a page every place has, mounted in Headquarters and in every sector", () => {
+    const logbook = resourcePage(logbookEntriesConfig, resourceMeta);
+    expect(personMenu).toEqual([{ entries: [logbook] }]);
+    expect(logbook.label).toBe('Your logbook');
+    expect(logbook.route).toEqual([here, 'logbook-entries']);
+    // The route carries the page in both places: under Headquarters and under the sector segment.
+    const carried = (found: readonly Route[]): Route[] =>
+      found.flatMap((route) => [
+        ...(route.data?.[pageDataKey] === logbook ? [route] : []),
+        ...carried(route.children ?? []),
+      ]);
+    expect(carried(routes).map((route) => route.path)).toEqual(['logbook-entries', 'logbook-entries']);
   });
 
   it("places a sector's pages in System, the last menu, each auth's in its group after the whole service's, and has no People menu", () => {
@@ -36,7 +62,7 @@ describe('the menu file', () => {
   });
 
   it('names a page the routes carry and no menu places', () => {
-    const withoutDecks = menus().filter((menu) => menu.label !== 'Decks');
+    const withoutDecks = [...menus().filter((menu) => menu.label !== 'Decks'), person];
     expect(unplacedPages(routes, withoutDecks).map((page) => page.label)).toEqual([
       'Salvage hold',
       'Call log',

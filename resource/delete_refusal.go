@@ -335,7 +335,8 @@ func (w *rowsUnderWriter) keyColumns(kind *DeleteKind) []string {
 // column outside the key (a foreign key to other columns of the record's table) starts
 // from the record's own row (w<index>_r), held to the key, and joins the step from there.
 // Each row between is read under a name of its own (w<index>_<step>) and joined to the
-// one above it by the step that leads up from it.
+// one above it by the step that leads up from it. A key that holds many records' keys at
+// once (heldKeys) holds the top to any of them (heldTo).
 func (w *rowsUnderWriter) wayFrom(path DeletePath, recordKey map[string]any, table string) (from string, conditions []string) {
 	index := w.ways
 	w.ways++
@@ -349,16 +350,30 @@ func (w *rowsUnderWriter) wayFrom(path DeletePath, recordKey map[string]any, tab
 		record := fmt.Sprintf("w%d_r", index)
 		from = fmt.Sprintf("FROM %s AS %s JOIN %s ON %s", w.quote(last.Table), record, w.wayTable(path, index, table, top), w.linkOn(last, w.wayRow(index, table, top), record))
 		for _, column := range slices.Sorted(maps.Keys(recordKey)) {
-			conditions = append(conditions, fmt.Sprintf("%s.%s = %s", record, w.quote(column), w.value(recordKey[column])))
+			conditions = append(conditions, w.heldTo(record+"."+w.quote(column), recordKey[column]))
 		}
 	} else {
 		from = "FROM " + w.wayTable(path, index, table, top)
 		for i, column := range last.Columns {
-			conditions = append(conditions, fmt.Sprintf("%s.%s = %s", w.wayRow(index, table, top), w.quote(column), w.value(recordKey[last.References[i]])))
+			conditions = append(conditions, w.heldTo(w.wayRow(index, table, top)+"."+w.quote(column), recordKey[last.References[i]]))
 		}
 	}
 
 	return from + w.joinsDown(path, index, table, top), conditions
+}
+
+// heldKeys is the value of a record's key column that holds the keys of many records at
+// once, as text (OwnRows): a way's top is held to any of them, with IN UNNEST, on Spanner.
+type heldKeys []string
+
+// heldTo is the condition that the column, as the statement spells it, holds the value of
+// the record's key: equal to it, or, for the keys of many records (heldKeys), any of them.
+func (w *rowsUnderWriter) heldTo(column string, value any) string {
+	if keys, ok := value.(heldKeys); ok {
+		return fmt.Sprintf("%s IN UNNEST(%s)", column, w.value([]string(keys)))
+	}
+
+	return fmt.Sprintf("%s = %s", column, w.value(value))
 }
 
 // wayFromPage writes one way from a page's rows (takenUnder) down to the kind's table
@@ -623,7 +638,8 @@ func (d *recordedDelete) rowsOf(ctx context.Context, dbType DBType, kinds []Dele
 // is asked for the kinds of each scope. A grant that carries a condition shows some of
 // a kind's rows and not others, and the count is of every row, so it is not enough. A
 // trusted call is told every kind, and every caller a trusted kind (DeleteKind.Trusted)
-// and a kind that goes on the permission to delete the record (DeleteKind.WithinReach).
+// and a kind that goes on the permission to delete the record (DeleteKind.WithinReach,
+// DeleteKind.Own).
 func (d *recordedDelete) seen(ctx context.Context, kinds []kindRows) ([]kindRows, error) {
 	if d.caller.IsZero() {
 		return kinds, nil
@@ -642,7 +658,7 @@ func (d *recordedDelete) seen(ctx context.Context, kinds []kindRows) ([]kindRows
 	var scopes []accesstypes.Scope
 	resources := make(map[accesstypes.Scope][]accesstypes.Resource, 2)
 	for _, k := range kinds {
-		if k.kind.Trusted || k.kind.WithinReach {
+		if k.kind.Trusted || k.kind.WithinReach || k.kind.Own {
 			continue
 		}
 		scope := scopeOf(k.kind)
@@ -661,7 +677,7 @@ func (d *recordedDelete) seen(ctx context.Context, kinds []kindRows) ([]kindRows
 	}
 	var seen []kindRows
 	for _, k := range kinds {
-		if k.kind.Trusted || k.kind.WithinReach || decisions[scopeOf(k.kind)][k.kind.Resource].IsGranted() {
+		if k.kind.Trusted || k.kind.WithinReach || k.kind.Own || decisions[scopeOf(k.kind)][k.kind.Resource].IsGranted() {
 			seen = append(seen, k)
 		}
 	}

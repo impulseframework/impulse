@@ -60,6 +60,12 @@ type NameField struct {
 	// are rows of the auth's accounts. Only a name a change record keeps (RecordedNames)
 	// sets it, and never with a TenantColumn.
 	GrantInTenant bool
+	// AccountColumn is the pointed-to table's column that names the account a row belongs
+	// to, where that table is one whose rows each belong to one account (Bindings.Account);
+	// empty for any other table. A change record keeps the row's account beside its name
+	// (DiffElem.OldNameAccount, NewNameAccount), and the record's history answers the name
+	// to that person. Only a name a change record keeps (RecordedNames) sets it.
+	AccountColumn string
 	// Features are the feature flags the name stands behind: the pointed-to
 	// resource's, then its name field's, each only where it is declared; empty where
 	// neither is gated, and for an enumeration table. While any of them is off the
@@ -93,9 +99,13 @@ func (n *NameField) GoLiteral() string {
 	if n.GrantInTenant {
 		inTenant = ", GrantInTenant: true"
 	}
+	account := ""
+	if n.AccountColumn != "" {
+		account = fmt.Sprintf(", AccountColumn: %q", n.AccountColumn)
+	}
 
-	return fmt.Sprintf("{Field: %q, Key: %q, Resource: %q, Tag: %q, Table: %q, KeyColumn: %q, NameColumn: %q%s, TenantColumn: %q%s%s}",
-		n.Field, n.Key, n.Resource, n.Tag, n.Table, n.KeyColumn, n.NameColumn, view, n.TenantColumn, inTenant, path.String())
+	return fmt.Sprintf("{Field: %q, Key: %q, Resource: %q, Tag: %q, Table: %q, KeyColumn: %q, NameColumn: %q%s, TenantColumn: %q%s%s%s}",
+		n.Field, n.Key, n.Resource, n.Tag, n.Table, n.KeyColumn, n.NameColumn, view, n.TenantColumn, inTenant, account, path.String())
 }
 
 // grantInTenant reports whether the name's grant is asked in the request's tenant: the

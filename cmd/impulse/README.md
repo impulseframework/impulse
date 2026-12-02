@@ -878,10 +878,11 @@ column is worth adding while it is cheap, whether the table is really an enumera
 whether lingering objects are acceptable, whether the disclosure is intended). The brief
 also lists what no tool judges, which the agent reviews in the migrations and the resource
 structs whether or not anything was raised: today, how the records of a tenant link to one
-another. A foreign key that holds the tenant and one on the other row's id alone are both
-the schema's to choose, link by link, and a record that can link a row of one tenant to a
-row of another is a design fault (the resource package's README, section 10, "A link
-between two records of a tenant"). impulse reads no test file itself; the agent does.
+another, and where a person's own data is kept. A foreign key that holds the tenant and
+one on the other row's id alone are both the schema's to choose, link by link, and a
+record that can link a row of one tenant to a row of another is a design fault (the
+resource package's README, section 10, "A link between two records of a tenant"). impulse
+reads no test file itself; the agent does.
 
 ```sh
 impulse advise                      # write the brief and print the command to run the agent

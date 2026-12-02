@@ -312,6 +312,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes", method: http.MethodPost},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes/testHangarPassID", method: http.MethodGet},
 		{url: "/droids/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes/testHangarPassID", method: http.MethodPost},
+		{url: "/droids/logbook-entries", method: http.MethodGet},
+		{url: "/droids/logbook-entries", method: http.MethodPost},
+		{url: "/droids/logbook-entries/testLogbookEntryID", method: http.MethodGet},
+		{url: "/droids/logbook-entries/testLogbookEntryID", method: http.MethodPost},
 		{url: "/droids/members-held-roles", method: http.MethodGet},
 		{url: "/droids/members-held-roles", method: http.MethodPost},
 		{url: "/droids/members-listed-identities", method: http.MethodGet},
@@ -807,6 +811,10 @@ func TestGeneratedRouteOutletIsolation(t *testing.T) {
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes/testHangarPassID", method: http.MethodGet},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes/testHangarPassID", method: http.MethodPost},
+		{url: "/portal/api/logbook-entries", method: http.MethodGet},
+		{url: "/portal/api/logbook-entries", method: http.MethodPost},
+		{url: "/portal/api/logbook-entries/testLogbookEntryID", method: http.MethodGet},
+		{url: "/portal/api/logbook-entries/testLogbookEntryID", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/mission-boards", method: http.MethodGet},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/mission-boards", method: http.MethodPost},
 		{url: "/portal/api/sectors/7e57d0a1-0000-4000-8000-000000000000/mission-boards/testMissionBoardID", method: http.MethodGet},
@@ -1185,6 +1193,7 @@ func generatedRouteParameters() []string {
 		"feeByKindKindID",
 		"hangarID",
 		"hangarPassID",
+		"logbookEntryID",
 		"membersListedIdentityID",
 		"membersListedMailLinkID",
 		"membersListedSessionID",
@@ -2323,6 +2332,31 @@ func generatedRouterTests() []*generatedRouterTest {
 			url: "/console/api/sectors/7e57d0a1-0000-4000-8000-000000000000/hangar-passes/testHangarPassID/changes", method: http.MethodGet,
 			handlerFunc: "HangarPassChangeHistory",
 			parameters:  map[string]string{"sectorID": "7e57d0a1-0000-4000-8000-000000000000", "hangarPassID": "testHangarPassID"},
+		},
+		{
+			url: "/console/api/logbook-entries", method: http.MethodGet,
+			handlerFunc: "LogbookEntries",
+			parameters:  map[string]string{},
+		},
+		{
+			url: "/console/api/logbook-entries", method: http.MethodPost,
+			handlerFunc: "LogbookEntries",
+			parameters:  map[string]string{},
+		},
+		{
+			url: "/console/api/logbook-entries/testLogbookEntryID", method: http.MethodGet,
+			handlerFunc: "LogbookEntry",
+			parameters:  map[string]string{"logbookEntryID": "testLogbookEntryID"},
+		},
+		{
+			url: "/console/api/logbook-entries/testLogbookEntryID", method: http.MethodPost,
+			handlerFunc: "LogbookEntry",
+			parameters:  map[string]string{"logbookEntryID": "testLogbookEntryID"},
+		},
+		{
+			url: "/console/api/logbook-entries/testLogbookEntryID/changes", method: http.MethodGet,
+			handlerFunc: "LogbookEntryChangeHistory",
+			parameters:  map[string]string{"logbookEntryID": "testLogbookEntryID"},
 		},
 		{
 			url: "/console/api/members-held-roles", method: http.MethodGet,
@@ -4977,6 +5011,18 @@ func (s *generatedHandlersStub) IssueBulletin() http.HandlerFunc {
 
 func (s *generatedHandlersStub) LaunchMission() http.HandlerFunc {
 	return s.record("LaunchMission")
+}
+
+func (s *generatedHandlersStub) LogbookEntries() http.HandlerFunc {
+	return s.record("LogbookEntries")
+}
+
+func (s *generatedHandlersStub) LogbookEntry() http.HandlerFunc {
+	return s.record("LogbookEntry")
+}
+
+func (s *generatedHandlersStub) LogbookEntryChangeHistory() http.HandlerFunc {
+	return s.record("LogbookEntryChangeHistory")
 }
 
 func (s *generatedHandlersStub) MakeCrewInviteOnly() http.HandlerFunc {

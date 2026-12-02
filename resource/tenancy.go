@@ -148,7 +148,7 @@ func (p *PatchSet[Resource]) verifyTenantKey(t *mutationTenancy) error {
 			return nil
 		}
 
-		want, err := tenantKeyValue(meta.fieldType, t.domain)
+		want, err := keyValue(meta.fieldType, string(t.domain))
 		if err != nil {
 			return errors.Wrapf(err, "verifying tenant key %s on %s", field, q.Resource())
 		}
@@ -243,7 +243,7 @@ func (p *PatchSet[Resource]) stampTenantKey() error {
 		if meta.ColumnName != bindings.Domain.Column {
 			continue
 		}
-		value, err := tenantKeyValue(meta.fieldType, domain)
+		value, err := keyValue(meta.fieldType, string(domain))
 		if err != nil {
 			return errors.Wrapf(err, "stamping tenant key %s on %s", field, q.resourceSet.BaseResource())
 		}
@@ -255,35 +255,78 @@ func (p *PatchSet[Resource]) stampTenantKey() error {
 	return errors.Newf("tenant key column %q is not a field of resource %s", bindings.Domain.Column, q.resourceSet.BaseResource())
 }
 
+// stampAccountKey writes the caller's account into the account column of a table whose
+// rows each belong to one account (Bindings.Account) on a create: a row belongs to the
+// account that creates it, and no request names it. It runs after the tenant stamp. It
+// is a no-op for patch sets without a stamped collection (hand-built sets own their
+// values), for resources that mark no account column, and for any permission but Create.
+// A create of such a row by a request that names no account is an error: no row is made
+// that belongs to nobody.
+func (p *PatchSet[Resource]) stampAccountKey() error {
+	q := p.querySet
+	if q.collection == nil || q.resourceSet == nil || q.requiredPermission != accesstypes.Create {
+		return nil
+	}
+	res := q.resourceSet.BaseResource()
+	bindings, ok := q.collection.Bindings(accesstypes.GlobalPermissionScope, res)
+	if !ok || bindings.Account == nil {
+		return nil
+	}
+	var user accesstypes.User
+	if q.userPermissions != nil {
+		user = q.userPermissions.User()
+	}
+	if user == "" {
+		return errors.Newf("creating a %s: the request names no account, and a row of %s belongs to the account that creates it", res, res)
+	}
+
+	fieldMap := q.rMeta.dbFieldMap(SpannerDBType)
+	for _, field := range q.rMeta.DBFields(SpannerDBType) {
+		meta := fieldMap[field]
+		if meta.ColumnName != bindings.Account.Column {
+			continue
+		}
+		value, err := keyValue(meta.fieldType, string(user))
+		if err != nil {
+			return errors.Wrapf(err, "stamping account key %s on %s", field, res)
+		}
+		p.Set(field, value)
+
+		return nil
+	}
+
+	return errors.Newf("account column %q is not a field of resource %s", bindings.Account.Column, res)
+}
+
 // TenantKeyEquals reports whether a row's tenant-key value equals the request
 // partition. It is the generated transition handlers' row-location test: a
 // mismatch renders the target NotFound, indistinguishable from a row that
 // does not exist. The domain converts into the value's own type exactly the
 // way the decode-seam stamp converts it.
 func TenantKeyEquals(value any, domain accesstypes.Domain) (bool, error) {
-	want, err := tenantKeyValue(reflect.TypeOf(value), domain)
+	want, err := keyValue(reflect.TypeOf(value), string(domain))
 	if err != nil {
-		return false, errors.Wrap(err, "tenantKeyValue()")
+		return false, errors.Wrap(err, "keyValue()")
 	}
 
 	return reflect.DeepEqual(value, want), nil
 }
 
-// tenantKeyValue converts the request's domain into the tenant column's Go
-// type: string-kinded types convert directly, everything else must implement
-// encoding.TextUnmarshaler (e.g. impulse.UUID).
-func tenantKeyValue(t reflect.Type, domain accesstypes.Domain) (any, error) {
+// keyValue converts a key's text, the request's domain or the caller's account, into
+// the Go type of the column that holds it: string-kinded types convert directly,
+// everything else must implement encoding.TextUnmarshaler (e.g. impulse.UUID).
+func keyValue(t reflect.Type, text string) (any, error) {
 	if t.Kind() == reflect.String {
 		v := reflect.New(t).Elem()
-		v.SetString(string(domain))
+		v.SetString(text)
 
 		return v.Interface(), nil
 	}
 
 	ptr := reflect.New(t)
 	if u, ok := ptr.Interface().(encoding.TextUnmarshaler); ok {
-		if err := u.UnmarshalText([]byte(domain)); err != nil {
-			return nil, errors.Wrapf(err, "unmarshaling domain %q into %s", domain, t)
+		if err := u.UnmarshalText([]byte(text)); err != nil {
+			return nil, errors.Wrapf(err, "unmarshaling %q into %s", text, t)
 		}
 
 		return ptr.Elem().Interface(), nil
@@ -293,7 +336,7 @@ func tenantKeyValue(t reflect.Type, domain accesstypes.Domain) (any, error) {
 }
 
 // tenantDomainOf is the domain a tenant column's value names, the inverse of
-// tenantKeyValue: a string-kinded value is its string, and anything else must implement
+// keyValue: a string-kinded value is its string, and anything else must implement
 // encoding.TextMarshaler (e.g. impulse.UUID), whose text it is.
 func tenantDomainOf(value any) (accesstypes.Domain, error) {
 	if v := reflect.ValueOf(value); v.Kind() == reflect.String {

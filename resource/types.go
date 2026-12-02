@@ -100,14 +100,22 @@ type DiffElem struct {
 	// OldName and NewName are the names of the rows Old and New point at, each as it
 	// was when the change was made; empty where the field points at no row, the row's
 	// resource declares no name, or no one row was found.
-	OldName string `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, Secret and CommitTime
-	NewName string `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, Secret and CommitTime
+	OldName string `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, OldNameAccount, NewNameAccount, Secret and CommitTime
+	NewName string `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, OldNameAccount, NewNameAccount, Secret and CommitTime
+	// OldNameAccount and NewNameAccount are the accounts the rows Old and New point at
+	// belonged to when the change was made, each kept beside its name and only where the
+	// pointed-to table is one whose rows each belong to one account
+	// (NameField.AccountColumn); empty for any other table, where no name was kept, and
+	// where the row named no account. A record's history never answers them: it reads them
+	// to answer a kept name to the person whose row it was.
+	OldNameAccount string `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, OldNameAccount, NewNameAccount, Secret and CommitTime
+	NewNameAccount string `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, OldNameAccount, NewNameAccount, Secret and CommitTime
 	// Secret marks the change of a secret field, whose values are not kept. Its key is
 	// spelled as Old and New are, which carry no tag and so are stored under their names.
-	Secret bool `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, Secret and CommitTime
+	Secret bool `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, OldNameAccount, NewNameAccount, Secret and CommitTime
 	// CommitTime marks a value set to the commit's own time: the moment is not known when
 	// the record is written, so New stays empty, and the record's EventTime is that value.
-	CommitTime bool `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, Secret and CommitTime
+	CommitTime bool `json:",omitempty"` //nolint:tagliatelle // a change record's keys are Old, New, OldName, NewName, OldNameAccount, NewNameAccount, Secret and CommitTime
 }
 
 type jsonFieldName string

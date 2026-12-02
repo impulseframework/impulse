@@ -72,6 +72,7 @@ type Ship struct { ... }
 | `@validateDeleteType` | `@resource` struct | type name | A delete rule no grant gets around. Before a row of the resource is deleted, the generated delete calls `Validate()` on the named type with the delete patch, inside the delete's transaction, once the caller's grants and their conditions have passed and before anything is buffered. An error it returns refuses the delete and nothing is deleted: `httpio.NewBadRequestMessage` answers 400 with the rule's own sentence, which is what the person reads. Who may delete which rows stays in grant conditions; the rule is for what no role may do, such as a retention period, which a condition cannot hold because conditions add up across a person's grants. A caller the grants refuse hears their Forbidden and never the rule's sentence. A read-only enumeration table refuses the annotation. Example: [SortieExpenseDeleteRule](../lodestar/pkg/resources/sortie_expenses.go). |
 | `@deleteCascade` | `@resource` struct | kinds, then `refusedBy:` kinds | Declares what a delete of the record takes with it and what refuses it. `@deleteCascade(Project, Task, TaskComment, refusedBy: Invoice)` on `Client` lists the kinds of row that go with a client, in any order, and after `refusedBy:` the kinds that keep a client from being deleted while it has one. The generator reads what is under the record from the schema, the foreign keys and interleaves that lead up to it, and holds the list to it: every kind under the record is named in one list or the other, or generation fails naming the kind, the record and the way between them. A kind that is under the record only through a refusing kind needs no place, since it has no row there without a row of the kind that refuses. A name that is no resource, a kind that is not under the record, a kind named twice, and a read-only table among the kinds taken fail generation the same way, each in a sentence that says what to change. For the record the generator writes `DeleteTree()` on the resource (`resource.DeleteTree`): the kinds taken in the order their rows are deleted, deepest first, each kind's ways up to the record, and what the delete of one row costs in mutations (`resource.DeleteCost`: the delete, an entry in each index of its table, the change record where changes are tracked, and the release of each stored file). `DeleteTree.Mutations` is the one count of a whole delete, held against the 80,000 mutations Spanner takes in a commit (`resource.DeleteMutationLimit`). A delete of a record with a row of a kind listed under `refusedBy` is refused before the commit in a sentence that counts what refuses it. A delete of a record with rows of the kinds it takes asks first: it deletes nothing and is answered 428 with a question that names what will be deleted, and the same delete saying it takes them (`"everythingUnder": true` and the question's `"token"` as the remove operation's value) deletes those rows in code, each as its own delete would delete it, and the record last. A record that declares nothing is refused while it has rows under it that the database does not remove with it (section 10). The tenant record takes no `@deleteCascade`: the library declares its description, every kind of the application's rows that carry the tenant's key or lead to a row that does, with nothing listed to refuse it. A record lists its own kind where its table has a foreign key to itself (an answer names the message it answers): `@deleteCascade(DistressRelay)` on `DistressRelay` takes the answers under a relay, however deep, and a table with such a key is a kind under its own record like any other, to be named in one list or the other. A kind taken with another record carries its link to itself in the description (`DeleteKind.Within`), so that record's delete takes the rows under its rows too. A foreign key to columns that are not the other table's key (a case number) is a way up like any other: the description holds the columns each step references (`DeleteLink.References`), and the rows are found by them. Example: [Mission](../lodestar/pkg/resources/missions.go), [Client](../lodestar/pkg/resources/clients.go), and [DistressCall](../lodestar/pkg/resources/distress_calls.go) with [DistressRelay](../lodestar/pkg/resources/distress_relays.go). |
 | `@deletedWith` | field of a `@resource` struct | none | Says a row of the record goes with the group or the account of the library's that the column names, when that group or account is deleted: the delete's question counts the rows, and each goes through its own delete. Whoever deletes a group needs what deleting each row needs. An account's rows go on the permission to delete the account, in the tenants that permission reaches, and a row anywhere else refuses the delete. The column is one the schema holds, alone, by a foreign key to the key of an auth's groups table or users table; on a column the schema holds to a record of the application's, on any other column, on a read-only enumeration table and on the tenant record, generation fails and says what to write. A record that names a group or an account and says nothing keeps it from being deleted while the row is there. See "A record that names a group or an account of the library's". Example: [HangarPass](../lodestar/pkg/resources/hangar_passes.go). |
+| `@belongsToAccount` | field of a `@resource` struct with no tenant | none | Says each row of the table belongs to the account the column names: the person reaches their own rows in every tenant and outside every tenant with no role, nobody else does unless a role of the whole application names the table, and the rows go when the account is deleted. The server fills the column from whoever creates the row; no request sends it. The column is one the schema holds, alone, by a foreign key to the key of an auth's users table. See *A table whose rows each belong to one account*. |
 | `@holdsRoles` | `@resource` struct with `@permissionScope(domain)` | none | Marks a tenant's record as one a role can be held on. A role whose `heldOn` in the role file names the resource can then be given to a person, or to a group of the tenant, on one row: its grants count on that row, on the rows under it by foreign key, and on the rows it names, and nowhere else. The table is keyed by one text column. See *A role held on one record*. |
 | `@primarykey` | field of a `@computed` or `@virtual` struct | none | Marks the field as (part of) the resource's primary key; multiple annotated fields form a compound key in declaration order. Primary-key fields are exempt from field-level permission enforcement (their readability follows the resource-level grant). The key is what gives a row identity: the read route (`/{key}`), the cursor's tie-break (the key fields end every order, so a keyset cursor walks a total order), and the browser's row identity (`keyOf`). Without a key the resource is a whole read-only list, with no read route and no paging: served in one response, sorted when asked or declared, refusing a numeric `limit` or a `cursor` with a 400 that names `@primarykey` as the way to page, and refusing `@page` at generation. Rejected on table-backed `@resource` structs, whose keys come from the schema. Compound example: [SectorHazardBoard](../lodestar/pkg/computedresources/sector_hazard_boards.go); key-less example: [StandingOrder](../lodestar/pkg/computedresources/standing_orders.go). |
 | `@rowsOf` | `@virtual` or `@computed` struct | table resource name | The view declares its backing table, a create goes into the table, and the new row shows up in the view on the next list because the view's SQL reads that table. The declaration states row identity, not columns: every row of the view is one row of the named table under the same key, and the view's other columns are its own — joined from other tables, aggregated, or computed in the projection; the generator compares none of them to the table. It checks, each refusal naming the fix: the named resource exists and is a table-backed `@resource` (a `@virtual` or `@computed` target is refused, since a view cannot back a view, and an `@enumerate` table — with or without a struct over it — is refused as a contradiction, since its rows are the program's constants and a create button for them would be policy about nothing); the view declares `@primarykey` fields matching the table's key in count, order, Go field name, and Go type, nullability included, and on a `@virtual` the `spanner` columns as well, the message naming the first mismatch and the table's key; the two share a `@permissionScope`; the table is served on every outlet the view is served on (fail loud, never a silent degrade); and the view does not name itself. Refused on `@resource` and `@rpc` structs. Several views may name one table. The view's TypeScript metadata carries `rowsOf: Resources.X`, so a page listing the view sends its create, edit, and delete to the table and opens a row on the table's page; a view without the declaration is what it is today, a read-only list. One backing table only: two tables sharing one key (a table and its one-to-one extension) is the door left open and not built, and a parent joined to its children is never one to one with anything and stays a read-only list or an RPC. Examples: [MissionBoard](../lodestar/pkg/virtualresources/mission_boards.go), a same-row view over Missions; [SquadronRoster](../lodestar/pkg/virtualresources/squadron_rosters.go) and [PilotAssignment](../lodestar/pkg/virtualresources/pilot_assignments.go), two association views over SquadronMemberships whose compound key is edited and deleted from the list. [OpenMissionsBySquadron](../lodestar/pkg/virtualresources/open_missions_by_squadrons.go) and [FeeByKind](../lodestar/pkg/virtualresources/fee_by_kinds.go) declare nothing and stay read-only lists. |
@@ -2189,9 +2190,11 @@ says what to write.
   removed there before the account can be deleted." It says "in another company" where
   the tenant record marks no name. A row of a table that belongs to no tenant is the
   whole application's, and so is a row whose way to its tenant ends empty: "This account
-  still has 3 saved filters that are not part of any company. Only someone who manages
-  accounts for the whole application can delete it." Removing a person from a tenant
-  takes none of these rows.
+  still has 3 review assignments that are not part of any company. Only someone who
+  manages accounts for the whole application can delete it." A row of a table whose rows
+  each belong to one account is not held to this: it goes with whatever it is declared to
+  go with, whoever deletes that (section 27). Removing a person from a tenant takes none
+  of these rows.
 - **Without it,** the delete is refused while a row names the group or the account, in
   the counted sentence: "This group has 5 tasks. Move or delete them first.", or "Delete
   them first." where the column may not be empty. For an account the count is of every
@@ -2230,7 +2233,8 @@ says what to write.
   of a table no resource declares; a row that names another row of the auth's (a place in
   a group, a role a group holds) and not the group or the account itself; and, in a
   tenant's delete, a row outside the tenant that names a group or an account the delete
-  takes.
+  takes, unless it is a row of a table whose rows each belong to one account and names an
+  account the delete takes (section 27).
 - **Spanner, through the generated management.** The delete in code is Spanner's write
   path. The session library's own delete of a user (`DeleteSessionUser`), which an
   application without the generated management calls, takes no row of the application's
@@ -2253,6 +2257,9 @@ holds for a group, by `@enumerate(<Auth>Groups)`. A copy keeps personal data aft
 account is gone, so an application that must erase a person cleans up its own copies.
 Disable is the usual way to remove a person who has history; delete is for when the
 account itself must go, and a design that names people these three ways keeps it possible.
+Where the rows are the person's own (their saved filters, their settings, their drafts),
+declare the table as one whose rows each belong to one account (section 27): the person
+reaches them in every tenant with no role, and they go with the account.
 
 Example: [HangarPass](../lodestar/pkg/resources/hangar_passes.go), and
 [the served suite](../lodestar/test/integration/group_share_test.go).
@@ -4335,12 +4342,15 @@ the door and reads and writes a disabled tenant's records as any other's.
 **Deleting a tenant.** A tenant is disabled before it is deleted; a delete of a tenant that
 is not is refused. The delete asks first, with a count of every kind of the application's
 rows under the tenant and of what each auth holds for it: the accounts that belong to it
-alone, the roles held in it, its groups, its custom roles and its invitations. It asks one
-permission, to delete a tenant: no grant is asked row by row, and each row's delete rule
-still runs. It then runs in rounds like any delete, the application's rows first, deepest
-first, then the auths' rows, and the tenant's own row last. An account is the tenant's
-alone where everything it holds is in the tenant, or the tenant's directory manages it and
-it holds nothing elsewhere; a person who holds anything elsewhere, or whom another tenant's
+alone, the roles held in it, its groups, its custom roles and its invitations. The accounts
+that belong to it alone take their rows of the tables whose rows each belong to one account
+(section 27) with them: the question counts those rows by kind, and they go after the
+application's rows under the tenant and before the accounts. It asks one permission, to
+delete a tenant: no grant is asked row by row, and each row's delete rule still runs. It
+then runs in rounds like any delete, the application's rows first, deepest first, then the
+auths' rows, and the tenant's own row last. An account is the tenant's alone where
+everything it holds is in the tenant, or the tenant's directory manages it and it holds
+nothing elsewhere; a person who holds anything elsewhere, or whom another tenant's
 directory manages, keeps their account.
 
 The refusal of a tenant that is not disabled comes after the caller's grant and before the
@@ -7109,7 +7119,12 @@ write's own transaction: a write that changes such a field makes one more read, 
 write that changes none makes none. A row that belongs to a tenant is looked up in the
 tenant of the row being written, so a pointer into another tenant keeps no name. Where the
 pointed-to resource declares no name, or no one row is found, the record keeps the id
-alone. A delete's record keeps the name of every row the deleted row pointed at.
+alone. A delete's record keeps the name of every row the deleted row pointed at. Where the
+row pointed at is a row of a table whose rows each belong to one account (section 27), the
+record keeps the account the row belonged to beside its name (`OldNameAccount` and
+`NewNameAccount`), read by the same statement as the name. A record's history never
+answers the account: it is how the history knows whose row a name was. A record that
+points at no such row keeps neither.
 
 **A field that picks from a view.** A view's name is worked out by the view's query, which
 a write does not run. So where a field's picker lists a view (`@enumerate` of a `@virtual`
@@ -7200,18 +7215,24 @@ record's change records, newest first: `{"changes": [{"at", "sequence", "operati
 who made it, as the sentence above. `oldName` and `newName` are the names the record kept
 for a field that points at another row (above), each left out where there is none. They
 are answered to a caller who may list the pointed-to resource's names, as a list would
-show them: the `List` grant on its name field, with no condition. Anyone else is answered
-the ids alone. For a field that picks from a view, the grant is on what was kept. A
-person's username is answered to a caller granted `List` on the `username` of the tenant's
-list of its people, and a group's name to a caller granted `List` on the `name` of the
-tenant's list of its groups, each in the request's tenant and with no condition; a grant
-on the people list's `displayName` shows no username. A name read from a foreign key's
-table is answered to a caller who may list that table's name, whoever may read the view.
-A page holds 50 records; `next` is there when older ones exist, and
-`?after=<next>` reads the page after it. `?field=<name>` keeps only the records that
-changed that field, so "when was this account's email last changed" is the first record
-of `?field=email`. The generator writes the route for every table-backed resource that
-has a read route, and it answers 404 for a resource that does not track its changes.
+show them: the `List` grant on its name field, with no condition. One caller more is
+answered a name: the person a row of a table whose rows each belong to one account
+(section 27) belonged to when the change was made, by the account the record kept beside
+the name. That person reads the name of their own row with no grant but the one every
+account holds on its own rows, in a session of their own or in one that acts as them and
+is not refused the table's list, while the row is there and after it is deleted. Where a
+change points from one person's row to another's, each reads the name on their own side.
+Anyone else is answered the ids alone. For a field that picks from a view, the grant is on
+what was kept. A person's username is answered to a caller granted `List` on the
+`username` of the tenant's list of its people, and a group's name to a caller granted
+`List` on the `name` of the tenant's list of its groups, each in the request's tenant and
+with no condition; a grant on the people list's `displayName` shows no username. A name
+read from a foreign key's table is answered to a caller who may list that table's name,
+whoever may read the view. A page holds 50 records; `next` is there when older ones exist,
+and `?after=<next>` reads the page after it. `?field=<name>` keeps only the records that
+changed that field, so "when was this account's email last changed" is the first record of
+`?field=email`. The generator writes the route for every table-backed resource that has a
+read route, and it answers 404 for a resource that does not track its changes.
 
 The route asks no grant of its own: whoever may read the record may read its history,
 and sees in it the fields they can see on the record as it stands now. A field the
@@ -7548,3 +7569,106 @@ from a tenant's list, or from the tenant record: the tenant such a method names 
 it acts in, as a tenant's method takes its tenant from its address, and what the caller may
 do there is for the method's own grant and its body to say; and the column that holds the
 row's own tenant key.
+
+## 27. A table whose rows each belong to one account
+
+Some data is a person's and no tenant's: the filters they saved, their settings, their
+drafts. It should be there in every tenant the person works in, and nobody should have
+to give them a role for it. A tenant's table does not do this: its rows stay in the
+tenant. A table of the whole application does not either: only a role of the whole
+application opens it, and only the people who manage the whole application give one.
+
+Declare the table as one whose rows each belong to one account: put
+`// @belongsToAccount` on the column that names the account.
+
+```go
+// @resource
+SavedFilter struct {
+	ID impulse.UUID `spanner:"Id"`
+	// @belongsToAccount
+	UserID impulse.UUID `spanner:"UserId"`
+	Name   string       `spanner:"Name"`
+	Filter string       `spanner:"Filter"`
+}
+```
+
+The table carries no tenant column and no `@permissionScope(domain)`, and its key does
+not hold the account. The schema holds the column, alone, by a foreign key to the key
+of the auth's users table, and the auth's management is generated (section 21). On
+anything else generation fails and says what to write.
+
+| A table of | Declared by | Opened by | Its rows go with |
+| --- | --- | --- | --- |
+| a tenant | a tenant column (`@domain`) | a role of the tenant | the tenant |
+| the whole application | no tenant column | a role of the whole application | nothing |
+| an account | `@belongsToAccount` on the column that names it | the person, with no role | the account |
+
+**What the person can do.** Everything the table's generated routes offer (list, read,
+create, update, delete), on every field, on their own rows, with no role. The role
+file does not name the table for them, and nobody gives or takes this. The routes
+carry no tenant in their address (`/saved-filters`) and answer the same rows whichever
+tenant the person is working in, and for a person who holds no role anywhere. Take an
+action away by not generating it (`@suppress`), and add a rule with the table's
+validation types.
+
+**The account column is the server's.** A create fills it from whoever makes the
+request. No request sends it and no update changes it, so a row is made for the person
+who makes it and stays theirs.
+
+**Nobody else reaches a row** unless a role of the whole application names the table in
+the role file: its holders reach every person's rows the grant covers, as on any
+table. A super administrator holds nothing on it unless a role says so, and a tenant's
+role cannot name it. Another person who asks for a row by its id is answered as for a
+row that is not there.
+
+**Sessions that act as someone.** A session that views or acts as a person reaches that
+person's rows as far as its kind lets it: a kind that only reads lists them, and a
+kind that may write changes them. To keep such sessions out of a table, have the
+kind's mask refuse the table by name (`accesstypes.RefusePermission` for List and for
+Read, `accesstypes.RefuseWrites` for its writes). A session that runs as a role
+reaches no person's rows. An API key or a token of the person's acts as the person.
+
+**In the browser** the page of such a table is a page every place has, like Your
+account: it opens under the open tenant's address inside a tenant and at its own
+address outside every tenant, and shows the same rows in each. Mount
+`resourceRoutes(config, resourceMeta)` in the children of the place outside every
+tenant and of the tenant segment, and place `resourcePage(config, resourceMeta)` in
+the menu file, in the person's menu or in any other.
+
+**Deletes.** The rows go when the account is deleted, and the question counts them:
+"Delete this account and everything under it: 3 saved filters. This can't be undone." No
+role gives Delete on another person's rows, so wherever a row of such a table goes with
+something, it goes on the permission to delete that thing: with its account, whoever may
+delete the account, a tenant's administrator among them; with a group or another account
+it names in a column that says `@deletedWith`; and with a record that lists the table in
+its `@deleteCascade`. Each row's delete rule is asked all the same. A tenant's delete
+takes the accounts that were the tenant's alone (section 16), and their rows of these
+tables with them, counted by kind in the tenant's question. Removing a person from a
+tenant takes none of their rows.
+
+**Designing such a table.**
+
+- **Index the account column.** Every list of a person's rows filters by it.
+- **A table under such a table** (the columns of a saved filter) carries the account
+  column and `@belongsToAccount` itself where people open it by routes of its own.
+  Listed in the parent's `@deleteCascade`, its rows go with the parent's.
+- **A row that names a tenant's record** (a bookmark of an invoice). The request is
+  made in no tenant, so the write is not held to records the person can list
+  (section 26): a person can name any record whose id they know, and reads nothing of
+  it by doing so. With a foreign key to the record, list the table in the record's
+  `@deleteCascade`, so the record's delete takes the rows; without that, the record's
+  delete is refused while a person's row names it, by rows the person deleting cannot
+  see. With no foreign key the row can outlive the record, and the application shows
+  what the person can still open.
+- **A name kept in a change history** (section 24). Where a record's history keeps
+  the name of a row of such a table, the name is shown to those who may list the whole
+  table, and to the person the row belonged to when the change was made, who still
+  reads it after the row is deleted: the change record keeps the row's account beside
+  the name. Anyone else who reads that history sees the id.
+- **A column that may be empty.** A row with no account is reached only through a role.
+- **In a tenant's delete,** a row of another table that names a person's row, and is
+  not declared to go with it, refuses the save in the database's own sentence
+  (section 10, "Left to the database").
+
+Example: [LogbookEntry](../lodestar/pkg/resources/logbook_entries.go), and
+[the served suite](../lodestar/test/integration/logbook_test.go).

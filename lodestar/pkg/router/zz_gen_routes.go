@@ -86,6 +86,7 @@ const (
 	FeeByKindKindID                   httpio.ParamType = "feeByKindKindID"
 	HangarID                          httpio.ParamType = "hangarID"
 	HangarPassID                      httpio.ParamType = "hangarPassID"
+	LogbookEntryID                    httpio.ParamType = "logbookEntryID"
 	MembersListedIdentityID           httpio.ParamType = "membersListedIdentityID"
 	MembersListedMailLinkID           httpio.ParamType = "membersListedMailLinkID"
 	MembersListedSessionID            httpio.ParamType = "membersListedSessionID"
@@ -469,6 +470,10 @@ type GeneratedHandlers interface {
 	IssueBulletin() http.HandlerFunc
 
 	LaunchMission() http.HandlerFunc
+
+	LogbookEntries() http.HandlerFunc
+	LogbookEntry() http.HandlerFunc
+	LogbookEntryChangeHistory() http.HandlerFunc
 
 	MakeCrewInviteOnly() http.HandlerFunc
 
@@ -1387,6 +1392,16 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	asked.Post("/console/api/issue-bulletin", h.IssueBulletin())
 
 	asked.Post("/console/api/sectors/{sectorID}/launch-mission", domainGuard(h.LaunchMission()))
+
+	logbookEntriesHandler := h.LogbookEntries()
+	bounded.Get("/console/api/logbook-entries", logbookEntriesHandler)
+	bounded.Post("/console/api/logbook-entries", logbookEntriesHandler)
+
+	logbookEntryHandler := h.LogbookEntry()
+	bounded.Get("/console/api/logbook-entries/{logbookEntryID}", logbookEntryHandler)
+	bounded.Post("/console/api/logbook-entries/{logbookEntryID}", logbookEntryHandler)
+
+	bounded.Get("/console/api/logbook-entries/{logbookEntryID}/changes", h.LogbookEntryChangeHistory())
 
 	asked.Post("/console/api/make-crew-invite-only", h.MakeCrewInviteOnly())
 
