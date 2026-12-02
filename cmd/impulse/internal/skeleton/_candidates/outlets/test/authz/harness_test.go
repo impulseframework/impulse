@@ -30,8 +30,14 @@ import (
 // testUser is the assumed identity every request carries; the suites script what it is
 // permitted to do per test via grants. The generated matrix addresses one tenant, the
 // generated router's TestDomain, which newTestHandler adds to the test application's
-// tenant roster.
-const testUser = "authz-user"
+// tenant roster. testAccount is the id of the person's account, which a signed-in session
+// carries beside the username and the permission store names the person by: a create of a
+// row that belongs to the account that creates it is stamped with it before the
+// permission check refuses or admits the create, as a real person's is.
+const (
+	testUser    = "authz-user"
+	testAccount = "7e57ac00-0000-4000-8000-000000000000"
+)
 
 // fakeAccess scripts access.Controller's permission checks. Every Controller method
 // the pipeline does not consume panics through the embedded nil interface, keeping the
@@ -295,16 +301,22 @@ func newTestHandler(t *testing.T, db *initiator.SpannerDB, g grants) http.Handle
 		t.Fatalf("app.Start() error = %v", err)
 	}
 
-	return withIdentity(testUser, router.NewTestRouter(a))
+	account, err := impulse.UUIDFromString(testAccount)
+	if err != nil {
+		t.Fatalf("impulse.UUIDFromString(%s) error = %v", testAccount, err)
+	}
+
+	return withIdentity(testUser, account, router.NewTestRouter(a))
 }
 
 // withIdentity seeds the session identity the way the session middleware would, making
 // the pipeline's identity assumption explicit: these suites test authorization, never
 // authentication.
-func withIdentity(user string, next http.Handler) http.Handler {
+func withIdentity(user string, account impulse.UUID, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), sessioninfo.CtxSessionInfo, &sessioninfo.SessionData{
 			SessionInfo: &sessioninfo.SessionInfo{Username: user},
+			UserID:      impulse.NullUUIDFromUUID(account),
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
