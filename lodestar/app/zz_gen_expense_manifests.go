@@ -125,12 +125,15 @@ func (a *App) ExpenseManifest() http.HandlerFunc {
 		ctx = resource.WithCaller(ctx, querySet.Caller())
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(missionID)))
+		// read is not missed; a refused request registers nothing, and a read that
+		// answers that the row is not there takes the registration back. With it the
+		// request registers the lists the names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(missionID)))
 
 		row, err := computedresources.ReadExpenseManifest(ctx, missionID, querySet, a.ResourceClient(), a.ComputedClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		// The row is admitted by the caller's grants, where one carries a condition
@@ -139,9 +142,13 @@ func (a *App) ExpenseManifest() http.HandlerFunc {
 		// left out.
 		fields, shown, err := querySet.Admit(row)
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		if !shown {
+			liveRow.NotThere(ctx, w)
+
 			return httpio.NewEncoder(w).Ok(nil)
 		}
 		rec := (*response)(row)

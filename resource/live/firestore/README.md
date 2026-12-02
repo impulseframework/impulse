@@ -48,6 +48,11 @@ that document's own, and a document that was only sent beside it is written. A d
 that failed for any other reason, the database out of reach among them, fails the write
 as a whole, and the tab renews again.
 
+A renewal sets a list's document, there or not, and updates a row's: the `expiry` field
+alone, which the store refuses for a document that is not there. The renewal drops that
+row (`live.ErrNotRegistered`). So only a read that answered the row writes a row's
+document, and a renewal keeps it alive.
+
 `users/{uid}/changes/{id}` is a user's change set; `uid` is the principal id
 (`live.PrincipalID`), the auth's name and the user name joined by `|`, such as
 `crew|alice`. The id is
@@ -89,8 +94,10 @@ document needs no index and no time-to-live.
 all on `subscriptions`: `(resource, key, expiry)` for a row's subscribers,
 `(resource, domains array-contains, expiry)` for a list's, and `(resource, expiry)` for
 every subscriber of a resource, the bulk path's one lookup. The unsubscribe queries are
-equality-only (`principal`, `principal` and `tab`) and need no composite index. The
-change sets query one field, `at`, which the default single-field index serves.
+equality-only (`principal`, `principal` and `tab`) and need no composite index. Taking one
+subscription back (`Unregister`: a read did not answer the row) is a delete of
+the one document by its id, with no query at all. The change sets query one field, `at`,
+which the default single-field index serves.
 
 An application carries its own copy of this file and of `firestore.rules` under
 `schema/firestore`, and its deployment applies that copy. A new application starts with

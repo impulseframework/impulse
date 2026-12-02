@@ -101,9 +101,11 @@ type RenewRequest struct {
 
 // RenewResponse is the renew route's answer: the subscriptions kept, the ones dropped,
 // each echoed as sent, and when the kept ones expire. A subscription is dropped when the
-// user's grants no longer cover it (an unknown resource among them), when it is a list
-// across tenants of a resource not declared for it or of more tenants than one
-// subscription holds (MaxSubscriptionTenants), and when the record did not take it.
+// user's grants no longer cover it (an unknown resource among them), when it is a row the
+// record holds no subscription for (a renewal extends a row's subscription and never
+// makes one), when it is a list across tenants of a resource not declared for it or of
+// more tenants than one subscription holds (MaxSubscriptionTenants), and when the record
+// did not take it.
 type RenewResponse struct {
 	Kept      []SubscriptionRequest `json:"kept"`
 	Dropped   []SubscriptionRequest `json:"dropped"`
@@ -167,9 +169,13 @@ func (o *renewOptions) declares(res accesstypes.Resource) bool {
 // know, is dropped, never refused. The application's permission accessor is the one
 // every generated handler checks through. A subscription the record does not take is
 // dropped too, with the record's reason logged, and stops none of the others (Refusal);
-// a failure of the record as a whole fails the renewal, which the tab makes again. The
-// subscriptions are written for the request's principal id (PrincipalID); an id over
-// Firebase's uid limit is refused with 403, the reason logged, and nothing is written.
+// a failure of the record as a whole fails the renewal, which the tab makes again. A row
+// is kept only where the record already holds its subscription for the tab: the read
+// that answered the row registered it, and a renewal extends it. A row the record does
+// not hold is dropped and nothing is logged, so naming a row in a renewal never makes the
+// tab listen to it. The subscriptions are written for the request's principal id
+// (PrincipalID); an id over Firebase's uid limit is refused with 403, the reason logged,
+// and nothing is written.
 func RenewHandler(svc Service, userPermissions func(r *http.Request) resource.UserPermissions, opts ...RenewOption) http.HandlerFunc {
 	var o renewOptions
 	for _, opt := range opts {
@@ -251,9 +257,11 @@ func RenewHandler(svc Service, userPermissions func(r *http.Request) resource.Us
 }
 
 // withoutRefused moves the subscriptions the record did not take from the kept to the
-// dropped, each logged with the record's reason: the record wrote the others, so the
-// renewal answers for them as it would have without the refused one. written is what
-// the record was handed, one for each kept subscription in the same order.
+// dropped, each logged with the record's reason, except a row the record holds no
+// subscription for (ErrNotRegistered), the ordinary answer for a row the tab no longer
+// listens to: the record wrote the others, so the renewal answers for them as it would
+// have without the refused one. written is what the record was handed, one for each kept
+// subscription in the same order.
 func withoutRefused(ctx context.Context, tab string, kept, dropped []SubscriptionRequest, written []Subscription, refusals []Refusal) (stillKept, nowDropped []SubscriptionRequest) {
 	if len(refusals) == 0 {
 		return kept, dropped
@@ -270,7 +278,9 @@ func withoutRefused(ctx context.Context, tab string, kept, dropped []Subscriptio
 
 			continue
 		}
-		logger.FromCtx(ctx).Errorf("live: the record did not take the %s subscription of tab %s at its renewal; it is dropped and the tab's others are kept: %v", sub.Resource, tab, reason)
+		if !errors.Is(reason, ErrNotRegistered) {
+			logger.FromCtx(ctx).Errorf("live: the record did not take the %s subscription of tab %s at its renewal; it is dropped and the tab's others are kept: %v", sub.Resource, tab, reason)
+		}
 		dropped = append(dropped, sub)
 	}
 

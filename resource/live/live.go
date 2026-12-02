@@ -7,16 +7,20 @@
 // generated list and read handlers register the subscription (who, which tab, which
 // resource, which key or domain, until when) before they run the query, so a commit
 // that lands during the query is not missed; a refused request registers nothing. A
-// mutation publishes, after its commit and before its answer, one change document
-// per subscriber into that user's change set, which the browser listens to and
-// answers with a refetch carrying the change's timestamp as the version parameter
-// (_v); a list or read response to such a request carries Cache-Control so a remount
-// inside the window is the browser's own. Every document a write publishes carries
-// the write's id, and the write's answer names the id and the documents that went
-// into the caller's own change set (ChangesHeader), so the tab that wrote fetches at
-// once and knows its own change when the change set reports it. Subscriptions expire
-// unless the tab renews them through the renew route, where the server re-checks each
-// against the user's grants; a tab unsubscribes when it leaves, and a logout
+// read that does not answer the row, because the row is not there for the caller (no
+// such row exists, or the caller may not see it) or because the read was refused or
+// failed, takes the row's registration back (Registration), so a tab is not told of a
+// row it was never shown. A mutation publishes, after its commit and
+// before its answer, one change document per subscriber into that user's change set,
+// which the browser listens to and answers with a refetch carrying the change's
+// timestamp as the version parameter (_v); a list or read response to such a request
+// carries Cache-Control so a remount inside the window is the browser's own. Every
+// document a write publishes carries the write's id, and the write's answer names the
+// id and the documents that went into the caller's own change set (ChangesHeader), so
+// the tab that wrote fetches at once and knows its own change when the change set
+// reports it. Subscriptions expire unless the tab renews them through the renew
+// route, where the server re-checks each against the user's grants and extends a row's
+// only where the record still holds it; a tab unsubscribes when it leaves, and a logout
 // unsubscribes everything and revokes the browser's identity.
 //
 // A subscription and a change set belong to a principal id (PrincipalID): the name of the
@@ -42,8 +46,9 @@
 // The package holds the seams (SubscriptionRecord, ChangePublisher, Identity, Signaler,
 // Subscriber, bundled as Service), the fan-out that every publisher implementation
 // shares (Fanout), an in-memory Fake for tests, the handler-side glue the generated
-// code calls (Subscribing, Refusing, Subscribe, SetCacheControl, Publish), and the
-// three route handlers (RenewHandler, UnsubscribeHandler, TokenHandler). Every
+// code calls (Subscribing, Refusing, Subscribe and the Registration it answers,
+// SetCacheControl, Publish), and the three route handlers (RenewHandler,
+// UnsubscribeHandler, TokenHandler). Every
 // application wires a Service; the Firestore implementation is the firestore
 // subpackage.
 package live

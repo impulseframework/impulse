@@ -73,10 +73,11 @@ func TestService_ceiling(t *testing.T) {
 // TestService_Renew_refusedDocument pins that a document the store refuses stops none
 // of the others in its batch: the refused one is answered to the renewal with the
 // store's reason, and the rest are written with their fresh expiry. The refused
-// document here carries a value over the size the store allows, and the emulator
-// answers the whole request it travels in as invalid, the list sent beside it
-// included: the list is written all the same, alone, and the refusal is the one
-// document's.
+// document here is a list whose tenant carries a value over the size the store allows,
+// and the emulator answers the whole request it travels in as invalid, the list sent
+// beside it included: the list is written all the same, alone, and the refusal is the
+// one document's. The row renewed beside them was registered by its read first, as a
+// renewal extends a row and never makes one.
 func TestService_Renew_refusedDocument(t *testing.T) {
 	t.Parallel()
 
@@ -86,15 +87,16 @@ func TestService_Renew_refusedDocument(t *testing.T) {
 	who := principalFor(t, "marshal")
 	expiry := now.Add(live.SubscriptionTTL)
 	list := live.Subscription{Principal: who, Tab: "t1", Resource: res, Domain: "anvil", Expiry: expiry}
-	oversized := live.Subscription{Principal: who, Tab: "t1", Resource: res, Key: strings.Repeat("k", 1<<20+1024), Expiry: expiry}
+	oversized := live.Subscription{Principal: who, Tab: "t1", Resource: res, Domain: accesstypes.Domain(strings.Repeat("d", 1<<20+1024)), Expiry: expiry}
 	row := live.Subscription{Principal: who, Tab: "t1", Resource: res, Key: "k1", Expiry: expiry}
+	register(t, svc, now, live.Subscription{Principal: who, Tab: "t1", Resource: res, Key: "k1", Expiry: now.Add(time.Minute)})
 
 	refused, err := svc.Renew(t.Context(), []live.Subscription{list, oversized, row})
 	if err != nil {
 		t.Fatalf("Renew() error = %v, want the batch answered document by document", err)
 	}
 	for i := range refused {
-		t.Logf("refused: domain %q, a key of %d bytes: %.300s", refused[i].Subscription.Domain, len(refused[i].Subscription.Key), refused[i].Err)
+		t.Logf("refused: a domain of %d bytes, key %q: %.300s", len(refused[i].Subscription.Domain), refused[i].Subscription.Key, refused[i].Err)
 	}
 	if len(refused) != 1 || refused[0].Subscription.ID() != oversized.ID() || refused[0].Err == nil {
 		t.Fatalf("Renew() refused %d subscriptions, want the oversized one alone, with the store's reason", len(refused))

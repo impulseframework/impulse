@@ -3008,7 +3008,12 @@ are live only when they say `live: true`, below), never from a picker, an edit f
 export. On a permitted list or read the generated handler
 registers the subscription — who, which tab, which resource, which key or which tenant
 domain, until when — *before* it runs the query, so a commit that lands during the
-query is not missed; a refused request registers nothing. A row is named by its key as
+query is not missed; a refused request registers nothing. A read that does not answer
+the row, because the row is not there (no such row exists or the person may not see it:
+the two are one answer), or because the read was refused or failed, takes the row's
+subscription back as it answers: one delete in the record, which leaves the tab's other
+subscriptions alone. So a tab is not told when a row it was never shown is saved or
+deleted. A row is named by its key as
 the read route spells it: a single key's string form, a compound key's parts joined with
 `/` in route order (`resource.RowKey`). A list is named by its resource and the request's
 domain, empty for a global resource; filter, sort and cursor are not part of a
@@ -3228,7 +3233,11 @@ do not know is dropped, never refused, while a subscription whose `resource` hol
 is refused with 400: a resource's own name holds none. A row subscription of a
 domain-scoped resource
 sends the domain the row was read in, or its re-check runs in the global scope, where a
-domain-scoped resource holds no grant, and the subscription is dropped. Revocation
+domain-scoped resource holds no grant, and the subscription is dropped. A renewal extends
+a row's subscription and never makes one: a row the record does not hold (its read was
+answered that the row is not there, its tab left, or it ran out and was deleted) is
+dropped, and only a read that answers the row registers it again. A list is written
+whether or not the record held it. Revocation
 therefore ends a subscription at the next renewal, and the refetch is refused meanwhile;
 the publisher never checks permission. A page sends `unsubscribe {tab}` best effort as it
 leaves; a logout sends `{tab, all: true}`, which deletes every subscription of the
@@ -3268,8 +3277,9 @@ sets no length on a user name (its username columns are `STRING(MAX)`), so nothi
 checked when the server starts.
 
 **The seams** are in `resource/live`: `SubscriptionRecord` (register and renew in one
-batch, unsubscribe a tab or a principal, the subscribers of a row, of a list in a domain,
-of a resource), `ChangePublisher` (`Publish(ctx, domain, writes)`, which answers the
+batch, take one subscription back, unsubscribe a tab or a principal, the subscribers of a
+row, of a list in a domain, of a resource), `ChangePublisher`
+(`Publish(ctx, domain, writes)`, which answers the
 documents it wrote, per principal), `Identity` (the
 token payload and the revocation), `Signaler` and `Subscriber` (the signals below),
 bundled as `Service`; `Fanout` is the fan-out every publisher implementation writes, and
