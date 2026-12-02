@@ -680,6 +680,13 @@ func (s *snapshot) ownUserGrants(scope accesstypes.Scope, user accesstypes.User)
 // resolves a user's.
 func (s *snapshot) roleGrants(scope accesstypes.Scope, role accesstypes.Role) grantMap {
 	if scope.IsGlobal() {
+		if role == accountRoleName {
+			// What every account holds on its own rows is a person's, read through
+			// userGrants: nobody is a member of the name it is held under, and no
+			// session runs as it.
+			return nil
+		}
+
 		return s.global.roleGrants[role]
 	}
 	domain, _ := scope.Domain()

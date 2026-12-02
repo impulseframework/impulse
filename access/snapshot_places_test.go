@@ -764,7 +764,8 @@ func Test_snapshot_known(t *testing.T) {
 // Test_snapshot_rebuilt_accountRecords holds a rebuild of the whole application's place to
 // the whole compile where a table's rows each belong to one account: every person there
 // keeps what every account holds on their own rows, beside the roles a change gives them,
-// a person the place held before and a person it did not.
+// a person the place held before and a person it did not, and a person a change takes a
+// role from, who keeps their own rows and nothing of the role.
 func Test_snapshot_rebuilt_accountRecords(t *testing.T) {
 	t.Parallel()
 
@@ -794,6 +795,7 @@ func Test_snapshot_rebuilt_accountRecords(t *testing.T) {
 	}
 	before := sourceOf(&policy.Records{Memberships: []policy.Membership{
 		{Scope: globalPolicy, Member: userSubject("dee"), Role: "FilterAuditor"},
+		{Scope: globalPolicy, Member: userSubject("fay"), Role: "FilterAuditor"},
 	}})
 	cur := compiledWhole(t, before, defaults, release, now)
 	changed := map[accesstypes.PolicyScope]*policy.Records{globalPolicy: {Memberships: []policy.Membership{
@@ -813,6 +815,17 @@ func Test_snapshot_rebuilt_accountRecords(t *testing.T) {
 	for _, user := range []accesstypes.User{"dee", "eve"} {
 		if !got.decideUserResources(user, global, "List", "Manifests")[0].granted {
 			t.Errorf("%s does not list Manifests after ManifestReader was given them", user)
+		}
+	}
+	if got.decideUserResources("fay", global, "List", "SavedFilters")[0].granted {
+		t.Error("fay still lists every saved filter after FilterAuditor was taken from them")
+	}
+	for name, s := range map[string]*snapshot{"the whole compile": cur, "the rebuild": got} {
+		if d := s.decideRoleResources(accountRoleName, global, "Read", "SavedFilters")[0]; d.granted || len(d.conditions) > 0 {
+			t.Errorf("%s: a session as %s reads SavedFilters: %v %q, want nothing", name, accountRoleName, d.granted, d.conditions)
+		}
+		if s.roleHasGrants(global, accountRoleName) {
+			t.Errorf("%s: %s holds grants in the whole application, want none: no session runs as it", name, accountRoleName)
 		}
 	}
 	for _, user := range users {
