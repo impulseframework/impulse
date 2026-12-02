@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
@@ -598,6 +599,130 @@ func managingTenantColumn(t *testing.T, query string) string {
 	}
 
 	return query[start : end+len(") AS ManagingTenant")]
+}
+
+// TestIdentityManagingTenants pins who manages every account as one select: each read of
+// who manages one account (identityManagingTenant) with the user selected first and the
+// test of the user taken out of its WHERE, the reads the application does not keep left
+// out as they are there, grouped by the user under identityManagedBy.
+func TestIdentityManagingTenants(t *testing.T) {
+	t.Parallel()
+
+	// An auth with memberships alone, under a tenant record that declares no directory.
+	memberships := announceData(false, identityUsers, identityMemberships)
+	memberships.tenant = &identityTenant{name: "Sector", table: "Sectors", key: "Id", word: "sector"}
+	// The fullest application the data can say: an auth that keeps groups, roles on a
+	// record and identities, under a tenant record that declares a directory.
+	fullest := announceData(false, identityUsers, identityMemberships, identityGroups, identityRecordUserRoles, identityIdentities)
+	fullest.tenant = &identityTenant{
+		name: "Sector", table: "Sectors", key: "Id", word: "sector",
+		directory: &identityTenantDirectory{OnlyColumn: "DirectoryOnly", Table: "SectorDirectories", TenantColumn: "SectorId", MethodColumn: "Method", ConnectionColumn: "Connection"},
+	}
+	fullest.heldRecords = []identityHeldRecord{{}}
+	fullest.Policy = access.Tables{UserRoles: "CrewUserRoles", Groups: "CrewGroups", GroupMembers: "CrewGroupMembers", RecordUserRoles: "CrewRecordUserRoles"}
+
+	heldInOne := "IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)"
+	tests := []struct {
+		name  string
+		data  *identitySourceData
+		reads int
+		want  string
+	}{
+		{
+			name:  "an auth with memberships alone and a tenant record with no directory reads the memberships",
+			data:  memberships,
+			reads: 1,
+			want: "SELECT mh.UserId AS UserId, " + heldInOne + " AS ManagingTenant\n" +
+				"FROM (\n" +
+				"    SELECT\n" +
+				"      mm.UserId AS UserId,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE " + standingSQL("mm") + "\n" +
+				") mh\n" +
+				"GROUP BY mh.UserId",
+		},
+		{
+			name:  "an auth with groups, roles on records and identities and a tenant record with a directory reads all four",
+			data:  fullest,
+			reads: 4,
+			want: "SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), " + heldInOne + ") AS ManagingTenant\n" +
+				"FROM (\n" +
+				"    SELECT\n" +
+				"      mm.UserId AS UserId,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+				"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewUserRoles mm\n" +
+				"    WHERE " + standingSQL("mm") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      mp.UserId AS UserId,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,\n" +
+				"      IF(mg.Kind = 'domain' AND mg.Axis = '' AND " + countingSQL("mp") + ", mg.DomainId, NULL) AS HeldNow,\n" +
+				"      (mg.Kind = 'global') AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewGroupMembers mp, UNNEST(ARRAY(\n" +
+				"      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM CrewGroups g\n" +
+				"      WHERE g.Id = mp.GroupId\n" +
+				"    )) AS mg\n" +
+				"    WHERE " + standingSQL("mp") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      mr.UserId AS UserId,\n" +
+				"      mr.DomainId AS Held,\n" +
+				"      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      CAST(NULL AS STRING) AS Directory\n" +
+				"    FROM CrewRecordUserRoles mr\n" +
+				"    WHERE mr.Axis = '' AND " + standingSQL("mr") + "\n" +
+				"    UNION ALL\n" +
+				"    SELECT\n" +
+				"      mi.UserId AS UserId,\n" +
+				"      CAST(NULL AS STRING) AS Held,\n" +
+				"      CAST(NULL AS STRING) AS HeldNow,\n" +
+				"      FALSE AS Wider,\n" +
+				"      md AS Directory\n" +
+				"    FROM CrewSessionIdentities mi, UNNEST(ARRAY(\n" +
+				"      SELECT d.SectorId FROM SectorDirectories d\n" +
+				"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
+				"    )) AS md\n" +
+				") mh\n" +
+				"GROUP BY mh.UserId",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &client{}
+			out, err := c.generateTemplateOutput("identityManagingTenants", identityManagingTenants, tt.data)
+			if err != nil {
+				t.Fatalf("generateTemplateOutput() error = %v", err)
+			}
+			got := string(out)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("who manages every account (-want +got):\n%s", diff)
+			}
+			if strings.Contains(got, "u.Id") {
+				t.Errorf("who manages every account reads an account u.Id:\n%s", got)
+			}
+			// Each read starts at a SELECT of its own line, four spaces in, and selects
+			// the user first.
+			reads := strings.Split(got, "\n    SELECT\n")[1:]
+			if len(reads) != tt.reads {
+				t.Errorf("who manages every account has %d reads, want %d:\n%s", len(reads), tt.reads, got)
+			}
+			for _, read := range reads {
+				if first, _, _ := strings.Cut(read, "\n"); !strings.HasPrefix(first, "      m") || !strings.HasSuffix(first, ".UserId AS UserId,") {
+					t.Errorf("a read selects %q first, want its UserId:\n%s", first, read)
+				}
+			}
+		})
+	}
 }
 
 // Test_prepareIdentity_statementsNameNoIndex pins that no file generated for the two
