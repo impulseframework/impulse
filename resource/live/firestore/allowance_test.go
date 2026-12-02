@@ -29,10 +29,14 @@ var errEmulatorCanceled = status.Error(codes.Canceled, "call already cancelled. 
 // ServerCallStreamObserver.setOnCancelHandler() to disable this exception". The words are
 // the emulator's own: the Go client answers a context that ended with "context canceled",
 // so a call answered in those words was alive on the client, and it was the emulator that
-// took it for canceled. It has been seen on a write sent a moment after another call on the
-// same connection was canceled (a listener dropped, a write whose caller's context had
-// ended), and once on the first write of a connection, in the second in which the emulator
-// ended a listener's stream. It has not been seen on Firestore itself.
+// took it for canceled. It has been seen on a write sent a moment after a listener on the
+// same connection was dropped; on the write of a caller that took a write over from one
+// whose context had ended, where the client had not begun that caller's own write, so the
+// emulator had seen no canceled call on the connection; and on the first write of a
+// connection, in the second in which the emulator ended a listener's stream. What brings it
+// on is not known: canceling the call before a write on the same connection, before that
+// call was sent or within a millisecond of sending it, did not bring it on in thousands of
+// tries. It has not been seen on Firestore itself.
 //
 // The allowance sits on every connection the tests open to the emulator, beneath the
 // interceptors a test adds itself, so a test that counts its calls still counts one. It
