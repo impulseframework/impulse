@@ -1,7 +1,6 @@
 package access
 
 import (
-	"crypto/sha256"
 	"maps"
 	"math"
 	"slices"
@@ -59,10 +58,6 @@ type snapshot struct {
 	compiled   []condition.Expr
 	condIDs    map[string]uint16
 
-	// recordsHash identifies the snapshot's source content; the heartbeat
-	// skips recompiling when a fresh read matches it.
-	recordsHash [sha256.Size]byte
-
 	// since and until bound the instants the snapshot answers for. It is
 	// compiled from the assignments that count at one instant, and the same
 	// ones count from since, the latest start or end of a period at or before
@@ -71,10 +66,12 @@ type snapshot struct {
 	// carry no period compiles to one snapshot for all time.
 	since, until time.Time
 
-	// timed is the records the snapshot was compiled from, kept where an
-	// assignment carries a period, so the snapshot for an instant outside the
-	// window compiles without a store read; nil where none does.
-	timed *policy.Records
+	// source is the store's rows the snapshot was compiled from, by place, with the
+	// changed rows they were read at: the next reload asks the store what moved since,
+	// and the snapshot for an instant outside the window compiles from its rows without
+	// a store read. The engine sets it on the snapshot it compiles, before the snapshot
+	// is anyone's; nil on a snapshot compiled outside an engine.
+	source *policySource
 
 	// administrators are the people who administer each tenant, with the
 	// periods their holdings count in (compileTenantAdministrators): nil where
@@ -765,30 +762,21 @@ func newSnapshot(records *policy.Records, defaults *defaultRoles, collection Per
 	return newSnapshotAt(records, defaults, collection, loadedAt, loadedAt)
 }
 
-// newSnapshotAt compiles the snapshot that answers at the instant at, hashing
-// the records itself (newSnapshotHashed).
-func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
-	return newSnapshotHashed(records, records.Hash(), defaults, collection, loadedAt, at)
-}
-
-// newSnapshotHashed compiles the snapshot that answers at the instant at. An
+// newSnapshotAt compiles the snapshot that answers at the instant at. An
 // assignment counts inside its period alone (accesstypes.Period), so the
 // compiler reads the memberships that count at that instant and no others, and
 // records the window around it in which the same ones count (holdsAt): a check
 // costs what it costs without periods, and nothing is written when a period
 // begins or ends. The findings do not depend on the instant: what the store
 // holds that the release cannot use is reported whether or not it counts now.
-// hash is the content hash of records (policy.Records.Hash), passed by a caller
-// that has it so the rows are hashed once.
-func newSnapshotHashed(records *policy.Records, hash [sha256.Size]byte, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
+func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
 	s := &snapshot{
-		perms:       make(map[accesstypes.Permission]uint16),
-		resources:   make(map[string]uint16),
-		condIDs:     make(map[string]uint16),
-		domains:     make(map[accesstypes.Domain]*scopePolicy),
-		loadedAt:    loadedAt,
-		recordsHash: hash,
-		collection:  collection,
+		perms:      make(map[accesstypes.Permission]uint16),
+		resources:  make(map[string]uint16),
+		condIDs:    make(map[string]uint16),
+		domains:    make(map[accesstypes.Domain]*scopePolicy),
+		loadedAt:   loadedAt,
+		collection: collection,
 	}
 
 	customs, storeGrants, findings := definedRoles(records, defaults)
@@ -811,11 +799,7 @@ func newSnapshotHashed(records *policy.Records, hash [sha256.Size]byte, defaults
 	memberships = append(memberships, heldMemberships...)
 	findings = append(findings, heldFindings...)
 	sortFindings(findings)
-	var timed bool
-	memberships, s.since, s.until, timed = countingAt(memberships, at)
-	if timed {
-		s.timed = records
-	}
+	memberships, s.since, s.until = countingAt(memberships, at)
 
 	// Group the records by where they are held and compile the global
 	// partition and every-domain policy outright; each domain with rows of
@@ -833,11 +817,11 @@ func newSnapshotHashed(records *policy.Records, hash [sha256.Size]byte, defaults
 // countingAt keeps the memberships that count at the instant, and answers the
 // window around it in which the same ones count: since is the latest start or
 // end of a period at or before the instant, until the earliest after it, each
-// the zero time where there is none. timed reports whether any membership
-// carries a period; where none does the memberships come back as they are.
-func countingAt(memberships []policy.Membership, at time.Time) (kept []policy.Membership, since, until time.Time, timed bool) {
+// the zero time where there is none. Where no membership carries a period the
+// memberships come back as they are.
+func countingAt(memberships []policy.Membership, at time.Time) (kept []policy.Membership, since, until time.Time) {
 	if !slices.ContainsFunc(memberships, func(m policy.Membership) bool { return !m.Period.IsZero() }) {
-		return memberships, since, until, false
+		return memberships, since, until
 	}
 	// A start or an end at or before the instant has happened, and one after
 	// it has not: the same split Period.Contains makes.
@@ -861,7 +845,7 @@ func countingAt(memberships []policy.Membership, at time.Time) (kept []policy.Me
 		}
 	}
 
-	return kept, since, until, true
+	return kept, since, until
 }
 
 // definedRoles sorts the store's roles against the release's defaults: a

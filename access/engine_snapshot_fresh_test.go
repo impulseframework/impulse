@@ -3,6 +3,9 @@ package access
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,10 +19,10 @@ import (
 // check holds the snapshot to.
 const idleBound = time.Minute
 
-// countedStore is a policy store that counts the reads of the policy made of it, and
-// holds a read open while a test wants one in flight. A held read has taken the store's
-// rows before it waits, as a read in flight has: what is written while it waits is not
-// in it.
+// countedStore is a policy store that counts the reads of the policy made of it, the
+// engine's reads of what changed and the whole reads alike, and holds a read open while a
+// test wants one in flight. A held read has taken the store's rows before it waits, as a
+// read in flight has: what is written while it waits is not in it.
 type countedStore struct {
 	*fakeStore
 	reads atomic.Int64
@@ -36,7 +39,22 @@ func newCountedStore(store *fakeStore) *countedStore {
 func (s *countedStore) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	s.reads.Add(1)
 	records, err := s.fakeStore.ReadPolicy(ctx)
+	s.waitWhileHeld()
 
+	return records, err
+}
+
+func (s *countedStore) ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	s.reads.Add(1)
+	changes, err := s.fakeStore.ReadPolicyChanges(ctx, held)
+	s.waitWhileHeld()
+
+	return changes, err
+}
+
+// waitWhileHeld holds a read that has taken the store's rows open while the test holds
+// the reads (holdReads), announcing it on entered first.
+func (s *countedStore) waitWhileHeld() {
 	s.mu.Lock()
 	hold := s.hold
 	s.mu.Unlock()
@@ -44,8 +62,6 @@ func (s *countedStore) ReadPolicy(ctx context.Context) (*policy.Records, error) 
 		s.entered <- struct{}{}
 		<-hold
 	}
-
-	return records, err
 }
 
 // holdReads holds open the reads that begin from now, each announcing itself on entered
@@ -594,5 +610,243 @@ func Test_snapshotEngine_closed(t *testing.T) {
 	}
 	if got := reported.Load(); got != 0 {
 		t.Errorf("reload errors reported = %d, want 0", got)
+	}
+}
+
+// changesStore is a policy store that keeps, for each of the engine's reads of what
+// changed, what the engine handed it and what the read answered.
+type changesStore struct {
+	*fakeStore
+
+	mu      sync.Mutex
+	held    []map[accesstypes.PolicyScope]time.Time
+	answers []*policy.Changes
+}
+
+func (s *changesStore) ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	changes, err := s.fakeStore.ReadPolicyChanges(ctx, held)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = append(s.held, held)
+	s.answers = append(s.answers, changes)
+
+	return changes, err
+}
+
+// reads answers what the engine handed each read of what changed, and what each answered,
+// in order.
+func (s *changesStore) reads() ([]map[accesstypes.PolicyScope]time.Time, []*policy.Changes) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.held), slices.Clone(s.answers)
+}
+
+// lastAnswer answers what the engine's last read of what changed answered, and fails the
+// test where the engine made none.
+func (s *changesStore) lastAnswer(t *testing.T) *policy.Changes {
+	t.Helper()
+
+	_, answers := s.reads()
+	if len(answers) == 0 {
+		t.Fatal("the engine never read what changed")
+	}
+
+	return answers[len(answers)-1]
+}
+
+// readsEmployeesIn asks the engine whether the person reads employees in the tenant.
+func readsEmployeesIn(t *testing.T, e *snapshotEngine, user accesstypes.User, domain accesstypes.Domain) bool {
+	t.Helper()
+
+	got, err := e.checkUserResources(context.Background(), accesstypes.NewEnvironment(), user, accesstypes.DomainScope(domain), "Read", "employees")
+	if err != nil {
+		t.Fatalf("checkUserResources() error = %v", err)
+	}
+
+	return got[0].granted
+}
+
+// giveClerk writes, in the tenant, a custom role Clerk that reads employees and gives it
+// to the person.
+func giveClerk(t *testing.T, store *fakeStore, domain accesstypes.Domain, user accesstypes.User) {
+	t.Helper()
+
+	ctx := context.Background()
+	place := accesstypes.DomainPolicyScope(domain)
+	for _, err := range []error{
+		store.InsertRole(ctx, place, "Clerk", aDescription),
+		store.InsertGrant(ctx, place, "Clerk", "Read", "employees", "", ""),
+		store.InsertUserRole(ctx, place, user, "Clerk", accesstypes.Period{}, "", nil),
+	} {
+		if err != nil {
+			t.Fatalf("giving Clerk in %s: %v", domain, err)
+		}
+	}
+}
+
+// takeClerk takes the tenant's Clerk role and the person's membership of it: the
+// tenant's last rows.
+func takeClerk(t *testing.T, store *fakeStore, domain accesstypes.Domain, user accesstypes.User) {
+	t.Helper()
+
+	ctx := context.Background()
+	place := accesstypes.DomainPolicyScope(domain)
+	if err := store.DeleteUserRole(ctx, place, user, "Clerk", nil); err != nil {
+		t.Fatalf("DeleteUserRole() error = %v", err)
+	}
+	if _, err := store.DeleteRole(ctx, place, "Clerk"); err != nil {
+		t.Fatalf("DeleteRole() error = %v", err)
+	}
+}
+
+// Test_snapshotEngine_firstReadIsTheWholeStore pins that the engine's first read of what
+// changed asks for the whole store: it holds no changed row yet.
+func Test_snapshotEngine_firstReadIsTheWholeStore(t *testing.T) {
+	t.Parallel()
+
+	store := &changesStore{fakeStore: engineFakeStore(t)}
+	e, _, _ := idleEngine(t, store)
+	if !readsEmployeesIn(t, e, "erin", "tenant1") {
+		t.Fatal("erin does not read employees in tenant1")
+	}
+
+	held, answers := store.reads()
+	if len(held) == 0 {
+		t.Fatal("the engine never read what changed")
+	}
+	if held[0] != nil || !answers[0].Whole {
+		t.Errorf("the first read was handed %v and answered whole = %v, want nil and the whole store", held[0], answers[0].Whole)
+	}
+}
+
+// Test_snapshotEngine_reloadReadsThePlaceThatChanged pins that a reload after a write in
+// one tenant reads that tenant and no other, answers by it, and keeps the rows of the
+// tenant that did not change as they were, not read again.
+func Test_snapshotEngine_reloadReadsThePlaceThatChanged(t *testing.T) {
+	t.Parallel()
+
+	store := &changesStore{fakeStore: engineFakeStore(t)}
+	giveClerk(t, store.fakeStore, "tenant2", "gus")
+	e, _, _ := idleEngine(t, store)
+	if readsEmployeesIn(t, e, "fay", "tenant1") || !readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Fatal("before the write: fay reads employees in tenant1 or gus does not in tenant2")
+	}
+	tenant2 := e.peek().source.places[tenant2Policy]
+
+	if err := store.InsertUserRole(context.Background(), tenant1Policy, "fay", "Editor", accesstypes.Period{}, "", nil); err != nil {
+		t.Fatalf("InsertUserRole() error = %v", err)
+	}
+	e.policyChanged()
+
+	if !readsEmployeesIn(t, e, "fay", "tenant1") {
+		t.Error("fay does not read employees in tenant1 after her role was given")
+	}
+	last := store.lastAnswer(t)
+	if last.Whole || len(last.Places) != 1 || last.Places[tenant1Policy] == nil {
+		t.Errorf("the reload read places %v (whole = %v), want tenant1 alone", slices.Collect(maps.Keys(last.Places)), last.Whole)
+	}
+	if got := e.peek().source.places[tenant2Policy]; got != tenant2 {
+		t.Error("tenant2's rows were replaced: a place that did not change keeps the rows it had")
+	}
+	if !readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Error("gus no longer reads employees in tenant2")
+	}
+}
+
+// Test_snapshotEngine_reloadWithNothingChangedKeepsTheSnapshot pins that a reload that finds
+// no place changed keeps the snapshot it has and reports nothing again.
+func Test_snapshotEngine_reloadWithNothingChangedKeepsTheSnapshot(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := &changesStore{fakeStore: engineFakeStore(t)}
+	if err := store.InsertGrant(ctx, tenant1Policy, "Editor", "Read", "widgets", "", "state = "); err != nil {
+		t.Fatalf("InsertGrant() error = %v", err)
+	}
+	e, _, reported := idleEngine(t, store)
+	if !readsEmployeesIn(t, e, "erin", "tenant1") {
+		t.Fatal("erin does not read employees in tenant1")
+	}
+	snap := e.peek()
+	findings := reported.Load()
+	if findings == 0 {
+		t.Fatal("the grant the release cannot use was not reported")
+	}
+
+	settle(e)
+
+	if e.peek() != snap {
+		t.Error("a reload that found nothing changed swapped the snapshot")
+	}
+	if got := reported.Load(); got != findings {
+		t.Errorf("reports after a reload that found nothing changed = %d, want still %d", got, findings)
+	}
+	if last := store.lastAnswer(t); last.Whole || len(last.Places) != 0 {
+		t.Errorf("the reload read places %v (whole = %v), want none", slices.Collect(maps.Keys(last.Places)), last.Whole)
+	}
+}
+
+// Test_snapshotEngine_lastRowOfAPlaceGone pins that a tenant whose last row went is
+// answered as a tenant with no row: the role taken grants nothing, and the engine holds
+// nothing of the tenant.
+func Test_snapshotEngine_lastRowOfAPlaceGone(t *testing.T) {
+	t.Parallel()
+
+	store := &changesStore{fakeStore: engineFakeStore(t)}
+	giveClerk(t, store.fakeStore, "tenant2", "gus")
+	e, _, _ := idleEngine(t, store)
+	if !readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Fatal("gus does not read employees in tenant2")
+	}
+
+	takeClerk(t, store.fakeStore, "tenant2", "gus")
+	e.policyChanged()
+
+	if readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Error("gus reads employees in tenant2 after his role and the role went")
+	}
+	if _, ok := e.peek().source.places[tenant2Policy]; ok {
+		t.Error("the engine holds rows of tenant2 after its last row went")
+	}
+}
+
+// Test_snapshotEngine_wholeAnswerReplaces pins a reload after more places changed than are
+// read apart: the store is read whole, and every check answers by the store's rows, a
+// tenant emptied in the same read among them.
+func Test_snapshotEngine_wholeAnswerReplaces(t *testing.T) {
+	t.Parallel()
+
+	store := &changesStore{fakeStore: engineFakeStore(t)}
+	giveClerk(t, store.fakeStore, "tenant2", "gus")
+	e, _, _ := idleEngine(t, store)
+	if !readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Fatal("gus does not read employees in tenant2")
+	}
+
+	tenants := make([]accesstypes.Domain, 0, policy.PlacesReadApart+1)
+	for i := range policy.PlacesReadApart + 1 {
+		tenants = append(tenants, accesstypes.Domain(fmt.Sprintf("tenant-%02d", i)))
+		giveClerk(t, store.fakeStore, tenants[i], "hal")
+	}
+	takeClerk(t, store.fakeStore, "tenant2", "gus")
+	e.policyChanged()
+
+	for _, tenant := range tenants {
+		if !readsEmployeesIn(t, e, "hal", tenant) {
+			t.Errorf("hal does not read employees in %s", tenant)
+		}
+	}
+	if readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Error("gus reads employees in tenant2 after tenant2 was emptied")
+	}
+	if !readsEmployeesIn(t, e, "erin", "tenant1") {
+		t.Error("erin no longer reads employees in tenant1")
+	}
+	if last := store.lastAnswer(t); !last.Whole {
+		t.Errorf("the reload after %d places changed read places apart, want the whole store", len(tenants)+1)
+	}
+	if _, ok := e.peek().source.places[tenant2Policy]; ok {
+		t.Error("the engine holds rows of tenant2 after a whole read found none")
 	}
 }

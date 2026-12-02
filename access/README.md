@@ -178,10 +178,13 @@ answers in three cases: no snapshot is loaded yet; the snapshot's store read
 began longer ago than the heartbeat interval; or a change was announced, by a
 policy write on this instance or a hint from another, and no store read that
 began after the announcement has landed. One read serves every check waiting at
-that moment, so a burst of requests costs one read and not one each, and the
-snapshot is swapped only when the content changed. A hint that arrives while a
-read is already in flight is not cleared by that read: the next check reads
-once more.
+that moment, so a burst of requests costs one read and not one each. The engine's
+first read is the whole store. Every read after it reads the table of changes
+(`PolicyChanges`, see Policy Stores) and then the permission rows of only the
+places whose row there changed: a change in one tenant re-reads that tenant, not
+the store, and a read that finds no row changed leaves the snapshot as it is. A
+hint that arrives while a read is already in flight is not cleared by that read:
+the next check reads once more.
 
 **The background loop is an accelerator.** It re-reads the store on every
 heartbeat tick and on every hint, ahead of the checks, so on an instance that is
@@ -192,6 +195,12 @@ check after an idle spell still answers from a store read no older than the
 heartbeat interval, because the check makes that read itself. An instance can
 record a hint only once it has CPU to receive it; one that sat idle is covered
 by the interval until its listener has run.
+
+**A row written past the store.** The engine learns of a change from its place's
+row of `PolicyChanges`. A permission row inserted, changed or deleted by hand,
+with no write of that row, is not found at the next heartbeat. It is found when a
+store next writes to its place, or when the process starts again. Write the
+place's row in the same transaction (see Policy Stores).
 
 **No read runs on the caller's context.** The engine reads the store under its
 own context, with its own timeout (ten seconds), whoever asked. A check made

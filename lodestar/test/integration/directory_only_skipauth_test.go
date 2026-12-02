@@ -163,6 +163,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if _, err := s.db.Apply(ctx, []*spanner.Mutation{
 		membership(pilotID, map[string]any{"EndsAt": time.Now().Add(-time.Hour)}),
 		membership(bosunID, map[string]any{"StartsAt": time.Now().Add(time.Hour)}),
+		crewPolicyChanged("global", "", ""),
 	}); err != nil {
 		t.Fatalf("writing the two Super Administrator rows outside their period: %v", err)
 	}
@@ -175,6 +176,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if _, err := s.db.Apply(ctx, []*spanner.Mutation{
 		spanner.Delete("CrewUserRoles", crewMembershipKey(string(accesstypes.SuperAdministrator), userOf(pilotID))),
 		spanner.Delete("CrewUserRoles", crewMembershipKey(string(accesstypes.SuperAdministrator), userOf(bosunID))),
+		crewPolicyChanged("global", "", ""),
 	}); err != nil {
 		t.Fatalf("removing the two rows again: %v", err)
 	}

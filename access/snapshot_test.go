@@ -1466,17 +1466,35 @@ type transactionRefusingStore struct {
 }
 
 func (s *transactionRefusingStore) ReadPolicy(ctx context.Context) (*policy.Records, error) {
+	if err := s.refuse(ctx); err != nil {
+		return nil, err
+	}
+
+	return s.fakeStore.ReadPolicy(ctx)
+}
+
+func (s *transactionRefusingStore) ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	if err := s.refuse(ctx); err != nil {
+		return nil, err
+	}
+
+	return s.fakeStore.ReadPolicyChanges(ctx, held)
+}
+
+// refuse refuses a read under a transaction's context and counts it, and counts a read
+// it lets through and whether its context carried a deadline.
+func (s *transactionRefusingStore) refuse(ctx context.Context) error {
 	if ctx.Value(transactionMark{}) != nil {
 		s.refused.Add(1)
 
-		return nil, errors.New("Cloud Spanner does not support nested transactions")
+		return errors.New("Cloud Spanner does not support nested transactions")
 	}
 	s.read.Add(1)
 	if _, ok := ctx.Deadline(); ok {
 		s.deadlined.Add(1)
 	}
 
-	return s.fakeStore.ReadPolicy(ctx)
+	return nil
 }
 
 // Test_snapshotEngine_checkUnderATransactionAfterALocalWrite pins what a check made
@@ -1781,7 +1799,7 @@ func Test_snapshotEngine_changeSignal(t *testing.T) {
 	}
 }
 
-// convoyStore instruments ReadPolicy to reproduce the write-storm race: while
+// convoyStore instruments the engine's reads to reproduce the write-storm race: while
 // armed, every store read lands another local policy write (onLoad), so the
 // write counter is always one ahead of the read in flight. The first armed
 // read additionally parks on gate so the test can queue checks behind the
@@ -1797,6 +1815,20 @@ type convoyStore struct {
 }
 
 func (c *convoyStore) ReadPolicy(ctx context.Context) (*policy.Records, error) {
+	c.load()
+
+	return c.fakeStore.ReadPolicy(ctx)
+}
+
+func (c *convoyStore) ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	c.load()
+
+	return c.fakeStore.ReadPolicyChanges(ctx, held)
+}
+
+// load counts a read and, while armed, lands a write during it and parks the first one
+// on gate.
+func (c *convoyStore) load() {
 	c.loads.Add(1)
 	if c.armed.Load() {
 		c.onLoad()
@@ -1805,8 +1837,6 @@ func (c *convoyStore) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 			<-c.gate
 		})
 	}
-
-	return c.fakeStore.ReadPolicy(ctx)
 }
 
 // Test_snapshotEngine_syncReloadDedup pins the sync-reload dedup semantics:
