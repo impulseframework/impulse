@@ -195,7 +195,7 @@ func (c *client) resolveVirtualPublished(res *resourceInfo, tables map[string]st
 			return err
 		}
 		if read {
-			res.publishWarnings = append(res.publishWarnings, changedByWarnings(res.Name(), res.changedBy, derived, declared)...)
+			res.publishWarnings = append(res.publishWarnings, changedByWarnings(res.Name(), res.changedBy, derived, declared, len(methods) > 1)...)
 		}
 		res.published = publishedSetOf(res.RowsOf, declared)
 
@@ -267,15 +267,17 @@ func appendNew(list []string, names ...string) []string {
 // changedByWarnings compares a virtual resource's declaration with what its query
 // names: a difference either way is one warning, since the declaration is what is
 // published and its author should see what it departs from. written is the declaration
-// as written, derived and declared the two sets in the schema's spelling.
-func changedByWarnings(structName string, written, derived, declared []string) []Warning {
+// as written, derived and declared the two sets in the schema's spelling. wholeListQuery
+// says derived is the reading of the resource's two queries together (Subquery and
+// WholeListSubquery).
+func changedByWarnings(structName string, written, derived, declared []string, wholeListQuery bool) []Warning {
 	undeclared := difference(derived, declared)
 	unread := difference(declared, derived)
 	if len(undeclared) == 0 && len(unread) == 0 {
 		return nil
 	}
 
-	return []Warning{ChangedByWarning{Resource: structName, Declared: written, Undeclared: undeclared, Unread: unread}}
+	return []Warning{ChangedByWarning{Resource: structName, Declared: written, Undeclared: undeclared, Unread: unread, WholeListQuery: wholeListQuery}}
 }
 
 // resolveComputedPublished resolves one computed resource: its declaration alone, the

@@ -163,6 +163,7 @@ func TestWholeListQuery_published(t *testing.T) {
 		name         string
 		structName   string
 		want         *publishedSet
+		wantValues   []Warning
 		wantWarnings []string
 		wantErr      string
 	}{
@@ -180,7 +181,18 @@ func TestWholeListQuery_published(t *testing.T) {
 			name:         "a declaration is compared with both queries together",
 			structName:   "WholeDeclared",
 			want:         &publishedSet{Tables: []string{"Docks", "Visits"}},
-			wantWarnings: []string{"WholeDeclared publishes its changes from @changedBy(Docks, Visits), which differs from what the query behind Subquery names: the query names Berths, which the declaration leaves out"},
+			wantValues:   []Warning{ChangedByWarning{Resource: "WholeDeclared", Declared: []string{"Docks", "Visits"}, Undeclared: []string{"Berths"}, Unread: []string{"Visits"}, WholeListQuery: true}},
+			wantWarnings: []string{"WholeDeclared publishes its changes from @changedBy(Docks, Visits), which differs from what the queries behind Subquery and WholeListSubquery name between them: the queries name Berths, which the declaration leaves out; the declaration names Visits, which neither query does"},
+		},
+		{
+			name:       "a declaration of what the two queries read between them is taken without a word",
+			structName: "WholeCovered",
+			want:       &publishedSet{Tables: []string{"Berths", "Docks"}},
+		},
+		{
+			name:       "a declaration beside a whole-list query built at run time is taken without a word",
+			structName: "WholeRunTimeDeclared",
+			want:       &publishedSet{Tables: []string{"Docks", "Visits"}},
 		},
 	}
 
@@ -204,12 +216,55 @@ func TestWholeListQuery_published(t *testing.T) {
 			if diff := cmp.Diff(tt.want, res.published, cmp.AllowUnexported(publishedSet{})); diff != "" {
 				t.Errorf("published set mismatch (-want +got):\n%s", diff)
 			}
+			if tt.wantValues != nil {
+				if diff := cmp.Diff(tt.wantValues, res.publishWarnings); diff != "" {
+					t.Errorf("warning values mismatch (-want +got):\n%s", diff)
+				}
+			}
 			var warnings []string
 			for _, warning := range res.publishWarnings {
 				warnings = append(warnings, warning.String())
 			}
 			if diff := cmp.Diff(tt.wantWarnings, warnings); diff != "" {
 				t.Errorf("warnings mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestWholeListQuery_changedByWarningLine pins the line of the @changedBy warning of a view
+// that gives a whole-list query: it names both queries, either finding left out where it
+// is empty.
+func TestWholeListQuery_changedByWarningLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		warning ChangedByWarning
+		want    string
+	}{
+		{
+			name:    "both findings",
+			warning: ChangedByWarning{Resource: "Extra", Declared: []string{"Berths", "Visits"}, Undeclared: []string{"Docks"}, Unread: []string{"Visits"}, WholeListQuery: true},
+			want:    "Extra publishes its changes from @changedBy(Berths, Visits), which differs from what the queries behind Subquery and WholeListSubquery name between them: the queries name Docks, which the declaration leaves out; the declaration names Visits, which neither query does",
+		},
+		{
+			name:    "a table the declaration leaves out alone",
+			warning: ChangedByWarning{Resource: "Extra", Declared: []string{"Berths"}, Undeclared: []string{"Docks"}, WholeListQuery: true},
+			want:    "Extra publishes its changes from @changedBy(Berths), which differs from what the queries behind Subquery and WholeListSubquery name between them: the queries name Docks, which the declaration leaves out",
+		},
+		{
+			name:    "a declared table neither query names alone",
+			warning: ChangedByWarning{Resource: "Extra", Declared: []string{"Berths", "Docks", "Visits"}, Unread: []string{"Visits"}, WholeListQuery: true},
+			want:    "Extra publishes its changes from @changedBy(Berths, Docks, Visits), which differs from what the queries behind Subquery and WholeListSubquery name between them: the declaration names Visits, which neither query does",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.warning.String(); got != tt.want {
+				t.Errorf("String() =\n%s\nwant\n%s", got, tt.want)
 			}
 		})
 	}

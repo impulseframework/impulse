@@ -38,6 +38,10 @@ const crowdedSubquery = "SELECT d.Id, (SELECT COUNT(*) FROM Visits v WHERE v.Ber
 // query of a row at a time does not.
 const crowdedWholeList = "SELECT d.Id, COALESCE(c.Visits, 0) AS Visits, d.Name FROM Docks d LEFT JOIN (SELECT b.DockId, COUNT(*) AS Visits FROM Visits v JOIN Berths b ON b.DockId = v.BerthDockId GROUP BY b.DockId) c ON c.DockId = d.Id"
 
+// berthsWholeList is a whole-list query over Docks and Berths, the docks' berths counted
+// at once: beside a query over Docks alone, Berths is read by the whole-list query alone.
+const berthsWholeList = "SELECT d.Id, COUNT(b.Slot) AS Visits FROM Docks d LEFT JOIN Berths b ON b.DockId = d.Id GROUP BY d.Id"
+
 type (
 	// Berth is the table the roster carries, keyed by dock and slot.
 	Berth struct {
@@ -267,12 +271,37 @@ type (
 		Visits int64 `spanner:"Visits"`
 	}
 
-	// WholeDeclared declares Docks and Visits, and its whole-list query reads Berths too:
-	// the declaration is published, with a warning naming Berths.
+	// WholeDeclared declares Docks and Visits, its query reads Docks and its whole-list
+	// query Docks and Berths: the declaration is published, with a warning naming Berths,
+	// which the declaration leaves out, and Visits, which neither query reads.
 	//
 	// @virtual
 	// @changedBy(Docks, Visits)
 	WholeDeclared struct {
+		// @primarykey
+		ID impulse.UUID `spanner:"Id" index:"true"`
+		// @wholeListQuery
+		Visits int64 `spanner:"Visits"`
+	}
+
+	// WholeCovered declares Docks and Berths, the tables its two queries read between them,
+	// Berths read by the whole-list query alone: the declaration, with no warning.
+	//
+	// @virtual
+	// @changedBy(Docks, Berths)
+	WholeCovered struct {
+		// @primarykey
+		ID impulse.UUID `spanner:"Id" index:"true"`
+		// @wholeListQuery
+		Visits int64 `spanner:"Visits"`
+	}
+
+	// WholeRunTimeDeclared builds its whole-list query when asked and declares what its
+	// two queries read: the declaration, with no warning and no refusal.
+	//
+	// @virtual
+	// @changedBy(Docks, Visits)
+	WholeRunTimeDeclared struct {
 		// @primarykey
 		ID impulse.UUID `spanner:"Id" index:"true"`
 		// @wholeListQuery
@@ -385,7 +414,27 @@ func (WholeDeclared) Subquery() (query string, params map[string]any) {
 	return literalSubquery, nil
 }
 
-// WholeListSubquery provides the docks with every dock's visits counted at once.
+// WholeListSubquery provides the docks with their berths counted at once.
 func (WholeDeclared) WholeListSubquery() (query string, params map[string]any) {
-	return crowdedWholeList, nil
+	return berthsWholeList, nil
+}
+
+// Subquery provides a projection over Docks.
+func (WholeCovered) Subquery() (query string, params map[string]any) {
+	return literalSubquery, nil
+}
+
+// WholeListSubquery provides the docks with their berths counted at once.
+func (WholeCovered) WholeListSubquery() (query string, params map[string]any) {
+	return berthsWholeList, nil
+}
+
+// Subquery provides a projection over Docks.
+func (WholeRunTimeDeclared) Subquery() (query string, params map[string]any) {
+	return literalSubquery, nil
+}
+
+// WholeListSubquery builds its projection when asked.
+func (WholeRunTimeDeclared) WholeListSubquery() (query string, params map[string]any) {
+	return fmt.Sprintf("SELECT Id FROM %s", "Visits"), nil
 }

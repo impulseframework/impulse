@@ -3110,16 +3110,17 @@ it, so a renamed or dropped table fails to compile there; the handler package's
 `zz_gen_live_derivations.go` is the assembly, `liveDerivations`, which imports those
 packages and merges their values (`live.Merge`) into the one value every publish expands
 its writes with (`live.Publish`, `Derivations.Expand`). A virtual resource's set is read
-off the embedded query behind its `Subquery` method with memefish's lexer, never its
-parser, so a Spanner feature the parser has not learned does not stop generation: the
+off the embedded query behind its `Subquery` method, and off the one behind
+`WholeListSubquery` as well where the resource gives a whole-list query
+(`@wholeListQuery`), with memefish's lexer, never its parser, so a Spanner feature the parser has not learned does not stop generation: the
 names in table positions, after `FROM`, `JOIN` and the commas of a `FROM` list, with a
 `WITH` name in scope from the end of its own body, so a CTE named like a table shadows the
 table after its body and not inside it, and functions, subqueries, hints and aliases
 passed over. A name in a table position that is neither a table nor a CTE in scope, a
 recursive `WITH`, and a text the lexer refuses each refuse generation, naming the place;
 `@changedBy` on the resource replaces the reading and is the way out, and a declaration
-that differs from what the query names is a warning naming both sides, not a refusal. A
-computed resource's set is its declaration alone (section 1). A table whose rows the
+that differs from what the query names, or from what the two queries name between them
+where there are two, is a warning naming both sides, not a refusal. A computed resource's set is its declaration alone (section 1). A table whose rows the
 resource carries one to one under the same key (`@rowsOf`, the root) reaches it exactly as
 the table itself is reached: a row document under the same key to the row's subscribers
 and a list document to the list's subscribers in the write's domain. Any other table it
