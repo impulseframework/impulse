@@ -11,7 +11,8 @@ import (
 // The sort-filter query of a view: the fields a view marks @usesSortFilterQuery, the
 // kinds and the fields that may not carry the mark, the mark and the SortFilterSubquery
 // method held to each other, the tables of both queries read for the view's live pages,
-// and the generated SortFilterQueryFields.
+// the generated SortFilterQueryFields, and the generated line that holds the view to the
+// library's interface.
 
 // fixtureSortFilterView builds a virtual resource from its fixture struct as extraction
 // would, the @changedBy declared and the @usesSortFilterQuery marks recorded.
@@ -303,5 +304,43 @@ func (Crowded) SortFilterQueryFields() []accesstypes.Field {
 	}
 	if strings.Contains(string(output), "SortFilterQueryFields") {
 		t.Errorf("rendered Literal =\n%s\nwant no SortFilterQueryFields", output)
+	}
+}
+
+// TestSortFilterQuery_generatedAssertion pins the generated line that holds a view that
+// marks a field to resource.SortFilterSubqueryer, with its comment, written once, and
+// no such line on a view that marks none.
+func TestSortFilterQuery_generatedAssertion(t *testing.T) {
+	t.Parallel()
+
+	loaded, parsed := loadFixturePackage(t, "changedbyfixture")
+	structs := fixtureStructs(parsed)
+	r := &resourceGenerator{client: changedByClient(loaded)}
+
+	const (
+		line = `var _ resource.SortFilterSubqueryer = Crowded{}`
+		want = `// The view gives its sort-filter query the way the library reads it: SortFilterSubquery
+// on the view's value, with the signature of resource.SortFilterSubqueryer. A build that
+// fails on this line has the method written another way, with a pointer receiver or
+// another signature: correct the method.
+` + line
+	)
+	output, err := r.generateTemplateOutput("resourceFileTemplate", resourceFileTemplate, &resourceFileData{Source: "fixture", Package: "resources", Resource: fixtureSortFilterView(t, structs, "Crowded")})
+	if err != nil {
+		t.Fatalf("generateTemplateOutput(Crowded) error = %v", err)
+	}
+	if !strings.Contains(string(output), want) {
+		t.Errorf("rendered Crowded =\n%s\nwant it to contain:\n%s", output, want)
+	}
+	if got := strings.Count(string(output), line); got != 1 {
+		t.Errorf("rendered Crowded holds %q %d times, want 1", line, got)
+	}
+
+	output, err = r.generateTemplateOutput("resourceFileTemplate", resourceFileTemplate, &resourceFileData{Source: "fixture", Package: "resources", Resource: fixtureSortFilterView(t, structs, "Literal")})
+	if err != nil {
+		t.Fatalf("generateTemplateOutput(Literal) error = %v", err)
+	}
+	if strings.Contains(string(output), "SortFilterSubqueryer") {
+		t.Errorf("rendered Literal =\n%s\nwant no SortFilterSubqueryer", output)
 	}
 }

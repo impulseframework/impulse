@@ -101,8 +101,11 @@ type NameSubqueryer interface {
 // the check a method makes of the row it names, a name read from the view, a row a
 // write names, and a statement that only returns the column. Within one answer the
 // order, the filter and the cells come from the one query read. The view's generated
-// SortFilterQueryFields names the marked fields. The two queries must answer the same;
-// nothing checks it but the application's own tests.
+// SortFilterQueryFields names the marked fields. The same file holds the view to this
+// interface with a line the compiler checks, so a SortFilterSubquery the library could
+// not call, one written with a pointer receiver or with another signature, fails to
+// compile. The two queries must answer the same; nothing checks it but the application's
+// own tests.
 type SortFilterSubqueryer interface {
 	View
 	SortFilterSubquery() (query string, params map[string]any)
