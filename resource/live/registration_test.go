@@ -441,3 +441,76 @@ func TestRegistration_ReadFailed(t *testing.T) {
 		})
 	}
 }
+
+// TestFake_Renew_rows pins that a renewal extends a row's subscription and never makes
+// one: a held row is extended, an expired one still in the record among them; a row never
+// registered, and one registered and then taken back, are refused with ErrNotRegistered
+// and written nowhere; a list is written whether or not the record held it.
+func TestFake_Renew_rows(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	held := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Expiry: at}
+	expired := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s2", Expiry: at.Add(-time.Hour)}
+	taken := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s3", Expiry: at}
+	never := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s4", Expiry: at}
+	list := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil", Expiry: at}
+
+	fake := NewFake()
+	if err := fake.Register(t.Context(), []Subscription{held, expired, taken}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+	if err := fake.Unregister(t.Context(), taken); err != nil {
+		t.Fatalf("Unregister() error = %v", err)
+	}
+	renewed := at.Add(SubscriptionTTL)
+	subs := []Subscription{held, never, taken, list, expired}
+	for i := range subs {
+		subs[i].Expiry = renewed
+	}
+
+	refused, err := fake.Renew(t.Context(), subs)
+	if err != nil {
+		t.Fatalf("Renew() error = %v", err)
+	}
+	refusedKeys := make([]string, 0, len(refused))
+	for i := range refused {
+		if !errors.Is(refused[i].Err, ErrNotRegistered) {
+			t.Errorf("Renew() refused %s with %v, want ErrNotRegistered", refused[i].Subscription.Key, refused[i].Err)
+		}
+		refusedKeys = append(refusedKeys, refused[i].Subscription.Key)
+	}
+	if diff := cmp.Diff([]string{"s4", "s3"}, refusedKeys); diff != "" {
+		t.Errorf("Renew() refused mismatch (-want +got):\n%s", diff)
+	}
+	want := []Subscription{
+		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Expiry: renewed},
+		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s2", Expiry: renewed},
+		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil", Expiry: renewed},
+	}
+	sortSubscriptions(want)
+	if diff := cmp.Diff(want, fake.Subscriptions()); diff != "" {
+		t.Errorf("Subscriptions() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestRenewHandler_notRegisteredLogsNothing pins that a row the record does not hold is
+// dropped from a renewal with nothing logged: it is the ordinary answer for a row whose
+// read was answered that it is not there, whose tab left, or whose subscription ran out.
+func TestRenewHandler_notRegisteredLogsNothing(t *testing.T) { //nolint:paralleltest // it takes the standard log, as a parallel test of the package does: run before the parallel tests, it alone writes there
+	logged := takeStandardLog(t)
+	fake := NewFake()
+	handler := RenewHandler(fake, permissionsFor(&grantTable{decisions: digest}))
+	body := `{"tab":"tab-quiet","subscriptions":[{"resource":"Ships","domain":"anvil"},{"resource":"Ships","key":"s1","domain":"anvil"}]}`
+	req := httptest.NewRequestWithContext(withSession(t.Context(), crewAuth, "dispatcher"), http.MethodPost, "/api/live/renew", strings.NewReader(body))
+	rr := httptest.NewRecorder()
+
+	handler.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(logged.String(), "tab-quiet") {
+		t.Errorf("the log =\n%s\nwant no line for tab-quiet: a row the record does not hold is dropped quietly", logged.String())
+	}
+}

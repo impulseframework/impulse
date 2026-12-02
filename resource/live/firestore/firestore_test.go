@@ -194,6 +194,110 @@ func TestService_renewExtendsExpiry(t *testing.T) {
 	}
 }
 
+// TestService_renewRow pins that a renewal extends a row's document and never makes one:
+// a registered row's expiry moves; a row the record never held is answered as one
+// refusal with live.ErrNotRegistered, no error, and nothing written, which shows the store
+// refuses an update of a document that is not there; a list is written whether or not
+// the record held it; and in one renewal of a held row, a row not held and a list, the
+// one refusal stops neither of the other two.
+func TestService_renewRow(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	renewed := now.Add(live.SubscriptionTTL)
+	row := func(key string) live.Subscription {
+		return live.Subscription{Principal: "p1", Tab: "t1", Key: key}
+	}
+	list := live.Subscription{Principal: "p1", Tab: "t1", Domain: "anvil"}
+
+	tests := []struct {
+		name        string
+		held        []live.Subscription
+		renew       []live.Subscription
+		wantRefused []string // the keys refused, each with live.ErrNotRegistered
+		want        []live.Subscription
+	}{
+		{
+			name:  "a registered row's renewal moves its expiry",
+			held:  []live.Subscription{row("k1")},
+			renew: []live.Subscription{row("k1")},
+			want:  []live.Subscription{row("k1")},
+		},
+		{
+			name:        "a row the record never held is refused with ErrNotRegistered and written nowhere",
+			renew:       []live.Subscription{row("k1")},
+			wantRefused: []string{"k1"},
+		},
+		{
+			name:  "a list the record never held is written",
+			renew: []live.Subscription{list},
+			want:  []live.Subscription{list},
+		},
+		{
+			name:        "a held row, a row not held and a list: the one refusal, and the other two written",
+			held:        []live.Subscription{row("k1")},
+			renew:       []live.Subscription{row("k1"), row("k2"), list},
+			wantRefused: []string{"k2"},
+			want:        []live.Subscription{row("k1"), list},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := newService(t, fixedClock(now))
+			res := resourceFor(t)
+			who := principalFor(t, "p1")
+			mine := func(subs []live.Subscription, expiry time.Time) []live.Subscription {
+				out := make([]live.Subscription, 0, len(subs))
+				for _, sub := range subs {
+					sub.Principal, sub.Resource, sub.Expiry = who, res, expiry
+					out = append(out, sub)
+				}
+
+				return out
+			}
+			if len(tt.held) > 0 {
+				register(t, svc, now, mine(tt.held, now.Add(time.Minute))...)
+			}
+
+			refused, err := svc.Renew(t.Context(), mine(tt.renew, renewed))
+			if err != nil {
+				t.Fatalf("Renew() error = %v, want the refusals answered one by one", err)
+			}
+			refusedKeys := make([]string, 0, len(refused))
+			for i := range refused {
+				if !errors.Is(refused[i].Err, live.ErrNotRegistered) {
+					t.Errorf("Renew() refused %s with %v, want live.ErrNotRegistered", refused[i].Subscription.Key, refused[i].Err)
+				}
+				refusedKeys = append(refusedKeys, refused[i].Subscription.Key)
+			}
+			if diff := cmp.Diff(tt.wantRefused, refusedKeys, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("Renew() refused mismatch (-want +got):\n%s", diff)
+			}
+
+			got, err := svc.SubscribersOfResource(t.Context(), res)
+			if err != nil {
+				t.Fatalf("SubscribersOfResource() error = %v", err)
+			}
+			byKey := cmpopts.SortSlices(func(a, b live.Subscription) bool {
+				return a.Key+"|"+string(a.Domain) < b.Key+"|"+string(b.Domain)
+			})
+			if diff := cmp.Diff(mine(tt.want, renewed), got, byKey, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("the record after the renewal mismatch (-want +got):\n%s", diff)
+			}
+			stored, err := livefirestore.StoredSubscriptions(t.Context(), svc, who)
+			if err != nil {
+				t.Fatalf("StoredSubscriptions() error = %v", err)
+			}
+			if stored != len(tt.want) {
+				t.Errorf("the record holds %d documents, want %d", stored, len(tt.want))
+			}
+		})
+	}
+}
+
 func TestService_unsubscribe(t *testing.T) {
 	t.Parallel()
 

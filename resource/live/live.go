@@ -18,9 +18,9 @@
 // id and the documents that went into the caller's own change set (ChangesHeader), so
 // the tab that wrote fetches at once and knows its own change when the change set
 // reports it. Subscriptions expire unless the tab renews them through the renew
-// route, where the server re-checks each against the user's grants; a tab
-// unsubscribes when it leaves, and a logout unsubscribes everything and revokes the
-// browser's identity.
+// route, where the server re-checks each against the user's grants and extends a row's
+// only where the record still holds it; a tab unsubscribes when it leaves, and a logout
+// unsubscribes everything and revokes the browser's identity.
 //
 // A subscription and a change set belong to a principal id (PrincipalID): the name of the
 // auth the request came through, the separator "|", and the session principal's user name

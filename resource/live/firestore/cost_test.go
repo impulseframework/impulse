@@ -2,6 +2,7 @@ package firestore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -190,6 +191,35 @@ func TestService_cost(t *testing.T) {
 				})
 			},
 			want:       storeCost{Written: 3},
+			wantStored: 4,
+		},
+		{
+			name: "a row is renewed: its one document is written again, nothing is read",
+			run: func(ctx context.Context) error {
+				renewed := engineerRow
+				renewed.Expiry = expiry.Add(live.RenewInterval)
+
+				return renew(ctx, renewed)
+			},
+			want:       storeCost{Written: 1},
+			wantStored: 4,
+		},
+		{
+			name: "a row the record does not hold is renewed: one write is sent, nothing is read, nothing is stored",
+			run: func(ctx context.Context) error {
+				unheld := engineerRow
+				unheld.Key = "never-read"
+				refused, err := svc.Renew(ctx, []live.Subscription{unheld})
+				if err != nil {
+					return fmt.Errorf("Renew(): %w", err)
+				}
+				if len(refused) != 1 || !errors.Is(refused[0].Err, live.ErrNotRegistered) {
+					return fmt.Errorf("Renew() refused %+v, want the row alone, as not registered", refused)
+				}
+
+				return nil
+			},
+			want:       storeCost{Written: 1},
 			wantStored: 4,
 		},
 		{

@@ -48,6 +48,11 @@ that document's own, and a document that was only sent beside it is written. A d
 that failed for any other reason, the database out of reach among them, fails the write
 as a whole, and the tab renews again.
 
+A renewal sets a list's document, there or not, and updates a row's: the `expiry` field
+alone, which the store refuses for a document that is not there. The renewal drops that
+row (`live.ErrNotRegistered`). So only a read that answered the row writes a row's
+document, and a renewal keeps it alive.
+
 `users/{uid}/changes/{id}` is a user's change set; `uid` is the principal id
 (`live.PrincipalID`), the auth's name and the user name joined by `|`, such as
 `crew|alice`. The id is

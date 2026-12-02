@@ -272,7 +272,9 @@ func TestLivePages_leaveAndLogout(t *testing.T) {
 
 // TestLivePages_renewRechecksGrants pins the renewal: the subscriptions the grants still
 // cover are kept with a fresh expiry, a row of a domain-scoped resource re-checked in the
-// domain it was read in, and one the grants do not cover is dropped, never refused.
+// domain it was read in, and one the grants do not cover is dropped, never refused. A row
+// is kept only where a read registered it: the Heron, which the tab read live, is kept,
+// and a ship's id the tab never read is dropped and written nowhere.
 func TestLivePages_renewRechecksGrants(t *testing.T) {
 	t.Parallel()
 
@@ -283,9 +285,16 @@ func TestLivePages_renewRechecksGrants(t *testing.T) {
 	}
 	fake := live.NewFake()
 	h := newTestAppWithLive(db, grants{accesstypes.List: {"Ships"}, accesstypes.Read: {"Ships"}}, fake)
+	unread, err := impulse.NewUUID()
+	if err != nil {
+		t.Fatalf("impulse.NewUUID: %v", err)
+	}
 
-	body := fmt.Sprintf(`{"tab":%q,"subscriptions":[{"resource":"Ships","domain":%q},{"resource":"Ships","key":%q,"domain":%q},{"resource":"Refits","domain":%q}]}`,
-		liveTabAnvil, anvil, shipPatientHeronID, anvil, anvil)
+	read := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodGet, versioned(sectorPath(anvil, "ships/"+shipPatientHeronID), liveSeed), "", liveHeaders(liveTabAnvil))
+	assertStatus(t, read.Code, http.StatusOK, read.Body.Bytes())
+
+	body := fmt.Sprintf(`{"tab":%q,"subscriptions":[{"resource":"Ships","domain":%q},{"resource":"Ships","key":%q,"domain":%q},{"resource":"Ships","key":%q,"domain":%q},{"resource":"Refits","domain":%q}]}`,
+		liveTabAnvil, anvil, shipPatientHeronID, anvil, unread, anvil, anvil)
 	rr := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodPost, consoleAPI+"/"+live.RenewRoute, body, liveHeaders(liveTabAnvil))
 	assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
 
@@ -294,7 +303,7 @@ func TestLivePages_renewRechecksGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantKept := []live.SubscriptionRequest{{Resource: "Ships", Domain: anvil}, {Resource: "Ships", Key: shipPatientHeronID, Domain: anvil}}
-	wantDropped := []live.SubscriptionRequest{{Resource: "Refits", Domain: anvil}}
+	wantDropped := []live.SubscriptionRequest{{Resource: "Refits", Domain: anvil}, {Resource: "Ships", Key: unread.String(), Domain: anvil}}
 	if !slices.Equal(renewed.Kept, wantKept) {
 		t.Errorf("kept = %v, want %v", renewed.Kept, wantKept)
 	}
@@ -697,6 +706,23 @@ func TestLivePages_rowNotThere(t *testing.T) {
 		}
 		holds("after "+tt.name, board)
 	}
+
+	// The tab renews naming the board and both rows: the record holds neither row, so the
+	// renewal drops both and writes neither.
+	renewal := fmt.Sprintf(`{"tab":%q,"subscriptions":[{"resource":"Ships","domain":%q},{"resource":"Ships","key":%q,"domain":%q},{"resource":"Ships","key":%q,"domain":%q}]}`,
+		liveTabAnvil, anvil, nowhere, anvil, shipPatientHeronID, bastion)
+	renew := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodPost, consoleAPI+"/"+live.RenewRoute, renewal, liveHeaders(liveTabAnvil))
+	assertStatus(t, renew.Code, http.StatusOK, renew.Body.Bytes())
+	var renewed live.RenewResponse
+	if err := decodeJSON(renew.Body.Bytes(), &renewed); err != nil {
+		t.Fatal(err)
+	}
+	wantKept := []live.SubscriptionRequest{{Resource: "Ships", Domain: anvil}}
+	wantDropped := []live.SubscriptionRequest{{Resource: "Ships", Key: nowhere.String(), Domain: anvil}, {Resource: "Ships", Key: shipPatientHeronID, Domain: bastion}}
+	if !slices.Equal(renewed.Kept, wantKept) || !slices.Equal(renewed.Dropped, wantDropped) {
+		t.Errorf("the renewal kept %v and dropped %v, want %v and %v", renewed.Kept, renewed.Dropped, wantKept, wantDropped)
+	}
+	holds("after the renewal", board)
 
 	for _, transition := range []string{"start-flight-test", "pass-flight-test"} {
 		status, body := doRequestAs(t, h, liveEngineer, http.MethodPost, sectorPath(anvil, transition), fmt.Sprintf(`{"refitId":%q}`, refitHeronID))

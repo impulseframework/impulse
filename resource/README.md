@@ -3233,7 +3233,11 @@ do not know is dropped, never refused, while a subscription whose `resource` hol
 is refused with 400: a resource's own name holds none. A row subscription of a
 domain-scoped resource
 sends the domain the row was read in, or its re-check runs in the global scope, where a
-domain-scoped resource holds no grant, and the subscription is dropped. Revocation
+domain-scoped resource holds no grant, and the subscription is dropped. A renewal extends
+a row's subscription and never makes one: a row the record does not hold (its read was
+answered that the row is not there, its tab left, or it ran out and was deleted) is
+dropped, and only a read that answers the row registers it again. A list is written
+whether or not the record held it. Revocation
 therefore ends a subscription at the next renewal, and the refetch is refused meanwhile;
 the publisher never checks permission. A page sends `unsubscribe {tab}` best effort as it
 leaves; a logout sends `{tab, all: true}`, which deletes every subscription of the

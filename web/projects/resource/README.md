@@ -433,9 +433,11 @@ subscribes nothing either: the server takes the row's subscription back as it an
 then leaves that row out of its renewals until a live read answers it. The tab
 renews its subscriptions every two minutes (at most a thousand in one renewal, the server's
 limit), the server re-checking each against the permission digest, so a revoked grant ends a
-subscription at the next renewal and the refetch is refused meanwhile. A row the renewal did not
-keep is read again once: the read registers it again where it answers the row, and a row that
-is refused or not there stays out of the renewals. The answer is cacheable by the browser for
+subscription at the next renewal and the refetch is refused meanwhile. A renewal keeps a row's
+subscription alive and never makes one: only a read that answered the row does. A row the
+renewal did not keep is read again once: the read registers it again where it answers the row,
+and a row that is refused or not there stays out of the renewals. The answer is cacheable by
+the browser for
 five minutes, keyed by a version the client carries in the URL: a seed the tab minted, then
 the timestamp of the last change seen for that row or list. A change the server publishes
 reaches the tab through a change feed, one listener per tab over the user's own change set,

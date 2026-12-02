@@ -61,7 +61,10 @@ func TestRenewHandler(t *testing.T) {
 	tests := []struct {
 		name string
 		// user is the session's user name through the crew auth, dispatcher when empty.
-		user       string
+		user string
+		// held is what the record holds before the renewal: the rows the tab's reads
+		// registered.
+		held       []Subscription
 		body       string
 		wantStatus int
 		wantKept   []SubscriptionRequest
@@ -71,6 +74,7 @@ func TestRenewHandler(t *testing.T) {
 	}{
 		{
 			name: "kept subscriptions are written with a fresh expiry, dropped ones echoed",
+			held: []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Expiry: time.Now().Add(time.Minute)}},
 			body: `{"tab":"tab-1","subscriptions":[
 				{"resource":"Ships","domain":"anvil"},
 				{"resource":"Ships","key":"s1","domain":"anvil"},
@@ -95,6 +99,16 @@ func TestRenewHandler(t *testing.T) {
 				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1"},
 				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil"},
 			},
+		},
+		{
+			name: "a row the record does not hold is dropped and written nowhere: a renewal extends a row's subscription and never makes one",
+			body: `{"tab":"tab-unheld","subscriptions":[
+				{"resource":"Ships","domain":"anvil"},
+				{"resource":"Ships","key":"s1","domain":"anvil"}]}`,
+			wantStatus: http.StatusOK,
+			wantKept:   []SubscriptionRequest{{Resource: "Ships", Domain: "anvil"}},
+			wantDrop:   []SubscriptionRequest{{Resource: "Ships", Key: "s1", Domain: "anvil"}},
+			wantSubs:   []Subscription{{Principal: "crew|dispatcher", Tab: "tab-unheld", Resource: "Ships", Domain: "anvil"}},
 		},
 		{
 			name:       "a row subscription without its domain is re-checked in the global scope, where a domain-scoped resource has no grant",
@@ -128,6 +142,9 @@ func TestRenewHandler(t *testing.T) {
 			t.Parallel()
 
 			fake := NewFake()
+			if err := fake.Register(t.Context(), tt.held); err != nil {
+				t.Fatalf("Register() error = %v", err)
+			}
 			handler := RenewHandler(fake, permissionsFor(&grantTable{decisions: digest}))
 			user := "dispatcher"
 			if tt.user != "" {
