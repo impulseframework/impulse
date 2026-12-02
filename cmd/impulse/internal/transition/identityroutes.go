@@ -139,16 +139,11 @@ func dropIdentityRoutes(text string) (edited string, drop identityDrop) {
 	if len(drop.taken) == 0 {
 		return original, drop
 	}
-	// What the removed text named, until nothing removed names anything more. A call that
-	// was left still uses its name, which dropUnusedName does not count as a use where the
-	// ... of a spread stands before it.
+	// What the removed text named, until nothing removed names anything more.
 	for len(removed) > 0 {
 		words := tsWordRE.FindAllString(removed[0], -1)
 		removed = removed[1:]
 		for _, word := range words {
-			if left[word] {
-				continue
-			}
 			var more string
 			text, more = dropUnusedName(text, word)
 			if more != "" {
@@ -384,11 +379,12 @@ func tsCommentAbove(text string, start int) int {
 }
 
 // dropUnusedName removes the declaration of a name nothing in the file uses any longer:
-// its place in a named import, or the constant it names at the top of the file. Returns
-// the file and the text of a removed constant, which may have been the only use of
-// other names.
+// its place in a named import, or the constant it names at the top of the file. A spread
+// of the name (...name) is a use of it; a property of that name on another value
+// (page.name) is not. Returns the file and the text of a removed constant, which may have
+// been the only use of other names.
 func dropUnusedName(text, name string) (edited, removed string) {
-	word := regexp.MustCompile(`(^|[^A-Za-z0-9_$.])` + regexp.QuoteMeta(name) + `($|[^A-Za-z0-9_$])`)
+	word := regexp.MustCompile(`(^|[^A-Za-z0-9_$.]|\.\.\.)` + regexp.QuoteMeta(name) + `($|[^A-Za-z0-9_$])`)
 	uses := word.FindAllStringSubmatchIndex(text, -1)
 	if len(uses) != 1 {
 		return text, ""

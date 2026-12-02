@@ -442,6 +442,24 @@ export const routes = [
 `,
 			drop: identityDrop{taken: []string{"identityRoutes"}},
 		},
+		{
+			name: "a name a removed comment names stays where a spread still uses it",
+			text: `import { identityRoutes, otherRoutes } from '@impulseframework/resource-angular/identity-pages';
+
+export const routes = [
+  // The staff's accounts, ahead of otherRoutes.
+  ...identityRoutes(api, meta, { auth: 'Staff', scope: 'global' }),
+  ...otherRoutes(api),
+];
+`,
+			want: `import { otherRoutes } from '@impulseframework/resource-angular/identity-pages';
+
+export const routes = [
+  ...otherRoutes(api),
+];
+`,
+			drop: identityDrop{taken: []string{"identityRoutes"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
