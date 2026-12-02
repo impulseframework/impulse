@@ -4,8 +4,11 @@
 -- row: Pilots); ranks, an enumeration table (Ranks); sailors, which belong to no harbor and
 -- are listed for each harbor, as a tenant's people are accounts (Sailors); and voyages,
 -- each of a harbor, which point at a ship by its key and by its code, at a pilot, at a
--- rank and at a sailor, their captain (Voyages). No table has a foreign key, so a ship a
--- voyage points at can be deleted. Names are the fixture's own.
+-- rank and at a sailor, their captain (Voyages); charts, which belong to no harbor and each
+-- name the sailor whose own it is, a table whose rows each belong to one account (Charts);
+-- and passages, each of a harbor, which point at a chart and at a ship (Passages). No table
+-- has a foreign key, so a ship a voyage points at can be deleted. Names are the fixture's
+-- own.
 
 CREATE TABLE DataChangeEvents (
   TableName STRING(MAX) NOT NULL,
@@ -49,6 +52,19 @@ CREATE TABLE Ranks (
 CREATE TABLE Sailors (
   Id STRING(36) NOT NULL,
   Username STRING(MAX) NOT NULL,
+) PRIMARY KEY (Id);
+
+CREATE TABLE Charts (
+  Id STRING(36) NOT NULL,
+  SailorId STRING(36),
+  Title STRING(MAX),
+) PRIMARY KEY (Id);
+
+CREATE TABLE Passages (
+  Id STRING(36) NOT NULL,
+  HarborId STRING(36) NOT NULL,
+  ChartId STRING(36),
+  ShipId STRING(36),
 ) PRIMARY KEY (Id);
 
 CREATE TABLE Voyages (

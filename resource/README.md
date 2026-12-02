@@ -7089,7 +7089,12 @@ write's own transaction: a write that changes such a field makes one more read, 
 write that changes none makes none. A row that belongs to a tenant is looked up in the
 tenant of the row being written, so a pointer into another tenant keeps no name. Where the
 pointed-to resource declares no name, or no one row is found, the record keeps the id
-alone. A delete's record keeps the name of every row the deleted row pointed at.
+alone. A delete's record keeps the name of every row the deleted row pointed at. Where the
+row pointed at is a row of a table whose rows each belong to one account (section 27), the
+record keeps the account the row belonged to beside its name (`OldNameAccount` and
+`NewNameAccount`), read by the same statement as the name. A record's history never
+answers the account: it is how the history knows whose row a name was. A record that
+points at no such row keeps neither.
 
 **A field that picks from a view.** A view's name is worked out by the view's query, which
 a write does not run. So where a field's picker lists a view (`@enumerate` of a `@virtual`
@@ -7180,18 +7185,24 @@ record's change records, newest first: `{"changes": [{"at", "sequence", "operati
 who made it, as the sentence above. `oldName` and `newName` are the names the record kept
 for a field that points at another row (above), each left out where there is none. They
 are answered to a caller who may list the pointed-to resource's names, as a list would
-show them: the `List` grant on its name field, with no condition. Anyone else is answered
-the ids alone. For a field that picks from a view, the grant is on what was kept. A
-person's username is answered to a caller granted `List` on the `username` of the tenant's
-list of its people, and a group's name to a caller granted `List` on the `name` of the
-tenant's list of its groups, each in the request's tenant and with no condition; a grant
-on the people list's `displayName` shows no username. A name read from a foreign key's
-table is answered to a caller who may list that table's name, whoever may read the view.
-A page holds 50 records; `next` is there when older ones exist, and
-`?after=<next>` reads the page after it. `?field=<name>` keeps only the records that
-changed that field, so "when was this account's email last changed" is the first record
-of `?field=email`. The generator writes the route for every table-backed resource that
-has a read route, and it answers 404 for a resource that does not track its changes.
+show them: the `List` grant on its name field, with no condition. One caller more is
+answered a name: the person a row of a table whose rows each belong to one account
+(section 27) belonged to when the change was made, by the account the record kept beside
+the name. That person reads the name of their own row with no grant but the one every
+account holds on its own rows, in a session of their own or in one that acts as them and
+is not refused the table's list, while the row is there and after it is deleted. Where a
+change points from one person's row to another's, each reads the name on their own side.
+Anyone else is answered the ids alone. For a field that picks from a view, the grant is on
+what was kept. A person's username is answered to a caller granted `List` on the
+`username` of the tenant's list of its people, and a group's name to a caller granted
+`List` on the `name` of the tenant's list of its groups, each in the request's tenant and
+with no condition; a grant on the people list's `displayName` shows no username. A name
+read from a foreign key's table is answered to a caller who may list that table's name,
+whoever may read the view. A page holds 50 records; `next` is there when older ones exist,
+and `?after=<next>` reads the page after it. `?field=<name>` keeps only the records that
+changed that field, so "when was this account's email last changed" is the first record of
+`?field=email`. The generator writes the route for every table-backed resource that has a
+read route, and it answers 404 for a resource that does not track its changes.
 
 The route asks no grant of its own: whoever may read the record may read its history,
 and sees in it the fields they can see on the record as it stands now. A field the
