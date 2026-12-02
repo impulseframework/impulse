@@ -195,6 +195,114 @@ func TestManager_TenantKinds_counts(t *testing.T) {
 	}
 }
 
+// ownRowsKind is a kind of the rows of a table whose rows each belong to one account, as
+// a store answers it for a tenant's delete (Store.AccountOwnRows): each of its calls reads
+// the keys it was handed on the transaction it is asked on, and keeps what they answered.
+type ownRowsKind struct {
+	keys   func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)
+	handed [][]string
+}
+
+func (*ownRowsKind) Words() resource.DeleteWords {
+	return resource.DeleteWords{One: "saved filter", Many: "saved filters"}
+}
+
+func (k *ownRowsKind) read(ctx context.Context, txn resource.ReadWriteTransaction) (int64, error) {
+	keys, err := k.keys(ctx, txn)
+	if err != nil {
+		return 0, err
+	}
+	k.handed = append(k.handed, keys)
+
+	return int64(len(keys)), nil
+}
+
+func (k *ownRowsKind) Count(ctx context.Context, txn resource.ReadWriteTransaction) (int64, error) {
+	return k.read(ctx, txn)
+}
+
+func (k *ownRowsKind) Check(ctx context.Context, txn resource.ReadWriteTransaction) error {
+	_, err := k.read(ctx, txn)
+
+	return err
+}
+
+func (k *ownRowsKind) Take(ctx context.Context, txn resource.ReadWriteTransaction, _ int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
+	rows, err = k.read(ctx, txn)
+
+	return rows, int(rows), false, err
+}
+
+// TestManager_TenantKinds_ownRows pins the kinds of the rows of tables whose rows each
+// belong to one account in a tenant's delete: the kinds the store answers come first, then
+// the six of the auth's; the keys they are handed answer the accounts that are the
+// tenant's alone and no others; and the tenant's people are read once for a transaction
+// (Store.TenantHoldings), across the Count, the Check and the Take of every kind, and once
+// again on a second transaction.
+func TestManager_TenantKinds_ownRows(t *testing.T) {
+	t.Parallel()
+
+	store := alphaStore()
+	var own *ownRowsKind
+	store.ownRows = func(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind {
+		own = &ownRowsKind{keys: keys, handed: nil}
+
+		return []resource.TakenKind{own}
+	}
+	m, _ := newManager(t, store, engineRoles)
+	kinds := m.TenantKinds("alpha")
+	var words []string
+	for _, kind := range kinds {
+		words = append(words, kind.Words().Many)
+	}
+	if want := []string{"saved filters", "accounts", "roles held", "roles held on records", "groups", "custom roles", "invitations"}; !slices.Equal(words, want) {
+		t.Fatalf("the kinds, in the order returned = %q, want %q", words, want)
+	}
+
+	if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		for _, kind := range kinds {
+			if _, err := kind.Count(ctx, txn); err != nil {
+				return errors.Wrapf(err, "counting the %s", kind.Words().Many)
+			}
+		}
+		for _, kind := range kinds {
+			if err := kind.Check(ctx, txn); err != nil {
+				return errors.Wrapf(err, "checking the %s", kind.Words().Many)
+			}
+		}
+		for _, kind := range kinds {
+			if _, _, _, err := kind.Take(ctx, txn, resource.DeleteMutationLimit); err != nil {
+				return errors.Wrapf(err, "taking the %s", kind.Words().Many)
+			}
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("inTransaction() error = %v", err)
+	}
+	if store.holdingsRead != 1 {
+		t.Errorf("the tenant's people were read %d times in one transaction, want once", store.holdingsRead)
+	}
+	alone := []string{annaID.String(), benID.String(), doraID.String()}
+	if diff := cmp.Diff([][]string{alone, alone, alone}, own.handed); diff != "" {
+		t.Errorf("the keys the store's kind was handed at Count, Check and Take (-want +got):\n%s", diff)
+	}
+
+	if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		if _, err := kinds[0].Count(ctx, txn); err != nil {
+			return err
+		}
+		_, err := kinds[1].Count(ctx, txn)
+
+		return err
+	}); err != nil {
+		t.Fatalf("inTransaction() error = %v", err)
+	}
+	if store.holdingsRead != 2 {
+		t.Errorf("the tenant's people were read %d times over two transactions, want twice", store.holdingsRead)
+	}
+}
+
 // TestManager_TenantKinds_readsNoPersonAlone pins that the accounts kind reads the
 // tenant's people and what each holds once (Store.TenantHoldings) and nothing of one
 // person: with each of the store's reads of one person failing in turn, Count and Check

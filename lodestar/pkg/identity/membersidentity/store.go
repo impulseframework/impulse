@@ -322,6 +322,13 @@ func (store) DeleteUserWithTenant(ctx context.Context, txn resource.ReadWriteTra
 	return nil
 }
 
+func (store) AccountOwnRows(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind {
+	// The rows of the tables whose rows each belong to one account (@belongsToAccount)
+	// that the accounts hold, which the account's description lists and its delete with
+	// its tenant leaves out: none where no table belongs to accounts.
+	return resource.OwnRows[membersresources.MembersSessionUser](keys)
+}
+
 func (store) SessionExpired(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (expired, found bool, err error) {
 	row, err := membersresources.NewMembersSessionQuery().
 		AddColumns(membersresources.NewMembersSessionColumns().Expired()).

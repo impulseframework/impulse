@@ -88,11 +88,15 @@ type HeldRecord struct {
 }
 
 // TenantKinds answers what the auth holds for a tenant as kinds of the tenant's delete
-// (resource.TakenKind): the accounts that are the tenant's alone, the roles held in it,
-// the roles held on its records, its groups, its custom roles and its invitations that
-// still stand. The generated delete of the tenant record hands them to the delete, which
-// counts them in its question, asks them before anything goes, and takes them in its
-// rounds after the application's own rows. An account is the tenant's alone where
+// (resource.TakenKind): the rows of the tables whose rows each belong to one account that
+// the accounts that are the tenant's alone hold, by kind (Store.AccountOwnRows), then the
+// accounts that are the tenant's alone, the roles held in it, the roles held on its
+// records, its groups, its custom roles and its invitations that still stand. The accounts
+// that belong to it alone take their rows of the tables whose rows each belong to one
+// account with them: the question counts those rows by kind, and they go after the
+// application's rows under the tenant and before the accounts. The generated delete of the
+// tenant record hands the kinds to the delete, which counts them in its question, asks them
+// before anything goes, and takes them in its rounds after the application's own rows. An account is the tenant's alone where
 // everything it holds is in the tenant, a role on one of its records among it, or the
 // tenant's directory manages it and it holds nothing elsewhere; a person who holds
 // anything elsewhere, a role on another tenant's record among it, or whom another
@@ -104,23 +108,26 @@ type HeldRecord struct {
 // not fit. A kind that changed who holds what has the permission engine told once the
 // transaction commits.
 func (m *Manager) TenantKinds(domain accesstypes.Domain) []resource.TakenKind {
-	held := &tenantHeld{manager: m, domain: domain}
+	held := &tenantHeld{manager: m, domain: domain, asked: nil, answer: nil}
 
-	return []resource.TakenKind{
+	return slices.Concat(m.store.AccountOwnRows(held.aloneKeys), []resource.TakenKind{
 		&tenantAccounts{held},
 		&tenantRolesHeld{held},
 		&tenantRecordRoles{held},
 		&tenantGroups{held},
 		&tenantCustomRoles{held},
 		&tenantInvitations{held},
-	}
+	})
 }
 
-// tenantHeld is the tenant whose delete the kinds take part in, and the manager whose
-// store holds the auth's rows of it.
+// tenantHeld is the tenant whose delete the kinds take part in, the manager whose store
+// holds the auth's rows of it, and the accounts that are the tenant's alone (answer) as
+// the transaction last asked (asked) read them (accounts).
 type tenantHeld struct {
 	manager *Manager
 	domain  accesstypes.Domain
+	asked   resource.ReadWriteTransaction
+	answer  []tenantAccount
 }
 
 // inTenant reports whether a membership is held in the tenant itself: a membership held
@@ -162,8 +169,14 @@ type tenantAccount struct {
 // on one of its records, and whom no other tenant's directory signs in. A person who
 // holds a role for the whole application, in every tenant, in another tenant or on
 // another tenant's record stays, and so does an id that is no account's. The people and
-// what they hold are read once for the tenant (Store.TenantHoldings) and decided here.
+// what they hold are read once for the tenant (Store.TenantHoldings) and decided here, and
+// the answer is kept for the transaction it was read on: asked again on it, the accounts
+// answer it again, read nothing; a retried save runs on a new transaction, which reads them
+// anew.
 func (h *tenantHeld) accounts(ctx context.Context, txn resource.ReadWriteTransaction) ([]tenantAccount, error) {
+	if h.asked != nil && h.asked == txn {
+		return h.answer, nil
+	}
 	store := h.manager.store
 	people, err := store.TenantHoldings(ctx, txn, h.domain)
 	if err != nil {
@@ -184,8 +197,25 @@ func (h *tenantHeld) accounts(ctx context.Context, txn resource.ReadWriteTransac
 			})
 		}
 	}
+	h.asked, h.answer = txn, accounts
 
 	return accounts, nil
+}
+
+// aloneKeys are the ids, as text, of the accounts that are the tenant's alone (accounts):
+// the accounts whose rows of the tables whose rows each belong to one account go with the
+// tenant (Store.AccountOwnRows).
+func (h *tenantHeld) aloneKeys(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error) {
+	accounts, err := h.accounts(ctx, txn)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(accounts))
+	for i := range accounts {
+		keys = append(keys, accounts[i].id.String())
+	}
+
+	return keys, nil
 }
 
 // alone reports whether the person's account is the tenant's alone (accounts), from what

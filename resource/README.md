@@ -2230,7 +2230,8 @@ says what to write.
   of a table no resource declares; a row that names another row of the auth's (a place in
   a group, a role a group holds) and not the group or the account itself; and, in a
   tenant's delete, a row outside the tenant that names a group or an account the delete
-  takes.
+  takes, unless it is a row of a table whose rows each belong to one account and names an
+  account the delete takes (section 27).
 - **Spanner, through the generated management.** The delete in code is Spanner's write
   path. The session library's own delete of a user (`DeleteSessionUser`), which an
   application without the generated management calls, takes no row of the application's
@@ -4332,12 +4333,15 @@ the door and reads and writes a disabled tenant's records as any other's.
 **Deleting a tenant.** A tenant is disabled before it is deleted; a delete of a tenant that
 is not is refused. The delete asks first, with a count of every kind of the application's
 rows under the tenant and of what each auth holds for it: the accounts that belong to it
-alone, the roles held in it, its groups, its custom roles and its invitations. It asks one
-permission, to delete a tenant: no grant is asked row by row, and each row's delete rule
-still runs. It then runs in rounds like any delete, the application's rows first, deepest
-first, then the auths' rows, and the tenant's own row last. An account is the tenant's
-alone where everything it holds is in the tenant, or the tenant's directory manages it and
-it holds nothing elsewhere; a person who holds anything elsewhere, or whom another tenant's
+alone, the roles held in it, its groups, its custom roles and its invitations. The accounts
+that belong to it alone take their rows of the tables whose rows each belong to one account
+(section 27) with them: the question counts those rows by kind, and they go after the
+application's rows under the tenant and before the accounts. It asks one permission, to
+delete a tenant: no grant is asked row by row, and each row's delete rule still runs. It
+then runs in rounds like any delete, the application's rows first, deepest first, then the
+auths' rows, and the tenant's own row last. An account is the tenant's alone where
+everything it holds is in the tenant, or the tenant's directory manages it and it holds
+nothing elsewhere; a person who holds anything elsewhere, or whom another tenant's
 directory manages, keeps their account.
 
 The refusal of a tenant that is not disabled comes after the caller's grant and before the

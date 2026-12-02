@@ -123,6 +123,12 @@ type Store interface {
 	// application's rows under the tenant itself, on its one permission, so the rows that
 	// name the account are neither counted, asked about nor taken here.
 	DeleteUserWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) error
+	// AccountOwnRows answers, as kinds of a tenant's delete, the rows of the application's
+	// tables whose rows each belong to one account (resource.OwnRows) that the accounts keys
+	// answers hold, by kind: the tenant's delete takes them for all of its accounts at once,
+	// before the accounts, since the account's own delete with its tenant leaves them out
+	// (DeleteUserWithTenant). It answers nil where the application has no such table.
+	AccountOwnRows(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind
 	// RowsWithUser counts what the database's own rules add to the delete of the user's
 	// row, in mutations: each row of each table that hangs on the user by a foreign key
 	// declared ON DELETE CASCADE, and that table's index entries for it, read in the
