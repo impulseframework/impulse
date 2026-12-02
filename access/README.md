@@ -182,7 +182,12 @@ that moment, so a burst of requests costs one read and not one each. The engine'
 first read is the whole store. Every read after it reads the table of changes
 (`PolicyChanges`, see Policy Stores) and then the permission rows of only the
 places whose row there changed: a change in one tenant re-reads that tenant, not
-the store, and a read that finds no row changed leaves the snapshot as it is. A
+the store, and a read that finds no row changed leaves the snapshot as it is. The
+snapshot is then compiled again for those places alone. Three changes compile all
+of it again, from the rows already in memory and with no further read: a change to
+what is held in every domain; a change to a group kept for the whole application
+that holds a role in every domain; and a grant that names a permission, a
+resource, a field or a condition the snapshot has not compiled before. A
 hint that arrives while a read is already in flight is not cleared by that read:
 the next check reads once more.
 

@@ -50,6 +50,10 @@ func (e *SkippedGroupRole) String() string {
 
 func (*SkippedGroupRole) warning() {}
 
+func (e *SkippedGroupRole) place() accesstypes.PolicyScope {
+	return e.Scope
+}
+
 // groupRoleRefusal says why a group kept where kept says does not give its
 // members role in scope, "" when it does. It is the one statement of what a
 // group may hold, asked by the snapshot's fold, by the listing of what a person

@@ -850,3 +850,48 @@ func Test_snapshotEngine_wholeAnswerReplaces(t *testing.T) {
 		t.Error("the engine holds rows of tenant2 after a whole read found none")
 	}
 }
+
+// Test_snapshotEngine_reloadCompilesThePlaceThatChanged pins that a reload after a role
+// given in one tenant compiles that tenant alone, so another tenant's compiled part is the
+// one it was; and that a role given in every tenant, which compiles everything, reaches
+// every tenant, one with no rows of its own among them.
+func Test_snapshotEngine_reloadCompilesThePlaceThatChanged(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := &changesStore{fakeStore: engineFakeStore(t)}
+	giveClerk(t, store.fakeStore, "tenant2", "gus")
+	e, _, _ := idleEngine(t, store)
+	if !readsEmployeesIn(t, e, "gus", "tenant2") {
+		t.Fatal("gus does not read employees in tenant2")
+	}
+	tenant2 := e.peek().domains["tenant2"]
+
+	if err := store.InsertUserRole(ctx, tenant1Policy, "fay", "Editor", accesstypes.Period{}, "", nil); err != nil {
+		t.Fatalf("InsertUserRole() error = %v", err)
+	}
+	e.policyChanged()
+	if !readsEmployeesIn(t, e, "fay", "tenant1") {
+		t.Fatal("fay does not read employees in tenant1 after her role was given")
+	}
+	if e.peek().domains["tenant2"] != tenant2 {
+		t.Error("tenant2 was compiled again after a role was given in tenant1 alone")
+	}
+
+	every := accesstypes.EveryDomainPolicyScope()
+	for _, err := range []error{
+		store.InsertRole(ctx, every, "Roamer", aDescription),
+		store.InsertGrant(ctx, every, "Roamer", "Read", "employees", "", ""),
+		store.InsertUserRole(ctx, every, "hal", "Roamer", accesstypes.Period{}, "", nil),
+	} {
+		if err != nil {
+			t.Fatalf("giving Roamer in every tenant: %v", err)
+		}
+	}
+	e.policyChanged()
+	for _, tenant := range []accesstypes.Domain{"tenant1", "tenant2", "tenant9"} {
+		if !readsEmployeesIn(t, e, "hal", tenant) {
+			t.Errorf("hal does not read employees in %s after Roamer was given him in every tenant", tenant)
+		}
+	}
+}

@@ -17,6 +17,11 @@ import (
 type policyFinding interface {
 	Warning
 	error
+	// place is where the finding's row is held: the scope of the row, and for a
+	// role held on a record the record's tenant (policy.RecordPlace). A snapshot
+	// compiled again for some places alone keeps the findings of every other
+	// place.
+	place() accesstypes.PolicyScope
 }
 
 // SkippedGrant reports a grant the policy store holds that the running release
@@ -87,6 +92,10 @@ func (e *SkippedGrant) String() string {
 
 func (*SkippedGrant) warning() {}
 
+func (e *SkippedGrant) place() accesstypes.PolicyScope {
+	return e.Scope
+}
+
 // Unwrap returns the reason.
 func (e *SkippedGrant) Unwrap() error {
 	return e.Reason
@@ -118,6 +127,10 @@ func (e *ShadowedRole) String() string {
 
 func (*ShadowedRole) warning() {}
 
+func (e *ShadowedRole) place() accesstypes.PolicyScope {
+	return e.Scope
+}
+
 // OrphanedMembership reports memberships in the policy store naming a role
 // that is neither a default role of the running release nor a custom role in
 // their scope: the members hold nothing from it. A retired default role
@@ -144,6 +157,10 @@ func (e *OrphanedMembership) String() string {
 }
 
 func (*OrphanedMembership) warning() {}
+
+func (e *OrphanedMembership) place() accesstypes.PolicyScope {
+	return e.Scope
+}
 
 // SkippedRecordRole reports a role the policy store holds on one record of a tenant
 // that the running release gives nobody: the role is not one the role file marks as
@@ -176,6 +193,10 @@ func (e *SkippedRecordRole) String() string {
 }
 
 func (*SkippedRecordRole) warning() {}
+
+func (e *SkippedRecordRole) place() accesstypes.PolicyScope {
+	return policy.RecordPlace(e.Scope)
+}
 
 // newSkippedGrant builds the report for a grant record.
 func newSkippedGrant(g *policy.Grant, reason error) *SkippedGrant {

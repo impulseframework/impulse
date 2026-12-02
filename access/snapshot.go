@@ -78,6 +78,11 @@ type snapshot struct {
 	// the application named no administrator role. The engine sets it on the
 	// snapshot it compiles, before the snapshot is anyone's.
 	administrators tenantAdministrators
+
+	// findings are what the snapshot's compile reported, sorted (sortFindings):
+	// a snapshot compiled again for some places keeps the other places'. The
+	// engine sets them where it sets administrators.
+	findings []policyFinding
 }
 
 // holdsAt reports whether the snapshot answers for the instant: the
