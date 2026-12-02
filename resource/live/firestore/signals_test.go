@@ -651,6 +651,9 @@ func nothingSending(t *testing.T, svc *livefirestore.Service, writes *writeWatch
 type commitRefuser struct {
 	commits atomic.Int64
 	refused atomic.Int64
+	// answer is what the refused commit is answered with; nil answers as a store that
+	// refuses the write does (PermissionDenied, errCommitRefused).
+	answer error
 }
 
 // errCommitRefused is what the refused commit answers.
@@ -658,6 +661,10 @@ const errCommitRefused = "the store refused the write"
 
 func (r *commitRefuser) unary(ctx context.Context, method string, req, reply any, conn *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 	if strings.HasSuffix(method, "/Commit") && r.commits.Add(1) == r.refused.Load() {
+		if r.answer != nil {
+			return r.answer
+		}
+
 		return status.Error(codes.PermissionDenied, errCommitRefused) //nolint:wrapcheck // the status is the answer the client is to see, as the store would give it
 	}
 
@@ -863,59 +870,98 @@ func TestService_Signal_callerWhoseContextEnds(t *testing.T) {
 		nothingSending(t, writer, writes, 1)
 	})
 
-	t.Run("the caller making the covering write loses its context, and another waiting caller makes it", func(t *testing.T) {
-		t.Parallel()
+	makers := []struct {
+		name string
+		// writer opens the service whose covering write the case arranges.
+		writer func(t *testing.T, database string) *livefirestore.Service
+		// sentAgain is whether the allowance for the emulator must have sent a call again.
+		sentAgain bool
+	}{
+		{
+			name: "the caller making the covering write loses its context, and another waiting caller makes it",
+			writer: func(t *testing.T, database string) *livefirestore.Service {
+				t.Helper()
 
-		database := databaseFor(t)
-		writer := newServiceIn(t, database, unhurried())
-		reader := newServiceIn(t, database)
-		features := subscribe(t, reader, live.KindFeatures)
-		writes := watchWrites(writer)
-		releaseFirst := writes.hold(t, 1)
-		releaseCovering := writes.hold(t, 2)
-		first := signaling(t.Context(), writer)
-		writes.awaitHeld(t, 1)
-		ends := make(map[string]context.CancelFunc)
-		answers := make(map[string]<-chan error)
-		for _, name := range []string{"one", "other"} {
-			ctx, end := caller(t, name)
-			t.Cleanup(end)
-			ends[name] = end
-			answers[name] = signaling(ctx, writer)
-		}
-		awaitWaiting(t, writer, 2)
-		releaseFirst()
-		if err := answered(t, "the first signal", first); err != nil {
-			t.Fatalf("the first Signal() error = %v", err)
-		}
-		writes.awaitHeld(t, 2)
+				return newServiceIn(t, database, unhurried())
+			},
+		},
+		{
+			name: "the caller making the covering write loses its context, and another waiting caller makes it though the emulator answers its write as already canceled",
+			writer: func(t *testing.T, database string) *livefirestore.Service {
+				t.Helper()
 
-		// Whichever caller took the turn loses its context under its write.
-		maker, _ := writes.sentUnder(t, 2).Value(callerKey{}).(string)
-		waiter := "one"
-		if maker == "one" {
-			waiter = "other"
-		}
-		if ends[maker] == nil {
-			t.Fatalf("the covering write was sent under the context of %q, want one of the two callers waiting for it", maker)
-		}
-		ends[maker]()
-		releaseCovering()
+				// The third commit is the waiting caller's: the first is the first signal's,
+				// the second the maker's, which passes through the interceptors under its
+				// ended context, and the waiting caller cannot write before the maker has
+				// given the turn back. The staged answer is given without reaching the
+				// emulator; the allowance's second sending is the fourth commit, and goes
+				// through.
+				store := &commitRefuser{answer: errEmulatorCanceled}
+				store.refused.Store(3)
 
-		// The write's own failure is the caller's: the client answers a call whose
-		// context was canceled with its own error for it.
-		if err := answered(t, "the caller that lost its context", answers[maker]); err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
-			t.Errorf("Signal() of the caller that lost its context under the covering write error = %v, want its write's failure for the context", err)
-		}
-		if err := answered(t, "the caller still waiting", answers[waiter]); err != nil {
-			t.Errorf("Signal() of the caller still waiting error = %v, want the covering write made by it", err)
-		}
-		nothingSending(t, writer, writes, 3)
-		if got, _ := writes.sentUnder(t, 3).Value(callerKey{}).(string); got != waiter {
-			t.Errorf("the write after the failed one was sent under the context of %q, want the caller still waiting (%q)", got, waiter)
-		}
-		features.waitFor(t, "the reader's features subscription", 1)
-	})
+				return newServiceOver(t, database, store.unary, unhurried())
+			},
+			sentAgain: true,
+		},
+	}
+	for _, tt := range makers {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			database := databaseFor(t)
+			writer := tt.writer(t, database)
+			reader := newServiceIn(t, database)
+			features := subscribe(t, reader, live.KindFeatures)
+			writes := watchWrites(writer)
+			releaseFirst := writes.hold(t, 1)
+			releaseCovering := writes.hold(t, 2)
+			first := signaling(t.Context(), writer)
+			writes.awaitHeld(t, 1)
+			ends := make(map[string]context.CancelFunc)
+			answers := make(map[string]<-chan error)
+			for _, name := range []string{"one", "other"} {
+				ctx, end := caller(t, name)
+				t.Cleanup(end)
+				ends[name] = end
+				answers[name] = signaling(ctx, writer)
+			}
+			awaitWaiting(t, writer, 2)
+			releaseFirst()
+			if err := answered(t, "the first signal", first); err != nil {
+				t.Fatalf("the first Signal() error = %v", err)
+			}
+			writes.awaitHeld(t, 2)
+
+			// Whichever caller took the turn loses its context under its write.
+			maker, _ := writes.sentUnder(t, 2).Value(callerKey{}).(string)
+			waiter := "one"
+			if maker == "one" {
+				waiter = "other"
+			}
+			if ends[maker] == nil {
+				t.Fatalf("the covering write was sent under the context of %q, want one of the two callers waiting for it", maker)
+			}
+			ends[maker]()
+			releaseCovering()
+
+			// The write's own failure is the caller's: the client answers a call whose
+			// context was canceled with its own error for it.
+			if err := answered(t, "the caller that lost its context", answers[maker]); err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
+				t.Errorf("Signal() of the caller that lost its context under the covering write error = %v, want its write's failure for the context", err)
+			}
+			if err := answered(t, "the caller still waiting", answers[waiter]); err != nil {
+				t.Errorf("Signal() of the caller still waiting error = %v, want the covering write made by it", err)
+			}
+			if tt.sentAgain && sentAgain(writer) < 1 {
+				t.Errorf("the allowance for the emulator sent a call again %d times, want at least once: the store answered the waiting caller's write as the emulator has", sentAgain(writer))
+			}
+			nothingSending(t, writer, writes, 3)
+			if got, _ := writes.sentUnder(t, 3).Value(callerKey{}).(string); got != waiter {
+				t.Errorf("the write after the failed one was sent under the context of %q, want the caller still waiting (%q)", got, waiter)
+			}
+			features.waitFor(t, "the reader's features subscription", 1)
+		})
+	}
 
 	t.Run("the caller making the covering write loses its context with nobody else waiting, and the slot is free", func(t *testing.T) {
 		t.Parallel()

@@ -15,6 +15,7 @@ import (
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/resource/live"
 	livefirestore "github.com/impulseframework/impulse/resource/live/firestore"
+	"google.golang.org/grpc"
 )
 
 // emulatorVersion pins the Cloud SDK version whose emulators image
@@ -102,6 +103,28 @@ func newService(t *testing.T, now func() time.Time) *livefirestore.Service {
 func newServiceIn(t *testing.T, database string, opts ...livefirestore.Option) *livefirestore.Service {
 	t.Helper()
 
+	return newServiceOver(t, database, nil, opts...)
+}
+
+// newServiceOver opens a service as newServiceIn does, with store between the allowance
+// for the emulator and the emulator, where it is not nil: what store answers, the
+// allowance takes for the emulator's answer. The interceptors a test passes in its options
+// sit above the allowance, so they see one call for one write.
+func newServiceOver(t *testing.T, database string, store grpc.UnaryClientInterceptor, opts ...livefirestore.Option) *livefirestore.Service {
+	t.Helper()
+
+	allowance := newEmulatorAllowance()
+	// Registered before the service is opened, so that it runs after the service's Close
+	// and counts every call. The allowance itself never touches t: a call can outlive its
+	// test, and a log from a finished test panics.
+	var svc *livefirestore.Service
+	t.Cleanup(func() {
+		allowances.Delete(svc)
+		if again := allowance.sentAgain(); again > 0 {
+			t.Logf("the allowance for the emulator sent a call again %d times: each time the emulator had answered it as already canceled under a context that was alive", again)
+		}
+	})
+
 	// The signals suites wait two minutes (settle) for a signal to arrive, and a listener
 	// that is established and then silent is covered by the reconcile read, whose default
 	// period of five minutes sits above that wait: the suites run the service with a period
@@ -109,6 +132,11 @@ func newServiceIn(t *testing.T, database string, opts ...livefirestore.Option) *
 	// production, instead of the suite. A test that sets its own period passes it after this
 	// one and wins.
 	opts = append([]livefirestore.Option{livefirestore.WithReconcileEvery(20 * time.Second)}, opts...)
+	interceptors := []grpc.UnaryClientInterceptor{allowance.unary}
+	if store != nil {
+		interceptors = append(interceptors, store)
+	}
+	opts = append(opts, livefirestore.WithDialOptions(grpc.WithChainUnaryInterceptor(interceptors...)))
 	svc, err := livefirestore.New(t.Context(), livefirestore.Config{
 		ProjectID:    testProject,
 		DatabaseID:   database,
@@ -122,8 +150,25 @@ func newServiceIn(t *testing.T, database string, opts ...livefirestore.Option) *
 			t.Errorf("Close() error = %v", err)
 		}
 	})
+	allowances.Store(svc, allowance)
 
 	return svc
+}
+
+// allowances holds the allowance for the emulator on each service newServiceOver opened,
+// so a test can ask how many calls it sent again.
+var allowances sync.Map // *livefirestore.Service to *emulatorAllowance
+
+// sentAgain is how many times the allowance for the emulator on the service's connection
+// has sent a call again: 0 for a service newServiceOver did not open.
+func sentAgain(svc *livefirestore.Service) int {
+	value, _ := allowances.Load(svc)
+	allowance, ok := value.(*emulatorAllowance)
+	if !ok {
+		return 0
+	}
+
+	return allowance.sentAgain()
 }
 
 // databaseFor names a database after the test and its ask: a database id is lowercase letters,
