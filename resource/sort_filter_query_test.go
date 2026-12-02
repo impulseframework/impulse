@@ -288,6 +288,11 @@ func TestSortFilterQuery_statement(t *testing.T) {
 			wantReads: "sort-filter",
 		},
 		{
+			name:      "read whole, ordered by the marked number",
+			target:    "/?columns=id,note&sort=visits&limit=all",
+			wantReads: "sort-filter",
+		},
+		{
 			name:      "filtered by the marked number",
 			target:    "/?columns=id,note&filter=visits:gt:3&sort=id&limit=2",
 			wantReads: "sort-filter",
