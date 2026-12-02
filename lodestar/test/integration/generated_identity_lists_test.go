@@ -645,9 +645,10 @@ func TestGeneratedIdentitySectorPeople(t *testing.T) {
 // holds in that sector, and the list filters and sorts by it. Each list that says who
 // manages an account (the accounts, their sign-in identities, their sessions and their
 // tokens) answers, filtered, counted and sorted by it, what its rows say unfiltered. A
-// sector's list of its people's sessions, as the Marshal's grants hold it, answers the
-// sessions of the people the sector manages, each with what the person's row of the
-// sector's people says, and a session read by its key under the sector the same.
+// sector's list of its people's sessions, and its list of their tokens, as the Marshal's
+// grants hold each, answers the rows of the people the sector manages, each with what the
+// person's row of the sector's people says, and a row read by its key under the sector
+// the same.
 func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -757,6 +758,16 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	}
 	for i, id := range writeCrewSessions(ctx, t, w.db, everyoneElse...) {
 		sessionOf[id] = others[i]
+	}
+	// Every other person has a token too, for the same reason. tokenOf names the person
+	// each token is of.
+	tokenOf := map[string]string{managedTokens[0]: "ada", managedTokens[1]: "gil", managedTokens[2]: "w7", managedTokens[3]: "bo"}
+	everyoneElsesTokens := make([]writtenToken, 0, len(others))
+	for _, name := range others {
+		everyoneElsesTokens = append(everyoneElsesTokens, writtenToken{userID: w.ids[name], kind: "application", lasts: time.Hour})
+	}
+	for i, id := range writeCrewTokens(ctx, t, w.db, everyoneElsesTokens...) {
+		tokenOf[id] = others[i]
 	}
 
 	t.Run("a person's sign-in identities say who manages the account", func(t *testing.T) {
@@ -1086,71 +1097,85 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 		}
 	})
 
-	t.Run("a sector's list of its people's sessions holds the sessions of the people the sector manages", func(t *testing.T) {
-		t.Parallel()
+	// heldToManaged holds a sector's list of its people's rows (sessions or tokens, the
+	// word given), each written for the person of names says, to the people the sector
+	// manages. The Marshal's grants on the list hold it to managedHere = true; the governor
+	// holds the Marshal's role in every sector.
+	heldToManaged := func(t *testing.T, path, word string, of map[string]string) {
+		t.Helper()
 
-		// The Marshal's grants on the list hold it to managedHere = true; the governor holds
-		// the Marshal's role in every sector.
 		for _, sector := range []string{anvil, bastion, cinder} {
 			people := sectorList(t, w.h, "governor", sector, sectorPeoplePath)
-			listed := sectorList(t, w.h, "governor", sector, crewSectorSessionsPath)
+			listed := sectorList(t, w.h, "governor", sector, path)
 			if len(listed) == 0 {
-				t.Fatalf("%s's list of its people's sessions is empty: the checks would hold nothing", sectorNames[sector])
+				t.Fatalf("%s's list of its people's %ss is empty: the checks would hold nothing", sectorNames[sector], word)
 			}
 
-			// The sessions of the people whose row of the sector's people says managedHere.
+			// The rows of the people whose row of the sector's people says managedHere.
 			managed := make(map[string]bool)
-			for id, name := range sessionOf {
+			for id, name := range of {
 				if row := people[w.ids[name]]; row != nil && cell[bool](t, row, "managedHere") {
 					managed[id] = true
 				}
 			}
 			for id, row := range listed {
-				name, written := sessionOf[id]
+				name, written := of[id]
 				if !managed[id] {
-					t.Errorf("%s's list holds the session %s (%s's, written = %v), whose person the sector's people's list does not say it manages: %v", sectorNames[sector], id, name, written, row)
+					t.Errorf("%s's list holds the %s %s (%s's, written = %v), whose person the sector's people's list does not say it manages: %v", sectorNames[sector], word, id, name, written, row)
 
 					continue
 				}
 				if got, want := factsOf(t, row), factsOf(t, people[w.ids[name]]); got != want {
-					t.Errorf("%s's list says %+v of %s's session %s, and the sector's people's list %+v of %s", sectorNames[sector], got, name, id, want, name)
+					t.Errorf("%s's list says %+v of %s's %s %s, and the sector's people's list %+v of %s", sectorNames[sector], got, name, word, id, want, name)
 				}
 			}
 			for id := range managed {
 				if listed[id] == nil {
-					t.Errorf("%s's list is missing %s's session %s, whose person the sector manages", sectorNames[sector], sessionOf[id], id)
+					t.Errorf("%s's list is missing %s's %s %s, whose person the sector manages", sectorNames[sector], of[id], word, id)
 				}
 			}
 
-			counted := doRequestRecordedAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, crewSectorSessionsPath+"?limit=1&count=true"), "")
+			counted := doRequestRecordedAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, path+"?limit=1&count=true"), "")
 			assertStatus(t, counted.Code, http.StatusOK, counted.Body.Bytes())
 			if total, want := counted.Header().Get(resource.TotalCountHeader), strconv.Itoa(len(managed)); total != want {
-				t.Errorf("%s's list counted: Total-Count = %q, want %q, the sessions of the people the sector manages", sectorNames[sector], total, want)
+				t.Errorf("%s's list counted: Total-Count = %q, want %q, the %ss of the people the sector manages", sectorNames[sector], total, want, word)
 			}
 
-			// Each session read by its key under the sector is found where the list holds it,
+			// Each row read by its key under the sector is found where the list holds it,
 			// with the same facts, and not where the list does not.
-			for id, name := range sessionOf {
-				status, body := doRequestAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, crewSectorSessionsPath+"/"+id), "")
+			for id, name := range of {
+				status, body := doRequestAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, path+"/"+id), "")
 				if !managed[id] {
 					if status == http.StatusOK {
-						t.Errorf("%s's session %s, which %s's list does not hold, is read by its key: %s", name, id, sectorNames[sector], body)
+						t.Errorf("%s's %s %s, which %s's list does not hold, is read by its key: %s", name, word, id, sectorNames[sector], body)
 					}
 
 					continue
 				}
 				assertStatus(t, status, http.StatusOK, body)
 				if got, want := factsOf(t, decodeRow(t, body)), factsOf(t, listed[id]); got != want {
-					t.Errorf("%s's session %s read by its key at %s says %+v, and the list %+v", name, id, sectorNames[sector], got, want)
+					t.Errorf("%s's %s %s read by its key at %s says %+v, and the list %+v", name, word, id, sectorNames[sector], got, want)
 				}
 			}
 		}
+	}
+
+	t.Run("a sector's list of its people's sessions holds the sessions of the people the sector manages", func(t *testing.T) {
+		t.Parallel()
+
+		heldToManaged(t, crewSectorSessionsPath, "session", sessionOf)
+	})
+
+	t.Run("a sector's list of its people's tokens holds the tokens of the people the sector manages", func(t *testing.T) {
+		t.Parallel()
+
+		heldToManaged(t, crewSectorKeysPath, "token", tokenOf)
 	})
 }
 
-// TestGeneratedIdentitySectorListsByAFact holds a sector's list of its people's sessions,
-// read under a role file that shows every row, to the sector's people's list on each of
-// the four facts the list carries of a person: read plainly, filtered by each fact,
+// TestGeneratedIdentitySectorListsByAFact holds a sector's lists of its people's sessions
+// and tokens, read under a role file that shows every row, to the sector's people's list
+// on each of the four facts a list carries of a person: read plainly, filtered by each fact,
 // counted and sorted, it answers each row of a person of the sector with the facts the
 // person's row says, and the rows whose cell meets a filter, in the order a sort asks.
 func TestGeneratedIdentitySectorListsByAFact(t *testing.T) {
@@ -1175,6 +1200,19 @@ func TestGeneratedIdentitySectorListsByAFact(t *testing.T) {
 				}
 
 				return writeCrewSessions(ctx, t, w.db, sessions...)
+			},
+		},
+		{
+			name: "the tokens", path: crewSectorKeysPath, resource: "CrewSectorTokens",
+			write: func(ctx context.Context, t *testing.T, w *tenantListsWorld, names []string) []string {
+				t.Helper()
+
+				tokens := make([]writtenToken, 0, len(names))
+				for _, name := range names {
+					tokens = append(tokens, writtenToken{userID: w.ids[name], kind: "application", lasts: time.Hour})
+				}
+
+				return writeCrewTokens(ctx, t, w.db, tokens...)
 			},
 		},
 	}
