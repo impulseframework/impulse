@@ -163,6 +163,13 @@ func usernameFold(operand string) string {
 		` ELSE normalize(casefold(normalize(%[1]s) COLLATE "pg_unicode_fast")) END)`, operand)
 }
 
+// exactUsernameIndex is the unique index on the user table's username as written, named
+// after the table as the shipped DDL names it (<UserTable>_Username_idx): the index a list
+// of people in the order of their usernames can be read from.
+func (s *SessionStorageDriver) exactUsernameIndex() string {
+	return s.userTableName + "_Username_idx"
+}
+
 // emailIndex is the unique index on the user table's normalized email, named after the
 // table as the shipped DDL names it (<UserTable>_NormalizedEmail_idx).
 func (s *SessionStorageDriver) emailIndex() string {
@@ -231,11 +238,14 @@ func (s *SessionStorageDriver) isEmailConflict(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation && pgErr.ConstraintName == s.emailIndex()
 }
 
-// isUsernameConflict reports whether err is a unique violation on the username index.
+// isUsernameConflict reports whether err is a unique violation on one of the user table's
+// unique indexes on the username. A name that repeats as written repeats normalized too,
+// and the database names either index, so a conflict on either is a username conflict.
 func (s *SessionStorageDriver) isUsernameConflict(err error) bool {
 	var pgErr *pgconn.PgError
 
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation && pgErr.ConstraintName == s.usernameIndex()
+	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation &&
+		(pgErr.ConstraintName == s.usernameIndex() || pgErr.ConstraintName == s.exactUsernameIndex())
 }
 
 // SetIdentitiesTableName sets the name of the identities table; a name that is not an
@@ -693,8 +703,7 @@ func (s *SessionStorageDriver) CreateUser(ctx context.Context, user *dbtype.Inse
 	query, args := s.userInsertStatement(id, user)
 
 	if err := s.execUserInsert(ctx, id, query, args, customData); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation && pgErr.ConstraintName == s.usernameIndex() {
+		if s.isUsernameConflict(err) {
 			return nil, httpio.NewConflictMessageWithError(errors.Newf("username %q already exists", user.Username), dbtype.UsernameTakenMessage)
 		}
 		if s.isEmailConflict(err) {

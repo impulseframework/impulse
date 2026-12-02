@@ -11,6 +11,7 @@ DROP TABLE "SessionSignInAttempts";
 DROP TABLE "SessionPendingSignIns";
 DROP TABLE "SessionAuthEvents";
 DROP TABLE "SessionIdentities";
+DROP INDEX "SessionUsers_Username_idx";
 ALTER TABLE "SessionUsers" DROP CONSTRAINT "CK_SessionUsersLookScheme";
 ALTER TABLE "SessionUsers" DROP COLUMN "LookPalette";
 ALTER TABLE "SessionUsers" DROP COLUMN "LookScheme";

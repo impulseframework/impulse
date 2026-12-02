@@ -80,9 +80,10 @@ ALTER TABLE SessionUsers ADD COLUMN LookPalette STRING(MAX);
 ALTER TABLE SessionUsers ADD CONSTRAINT CK_SessionUsersLookScheme CHECK (LookScheme IN ('light', 'dark', 'device'));
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX SessionUsersByUsername ON SessionUsers(Username) STORING (Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, Name);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX SessionUsersByUsername ON SessionUsers(Username) STORING (Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, Name, NormalizedUsername);
 
 CREATE TABLE SessionIdentities (
     Id          STRING(36) NOT NULL,
