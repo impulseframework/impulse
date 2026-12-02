@@ -503,28 +503,63 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 		portal  = "apps/portal/web/portal/src/"
 		console = "apps/console/web/console/src/"
 	)
+	// The base skeleton's console, with its test of the dialogs as dialogs makes it.
+	baseWeb := func(dialogs func(t *testing.T) string) func(t *testing.T) map[string]string {
+		return func(t *testing.T) map[string]string {
+			t.Helper()
+
+			web := map[string]string{}
+			for _, rel := range siteWebFiles {
+				web[rel] = skeletonWeb(t, rel)
+			}
+			if dialogs != nil {
+				web[appDialogsSpecFile] = dialogs(t)
+			}
+
+			return web
+		}
+	}
+	// The outlets reference's test of the dialogs for an auth: no test of the dialog that
+	// invites a person.
+	reference := func(auth string) func(t *testing.T, console string) string {
+		return func(t *testing.T, _ string) string {
+			t.Helper()
+
+			text, err := referenceText(ReferenceCandidate, appDialogsSpecFile)
+			if err != nil {
+				t.Fatalf("referenceText() error = %v", err)
+			}
+
+			return forAuth(text, auth)
+		}
+	}
+	asItWas := func(_ *testing.T, console string) string {
+		return console
+	}
+	baseDid := []string{
+		portal + appRoutesFile + ": without the pages of the auths' generated management (the identityRoutes spreads and what they alone used), which the portal site does not serve",
+		portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty), which the portal site does not serve",
+	}
+	const (
+		dialogsDid     = portal + appDialogsSpecFile + ": written again without its test of the dialog that invites a person: the portal site's program generates no management, so its API description names no such page, and the library refuses a request for one"
+		dialogsSkipped = portal + appDialogsSpecFile + " was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of an auth's management (identityPages), which the portal site's API description does not carry, since the site's program generates no management; take the test of those pages out: the web-wired check refuses the application until then"
+	)
 	tests := []struct {
 		name    string
 		web     func(t *testing.T) map[string]string
 		tenants bool
 		wantDid []string
+		// wantDialogs is the portal's test of the dialogs, from the console's; the did or
+		// skipped line that names it, when one does.
+		wantDialogs                func(t *testing.T, console string) string
+		dialogsDid, dialogsSkipped string
 	}{
 		{
-			name: "the base skeleton's console",
-			web: func(t *testing.T) map[string]string {
-				t.Helper()
-
-				web := map[string]string{}
-				for _, rel := range siteWebFiles {
-					web[rel] = skeletonWeb(t, rel)
-				}
-
-				return web
-			},
-			wantDid: []string{
-				portal + appRoutesFile + ": without the pages of the auths' generated management (the identityRoutes spreads and what they alone used), which the portal site does not serve",
-				portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty), which the portal site does not serve",
-			},
+			name:        "the base skeleton's console",
+			web:         baseWeb(nil),
+			wantDid:     baseDid,
+			wantDialogs: reference("staff"),
+			dialogsDid:  dialogsDid,
 		},
 		{
 			name: "a console with tenants, as impulse add tenancy writes it",
@@ -548,6 +583,30 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 				portal + appRoutesFile + ": without the pages of the auths' generated management (the identityRoutes spreads, tenantsRoute, tenantSignInRoute and what they alone used), which the portal site does not serve",
 				portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads, tenantsPage, inviteTenantAction, tenantSignInPage and what they alone used, and the groups and menus that were left empty), which the portal site does not serve",
 			},
+			// The tenanted skeleton's test of the dialogs has no test of the invitation.
+			wantDialogs: asItWas,
+		},
+		{
+			name: "a console whose test of the dialogs was edited",
+			web: baseWeb(func(t *testing.T) string {
+				t.Helper()
+
+				return skeletonWeb(t, appDialogsSpecFile) + "// edited\n"
+			}),
+			wantDid:        baseDid,
+			wantDialogs:    asItWas,
+			dialogsSkipped: dialogsSkipped,
+		},
+		{
+			name: "a console whose test of the dialogs the skeleton rendered for another auth",
+			web: baseWeb(func(t *testing.T) string {
+				t.Helper()
+
+				return forAuth(skeletonWeb(t, appDialogsSpecFile), "members")
+			}),
+			wantDid:     baseDid,
+			wantDialogs: reference("members"),
+			dialogsDid:  dialogsDid,
 		},
 	}
 	for _, tt := range tests {
@@ -625,6 +684,28 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 			for _, line := range ch.Skipped {
 				if strings.Contains(line, "still calls") {
 					t.Errorf("Skipped names a call the tool took out: %q", line)
+				}
+			}
+			// The copied test of the dialogs asks for no page of the management, or is named
+			// for the agent where somebody edited it.
+			dialogs := read(t, a, portal+appDialogsSpecFile)
+			if want := tt.wantDialogs(t, web[appDialogsSpecFile]); dialogs != want {
+				t.Errorf("the portal site's %s =\n%s\nwant\n%s", appDialogsSpecFile, dialogs, want)
+			}
+			if tt.dialogsSkipped == "" && strings.Contains(dialogs, "identityPages") {
+				t.Errorf("the portal site's %s still asks for the pages of the management:\n%s", appDialogsSpecFile, dialogs)
+			}
+			for _, said := range []struct {
+				lines []string
+				want  string
+			}{{ch.Did, tt.dialogsDid}, {ch.Skipped, tt.dialogsSkipped}} {
+				for _, line := range said.lines {
+					if strings.Contains(line, portal+appDialogsSpecFile) && line != said.want {
+						t.Errorf("a line names the portal site's %s: %q", appDialogsSpecFile, line)
+					}
+				}
+				if said.want != "" && !slices.Contains(said.lines, said.want) {
+					t.Errorf("no line says %q:\n%s", said.want, strings.Join(said.lines, "\n"))
 				}
 			}
 		})

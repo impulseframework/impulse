@@ -2044,7 +2044,9 @@ the tenants page, the invitation of a tenant and the tenant's Sign-in settings w
 (`tenantsRoute`, `tenantsPage`, `inviteTenantAction`, `tenantSignInRoute`,
 `tenantSignInPage`), with what they alone used and each menu group and menu left empty; the
 copied test of the menu file (`app/app.menus.spec.ts`) loses its test of a page the routes
-carry and no menu places, which expected those pages; a call of the accessor in code that
+carry and no menu places, which expected those pages; and the skeleton's test of the dialog
+that invites a person (`app/app.dialogs.spec.ts`) is written without that test where nobody
+edited it, and named for the agent where somebody did; a call of the accessor in code that
 was kept is named for the agent. People are managed on the existing site.
 A site bound to an auth of its own takes that auth's management: `impulse add auth
 <name> --outlet <site>` adds `GenerateIdentity` with a tree under the site to a program

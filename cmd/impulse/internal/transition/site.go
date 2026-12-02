@@ -26,6 +26,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
 
 // Site adds a site: a stand-alone application on a host of its own, with its own main
@@ -1438,7 +1439,65 @@ func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 		if dropped {
 			s.dropUnplacedTest(a, path.Join(webDir, source, appMenusSpecFile), ch)
 		}
+		s.dropInviteTest(a, path.Join(webDir, source, appDialogsSpecFile), ch)
 	}
+}
+
+// dropInviteTest takes out of the copy's test of the dialogs its test of the dialog that
+// invites a person, which asks the library for the pages of an auth's management and names
+// a method of it: the new site's program generates no management. Where nobody edited the
+// file since the skeleton rendered it for the auth it names, it is written as the outlets
+// reference's for that auth, as impulse add auth writes it for a program that generates no
+// management; one edited since is left, and a skipped line says what to take out. A project
+// with no such file, or one that asks for no such page, is left without a word.
+func (s Site) dropInviteTest(a *app.App, rel string, ch *Change) {
+	data, mode, err := readFile(a, rel)
+	if err != nil {
+		return // a project with no test of its dialogs asks for no page
+	}
+	text := string(data)
+	if !strings.Contains(text, "identityPages(") {
+		return
+	}
+	written, edited, err := withoutInviteTest(text)
+	if err == nil && edited {
+		ch.skipf("%s was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of an auth's management (identityPages), which the %s site's API description does not carry, since the site's program generates no management; take the test of those pages out: the web-wired check refuses the application until then", rel, s.Name)
+
+		return
+	}
+	if err == nil {
+		err = os.WriteFile(a.Abs(rel), []byte(written), mode)
+	}
+	if err != nil {
+		ch.skipf("%s: not rewritten (%v); take its test of the dialog that invites a person out, since the %s site's program generates no management", rel, err, s.Name)
+
+		return
+	}
+	ch.didf("%s: written again without its test of the dialog that invites a person: the %s site's program generates no management, so its API description names no such page, and the library refuses a request for one", rel, s.Name)
+}
+
+// withoutInviteTest returns the outlets reference's test of the dialogs, for the auth a
+// test of the dialogs asks the pages of, where that test is the base skeleton's as rendered
+// for the auth. Edited where it is not, or names no auth in its request for the pages.
+func withoutInviteTest(text string) (written string, edited bool, err error) {
+	m := identityAuthRE.FindStringSubmatch(text)
+	if m == nil {
+		return "", true, nil
+	}
+	auth := lowerFirst(m[1])
+	base, err := referenceText(skeleton.Base, appDialogsSpecFile)
+	if err != nil {
+		return "", false, err
+	}
+	if text != forAuth(base, auth) {
+		return "", true, nil
+	}
+	reference, err := referenceText(ReferenceCandidate, appDialogsSpecFile)
+	if err != nil {
+		return "", false, err
+	}
+
+	return forAuth(reference, auth), false, nil
 }
 
 // dropFrom takes the pages of the auths' generated management out of one file of the
