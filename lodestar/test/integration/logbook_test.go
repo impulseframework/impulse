@@ -118,11 +118,11 @@ func entriesOf(ctx context.Context, t *testing.T, db *initiator.SpannerDB, userI
 // TestLogbook_ownRows proves who reaches a crew member's logbook: the member, who holds a
 // role in two sectors, writes an entry at the address with no sector in it and lists it,
 // the server filling the account; a write that names another account is answered as one
-// that names a sector's tenant column; another member lists none of it, reads it and the
-// history of it as of a row that is not there, and is refused an update and a delete of
-// it, which leave it as it was; a member who holds no role anywhere writes and lists their
-// own; the role file names the table nowhere; and the global digest of a person with no
-// role lists the table under a condition.
+// that names a sector's tenant column; another member lists none of it, and a read, the
+// history, an update and a delete of it by its id are each answered as for a row that is
+// not there, leaving it as it was; a member who holds no role anywhere writes and lists
+// their own; the role file names the table nowhere; and the global digest of a person with
+// no role lists the table under a condition.
 func TestLogbook_ownRows(t *testing.T) {
 	t.Parallel()
 
@@ -158,7 +158,7 @@ func TestLogbook_ownRows(t *testing.T) {
 		}
 	})
 
-	t.Run("another member lists none of it, reads it and its history by its id as a row that is not there, and changes none of it", func(t *testing.T) {
+	t.Run("another member lists none of it, and a read, the history, an update and a delete of it by its id are answered as for a row that is not there", func(t *testing.T) {
 		if listed := logbookList(t, w.h, "ada"); len(listed) != 0 {
 			t.Errorf("ada's list = %v, want none of bo's entries", listed)
 		}
@@ -176,21 +176,17 @@ func TestLogbook_ownRows(t *testing.T) {
 			{name: "the history", ask: func(id string) (int, []byte) {
 				return doRequestAs(t, w.h, "ada", http.MethodGet, logbookRoute+"/"+id+"/changes", "")
 			}},
+			{name: "an update", ask: func(id string) (int, []byte) {
+				return logbookOp(t, w.h, "ada", "patch", "/logbook-entries/"+id, `{"title":"Taken"}`)
+			}},
+			{name: "a delete", ask: func(id string) (int, []byte) {
+				return logbookOp(t, w.h, "ada", "remove", "/logbook-entries/"+id, "")
+			}},
 		} {
 			status, body := tt.ask(entry)
 			wantStatus, wantBody := tt.ask(nowhere.String())
 			if status != wantStatus || status != http.StatusNotFound || string(body) != strings.ReplaceAll(string(wantBody), nowhere.String(), entry) {
 				t.Errorf("%s of bo's entry by ada = %d %s, want 404 as of an id that is no entry: %d %s", tt.name, status, body, wantStatus, wantBody)
-			}
-		}
-		for _, tt := range []struct {
-			name, op, value string
-		}{
-			{name: "an update", op: "patch", value: `{"title":"Taken"}`},
-			{name: "a delete", op: "remove"},
-		} {
-			if status, body := logbookOp(t, w.h, "ada", tt.op, "/logbook-entries/"+entry, tt.value); status < http.StatusBadRequest {
-				t.Errorf("%s of bo's entry by ada = %d %s, want it refused", tt.name, status, body)
 			}
 		}
 		if got := readColumn[string](ctx, t, w.db, logbookTable, spanner.Key{entry}, "Title"); got != "Bastion approach" {
