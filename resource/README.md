@@ -5102,11 +5102,17 @@ three indexes by user, or with them as they stood before they stored the period
 (`StartsAt`, `EndsAt`), is refused nothing, since no statement names an index, and may
 pay for it on these lists: on a database just loaded, with the indexes as they stood
 before, the second page of the people of the tenant of 2,020 read 1,390,806 rows, where
-it read 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
-`ANALYZE` (section 9): on the same database, loaded and not yet analyzed, the audit log
-filtered by one act read all 102,040 rows of its table for one page (0.7 s, against 318
-rows and 4 ms afterwards), and the roles one person holds read the tenant's 2,020
-memberships (0.25 s against 7 ms); every answer was right.
+it read 14,729 with the indexes `DDL()` renders (2026-11-30). One whose index of the
+users by username is as it stood before it stored `NormalizedUsername`, the column a
+list reads a person's sign-in lock by, is refused nothing either, and pays for it on the
+whole application's accounts: a first page reads and sorts every account, where with the
+index as the Auth's schema declares it the page reads its own rows of the index and
+stops (over 12,057 accounts on 2026-12-01, 12,477 rows and 0.2 s against 446 rows and 12
+to 29 ms). After a bulk load, run `ANALYZE` (section 9): on the same database, loaded
+and not yet analyzed, the audit log filtered by one act read all 102,040 rows of its
+table for one page (0.7 s, against 318 rows and 4 ms afterwards), and the roles one
+person holds read the tenant's 2,020 memberships (0.25 s against 7 ms); every answer was
+right.
 
 **The roles a tenant picks from.** Where a tenant gives roles by hand, the generated
 management declares one more list per Auth, `CrewSectorRoles`: the roles that
