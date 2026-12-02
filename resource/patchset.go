@@ -812,9 +812,10 @@ func (p *PatchSet[Resource]) DeleteAlso(kinds ...TakenKind) *PatchSet[Resource] 
 
 // DeleteLeaving says each remove of the delete the patch carries leaves that many
 // mutations unspent: room for rows the caller buffers beside the delete in a remove's
-// transaction, which the delete cannot count. Without it a remove the delete filled goes
-// over the commit's limit by those rows. A number below one leaves nothing, and the last
-// call holds. It changes nothing for a delete that takes no rows.
+// transaction, which the delete cannot count. Without it those rows come out of the
+// margin a remove keeps (DeleteRemoveSize), and a remove the delete filled goes over the
+// commit's limit where they cost more than the margin. A number below one leaves nothing,
+// and the last call holds. It changes nothing for a delete that takes no rows.
 func (p *PatchSet[Resource]) DeleteLeaving(mutations int) *PatchSet[Resource] {
 	p.deleteLeaves = mutations
 

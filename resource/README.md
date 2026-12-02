@@ -1958,8 +1958,9 @@ with nothing gone where it cannot be made whole:
   so that a remove still commits where the count missed a write.
 - `DeleteLeaving(n)` leaves n mutations of every remove unspent, for rows your code buffers
   beside the delete in the same transaction (`Leaving(n)` on a generated delete patch). A
-  delete counts only what it buffers itself: without the room, a remove it filled goes over
-  Spanner's limit by those rows, and the commit fails the same way each time it is tried.
+  delete counts only what it buffers itself: without the room those rows come out of the
+  margin, and where they cost more than its 800 mutations a remove the delete filled goes
+  over Spanner's limit, and the commit fails the same way each time it is tried.
   The library's deletes of a group and of an account leave room this way: a group's for
   the rows that say its places changed and for its row of the audit log; an account's for
   the roles, the places in groups, the identity links and the ended sessions its last

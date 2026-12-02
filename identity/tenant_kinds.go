@@ -37,8 +37,9 @@ type TenantDeleteCosts struct {
 	// whole application holds in a tenant takes one with it for each of the group's members.
 	DomainUser int
 	// PolicyChange is the write of one place's row of the table of changes, counted as an
-	// update of its ChangedAt is. The costs of the permission rows above each hold one; a
-	// group's own delete leaves room for one for each place the group has a row in
+	// update of its ChangedAt is. The cost of each permission row here holds one
+	// (Membership, Group, GroupMember, GroupRole, RecordMembership, RecordGroupRole, Role);
+	// a group's own delete leaves room for one for each place the group has a row in
 	// (GroupStore.DeleteGroup).
 	PolicyChange int
 	// RecordMembership and RecordGroupRole are a row of each of the tables of the roles
