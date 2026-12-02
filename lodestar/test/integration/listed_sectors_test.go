@@ -142,7 +142,7 @@ func (w *listedWorld) account(ctx context.Context, username, name string) string
 
 // membership is the row that says the person holds the role in the scope, for the period
 // where one is given (the zero time is no bound), with the row of the crew's table of each
-// sector's people it makes, as the store writes them together.
+// sector's people it makes and the scope's changed row, as the store writes them together.
 func membership(scope accesstypes.PolicyScope, role, user string, starts, ends time.Time) []*spanner.Mutation {
 	key := access.NewMembershipKey(scope, accesstypes.User(user), accesstypes.Role(role))
 	row := map[string]any{
@@ -155,7 +155,7 @@ func membership(scope accesstypes.PolicyScope, role, user string, starts, ends t
 	if !ends.IsZero() {
 		row["EndsAt"] = ends
 	}
-	mutations := []*spanner.Mutation{spanner.InsertMap("CrewUserRoles", row)}
+	mutations := []*spanner.Mutation{spanner.InsertMap("CrewUserRoles", row), crewPolicyChanged(key.Kind, key.Axis, key.Domain)}
 	if own, ok := access.DomainUserOf(&key, accesstypes.Period{Start: starts, End: ends}); ok {
 		mutations = append(mutations, domainUser(&own))
 	}
@@ -173,7 +173,7 @@ func (w *listedWorld) group(ctx context.Context, sector, name, role string, memb
 	mutations := []*spanner.Mutation{spanner.InsertMap("CrewGroups", map[string]any{
 		"Id": id, "Kind": key.Kind, "Axis": key.Axis, "DomainId": key.Domain, "Name": name, "Description": name + ", for the list's suite.",
 		"UpdatedAt": spanner.CommitTimestamp,
-	})}
+	}), crewPolicyChanged(key.Kind, key.Axis, key.Domain)}
 	for _, member := range members {
 		mutations = append(mutations, spanner.InsertMap("CrewGroupMembers", map[string]any{"GroupId": id, "UserId": member, "CreatedAt": spanner.CommitTimestamp}))
 		place := access.GroupMemberKey{Group: accesstypes.Group(id), User: accesstypes.User(member)}
@@ -239,7 +239,8 @@ func TestListedSectors(t *testing.T) {
 	// Since stays when a later role is given, and when every role the first person holds
 	// there is taken away while another person's stands.
 	w.apply(ctx, membership(in, "Pilot", deckie, time.Time{}, time.Time{})...)
-	var removals []*spanner.Mutation
+	held := access.NewMembershipKey(in, "", "")
+	removals := []*spanner.Mutation{crewPolicyChanged(held.Kind, held.Axis, held.Domain)}
 	for _, role := range []string{"SectorMarshal", "SectorCrew"} {
 		key := access.NewMembershipKey(in, accesstypes.User(drifter), accesstypes.Role(role))
 		removals = append(removals, spanner.Delete("CrewUserRoles", spanner.Key{key.Kind, key.Axis, key.Domain, role, drifter}),

@@ -2,6 +2,8 @@ package access
 
 import (
 	"context"
+	"crypto/sha256"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -79,6 +81,13 @@ type fakeStore struct {
 	// records are the records of their acts the writes of a person's role were handed
 	// and wrote, in order, as a store that keeps an audit log writes them.
 	records []*auditlog.Record
+	// placeHashes are each place's rows as the last ReadPolicyChanges saw them, and
+	// changed the value of each place's changed row: a later one (a count of the changes
+	// seen) each time a place's rows are not the ones seen before. The table of changes a
+	// store writes with each write, worked out at the read from the rows themselves.
+	placeHashes map[accesstypes.PolicyScope][sha256.Size]byte
+	changed     map[accesstypes.PolicyScope]time.Time
+	changesSeen int64
 
 	// failWith, when set, makes every method return this error.
 	failWith error
@@ -117,6 +126,73 @@ func (f *fakeStore) ReadPolicy(_ context.Context) (*policy.Records, error) {
 		return nil, f.failWith
 	}
 
+	return f.policyRecords(), nil
+}
+
+// ReadPolicyChanges answers as a store does, from the rows ReadPolicy reads: the rows by
+// place (policy.ByPlace), with a later changed value for each place whose rows are not the
+// ones the last answer saw (markChanged), and the places whose value is not the one held,
+// or the whole store where held is nil or more than policy.PlacesReadApart places moved.
+func (f *fakeStore) ReadPolicyChanges(_ context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+
+	places := policy.ByPlace(f.policyRecords())
+	f.markChanged(places)
+	changes := &policy.Changes{Changed: maps.Clone(f.changed), Places: map[accesstypes.PolicyScope]*policy.Records{}}
+	moved := policy.Moved(held, changes.Changed)
+	if held == nil || len(moved) > policy.PlacesReadApart {
+		changes.Places = places
+		changes.Whole = true
+
+		return changes, nil
+	}
+	for _, place := range moved {
+		records, ok := places[place]
+		if !ok {
+			records = &policy.Records{}
+		}
+		changes.Places[place] = records
+	}
+
+	return changes, nil
+}
+
+// markChanged gives each place whose rows are not the ones seen before a later changed
+// value: a place whose rows changed, a place new to the store, and a place whose last row
+// went, as a store writes a place's row with every write of it. The caller holds mu.
+func (f *fakeStore) markChanged(places map[accesstypes.PolicyScope]*policy.Records) {
+	if f.placeHashes == nil {
+		f.placeHashes = make(map[accesstypes.PolicyScope][sha256.Size]byte)
+		f.changed = make(map[accesstypes.PolicyScope]time.Time)
+	}
+	none := (&policy.Records{}).Hash()
+	seen := slices.Collect(maps.Keys(places))
+	for place := range f.placeHashes {
+		if _, ok := places[place]; !ok {
+			seen = append(seen, place)
+		}
+	}
+	for _, place := range seen {
+		hash := none
+		if records, ok := places[place]; ok {
+			hash = records.Hash()
+		}
+		if was, ok := f.placeHashes[place]; ok && was == hash {
+			continue
+		}
+		f.changesSeen++
+		f.placeHashes[place] = hash
+		f.changed[place] = time.Unix(0, f.changesSeen)
+	}
+}
+
+// policyRecords answers every row the store holds, as ReadPolicy reads them. The caller
+// holds mu.
+func (f *fakeStore) policyRecords() *policy.Records {
 	records := &policy.Records{}
 	for r := range f.roles {
 		records.Roles = append(records.Roles, policy.Role{Scope: r.scope, Name: r.role})
@@ -142,7 +218,7 @@ func (f *fakeStore) ReadPolicy(_ context.Context) (*policy.Records, error) {
 	f.groupRecords(records)
 	f.recordRecords(records)
 
-	return records, nil
+	return records
 }
 
 func (f *fakeStore) InsertUserRole(

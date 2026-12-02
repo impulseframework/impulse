@@ -1,3 +1,5 @@
+DROP TABLE StaffPolicyChanges;
+
 DROP INDEX StaffDomainUsersByGroupId;
 
 DROP TABLE StaffDomainUsers;

@@ -188,6 +188,7 @@ func identityDeclarations() []identityDeclaration {
 		{kind: identityGroupMembers, suffix: "GroupMember", template: identityGroupMembersTemplate},
 		{kind: identityGroupRoles, suffix: "GroupRole", template: identityGroupRolesTemplate},
 		{kind: identityDomainUser, suffix: domainUserSuffix, template: identityDomainUsersTemplate},
+		{kind: identityPolicyChange, suffix: policyChangeSuffix, template: identityPolicyChangesTemplate},
 	}
 }
 
@@ -236,6 +237,8 @@ func (i *identityInstance) tableName(kind identityTable) string {
 		return i.policy.RecordGroupRoles
 	case identityDomainUser:
 		return i.policy.DomainUsers
+	case identityPolicyChange:
+		return i.policy.PolicyChanges
 	default:
 		panic(fmt.Sprintf("unexpected identityTable: %q", kind))
 	}
@@ -385,6 +388,11 @@ func (r *resourceGenerator) newIdentityInstance(auth *outletAuth) (*identityInst
 	// row there, in the same transaction.
 	if inst.has(identityMemberships) != inst.has(identityDomainUser) {
 		return nil, errors.Newf("Auth(%q): the schema holds one of %s and %s and not the other; they are the permission store's tables under the auth's prefix and are migrated together", auth.importPath, inst.policy.UserRoles, inst.policy.DomainUsers)
+	}
+	// So does the table of changes: every write of a membership writes its place's row
+	// there, in the same transaction.
+	if inst.has(identityMemberships) != inst.has(identityPolicyChange) {
+		return nil, errors.Newf("Auth(%q): the schema holds one of %s and %s and not the other; they are the permission store's tables under the auth's prefix and are migrated together", auth.importPath, inst.policy.UserRoles, inst.policy.PolicyChanges)
 	}
 	store, err := r.recordRoleStore(auth)
 	if err != nil {

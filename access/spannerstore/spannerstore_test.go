@@ -106,6 +106,16 @@ func TestStore_domainUsers(t *testing.T) {
 	})
 }
 
+// TestStore_policyChanges runs the shared sequence of the table of changes on Spanner:
+// after every write, the rows read by place through ReadPolicyChanges are the store's rows.
+func TestStore_policyChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, _ := prepareStore(ctx, t)
+	storetest.RunPolicyChanges(t, store)
+}
+
 // TestStore_auditRecords runs the shared audit phase on Spanner: the store named the
 // audit records table, made by auditlog.SpannerDDL in the store's own migration, and a
 // store of the same tables that names none.
@@ -320,6 +330,13 @@ func TestDDL_keys(t *testing.T) {
 			"PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId)",
 		}},
 		{name: "a domain's users by group", stmt: 15, want: []string{"CREATE INDEX AccessDomainUsersByGroupId ON AccessDomainUsers (GroupId, UserId)"}},
+		{name: "a place's changed row is keyed by the place", stmt: 16, want: []string{
+			"CREATE TABLE AccessPolicyChanges (",
+			"Kind STRING(16) NOT NULL", "Axis STRING(128) NOT NULL", "DomainId STRING(128) NOT NULL",
+			"ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true)",
+			"CONSTRAINT AccessPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every'))",
+			"PRIMARY KEY (Kind, Axis, DomainId)",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
