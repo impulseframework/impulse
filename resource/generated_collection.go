@@ -164,9 +164,13 @@ type CollectionData struct {
 	// the declaration is what makes it one the release has (List).
 	Permissions []accesstypes.Permission
 
-	// RecordRoleStores are where each auth keeps the roles held on records
-	// (CollectionResource.HoldsRoles), sorted by auth: an auth with no store has no role
-	// held on a record. Empty for an application that marks no record.
+	// RecordRoleStores are where each auth the site serves keeps its groups and the roles
+	// held on records (CollectionResource.HoldsRoles), sorted by auth. The generator lists
+	// every auth its program declares on an outlet, whether or not the site marks a record,
+	// so a subject set of the site and a grant's condition read the set of a person's
+	// groups from here where no struct of the site declares it (SubjectSet). An auth with
+	// no store has no role held on a record. Empty for a site whose program declares no
+	// auth.
 	RecordRoleStores []RecordRoleStoreData
 }
 
@@ -684,7 +688,7 @@ func NewGeneratedCollection(data CollectionData) (*GeneratedCollection, error) {
 	if err := validateCollectionBindings(data.Resources); err != nil {
 		return nil, err
 	}
-	wheres, err := validateSubjectSetParts(data.Resources)
+	wheres, err := validateSubjectSetParts(data.Resources, data.RecordRoleStores)
 	if err != nil {
 		return nil, err
 	}

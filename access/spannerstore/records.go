@@ -3,6 +3,7 @@ package spannerstore
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
@@ -32,6 +33,11 @@ type recordStatements struct {
 	listGroups string
 	readUsers  string
 	readGroups string
+
+	// readUsersAt and readGroupsAt read the roles held on the records of one domain
+	// (placeReads).
+	readUsersAt  string
+	readGroupsAt string
 }
 
 func newRecordStatements(n *tableNames) recordStatements {
@@ -43,8 +49,14 @@ FROM %s r JOIN %s g ON g.Id = r.GroupId
 WHERE r.Axis = @axis AND r.DomainId = @domain AND r.Resource = @resource AND r.RecordId = @record AND %s ORDER BY g.Name, r.GroupId, r.Role`, n.recordGroupRoles, n.groups, standing("r.")),
 		readUsers:  fmt.Sprintf("SELECT Axis, DomainId, Resource, RecordId, UserId, Role, StartsAt, EndsAt FROM %s", n.recordUserRoles),
 		readGroups: fmt.Sprintf("SELECT Axis, DomainId, Resource, RecordId, GroupId, Role, StartsAt, EndsAt FROM %s", n.recordGroupRoles),
+
+		readUsersAt:  fmt.Sprintf("SELECT Axis, DomainId, Resource, RecordId, UserId, Role, StartsAt, EndsAt FROM %s %s", n.recordUserRoles, whereDomain),
+		readGroupsAt: fmt.Sprintf("SELECT Axis, DomainId, Resource, RecordId, GroupId, Role, StartsAt, EndsAt FROM %s %s", n.recordGroupRoles, whereDomain),
 	}
 }
+
+// whereDomain is the condition of the roles held on the records of one domain.
+const whereDomain = "WHERE Axis = @axis AND DomainId = @domain"
 
 // recordDDL returns the record tables' schema statements.
 func (s *Store) recordDDL() []string {
@@ -94,17 +106,21 @@ func recordParams(at accesstypes.RecordScope) map[string]any {
 }
 
 // readRecords reads the roles held on records, a person's and a group's, into the
-// records, inside the policy read's transaction.
-func (s *Store) readRecords(ctx context.Context, txn *spanner.ReadOnlyTransaction, records *policy.Records) error {
+// records, inside the policy read's transaction, by the statements of reads; a statement
+// with no text reads nothing.
+func (s *Store) readRecords(ctx context.Context, txn *spanner.ReadOnlyTransaction, reads *policyReads, records *policy.Records) error {
 	for _, read := range []struct {
-		sql  string
+		stmt spanner.Statement
 		kind policy.SubjectKind
 		what string
 	}{
-		{sql: s.records.readUsers, kind: policy.SubjectUser, what: "record user roles"},
-		{sql: s.records.readGroups, kind: policy.SubjectGroup, what: "record group roles"},
+		{stmt: reads.recordUserRoles, kind: policy.SubjectUser, what: "record user roles"},
+		{stmt: reads.recordGroupRoles, kind: policy.SubjectGroup, what: "record group roles"},
 	} {
-		err := txn.Query(ctx, spanner.Statement{SQL: read.sql}).Do(func(row *spanner.Row) error {
+		if read.stmt.SQL == "" {
+			continue
+		}
+		err := txn.Query(ctx, read.stmt).Do(func(row *spanner.Row) error {
 			var axis, domain, resource, record, member, role string
 			var start, end spanner.NullTime
 			if err := row.Columns(&axis, &domain, &resource, &record, &member, &role, &start, &end); err != nil {
@@ -133,8 +149,8 @@ func (s *Store) readRecords(ctx context.Context, txn *spanner.ReadOnlyTransactio
 
 // InsertRecordUserRole gives one role a person holds on a record its period: the role is
 // added where the person does not hold it there, and given the new period where they do,
-// and its row of the table of each domain's users with it. The role is named by name
-// alone.
+// and its row of the table of each domain's users and the changed row of the record's
+// domain with it. The role is named by name alone.
 func (s *Store) InsertRecordUserRole(ctx context.Context, at accesstypes.RecordScope, user accesstypes.User, role accesstypes.Role, period accesstypes.Period) error {
 	rows := func(context.Context, *spanner.ReadWriteTransaction) ([]policy.DomainUser, error) {
 		return recordDomainUser(at, user, role, period), nil
@@ -143,14 +159,15 @@ func (s *Store) InsertRecordUserRole(ctx context.Context, at accesstypes.RecordS
 	return s.assign(ctx, s.names.recordUserRoles,
 		[]string{colAxis, colDomain, colResource, colRecord, colRole, colUser},
 		append(recordKey(at), string(role), string(user)),
-		period, nil, rows, nil, "spannertxn.Serializable() assign record user role")
+		period, nil, rows, placesAt(policy.RecordPlace(at)), nil, "spannertxn.Serializable() assign record user role")
 }
 
 // DeleteRecordUserRole removes one role a person holds on a record, with its row of the
-// table of each domain's users; removing one they do not hold there is a no-op.
+// table of each domain's users and the changed row of the record's domain; removing one
+// they do not hold there is a no-op.
 func (s *Store) DeleteRecordUserRole(ctx context.Context, at accesstypes.RecordScope, user accesstypes.User, role accesstypes.Role) error {
-	m := append([]*spanner.Mutation{spanner.Delete(s.names.recordUserRoles, append(recordKey(at), string(role), string(user)))},
-		s.deleteDomainUsers(recordDomainUser(at, user, role, accesstypes.Period{}))...)
+	m := slices.Concat([]*spanner.Mutation{spanner.Delete(s.names.recordUserRoles, append(recordKey(at), string(role), string(user)))},
+		s.deleteDomainUsers(recordDomainUser(at, user, role, accesstypes.Period{})), s.policyChanged(policy.RecordPlace(at)))
 	if _, err := s.client.Apply(ctx, m); err != nil {
 		return errors.Wrap(err, "spanner.Client.Apply() delete record user role")
 	}
@@ -161,19 +178,20 @@ func (s *Store) DeleteRecordUserRole(ctx context.Context, at accesstypes.RecordS
 // InsertRecordGroupRole gives one role a group holds on a record its period: the role is
 // added where the group does not hold it there, and given the new period where it does.
 // The group's row must exist: it is read first, and where it is not there
-// policy.ErrNoGroup is wrapped and nothing is written. The role is named by name alone.
+// policy.ErrNoGroup is wrapped and nothing is written. The changed row of the record's
+// domain is written with it. The role is named by name alone.
 func (s *Store) InsertRecordGroupRole(ctx context.Context, group accesstypes.Group, at accesstypes.RecordScope, role accesstypes.Role, period accesstypes.Period) error {
 	return s.assign(ctx, s.names.recordGroupRoles,
 		[]string{colAxis, colDomain, colResource, colRecord, colRole, colGroupID},
 		append(recordKey(at), string(role), string(group)),
-		period, []requirement{s.groupHeld(group)}, nil, nil, "spannertxn.Serializable() assign record group role")
+		period, []requirement{s.groupHeld(group)}, nil, placesAt(policy.RecordPlace(at)), nil, "spannertxn.Serializable() assign record group role")
 }
 
-// DeleteRecordGroupRole removes one role a group holds on a record; removing one it does
-// not hold there is a no-op.
+// DeleteRecordGroupRole removes one role a group holds on a record, with the changed row of
+// the record's domain; removing one it does not hold there is a no-op.
 func (s *Store) DeleteRecordGroupRole(ctx context.Context, group accesstypes.Group, at accesstypes.RecordScope, role accesstypes.Role) error {
 	m := spanner.Delete(s.names.recordGroupRoles, append(recordKey(at), string(role), string(group)))
-	if _, err := s.client.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+	if _, err := s.client.Apply(ctx, append([]*spanner.Mutation{m}, s.policyChanged(policy.RecordPlace(at))...)); err != nil {
 		return errors.Wrap(err, "spanner.Client.Apply() delete record group role")
 	}
 
@@ -234,8 +252,9 @@ func (s *Store) ListRecordRoles(ctx context.Context, at accesstypes.RecordScope)
 }
 
 // DeleteRecordRoles removes every role held on the record, a person's and a group's,
-// whatever their periods, with the people's rows of the table of each domain's users, in
-// one transaction that reads the people's roles on the record by its key.
+// whatever their periods, with the people's rows of the table of each domain's users and
+// the changed row of the record's domain, in one transaction that reads the people's
+// roles on the record by its key.
 func (s *Store) DeleteRecordRoles(ctx context.Context, at accesstypes.RecordScope) error {
 	key := recordKey(at)
 	_, err := spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
@@ -252,9 +271,9 @@ func (s *Store) DeleteRecordRoles(ctx context.Context, at accesstypes.RecordScop
 		if err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.Read() record user roles")
 		}
-		ms := append(s.deleteDomainUsers(rows),
-			spanner.Delete(s.names.recordUserRoles, key.AsPrefix()),
-			spanner.Delete(s.names.recordGroupRoles, key.AsPrefix()))
+		ms := slices.Concat(s.deleteDomainUsers(rows),
+			[]*spanner.Mutation{spanner.Delete(s.names.recordUserRoles, key.AsPrefix()), spanner.Delete(s.names.recordGroupRoles, key.AsPrefix())},
+			s.policyChanged(policy.RecordPlace(at)))
 		if err := txn.BufferWrite(ms); err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 		}

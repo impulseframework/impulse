@@ -578,14 +578,16 @@ func validateAccountBinding(res *CollectionResource) error {
 
 // validateSubjectSetParts enforces what the runtime can check of the two parts
 // a subject set may write, and compiles each where: once. A who: test names a
-// column and, when it tests another set, a set the collection declares; sets
-// never build on each other in a loop, which no statement could render; a
-// where: is a condition condition.ParseWhere admits that reads only the
-// columns it resolves, each of a comparison type in the vocabulary; and a
-// subject value writes neither part. The generator refuses the same mistakes
-// with the struct and the field named; reaching one here means the generated
-// collection is stale or was written by hand.
-func validateSubjectSetParts(resources []CollectionResource) (map[string]condition.Expr, error) {
+// column and, when it tests another set, a set the collection declares or the
+// set of a person's groups of an auth whose store names its group tables, which
+// the collection reads from the store where no struct declares it
+// (storeGroupSet); sets never build on each other in a loop, which no statement
+// could render; a where: is a condition condition.ParseWhere admits that reads
+// only the columns it resolves, each of a comparison type in the vocabulary;
+// and a subject value writes neither part. The generator refuses the same
+// mistakes with the struct and the field named; reaching one here means the
+// generated collection is stale or was written by hand.
+func validateSubjectSetParts(resources []CollectionResource, stores []RecordRoleStoreData) (map[string]condition.Expr, error) {
 	wheres := make(map[string]condition.Expr)
 	sets := make(map[string]*SubjectBindingData)
 	var names []string
@@ -622,7 +624,7 @@ func validateSubjectSetParts(resources []CollectionResource) (map[string]conditi
 			if test.Set == "" {
 				continue
 			}
-			if _, declared := sets[test.Set]; !declared {
+			if _, declared := sets[test.Set]; !declared && !storesGiveGroupSet(stores, test.Set) {
 				return nil, errors.Newf("subject set %q tests %s against subject.%s, which is not a declared subject set — regenerate the collection", name, test.Column, test.Set)
 			}
 		}
@@ -715,9 +717,10 @@ type SubjectAnchor struct {
 // construction. A name no set declares may be one of the sets of the records a
 // person holds a role on, which the collection reads from the name
 // (recordSet), or the set of a person's groups of an auth whose store the
-// collection holds, read from the store (storeGroupSet): a declared set wins, so
-// the site whose program generates the auth's management answers its own
-// declaration.
+// collection holds, read from the store (storeGroupSet), which a grant's
+// condition and a who: of the site's own sets may both name: a declared set
+// wins, so the site whose program generates the auth's management answers its
+// own declaration.
 func (g *GeneratedCollection) SubjectSet(name string) (SubjectAnchor, bool) {
 	if anchor, ok := g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectSets }); ok {
 		return anchor, true

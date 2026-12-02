@@ -274,10 +274,8 @@ func (s *Store) inOneTransaction(ctx context.Context, what string, statements ..
 	defer func() {
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 	}()
-	for _, st := range statements {
-		if _, err := tx.Exec(ctx, st.sql, st.args...); err != nil {
-			return errors.Wrapf(err, "pgx.Tx.Exec() %s", what)
-		}
+	if err := execAll(ctx, tx, what, statements); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return errors.Wrapf(err, "pgx.Tx.Commit() %s", what)

@@ -75,6 +75,74 @@ func TestUnionCollection_secondSite(t *testing.T) {
 	}
 }
 
+// TestUnionCollection_secondSiteGroupSet pins the union of two generated sites of one
+// application where the second declares no set of a person's groups, marks no record, and
+// declares a set of its own that follows a person through the groups they are in, which
+// it reads from the auth's store: the union takes the two, answers the second's set and
+// whose people the set of a person's groups describes, and a role file over the union
+// takes a grant on the second's table through either set.
+func TestUnionCollection_secondSiteGroupSet(t *testing.T) {
+	t.Parallel()
+
+	domain := accesstypes.DomainPermissionScope
+	read := []accesstypes.Permission{accesstypes.Read}
+	tenancy := &resource.DomainBindingData{Column: "DomainId"}
+	store := resource.RecordRoleStoreData{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "staffGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"}
+	members := resource.CollectionResource{
+		Name: "StaffGroupMembers", Scope: accesstypes.GlobalPermissionScope, Permissions: []accesstypes.Permission{accesstypes.List},
+		SubjectSets: []resource.SubjectBindingData{{
+			Name: "staffGroups", UserColumn: "UserId", Column: "GroupId", Type: resource.AttributeTypeString,
+			Where: &resource.SubjectWhereData{Condition: "(StartsAt IS NULL OR StartsAt <= now) AND (EndsAt IS NULL OR EndsAt > now)", Columns: []resource.SubjectColumnData{
+				{Name: "EndsAt", Column: "EndsAt", Type: resource.AttributeTypeTimestamp},
+				{Name: "StartsAt", Column: "StartsAt", Type: resource.AttributeTypeTimestamp},
+			}},
+			Domain:  &resource.DomainBindingData{Column: "GroupId", Path: []resource.BindingHop{{Table: "StaffGroups", JoinColumn: "Id", Column: "DomainId"}}},
+			Offered: true, Auth: "staff",
+		}},
+	}
+	milestones := resource.CollectionResource{
+		Name: "Milestones", Scope: domain, Permissions: read, Domain: tenancy,
+		Attributes: []resource.AttributeData{
+			{Name: "group", Column: "GroupId", Type: resource.AttributeTypeString},
+			{Name: "milestone", Column: "Id", Type: resource.AttributeTypeString},
+		},
+		SubjectSets: []resource.SubjectBindingData{{
+			Name: "groupMilestones", UserColumn: "GroupId", Column: "Id", Type: resource.AttributeTypeString,
+			Who: []resource.SubjectWhoData{{Column: "GroupId", Set: "staffGroups"}},
+		}},
+	}
+	first := generated(t, &resource.CollectionData{
+		Auths:            []string{"staff"},
+		Resources:        []resource.CollectionResource{members},
+		RecordRoleStores: []resource.RecordRoleStoreData{store},
+	})
+	second := generated(t, &resource.CollectionData{
+		Auths:            []string{"staff"},
+		Resources:        []resource.CollectionResource{milestones},
+		RecordRoleStores: []resource.RecordRoleStoreData{store},
+	})
+	union, err := UnionCollection(first, second)
+	if err != nil {
+		t.Fatalf("UnionCollection() error = %v", err)
+	}
+
+	if typ, ok := union.SubjectSetComparisonType("groupMilestones"); !ok || typ != resource.AttributeTypeString {
+		t.Errorf("the union's SubjectSetComparisonType(groupMilestones) = %q, %v, want string, true", typ, ok)
+	}
+	if got := union.SubjectSetAuth("staffGroups"); got != "staff" {
+		t.Errorf("the union's SubjectSetAuth(staffGroups) = %q, want staff", got)
+	}
+	for _, condition := range []string{"milestone IN subject.groupMilestones", "group IN subject.staffGroups"} {
+		roles := &RoleConfig{Auth: "staff", Roles: ScopedRoles{Domain: []*Role{{
+			Name: "MilestoneReader", Description: "Reads the milestones of the groups they are in.",
+			Permissions: map[accesstypes.Permission][]Grant{accesstypes.Read: {{Resource: "Milestones", Condition: condition}}},
+		}}}}
+		if _, err := ValidateRoles(union, roles, "staff"); err != nil {
+			t.Errorf("ValidateRoles() of a grant on Milestones under %q: error = %v", condition, err)
+		}
+	}
+}
+
 // TestUnionCollection_placedThroughOtherColumns pins the union's refusal of two generated
 // sites that both mark the project and reach Comments by one way each, through other
 // columns: the first through the comment's task, the second through its milestone. The

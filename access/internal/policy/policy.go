@@ -344,9 +344,8 @@ type RoleGrant struct {
 
 // Hash returns a canonical content hash of the records: independent of row
 // order (stores return rows in arbitrary order) but sensitive to any change
-// in effective policy, an assignment's period among them. The heartbeat
-// compares it to decide whether a fresh read needs a recompile and snapshot
-// swap.
+// in effective policy, an assignment's period among them. The shared store
+// tests compare it to tell whether two reads hold the same rows.
 func (r *Records) Hash() [sha256.Size]byte {
 	grants := slices.Clone(r.Grants)
 	slices.SortFunc(grants, compareGrants)

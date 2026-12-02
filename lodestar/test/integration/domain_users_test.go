@@ -63,7 +63,15 @@ var (
 // union counts now. The union is the test's own copy of it, without the branch of the
 // people a tenant's directory signs in, who are no rows of the table. Both are read in
 // one snapshot at one instant, without the join to the accounts, so a row that outlives
-// its account shows too.
+// its account shows too. After every change it holds the world's running engine, which
+// reads again only the sectors whose changed row moved, to an engine opened fresh on the
+// same database, which reads the whole store: the two answer every person of the run the
+// same permissions, in every sector of the run and across the application. So a write of
+// the generated store or of the permission store that changes what somebody may do, made
+// in the order an application makes them, is held to writing its place's changed row. A
+// write that changes nobody's permissions at the instants the run checks (a period still
+// to come, an ended row taken) is not held here: the permission stores' shared sequence
+// and the generator's test of every write of the emitted store hold those.
 //
 // Each auth runs a seeded sequence of some hundreds of changes, made through the
 // identity manager's methods and through the permission engine (access.UserManager)
@@ -995,7 +1003,8 @@ func (r *domainUsersRun) standingAccounts() map[string]bool {
 }
 
 // check fails the test where the pairs the table counts now are not those the union
-// counts now: both read in one snapshot, at one instant.
+// counts now: both read in one snapshot, at one instant. Then it holds the running engine
+// to a fresh one (checkEngines).
 func (r *domainUsersRun) check(after string) {
 	r.t.Helper()
 
@@ -1003,11 +1012,57 @@ func (r *domainUsersRun) check(after string) {
 	defer txn.Close()
 	now := time.Now().UTC()
 	union, table := r.pairs(txn, r.union, now), r.pairs(txn, r.table, now)
-	if slices.Equal(table, union) {
-		return
+	if !slices.Equal(table, union) {
+		r.t.Fatalf("after %s, the %s table's people of a tenant are not the union's:\nonly in the table: %v\nonly in the union: %v",
+			after, r.prefix+"DomainUsers", duMissing(union, table), duMissing(table, union))
 	}
-	r.t.Fatalf("after %s, the %s table's people of a tenant are not the union's:\nonly in the table: %v\nonly in the union: %v",
-		after, r.prefix+"DomainUsers", duMissing(union, table), duMissing(table, union))
+	r.checkEngines(after)
+}
+
+// checkEngines fails the test where the world's running engine of the auth answers a
+// person of the run otherwise than an engine opened fresh on the same database: the
+// permissions they have in each sector of the run and across the application, which an
+// engine answers from the rows it holds. The running engine holds the store's rows by
+// place and reads again only the places whose changed row moved; the fresh one reads the
+// whole store. The roles a person holds are not compared: both engines read those from
+// the store.
+func (r *domainUsersRun) checkEngines(after string) {
+	r.t.Helper()
+
+	roles := crew.Roles()
+	if !r.crew() {
+		roles = members.Roles()
+	}
+	fresh, err := openEngine(r.w.db, r.prefix, roles)
+	if err != nil {
+		r.t.Fatalf("after %s, opening a fresh engine: %v", after, err)
+	}
+	defer func() { _ = fresh.Close() }()
+	ctx := r.t.Context()
+	scopes := []accesstypes.Scope{accesstypes.GlobalScope()}
+	for _, sector := range r.sectors {
+		scopes = append(scopes, accesstypes.DomainScope(accesstypes.Domain(sector)))
+	}
+	for _, person := range r.people {
+		user := accesstypes.User(person.String())
+		runningPermissions, err := r.engine.UserPermissions(ctx, user, scopes...)
+		if err != nil {
+			r.t.Fatalf("after %s, the running engine's permissions of %s: %v", after, person, err)
+		}
+		freshPermissions, err := fresh.UserManager().UserPermissions(ctx, user, scopes...)
+		if err != nil {
+			r.t.Fatalf("after %s, the fresh engine's permissions of %s: %v", after, person, err)
+		}
+		for _, scope := range scopes {
+			if running, opened := fmt.Sprint(runningPermissions[scope]), fmt.Sprint(freshPermissions[scope]); running != opened {
+				where := "the whole application"
+				if domain, ok := scope.Domain(); ok {
+					where = string(domain)
+				}
+				r.t.Fatalf("after %s: the running engine and a fresh one differ for %s in %s:\nrunning: %s\nfresh:   %s", after, person, where, running, opened)
+			}
+		}
+	}
 }
 
 // pairs reads the distinct tenant and person pairs of a statement at the instant, each as

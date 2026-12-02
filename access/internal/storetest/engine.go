@@ -216,6 +216,19 @@ func (g *gatedStore) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	return records, nil
 }
 
+func (g *gatedStore) ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	if g.turnAway.Load() {
+		return nil, errTurnedAway
+	}
+	g.reads.Add(1)
+	changes, err := g.Store.ReadPolicyChanges(ctx, held)
+	if err != nil {
+		return nil, errors.Wrap(err, "access.Store.ReadPolicyChanges()")
+	}
+
+	return changes, nil
+}
+
 // hintChannel is a change signal a test delivers hints on by hand: what an engine
 // watches when the test is the other instance.
 type hintChannel struct {

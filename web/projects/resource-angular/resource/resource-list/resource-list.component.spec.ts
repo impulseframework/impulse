@@ -1206,6 +1206,35 @@ describe('ResourceListComponent', () => {
     });
   });
 
+  it('hands the table a column marked not to wrap as one, and a column that keeps its words whole as one, and nothing for a column that says what a column does anyway', async () => {
+    await create(
+      {
+        primaryResource: ships,
+        listColumns: [
+          { id: 'name' as FieldName },
+          { id: 'limitStatus' as FieldName, wraps: false },
+          { id: 'berthNote' as FieldName, wraps: true },
+          { id: 'homePort' as FieldName, wholeWords: true },
+        ],
+      },
+      [{ id: 's-1', name: 'Kestrel', limitStatus: 'ok', berthNote: 'Bay 4', homePort: 'Anvil' }],
+    );
+    fixture.detectChanges();
+    await settle();
+
+    expect(
+      fixture.componentInstance
+        .columns()
+        .filter((col) => col.id !== 'view')
+        .map((col) => [col.id, col.wraps, col.wholeWords]),
+    ).toEqual([
+      ['name', undefined, undefined],
+      ['limitStatus', false, undefined],
+      ['berthNote', undefined, undefined],
+      ['homePort', undefined, true],
+    ]);
+  });
+
   describe("asks the list's own resource for the roles a role column's rows hold, when its filter menu opens", () => {
     const fleet = [{ id: 's-1', name: 'Kestrel', dutyRole: 'NightShiftLead' }];
     /** The roles the rows hold, the server's whole answer to a question: those the question does not name, sorted. */

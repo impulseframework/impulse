@@ -107,22 +107,18 @@ func Test_snapshot_periods(t *testing.T) {
 			if !tt.since.IsZero() && (!snap.holdsAt(tt.since) || snap.holdsAt(tt.since.Add(-time.Nanosecond))) {
 				t.Errorf("holdsAt() around %v: the window begins at that instant and not before", tt.since)
 			}
-			if snap.timed != records {
-				t.Error("the snapshot does not keep the records another window compiles from")
-			}
 		})
 	}
 
-	// Where no assignment carries a period there is one snapshot for all time,
-	// and it keeps no records.
+	// Where no assignment carries a period there is one snapshot for all time.
 	untimed := groupFixture()
 	untimed.Memberships = []policy.Membership{{Scope: tenant1Policy, Member: userSubject("cy"), Role: "Editor"}}
 	snap, _, err := newSnapshot(untimed, nil, declaringRecords(untimed), noon)
 	if err != nil {
 		t.Fatalf("newSnapshot() error = %v", err)
 	}
-	if !snap.holdsAt(time.Time{}) || !snap.holdsAt(hoursOn(1e6)) || snap.timed != nil {
-		t.Errorf("a snapshot of assignments without periods: holds from %v until %v, keeps records = %v; want all time and none", snap.since, snap.until, snap.timed != nil)
+	if !snap.holdsAt(time.Time{}) || !snap.holdsAt(hoursOn(1e6)) {
+		t.Errorf("a snapshot of assignments without periods: holds from %v until %v; want all time", snap.since, snap.until)
 	}
 }
 

@@ -433,13 +433,19 @@ func (store) RoleHolders(ctx context.Context, txn resource.ReadWriteTransaction,
 // written earlier in this transaction, keeps the time it was given. The person's row of
 // MembersDomainUsers goes with it, created unless it is there, with no period
 // until the membership is given one (SetMembershipPeriod); a role held across the
-// application has none (access.DomainUserOf).
+// application has none (access.DomainUserOf). A membership it creates writes its place's
+// row of MembersPolicyChanges (policyChanged).
 func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) (bool, error) {
 	patch := membersresources.NewMembersUserRoleCreatePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User)).
 		SetCreatedAt(spanner.CommitTimestamp).
 		OrSkip()
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return false, errors.Wrap(err, "membersresources.MembersUserRoleCreatePatch.Buffer()")
+	}
+	if !patch.RowSkipped() {
+		if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {
+			return false, err
+		}
 	}
 	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		if _, err := createDomainUser(ctx, txn, &row); err != nil {
@@ -451,11 +457,15 @@ func (store) InsertMembership(ctx context.Context, txn resource.ReadWriteTransac
 }
 
 // DeleteMembership removes the membership, and the person's row of
-// MembersDomainUsers with it.
+// MembersDomainUsers with it. It writes the membership's place's row of
+// MembersPolicyChanges (policyChanged).
 func (store) DeleteMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey) error {
 	patch := membersresources.NewMembersUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersUserRoleDeletePatch.Buffer()")
+	}
+	if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {
+		return err
 	}
 	if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 		return deleteDomainUser(ctx, txn, &row)
@@ -505,7 +515,8 @@ func (store) TenantRoles(ctx context.Context, txn resource.ReadWriteTransaction,
 // the roles table, whose rows are otherwise the permission engine's to write, made
 // because the tenant itself goes. Each role's grants go with it by the database's rule,
 // the grants table being interleaved in the roles table ON DELETE CASCADE, as the
-// permission engine's own delete of a role takes them.
+// permission engine's own delete of a role takes them. Where a role goes, the tenant's row
+// of MembersPolicyChanges is written (policyChanged).
 func (store) DeleteTenantRoles(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) (int, error) {
 	at := access.NewMembershipKey(accesstypes.DomainPolicyScope(domain), "", "")
 	roles := membersresources.NewMembersRoleQuery().
@@ -522,6 +533,11 @@ func (store) DeleteTenantRoles(ctx context.Context, txn resource.ReadWriteTransa
 	for _, patch := range rolePatches {
 		if err := patch.Buffer(ctx, txn); err != nil {
 			return 0, errors.Wrap(err, "membersresources.MembersRoleDeletePatch.Buffer()")
+		}
+	}
+	if len(rolePatches) != 0 {
+		if err := policyChanged(ctx, txn, at.Kind, at.Axis, at.Domain); err != nil {
+			return 0, err
 		}
 	}
 
@@ -1212,12 +1228,12 @@ func tenantHoldingsRows[T any](ctx context.Context, txn resource.ReadWriteTransa
 // (identity.Store.DeleteCosts).
 func (store) DeleteCosts() identity.TenantDeleteCosts {
 	return identity.TenantDeleteCosts{
-		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
-		Role:             resource.DeleteCost{IndexEntries: 0}.Mutations(0),
+		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
+		Role:             resource.DeleteCost{IndexEntries: 0}.Mutations(0) + 4,
 		Identity:         resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		User:             resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		DomainUser:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
-		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
 		Invitation:       8,
 		SessionEnd:       7,
 	}
@@ -1421,7 +1437,8 @@ func storedPeriod(start, end *time.Time) accesstypes.Period {
 
 // SetMembershipPeriod writes both columns of the period and the reason, an absent start
 // or end and an empty reason as NULL: what is handed replaces what the membership had.
-// The person's row of MembersDomainUsers takes the period too.
+// The person's row of MembersDomainUsers takes the period too. It writes the
+// membership's place's row of MembersPolicyChanges (policyChanged).
 func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTransaction, key *access.MembershipKey, period accesstypes.Period, reason string) error {
 	var why *string
 	if reason != "" {
@@ -1433,6 +1450,9 @@ func (store) SetMembershipPeriod(ctx context.Context, txn resource.ReadWriteTran
 		SetReason(why)
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersUserRoleUpdatePatch.Buffer()")
+	}
+	if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {
+		return err
 	}
 	if row, ok := access.DomainUserOf(key, period); ok {
 		return setDomainUser(ctx, txn, &row)
@@ -1496,13 +1516,18 @@ func (store) EndedAssignments(ctx context.Context, txn resource.ReadOnlyTransact
 
 // RemoveEnded buffers each removal under the process that says the assignment ended by
 // itself (identity.EndedByItself): nobody made it. A membership's row of
-// MembersDomainUsers goes with it, and so do a place's rows.
-func (store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction, memberships []access.MembershipKey, places []access.GroupMemberKey) error {
+// MembersDomainUsers goes with it, and so do a place's rows. Each removal writes
+// its place's row of MembersPolicyChanges: a membership's where it is held
+// (policyChanged).
+func (s store) RemoveEnded(ctx context.Context, txn resource.ReadWriteTransaction, memberships []access.MembershipKey, places []access.GroupMemberKey) error {
 	for i := range memberships {
 		key := &memberships[i]
 		patch := membersresources.NewMembersUserRoleDeletePatch(key.Kind, key.Axis, key.Domain, string(key.Role), string(key.User))
 		if err := patch.Buffer(ctx, txn, eventsource.ProcessEvent(identity.EndedByItself)); err != nil {
 			return errors.Wrap(err, "membersresources.MembersUserRoleDeletePatch.Buffer()")
+		}
+		if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {
+			return err
 		}
 		if row, ok := access.DomainUserOf(key, accesstypes.Period{}); ok {
 			if err := deleteDomainUser(ctx, txn, &row); err != nil {
@@ -1618,6 +1643,29 @@ func deleteDomainUser(ctx context.Context, txn resource.ReadWriteTransaction, ro
 	patch := membersresources.NewMembersDomainUserDeletePatch(row.Kind, row.Axis, row.Domain, string(row.User), string(row.Group), string(row.Role), row.Resource, row.Record)
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "membersresources.MembersDomainUserDeletePatch.Buffer()")
+	}
+
+	return nil
+}
+
+// policyChanged buffers the row of MembersPolicyChanges of the place kind, axis
+// and domain spell, with the commit's timestamp, as a permission row of the place is
+// written: a row that is not there is created, and one that is, committed or written
+// earlier in this transaction, takes the commit's timestamp.
+func policyChanged(ctx context.Context, txn resource.ReadWriteTransaction, kind, axis, domain string) error {
+	create := membersresources.NewMembersPolicyChangeCreatePatch(kind, axis, domain).
+		SetChangedAt(spanner.CommitTimestamp).
+		OrSkip()
+	if err := create.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "membersresources.MembersPolicyChangeCreatePatch.Buffer()")
+	}
+	if !create.RowSkipped() {
+		return nil
+	}
+	update := membersresources.NewMembersPolicyChangeUpdatePatch(kind, axis, domain).
+		SetChangedAt(spanner.CommitTimestamp)
+	if err := update.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "membersresources.MembersPolicyChangeUpdatePatch.Buffer()")
 	}
 
 	return nil

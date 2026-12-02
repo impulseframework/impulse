@@ -258,8 +258,9 @@ func Test_prepareIdentity_recordRoles(t *testing.T) { //nolint:tparallel // ownP
 // Test_identityDeleteCosts_recordRoles pins what the delete of a row of each table of the
 // roles held on a record costs: the delete, an entry out of each index besides the key,
 // and the change record the declarations write; a person's with the delete of their row
-// of the table of each domain's users. The group's table costs nothing for an instance
-// that keeps no groups.
+// of the table of each domain's users; each with the write of its place's row of the table
+// of changes, one column in the fixture, whose table of changes has no key. The group's
+// table costs nothing for an instance that keeps no groups.
 func Test_identityDeleteCosts_recordRoles(t *testing.T) {
 	t.Parallel()
 
@@ -280,11 +281,11 @@ func Test_identityDeleteCosts_recordRoles(t *testing.T) {
 	}
 	want := map[string][]identityDeleteCost{
 		"Crew": {
-			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
-			{Field: "RecordGroupRole", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations())"},
+			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 1"},
+			{Field: "RecordGroupRole", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + 1"},
 		},
 		"Members": {
-			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)"},
+			{Field: "RecordMembership", Cost: "resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 1"},
 		},
 	}
 	for _, inst := range instances {

@@ -650,6 +650,7 @@ func Test_prepareIdentity_invitedTenant_shapes(t *testing.T) { //nolint:tparalle
 				delete(r.tableMap, "CrewRoles")
 				delete(r.tableMap, "CrewRoleGrants")
 				delete(r.tableMap, "CrewDomainUsers")
+				delete(r.tableMap, "CrewPolicyChanges")
 			},
 		},
 		{

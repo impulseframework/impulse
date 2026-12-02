@@ -47,8 +47,8 @@ func identityFixtureGenerator(t *testing.T, tables ...string) *resourceGenerator
 // The tables of the fixture's two auths, as the two libraries name them under each
 // prefix.
 var (
-	crewIdentityTables    = []string{"CrewSessionUsers", "CrewSessions", "CrewUserRoles", "CrewRoles", "CrewDomainUsers"}
-	membersIdentityTables = []string{"MembersSessionUsers", "MembersSessions", "MembersUserRoles", "MembersRoles", "MembersDomainUsers"}
+	crewIdentityTables    = []string{"CrewSessionUsers", "CrewSessions", "CrewUserRoles", "CrewRoles", "CrewDomainUsers", "CrewPolicyChanges"}
+	membersIdentityTables = []string{"MembersSessionUsers", "MembersSessions", "MembersUserRoles", "MembersRoles", "MembersDomainUsers", "MembersPolicyChanges"}
 	// crewEveryTable is every table the generated management declares, under the crew's
 	// prefix.
 	crewEveryTable = slices.Concat(crewIdentityTables, []string{
@@ -131,12 +131,12 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "policyChanges", "roles", "sessions", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
 					resources: "pkg/identity/internal/membersresources", methods: "pkg/identity/membersidentity", handler: "pkg/identity/membershandlers",
-					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "policyChanges", "roles", "sessions", "users"},
 				},
 			},
 		},
@@ -151,7 +151,7 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "policyChanges", "roles", "sessions", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
@@ -171,12 +171,12 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"authEvents", "domainUsers", "identities", "impersonations", "mailLinks", "memberships", "roleGrants", "roles", "sessions", "signInAttempts", "signInMethods", "signInSettings", "tokens", "trustedDevices", "users"},
+					tables: []string{"authEvents", "domainUsers", "identities", "impersonations", "mailLinks", "memberships", "policyChanges", "roleGrants", "roles", "sessions", "signInAttempts", "signInMethods", "signInSettings", "tokens", "trustedDevices", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
 					resources: "pkg/identity/internal/membersresources", methods: "pkg/identity/membersidentity", handler: "pkg/identity/membershandlers",
-					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "policyChanges", "roles", "sessions", "users"},
 				},
 			},
 		},
@@ -193,12 +193,12 @@ func Test_identityInstances(t *testing.T) {
 				{
 					auth: "Crew", accessor: "CrewIdentity", outlets: []string{"default"},
 					resources: "pkg/identity/internal/crewresources", methods: "pkg/identity/crewidentity", handler: "pkg/identity/crewhandlers",
-					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"},
+					tables: []string{"domainUsers", "memberships", "policyChanges", "roles", "sessions", "users"},
 				},
 				{
 					auth: "Members", accessor: "MembersIdentity", outlets: []string{"portal", "default"},
 					resources: "pkg/identity/internal/membersresources", methods: "pkg/identity/membersidentity", handler: "pkg/identity/membershandlers",
-					tables: []string{"domainUsers", "memberships", "roles", "sessions", "users"}, rolesSynced: true,
+					tables: []string{"domainUsers", "memberships", "policyChanges", "roles", "sessions", "users"}, rolesSynced: true,
 				},
 			},
 		},
@@ -435,6 +435,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"internal/crewresources/crew_listed_sign_in_attempts.go",
 		"internal/crewresources/crew_listed_tokens.go",
 		"internal/crewresources/crew_listed_users.go",
+		"internal/crewresources/crew_policy_changes.go",
 		"internal/crewresources/crew_role_grants.go",
 		"internal/crewresources/crew_roles.go",
 		"internal/crewresources/crew_session_auth_events.go",
@@ -455,6 +456,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"internal/membersresources/members_held_roles.go",
 		"internal/membersresources/members_listed_sessions.go",
 		"internal/membersresources/members_listed_users.go",
+		"internal/membersresources/members_policy_changes.go",
 		"internal/membersresources/members_roles.go",
 		"internal/membersresources/members_session_users.go",
 		"internal/membersresources/members_sessions.go",

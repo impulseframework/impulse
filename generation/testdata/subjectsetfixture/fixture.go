@@ -281,6 +281,18 @@ type (
 		ProjectID impulse.UUID `spanner:"ProjectId"`
 	}
 
+	// WhoGroupsOtherType tests a number column against the set of a person's groups
+	// of the auth staff, a set of strings, which a run that serves the auth and
+	// generates no management reads from the auth's store.
+	//
+	// @resource
+	WhoGroupsOtherType struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @subjectSet(viaGroupNumber, value: ProjectID, who: Rank IN subject.staffGroups)
+		Rank      int64        `spanner:"Rank"`
+		ProjectID impulse.UUID `spanner:"ProjectId"`
+	}
+
 	// LoopFirst and LoopSecond build on each other, and LoopSelf on itself.
 	//
 	// @resource
