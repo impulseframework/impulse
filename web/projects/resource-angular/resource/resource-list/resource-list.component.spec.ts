@@ -2842,7 +2842,10 @@ describe('ResourceListComponent', () => {
   describe('draws the View column of a page every place has in the place the person is in', () => {
     // The page of a table whose rows each belong to one account is one every place has:
     // resourceRoutes registered it under `here`, so the list opens its rows in the tenant
-    // the page is open in, or outside every tenant where none is.
+    // the page is open in, or outside every tenant where none is. The page's own list is
+    // handed `isRootList` as undefined by a router that binds inputs
+    // (withComponentInputBinding), and opens its rows on the page's own route; any other
+    // list holding the table opens them on the registered page. Both stay in the place.
     const logbook = 'LogbookEntries' as Resource;
     const logbookMetas: Record<string, ResourceMeta> = {
       ...metas,
@@ -2899,48 +2902,56 @@ describe('ResourceListComponent', () => {
       { name: 'outside every tenant', params: {}, domain: undefined, want: 'logbook-entries' },
     ];
 
-    for (const tt of cases) {
-      it(`links each row ${tt.name}`, async () => {
-        registerResourcePage(logbook, `${here}/logbook-entries`);
-        registerRowPage(logbook, `${here}/logbook-entries`);
-        const config = listViewConfig({
-          elements: [],
-          primaryResource: logbook,
-          listColumns: [{ id: 'title' as FieldName }],
-        });
-        transport = scriptedTransport(server);
-        await TestBed.configureTestingModule({
-          imports: [ResourceListComponent],
-          providers: [
-            provideResourceTesting({
-              transport,
-              client: (t) => createClient(logbookDescriptor, { baseUrl: '/api', transport: t }),
-            }),
-            { provide: RESOURCE_META, useValue: (resource: Resource): ResourceMeta => logbookMetas[resource] },
-            { provide: RESOURCE_DOMAIN, useValue: signal<Domain | undefined>(tt.domain) },
-            {
-              provide: ActivatedRoute,
-              useValue: {
-                snapshot: {
-                  data: { config: rootConfig({ parentConfig: config }) },
-                  params: tt.params,
-                  queryParams: {},
+    const lists: { name: string; isRootList: boolean | undefined }[] = [
+      { name: 'the list a page holds', isRootList: true },
+      { name: "the page's own list, as a router that binds inputs opens it", isRootList: undefined },
+    ];
+
+    for (const list of lists) {
+      for (const tt of cases) {
+        it(`links each row of ${list.name} ${tt.name}`, async () => {
+          registerResourcePage(logbook, `${here}/logbook-entries`);
+          registerRowPage(logbook, `${here}/logbook-entries`);
+          const config = listViewConfig({
+            elements: [],
+            primaryResource: logbook,
+            listColumns: [{ id: 'title' as FieldName }],
+          });
+          transport = scriptedTransport(server);
+          await TestBed.configureTestingModule({
+            imports: [ResourceListComponent],
+            providers: [
+              provideResourceTesting({
+                transport,
+                client: (t) => createClient(logbookDescriptor, { baseUrl: '/api', transport: t }),
+              }),
+              { provide: RESOURCE_META, useValue: (resource: Resource): ResourceMeta => logbookMetas[resource] },
+              { provide: RESOURCE_DOMAIN, useValue: signal<Domain | undefined>(tt.domain) },
+              {
+                provide: ActivatedRoute,
+                useValue: {
+                  snapshot: {
+                    data: { config: rootConfig({ parentConfig: config }) },
+                    params: tt.params,
+                    queryParams: {},
+                  },
                 },
               },
-            },
-          ],
-        }).compileComponents();
-        await TestBed.inject<ClientBase>(RESOURCE_CLIENT).permissions.loadDigest();
-        fixture = TestBed.createComponent(ResourceListComponent);
-        fixture.componentRef.setInput('compoundResourceComponent', CompoundResourceComponent);
-        fixture.componentRef.setInput('resourceConfig', config);
-        fixture.detectChanges();
-        await settle();
-        const view = fixture.componentInstance.columns().find((col) => col.id === 'view');
-        expect(view?.buttonConfig?.viewRoute).toBe(tt.want);
-        const link = (fixture.nativeElement as HTMLElement).querySelector('td.action-col a');
-        expect(link?.getAttribute('href')).toBe(`/${tt.want}/e-1`);
-      });
+            ],
+          }).compileComponents();
+          await TestBed.inject<ClientBase>(RESOURCE_CLIENT).permissions.loadDigest();
+          fixture = TestBed.createComponent(ResourceListComponent);
+          fixture.componentRef.setInput('compoundResourceComponent', CompoundResourceComponent);
+          fixture.componentRef.setInput('resourceConfig', config);
+          fixture.componentRef.setInput('isRootList', list.isRootList);
+          fixture.detectChanges();
+          await settle();
+          const view = fixture.componentInstance.columns().find((col) => col.id === 'view');
+          expect(view?.buttonConfig?.viewRoute).toBe(tt.want);
+          const link = (fixture.nativeElement as HTMLElement).querySelector('td.action-col a');
+          expect(link?.getAttribute('href')).toBe(`/${tt.want}/e-1`);
+        });
+      }
     }
   });
 
