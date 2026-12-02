@@ -30,7 +30,7 @@ import {
   versionedUrl,
   VisibilityEvents,
 } from './live';
-import { TransportRequest } from './transport';
+import { ApiError, TransportRequest } from './transport';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 
 // The tab's live session: a list or read asked to be live carries the tab's subscribe
@@ -1389,6 +1389,101 @@ describe('renew', () => {
     // Stopped, nothing more is sent.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(transport.requests.filter((r) => r.url === '/api/live/renew').length).toBe(renewals);
+  });
+});
+
+describe('a live read answered not there', () => {
+  /** The tab's renewal as it stands: each subscription by its resource, key and domain, and the name field of a names list. */
+  const renewal = (h: Harness): string[] =>
+    h.client.live
+      .subscriptions()
+      .map((s) => `${s.resource}|${s.key ?? ''}|${s.domain ?? ''}${s.nameField ? `|${s.nameField}` : ''}`);
+
+  it('leaves the row out of the renewals after a 404 and keeps the list and the other row; a read that answers it takes it back', async () => {
+    const pages: Record<string, ScriptedPage> = {
+      '/api/sectors/anvil/ships/s1': { status: 404, rows: { message: 'This ship does not exist.' } },
+    };
+    const h = harness(pages);
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(), () => undefined);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+    h.client.live.watch(ships.subscription(['s2']), () => undefined);
+
+    const refused = await ships.read(['s1'], { live: true }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).status).toBe(404);
+    expect(renewal(h)).toEqual(['Ships||anvil', 'Ships|s2|anvil']);
+
+    pages['/api/sectors/anvil/ships/s1'] = { rows: { id: 's1' } };
+    expect(await ships.read(['s1'], { live: true })).toEqual({ id: 's1' });
+    expect(renewal(h)).toEqual(['Ships||anvil', 'Ships|s1|anvil', 'Ships|s2|anvil']);
+    await h.client.live.stop();
+  });
+
+  it('leaves the row out after an answer with no row, as after a 404', async () => {
+    const h = harness({ '/api/sectors/anvil/ships/s1': { rows: null } });
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+    h.client.live.watch(ships.subscription(['s2']), () => undefined);
+
+    expect(await ships.read(['s1'], { live: true })).toBeNull();
+    expect(renewal(h)).toEqual(['Ships|s2|anvil']);
+    await h.client.live.stop();
+  });
+
+  it('keeps the row after a 403: the read was refused, not answered not there', async () => {
+    const h = harness({ '/api/sectors/anvil/ships/s1': { status: 403, rows: { message: 'Not permitted.' } } });
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+
+    const refused = await ships.read(['s1'], { live: true }).catch((error: unknown) => error);
+    expect((refused as ApiError).status).toBe(403);
+    expect(renewal(h)).toEqual(['Ships|s1|anvil']);
+    await h.client.live.stop();
+  });
+
+  it('a plain read answered 404, and a live read before the feed runs, change nothing', async () => {
+    const h = harness({
+      '/api/sectors/anvil/ships/s1': { status: 404, rows: { message: 'This ship does not exist.' } },
+    });
+    const ships = h.client.domain(anvil).ships;
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+
+    await ships.read(['s1'], { live: true }).catch(() => undefined);
+    await h.client.live.start(h.feed);
+    expect(renewal(h)).toEqual(['Ships|s1|anvil']);
+    await ships.read(['s1']).catch(() => undefined);
+    expect(renewal(h)).toEqual(['Ships|s1|anvil']);
+    expect(sent(h.transport.requests).filter((r) => r.url === '/api/sectors/anvil/ships/s1')).toEqual([
+      { method: 'GET', url: '/api/sectors/anvil/ships/s1', version: undefined, subscribed: false },
+      { method: 'GET', url: '/api/sectors/anvil/ships/s1', version: undefined, subscribed: false },
+    ]);
+    await h.client.live.stop();
+  });
+
+  it('forgets the lists kept under the row, and still sends a list the tab watches in its own right', async () => {
+    const pages: Record<string, ScriptedPage> = {
+      '/api/sectors/anvil/ships/s1': {
+        rows: { id: 's1' },
+        headers: namesAnswer({ of: { resource: 'Ships', key: 's1' }, names: [squadronNames] }),
+      },
+    };
+    const h = harness(pages);
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+    h.client.live.watch({ resource: 'Squadrons' as Resource, domain: anvil }, () => undefined);
+
+    await ships.read(['s1'], { live: true });
+    expect(renewal(h)).toEqual(['Ships|s1|anvil', 'Squadrons||anvil|name', 'Squadrons||anvil']);
+
+    pages['/api/sectors/anvil/ships/s1'] = { status: 404, rows: { message: 'This ship does not exist.' } };
+    await ships.read(['s1'], { live: true }).catch(() => undefined);
+    expect(renewal(h)).toEqual(['Squadrons||anvil']);
+    await h.client.live.stop();
   });
 });
 

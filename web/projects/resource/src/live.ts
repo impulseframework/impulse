@@ -711,7 +711,7 @@ export class LiveSession {
    * document.
    */
   private readonly ownWrites = new Map<string, number>();
-  /** Subscriptions the server dropped at the last renewal; not renewed again until a watcher asks for them anew. */
+  /** Subscriptions the tab leaves out of its renewals: the ones the server dropped at the last renewal, and a row a live read answered was not there. One comes back when a watcher asks for it anew, and a row when a live read answers it. */
   private readonly dropped = new Set<string>();
   /**
    * The lists the names a watched subscription shows are read from, by the subscription
@@ -909,6 +909,29 @@ export class LiveSession {
         kept.set(namesKey(list), namesList(list));
       }
     }
+  }
+
+  /**
+   * Takes a live read's answer that the row is not there (a 404, or no row): the server
+   * took the row's subscription back as it answered, so the tab leaves the row out of its
+   * renewals, and forgets the lists kept under it, until a live read answers the row or a
+   * watcher asks for it anew. Its watchers stay. Nothing happens while no feed runs.
+   */
+  notThere(subscription: LiveSubscription): void {
+    if (!this.feed) {
+      return;
+    }
+    const key = subscriptionKey(subscription);
+    this.dropped.add(key);
+    this.names.delete(key);
+  }
+
+  /**
+   * Takes a live read's answer that carried the row: the server registered the row's
+   * subscription with the read, so the tab renews it again if it had left it out.
+   */
+  answered(subscription: LiveSubscription): void {
+    this.dropped.delete(subscriptionKey(subscription));
   }
 
   /**

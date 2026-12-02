@@ -430,6 +430,7 @@ the domain refetches the page). The server registers the subscription before it 
 query, and only when the request is permitted; a refused request subscribes nothing. A read
 answered that the row is not there, because it does not exist or the person may not see it,
 subscribes nothing either: the server takes the row's subscription back as it answers. The tab
+then leaves that row out of its renewals until a live read answers it. The tab
 renews its subscriptions every two minutes (at most a thousand in one renewal, the server's
 limit), the server re-checking each against the permission digest, so a revoked grant ends a
 subscription at the next renewal and the refetch is refused meanwhile. The answer is cacheable by the browser for
