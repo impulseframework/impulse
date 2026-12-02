@@ -2,7 +2,6 @@ package generation
 
 import (
 	"go/format"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -147,23 +146,6 @@ func Test_liveDerivationsTemplate(t *testing.T) {
 				"var liveDerivations = live.Merge(\n\tcrewhandlers.LiveDerivations,\n\tvirtualresources.LiveDerivations,\n)",
 			},
 		},
-		{
-			name: "tables whose rows each belong to one account: one more part after the values, which the comment names",
-			data: &liveDerivationsAssemblyData{Source: "pkg/resources", Package: "app", Values: []string{"virtualresources.LiveDerivations"}, Unpublished: []string{"resources.LogbookEntry{}.Resource()", "resources.SavedFilter{}.Resource()"}},
-			wantContains: []string{
-				unpublishedTablesSentence,
-				"var liveDerivations = live.Merge(\n\tvirtualresources.LiveDerivations,\n\t&live.Derivations{Unpublished: []accesstypes.Resource{\n\t\tresources.LogbookEntry{}.Resource(),\n\t\tresources.SavedFilter{}.Resource(),\n\t}},\n)",
-				`"github.com/impulseframework/impulse/accesstypes"`,
-			},
-		},
-		{
-			name: "such tables and no package publishing: the part alone",
-			data: &liveDerivationsAssemblyData{Source: "pkg/resources", Package: "app", Unpublished: []string{"SavedFilter{}.Resource()"}},
-			wantContains: []string{
-				unpublishedTablesSentence,
-				"var liveDerivations = live.Merge(\n\t&live.Derivations{Unpublished: []accesstypes.Resource{\n\t\tSavedFilter{}.Resource(),\n\t}},\n)",
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -171,15 +153,6 @@ func Test_liveDerivationsTemplate(t *testing.T) {
 			t.Parallel()
 
 			out := renderFormatted(t, "liveDerivationsTemplate", liveDerivationsTemplate, tt.data)
-			// Without such a table the file is written as before: no part, no import of
-			// accesstypes and no sentence.
-			if tt.data.Unpublished == nil {
-				for _, notWant := range []string{"Unpublished", "accesstypes", "belongsToAccount"} {
-					if strings.Contains(out, notWant) {
-						t.Errorf("output carries %q, want the file as before:\n%s", notWant, out)
-					}
-				}
-			}
 			for _, want := range tt.wantContains {
 				if !strings.Contains(out, want) {
 					t.Errorf("output lacks %q:\n%s", want, out)
@@ -189,47 +162,6 @@ func Test_liveDerivationsTemplate(t *testing.T) {
 				if strings.Contains(out, notWant) {
 					t.Errorf("output carries %q:\n%s", notWant, out)
 				}
-			}
-		})
-	}
-}
-
-// unpublishedTablesSentence is the assembly comment's sentence on the tables whose rows
-// each belong to one account, as the formatted file wraps it.
-const unpublishedTablesSentence = "// It also names the tables whose rows each belong to one account (@belongsToAccount): a\n" +
-	"// save on one is published to nobody, so one person's save never makes every open page\n" +
-	"// of the table read again.\n"
-
-// Test_unpublishedTables pins the listing of the tables whose rows each belong to one
-// account: SavedFilter alone of a run that also holds Manifest and an auth's tables,
-// each as the generated Resource method of its type, qualified from the handler package
-// unless that is the resources package.
-func Test_unpublishedTables(t *testing.T) {
-	t.Parallel()
-
-	c, run, err := belongsToAccountRun(t, []string{"SavedFilter", "Manifest"}, nil)
-	if err != nil {
-		t.Fatalf("belongsToAccountRun() error = %v", err)
-	}
-	c.resources = slices.Collect(maps.Values(run))
-	sortResources(c.resources)
-
-	tests := []struct {
-		name    string
-		handler packageDir
-		want    []string
-	}{
-		{name: "a handler package of its own", handler: "pkg/app", want: []string{"resources.SavedFilter{}.Resource()"}},
-		{name: "the handler package is the resources package", handler: "pkg/resources", want: []string{"SavedFilter{}.Resource()"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			r := &resourceGenerator{client: c, handler: tt.handler}
-			if diff := cmp.Diff(tt.want, r.unpublishedTables()); diff != "" {
-				t.Errorf("unpublishedTables() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

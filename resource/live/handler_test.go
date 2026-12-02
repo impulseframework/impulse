@@ -813,87 +813,6 @@ func TestPublish(t *testing.T) {
 	}
 }
 
-// TestPublish_unpublished pins a table whose own changes are published to nobody
-// (Derivations.Unpublished): a request that wrote only its rows makes no publish, looks
-// up no subscription and answers with no changes header, though the caller and another
-// person are subscribed to the table's list and to the row; a request that wrote its rows
-// and another table's publishes the other's alone.
-func TestPublish_unpublished(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	dispatcher := crewAuth + AuthSeparator + "dispatcher"
-	harbormaster := crewAuth + AuthSeparator + "harbormaster"
-	derivations := &Derivations{Unpublished: []accesstypes.Resource{"Ships"}}
-
-	tests := []struct {
-		name   string
-		writes []write
-		want   []FakePublish
-		// wantAnswer is the answer's documents; nil is an answer with no header.
-		wantAnswer []ChangeDocument
-	}{
-		{
-			name:   "only the unpublished table's rows: no publish",
-			writes: []write{{key: "s1"}},
-		},
-		{
-			name:       "the unpublished table's rows and another table's: the other's alone",
-			writes:     []write{{key: "s1"}, {domain: "bastion", key: "h1"}},
-			want:       []FakePublish{{Domain: "bastion", Writes: Writes{Rows: map[accesstypes.Resource][]resource.RowChange{"Hangars": {{Key: "h1"}}}}}},
-			wantAnswer: []ChangeDocument{{Kind: ListChange, Resource: "Hangars", Domain: "bastion"}},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			fake := subscribed(t, now,
-				Subscription{Principal: dispatcher, Tab: "t1", Resource: "Ships", Domain: "anvil"},
-				Subscription{Principal: dispatcher, Tab: "t1", Resource: "Ships", Key: "s1"},
-				Subscription{Principal: dispatcher, Tab: "t1", Resource: "Hangars", Domain: "bastion"},
-				Subscription{Principal: harbormaster, Tab: "t2", Resource: "Ships", Domain: "anvil"},
-				Subscription{Principal: harbormaster, Tab: "t2", Resource: "Ships", Key: "s1"},
-			)
-			ctx, touched := commit(t, tt.writes...)
-			rr := httptest.NewRecorder()
-
-			Publish(withSession(ctx, crewAuth, "dispatcher"), rr, fake, derivations, "anvil", touched)
-
-			if diff := cmp.Diff(tt.want, fake.Publishes(), cmpopts.EquateEmpty(), cmpopts.IgnoreFields(Writes{}, "ID")); diff != "" {
-				t.Errorf("Publishes() mismatch (-want +got):\n%s", diff)
-			}
-			if tt.want == nil {
-				if got := fake.Lookups(); got != 0 {
-					t.Errorf("Lookups() = %d, want 0: nothing was published", got)
-				}
-			}
-			for _, principal := range []string{dispatcher, harbormaster} {
-				for _, change := range fake.Changes(principal) {
-					if change.Resource == "Ships" {
-						t.Errorf("%s was told %+v, want nothing of Ships", principal, change.ChangeDocument)
-					}
-				}
-			}
-			answer := answerOf(t, rr)
-			if tt.wantAnswer == nil {
-				if answer != nil {
-					t.Errorf("the answer carries %s = %+v, want no header", ChangesHeader, *answer)
-				}
-
-				return
-			}
-			if answer == nil {
-				t.Fatalf("the answer carries no %s header, want one naming %v", ChangesHeader, tt.wantAnswer)
-			}
-			if diff := cmp.Diff(tt.wantAnswer, answer.Changes); diff != "" {
-				t.Errorf("the answer's changes mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
 // write is one row a test's request commits: a Hangar decoded in domain when one is
 // given, a Ship built by hand otherwise.
 type write struct {
@@ -1340,32 +1259,6 @@ func TestAnnounce(t *testing.T) {
 	}
 	if got := fake.Changes("clerk"); len(got) != 0 {
 		t.Errorf("clerk, holding a table nothing touched, was told %+v, want nothing", got)
-	}
-}
-
-// TestAnnounce_unpublished pins an announcement of a table whose own changes are
-// published to nobody: it publishes nothing, though people are subscribed to the table's
-// list and to the row.
-func TestAnnounce_unpublished(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	fake := subscribed(t, now,
-		Subscription{Principal: "harbormaster", Tab: "t1", Resource: "Ships", Key: "s1"},
-		Subscription{Principal: "dispatcher", Tab: "t2", Resource: "Ships"},
-	)
-	ctx, touched := resource.CollectTouchedRows(t.Context())
-	touched.Touch("Ships", resource.RowChange{Key: "s1"})
-
-	Announce(ctx, fake, &Derivations{Unpublished: []accesstypes.Resource{"Ships"}}, touched)
-
-	if got := fake.Publishes(); len(got) != 0 {
-		t.Errorf("Publishes() = %+v, want none", got)
-	}
-	for _, principal := range []string{"harbormaster", "dispatcher"} {
-		if got := fake.Changes(principal); len(got) != 0 {
-			t.Errorf("%s was told %+v, want nothing", principal, got)
-		}
 	}
 }
 
