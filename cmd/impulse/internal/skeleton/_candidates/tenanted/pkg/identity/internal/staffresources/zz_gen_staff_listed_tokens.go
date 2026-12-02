@@ -32,6 +32,12 @@ func (StaffListedToken) SortFilterQueryFields() []accesstypes.Field {
 	}
 }
 
+// The view gives its sort-filter query the way the library reads it: SortFilterSubquery
+// on the view's value, with the signature of resource.SortFilterSubqueryer. A build that
+// fails on this line has the method written another way, with a pointer receiver or
+// another signature: correct the method.
+var _ resource.SortFilterSubqueryer = StaffListedToken{}
+
 // staffListedTokenRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; staffListedTokenReadSets holds one Set per read operation.
