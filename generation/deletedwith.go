@@ -88,7 +88,9 @@ func (r *resourceInfo) TakenRowsLiteral() string {
 // known: an auth's group and its account record (libraryDeleteTree). It first holds each
 // column that says a row goes with what it names (@deletedWith) to the schema
 // (deletedWithStep), and refuses every one that names no group and no account of an
-// auth's. The application's records are the run's table-backed resources of no auth's
+// auth's; a column that names the account each row of its table belongs to
+// (@belongsToAccount) is held to an account of an auth's (accountStep), which names the
+// table's auth. The application's records are the run's table-backed resources of no auth's
 // that are no view and have a table in the schema. An account's description names the
 // application's tenant record, where it has one, for its sentences (resource.DeleteTenants).
 func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo) error {
@@ -118,10 +120,23 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 	// marked holds, by the library record's table, each record's steps up to it from the
 	// columns that say its row goes with that record, by the record's table.
 	marked := make(map[string]map[string][]deleteLink)
-	var errs []error
+	var errs, accountErrs []error
 	for _, res := range records {
 		for _, field := range res.Fields {
 			if !field.deletedWith {
+				continue
+			}
+			// The column that names the account each row belongs to says the row goes with
+			// the account (@belongsToAccount), held to the schema in its own sentences.
+			if field.IsAccountKey {
+				step, err := r.accountStep(res, field, library)
+				if err != nil {
+					accountErrs = append(accountErrs, err)
+
+					continue
+				}
+				markStep(marked, step, r.pluralize(res.Name()))
+
 				continue
 			}
 			step, err := r.deletedWithStep(res, field, application, library)
@@ -130,17 +145,19 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 
 				continue
 			}
-			if marked[step.Table] == nil {
-				marked[step.Table] = make(map[string][]deleteLink)
-			}
-			table := r.pluralize(res.Name())
-			if !slices.ContainsFunc(marked[step.Table][table], step.equal) {
-				marked[step.Table][table] = append(marked[step.Table][table], step)
-			}
+			markStep(marked, step, r.pluralize(res.Name()))
 		}
 	}
-	if len(errs) > 0 {
-		return errors.Wrapf(errors.Join(errs...), "@%s annotation error", deletedWithKeyword)
+	if len(errs) > 0 || len(accountErrs) > 0 {
+		var wrapped []error
+		if len(errs) > 0 {
+			wrapped = append(wrapped, errors.Wrapf(errors.Join(errs...), "@%s annotation error", deletedWithKeyword))
+		}
+		if len(accountErrs) > 0 {
+			wrapped = append(wrapped, errors.Wrapf(errors.Join(accountErrs...), "@%s annotation error", belongsToAccountKeyword))
+		}
+
+		return errors.Join(wrapped...)
 	}
 
 	var tenants *resource.DeleteTenants
@@ -162,6 +179,18 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 	}
 
 	return nil
+}
+
+// markStep records a column's step up to a record of an auth's (step.Table) from the
+// record's table, once: marked holds, by the library record's table, each record's steps
+// up to it, by the record's table.
+func markStep(marked map[string]map[string][]deleteLink, step deleteLink, table string) {
+	if marked[step.Table] == nil {
+		marked[step.Table] = make(map[string][]deleteLink)
+	}
+	if !slices.ContainsFunc(marked[step.Table][table], step.equal) {
+		marked[step.Table][table] = append(marked[step.Table][table], step)
+	}
 }
 
 // deletedWithStep holds a column that says a row of the record goes with what it names
@@ -202,14 +231,26 @@ func (c *client) deletedWithStep(res *resourceInfo, field *resourceField, applic
 		return deleteLink{}, errors.Newf("@%s on %s.%s: %s is a read-only table (@%s): its rows are never deleted. Remove @%s.",
 			deletedWithKeyword, res.Name(), field.Name(), res.Name(), enumerateKeyword, deletedWithKeyword)
 	}
-	for _, foreignKey := range table.ForeignKeys {
-		if _, ok := library[foreignKey.ReferencedTable]; ok && slices.Equal(foreignKey.Columns, []string{column}) && slices.Equal(foreignKey.ReferencedColumns, c.tableMap[foreignKey.ReferencedTable].keyColumns()) {
-			return foreignKey.link(table), nil
-		}
+	if foreignKey, _, ok := c.libraryForeignKey(table, column, library); ok {
+		return foreignKey.link(table), nil
 	}
 
 	return deleteLink{}, errors.Newf("@%s on %s.%s: the schema holds %s to no group and no account of an auth by a foreign key. @%s goes on the column that names a group or an account of the library's; add the foreign key, or remove @%s.",
 		deletedWithKeyword, res.Name(), field.Name(), column, deletedWithKeyword, deletedWithKeyword)
+}
+
+// libraryForeignKey finds the foreign key by which the schema holds column, alone, to the
+// key of a record of an auth's that a column of the application's can name (library), and
+// that record. ok is false where the schema holds the column to none.
+func (c *client) libraryForeignKey(table *tableMetadata, column string, library map[string]*resourceInfo) (foreignKey *foreignKeyMeta, target *resourceInfo, ok bool) {
+	for i := range table.ForeignKeys {
+		foreignKey := &table.ForeignKeys[i]
+		if target, ok := library[foreignKey.ReferencedTable]; ok && slices.Equal(foreignKey.Columns, []string{column}) && slices.Equal(foreignKey.ReferencedColumns, c.tableMap[foreignKey.ReferencedTable].keyColumns()) {
+			return foreignKey, target, true
+		}
+	}
+
+	return nil, nil, false
 }
 
 // libraryDeleteTree writes the description of an auth's group or account record a second

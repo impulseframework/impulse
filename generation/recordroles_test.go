@@ -262,7 +262,7 @@ func Test_resolveRecordRoles_refusals(t *testing.T) {
 	t.Run("a binding name the library keeps", func(t *testing.T) {
 		t.Parallel()
 
-		want := "@attribute(held_projects): a name that starts with held_ is the library's own, for the roles held on one record. Write another name."
+		want := "@attribute(held_projects): a name that starts with held_ is the library's own. Write another name."
 		if err := validateBindingName("held_projects", attributeKeyword); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("validateBindingName() error = %v, want one containing %q", err, want)
 		}

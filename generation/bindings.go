@@ -1351,7 +1351,7 @@ func validateBindingName(name, keyword string) error {
 		return errors.Newf("@%s(%s): %q is reserved by the condition expression language", keyword, name, name)
 	}
 	if strings.HasPrefix(name, resource.ReservedBindingPrefix) {
-		return errors.Newf("@%s(%s): a name that starts with %s is the library's own, for the roles held on one record. Write another name.", keyword, name, resource.ReservedBindingPrefix)
+		return errors.Newf("@%s(%s): a name that starts with %s is the library's own. Write another name.", keyword, name, resource.ReservedBindingPrefix)
 	}
 
 	return nil
@@ -1510,8 +1510,19 @@ func collectionBindings(res *resourceInfo) *resource.Bindings {
 		})
 	}
 	// The attributes a role held on a record reads come after the written ones: the
-	// generator's own, never the author's (resolveRecordRoles).
+	// generator's own, never the author's (resolveRecordRoles). So does the attribute that
+	// names the account a row belongs to, typed as an @attribute on its column would be
+	// (markBelongsToAccount held the type to the vocabulary).
 	bindings.Attributes = append(bindings.Attributes, res.recordAttributes...)
+	if account := res.AccountBinding; account != nil {
+		typ, _ := attributeTypeFor(&account.Anchor.TypeInfo)
+		bindings.Attributes = append(bindings.Attributes, resource.AttributeData{
+			Name:   resource.AccountAttribute,
+			Column: fieldColumn(account.Anchor),
+			Type:   resource.AttributeType(typ),
+		})
+		bindings.Account = &resource.AccountBindingData{Column: fieldColumn(account.Anchor), Auth: account.Auth}
+	}
 	if res.DomainBinding != nil {
 		bindings.Domain = &resource.DomainBindingData{
 			Column: fieldColumn(res.DomainBinding.Anchor),

@@ -5320,6 +5320,9 @@ export const apiDescriptor = defineApiDescriptor({
       {{- if $r.AcrossTenants }}
       acrossTenants: true,
       {{- end }}
+      {{- if $r.BelongsToAccount }}
+      belongsToAccount: true,
+      {{- end }}
     },
 {{- end }}
   },
@@ -5574,6 +5577,9 @@ func Collection() *resource.GeneratedCollection {
 				{{- end }}
 				{{- with .Domain }}
 				Domain: &resource.DomainBindingData{Column: "{{ .Column }}"{{ BindingHops .Path }}},
+				{{- end }}
+				{{- with .Account }}
+				Account: &resource.AccountBindingData{Column: "{{ .Column }}", Auth: "{{ .Auth }}"},
 				{{- end }}
 				{{- with .SubjectSets }}
 				SubjectSets: []resource.SubjectBindingData{
