@@ -18,6 +18,23 @@ func tokensData(tenant *identityTenant, tables ...identityTable) *identitySource
 	return data
 }
 
+// membershipsManagingTenants is who manages every account of the crew auth where the
+// schema holds the memberships alone: the memberships read once for every account,
+// grouped by the person.
+func membershipsManagingTenants() string {
+	return "SELECT mh.UserId AS UserId, IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL) AS ManagingTenant\n" +
+		"FROM (\n" +
+		"    SELECT\n" +
+		"      mm.UserId AS UserId,\n" +
+		"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+		"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+		"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
+		"    FROM CrewUserRoles mm\n" +
+		"    WHERE " + standingSQL("mm") + "\n" +
+		") mh\n" +
+		"GROUP BY mh.UserId"
+}
+
 // Test_resourceGenerator_tokenListSources pins where the list of an auth's tokens is
 // written: one file in the declarations package, named as the views beside the tables
 // are, which a schema without the tokens table is written none of (writeIdentitySources
@@ -78,19 +95,8 @@ func TestIdentityTokens_listed(t *testing.T) {
 		"// SortFilterSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (CrewListedToken) SortFilterSubquery() (query string, params map[string]any) {\n\treturn crewListedTokenSortFilterQuery, nil\n}",
 		"var _ resource.SortFilterSubqueryer = CrewListedToken{}",
 	}
-	// Who manages every account, the memberships read once for every account, joined to
-	// the token's account.
-	ofAll := "SELECT mh.UserId AS UserId, IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL) AS ManagingTenant\n" +
-		"FROM (\n" +
-		"    SELECT\n" +
-		"      mm.UserId AS UserId,\n" +
-		"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
-		"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
-		"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
-		"    FROM CrewUserRoles mm\n" +
-		"    WHERE " + standingSQL("mm") + "\n" +
-		") mh\n" +
-		"GROUP BY mh.UserId"
+	// Who manages every account, joined to the token's account.
+	ofAll := membershipsManagingTenants()
 	tests := []struct {
 		name            string
 		data            *identitySourceData
