@@ -659,8 +659,9 @@ export class AppGridComponent {
 
   /**
    * The place of the first row drawn, which the body carries (`data-first-row-index`) so
-   * that the rows read after a drawing are known by their places as drawn; none where the
-   * list is not virtual.
+   * that the rows read after a drawing are known by their places as drawn, and from which
+   * each row drawn takes its place in the list for its shade; none where the list is not
+   * virtual.
    */
   firstRowIndex = computed(() => (this.enableVirtualScroll() ? this.virtualScroll.range().start : null));
 
