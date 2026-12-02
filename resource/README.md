@@ -5088,11 +5088,18 @@ a developer's machine the Sessions page slows with the sessions in the local dat
 (on the emulator on 2026-12-01 the time followed the rows that passed, 900 sessions and
 1,200, and not the pages of 25 and 200). Sorted or filtered by `managedByTenant`,
 `managingTenant` or `managingTenantName`, or read under a grant whose condition reads
-one of them, a list makes them for every account of the application: on 2026-12-01 the
-accounts sorted by `managingTenant` read 111,146 rows over the 12,000 accounts and
-answered in 3.2 s. (On 2026-11-30, when the fact was asked of each tenant a person
-belonged to, eleven checks a tenant, the same sort took 12.6 s and read 347,527 rows.) A
-reader who lists a tenant's own people reads
+one of them, a list has to know the fact for every account of the application, and reads
+its sort-filter query (`@usesSortFilterQuery`): the same reads without the user, each
+table once, grouped by the user and joined to the accounts. (Worked out one account at a
+time, as the lists stood until then, the accounts sorted by `managingTenant` read
+111,146 rows over the 12,000 accounts and answered in 3.2 s on 2026-12-01, and in 36 s
+with the rows on two servers, which made 59,236 calls between them; the same page from a
+statement written by hand, with the fact worked out for every account at once, took
+0.7 s, and 0.6 to 1.7 s and 10 calls on the two servers.) (On 2026-11-30, when the fact
+was asked of each tenant a person belonged to, eleven checks a tenant, the same sort
+took 12.6 s and read 347,527 rows.) A request that names one of the three and is already
+narrow, one person's sessions filtered to those no tenant manages, reads the sort-filter
+query too, and pays for every account. A reader who lists a tenant's own people reads
 the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
 filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
@@ -5615,9 +5622,12 @@ grants each like any resource.
   tenant's name beside the key, `managingTenantName`: a name field as `@name` describes
   them, shown to a reader who holds List on the record's name field, which the list sorts
   by and, where a filter may name it, filters by. An account no tenant manages carries
-  neither. The Accounts page lists it, it filters by `username`, `name`, `email` and the
-  two facts, and the whole application's methods on a person name their person by its
-  row. `CrewSessionUsers`, the users table's own list, stays: a picker of a person reads
+  neither. The two facts are marked `@usesSortFilterQuery`, and the list gives a
+  sort-filter query: sorted or filtered by either, it works them out for every account
+  together, as the identities', the sessions' and the tokens' lists do. The Accounts
+  page lists it, it filters by `username`, `name`, `email` and the two facts, and the
+  whole application's methods on a person name their person by its row.
+  `CrewSessionUsers`, the users table's own list, stays: a picker of a person reads
   it. It says what its rows are known by (`@name` on `username`), so a field of another
   resource that holds an account's id, by a foreign key to the users table or by
   `@enumerate(CrewSessionUsers)`, gets a name field read from it (`userId` gives
