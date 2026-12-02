@@ -1224,6 +1224,36 @@ func TestGeneratedIdentitySectorListsByAFact(t *testing.T) {
 	w := newTenantListsWorldOver(t, roles)
 	w.managedPeople(ctx, t)
 	w.moreManagedPeople(ctx, t)
+	// Three more people, for a role on a record, which the people above do not hold. Each
+	// holds the observer's role on Bastion's beacon mission, written as its give writes it.
+	// rae holds nothing else, so Bastion's lists hold her here by it. sol is a Cadet at
+	// Anvil too, so Anvil's lists hold her elsewhere by it. tam is a Cadet at Anvil whose
+	// role on the mission has ended, so Anvil's lists do not.
+	w.ids["rae"] = string(makeCrewAccount(ctx, t, w.db, "rae"))
+	w.seat(ctx, t, "sol", "Cadet", anvil)
+	w.seat(ctx, t, "tam", "Cadet", anvil)
+	ended := accesstypes.Period{Start: time.Now().UTC().Add(-2 * time.Hour), End: time.Now().UTC().Add(-time.Hour)}
+	for _, held := range []struct {
+		name   string
+		period accesstypes.Period
+	}{{"rae", accesstypes.Period{}}, {"sol", accesstypes.Period{}}, {"tam", ended}} {
+		onMission := access.NewRecordMembershipKey(accesstypes.NewRecordScope(bastion, "Missions", missionBeaconID), accesstypes.User(w.ids[held.name]), "MissionObserver")
+		onMissionRow := access.DomainUserOnRecord(&onMission, held.period)
+		if _, err := w.db.Apply(ctx, []*spanner.Mutation{spanner.InsertMap("CrewRecordUserRoles", map[string]any{
+			"Axis": "", "DomainId": bastion, "Resource": "Missions", "RecordId": missionBeaconID, "Role": "MissionObserver",
+			"UserId": w.ids[held.name], "StartsAt": held.period.StartPtr(), "EndsAt": held.period.EndPtr(), "CreatedAt": spanner.CommitTimestamp,
+		}), domainUser(&onMissionRow), crewPolicyChanged("domain", "", bastion)}); err != nil {
+			t.Fatalf("writing %s's role on Bastion's beacon mission: %v", held.name, err)
+		}
+	}
+	for _, said := range []struct {
+		name, sector, fact string
+	}{{"rae", bastion, "managedHere"}, {"sol", anvil, "heldElsewhere"}} {
+		row := sectorList(t, w.h, "governor", said.sector, sectorPeoplePath)[w.ids[said.name]]
+		if row == nil || !cell[bool](t, row, said.fact) {
+			t.Fatalf("%s's row of %s's people = %v, want %s by the role on Bastion's mission: the checks of a role on a record would hold nothing", said.name, sectorNames[said.sector], row, said.fact)
+		}
+	}
 	names := slices.Sorted(maps.Keys(w.ids))
 	// whose names, for each list, the person each written row is of, by the row's id.
 	whose := make([]map[string]string, len(lists))
