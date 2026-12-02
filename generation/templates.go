@@ -165,6 +165,19 @@ func ({{ .Resource.Name }}) NameFields() []resource.NameField {
 	}
 }
 {{- end }}
+{{- if .Resource.WholeListFields }}
+
+// WholeListFields names the fields the view marks @wholeListQuery ({{ range $i, $field := .Resource.WholeListFields }}{{ if $i }}, {{ end }}{{ $field.Name }}{{ end }}):
+// a list that has to know one of them for every row reads the view's whole-list query
+// (WholeListSubquery).
+func ({{ .Resource.Name }}) WholeListFields() []accesstypes.Field {
+	return []accesstypes.Field{
+	{{- range $field := .Resource.WholeListFields }}
+		"{{ $field.Name }}",
+	{{- end }}
+	}
+}
+{{- end }}
 {{- if .Resource.RecordedNames }}
 
 // RecordedNames names the rows a change record of the resource keeps the name of:
