@@ -623,7 +623,8 @@ func (d *recordedDelete) rowsOf(ctx context.Context, dbType DBType, kinds []Dele
 // is asked for the kinds of each scope. A grant that carries a condition shows some of
 // a kind's rows and not others, and the count is of every row, so it is not enough. A
 // trusted call is told every kind, and every caller a trusted kind (DeleteKind.Trusted)
-// and a kind that goes on the permission to delete the record (DeleteKind.WithinReach).
+// and a kind that goes on the permission to delete the record (DeleteKind.WithinReach,
+// DeleteKind.Own).
 func (d *recordedDelete) seen(ctx context.Context, kinds []kindRows) ([]kindRows, error) {
 	if d.caller.IsZero() {
 		return kinds, nil
@@ -642,7 +643,7 @@ func (d *recordedDelete) seen(ctx context.Context, kinds []kindRows) ([]kindRows
 	var scopes []accesstypes.Scope
 	resources := make(map[accesstypes.Scope][]accesstypes.Resource, 2)
 	for _, k := range kinds {
-		if k.kind.Trusted || k.kind.WithinReach {
+		if k.kind.Trusted || k.kind.WithinReach || k.kind.Own {
 			continue
 		}
 		scope := scopeOf(k.kind)
@@ -661,7 +662,7 @@ func (d *recordedDelete) seen(ctx context.Context, kinds []kindRows) ([]kindRows
 	}
 	var seen []kindRows
 	for _, k := range kinds {
-		if k.kind.Trusted || k.kind.WithinReach || decisions[scopeOf(k.kind)][k.kind.Resource].IsGranted() {
+		if k.kind.Trusted || k.kind.WithinReach || k.kind.Own || decisions[scopeOf(k.kind)][k.kind.Resource].IsGranted() {
 			seen = append(seen, k)
 		}
 	}

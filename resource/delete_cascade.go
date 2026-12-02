@@ -1157,13 +1157,14 @@ type takingDelete struct {
 // callerOf is the person a row of the kind is checked as: none for a trusted kind
 // (DeleteKind.Trusted), whose rows go with the record whoever deletes it; none for a kind
 // marked WithinReach (DeleteKind.WithinReach), whose rows go on the permission the
-// request was let in by; whoever the delete is for, the patch's caller or else the
-// request's, for a kind marked AsCaller (DeleteKind.AsCaller), nobody outside a request;
-// and for every other kind the person the record's own delete is armed against, nobody
-// where it runs trusted.
+// request was let in by; none for a kind of a table whose rows each belong to one account
+// (DeleteKind.Own), whose rows go on the permission to delete the record; whoever the
+// delete is for, the patch's caller or else the request's, for a kind marked AsCaller
+// (DeleteKind.AsCaller), nobody outside a request; and for every other kind the person
+// the record's own delete is armed against, nobody where it runs trusted.
 func (d *takingDelete) callerOf(kind *DeleteKind) *Caller {
 	switch {
-	case kind.Trusted, kind.WithinReach:
+	case kind.Trusted, kind.WithinReach, kind.Own:
 		return nil
 	case kind.AsCaller:
 		return d.asked.caller
@@ -2131,7 +2132,7 @@ func (p *PatchSet[Resource]) takes(txn ReadWriteTransaction) *takenRecord {
 }
 
 // deleteDescription is the description the patch's delete reads: its record's, with
-// every kind marked AsCaller or WithinReach left out of each of its lists where the
+// every kind marked AsCaller, WithinReach or Own left out of each of its lists where the
 // delete takes the library's rows alone (DeleteLibraryRowsAlone). The record's own
 // description is not changed.
 func (p *PatchSet[Resource]) deleteDescription() *DeleteTree {
@@ -2140,7 +2141,7 @@ func (p *PatchSet[Resource]) deleteDescription() *DeleteTree {
 		return tree
 	}
 	library := func(kinds []DeleteKind) []DeleteKind {
-		return slices.DeleteFunc(slices.Clone(kinds), func(kind DeleteKind) bool { return kind.AsCaller || kind.WithinReach })
+		return slices.DeleteFunc(slices.Clone(kinds), func(kind DeleteKind) bool { return kind.AsCaller || kind.WithinReach || kind.Own })
 	}
 	narrowed := *tree
 	narrowed.Taken, narrowed.RefusedBy, narrowed.Under = library(tree.Taken), library(tree.RefusedBy), library(tree.Under)
