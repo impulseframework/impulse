@@ -155,7 +155,7 @@ func (roundComment) Resource() accesstypes.Resource {
 }
 
 // deleteRound runs one request's delete of the record R with the id, told to take what
-// is under it, in a remove that holds size mutations (DeleteMutationLimit for 0), handed
+// is under it, in a remove that holds size mutations (DeleteRemoveSize for 0), handed
 // source as who made the change, and returns the delete's answer (PatchSet.DeleteLeft).
 func deleteRound[R Resourcer](t *testing.T, db *spanner.Client, id string, size int, source eventsource.EventSource) (*DeleteLeft, error) {
 	t.Helper()

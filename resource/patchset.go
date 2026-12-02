@@ -67,7 +67,8 @@ type PatchSet[Resource Resourcer] struct {
 	// deleteLeft is what the delete the patch buffered left under its record (DeleteLeft).
 	deleteLeft *DeleteLeft
 	// deleteRemoveSize is the most mutations one remove of a delete that takes rows holds,
-	// DeleteMutationLimit where it is zero: a test makes it small.
+	// DeleteRemoveSize where it is zero: a test makes it small, and a size a test sets is
+	// used as set, with no margin taken off.
 	deleteRemoveSize int
 	// deleteRemoveTime is how long one remove of a delete that takes rows runs, the
 	// transaction's where it is zero: a test makes it short.

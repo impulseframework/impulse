@@ -1130,7 +1130,9 @@ type takingDelete struct {
 	// byTenant counts a kind's rows by their tenant
 	// (SpannerReadWriteTransaction.countByTenant).
 	byTenant func(ctx context.Context, statement rowsUnderStatement) ([]tenantRows, error)
-	// size is the most mutations the remove holds, DeleteMutationLimit where it is zero.
+	// size is the most mutations the remove holds: what the patch's delete worked out
+	// (PatchSet.removeSize), or the budget a handed delete was given
+	// (ownRowsDelete.take).
 	size int
 	// also are the kinds code handed the delete (PatchSet.DeleteAlso), in the order
 	// handed.
@@ -1635,9 +1637,6 @@ func (d *takingDelete) handedRows(handed []int64) []kindRows {
 func (d *takingDelete) round(ctx context.Context, walk func(each func(at *takenStart) (bool, error)) (bool, error), tracked map[accesstypes.Resource]bool, eventSource ...eventsource.EventSource) (*takenRound, error) {
 	tree := d.query.tree
 	size := d.size
-	if size == 0 {
-		size = DeleteMutationLimit
-	}
 	record := ChangeRecordMutations(eventSource...)
 	changeRecord := func(res accesstypes.Resource) int {
 		if tracked[res] {
@@ -2042,14 +2041,7 @@ func (p *PatchSet[Resource]) deleteTaken(ctx context.Context, txn ReadWriteTrans
 	if err != nil {
 		return nil, err
 	}
-	size := p.deleteRemoveSize
-	if token != "" {
-		if size == 0 {
-			size = DeleteMutationLimit
-		}
-		// The token's own write, in the remove's commit (writeTokenAfterRemove).
-		size -= tokenWriteMutations
-	}
+	size := p.removeSize(token != "")
 	limit := p.deleteRemoveTime
 	if limit == 0 {
 		limit = spannerTxn.deleteRemoveTime
@@ -2126,6 +2118,22 @@ func (d *takingDelete) sendsOn(txn *SpannerReadWriteTransaction, refuses func(sq
 // tokenWriteMutations is what the write of a remove's token costs in its commit: the
 // delete of its row, or the update of its expiry (writeTokenAfterRemove).
 const tokenWriteMutations = 2
+
+// removeSize is the most mutations one remove of the delete the patch carries holds: the
+// size a test set (deleteRemoveSize), or DeleteRemoveSize where none was set, less the
+// token's write where the delete goes on a token (onToken).
+func (p *PatchSet[Resource]) removeSize(onToken bool) int {
+	size := p.deleteRemoveSize
+	if size == 0 {
+		size = DeleteRemoveSize
+	}
+	if onToken {
+		// The token's own write, in the remove's commit (writeTokenAfterRemove).
+		size -= tokenWriteMutations
+	}
+
+	return size
+}
 
 // tokenHeld is the token the delete goes on in a read-write transaction: the patch's
 // (DeleteWithToken) where it holds, which the transaction notes as honored, and "" for a
