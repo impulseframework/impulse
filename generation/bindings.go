@@ -1043,6 +1043,44 @@ func resolveSubjectSetAuths(resources []*resourceInfo, auths []string) error {
 	return nil
 }
 
+// knownSubjectSet is a set a who: may name: one a struct declares, or the set of a
+// person's groups an auth's store gives where no struct declares it.
+type knownSubjectSet struct {
+	res *resourceInfo
+	set *subjectBinding
+	// auth is the auth whose store gives the set where no struct declares it, "" for a
+	// set a struct declares.
+	auth string
+}
+
+// knownSubjectSets answers the sets a who: may name, by name, and the subject values
+// the resources declare, by name: each set a struct declares, and the set of a person's
+// groups of each store that keeps groups whose name no struct declares, a set of string
+// values describing the people of the store's auth.
+func knownSubjectSets(resources []*resourceInfo, stores []resource.RecordRoleStoreData) (sets map[string]knownSubjectSet, values map[string]*resourceInfo) {
+	sets = make(map[string]knownSubjectSet)
+	values = make(map[string]*resourceInfo)
+	for _, res := range resources {
+		for _, set := range res.SubjectSets {
+			sets[set.Name] = knownSubjectSet{res: res, set: set}
+		}
+		for _, value := range res.SubjectValues {
+			values[value.Name] = res
+		}
+	}
+	for _, store := range stores {
+		if _, ok := sets[store.GroupSet]; store.GroupSet == "" || ok {
+			continue
+		}
+		sets[store.GroupSet] = knownSubjectSet{
+			set:  &subjectBinding{Name: store.GroupSet, Type: string(resource.AttributeTypeString), Auth: store.Auth},
+			auth: store.Auth,
+		}
+	}
+
+	return sets, values
+}
+
 // resolveSubjectSetReferences checks what a who: part says of other sets, once
 // every resource is extracted and every set is known: a test names a declared
 // @subjectSet, one that yields values of the tested column's own type, and sets
@@ -1058,32 +1096,7 @@ func resolveSubjectSetAuths(resources []*resourceInfo, auths []string) error {
 // SubjectSet), a set of string values describing the auth's people, held to the same
 // rules.
 func resolveSubjectSetReferences(resources []*resourceInfo, stores []resource.RecordRoleStoreData) error {
-	type declared struct {
-		res *resourceInfo
-		set *subjectBinding
-		// auth is the auth whose store gives the set where no struct declares it, ""
-		// for a set a struct declares.
-		auth string
-	}
-	sets := make(map[string]declared)
-	values := make(map[string]*resourceInfo)
-	for _, res := range resources {
-		for _, set := range res.SubjectSets {
-			sets[set.Name] = declared{res: res, set: set}
-		}
-		for _, value := range res.SubjectValues {
-			values[value.Name] = res
-		}
-	}
-	for _, store := range stores {
-		if _, ok := sets[store.GroupSet]; store.GroupSet == "" || ok {
-			continue
-		}
-		sets[store.GroupSet] = declared{
-			set:  &subjectBinding{Name: store.GroupSet, Type: string(resource.AttributeTypeString), Auth: store.Auth},
-			auth: store.Auth,
-		}
-	}
+	sets, values := knownSubjectSets(resources, stores)
 	names := slices.Sorted(maps.Keys(sets))
 
 	var errs []error
