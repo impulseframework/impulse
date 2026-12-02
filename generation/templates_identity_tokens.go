@@ -105,6 +105,8 @@ var _ resource.SortFilterSubqueryer = {{ .ListedToken }}{}
 
 	// identityListedTokenSelect is the tokens' select up to who manages the account, each
 	// token read under k. Both of the list's queries write it.
+	//
+	//nolint:gosec // SQL text of the tokens' list, not a credential
 	identityListedTokenSelect = `
 SELECT
   k.Id AS Id,
@@ -119,12 +121,16 @@ SELECT
   k.LastUsedAt AS LastUsedAt`
 
 	// identityListedTokenFrom is the tokens' FROM. Both of the list's queries write it.
+	//
+	//nolint:gosec // SQL text of the tokens' list, not a credential
 	identityListedTokenFrom = `
 FROM {{ .Tables.Tokens }} k`
 
 	// identityListedTokenUserJoin joins each token to its account by the users table's
 	// key, where the list says who manages the account. Both of the list's queries write
 	// it.
+	//
+	//nolint:gosec // SQL text of the tokens' list, not a credential
 	identityListedTokenUserJoin = `
 JOIN {{ .Tables.Users }} u ON u.Id = k.UserId`
 

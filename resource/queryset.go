@@ -1468,13 +1468,17 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "failed to substitute SQL params for resolvedWhereClause")
 	}
 
-	stmt := &Statement{resolvedWhereClause: resolvedSQL, SQL: sql, Params: where.Params}
+	stmt := &Statement{
+		resolvedWhereClause: resolvedSQL,
+		SQL:                 sql,
+		Params:              where.Params,
+		capabilityPlan:      capPlan,
+		cursorColumns:       cursorColumns,
+		optimizerVersion:    q.optimizerVersion(dbType, filterAst),
+	}
 	if rendered != nil && rendered.maskColumn != "" {
 		stmt.maskedNamesColumn = maskedNamesColumnName
 	}
-	stmt.capabilityPlan = capPlan
-	stmt.cursorColumns = cursorColumns
-	stmt.optimizerVersion = q.optimizerVersion(dbType, filterAst)
 	q.stampTenant(stmt)
 
 	return stmt, nil
