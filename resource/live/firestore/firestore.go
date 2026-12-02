@@ -385,6 +385,16 @@ func (s *Service) UnsubscribeAll(ctx context.Context, principal string) error {
 	return s.deleteMatching(ctx, &query)
 }
 
+// Unregister deletes the one subscription's document, by its id: one delete, with no
+// query and no read before it. A document that is not there is no failure.
+func (s *Service) Unregister(ctx context.Context, sub live.Subscription) error {
+	if _, err := s.subscriptions().Doc(sub.ID()).Delete(ctx); err != nil {
+		return errors.Wrap(err, "firestore.DocumentRef.Delete()")
+	}
+
+	return nil
+}
+
 // deleteMatching deletes every document the query names, in one batch.
 func (s *Service) deleteMatching(ctx context.Context, query *cloudfirestore.Query) error {
 	refs, err := query.Documents(ctx).GetAll()

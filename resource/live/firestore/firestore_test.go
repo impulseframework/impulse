@@ -268,6 +268,51 @@ func TestService_unsubscribe(t *testing.T) {
 	}
 }
 
+// TestService_unregister pins that taking back one subscription deletes its one document,
+// found by its id whatever domain and expiry it is handed with, and leaves the others, the
+// same tab's and the same row's in another tab among them; and that taking back one the
+// record never held is no failure.
+func TestService_unregister(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	svc := newService(t, fixedClock(now))
+	res := resourceFor(t)
+	dispatcher, bosun := principalFor(t, "dispatcher"), principalFor(t, "bosun")
+	first := live.Subscription{Principal: dispatcher, Tab: "tab-1", Resource: res, Key: "s1"}
+	others := []live.Subscription{
+		{Principal: dispatcher, Tab: "tab-1", Resource: res, Key: "s2"},
+		{Principal: dispatcher, Tab: "tab-1", Resource: res, Domain: "anvil"},
+		{Principal: dispatcher, Tab: "tab-2", Resource: res, Key: "s1"},
+		{Principal: bosun, Tab: "tab-1", Resource: res, Key: "s1"},
+	}
+	register(t, svc, now, append([]live.Subscription{first}, others...)...)
+
+	// handed is the first subscription as a read hands it back: with the request's domain
+	// and another expiry, neither of which is part of its id.
+	handed := first
+	handed.Domain = "anvil"
+	handed.Expiry = now.Add(time.Hour)
+	if err := svc.Unregister(t.Context(), handed); err != nil {
+		t.Fatalf("Unregister() error = %v", err)
+	}
+	never := live.Subscription{Principal: bosun, Tab: "tab-9", Resource: res, Key: "s9"}
+	if err := svc.Unregister(t.Context(), never); err != nil {
+		t.Fatalf("Unregister() of a subscription the record never held error = %v, want nil", err)
+	}
+
+	got, err := svc.SubscribersOfResource(t.Context(), res)
+	if err != nil {
+		t.Fatalf("SubscribersOfResource() error = %v", err)
+	}
+	byName := cmpopts.SortSlices(func(a, b live.Subscription) bool {
+		return a.Principal+"|"+a.Tab+"|"+a.Key+"|"+string(a.Domain) < b.Principal+"|"+b.Tab+"|"+b.Key+"|"+string(b.Domain)
+	})
+	if diff := cmp.Diff(others, got, ignoreExpiry, byName); diff != "" {
+		t.Errorf("subscriptions left mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // processLog collects what the process logs through the standard logger, which is where
 // a request with no logger of its own on its context logs.
 type processLog struct {

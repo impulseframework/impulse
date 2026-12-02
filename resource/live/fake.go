@@ -120,6 +120,18 @@ func (f *Fake) UnsubscribeAll(_ context.Context, principal string) error {
 	return nil
 }
 
+// Unregister deletes the one subscription and leaves the others.
+func (f *Fake) Unregister(_ context.Context, sub Subscription) error {
+	if f.Err != nil {
+		return f.Err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.subs, sub.ID())
+
+	return nil
+}
+
 // SubscribersOfRow lists the live subscriptions to the row.
 func (f *Fake) SubscribersOfRow(_ context.Context, res accesstypes.Resource, key string) ([]Subscription, error) {
 	return f.lookup(func(sub Subscription) bool {

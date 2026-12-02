@@ -32,6 +32,11 @@ type SubscriptionRecord interface {
 	Unsubscribe(ctx context.Context, principal, tab string) error
 	// UnsubscribeAll deletes every subscription of the principal: the logout path.
 	UnsubscribeAll(ctx context.Context, principal string) error
+	// Unregister deletes the one subscription, the document Register wrote for it (its
+	// ID), and leaves every other subscription as it is, the same tab's among them. A
+	// subscription the record does not hold is no failure. A read that answers that the
+	// row is not there takes its registration back through it (Registration).
+	Unregister(ctx context.Context, sub Subscription) error
 	// SubscribersOfRow lists the live (unexpired) subscriptions to the row.
 	SubscribersOfRow(ctx context.Context, res accesstypes.Resource, key string) ([]Subscription, error)
 	// SubscribersOfList lists the live subscriptions to the resource's list in the

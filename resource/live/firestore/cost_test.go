@@ -154,6 +154,7 @@ func TestService_cost(t *testing.T) {
 	}
 
 	anvilList := live.Subscription{Principal: marshal, Tab: "t1", Resource: hangars, Domain: "anvil", Expiry: expiry}
+	engineerRow := live.Subscription{Principal: engineer, Tab: "t4", Resource: hangars, Key: "h", Domain: "anvil", Expiry: expiry}
 	steps := []struct {
 		name       string
 		run        func(ctx context.Context) error
@@ -185,7 +186,7 @@ func TestService_cost(t *testing.T) {
 				return svc.Register(ctx, []live.Subscription{
 					{Principal: pilot, Tab: "t2", Resource: hangars, Domain: "anvil", Expiry: expiry},
 					{Principal: bosun, Tab: "t3", Resource: hangars, Domain: "bastion", Expiry: expiry},
-					{Principal: engineer, Tab: "t4", Resource: hangars, Key: "h", Domain: "anvil", Expiry: expiry},
+					engineerRow,
 				})
 			},
 			want:       storeCost{Written: 3},
@@ -249,6 +250,14 @@ func TestService_cost(t *testing.T) {
 			},
 			want:       storeCost{Queries: 1, Read: 2, Written: 2},
 			wantStored: 4,
+		},
+		{
+			name: "a row's subscription is taken back: its one document is deleted, nothing is read",
+			run: func(ctx context.Context) error {
+				return svc.Unregister(ctx, engineerRow)
+			},
+			want:       storeCost{Written: 1},
+			wantStored: 3,
 		},
 	}
 
