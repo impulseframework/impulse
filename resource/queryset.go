@@ -211,12 +211,20 @@ func (q *QuerySet[Resource]) Resource() accesstypes.Resource {
 	return r.Resource()
 }
 
-func (q *QuerySet[Resource]) query() (withClause, query string, params map[string]any) {
+// query returns the FROM item the statement reads: the resource's table, or a view's
+// query (viewFromItem), its sort-filter query where sortFilterQuery says the statement
+// reads it (readsSortFilterQuery, sortFilterQueryFromItem).
+func (q *QuerySet[Resource]) query(sortFilterQuery bool) (withClause, query string, params map[string]any) {
 	var r Resource
 
 	switch t := any(r).(type) {
 	case View:
-		withClause, query, params, err := viewFromItem(r.Resource(), t)
+		var err error
+		if sortFilter, ok := t.(SortFilterSubqueryer); ok && sortFilterQuery {
+			withClause, query, params, err = sortFilterQueryFromItem(r.Resource(), sortFilter)
+		} else {
+			withClause, query, params, err = viewFromItem(r.Resource(), t)
+		}
 		if err != nil {
 			panic(err.Error())
 		}
@@ -1416,7 +1424,11 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "QuerySet.cursorPredicate()")
 	}
 
-	withClause, query, subqueryParams := q.query()
+	sortFilterQuery, err := q.readsSortFilterQuery(dbType, false)
+	if err != nil {
+		return nil, err
+	}
+	withClause, query, subqueryParams := q.query(sortFilterQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, cursorPredicate, registry, query)
 	if err != nil {
@@ -1456,13 +1468,17 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "failed to substitute SQL params for resolvedWhereClause")
 	}
 
-	stmt := &Statement{resolvedWhereClause: resolvedSQL, SQL: sql, Params: where.Params}
+	stmt := &Statement{
+		resolvedWhereClause: resolvedSQL,
+		SQL:                 sql,
+		Params:              where.Params,
+		capabilityPlan:      capPlan,
+		cursorColumns:       cursorColumns,
+		optimizerVersion:    q.optimizerVersion(dbType, filterAst),
+	}
 	if rendered != nil && rendered.maskColumn != "" {
 		stmt.maskedNamesColumn = maskedNamesColumnName
 	}
-	stmt.capabilityPlan = capPlan
-	stmt.cursorColumns = cursorColumns
-	stmt.optimizerVersion = q.optimizerVersion(dbType, filterAst)
 	q.stampTenant(stmt)
 
 	return stmt, nil
@@ -1629,7 +1645,11 @@ func (q *QuerySet[Resource]) countStmt(dbType DBType) (*Statement, error) {
 		return nil, err
 	}
 
-	withClause, query, subqueryParams := q.query()
+	sortFilterQuery, err := q.readsSortFilterQuery(dbType, true)
+	if err != nil {
+		return nil, err
+	}
+	withClause, query, subqueryParams := q.query(sortFilterQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, "", registry, query)
 	if err != nil {

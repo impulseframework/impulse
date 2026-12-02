@@ -2002,6 +2002,10 @@ type resourceField struct {
 	// account of an auth's it names (@deletedWith), held to the schema once the run's
 	// resources are all known (resolveLibraryDeleteTrees).
 	deletedWith bool
+	// sortFilterQuery marks a view's field whose column the view's sort-filter query works
+	// out for every row at once (@usesSortFilterQuery); the view's generated
+	// SortFilterQueryFields names it.
+	sortFilterQuery bool
 
 	// The @state marker (design plan §09): IsState derives output-only decode
 	// and the ungrantable Create/Update; StateDefault is the declared initial
@@ -2698,6 +2702,7 @@ const (
 	warningKeyword               string = "warning"               // Declares an RPC method that warns before it runs: @warning, or @warning(typed: open) where a person types a word first; its Warning method writes the consequence of a call, and the dialog holds its confirm button until the server has answered and the word, where there is one, is typed
 	rowsOfKeyword                string = "rowsOf"                // Declares the table resource whose rows a virtual or computed view carries, one to one under the same key: @rowsOf(Missions)
 	changedByKeyword             string = "changedBy"             // Declares the tables whose changes change a virtual or computed resource, in place of what the generator reads off a virtual resource's query: @changedBy(Ships, DroidReports)
+	usesSortFilterQueryKeyword   string = "usesSortFilterQuery"   // Marks a field of a virtual resource whose column its sort-filter query (SortFilterSubquery) works out for every row at once: a list that has to know the field for every row reads that query
 	typescriptKeyword            string = "typescript"            // Declares the TypeScript type of a type used as a field, on the type's declaration: @typescript(Name, from: "module")
 	fileKeyword                  string = "file"                  // Declares a file served under the resource's read route: on the store-key field, @file[(segment[, name: Field, type: Field, log: word, trace: setting])]; on a keyed @computed struct, @file[(segment[, log: word, trace: setting])] rendered by <Name><Segment>
 	featureKeyword               string = "feature"               // Gates a resource, a field or an RPC method behind a feature flag, by the flag's constant: @feature(Debriefs)
@@ -2762,6 +2767,7 @@ func resourceKeywords() map[string]genlang.KeywordOpts {
 		deleteTokenKeyword:           {genlang.ScanField: genlang.Exclusive},
 		rowsOfKeyword:                {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
 		changedByKeyword:             {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
+		usesSortFilterQueryKeyword:   {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
 		typescriptKeyword:            {genlang.ScanNamedType: genlang.ArgsRequired | genlang.Exclusive, genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
 		fileKeyword:                  {genlang.ScanField: genlang.Exclusive, genlang.ScanStruct: genlang.Exclusive},
 		featureKeyword:               {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive, genlang.ScanField: genlang.ArgsRequired | genlang.Exclusive},

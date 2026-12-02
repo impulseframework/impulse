@@ -551,19 +551,36 @@ func enumerationSizeWarning(typeName, table string, values []*enumData, fields [
 // are published from, differs from the tables the generator read off its query:
 // Undeclared are the tables the query names that the declaration leaves out, Unread the
 // declared tables the query does not name, either empty but not both. Declared is the
-// declaration as written.
+// declaration as written. SortFilterQuery says the resource gives a sort-filter query
+// too (SortFilterSubquery): the reading is then of its two queries together, so
+// Undeclared are the tables either query names, Unread the declared tables neither
+// names, and the line names both methods.
 type ChangedByWarning struct {
-	Resource   string
-	Declared   []string
-	Undeclared []string
-	Unread     []string
+	Resource        string
+	Declared        []string
+	Undeclared      []string
+	Unread          []string
+	SortFilterQuery bool
 }
 
 func (ChangedByWarning) warning() {}
 
-// String renders the one-line warning, names verbatim from the schema.
+// String renders the one-line warning, names verbatim from the schema. A resource that
+// gives a sort-filter query is read off its two queries together, and its line names
+// both methods.
 func (w ChangedByWarning) String() string {
 	var findings []string
+	if w.SortFilterQuery {
+		if len(w.Undeclared) > 0 {
+			findings = append(findings, fmt.Sprintf("the queries name %s, which the declaration leaves out", strings.Join(w.Undeclared, ", ")))
+		}
+		if len(w.Unread) > 0 {
+			findings = append(findings, fmt.Sprintf("the declaration names %s, which neither query does", strings.Join(w.Unread, ", ")))
+		}
+
+		return fmt.Sprintf("%s publishes its changes from @%s(%s), which differs from what the queries behind %s and %s name between them: %s",
+			w.Resource, changedByKeyword, strings.Join(w.Declared, ", "), subqueryMethodName, sortFilterSubqueryMethodName, strings.Join(findings, "; "))
+	}
 	if len(w.Undeclared) > 0 {
 		findings = append(findings, fmt.Sprintf("the query names %s, which the declaration leaves out", strings.Join(w.Undeclared, ", ")))
 	}

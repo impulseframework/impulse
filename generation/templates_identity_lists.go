@@ -206,39 +206,134 @@ const (
 	// belongs to, those facts cost up to eleven checks a tenant for every account (measured
 	// on Spanner, 2026-11-30: twelve seconds to sort 12,000 accounts by the column), so the
 	// column is written from the person's rows instead, and a served test holds the two to
-	// each other.
+	// each other. Where a list has to know it for every account it reads
+	// identityManagingTenants in the column's place (identityManagingTenantsJoin).
 	identityManagingTenant = `  (SELECT ` + identityManagedBy + `
    FROM (
+    SELECT` + identityHeldMemberships + `
+    WHERE mm.UserId = u.Id AND ` + identityHeldMembershipsWhere + `
+{{- if .KeepsGroups }}
+    UNION ALL
+    SELECT` + identityHeldPlaces + `
+    WHERE mp.UserId = u.Id AND ` + identityHeldPlacesWhere + `
+{{- end }}
+{{- if .HoldsRecordRoles }}
+    UNION ALL
+    SELECT` + identityHeldRecordRoles + `
+    WHERE mr.UserId = u.Id AND ` + identityHeldRecordRolesWhere + `
+{{- end }}
+{{- if and .TenantDirectory .HasIdentities }}
+    UNION ALL
+    SELECT` + identitySignInDirectories + `
+    WHERE mi.UserId = u.Id
+{{- end }}
+  ) mh) AS ManagingTenant`
+
+	// identityManagingTenants is who manages every account, as one select: a row for each
+	// account that holds anything or signs in through a directory, UserId and
+	// ManagingTenant, and no row for an account no tenant manages because it holds
+	// nothing. It is identityManagingTenant's reads with the user taken out of each test
+	// and selected first, grouped by the user, so each table is read once whatever the
+	// number of accounts, and identityManagedBy decides from the rows of one user as it
+	// does there. A list reads it joined to the accounts where it has to know the fact for
+	// every account, to sort or to filter by it: worked out one account at a time, 12,000
+	// accounts took 4.2 s and, with the rows on two servers, 59,236 calls between them; in
+	// this form 0.7 s and 10 calls (measured on Spanner, 2026-12-01). The two are one
+	// text: a change to a read changes both.
+	identityManagingTenants = `SELECT mh.UserId AS UserId, ` + identityManagedBy + ` AS ManagingTenant
+FROM (
     SELECT
-      IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }}, mm.DomainId, NULL) AS Held,
-      IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }} AND {{ .Counting "mm" }}, mm.DomainId, NULL) AS HeldNow,
-      (mm.Kind = {{ .KindGlobal }} OR (mm.Kind = {{ .KindEvery }} AND mm.Axis = {{ .ScopeAxis }})) AS Wider` + identityNoDirectory + `
-    FROM {{ .Policy.UserRoles }} mm
-    WHERE mm.UserId = u.Id AND {{ .Standing "mm" }}
+      mm.UserId AS UserId,` + identityHeldMemberships + `
+    WHERE ` + identityHeldMembershipsWhere + `
 {{- if .KeepsGroups }}
     UNION ALL
     SELECT
+      mp.UserId AS UserId,` + identityHeldPlaces + `
+    WHERE ` + identityHeldPlacesWhere + `
+{{- end }}
+{{- if .HoldsRecordRoles }}
+    UNION ALL
+    SELECT
+      mr.UserId AS UserId,` + identityHeldRecordRoles + `
+    WHERE ` + identityHeldRecordRolesWhere + `
+{{- end }}
+{{- if and .TenantDirectory .HasIdentities }}
+    UNION ALL
+    SELECT
+      mi.UserId AS UserId,` + identitySignInDirectories + `
+{{- end }}
+) mh
+GROUP BY mh.UserId`
+
+	// identityManagingTenantOfAll is the column of who manages an account in a list's
+	// sort-filter query: ManagingTenant read off identityManagingTenantsJoin, NULL for an
+	// account it holds no row of.
+	identityManagingTenantOfAll = `  mt.ManagingTenant AS ManagingTenant`
+
+	// identityManagingTenantsJoin joins who manages every account (identityManagingTenants)
+	// to the account read under u, after the account's own FROM or JOIN line: an account
+	// it holds no row of, and a row that names no account, join nothing, and no tenant
+	// manages them.
+	identityManagingTenantsJoin = `LEFT JOIN (
+` + identityManagingTenants + `
+) mt ON mt.UserId = u.Id`
+
+	// identityManagedByTenantOver is the head of a list's query that says who manages
+	// each account: every column of the select it opens, and ManagedByTenant read off
+	// ManagingTenant. The select closes with ") p".
+	identityManagedByTenantOver = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (`
+
+	// The reads of who manages an account, each written once for identityManagingTenant
+	// and identityManagingTenants: a read's select items after the user's and its FROM
+	// (identityHeldMemberships), and what its WHERE tests beside the user
+	// (identityHeldMembershipsWhere). The two constants write the user's column and the
+	// user's test around them.
+
+	// identityHeldMemberships is the read of the person's memberships, by mm.
+	identityHeldMemberships = `
+      IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }}, mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }} AND {{ .Counting "mm" }}, mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = {{ .KindGlobal }} OR (mm.Kind = {{ .KindEvery }} AND mm.Axis = {{ .ScopeAxis }})) AS Wider` + identityNoDirectory + `
+    FROM {{ .Policy.UserRoles }} mm`
+
+	// identityHeldMembershipsWhere is what the memberships' read tests beside the user:
+	// the membership has not ended.
+	identityHeldMembershipsWhere = `{{ .Standing "mm" }}`
+
+	// identityHeldPlaces is the read of the person's places in groups, by mp, each with
+	// its group's row unnested beside it as mg.
+	identityHeldPlaces = `
       IF(mg.Kind = {{ .KindDomain }} AND mg.Axis = {{ .ScopeAxis }}, mg.DomainId, NULL) AS Held,
       IF(mg.Kind = {{ .KindDomain }} AND mg.Axis = {{ .ScopeAxis }} AND {{ .Counting "mp" }}, mg.DomainId, NULL) AS HeldNow,
       (mg.Kind = {{ .KindGlobal }}) AS Wider` + identityNoDirectory + `
     FROM {{ .Policy.GroupMembers }} mp, UNNEST(ARRAY(
       SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM {{ .Policy.Groups }} g
       WHERE g.Id = mp.GroupId
-    )) AS mg
-    WHERE mp.UserId = u.Id AND {{ .Standing "mp" }}
-{{- end }}
-{{- if .HoldsRecordRoles }}
-    UNION ALL
-    SELECT
+    )) AS mg`
+
+	// identityHeldPlacesWhere is what the places' read tests beside the user: the place
+	// has not ended.
+	identityHeldPlacesWhere = `{{ .Standing "mp" }}`
+
+	// identityHeldRecordRoles is the read of the person's roles on records, by mr.
+	identityHeldRecordRoles = `
       mr.DomainId AS Held,
       IF({{ .Counting "mr" }}, mr.DomainId, NULL) AS HeldNow,
       FALSE AS Wider` + identityNoDirectory + `
-    FROM {{ .Policy.RecordUserRoles }} mr
-    WHERE mr.UserId = u.Id AND mr.Axis = {{ .ScopeAxis }} AND {{ .Standing "mr" }}
-{{- end }}
-{{- if and .TenantDirectory .HasIdentities }}
-    UNION ALL
-    SELECT
+    FROM {{ .Policy.RecordUserRoles }} mr`
+
+	// identityHeldRecordRolesWhere is what the roles on records' read tests beside the
+	// user: the role is held on the tenant's axis and has not ended.
+	identityHeldRecordRolesWhere = `mr.Axis = {{ .ScopeAxis }} AND {{ .Standing "mr" }}`
+
+	// identitySignInDirectories is the read of the person's identities, by mi, each with
+	// the tenants whose directories it signs in through unnested beside it as md. It tests
+	// nothing beside the user.
+	identitySignInDirectories = `
       CAST(NULL AS STRING) AS Held,
       CAST(NULL AS STRING) AS HeldNow,
       FALSE AS Wider,
@@ -246,10 +341,7 @@ const (
     FROM {{ .Tables.Identities }} mi, UNNEST(ARRAY(
       SELECT d.{{ .TenantDirectory.TenantColumn }} FROM {{ .TenantDirectory.Table }} d
       WHERE d.{{ .TenantDirectory.MethodColumn }} = mi.Method AND d.{{ .TenantDirectory.ConnectionColumn }} = mi.Connection
-    )) AS md
-    WHERE mi.UserId = u.Id
-{{- end }}
-  ) mh) AS ManagingTenant`
+    )) AS md`
 
 	// identityManagedBy is the tenant that manages an account, over the rows
 	// identityManagingTenant reads for it under mh. A tenant whose directory the person
