@@ -144,7 +144,7 @@ func runTaking(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[strin
 	return runTakingAlso(t, db, tree, key, rows, everythingUnder, 0)
 }
 
-// runTakingAlso is runTaking in a remove of the given size (DeleteMutationLimit for 0),
+// runTakingAlso is runTaking in a remove of the given size (DeleteRemoveSize for 0),
 // with kinds handed to the delete.
 func runTakingAlso(t *testing.T, db *spanner.Client, tree *DeleteTree, key map[string]any, rows cascadeRows, everythingUnder bool, size int, handed ...*handedKind) *cascadeRun {
 	t.Helper()
@@ -213,6 +213,9 @@ func runTakingRefused(t *testing.T, db *spanner.Client, tree *DeleteTree, key ma
 	refuses := how.refuses
 	if refuses == nil {
 		refuses = func(string) error { return nil }
+	}
+	if size == 0 {
+		size = DeleteRemoveSize
 	}
 	run := &cascadeRun{}
 	rows.asked, rows.made = &run.asked, &run.made
@@ -1322,7 +1325,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			name:   "a handed kind that can take nothing, after the description's kinds took rows, leaves the record with what the round took",
 			handed: []*handedKind{{words: DeleteWords{One: "group", Many: "groups"}, rows: 1, answer: &handedTake{more: true}}}, everythingUnder: true,
 			wantAsked:   []string{"groups checked"},
-			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "0 groups and 0 mutations of 79997"},
+			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "0 groups and 0 mutations of 79197"},
 			wantRound:   &takenRound{deleted: 2},
 			wantCounted: []string{"groups counted"},
 			wantRecords: -1,
@@ -1339,7 +1342,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			name:   "a round that takes the last of the handed kinds takes the record",
 			handed: []*handedKind{roles(10), invitations(1)}, everythingUnder: true,
 			wantAsked:   []string{"roles checked", "invitations checked"},
-			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "10 roles of 79997 mutations", "1 invitations of 79987 mutations"},
+			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "10 roles of 79197 mutations", "1 invitations of 79187 mutations"},
 			wantRound:   &takenRound{deleted: 13, finished: true},
 			wantCounted: []string{"roles counted", "invitations counted"},
 			wantRecords: -1,
@@ -1348,7 +1351,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 			name:   "a remove on code's word counts each handed kind, checks each, and takes every one in the order handed, one with no rows among them",
 			handed: []*handedKind{roles(2), invitations(0), roles(1)}, everythingUnder: true,
 			wantAsked:   []string{"roles checked", "invitations checked", "roles checked"},
-			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "2 roles of 79997 mutations", "0 invitations of 79995 mutations", "1 roles of 79995 mutations"},
+			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "2 roles of 79197 mutations", "0 invitations of 79195 mutations", "1 roles of 79195 mutations"},
 			wantRound:   &takenRound{deleted: 5, finished: true},
 			wantCounted: []string{"roles counted", "invitations counted", "roles counted"},
 			wantRecords: -1,
@@ -1370,7 +1373,7 @@ func TestTakingDelete_handedKinds(t *testing.T) {
 		{
 			name:   "an unasked remove counts no handed kind and takes every one in the order handed, one with no rows among them",
 			handed: []*handedKind{roles(2), invitations(0), roles(1)}, unasked: true,
-			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "2 roles of 79997 mutations", "0 invitations of 79995 mutations", "1 roles of 79995 mutations"},
+			wantMade:    []string{"ID=plain-t1 trusted", "ID=plain-t2 trusted", "2 roles of 79197 mutations", "0 invitations of 79195 mutations", "1 roles of 79195 mutations"},
 			wantRound:   &takenRound{deleted: 5, finished: true},
 			wantRecords: -1,
 		},
@@ -1528,7 +1531,7 @@ func TestTakingDelete_madeInCode(t *testing.T) {
 		if len(run.asked) > 0 {
 			t.Errorf("the handed kinds checked %v, want none", run.asked)
 		}
-		if diff := cmp.Diff([]string{"0 roles of 79999 mutations"}, run.made); diff != "" {
+		if diff := cmp.Diff([]string{"0 roles of 79199 mutations"}, run.made); diff != "" {
 			t.Errorf("the handed kinds taken (-want +got):\n%s", diff)
 		}
 	})
@@ -2111,7 +2114,7 @@ func TestPatchSet_DeleteAlso(t *testing.T) {
 	if left != nil {
 		t.Errorf("DeleteLeft() = %+v, want nil", left)
 	}
-	if diff := cmp.Diff([]string{"2 notes of 79999 mutations"}, made); diff != "" {
+	if diff := cmp.Diff([]string{"2 notes of 79199 mutations"}, made); diff != "" {
 		t.Errorf("what the delete that takes took (-want +got):\n%s", diff)
 	}
 	if row := readForkRow(t, db, "r1"); row != nil {
@@ -2276,7 +2279,7 @@ func TestPatchSet_DeleteAlso_uncounted(t *testing.T) {
 	}
 
 	// One remove that holds everything takes both kinds, in the order handed.
-	removeUntilGone("r1", one, true, false, 0, []remove{{made: []string{"2 notes of 79999 mutations", "3 keys of 79997 mutations"}, left: nil}})
+	removeUntilGone("r1", one, true, false, 0, []remove{{made: []string{"2 notes of 79199 mutations", "3 keys of 79197 mutations"}, left: nil}})
 
 	// On code's word, removes of the record and three rows: the first takes the two notes
 	// and one key, saying it deleted the two notes; the second counts nothing, takes three

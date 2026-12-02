@@ -65,7 +65,8 @@ var (
 // group is kept. A tenant's delete counts a group at its cost and its members', its roles'
 // and its roles on records' costs, each of which carries a row too, so its count covers
 // every row the group's delete writes. The remove of a group's own delete counts none of
-// them.
+// them: the store's delete leaves room for them in every remove, at PolicyChange a place
+// (resource.PatchSet.DeleteLeaving).
 func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCost {
 	// withRow is what the delete of the row of the table of each domain's users a
 	// membership, a person's role on a record or a place takes with it adds to the row's
@@ -74,11 +75,13 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 	if table, ok := c.tableMap[inst.tableName(identityDomainUser)]; ok && inst.has(identityDomainUser) {
 		withRow = fmt.Sprintf(" + resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())
 	}
-	// withChange is what the write of the place's row of the table of changes a permission
-	// row's delete writes beside it adds to the row's cost.
-	withChange := ""
+	// change is what the write of a place's row of the table of changes costs, and
+	// withChange what the one a permission row's delete writes beside it adds to the row's
+	// cost; neither where the instance holds no such table.
+	change, withChange := "", ""
 	if table, ok := c.tableMap[inst.tableName(identityPolicyChange)]; ok && inst.has(identityPolicyChange) {
-		withChange = fmt.Sprintf(" + %d", table.updateMutations([]string{"ChangedAt"}))
+		change = strconv.Itoa(table.updateMutations([]string{"ChangedAt"}))
+		withChange = " + " + change
 	}
 	var costs []identityDeleteCost
 	for _, field := range []struct {
@@ -135,6 +138,9 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 			continue
 		}
 		costs = append(costs, identityDeleteCost{Field: field.name, Cost: strconv.Itoa(table.updateMutations(field.columns))})
+	}
+	if change != "" {
+		costs = append(costs, identityDeleteCost{Field: "PolicyChange", Cost: change})
 	}
 
 	return costs

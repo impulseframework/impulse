@@ -1223,6 +1223,15 @@ func (p *SectorDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *SectorDelet
 	return p
 }
 
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *SectorDeletePatch) Leaving(mutations int) *SectorDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
+
 func (p *SectorDeletePatch) Apply(ctx context.Context, client resource.Client, eventSource ...eventsource.EventSource) error {
 	return p.patchSet.Apply(ctx, client, eventSource...)
 }

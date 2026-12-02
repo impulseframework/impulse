@@ -845,6 +845,15 @@ func (p *StaffGroupDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *StaffGr
 	return p
 }
 
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *StaffGroupDeletePatch) Leaving(mutations int) *StaffGroupDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
+
 // WithLibraryRowsAlone says the delete leaves the application's rows that name the
 // StaffGroup out: none is counted, asked about or taken, and none refuses the delete
 // (resource.PatchSet.DeleteLibraryRowsAlone). A StaffGroup deleted with its tenant is

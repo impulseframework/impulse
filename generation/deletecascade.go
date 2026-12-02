@@ -817,8 +817,8 @@ func (r *resourceInfo) DeclaresDeleteCascade() bool {
 // whose store asks its delete to take the application's rows that go with it whether or
 // not a record of the application's names it, or a record a role can be held on
 // (@holdsRoles), whose delete takes the roles held on it, handed to it the same way. Its
-// delete patch then carries WithEverythingUnder, Left and DeleteAlso, and its handlers
-// keep the rows a delete took where it left rows under its record.
+// delete patch then carries WithEverythingUnder, Left, DeleteAlso and Leaving, and its
+// handlers keep the rows a delete took where it left rows under its record.
 func (r *resourceInfo) TakesRowsUnder() bool {
 	return r.IsTenant || r.isAccountRecord() || r.holdsRoles || r.deleteCascade != nil && r.DeleteTree != nil && len(r.DeleteTree.Taken) > 0
 }

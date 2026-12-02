@@ -899,6 +899,15 @@ func (p *CrewGroupDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *CrewGrou
 	return p
 }
 
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *CrewGroupDeletePatch) Leaving(mutations int) *CrewGroupDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
+
 // WithLibraryRowsAlone says the delete leaves the application's rows that name the
 // CrewGroup out: none is counted, asked about or taken, and none refuses the delete
 // (resource.PatchSet.DeleteLibraryRowsAlone). A CrewGroup deleted with its tenant is

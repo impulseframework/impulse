@@ -143,6 +143,8 @@ type fakeStore struct {
 	// everything.
 	userAsks bool
 	userLeft *resource.DeleteLeft
+	// userRoom is the room each call of DeleteUser was handed (leaving), in order.
+	userRoom []int
 	tokens   map[impulse.UUID]*Token
 	families map[impulse.UUID][]impulse.UUID
 	// methodRows are the rows of the sign-in methods table, by the method's name, and
@@ -380,11 +382,13 @@ const fakeUserQuestion = "Delete this account and everything under it: 7 task as
 // DeleteUser buffers the user row's delete as the generated store does: told
 // everythingUnder, the delete takes the application's rows that go with the account, and
 // not told, an account with such rows (userAsks) is asked about (428) and nothing is
-// written. What one remove told everythingUnder left is f.userLeft.
-func (f *fakeStore) DeleteUser(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+// written. What one remove told everythingUnder left is f.userLeft. It notes the room it
+// is handed (userRoom).
+func (f *fakeStore) DeleteUser(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	if err := f.fail("DeleteUser"); err != nil {
 		return nil, err
 	}
+	f.userRoom = append(f.userRoom, leaving)
 	if everythingUnder {
 		f.writes = append(f.writes, "delete user "+id.String()+" with everything under it")
 

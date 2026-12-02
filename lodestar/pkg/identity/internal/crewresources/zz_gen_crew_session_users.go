@@ -945,6 +945,15 @@ func (p *CrewSessionUserDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *Cr
 	return p
 }
 
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *CrewSessionUserDeletePatch) Leaving(mutations int) *CrewSessionUserDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
+
 // WithLibraryRowsAlone says the delete leaves the application's rows that name the
 // CrewSessionUser out: none is counted, asked about or taken, and none refuses the delete
 // (resource.PatchSet.DeleteLibraryRowsAlone). A CrewSessionUser deleted with its tenant is

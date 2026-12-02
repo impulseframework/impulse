@@ -26,8 +26,10 @@ type fakeGroupTables struct {
 	// nextGroupID is the id InsertGroup answers.
 	nextGroupID impulse.UUID
 	// groupLeft is what DeleteGroup answers one remove deleted, nil for a delete that
-	// took everything.
+	// took everything, and groupRoom the room each of its calls was handed (leaving), in
+	// order.
 	groupLeft *resource.DeleteLeft
+	groupRoom []int
 	// The periods of the committed rows that carry one (periods_test.go): a
 	// membership's, a place's in a group and a group's role's.
 	membershipPeriods map[access.MembershipKey]accesstypes.Period
@@ -95,11 +97,12 @@ const fakeGroupQuestion = "Delete this group and everything under it. This can't
 // DeleteGroup buffers the group's delete as the generated store does: told
 // everythingUnder, the delete takes the group's members and roles with it, and not told,
 // a group with either is asked about (428) and nothing is written. What one remove deleted is
-// f.groupLeft.
-func (f *fakeStore) DeleteGroup(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+// f.groupLeft. It notes the room it is handed (groupRoom).
+func (f *fakeStore) DeleteGroup(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	if err := f.fail("DeleteGroup"); err != nil {
 		return nil, err
 	}
+	f.groupRoom = append(f.groupRoom, leaving)
 	if everythingUnder {
 		f.writes = append(f.writes, "delete group "+id.String()+" with everything under it")
 
@@ -520,6 +523,57 @@ func TestManager_DeleteGroup(t *testing.T) {
 				t.Errorf("mail asked %v, want nobody mailed", mail.asked)
 			}
 		})
+	}
+}
+
+// TestManager_DeleteGroup_leavesRoom pins the room a group's delete hands the store: what
+// the row of the group's removal costs as the rule records it (auditRecordMutations), the
+// same in a remove that leaves rows and in the one that takes the group, and the row
+// recorded when the group goes is that row.
+func TestManager_DeleteGroup_leavesRoom(t *testing.T) {
+	t.Parallel()
+
+	store := groupStore()
+	store.groupMembers[memberKey(nightID, userID)] = true
+	store.groupRoles[access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")] = true
+	store.groupLeft = &resource.DeleteLeft{Deleted: 2}
+	sessions := fakeSessions{tenantNames: map[accesstypes.Domain]string{"alpha": "Alpha Sector"}}
+	m, err := New(managedAuth, store, &fakeEngine{roles: engineRoles}, sessions)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	round := func(t *testing.T) *resource.DeleteLeft {
+		t.Helper()
+
+		var left *resource.DeleteLeft
+		if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+			var err error
+			left, err = m.DeleteGroup(ctx, txn, nightID, true)
+
+			return err
+		}); err != nil {
+			t.Fatalf("DeleteGroup() error = %v", err)
+		}
+
+		return left
+	}
+
+	if left := round(t); left == nil {
+		t.Fatal("the first remove's DeleteGroup() left nothing, want what the fake left")
+	}
+	store.groupLeft = nil
+	if left := round(t); left != nil {
+		t.Fatalf("the second remove's DeleteGroup() left %+v, want the group gone", left)
+	}
+	if len(store.audit) != 1 {
+		t.Fatalf("the two removes wrote %d audit rows, want the one of the group's removal", len(store.audit))
+	}
+	want, err := auditRecordMutations(&store.audit[0])
+	if err != nil {
+		t.Fatalf("auditRecordMutations() error = %v", err)
+	}
+	if diff := cmp.Diff([]int{want, want}, store.groupRoom); diff != "" {
+		t.Errorf("the room handed to each remove (-want +got), want what the row of the group's removal costs:\n%s", diff)
 	}
 }
 

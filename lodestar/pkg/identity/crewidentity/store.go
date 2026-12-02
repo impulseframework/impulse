@@ -357,12 +357,12 @@ func deletedBy(ctx context.Context) []eventsource.EventSource {
 	return []eventsource.EventSource{eventsource.UserEvent(ctx)}
 }
 
-func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	// The row's delete takes the application's rows that go with the account
 	// (@deletedWith), where it is told to. In a person's request the delete is that
 	// person's (deletedBy): a row it takes that keeps a change history records its
 	// delete as theirs.
-	patch := crewresources.NewCrewSessionUserDeletePatch(id)
+	patch := crewresources.NewCrewSessionUserDeletePatch(id).Leaving(leaving)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
@@ -1419,6 +1419,7 @@ func (store) DeleteCosts() identity.TenantDeleteCosts {
 		Invitation:       8,
 		SessionEnd:       7,
 		ImpersonationEnd: 3,
+		PolicyChange:     4,
 	}
 }
 
@@ -1656,7 +1657,7 @@ func (store) DescribeGroup(ctx context.Context, txn resource.ReadWriteTransactio
 	return nil
 }
 
-func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	// The group's delete takes its members and its roles (its @deleteCascade), and the
 	// application's rows that go with it (@deletedWith), and is handed the group's rows of
 	// CrewDomainUsers (groupDomainUsers). The patch is not armed against a
@@ -1665,11 +1666,13 @@ func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransactio
 	// request's caller. In a person's request the delete is that person's (deletedBy): a
 	// row it takes that keeps a change history records its delete as theirs. Each call, one
 	// for each remove, first writes the row of CrewPolicyChanges of every place
-	// the group has a row in (policyChangedOfGroup).
-	if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
+	// the group has a row in (policyChangedOfGroup). The delete leaves room for those rows,
+	// and for what the rule that called writes beside the delete (leaving).
+	places, err := s.policyChangedOfGroup(ctx, txn, id)
+	if err != nil {
 		return nil, err
 	}
-	patch := crewresources.NewCrewGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id})
+	patch := crewresources.NewCrewGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id}).Leaving(leaving + places*s.DeleteCosts().PolicyChange)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
@@ -1692,10 +1695,11 @@ func (s store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWrite
 	// the groups: the group's delete takes its members and its roles, and its rows of
 	// CrewDomainUsers (groupDomainUsers), and leaves the application's rows out.
 	// Each call first writes the row of CrewPolicyChanges of every place the
-	// group has a row in (policyChangedOfGroup).
+	// group has a row in (policyChangedOfGroup). It leaves no room for them: the tenant's
+	// delete counts them in the group's cost.
 	// Its roles on records keep a change history, which records their delete as the
 	// request's person's (deletedBy).
-	if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
+	if _, err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
 		return nil, err
 	}
 	patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})
@@ -2804,21 +2808,23 @@ func (s store) policyChangedWhereKept(ctx context.Context, txn resource.ReadWrit
 // policyChangedOfGroup buffers the row of CrewPolicyChanges of every place the
 // group has a row in, each place once: where it is kept, each place it holds a role in, and the tenant of each record it holds a role on.
 // The group's delete calls it in every remove, before the delete is buffered, so each
-// remove writes the rows of the places whose rows it may take. The remove's size does not
-// count them, as it does not count the record of the act the rule writes in the last
-// remove: a group kept in a tenant writes one, and a group kept for the whole application
-// one for each place it holds a role in. A group that is gone writes none.
-func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) error {
+// remove writes the rows of the places whose rows it may take. The delete does not count
+// them: the group's own delete leaves room for them in every remove, by the number this
+// answers (DeleteGroup), and a tenant's delete counts them in the group's cost
+// (DeleteGroupWithTenant). A group kept in a tenant writes one, and a group kept for the
+// whole application one for each place it holds a role in. A group that is gone writes
+// none and answers none.
+func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (int, error) {
 	group, found, err := s.Group(ctx, txn, id)
 	if err != nil || !found {
-		return err
+		return 0, err
 	}
 	type place struct{ kind, axis, domain string }
 	places := make([]place, 0, 1)
 	places = append(places, place{kind: group.Kind, axis: group.Axis, domain: group.Domain})
 	roles, err := s.GroupRoles(ctx, txn, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, role := range roles {
 		places = append(places, place{kind: role.Kind, axis: role.Axis, domain: role.Domain})
@@ -2830,7 +2836,7 @@ func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteT
 		Where(crewresources.NewCrewRecordGroupRoleQueryClause().GroupID().Equal(id))
 	for row, err := range held.List(ctx, txn) {
 		if err != nil {
-			return errors.Wrap(err, "crewresources.CrewRecordGroupRoleQuery.List()")
+			return 0, errors.Wrap(err, "crewresources.CrewRecordGroupRoleQuery.List()")
 		}
 		tenant := access.NewMembershipKey(accesstypes.DomainPolicyScope(accesstypes.Domain(row.Data.DomainID)), "", "")
 		places = append(places, place{kind: tenant.Kind, axis: row.Data.Axis, domain: tenant.Domain})
@@ -2842,9 +2848,9 @@ func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteT
 		}
 		written[at] = true
 		if err := policyChanged(ctx, txn, at.kind, at.axis, at.domain); err != nil {
-			return err
+			return 0, err
 		}
 	}
 
-	return nil
+	return len(written), nil
 }

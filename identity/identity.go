@@ -116,8 +116,10 @@ type Store interface {
 	// declares no @deleteToken, it takes them on code's word, every remove asking everything
 	// again (resource.PatchSet.DeleteEverythingUnder). It is refused while a row names the
 	// account in a column that does not say so. It answers the rows one remove deleted, nil
-	// where the row went.
-	DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error)
+	// where the row went. leaving is what the caller buffers beside the delete in the
+	// remove that takes the row, in mutations: every remove leaves that much unspent
+	// (resource.PatchSet.DeleteLeaving).
+	DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error)
 	// DeleteUserWithTenant buffers the delete of the user row of an account that goes with
 	// its tenant, and nothing of the application's: the tenant's delete takes the
 	// application's rows under the tenant itself, on its one permission, so the rows that

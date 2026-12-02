@@ -288,12 +288,12 @@ func deletedBy(ctx context.Context) []eventsource.EventSource {
 	return []eventsource.EventSource{eventsource.UserEvent(ctx)}
 }
 
-func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	// The row's delete takes the application's rows that go with the account
 	// (@deletedWith), where it is told to. In a person's request the delete is that
 	// person's (deletedBy): a row it takes that keeps a change history records its
 	// delete as theirs.
-	patch := membersresources.NewMembersSessionUserDeletePatch(id)
+	patch := membersresources.NewMembersSessionUserDeletePatch(id).Leaving(leaving)
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
 		// it, and asks where it does not hold. Anywhere else it is code's word: every remove
@@ -1236,6 +1236,7 @@ func (store) DeleteCosts() identity.TenantDeleteCosts {
 		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
 		Invitation:       8,
 		SessionEnd:       7,
+		PolicyChange:     4,
 	}
 }
 
@@ -1345,7 +1346,7 @@ func (store) DescribeGroup(context.Context, resource.ReadWriteTransaction, impul
 	return errNoGroups
 }
 
-func (store) DeleteGroup(context.Context, resource.ReadWriteTransaction, impulse.UUID, bool) (*resource.DeleteLeft, error) {
+func (store) DeleteGroup(context.Context, resource.ReadWriteTransaction, impulse.UUID, bool, int) (*resource.DeleteLeft, error) {
 	return nil, errNoGroups
 }
 
