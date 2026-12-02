@@ -31,7 +31,7 @@ const (
 	//
 	// Where a list of several rows for one person has to know the facts for every row, it
 	// reads identityTenantPeopleWithFacts in their place (identityTenantPersonFactsOfAll).
-	identityTenantPersonFacts =`  (EXISTS (
+	identityTenantPersonFacts = `  (EXISTS (
     SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindEvery }} AND o.Axis = {{ .ScopeAxis }}
       AND {{ .Standing "o" }}

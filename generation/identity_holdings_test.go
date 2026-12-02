@@ -747,6 +747,81 @@ func assertSortFilterQuery(t *testing.T, file, source, list, managingTenants str
 	return join
 }
 
+// tenantSortFilterQueryOf is a tenant's list's own query as its sort-filter query writes
+// it: the person's facts, from the line after lastColumn to the line before the people's
+// FROM, become factsOfAll, and the people's FROM, from that FROM to the account's JOIN
+// line, becomes withFactsFrom.
+func tenantSortFilterQueryOf(t *testing.T, own, lastColumn, factsOfAll, withFactsFrom string) string {
+	t.Helper()
+
+	head, rest, found := strings.Cut(own, "\n"+lastColumn+"\n")
+	if !found {
+		t.Fatalf("the query has no line %q:\n%s", lastColumn, own)
+	}
+	_, from, found := strings.Cut(rest, "\nFROM (\n")
+	if !found {
+		t.Fatalf("the query selects its people from no FROM after %q:\n%s", lastColumn, own)
+	}
+	_, account, found := strings.Cut(from, "\n) t\nJOIN ")
+	if !found {
+		t.Fatalf("the query joins no account to its people:\n%s", own)
+	}
+	_, tail, found := strings.Cut(account, "\n")
+	if !found {
+		t.Fatalf("the query ends at the account's JOIN line:\n%s", own)
+	}
+
+	return head + "\n" + lastColumn + "\n" + factsOfAll + "\n" + withFactsFrom + "\n" + tail
+}
+
+// assertTenantSortFilterQuery holds a tenant's list's sort-filter query, out of the
+// written source, to the list's own query with two changes and no other
+// (tenantSortFilterQueryOf), the facts' columns and the people's FROM rendered alone from
+// the same data; to facts asked of no row, no EXISTS and no u.Id between lastColumn and
+// the people's FROM; and to the tables the list's own query reads, which queryTables
+// answers the same for the two.
+func assertTenantSortFilterQuery(t *testing.T, file, source, list, lastColumn string, data *identitySourceData, tables map[string]string) {
+	t.Helper()
+
+	c := &client{}
+	render := func(name, text string) string {
+		t.Helper()
+
+		out, err := c.generateTemplateOutput(name, text, data)
+		if err != nil {
+			t.Fatalf("generateTemplateOutput(%s) error = %v", name, err)
+		}
+
+		return string(out)
+	}
+	own := queryConstant(t, source, list+"Query")
+	sortFilter := queryConstant(t, source, list+"SortFilterQuery")
+	want := tenantSortFilterQueryOf(t, own, lastColumn,
+		render("identityTenantPersonFactsOfAll", identityTenantPersonFactsOfAll),
+		render("identityTenantPeopleWithFactsFrom", identityTenantPeopleWithFactsFrom))
+	if diff := cmp.Diff(want, sortFilter); diff != "" {
+		t.Errorf("%s: the sort-filter query is not the list's own query with the facts and the people's FROM changed (-want +got):\n%s", file, diff)
+	}
+	_, facts, _ := strings.Cut(sortFilter, "\n"+lastColumn+"\n")
+	facts, _, _ = strings.Cut(facts, "\nFROM (\n")
+	for _, unwanted := range []string{"EXISTS", "u.Id"} {
+		if strings.Contains(facts, unwanted) {
+			t.Errorf("%s: the sort-filter query's facts hold %q, asked of each row:\n%s", file, unwanted, facts)
+		}
+	}
+	ownTables, err := queryTables(own, tables)
+	if err != nil {
+		t.Fatalf("%s: queryTables(the list's own query) error = %v", file, err)
+	}
+	sortFilterTables, err := queryTables(sortFilter, tables)
+	if err != nil {
+		t.Fatalf("%s: queryTables(the sort-filter query) error = %v", file, err)
+	}
+	if len(ownTables) == 0 || !slices.Equal(ownTables, sortFilterTables) {
+		t.Errorf("%s: the list's own query reads %v, its sort-filter query %v; want the same", file, ownTables, sortFilterTables)
+	}
+}
+
 // assertSortFilterQueryMethod holds a written source to the list's SortFilterSubquery
 // and the assertion that the list gives a sort-filter query.
 func assertSortFilterQueryMethod(t *testing.T, file, source, listType, list string) {

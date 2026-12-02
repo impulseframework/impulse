@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/impulseframework/impulse/access"
 )
 
 // Test_prepareIdentity_listedSessions pins the list of an auth's sessions a page reads:
@@ -462,6 +463,7 @@ func TestIdentitySessions_tenant(t *testing.T) {
 	data.Package = "crewresources"
 	data.Tables.AuthEvents = "CrewSessionAuthEvents"
 	data.Tables.Impersonations = "CrewSessionImpersonations"
+	data.Policy.DomainUsers = "CrewDomainUsers"
 	c := &client{}
 	render := func(name, text string) string {
 		t.Helper()
@@ -481,16 +483,19 @@ func TestIdentitySessions_tenant(t *testing.T) {
 			"UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`\nLive bool `spanner:\"Live\" index:\"true\"`\nSignedInWith *string `spanner:\"SignedInWith\"`\n" +
 			"Browser *string `spanner:\"Browser\"`\nAuthenticatedAt *time.Time `spanner:\"AuthenticatedAt\"`\nCreatedAt time.Time `spanner:\"CreatedAt\"`\n" +
 			"UpdatedAt time.Time `spanner:\"UpdatedAt\" index:\"true\"`\n" +
-			"// @attribute(heldElsewhere)\nHeldElsewhere bool `spanner:\"HeldElsewhere\" index:\"true\"`\n" +
-			"// @attribute(heldGlobally)\nHeldGlobally bool `spanner:\"HeldGlobally\" index:\"true\"`\n" +
-			"// @attribute(managedHere)\nManagedHere bool `spanner:\"ManagedHere\" index:\"true\"`\n" +
-			"// @attribute(managedByAnotherDirectory)\nManagedByAnotherDirectory bool `spanner:\"ManagedByAnotherDirectory\" index:\"true\"`\n}",
+			"// @attribute(heldElsewhere)\n// @usesSortFilterQuery\nHeldElsewhere bool `spanner:\"HeldElsewhere\" index:\"true\"`\n" +
+			"// @attribute(heldGlobally)\n// @usesSortFilterQuery\nHeldGlobally bool `spanner:\"HeldGlobally\" index:\"true\"`\n" +
+			"// @attribute(managedHere)\n// @usesSortFilterQuery\nManagedHere bool `spanner:\"ManagedHere\" index:\"true\"`\n" +
+			"// @attribute(managedByAnotherDirectory)\n// @usesSortFilterQuery\nManagedByAnotherDirectory bool `spanner:\"ManagedByAnotherDirectory\" index:\"true\"`\n}",
 		"// CrewSectorSession is one session of a person of one Sector: a row for\n// each session of a person of CrewSectorUser, with whether it is live as\n// CrewListedSession says it, how it signed in and the browser it is on.",
 		"const crewSectorSessionQuery = `\nSELECT\n  * EXCEPT (HeldHere),\n",
 		"SELECT\n  ls.Id AS Id,\n  t.DomainId AS DomainId,\n  u.Id AS UserId,\n  ls.Live AS Live,\n  (SELECT CASE e.Method\n",
 		"    WHERE e.SessionId = ls.Id\n    ORDER BY e.Seq\n    LIMIT 1) AS SignedInWith,\n  ls.Browser AS Browser,\n  ls.AuthenticatedAt AS AuthenticatedAt,\n  ls.CreatedAt AS CreatedAt,\n  ls.UpdatedAt AS UpdatedAt,\n",
 		"\nJOIN (\n" + live + "\n) ls ON ls.UserId = u.Id\n) p\n`",
 		"func (CrewSectorSession) Subquery() (query string, params map[string]any) {\n\t_, params = CrewListedSession{}.Subquery()\n\n\treturn crewSectorSessionQuery, params\n}",
+		"func (CrewSectorSession) SortFilterSubquery() (query string, params map[string]any) {\n\t_, params = CrewListedSession{}.Subquery()\n\n\treturn crewSectorSessionSortFilterQuery, params\n}",
+		"var _ resource.SortFilterSubqueryer = CrewSectorSession{}",
+		"\"github.com/impulseframework/impulse/resource\"",
 	} {
 		if !strings.Contains(got, want) && !strings.Contains(squashSpace(got), squashSpace(want)) {
 			t.Errorf("the list does not hold %q", want)
@@ -503,14 +508,19 @@ func TestIdentitySessions_tenant(t *testing.T) {
 			t.Errorf("the list names %s", unwanted)
 		}
 	}
-	// The whole application's list writes it once in each of its two queries, its own
-	// and its sort-filter query.
+	// The four facts are worked out once for each person in the list's sort-filter query,
+	// its own query with the facts' columns and the people's FROM changed and nothing
+	// else, which reads the tables the own query reads.
+	sessionTables := tableNames("CrewSessions", "CrewSessionUsers", "CrewSessionAuthEvents", "CrewSessionImpersonations", "CrewUserRoles", "CrewDomainUsers", "Sectors")
+	assertTenantSortFilterQuery(t, "crew_sector_sessions.go", got, "crewSectorSession", "  ls.UpdatedAt AS UpdatedAt,", data, sessionTables)
+	// Each list writes it once in each of its two queries, its own and its sort-filter
+	// query.
 	whole := render("identityListedSessionsTemplate", identityListedSessionsTemplate)
 	for _, list := range []struct {
 		name  string
 		text  string
 		times int
-	}{{"the tenant's list", got, 1}, {"the whole application's list", whole, 2}} {
+	}{{"the tenant's list", got, 2}, {"the whole application's list", whole, 2}} {
 		if n := strings.Count(list.text, live); n != list.times {
 			t.Errorf("%s holds the select of the live sessions %d times, want %d", list.name, n, list.times)
 		}
@@ -520,6 +530,34 @@ func TestIdentitySessions_tenant(t *testing.T) {
 			t.Errorf("the select of the live sessions does not hold %q", want)
 		}
 	}
+
+	// Where the tenant record declares a directory and the auth keeps identities, groups
+	// and roles on records, the list's own query asks for each session whose directory
+	// the person signs in through, and its sort-filter query reads it off the people.
+	fullest := announceData(false, identitySessions, identityUsers, identityMemberships, identityGroups, identityRecordUserRoles, identityIdentities)
+	fullest.tenant = &identityTenant{
+		name: "Sector", table: "Sectors", key: "Id", word: "sector",
+		directory: &identityTenantDirectory{OnlyColumn: "DirectoryOnly", Table: "SectorDirectories", TenantColumn: "SectorId", MethodColumn: "Method", ConnectionColumn: "Connection"},
+	}
+	fullest.heldRecords = []identityHeldRecord{{}}
+	fullest.Package = "crewresources"
+	fullest.Policy = access.Tables{UserRoles: "CrewUserRoles", Groups: "CrewGroups", GroupMembers: "CrewGroupMembers", RecordUserRoles: "CrewRecordUserRoles", DomainUsers: "CrewDomainUsers"}
+	out, err := c.generateTemplateOutput("identityTenantSessionsTemplate", identityTenantSessionsTemplate, fullest)
+	if err != nil {
+		t.Fatalf("generateTemplateOutput(the fullest application) error = %v", err)
+	}
+	full := string(out)
+	own, sortFilter := queryConstant(t, full, "crewSectorSessionQuery"), queryConstant(t, full, "crewSectorSessionSortFilterQuery")
+	for _, want := range []string{"SELECT 1 FROM CrewSessionIdentities li\n    WHERE li.UserId = u.Id AND EXISTS (", "  ) AS ThroughHere,\n", "  ) AS ThroughAnother\nFROM (\n"} {
+		if !strings.Contains(own, want) {
+			t.Errorf("the fullest list's own query does not ask %q for each session", want)
+		}
+	}
+	if want := "  t.ThroughHere AS ThroughHere,\n  t.ThroughAnother AS ThroughAnother\nFROM (\n"; !strings.Contains(sortFilter, want) {
+		t.Errorf("the fullest list's sort-filter query does not read %q off the people", want)
+	}
+	assertTenantSortFilterQuery(t, "crew_sector_sessions.go", full, "crewSectorSession", "  ls.UpdatedAt AS UpdatedAt,", fullest,
+		tableNames("CrewSessions", "CrewSessionUsers", "CrewUserRoles", "CrewDomainUsers", "Sectors", "CrewGroups", "CrewGroupMembers", "CrewRecordUserRoles", "CrewSessionIdentities", "SectorDirectories"))
 }
 
 // endSessionWholeApplication is the method that ends one session as the whole
