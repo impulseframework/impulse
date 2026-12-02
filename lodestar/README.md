@@ -803,7 +803,8 @@ member opens Your logbook from their own menu in Headquarters and in every secto
 the same entries; nobody else reads them; and they go when the account is deleted, by
 Headquarters or by the sector that manages the account. An entry can continue an earlier
 one, and its history names that entry by its title to the crew member who wrote it, still
-after the earlier entry is deleted.
+after the earlier entry is deleted. The logbook's pages do not update on their own: a
+second tab shows a new entry when it is reloaded.
 
 ## Two populations, two auths
 

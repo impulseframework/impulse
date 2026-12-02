@@ -130,6 +130,11 @@ type liveDerivationsAssemblyData struct {
 	// AuthRecords says a value is the record of the published resources an auth's
 	// generated management declares, which the file's comment then names.
 	AuthRecords bool
+	// Unpublished are the tables whose rows each belong to one account, each as the
+	// generated Resource method of its type qualified from the handler package
+	// (unpublishedTables): a save on one is published to nobody. Written as one more part
+	// of the merge, after Values, when any is.
+	Unpublished []string
 }
 
 // derivationsPackage is one package's published resources, ready to render. instance is
@@ -301,4 +306,26 @@ func packageQualifier(from, to packageDir) string {
 	}
 
 	return to.Package() + "."
+}
+
+// unpublishedTables lists the tables whose rows each belong to one account
+// (@belongsToAccount), whose saves are published to nobody, in type-name order: each as
+// the generated Resource method of its type, qualified from the handler package. A table
+// of an auth's generated management never carries the mark.
+func (r *resourceGenerator) unpublishedTables() []string {
+	var owned []*resourceInfo
+	for _, res := range r.resources {
+		if !res.IsVirtual && res.AccountBinding != nil {
+			owned = append(owned, res)
+		}
+	}
+	slices.SortFunc(owned, func(a, b *resourceInfo) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+	tables := make([]string, 0, len(owned))
+	for _, res := range owned {
+		tables = append(tables, packageQualifier(r.handler, r.resourcesDirOf(res))+res.Name()+"{}.Resource()")
+	}
+
+	return tables
 }

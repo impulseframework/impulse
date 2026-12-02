@@ -445,6 +445,7 @@ func (r *resourceGenerator) generateLiveDerivations() error {
 		Package:     r.handler.Package(),
 		Values:      values,
 		AuthRecords: authRecords,
+		Unpublished: r.unpublishedTables(),
 	}); err != nil {
 		return errors.Wrap(err, "writeFormattedGoFile()")
 	}

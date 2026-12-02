@@ -4,9 +4,11 @@
 package app
 
 import (
+	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/computedresources"
 	"github.com/impulseframework/impulse/lodestar/pkg/identity/crewhandlers"
 	"github.com/impulseframework/impulse/lodestar/pkg/identity/membershandlers"
+	"github.com/impulseframework/impulse/lodestar/pkg/resources"
 	"github.com/impulseframework/impulse/lodestar/pkg/virtualresources"
 	"github.com/impulseframework/impulse/resource/live"
 )
@@ -16,9 +18,15 @@ import (
 // resources, and of every auth whose generated management declares published
 // resources of its own, generated in the auth's handlers package, merged into the one
 // value the generated handlers hand to every publish.
+// It also names the tables whose rows each belong to one account (@belongsToAccount): a
+// save on one is published to nobody, so one person's save never makes every open page
+// of the table read again.
 var liveDerivations = live.Merge(
 	computedresources.LiveDerivations,
 	crewhandlers.LiveDerivations,
 	membershandlers.LiveDerivations,
 	virtualresources.LiveDerivations,
+	&live.Derivations{Unpublished: []accesstypes.Resource{
+		resources.LogbookEntry{}.Resource(),
+	}},
 )
