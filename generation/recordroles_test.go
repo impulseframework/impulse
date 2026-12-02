@@ -317,7 +317,7 @@ func Test_collectRecordRoleRegistrations_everySite(t *testing.T) {
 	t.Parallel()
 
 	tables := recordRolesTables()
-	for _, table := range []string{"StaffSessionUsers", "StaffSessions", "StaffRoles", "StaffDomainUsers"} {
+	for _, table := range []string{"StaffSessionUsers", "StaffSessions", "StaffRoles", "StaffDomainUsers", "StaffPolicyChanges"} {
 		tables[table] = &tableMetadata{Columns: map[string]columnMeta{}}
 	}
 	want := []resource.RecordRoleStoreData{{

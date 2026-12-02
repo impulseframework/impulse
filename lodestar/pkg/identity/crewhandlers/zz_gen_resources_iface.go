@@ -18,8 +18,9 @@ type Resourcer interface {
 		crewresources.CrewListedSector | crewresources.CrewListedSession |
 		crewresources.CrewListedSignInAttempt | crewresources.CrewListedToken |
 		crewresources.CrewListedUser | crewresources.CrewMissionHolder |
-		crewresources.CrewRecordGroupRole | crewresources.CrewRecordUserRole |
-		crewresources.CrewRole | crewresources.CrewRoleGrant | crewresources.CrewSectorGroup |
+		crewresources.CrewPolicyChange | crewresources.CrewRecordGroupRole |
+		crewresources.CrewRecordUserRole | crewresources.CrewRole |
+		crewresources.CrewRoleGrant | crewresources.CrewSectorGroup |
 		crewresources.CrewSectorGroupRole | crewresources.CrewSectorGroupUser |
 		crewresources.CrewSectorHeldRole | crewresources.CrewSectorIdentity |
 		crewresources.CrewSectorInvitation | crewresources.CrewSectorSession |

@@ -56,7 +56,12 @@ var (
 // cost its delete too: a place a tenant's delete takes is in one of the tenant's groups,
 // which writes one row a place. An invitation's withdrawal, a session's end and an
 // impersonation record's end each cost what an update of the columns they write costs
-// (updateMutations).
+// (updateMutations). A delete of a permission row through the store, a membership, a
+// place, a group's role, a role or a role on a record, writes its place's row of the table
+// of changes beside it (policyChanged), and costs what an update of the row's ChangedAt
+// costs, at the most once a row: rows of one place a remove deletes write the one row. A
+// group's delete is the exception: the store writes its rows before the delete is
+// buffered, and the remove's size does not count them (policyChangedOfGroup).
 func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCost {
 	// withRow is what the delete of the row of the table of each domain's users a
 	// membership, a person's role on a record or a place takes with it adds to the row's
@@ -65,17 +70,23 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 	if table, ok := c.tableMap[inst.tableName(identityDomainUser)]; ok && inst.has(identityDomainUser) {
 		withRow = fmt.Sprintf(" + resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())
 	}
+	// withChange is what the write of the place's row of the table of changes a permission
+	// row's delete writes beside it adds to the row's cost.
+	withChange := ""
+	if table, ok := c.tableMap[inst.tableName(identityPolicyChange)]; ok && inst.has(identityPolicyChange) {
+		withChange = fmt.Sprintf(" + %d", table.updateMutations([]string{"ChangedAt"}))
+	}
 	var costs []identityDeleteCost
 	for _, field := range []struct {
-		name    string
-		kind    identityTable
-		withRow string
+		name     string
+		kind     identityTable
+		withRows string
 	}{
-		{"Membership", identityMemberships, withRow},
+		{"Membership", identityMemberships, withRow + withChange},
 		{"Group", identityGroups, ""},
-		{"GroupMember", identityGroupMembers, withRow},
-		{"GroupRole", identityGroupRoles, ""},
-		{"Role", identityRoles, ""},
+		{"GroupMember", identityGroupMembers, withRow + withChange},
+		{"GroupRole", identityGroupRoles, withChange},
+		{"Role", identityRoles, withChange},
 		{"Identity", identityIdentities, ""},
 		{"User", identityUsers, ""},
 		{"DomainUser", identityDomainUser, ""},
@@ -84,18 +95,18 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 		if !ok || !inst.has(field.kind) {
 			continue
 		}
-		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes()) + field.withRow})
+		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes()) + field.withRows})
 	}
 	// The declarations of the roles held on a record write a change record with each write
 	// (identityRecordUserRolesTemplate), so a row's delete costs its change record too,
 	// counted at the most a record can cost: the generated store decides who it names.
 	for _, field := range []struct {
-		name    string
-		kind    identityTable
-		withRow string
+		name     string
+		kind     identityTable
+		withRows string
 	}{
-		{"RecordMembership", identityRecordUserRoles, withRow},
-		{"RecordGroupRole", identityRecordGroupRoles, ""},
+		{"RecordMembership", identityRecordUserRoles, withRow + withChange},
+		{"RecordGroupRole", identityRecordGroupRoles, withChange},
 	} {
 		table, ok := c.tableMap[inst.tableName(field.kind)]
 		if !ok || !inst.has(field.kind) {
@@ -103,7 +114,7 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 		}
 		costs = append(costs, identityDeleteCost{
 			Field: field.name,
-			Cost:  fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(resource.ChangeRecordMutations())", table.secondaryIndexes()) + field.withRow,
+			Cost:  fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(resource.ChangeRecordMutations())", table.secondaryIndexes()) + field.withRows,
 		})
 	}
 	for _, field := range []struct {

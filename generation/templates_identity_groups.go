@@ -187,6 +187,8 @@ func groupID(group accesstypes.Group) (impulse.UUID, error) {
 	return id, nil
 }
 
+// InsertGroup makes the group, and writes the row of {{ .Policy.PolicyChanges }} of where
+// it is kept (policyChanged).
 func (store) InsertGroup(ctx context.Context, txn resource.ReadWriteTransaction, group *access.GroupRow) (impulse.UUID, error) {
 	patch, err := {{ .ResourcesPackage }}.New{{ .Group }}CreatePatch()
 	if err != nil {
@@ -195,6 +197,9 @@ func (store) InsertGroup(ctx context.Context, txn resource.ReadWriteTransaction,
 	patch.SetKind(group.Kind).SetAxis(group.Axis).SetDomainID(group.Domain).SetName(group.Name).SetDescription(group.Description).SetUpdatedAt(spanner.CommitTimestamp)
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return impulse.NilUUID, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Group }}CreatePatch.Buffer()")
+	}
+	if err := policyChanged(ctx, txn, group.Kind, group.Axis, group.Domain); err != nil {
+		return impulse.NilUUID, err
 	}
 
 	return patch.ID(), nil
@@ -242,14 +247,19 @@ func (store) DescribeGroup(ctx context.Context, txn resource.ReadWriteTransactio
 	return nil
 }
 
-func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
 	// The group's delete takes its members and its roles (its @deleteCascade), and the
 	// application's rows that go with it (@deletedWith), and is handed the group's rows of
 	// {{ .Policy.DomainUsers }} (groupDomainUsers). The patch is not armed against a
 	// caller: the method that deletes the group has asked the caller's grants, the members
 	// and the roles are taken trusted, and the application's rows are checked as the
 	// request's caller. In a person's request the delete is that person's (deletedBy): a
-	// row it takes that keeps a change history records its delete as theirs.
+	// row it takes that keeps a change history records its delete as theirs. Each call, one
+	// for each remove, first writes the row of {{ .Policy.PolicyChanges }} of every place
+	// the group has a row in (policyChangedOfGroup).
+	if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
+		return nil, err
+	}
 	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).DeleteAlso(groupDomainUsers{id: id})
 	if everythingUnder {
 		// Where the method that called declared a token (@deleteToken), the delete goes on
@@ -268,14 +278,19 @@ func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction,
 	return patch.Left(), nil
 }
 
-func (store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {
+func (s store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {
 	// The tenant's delete took the application's rows under the tenant before it reached
 	// the groups: the group's delete takes its members and its roles, and its rows of
 	// {{ .Policy.DomainUsers }} (groupDomainUsers), and leaves the application's rows out.
+	// Each call first writes the row of {{ .Policy.PolicyChanges }} of every place the
+	// group has a row in (policyChangedOfGroup).
 	{{- if .KeepsRecordGroupRoles }}
 	// Its roles on records keep a change history, which records their delete as the
 	// request's person's (deletedBy).
 	{{- end }}
+	if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {
+		return nil, err
+	}
 	patch := {{ .ResourcesPackage }}.New{{ .Group }}DeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})
 	if err := patch.Buffer(ctx, txn{{ if .KeepsRecordGroupRoles }}, deletedBy(ctx)...{{ end }}); err != nil {
 		return nil, errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .Group }}DeletePatch.Buffer()")
@@ -343,7 +358,8 @@ func (store) HasGroupMember(ctx context.Context, txn resource.ReadWriteTransacti
 // written earlier in this transaction, keeps the time they were put in it. A place it
 // creates writes the person's rows of {{ .Policy.DomainUsers }} whole, with no period
 // until the place is given one (placeDomainUsers): a row an earlier place left there
-// takes the new place's period.
+// takes the new place's period. A place it creates writes the row of
+// {{ .Policy.PolicyChanges }} of where the group is kept (policyChangedWhereKept).
 func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -357,6 +373,9 @@ func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTran
 	}
 	if patch.RowSkipped() {
 		return false, nil
+	}
+	if err := s.policyChangedWhereKept(ctx, txn, id); err != nil {
+		return false, err
 	}
 	rows, err := s.placeDomainUsers(ctx, txn, id, key, accesstypes.Period{})
 	if err != nil {
@@ -372,14 +391,18 @@ func (s store) InsertGroupMember(ctx context.Context, txn resource.ReadWriteTran
 }
 
 // DeleteGroupMember removes the person's place in the group, and their rows of
-// {{ .Policy.DomainUsers }} through the group with it.
-func (store) DeleteGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) error {
+// {{ .Policy.DomainUsers }} through the group with it. It writes the row of
+// {{ .Policy.PolicyChanges }} of where the group is kept (policyChangedWhereKept).
+func (s store) DeleteGroupMember(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupMemberKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
 		return err
 	}
 	if err := {{ .ResourcesPackage }}.New{{ .GroupMember }}DeletePatch(id, string(key.User)).Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupMember }}DeletePatch.Buffer()")
+	}
+	if err := s.policyChangedWhereKept(ctx, txn, id); err != nil {
+		return err
 	}
 
 	return deletePlaceDomainUsers(ctx, txn, id, key.User)
@@ -452,7 +475,8 @@ func (store) HasGroupRole(ctx context.Context, txn resource.ReadWriteTransaction
 // written earlier in this transaction, keeps the time it was given. A role it creates
 // writes its rows of {{ .Policy.DomainUsers }} whole, with no period until the role is
 // given one (groupRoleDomainUsers): a row an earlier role left there takes the new
-// role's period.
+// role's period. A role it creates writes the row of {{ .Policy.PolicyChanges }} of the
+// place it names (policyChanged).
 func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) (bool, error) {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -466,6 +490,9 @@ func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransa
 	}
 	if patch.RowSkipped() {
 		return false, nil
+	}
+	if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {
+		return false, err
 	}
 	rows, err := s.groupRoleDomainUsers(ctx, txn, id, key, accesstypes.Period{})
 	if err != nil {
@@ -482,7 +509,8 @@ func (s store) InsertGroupRole(ctx context.Context, txn resource.ReadWriteTransa
 
 // DeleteGroupRole removes the group's role, and the role's rows of {{ .Policy.DomainUsers }}
 // with it: those of the group's rows that name the role where it is held, which only a
-// group kept for the whole application has.
+// group kept for the whole application has. It writes the row of
+// {{ .Policy.PolicyChanges }} of the place the role names (policyChanged).
 func (s store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
@@ -491,6 +519,9 @@ func (s store) DeleteGroupRole(ctx context.Context, txn resource.ReadWriteTransa
 	patch := {{ .ResourcesPackage }}.New{{ .GroupRole }}DeletePatch(id, key.Kind, key.Axis, key.Domain, string(key.Role))
 	if err := patch.Buffer(ctx, txn); err != nil {
 		return errors.Wrap(err, "{{ .ResourcesPackage }}.{{ .GroupRole }}DeletePatch.Buffer()")
+	}
+	if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {
+		return err
 	}
 	group, found, err := s.Group(ctx, txn, id)
 	if err != nil || !found || !keptForTheApplication(group) {
