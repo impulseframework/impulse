@@ -320,6 +320,13 @@ func (r *resourceGenerator) Generate() error {
 	if err := r.prepareIdentity(); err != nil {
 		return err
 	}
+	// Where each auth the program serves keeps its groups, which the checks of every
+	// extraction below read, whether or not the run generates the auth's management.
+	stores, err := r.readAuthStores()
+	if err != nil {
+		return err
+	}
+	r.authStores = stores
 
 	// Resilient load: stale generated output from a previous run must not stop the
 	// run that would overwrite it. Anything tolerated here is re-checked strictly

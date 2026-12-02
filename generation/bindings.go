@@ -963,16 +963,23 @@ func (c *client) enumeratedValues(field *resourceField) (values []*enumData, sou
 }
 
 // resolveExtractedSubjectSets checks the sets of the resources one extraction holds,
-// where they are all the run's. A run that generates an auth's management extracts the
-// application's resources and the management's apart, and the management declares a
-// set an application's who: may name (the groups a person is in), so that run checks
-// its sets once it holds both (resolveRunSubjectSets) and not here.
+// where they are all the run's, and finds the columns among them that name a group of
+// people of an auth (nameGroupColumns). A run that generates an auth's management
+// extracts the application's resources and the management's apart, and the management
+// declares a set an application's who: may name (the groups a person is in), so that run
+// checks its sets once it holds both (resolveRunSubjectSets) and not here. A run that
+// does not knows that set from the store of each auth its program serves
+// (client.authStores).
 func (c *client) resolveExtractedSubjectSets(resources []*resourceInfo) error {
 	if len(c.identity) != 0 {
 		return nil
 	}
+	if err := resolveSubjectSetReferences(resources, c.authStores); err != nil {
+		return err
+	}
+	c.nameGroupColumns(resources)
 
-	return resolveSubjectSetReferences(resources)
+	return nil
 }
 
 // resolveRunSubjectSets checks the sets of a run that generates an auth's management,
@@ -986,7 +993,7 @@ func (c *client) resolveRunSubjectSets(resources []*resourceInfo) error {
 	if len(c.identity) == 0 {
 		return nil
 	}
-	if err := resolveSubjectSetReferences(resources); err != nil {
+	if err := resolveSubjectSetReferences(resources, c.authStores); err != nil {
 		return err
 	}
 	c.nameGroupColumns(resources)
@@ -1045,10 +1052,18 @@ func resolveSubjectSetAuths(resources []*resourceInfo, auths []string) error {
 // another auth's set the set would hold rows for that auth's people, whom it does
 // not describe. The set of a person's groups an auth's generated management
 // declares says whose it is, so it is held to the rule as a set a person wrote is.
-func resolveSubjectSetReferences(resources []*resourceInfo) error {
+// stores are where each auth the program serves keeps its groups: the set of a
+// person's groups of a store that keeps groups is known by its name where no struct
+// declares it, as the generated collection reads it (resource.GeneratedCollection's
+// SubjectSet), a set of string values describing the auth's people, held to the same
+// rules.
+func resolveSubjectSetReferences(resources []*resourceInfo, stores []resource.RecordRoleStoreData) error {
 	type declared struct {
 		res *resourceInfo
 		set *subjectBinding
+		// auth is the auth whose store gives the set where no struct declares it, ""
+		// for a set a struct declares.
+		auth string
 	}
 	sets := make(map[string]declared)
 	values := make(map[string]*resourceInfo)
@@ -1058,6 +1073,15 @@ func resolveSubjectSetReferences(resources []*resourceInfo) error {
 		}
 		for _, value := range res.SubjectValues {
 			values[value.Name] = res
+		}
+	}
+	for _, store := range stores {
+		if _, ok := sets[store.GroupSet]; store.GroupSet == "" || ok {
+			continue
+		}
+		sets[store.GroupSet] = declared{
+			set:  &subjectBinding{Name: store.GroupSet, Type: string(resource.AttributeTypeString), Auth: store.Auth},
+			auth: store.Auth,
 		}
 	}
 	names := slices.Sorted(maps.Keys(sets))
@@ -1076,8 +1100,13 @@ func resolveSubjectSetReferences(resources []*resourceInfo) error {
 				errs = append(errs, errors.Newf("%s tests %s against subject.%s, which %s declares as a @%s, one value; a %s: tests a column for membership in a @%s", where, test.Field.Name(), test.Set, values[test.Set].Name(), subjectValueKeyword, subjectWhoArgKey, subjectSetKeyword))
 			case !ok:
 				errs = append(errs, errors.Newf("%s tests %s against subject.%s, which no @%s declares; the sets declared are: %s", where, test.Field.Name(), test.Set, subjectSetKeyword, strings.Join(names, ", ")))
+			case target.set.Type != test.Type && target.auth != "":
+				errs = append(errs, errors.Newf("%s %s is a %s column and subject.%s (the groups a person of the auth %s is in) is a set of %s values; a column is tested against a set of its own type", where, test.Field.Name(), test.Type, test.Set, target.auth, target.set.Type))
 			case target.set.Type != test.Type:
 				errs = append(errs, errors.Newf("%s %s is a %s column and subject.%s (declared on %s) is a set of %s values; a column is tested against a set of its own type", where, test.Field.Name(), test.Type, test.Set, target.res.Name(), target.set.Type))
+			case owner.set.Auth != "" && target.auth != "" && owner.set.Auth != target.auth:
+				errs = append(errs, errors.Newf("%s tests %s against subject.%s, which describes the people of %s (the groups a person of that auth is in), and %s describes the people of %s (%s: %s); a set describes the people of one auth, and through this test %s would hold rows for the people of %s: test a set that describes the people of %s, or take the test out",
+					where, test.Field.Name(), test.Set, target.auth, name, owner.set.Auth, subjectAuthArgKey, owner.set.Auth, name, target.auth, owner.set.Auth))
 			case owner.set.Auth != "" && target.set.Auth != "" && owner.set.Auth != target.set.Auth:
 				errs = append(errs, errors.Newf("%s tests %s against subject.%s, which describes the people of %s (declared on %s, %s: %s), and %s describes the people of %s (%s: %s); a set describes the people of one auth, and through this test %s would hold rows for the people of %s: test a set that describes the people of %s, or take the test out",
 					where, test.Field.Name(), test.Set, target.set.Auth, target.res.Name(), subjectAuthArgKey, target.set.Auth, name, owner.set.Auth, subjectAuthArgKey, owner.set.Auth, name, target.set.Auth, owner.set.Auth))
