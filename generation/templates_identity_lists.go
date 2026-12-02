@@ -206,7 +206,8 @@ const (
 	// belongs to, those facts cost up to eleven checks a tenant for every account (measured
 	// on Spanner, 2026-11-30: twelve seconds to sort 12,000 accounts by the column), so the
 	// column is written from the person's rows instead, and a served test holds the two to
-	// each other.
+	// each other. Where a list has to know it for every account it reads
+	// identityManagingTenants in the column's place (identityManagingTenantsJoin).
 	identityManagingTenant = `  (SELECT ` + identityManagedBy + `
    FROM (
     SELECT` + identityHeldMemberships + `
@@ -263,6 +264,28 @@ FROM (
 {{- end }}
 ) mh
 GROUP BY mh.UserId`
+
+	// identityManagingTenantOfAll is the column of who manages an account in a list's
+	// whole-list query: ManagingTenant read off identityManagingTenantsJoin, NULL for an
+	// account it holds no row of.
+	identityManagingTenantOfAll = `  mt.ManagingTenant AS ManagingTenant`
+
+	// identityManagingTenantsJoin joins who manages every account (identityManagingTenants)
+	// to the account read under u, after the account's own FROM or JOIN line: an account
+	// it holds no row of, and a row that names no account, join nothing, and no tenant
+	// manages them.
+	identityManagingTenantsJoin = `LEFT JOIN (
+` + identityManagingTenants + `
+) mt ON mt.UserId = u.Id`
+
+	// identityManagedByTenantOver is the head of a list's query that says who manages
+	// each account: every column of the select it opens, and ManagedByTenant read off
+	// ManagingTenant. The select closes with ") p".
+	identityManagedByTenantOver = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (`
 
 	// The reads of who manages an account, each written once for identityManagingTenant
 	// and identityManagingTenants: a read's select items after the user's and its FROM

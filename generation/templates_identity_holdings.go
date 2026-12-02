@@ -380,7 +380,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	{{- if .OffersToEntering }}
+	{{- if or .OffersToEntering .HasTenant }}
 	"github.com/impulseframework/impulse/resource"
 	{{- end }}
 )
@@ -428,6 +428,11 @@ type (
 	// the record.
 	{{- end }}
 	//
+	// Both are marked @wholeListQuery: a list sorted or filtered by either, or read under a
+	// grant whose condition reads one, works them out for every account together
+	// ({{ GoCamel .ListedUser }}WholeListQuery); every other read works them out for the
+	// accounts it reads.
+	//
 	// The list filters by the username, the name and the email address, and by the two
 	// facts of who manages the account.
 	{{- else }}
@@ -461,11 +466,13 @@ type (
 		{{- end }}
 		{{- if .HasTenant }}
 		// @attribute(managedByTenant)
+		// @wholeListQuery
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
 		{{- if .TenantPicker }}
 		// @enumerate({{ .TenantPicker }})
 		{{- end }}
+		// @wholeListQuery
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -478,11 +485,51 @@ type (
 // {{ GoCamel .HeldRole }}Query in: written over that query, the database read every group's
 // roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
 // lines that list makes for the person, and a served test holds the two to each other.{{ else }}, and are the lines {{ GoCamel .HeldRole }}Query makes for the person.{{ end }}
-const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
-FROM ({{ end }}
+const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}` + identityManagedByTenantOver + `{{ end }}` + identityListedUserSelect + `{{ if .HasTenant }},
+` + identityManagingTenant + `{{ end }}` + identityListedUserFrom + `{{ if .HasTenant }}
+) p{{ end }}
+` + "`" + `
+{{- if .HasTenant }}
+
+// {{ GoCamel .ListedUser }}WholeListQuery is {{ GoCamel .ListedUser }}Query with who manages each account
+// worked out for every account together: the same reads without the user, each table
+// once, grouped by the user and joined to the account. A list reads it where it has to
+// know the fact for every account (resource.WholeListSubqueryer). The two answer the
+// same, and a served test holds them to each other.
+const {{ GoCamel .ListedUser }}WholeListQuery = ` + "`" + identityManagedByTenantOver + identityListedUserSelect + `,
+` + identityManagingTenantOfAll + identityListedUserFrom + `
+` + identityManagingTenantsJoin + `
+) p
+` + "`" + `
+{{- end }}
+
+// Subquery is the query the rows are read from.
+func ({{ .ListedUser }}) Subquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedUser }}Query, nil
+}
+{{- if .HasTenant }}
+
+// WholeListSubquery is the query the list reads where it has to know who manages every
+// account: sorted or filtered by it, or held to a condition on it.
+func ({{ .ListedUser }}) WholeListSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedUser }}WholeListQuery, nil
+}
+
+var _ resource.WholeListSubqueryer = {{ .ListedUser }}{}
+{{- end }}
+{{- if .OffersToEntering }}
+
+` + identityTenantsToEnterDoc + `
+func ({{ .ListedUser }}) TenantsToEnter() resource.TenantsToEnter {
+	return {{ GoCamel .User }}TenantsToEnter("Id")
+}
+{{- end }}
+`
+
+	// identityListedUserSelect is the accounts' select up to who manages the account: the
+	// account's columns and what it holds, read over the account u. Both of the list's
+	// queries write it.
+	identityListedUserSelect = `
 SELECT
   u.Id AS Id,
   u.Username AS Username,
@@ -503,24 +550,12 @@ SELECT
     ORDER BY Line
   ) AS Roles{{ if .CountsFailedSignIns }},
 {{ .LockedUntil "u" }}{{ end }}{{ if .CountsTrustedDevices }},
-{{ .TrustedDevices "u" }}{{ end }}{{ if .HasTenant }},
-` + identityManagingTenant + `{{ end }}
-FROM {{ .Tables.Users }} u{{ if .HasTenant }}
-) p{{ end }}
-` + "`" + `
+{{ .TrustedDevices "u" }}{{ end }}`
 
-// Subquery is the query the rows are read from.
-func ({{ .ListedUser }}) Subquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedUser }}Query, nil
-}
-{{- if .OffersToEntering }}
-
-` + identityTenantsToEnterDoc + `
-func ({{ .ListedUser }}) TenantsToEnter() resource.TenantsToEnter {
-	return {{ GoCamel .User }}TenantsToEnter("Id")
-}
-{{- end }}
-`
+	// identityListedUserFrom is the accounts' FROM, the account read under u. Both of the
+	// list's queries write it.
+	identityListedUserFrom = `
+FROM {{ .Tables.Users }} u`
 
 	// identityListedIdentitiesTemplate declares the whole application's list of the
 	// sign-in identities, each with who manages the person's account, where the
@@ -534,9 +569,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	{{- if .OffersToEntering }}
 	"github.com/impulseframework/impulse/resource"
-	{{- end }}
 )
 
 type (
@@ -569,8 +602,10 @@ type (
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(managedByTenant)
+		// @wholeListQuery
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
+		// @wholeListQuery
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 	}
 )
@@ -578,11 +613,47 @@ type (
 // {{ GoCamel .ListedIdentity }}Query selects the sign-in identities, each joined to its
 // account by the users table's key, with who manages the account as {{ .ListedUser }}
 // reads it.
-const {{ GoCamel .ListedIdentity }}Query = ` + "`" + `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
-FROM (
+const {{ GoCamel .ListedIdentity }}Query = ` + "`" + identityManagedByTenantOver + identityListedIdentitySelect + `
+` + identityManagingTenant + identityListedIdentityFrom + `
+) p
+` + "`" + `
+
+// {{ GoCamel .ListedIdentity }}WholeListQuery is {{ GoCamel .ListedIdentity }}Query with who manages each
+// account worked out for every account together: the same reads without the user, each
+// table once, grouped by the user and joined to the account. A list reads it where it has
+// to know the fact for every account (resource.WholeListSubqueryer). The two answer the
+// same, and a served test holds them to each other.
+const {{ GoCamel .ListedIdentity }}WholeListQuery = ` + "`" + identityManagedByTenantOver + identityListedIdentitySelect + `
+` + identityManagingTenantOfAll + identityListedIdentityFrom + `
+` + identityManagingTenantsJoin + `
+) p
+` + "`" + `
+
+// Subquery is the query the rows are read from.
+func ({{ .ListedIdentity }}) Subquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedIdentity }}Query, nil
+}
+
+// WholeListSubquery is the query the list reads where it has to know who manages every
+// account: sorted or filtered by it, or held to a condition on it.
+func ({{ .ListedIdentity }}) WholeListSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedIdentity }}WholeListQuery, nil
+}
+
+var _ resource.WholeListSubqueryer = {{ .ListedIdentity }}{}
+{{- if .OffersToEntering }}
+
+` + identityTenantsToEnterDoc + `
+func ({{ .ListedIdentity }}) TenantsToEnter() resource.TenantsToEnter {
+	return {{ GoCamel .User }}TenantsToEnter("UserId")
+}
+{{- end }}
+`
+
+	// identityListedIdentitySelect is the sign-in identities' select up to who manages the
+	// account: the identity's columns and the account's username, read over the identity i
+	// and the account u. Both of the list's queries write it.
+	identityListedIdentitySelect = `
 SELECT
   i.Id AS Id,
   u.Id AS UserId,
@@ -593,25 +664,13 @@ SELECT
   i.Tenant AS Tenant,
   i.EmailAtLink AS EmailAtLink,
   i.CreatedAt AS CreatedAt,
-  i.LastUsedAt AS LastUsedAt,
-` + identityManagingTenant + `
+  i.LastUsedAt AS LastUsedAt,`
+
+	// identityListedIdentityFrom is the sign-in identities' FROM, each joined to its account
+	// by the users table's key. Both of the list's queries write it.
+	identityListedIdentityFrom = `
 FROM {{ .Tables.Identities }} i
-JOIN {{ .Tables.Users }} u ON u.Id = i.UserId
-) p
-` + "`" + `
-
-// Subquery is the query the rows are read from.
-func ({{ .ListedIdentity }}) Subquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedIdentity }}Query, nil
-}
-{{- if .OffersToEntering }}
-
-` + identityTenantsToEnterDoc + `
-func ({{ .ListedIdentity }}) TenantsToEnter() resource.TenantsToEnter {
-	return {{ GoCamel .User }}TenantsToEnter("UserId")
-}
-{{- end }}
-`
+JOIN {{ .Tables.Users }} u ON u.Id = i.UserId`
 
 	// identityListedGroupRolesTemplate declares the whole application's list of the
 	// roles the groups hold, each with how many people lose it with the group.

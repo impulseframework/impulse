@@ -67,37 +67,57 @@ func TestIdentityTokens_listed(t *testing.T) {
 		"func (CrewListedToken) Subquery() (query string, params map[string]any) {\n\treturn crewListedTokenQuery, nil\n}",
 	}
 	facts := []string{
-		"// @attribute(managedByTenant)\nManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
-		"// @attribute(managingTenant)\nManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n}",
+		"// @attribute(managedByTenant)\n// @wholeListQuery\nManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
+		"// @attribute(managingTenant)\n// @wholeListQuery\nManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n}",
 		"const crewListedTokenQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n",
 		"  k.LastUsedAt AS LastUsedAt,\n  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n",
 		"FROM CrewSessionTokens k\nJOIN CrewSessionUsers u ON u.Id = k.UserId\n) p\n`",
 		"// ManagedByTenant and ManagingTenant are the two facts of the person's row in\n// CrewListedUser, under the same names (managedByTenant, managingTenant): a token is\n// the account's, so who may revoke one is who may manage the account.",
+		"\"github.com/impulseframework/impulse/resource\"",
+		"// crewListedTokenWholeListQuery is crewListedTokenQuery with who manages each account\n// worked out for every account together: the same reads without the user, each table\n// once, grouped by the user and joined to the account. A list reads it where it has to\n// know the fact for every account (resource.WholeListSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
+		"// WholeListSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (CrewListedToken) WholeListSubquery() (query string, params map[string]any) {\n\treturn crewListedTokenWholeListQuery, nil\n}",
+		"var _ resource.WholeListSubqueryer = CrewListedToken{}",
 	}
+	// Who manages every account, the memberships read once for every account, joined to
+	// the token's account.
+	ofAll := "SELECT mh.UserId AS UserId, IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL) AS ManagingTenant\n" +
+		"FROM (\n" +
+		"    SELECT\n" +
+		"      mm.UserId AS UserId,\n" +
+		"      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,\n" +
+		"      IF(mm.Kind = 'domain' AND mm.Axis = '' AND " + countingSQL("mm") + ", mm.DomainId, NULL) AS HeldNow,\n" +
+		"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n" +
+		"    FROM CrewUserRoles mm\n" +
+		"    WHERE " + standingSQL("mm") + "\n" +
+		") mh\n" +
+		"GROUP BY mh.UserId"
 	tests := []struct {
 		name            string
 		data            *identitySourceData
 		wantContains    []string
 		wantNotContains []string
 		wantOnce        []string
+		// wholeList says the list gives a whole-list query beside its own.
+		wholeList bool
 	}{
 		{
 			name:         "an application with a tenant record says who manages each token's account",
 			data:         tokensData(sector, identityUsers, identityMemberships, identityTokens),
 			wantContains: slices.Concat(common, facts),
 			wantOnce:     []string{"  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n", ") mh) AS ManagingTenant"},
+			wholeList:    true,
 		},
 		{
 			name:            "an application with no tenant record names neither fact and reads no account",
 			data:            tokensData(nil, identityUsers, identityMemberships, identityTokens),
 			wantContains:    slices.Concat(common, []string{"const crewListedTokenQuery = `\nSELECT\n  k.Id AS Id,", "  k.LastUsedAt AS LastUsedAt\nFROM CrewSessionTokens k\n`"}),
-			wantNotContains: []string{"ManagedByTenant", "ManagingTenant", "CrewSessionUsers", "JOIN", "CrewListedUser"},
+			wantNotContains: []string{"ManagedByTenant", "ManagingTenant", "CrewSessionUsers", "JOIN", "CrewListedUser", "WholeList", "impulse/resource"},
 		},
 		{
 			name:            "a schema with no memberships names neither fact and reads no account",
 			data:            tokensData(sector, identityUsers, identityTokens),
 			wantContains:    common,
-			wantNotContains: []string{"ManagedByTenant", "ManagingTenant", "CrewSessionUsers", "JOIN"},
+			wantNotContains: []string{"ManagedByTenant", "ManagingTenant", "CrewSessionUsers", "JOIN", "WholeList", "impulse/resource"},
 		},
 	}
 	for _, tt := range tests {
@@ -126,14 +146,20 @@ func TestIdentityTokens_listed(t *testing.T) {
 				}
 			}
 			// The token itself is not read: neither its hash, its family nor how it was
-			// revoked, and when it was revoked only where Live reads it.
+			// revoked, and when it was revoked only where Live reads it, once in each of the
+			// list's queries.
 			for _, unread := range []string{"TokenHash", "FamilyId", "RevokedReason"} {
 				if strings.Contains(got, unread) {
 					t.Errorf("the list names %s", unread)
 				}
 			}
-			if n := strings.Count(got, "RevokedAt"); n != 1 {
-				t.Errorf("the list names RevokedAt %d times, want once (the Live line)", n)
+			queries := 1
+			if tt.wholeList {
+				queries = 2
+				assertWholeList(t, "crew_listed_tokens.go", got, "crewListedToken", ofAll)
+			}
+			if n := strings.Count(got, "RevokedAt"); n != queries {
+				t.Errorf("the list names RevokedAt %d times, want %d (the Live line of each query)", n, queries)
 			}
 		})
 	}
