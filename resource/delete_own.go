@@ -132,9 +132,9 @@ func (o *ownRowsDelete) deleteOn(txn *SpannerReadWriteTransaction, keys []string
 		first:    0,
 		handed:   true,
 	}
-	err := d.sendsOn(txn, o.refuses)
+	count := d.sendsOn(txn, o.refuses)
 
-	return d, err
+	return d, count
 }
 
 // walked is the count of every kind on the transaction, made once for it (the first walk
