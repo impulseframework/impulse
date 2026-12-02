@@ -36,6 +36,12 @@ type TenantDeleteCosts struct {
 	// DomainUser is a row of the table of each domain's users. A role a group kept for the
 	// whole application holds in a tenant takes one with it for each of the group's members.
 	DomainUser int
+	// PolicyChange is the write of one place's row of the table of changes, counted as an
+	// update of its ChangedAt is. The cost of each permission row here holds one
+	// (Membership, Group, GroupMember, GroupRole, RecordMembership, RecordGroupRole, Role);
+	// a group's own delete leaves room for one for each place the group has a row in
+	// (GroupStore.DeleteGroup).
+	PolicyChange int
 	// RecordMembership and RecordGroupRole are a row of each of the tables of the roles
 	// held on one record, a person's and a group's, with the change record its removal
 	// writes; a person's, with their row of the table of each domain's users the store
@@ -347,22 +353,31 @@ func (k *tenantAccounts) Take(ctx context.Context, txn resource.ReadWriteTransac
 // holds, what the database removes with the row, and the row of the audit log that
 // records its delete (auditRecordMutations). It reads nothing: the account carries it.
 func (k *tenantAccounts) cost(ctx context.Context, account *tenantAccount, costs *TenantDeleteCosts) (int, error) {
-	ended := 0
-	for i := range account.endings {
-		if account.endings[i].session {
-			ended += costs.SessionEnd
-		}
-		if account.endings[i].record {
-			ended += costs.ImpersonationEnd
-		}
-	}
 	audit, err := auditRecordMutations(k.deleted(ctx, account))
 	if err != nil {
 		return 0, err
 	}
 
 	return len(account.memberships)*costs.Membership + len(account.places)*costs.GroupMember +
-		len(account.links)*costs.Identity + costs.User + ended + account.withUser + audit, nil
+		len(account.links)*costs.Identity + costs.User + endingMutations(account.endings, costs) + account.withUser + audit, nil
+}
+
+// endingMutations is what ending a person's sessions costs in a commit: each session that
+// stands (SessionEnd) and each impersonation record that stands (ImpersonationEnd), as
+// endSessions writes them. An account's delete with its tenant (tenantAccounts.cost) and
+// on its own (Manager.accountRoom) both count the endings by it.
+func endingMutations(endings []sessionEnding, costs *TenantDeleteCosts) int {
+	ended := 0
+	for i := range endings {
+		if endings[i].session {
+			ended += costs.SessionEnd
+		}
+		if endings[i].record {
+			ended += costs.ImpersonationEnd
+		}
+	}
+
+	return ended
 }
 
 // take buffers the delete of the account and of what it holds in the tenant, and the row

@@ -594,3 +594,273 @@ func TestSortFilterQuery_withTables(t *testing.T) {
 		decoder.WithNameViews(labelViews)
 	})
 }
+
+// accountRowsQuery is the accounts' view's own query: who manages each account worked
+// out a row at a time.
+const accountRowsQuery = "SELECT Id, Username, ManagedByTenant, ManagingTenant FROM AccountRows"
+
+// accountFactsQuery is the accounts' view's sort-filter query: who manages each account
+// worked out for every account at once.
+const accountFactsQuery = "SELECT Id, Username, ManagedByTenant, ManagingTenant FROM AccountFacts"
+
+// listedAccount is a view shaped as the accounts' list: it marks who manages each
+// account, ManagedByTenant and ManagingTenant, and gives the sort-filter query.
+type listedAccount struct {
+	ID              string  `spanner:"Id"              postgres:"Id"`
+	Username        string  `spanner:"Username"        postgres:"Username"`
+	ManagedByTenant bool    `spanner:"ManagedByTenant" postgres:"ManagedByTenant"`
+	ManagingTenant  *string `spanner:"ManagingTenant"  postgres:"ManagingTenant"`
+}
+
+// Resource names the resource in grants and routes.
+func (listedAccount) Resource() accesstypes.Resource {
+	return "ListedAccounts"
+}
+
+// DefaultConfig is the resource's configuration.
+func (listedAccount) DefaultConfig() Config {
+	return Config{}
+}
+
+// Subquery is the view's own query.
+func (listedAccount) Subquery() (query string, params map[string]any) {
+	return accountRowsQuery, nil
+}
+
+// SortFilterSubquery is the view's sort-filter query.
+func (listedAccount) SortFilterSubquery() (query string, params map[string]any) {
+	return accountFactsQuery, nil
+}
+
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery.
+func (listedAccount) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{"ManagedByTenant", "ManagingTenant"}
+}
+
+// whatAccountStatementReads names the accounts' view's query a statement reads: "own"
+// for its own query (Subquery), "sort-filter" for its sort-filter query, "both" or
+// "neither".
+func whatAccountStatementReads(sql string) string {
+	own, sortFilter := strings.Contains(sql, "FROM AccountRows"), strings.Contains(sql, "FROM AccountFacts")
+	switch {
+	case own && sortFilter:
+		return "both"
+	case own:
+		return "own"
+	case sortFilter:
+		return "sort-filter"
+	default:
+		return "neither"
+	}
+}
+
+// TestSortFilterQuery_goFilter pins which of a view's two queries a statement reads
+// where the application sets the filter or the sort in Go: the sort-filter query where
+// a condition anywhere in a filter built in Go names a marked field's column, compared
+// without regard to case, or where the sort names a marked field; the view's own query
+// where no condition names one, where the search box alone searches a marked field,
+// and where a grant holds the filtered field to a condition on a marked field, which
+// the statement does not carry for a filter built in Go.
+func TestSortFilterQuery_goFilter(t *testing.T) {
+	t.Parallel()
+
+	username := func() QueryClause {
+		return NewIdent[string]("Username", NewPartialQueryClause(), true).Equal("ann")
+	}
+	notManaged := func(px PartialQueryClause) QueryClause {
+		return NewIdent[bool]("ManagedByTenant", px, true).Equal(false)
+	}
+	box := func(t *testing.T) QueryClause {
+		t.Helper()
+
+		clause, err := NewPartialQueryClause().Search("ann", "Id", []SearchColumn{{Column: "ManagingTenant", Tag: searchNameSpec.Tag()}}, nil)
+		if err != nil {
+			t.Fatalf("Search() error = %v", err)
+		}
+
+		return clause
+	}
+	tests := []struct {
+		name string
+		set  func(t *testing.T, qSet *QuerySet[listedAccount])
+		// list, count and decision are what the list's statement, its count and the
+		// decision alone (readsSortFilterQuery) must read; "" where the case does not ask.
+		list, count, decision string
+	}{
+		{
+			name: "no filter, no sort",
+			set:  func(*testing.T, *QuerySet[listedAccount]) {},
+			list: "own",
+		},
+		{
+			name: "the accounts no tenant manages",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(notManaged(NewPartialQueryClause()))
+			},
+			list: "sort-filter",
+		},
+		{
+			name: "the accounts no tenant manages, counted",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(notManaged(NewPartialQueryClause()))
+			},
+			count: "sort-filter",
+		},
+		{
+			name: "the username alone",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(username())
+			},
+			list: "own",
+		},
+		{
+			name: "the username alone, counted",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(username())
+			},
+			count: "own",
+		},
+		{
+			name: "the username and a group holding no managing tenant",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(username().And().Group(NewIdent[string]("ManagingTenant", NewPartialQueryClause(), true).IsNull()))
+			},
+			list: "sort-filter",
+		},
+		{
+			name: "the username or an account a tenant manages",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(NewIdent[bool]("ManagedByTenant", username().Or(), true).Equal(true))
+			},
+			list: "sort-filter",
+		},
+		{
+			name: "a tree written by hand, no managing tenant",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetFilterAst(&ConditionNode{Condition: Condition{Field: "ManagingTenant", Operator: isnullStr, IsNullOp: true}})
+			},
+			list: "sort-filter",
+		},
+		{
+			name: "a tree written by hand on no column of the view",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetFilterAst(&ConditionNode{Condition: Condition{Field: "Elsewhere", Operator: eqStr, Value: "x"}})
+			},
+			decision: "own",
+		},
+		{
+			name: "no filter, sorted in Go by the managing tenant",
+			set: func(_ *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetSortFields([]SortField{{Field: "ManagingTenant", Direction: SortAscending}})
+			},
+			list:  "sort-filter",
+			count: "own",
+		},
+		{
+			name: "the search box alone, searching the managing tenant",
+			set: func(t *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(box(t))
+			},
+			decision: "own",
+		},
+		{
+			name: "the search box and the accounts no tenant manages",
+			set: func(t *testing.T, qSet *QuerySet[listedAccount]) {
+				qSet.SetWhereClause(notManaged(box(t).And()))
+			},
+			decision: "sort-filter",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			qSet := NewQuerySet(NewMetadata[listedAccount]())
+			qSet.AddField("ID")
+			qSet.AddField("Username")
+			tt.set(t, qSet)
+			if tt.decision != "" {
+				reads, err := qSet.readsSortFilterQuery(SpannerDBType, false)
+				if err != nil {
+					t.Fatalf("readsSortFilterQuery() error = %v", err)
+				}
+				got := "own"
+				if reads {
+					got = "sort-filter"
+				}
+				if got != tt.decision {
+					t.Errorf("readsSortFilterQuery() chooses %s, want %s", got, tt.decision)
+				}
+			}
+			for _, statement := range []struct {
+				kind, want string
+				build      func(DBType) (*Statement, error)
+			}{
+				{kind: "list", want: tt.list, build: qSet.stmt},
+				{kind: "count", want: tt.count, build: qSet.countStmt},
+			} {
+				if statement.want == "" {
+					continue
+				}
+				stmt, err := statement.build(SpannerDBType)
+				if err != nil {
+					t.Fatalf("the %s's statement error = %v", statement.kind, err)
+				}
+				sql := oneLine(stmt.SQL)
+				if got := whatAccountStatementReads(sql); got != statement.want {
+					t.Errorf("the %s's statement reads %s, want %s:\n%s", statement.kind, got, statement.want, sql)
+				}
+				if len(qSet.filterFields) != 0 {
+					t.Errorf("filterFields = %v after the %s's statement, want none: no grant is asked for a filter built in Go", qSet.filterFields, statement.kind)
+				}
+			}
+		})
+	}
+
+	t.Run("the generated builder names the condition by the Go field, the column spelled otherwise", func(t *testing.T) {
+		t.Parallel()
+
+		qSet := NewQuerySet(NewMetadata[tallies]())
+		qSet.AddField("ID")
+		qSet.AddField("Note")
+		qSet.SetWhereClause(NewIdent[string]("SquadronID", NewPartialQueryClause(), true).Equal("red"))
+		stmt, err := qSet.stmt(SpannerDBType)
+		if err != nil {
+			t.Fatalf("stmt() error = %v", err)
+		}
+		if sql := oneLine(stmt.SQL); whatTallyStatementReads(sql) != "sort-filter" {
+			t.Errorf("statement reads %s, want sort-filter:\n%s", whatTallyStatementReads(sql), sql)
+		}
+	})
+
+	t.Run("filtered in Go by the note, held under a condition on the marked number, another field returned outright", func(t *testing.T) {
+		t.Parallel()
+
+		resSet, err := NewSet[tallies, passTallyRequest](accesstypes.List)
+		if err != nil {
+			t.Fatalf("NewSet() error = %v", err)
+		}
+		qSet := NewQuerySet(NewMetadata[tallies]())
+		qSet.jsonNames = map[accesstypes.Field]string{"ID": "id", "Note": "note", "SectorID": "sectorId"}
+		qSet.collection = tallyCollection(t)
+		qSet.EnableUserPermissionEnforcement(resSet, noteHeldOn(accesstypes.List, "visits > 3"), inSector1, accesstypes.List)
+		qSet.AddField("ID")
+		qSet.AddField("Note")
+		qSet.AddField("SectorID")
+		qSet.SetWhereClause(NewIdent[string]("Note", NewPartialQueryClause(), true).Equal("blue"))
+		if err := qSet.checkPermissions(t.Context(), SpannerDBType); err != nil {
+			t.Fatalf("checkPermissions() error = %v", err)
+		}
+		stmt, err := qSet.stmt(SpannerDBType)
+		if err != nil {
+			t.Fatalf("stmt() error = %v", err)
+		}
+		sql := oneLine(stmt.SQL)
+		if got := whatTallyStatementReads(sql); got != "own" {
+			t.Errorf("statement reads %s, want own:\n%s", got, sql)
+		}
+		if !strings.Contains(sql, "`Note` = @") {
+			t.Errorf("statement =\n%s\nwant the filter to compare the note's own column", sql)
+		}
+	})
+}

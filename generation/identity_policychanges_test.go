@@ -57,12 +57,13 @@ func Test_prepareIdentity_policyChanges(t *testing.T) { //nolint:paralleltest //
 			"\tgroup, found, err := s.Group(ctx, txn, id)\n\tif err != nil || !found {\n\t\treturn err\n\t}\n\n" +
 			"\treturn policyChanged(ctx, txn, group.Kind, group.Axis, group.Domain)\n}",
 		// A group's delete: where it is kept, each place it holds a role in, the tenant of
-		// each record it holds a role on, each once.
-		"func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) error {\n" +
-			"\tgroup, found, err := s.Group(ctx, txn, id)\n\tif err != nil || !found {\n\t\treturn err\n\t}",
+		// each record it holds a role on, each once; it answers how many it wrote, none for
+		// a group that is gone.
+		"func (s store) policyChangedOfGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (int, error) {\n" +
+			"\tgroup, found, err := s.Group(ctx, txn, id)\n\tif err != nil || !found {\n\t\treturn 0, err\n\t}",
 		"roles, err := s.GroupRoles(ctx, txn, id)",
 		"Where(crewresources.NewCrewRecordGroupRoleQueryClause().GroupID().Equal(id))",
-		"if written[at] {\n\t\t\tcontinue\n\t\t}\n\t\twritten[at] = true\n\t\tif err := policyChanged(ctx, txn, at.kind, at.axis, at.domain); err != nil {",
+		"if written[at] {\n\t\t\tcontinue\n\t\t}\n\t\twritten[at] = true\n\t\tif err := policyChanged(ctx, txn, at.kind, at.axis, at.domain); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\n\treturn len(written), nil\n}",
 	}), nil)
 
 	const keyPlace = "if err := policyChanged(ctx, txn, key.Kind, key.Axis, key.Domain); err != nil {"
@@ -78,12 +79,19 @@ func Test_prepareIdentity_policyChanges(t *testing.T) { //nolint:paralleltest //
 		// each remove of its delete is buffered.
 		"return impulse.NilUUID, errors.Wrap(err, \"crewresources.CrewGroupCreatePatch.Buffer()\")\n\t}\n" +
 			"\tif err := policyChanged(ctx, txn, group.Kind, group.Axis, group.Domain); err != nil {\n\t\treturn impulse.NilUUID, err\n\t}",
-		"func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {",
-		"if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {\n\t\treturn nil, err\n\t}\n" +
-			"\tpatch := crewresources.NewCrewGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id})",
+		// The group's own delete leaves room in every remove for the rows it wrote and for
+		// what the rule writes beside it; the delete with its tenant leaves none, the
+		// tenant's delete counting them in the group's cost.
+		"func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {",
+		"places, err := s.policyChangedOfGroup(ctx, txn, id)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n" +
+			"\tpatch := crewresources.NewCrewGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id}).Leaving(leaving + places*s.DeleteCosts().PolicyChange)\n",
 		"func (s store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {",
-		"if err := s.policyChangedOfGroup(ctx, txn, id); err != nil {\n\t\treturn nil, err\n\t}\n" +
-			"\tpatch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})",
+		"if _, err := s.policyChangedOfGroup(ctx, txn, id); err != nil {\n\t\treturn nil, err\n\t}\n" +
+			"\tpatch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})\n",
+		// An account's delete leaves room in every remove for what the rule writes beside
+		// it.
+		"func (store) DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {",
+		"patch := crewresources.NewCrewSessionUserDeletePatch(id).Leaving(leaving)\n",
 		// A place in a group: where the group is kept, where the place is created, where
 		// it goes, where its period is set.
 		"if patch.RowSkipped() {\n\t\treturn false, nil\n\t}\n" +
@@ -243,7 +251,8 @@ func Test_prepareIdentity_policyChanges_schema(t *testing.T) {
 // the store costs its place's row of the table of changes too, at what an update of the
 // row's ChangedAt costs: the delete of a membership, a place in a group, a group's role, a
 // role, a role on a record, a person's or a group's, and a group, whose delete writes the
-// row of where it is kept. The rows outside the permission store do not.
+// row of where it is kept. The rows outside the permission store do not. The row's own
+// cost is PolicyChange, for the instance that holds the table of changes alone.
 func Test_identityDeleteCosts_policyChanges(t *testing.T) {
 	t.Parallel()
 
@@ -266,6 +275,7 @@ func Test_identityDeleteCosts_policyChanges(t *testing.T) {
 	// The three columns of the key and ChangedAt.
 	const change = " + 4"
 	want := map[string]string{
+		"PolicyChange":     "4",
 		"Membership":       "resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
 		"Group":            "resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
 		"GroupMember":      "resource.DeleteCost{IndexEntries: 2}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
@@ -289,5 +299,14 @@ func Test_identityDeleteCosts_policyChanges(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("identityDeleteCosts() fields = %v, want those of %v", got, want)
+	}
+
+	// An instance without the table of changes costs no row of it.
+	without := crewTablesInstance(t, identityUsers, identitySessions, identityMemberships, identityRoles, identityGroups, identityGroupMembers,
+		identityGroupRoles, identityDomainUser, identityRecordUserRoles, identityRecordGroupRoles)
+	for _, cost := range c.identityDeleteCosts(without) {
+		if cost.Field == "PolicyChange" {
+			t.Errorf("identityDeleteCosts() of an instance without the table of changes = %q for PolicyChange, want no field", cost.Cost)
+		}
 	}
 }

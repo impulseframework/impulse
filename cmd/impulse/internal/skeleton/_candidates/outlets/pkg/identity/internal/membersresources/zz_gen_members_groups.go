@@ -845,6 +845,15 @@ func (p *MembersGroupDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *Membe
 	return p
 }
 
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *MembersGroupDeletePatch) Leaving(mutations int) *MembersGroupDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
+
+	return p
+}
+
 // WithLibraryRowsAlone says the delete leaves the application's rows that name the
 // MembersGroup out: none is counted, asked about or taken, and none refuses the delete
 // (resource.PatchSet.DeleteLibraryRowsAlone). A MembersGroup deleted with its tenant is

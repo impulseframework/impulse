@@ -66,7 +66,9 @@ type QuerySet[Resource Resourcer] struct {
 	// filterFields names the fields the decoded filter expression touches. With
 	// sortFields it is the set a caller must hold an unconditional grant on:
 	// ordering or filtering by a field the caller cannot read on every row is
-	// an inference channel. Empty on a hand-built QuerySet.
+	// an inference channel. Empty on a hand-built QuerySet. The fields of a filter
+	// built in Go are read in one place, to choose a view's sort-filter query
+	// (goFilterFields); no grant is asked for them.
 	filterFields []accesstypes.Field
 	// searchBox says the decoded filter carries the search box, and searchFields
 	// names the resource's own fields it searches, in declaration order. Unlike a

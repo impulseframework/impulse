@@ -150,6 +150,7 @@ func Test_deleteCascade_description(t *testing.T) {
 		"func (p *ClientDeletePatch) WithDeleteToken(token string) *ClientDeletePatch {\n\tp.patchSet.DeleteWithToken(token)\n\n\treturn p\n}",
 		"func (p *ClientDeletePatch) Left() *resource.DeleteLeft {",
 		"func (p *ClientDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *ClientDeletePatch {",
+		"func (p *ClientDeletePatch) Leaving(mutations int) *ClientDeletePatch {\n\tp.patchSet.DeleteLeaving(mutations)\n\n\treturn p\n}",
 	} {
 		if !strings.Contains(rendered, wantLine) {
 			t.Errorf("rendered Client is missing %q", wantLine)
@@ -164,8 +165,9 @@ func Test_deleteCascade_description(t *testing.T) {
 		t.Errorf("rendered Client lists its taken kinds out of delete order: TaskComments at %d, Tasks at %d, Projects at %d", comment, task, project)
 	}
 
-	// Code hands kinds to the delete of a record that takes rows; a record that takes
-	// nothing is handed none.
+	// Code hands kinds to the delete of a record that takes rows, and tells it to leave room
+	// for what it buffers beside it; a record that takes nothing is handed none and has no
+	// room to leave.
 	for name, want := range map[string]bool{"Client": true, "Supplier": false} {
 		output, err := r.generateTemplateOutput("resourceFileTemplate", resourceFileTemplate, &resourceFileData{Source: "fixture", Package: "resources", Resource: byName[name]})
 		if err != nil {
@@ -173,6 +175,9 @@ func Test_deleteCascade_description(t *testing.T) {
 		}
 		if got := strings.Contains(string(output), "func (p *"+name+"DeletePatch) DeleteAlso(kinds ...resource.TakenKind) *"+name+"DeletePatch {"); got != want {
 			t.Errorf("rendered %s carries DeleteAlso = %t, want %t", name, got, want)
+		}
+		if got := strings.Contains(string(output), "func (p *"+name+"DeletePatch) Leaving(mutations int) *"+name+"DeletePatch {"); got != want {
+			t.Errorf("rendered %s carries Leaving = %t, want %t", name, got, want)
 		}
 	}
 }
@@ -346,8 +351,8 @@ func Test_deleteCascade_groupNamedByApplicationTable(t *testing.T) {
 
 // Test_deleteCascade_bareTenant pins the tenant record of an application with no kind of
 // row under a tenant: its description lists no taken kind, and its delete takes rows all
-// the same, the kinds handed to it, so its delete patch carries WithEverythingUnder, Left
-// and DeleteAlso.
+// the same, the kinds handed to it, so its delete patch carries WithEverythingUnder, Left,
+// DeleteAlso and Leaving.
 func Test_deleteCascade_bareTenant(t *testing.T) {
 	t.Parallel()
 
@@ -371,6 +376,7 @@ func Test_deleteCascade_bareTenant(t *testing.T) {
 		"// (DeleteAlso). The grant to delete the Supplier answers for them all.",
 		"func (p *SupplierDeletePatch) Left() *resource.DeleteLeft {",
 		"func (p *SupplierDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *SupplierDeletePatch {",
+		"func (p *SupplierDeletePatch) Leaving(mutations int) *SupplierDeletePatch {",
 	} {
 		if !strings.Contains(string(output), want) {
 			t.Errorf("rendered Supplier, the tenant record, lacks %q", want)

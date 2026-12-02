@@ -130,9 +130,10 @@ func (m *Manager) RenameUser(ctx context.Context, txn resource.ReadWriteTransact
 // hold on a record that has not ended and their place in every group go with it, and the
 // permission engine is told once the transaction has committed. The remove that deletes the
 // row writes the row of the account's delete, done to the account by the username the
-// transaction read; what goes with the account has no row of its own. Nobody deletes
-// themselves: the person acting, the real person behind the session, is refused their own
-// account, and a session that views as someone else the account it views as
+// transaction read; what goes with the account has no row of its own. Every remove leaves
+// room for what the rule writes in the remove that takes the row (accountRoom). Nobody
+// deletes themselves: the person acting, the real person behind the session, is refused
+// their own account, and a session that views as someone else the account it views as
 // (refuseOwnAccount). In a session that acts as someone else the refusal of the real
 // person's own account is the one DisableUser and EnableUser give there, in the same
 // sentence form and with the same log line. A super administrator's account is deleted by
@@ -189,7 +190,11 @@ func (m *Manager) DeleteUser(ctx context.Context, txn resource.ReadWriteTransact
 	if err != nil {
 		return nil, err
 	}
-	left, err := m.store.DeleteUser(ctx, txn, userID, everythingUnder)
+	places, deleted, room, err := m.accountRoom(ctx, txn, userID, username, &accountWrites{held: held, onRecords: onRecords, links: links, endings: endings})
+	if err != nil {
+		return nil, err
+	}
+	left, err := m.store.DeleteUser(ctx, txn, userID, everythingUnder, room)
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.DeleteUser()")
 	}
@@ -204,18 +209,74 @@ func (m *Manager) DeleteUser(ctx context.Context, txn resource.ReadWriteTransact
 	if err := m.deleteAccountHoldings(ctx, txn, links, held, onRecords); err != nil {
 		return nil, err
 	}
-	inGroups, err := m.removeGroupPlaces(ctx, txn, userID)
-	if err != nil {
+	if err := m.removeGroupPlaces(ctx, txn, userID, places); err != nil {
 		return nil, err
 	}
-	if err := m.record(ctx, txn, accountRecord(auditlog.ActAccountDeleted, userID, username)); err != nil {
+	if err := m.record(ctx, txn, deleted); err != nil {
 		return nil, err
 	}
-	if len(held) > 0 || len(onRecords) > 0 || inGroups {
+	if len(held) > 0 || len(onRecords) > 0 || len(places) > 0 {
 		return nil, m.policyChangesAtCommit(txn)
 	}
 
 	return nil, nil
+}
+
+// accountWrites is what an account's delete read that the remove that takes the row
+// writes beside the row's delete: the person's memberships, their roles on records, their
+// identity links and the endings of their sessions (Manager.accountRoom).
+type accountWrites struct {
+	held      []access.MembershipKey
+	onRecords []access.RecordMembershipKey
+	links     []Link
+	endings   []sessionEnding
+}
+
+// accountRoom reads the person's places in groups and works out the room an account's
+// delete leaves in every remove (Store.DeleteUser's leaving): what the remove that takes
+// the row writes beside the row's delete, by what each write costs (Store.DeleteCosts).
+// That is each membership, each role on a record, each place in a group, each identity
+// link, each session and impersonation record ended (endingMutations), what the database
+// removes with the row (Store.RowsWithUser), and the row of the audit log that records
+// the delete, filled as it is recorded (auditRecordMutations). A place in a group kept for
+// the whole application removes the person's row of each domain's users for each role the
+// group holds in a tenant or in every tenant, and GroupMember counts one of them: such a
+// place counts DomainUser more for each role the group holds past its first, every role
+// counted. The user's own row is the row's delete's to count. It answers the places, the
+// row of the audit log, and the room: the same in every remove, since only the last writes
+// these rows and no remove knows it is the last before it has run.
+func (m *Manager) accountRoom(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID, username string, writes *accountWrites) ([]GroupPlace, *auditlog.Record, int, error) {
+	places, err := m.store.UserGroups(ctx, txn, userID)
+	if err != nil {
+		return nil, nil, 0, errors.Wrap(err, "identity.Store.UserGroups()")
+	}
+	costs := m.store.DeleteCosts()
+	room := len(writes.held)*costs.Membership + len(writes.onRecords)*costs.RecordMembership +
+		len(places)*costs.GroupMember + len(writes.links)*costs.Identity + endingMutations(writes.endings, &costs)
+	for _, place := range places {
+		if groupTenant(place.Kind, place.Axis, place.Domain) != "" {
+			continue
+		}
+		roles, err := m.store.GroupRoles(ctx, txn, place.ID)
+		if err != nil {
+			return nil, nil, 0, errors.Wrap(err, "identity.Store.GroupRoles()")
+		}
+		if len(roles) > 1 {
+			room += (len(roles) - 1) * costs.DomainUser
+		}
+	}
+	withUser, err := m.store.RowsWithUser(ctx, txn, userID)
+	if err != nil {
+		return nil, nil, 0, errors.Wrap(err, "identity.Store.RowsWithUser()")
+	}
+	deleted := accountRecord(auditlog.ActAccountDeleted, userID, username)
+	m.fill(ctx, deleted)
+	audit, err := auditRecordMutations(deleted)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	return places, deleted, room + withUser + audit, nil
 }
 
 // deleteAccountHoldings buffers the deletion of what goes with an account once its row is

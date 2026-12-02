@@ -24,9 +24,13 @@ import (
 // column: the row predicate of a read plan, or the condition of a field the statement
 // orders or filters by that the row predicate has not proven. A condition that only
 // masks a cell of the select list does not count, and neither does a column or a name
-// that is only returned. How much of the list the request reads plays no part: a page
-// and a list read whole (limit=all) are judged alike. A count has no order, so counting
-// leaves the order out.
+// that is only returned. A filter built in Go (SetWhereClause, SetFilterAst) filters by
+// the fields whose columns its conditions name (goFilterFields), and one of them marked
+// is enough. No grant's condition is counted for such a field: the statement carries
+// one only for a filter the library parsed (queryColumns). The search box names no
+// column, and the fields it searches do not count. How much of the list the request
+// reads plays no part: a page and a list read whole (limit=all) are judged alike. A
+// count has no order, so counting leaves the order out.
 func (q *QuerySet[Resource]) readsSortFilterQuery(dbType DBType, counting bool) (bool, error) {
 	var r Resource
 	if _, ok := any(r).(SortFilterSubqueryer); !ok {
@@ -43,6 +47,11 @@ func (q *QuerySet[Resource]) readsSortFilterQuery(dbType DBType, counting bool) 
 
 	named := q.namedFields(counting)
 	for _, field := range named {
+		if slices.Contains(marked, field) {
+			return true, nil
+		}
+	}
+	for _, field := range q.goFilterFields(dbType) {
 		if slices.Contains(marked, field) {
 			return true, nil
 		}
@@ -90,6 +99,38 @@ func (q *QuerySet[Resource]) namedFields(counting bool) []accesstypes.Field {
 	}
 	for _, field := range q.filterNames {
 		add(q.grantField(field))
+	}
+
+	return named
+}
+
+// goFilterFields returns the fields a filter built in Go names (SetWhereClause,
+// SetFilterAst), each once, in the order its conditions name them: for each condition
+// of the tree, the field whose column on the database is the condition's Field. The two
+// are compared without regard to case, as Spanner reads a column's name: the generated
+// query builder names a condition by the Go field (UserID for the column UserId). A
+// condition that names no column of the resource is passed by, and the search box's is
+// one. Nil where no filter was set in Go: a request's filter is parsed by the library,
+// which knows its fields already (filterFields).
+func (q *QuerySet[Resource]) goFilterFields(dbType DBType) []accesstypes.Field {
+	if q.filterAst == nil {
+		return nil
+	}
+
+	dbFields := q.rMeta.dbFieldMap(dbType)
+	fields := q.rMeta.DBFields(dbType)
+	var named []accesstypes.Field
+	for _, leaf := range leaves(q.filterAst) {
+		for _, field := range fields {
+			if !strings.EqualFold(dbFields[field].ColumnName, leaf.Condition.Field) {
+				continue
+			}
+			if !slices.Contains(named, field) {
+				named = append(named, field)
+			}
+
+			break
+		}
 	}
 
 	return named

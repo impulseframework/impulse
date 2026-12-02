@@ -231,7 +231,13 @@
             </tr>
           }
           @for (row of visibleRows(); track keyOf(row)) {
-            <tr class="impulse-row" [class.selected]="isSelected(row)">
+            <!-- Every second row of the list is marked for its shade by its place in the list, not by
+                 where it stands among the rows drawn, so a row keeps its shade while the list is
+                 scrolled and when a row over it is opened. -->
+            <tr
+              class="impulse-row"
+              [class.selected]="isSelected(row)"
+              [class.impulse-row-shaded]="((firstRowIndex() ?? 0) + $index) % 2 === 1">
               @if (selectionType() !== 'none') {
                 <td class="select-col">
                   <input

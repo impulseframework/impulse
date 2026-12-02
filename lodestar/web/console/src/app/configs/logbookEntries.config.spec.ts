@@ -2,6 +2,7 @@ import { ApplicationRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { createApi } from '@app/service/zz_gen_api';
+import { Resources } from '@app/service/zz_gen_constants';
 import { resourceMeta } from '@app/service/zz_gen_resources';
 import { ClientBase, TransportRequest, TransportResponse } from '@impulseframework/resource';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
@@ -134,5 +135,9 @@ describe("a crew member's logbook", () => {
     for (const row of rows) {
       expect(row.querySelector('button[aria-label="History"]')).not.toBeNull();
     }
+  });
+
+  it('is a plain page: the generated metadata says changes to logbook entries are not published', () => {
+    expect(resourceMeta(Resources.LogbookEntries).live).toBe(false);
   });
 });

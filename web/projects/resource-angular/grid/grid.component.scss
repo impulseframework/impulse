@@ -423,7 +423,11 @@ $held-header-layer: 6;
 }
 
 .impulse-row {
-  &:nth-child(even) td {
+  // Every second row is shaded: the one the component marks by its place in the list. Nothing
+  // here counts the rows drawn, since the body also holds an opened row's detail and, in a list
+  // that draws only the rows in view, a spacer and only some of the rows, and a count of those
+  // moves the shade from row to row.
+  &.impulse-row-shaded td {
     background-color: var(--mat-sys-surface-container-low, #fafafa);
   }
 
@@ -498,7 +502,7 @@ $held-header-layer: 6;
         background-color: var(--impulse-grid-ground, var(--mat-sys-surface, #fff));
       }
 
-      &:nth-child(even) {
+      &.impulse-row-shaded {
         > .select-col,
         > .expand-col,
         > .first-col {

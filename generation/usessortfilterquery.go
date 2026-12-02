@@ -12,7 +12,9 @@ import (
 // know a marked column for every row (resource.SortFilterSubqueryer); the generator
 // records the marks, writes them as the view's SortFilterQueryFields, holds the marks
 // and the method to each other, and reads the tables of both queries for the view's
-// live pages (resolveVirtualPublished).
+// live pages (resolveVirtualPublished). It finds the method by its name alone, on either
+// receiver form: the receiver and the signature are the compiler's to check, by the line
+// the view's generated file carries (resourceFileTemplate).
 
 // sortFilterSubqueryMethodName is the method a view's sort-filter query is read from.
 const sortFilterSubqueryMethodName = "SortFilterSubquery"
@@ -106,7 +108,9 @@ func (c *client) resolveSortFilterQueries(resources []*resourceInfo) error {
 }
 
 // hasSortFilterQuery reports whether the view gives a sort-filter query: its package
-// declares a SortFilterSubquery method on the struct.
+// declares a SortFilterSubquery method on the struct. The method is found by name; the
+// view's generated file holds its receiver and signature to resource.SortFilterSubqueryer,
+// so one the library could not call fails to compile.
 func (c *client) hasSortFilterQuery(res *resourceInfo) bool {
 	pkg := c.loadedPackages[res.PackageName()]
 
