@@ -85,14 +85,11 @@ func subscribe(t *testing.T, svc *livefirestore.Service, kind live.Kind) *counte
 }
 
 // signal writes a signal of the kind through the service, failing the test on an error.
-// Two answers are retried, both the test's allowance for the emulator and nothing the
-// service does. The emulator answers a write as already canceled when it rides the
-// connection whose listener streams were canceled a moment before (the drop in the
-// reopen test), although the document is written and the listeners go on to see it; a
-// real Firestore never cancels a call whose context is alive. And on a loaded runner the
-// emulator has taken longer over a write than the service's own limit on a signal
-// allows, where an application logs the failure and its subscribers reread at their
-// backstop.
+// One answer is retried, the test's allowance for the emulator and nothing the service
+// does: on a loaded runner the emulator has taken longer over a write than the service's
+// own limit on a signal allows, where an application logs the failure and its
+// subscribers reread at their backstop. The emulator's other answer, a live call taken
+// for canceled, is allowed for on the connection (see emulatorAllowance).
 func signal(t *testing.T, svc *livefirestore.Service, kind live.Kind) {
 	t.Helper()
 
@@ -105,7 +102,7 @@ func signal(t *testing.T, svc *livefirestore.Service, kind live.Kind) {
 		if err == nil {
 			return
 		}
-		if t.Context().Err() != nil || (!strings.Contains(err.Error(), "already cancel") && !errors.Is(err, livefirestore.ErrSignalLimit)) {
+		if t.Context().Err() != nil || !errors.Is(err, livefirestore.ErrSignalLimit) {
 			break
 		}
 		t.Logf("Signal(%s) attempt %d answered %v; retrying", kind, attempt+1, err)
@@ -710,10 +707,12 @@ func TestService_Signal_coalesces(t *testing.T) {
 	}
 	nothingSending(t, writer, writes, 2)
 
-	// The reader wakes at least once for the burst, and at most once per write.
+	// The reader wakes at least once for the burst, and at most once per write: the two
+	// the service made, and one more for each time the allowance for the emulator sent a
+	// write again.
 	features.waitFor(t, "the reader's features subscription", 1)
-	if n := settled(features)[0]; n > 2 {
-		t.Errorf("the reader heard %d signals, want at most one per write (2)", n)
+	if n, most := settled(features)[0], 2+sentAgain(writer); n > most {
+		t.Errorf("the reader heard %d signals, want at most one per write (%d)", n, most)
 	}
 	if begun, _ := writes.counts(); begun != 2 {
 		t.Errorf("writes = %d once the callers had long returned, want still 2: the write in flight and one covering write for the %d signals made during it", begun, burst)
@@ -1202,9 +1201,11 @@ func TestService_Signal_manyCallers(t *testing.T) {
 	for made := range calls {
 		answered++
 		if made.err != nil {
-			// The emulator answers a call as already canceled when it rides a connection
-			// on which calls were canceled a moment before (see signal); no other failure
-			// of a call whose context lasted is expected, the service's or the store's.
+			// The emulator has answered a live call as already canceled (see
+			// emulatorAllowance). Here calls are canceled beside every write, so a call the
+			// allowance sent again its few times may have been answered so each time, and
+			// that is still not the service's failure; no other failure of a call whose
+			// context lasted is expected, the service's or the store's.
 			if made.lasting && !strings.Contains(made.err.Error(), "already cancel") {
 				t.Errorf("a Signal() whose context lasted error = %v, want it covered by a write", made.err)
 			}
