@@ -23,10 +23,10 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
-// ReservedBindingPrefix opens every binding name the collection makes for the records a
-// role can be held on: the attributes by which a row is under a record or named by one
-// (RecordWayAttribute, RecordNameAttribute) and the subject sets of the records a person
-// holds a role on. A name an application declares does not open with it.
+// ReservedBindingPrefix opens every binding name the collection makes itself: the
+// attributes and subject sets of the records a role can be held on, and the attribute
+// that names the account a row belongs to (AccountAttribute). A name an application
+// declares does not open with it.
 const ReservedBindingPrefix = "held_"
 
 // RecordWayAttribute names the attribute of a resource that resolves, by the resource's

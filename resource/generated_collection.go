@@ -237,9 +237,12 @@ type CollectionResource struct {
 
 	// The resource's binding vocabulary (ABAC design plan §04), compiled from
 	// the field-level binding annotations: attributes conditions reference,
-	// the structural tenancy binding, and the subject-side vocabulary.
+	// the structural tenancy binding, the mark of a table whose rows each
+	// belong to one account (@belongsToAccount; nil for every other resource),
+	// and the subject-side vocabulary.
 	Attributes    []AttributeData
 	Domain        *DomainBindingData
+	Account       *AccountBindingData
 	SubjectSets   []SubjectBindingData
 	SubjectValues []SubjectBindingData
 
@@ -743,6 +746,7 @@ func NewGeneratedCollection(data CollectionData) (*GeneratedCollection, error) {
 		g.setResourceBindings(res.Scope, res.Name, &Bindings{
 			Attributes:    res.Attributes,
 			Domain:        res.Domain,
+			Account:       res.Account,
 			SubjectSets:   res.SubjectSets,
 			SubjectValues: res.SubjectValues,
 		})
@@ -2295,6 +2299,7 @@ func applyBindingData(res *CollectionResource, bindings *Bindings) {
 	sorted := bindings.sorted()
 	res.Attributes = sorted.Attributes
 	res.Domain = sorted.Domain
+	res.Account = sorted.Account
 	res.SubjectSets = sorted.SubjectSets
 	res.SubjectValues = sorted.SubjectValues
 }

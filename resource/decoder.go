@@ -140,9 +140,14 @@ func (d *Decoder[Resource, Request]) Decode(request *http.Request, userPermissio
 	p.EnableUserPermissionEnforcement(d.resourceSet, userPermissions, scope, requiredPermission)
 
 	// Structural tenancy: a create's tenant key is stamped from the request's
-	// domain partition — the wire cannot express it (design plan §06).
+	// domain partition — the wire cannot express it (design plan §06). A row of a
+	// table whose rows each belong to one account is the caller's, whatever the
+	// body says.
 	if requiredPermission == accesstypes.Create {
 		if err := p.stampTenantKey(); err != nil {
+			return nil, err
+		}
+		if err := p.stampAccountKey(); err != nil {
 			return nil, err
 		}
 	}
