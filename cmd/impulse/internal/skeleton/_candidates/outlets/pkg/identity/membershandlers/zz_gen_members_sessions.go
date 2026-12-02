@@ -26,7 +26,7 @@ func (h *Handlers) MembersSessions() http.HandlerFunc {
 		Expired         bool          `json:"expired"         index:"true"`
 		AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 		CreatedAt       time.Time     `json:"createdAt"`
-		UpdatedAt       time.Time     `json:"updatedAt"`
+		UpdatedAt       time.Time     `json:"updatedAt"       index:"true"`
 	}
 
 	type response []map[string]any

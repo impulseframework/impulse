@@ -1212,7 +1212,7 @@ func (store) DeleteCosts() identity.TenantDeleteCosts {
 		DomainUser:       resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		RecordMembership: resource.DeleteCost{IndexEntries: 1}.Mutations(resource.ChangeRecordMutations()) + resource.DeleteCost{IndexEntries: 1}.Mutations(0),
 		Invitation:       8,
-		SessionEnd:       5,
+		SessionEnd:       7,
 	}
 }
 
