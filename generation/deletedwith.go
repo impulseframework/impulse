@@ -275,9 +275,11 @@ func (c *client) libraryForeignKey(table *tableMetadata, column string, library 
 // Kinds of one table from more than one record or column are one kind in a list, their
 // ways joined, each once. Every kind of the application's is checked as whoever asked for
 // the delete (AsCaller), but a kind an account's delete takes, which goes on the
-// permission to delete the account where it reaches (WithinReach); and a taken one is
-// deleted through the function its record's package declares for it (Package,
-// <Name>TakenRows). An account's description with a kind marked WithinReach names the
+// permission to delete the account where it reaches (WithinReach), and a kind of a table
+// whose rows each belong to one account, or under one by its @deleteCascade, taken from
+// such tables alone, which goes on the permission to delete the record with no reach
+// (Own); and a taken one is deleted through the function its record's package declares
+// for it (Package, <Name>TakenRows). An account's description with a kind marked WithinReach names the
 // tenants (tenants, nil where the application has no tenant record). RefusedBy is the
 // record's own, then the application's, by table. A record no record of the
 // application's names keeps the lists its first description has, and one with none has
@@ -302,9 +304,11 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 	account := record.isAccountRecord()
 	for _, kind := range taken {
 		kind.Package = pkg
-		if account {
+		switch {
+		case kind.Own:
+		case account:
 			kind.WithinReach = true
-		} else {
+		default:
 			kind.AsCaller = true
 		}
 		if res, ok := application[kind.Table]; ok {
@@ -332,7 +336,7 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 		RefusedBy: slices.Concat(tree.RefusedBy, refusing),
 		Under:     under,
 	}
-	if account && len(taken) > 0 {
+	if account && slices.ContainsFunc(taken, func(kind *deleteKind) bool { return kind.WithinReach }) {
 		described.Tenants = tenants
 	}
 	record.DeleteTree = described
@@ -341,7 +345,8 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 // applicationKinds is what the application's records that name a library record add to its
 // description, through the steps marked from each up to it: a marked record and the kinds
 // its own delete takes (@deleteCascade) are taken, the kinds that refuse its delete
-// refuse, and the kinds under a record with no @deleteCascade refuse.
+// refuse, and the kinds under a record with no @deleteCascade refuse. A taken kind is
+// marked Own where the marked record is a table whose rows each belong to one account.
 func (c *client) applicationKinds(records []*resourceInfo, marked, self map[string][]deleteLink) (taken, refusing []*deleteKind) {
 	for _, res := range records {
 		table := c.pluralize(res.Name())
@@ -355,6 +360,9 @@ func (c *client) applicationKinds(records []*resourceInfo, marked, self map[stri
 		}
 		own := c.deleteKindOf(res, paths)
 		own.Deletes, own.Rule = true, res.HasValidateDeleteType()
+		// A table whose rows each belong to one account goes on the permission to delete
+		// the record, and so does what its own delete takes.
+		own.Own = res.AccountBinding != nil
 		switch {
 		case res.deleteCascade != nil && res.DeleteTree != nil:
 			for _, kind := range res.DeleteTree.Taken {
@@ -363,7 +371,9 @@ func (c *client) applicationKinds(records []*resourceInfo, marked, self map[stri
 
 					continue
 				}
-				taken = addLibraryKind(taken, extendedKind(kind, steps))
+				extended := extendedKind(kind, steps)
+				extended.Own = own.Own
+				taken = addLibraryKind(taken, extended)
 			}
 			for _, kind := range res.DeleteTree.RefusedBy {
 				refusing = addLibraryKind(refusing, extendedKind(kind, steps))
@@ -398,12 +408,13 @@ func extendedKind(kind *deleteKind, steps []deleteLink) *deleteKind {
 
 // addLibraryKind adds a kind to a list of a group's or an account's description, joining
 // it to the kind of the same table where the list holds one: each way and each link to
-// itself once.
+// itself once, and Own where both are.
 func addLibraryKind(kinds []*deleteKind, kind *deleteKind) []*deleteKind {
 	i := slices.IndexFunc(kinds, func(k *deleteKind) bool { return k.Table == kind.Table })
 	if i < 0 {
 		return append(kinds, kind)
 	}
+	kinds[i].Own = kinds[i].Own && kind.Own
 	for _, path := range kind.Paths {
 		if !slices.ContainsFunc(kinds[i].Paths, func(way []deleteLink) bool { return slices.EqualFunc(way, path, deleteLink.equal) }) {
 			kinds[i].Paths = append(kinds[i].Paths, path)

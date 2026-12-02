@@ -149,4 +149,103 @@ type (
 		// @belongsToAccount
 		UserID string `spanner:"UserId"`
 	}
+
+	// ColumnedFilter is a person's filter whose delete takes its columns.
+	//
+	// @resource
+	// @deleteCascade(FilterColumn)
+	ColumnedFilter struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @belongsToAccount
+		UserID impulse.UUID `spanner:"UserId"`
+	}
+
+	// FilterColumn is a column of a person's filter.
+	//
+	// @resource
+	FilterColumn struct {
+		ID       impulse.UUID `spanner:"Id"`
+		FilterID impulse.UUID `spanner:"FilterId"`
+	}
+
+	// GroupNote is a person's note on a group, which goes with the group.
+	//
+	// @resource
+	GroupNote struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @deletedWith
+		GroupID impulse.UUID `spanner:"GroupId"`
+		// @belongsToAccount
+		UserID impulse.UUID `spanner:"UserId"`
+	}
+
+	// Board is the application's record, which goes with the account that owns it, and
+	// whose delete takes the pins people put on it.
+	//
+	// @resource
+	// @deleteCascade(BoardPin)
+	Board struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @deletedWith
+		OwnerID impulse.UUID `spanner:"OwnerId"`
+	}
+
+	// BoardPin is a person's pin on a board.
+	//
+	// @resource
+	BoardPin struct {
+		ID      impulse.UUID `spanner:"Id"`
+		BoardID impulse.UUID `spanner:"BoardId"`
+		// @belongsToAccount
+		UserID impulse.UUID `spanner:"UserId"`
+	}
+
+	// Company is the record a test makes the tenant record.
+	//
+	// @resource
+	Company struct {
+		ID   impulse.UUID `spanner:"Id"`
+		Name string       `spanner:"Name"`
+	}
+
+	// Invoice is a company's invoice.
+	//
+	// @resource
+	Invoice struct {
+		ID        impulse.UUID `spanner:"Id"`
+		CompanyID impulse.UUID `spanner:"CompanyId"`
+	}
+
+	// Bookmark is a person's bookmark of an invoice.
+	//
+	// @resource
+	Bookmark struct {
+		ID        impulse.UUID `spanner:"Id"`
+		InvoiceID impulse.UUID `spanner:"InvoiceId"`
+		// @belongsToAccount
+		UserID impulse.UUID `spanner:"UserId"`
+	}
+
+	// CoFilter is a person's filter that also goes with the account a second column names.
+	//
+	// @resource
+	CoFilter struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @belongsToAccount
+		UserID impulse.UUID `spanner:"UserId"`
+		// @deletedWith
+		OwnerID impulse.UUID `spanner:"OwnerId"`
+	}
+
+	// PlainNote is no person's own table: it goes with the account and with the group it
+	// names.
+	//
+	// @resource
+	PlainNote struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @deletedWith
+		UserID impulse.UUID `spanner:"UserId"`
+		// @deletedWith
+		GroupID impulse.UUID `spanner:"GroupId"`
+	}
 )

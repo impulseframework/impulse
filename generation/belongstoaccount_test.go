@@ -52,6 +52,13 @@ func belongsToAccountTables() map[string]*tableMetadata {
 		},
 	}
 	groups := &tableMetadata{PkCount: 1, ForeignKeys: []foreignKeyMeta{fk("GroupId", "CrewGroups")}, Columns: map[string]columnMeta{"Id": pk, "GroupId": names("CrewGroups", 1)}}
+	// naming adds to a table a column that names a row of another by a foreign key.
+	naming := func(tab *tableMetadata, column, table string) *tableMetadata {
+		tab.ForeignKeys = append(tab.ForeignKeys, fk(column, table))
+		tab.Columns[column] = names(table, int64(len(tab.Columns)))
+
+		return tab
+	}
 
 	return map[string]*tableMetadata{
 		"CrewGroups":       {PkCount: 1, Columns: map[string]columnMeta{"Id": pk, "Name": {OrdinalPosition: 1}}},
@@ -69,6 +76,16 @@ func belongsToAccountTables() map[string]*tableMetadata {
 		"FilledFilters":    filter("UserId"),
 		"GroupFilters":     groups,
 		"LevelFilters":     {PkCount: 1, Columns: map[string]columnMeta{"Id": pk, "UserId": {OrdinalPosition: 1}}},
+		"ColumnedFilters":  filter("UserId"),
+		"FilterColumns":    naming(&tableMetadata{PkCount: 1, Columns: map[string]columnMeta{"Id": pk}}, "FilterId", "ColumnedFilters"),
+		"GroupNotes":       naming(filter("UserId"), "GroupId", "CrewGroups"),
+		"Boards":           filter("OwnerId"),
+		"BoardPins":        naming(filter("UserId"), "BoardId", "Boards"),
+		"Companies":        {PkCount: 1, Columns: map[string]columnMeta{"Id": pk, "Name": {OrdinalPosition: 1}}},
+		"Invoices":         naming(&tableMetadata{PkCount: 1, Columns: map[string]columnMeta{"Id": pk}}, "CompanyId", "Companies"),
+		"Bookmarks":        naming(filter("UserId"), "InvoiceId", "Invoices"),
+		"CoFilters":        filter("UserId", "OwnerId"),
+		"PlainNotes":       naming(filter("UserId"), "GroupId", "CrewGroups"),
 	}
 }
 
@@ -298,5 +315,220 @@ func Test_rejectBelongsToAccount(t *testing.T) {
 	pStruct, annotations = scanFixtureStruct(t, structs, "Manifest")
 	if err := rejectBelongsToAccount(pStruct, annotations, "a view (@virtual)"); err != nil {
 		t.Errorf("rejectBelongsToAccount(Manifest) error = %v, want none: a struct with no such field passes", err)
+	}
+}
+
+// ownMarks is a kind of a description as Test_belongsToAccount_deletes reads it: its
+// table and its marks.
+type ownMarks struct {
+	Table                               string
+	Own, Trusted, AsCaller, WithinReach bool
+}
+
+// marksOf is each kind's marks, by table.
+func marksOf(kinds []*deleteKind) []ownMarks {
+	marks := make([]ownMarks, 0, len(kinds))
+	for _, kind := range kinds {
+		marks = append(marks, ownMarks{Table: kind.Table, Own: kind.Own, Trusted: kind.Trusted, AsCaller: kind.AsCaller, WithinReach: kind.WithinReach})
+	}
+	slices.SortFunc(marks, func(a, b ownMarks) int { return strings.Compare(a.Table, b.Table) })
+
+	return marks
+}
+
+// waysOf is the ways up of the kind of table in kinds, none where kinds hold no such kind.
+func waysOf(kinds []*deleteKind, table string) [][]deleteLink {
+	i := slices.IndexFunc(kinds, func(kind *deleteKind) bool { return kind.Table == table })
+	if i < 0 {
+		return nil
+	}
+
+	return kinds[i].Paths
+}
+
+// takenEntries is each taken kind of a description's literal, by table: the text of its
+// value from its Resource to its end.
+func takenEntries(literal string) map[string]string {
+	_, taken, _ := strings.Cut(literal, "Taken:")
+	taken, _, _ = strings.Cut(taken, "RefusedBy:")
+	taken, _, _ = strings.Cut(taken, "Under:")
+	entries := make(map[string]string)
+	for _, entry := range strings.Split(taken, "{\nResource: ")[1:] {
+		table, _, _ := strings.Cut(strings.TrimPrefix(entry, `"`), `"`)
+		entries[table] = entry
+	}
+
+	return entries
+}
+
+// Test_belongsToAccount_deletes pins the one rule the delete descriptions follow for a
+// person's own table: its rows go with the account, with a group the table names and with a
+// record that lists it, whoever deletes. In an account's and in a group's description the
+// table's kind is Own, and so is a kind under it by its @deleteCascade; a kind that also
+// comes from a record that is no person's own keeps the mark it would have without the
+// table's. A second account column that says @deletedWith adds its way to the one kind. A
+// record of the application's that lists the table in its @deleteCascade takes it Trusted,
+// and the tenant record's delete takes it Trusted by its way through a tenant's record. A
+// table that is no person's own keeps WithinReach and AsCaller, and a kind joined from a
+// person's own table and from a record that is not is Own in neither order. Written, an Own
+// kind says Own alone; a kind of the description's own package marked Own is never armed;
+// no Own kind asks its record's questions as a removal; and an account's description whose
+// taken kinds are all Own names no tenants.
+func Test_belongsToAccount_deletes(t *testing.T) {
+	t.Parallel()
+
+	c, run, err := belongsToAccountRun(t, []string{"ColumnedFilter", "FilterColumn", "GroupNote", "Board", "BoardPin", "CoFilter", "PlainNote"}, nil)
+	if err != nil {
+		t.Fatalf("belongsToAccountRun() error = %v", err)
+	}
+	account, group := run["CrewSessionUser"].DeleteTree, run["CrewGroup"].DeleteTree
+	if account == nil || group == nil {
+		t.Fatal("the account or the group has no description of its delete")
+	}
+
+	wantAccount := []ownMarks{
+		{Table: "BoardPins", WithinReach: true},
+		{Table: "Boards", WithinReach: true},
+		{Table: "CoFilters", Own: true},
+		{Table: "ColumnedFilters", Own: true},
+		{Table: "FilterColumns", Own: true},
+		{Table: "GroupNotes", Own: true},
+		{Table: "PlainNotes", WithinReach: true},
+	}
+	if diff := cmp.Diff(wantAccount, marksOf(account.Taken)); diff != "" {
+		t.Errorf("the account's taken kinds (-want +got):\n%s", diff)
+	}
+	wantGroup := []ownMarks{
+		{Table: "CrewGroupMembers", Trusted: true},
+		{Table: "CrewGroupRoles", Trusted: true},
+		{Table: "GroupNotes", Own: true},
+		{Table: "PlainNotes", AsCaller: true},
+	}
+	if diff := cmp.Diff(wantGroup, marksOf(group.Taken)); diff != "" {
+		t.Errorf("the group's taken kinds (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]ownMarks{{Table: "BoardPins", Trusted: true}}, marksOf(run["Board"].DeleteTree.Taken)); diff != "" {
+		t.Errorf("the board's taken kinds (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]ownMarks{{Table: "FilterColumns"}}, marksOf(run["ColumnedFilter"].DeleteTree.Taken)); diff != "" {
+		t.Errorf("the person's filter's taken kinds (-want +got):\n%s", diff)
+	}
+
+	user, owner := link("UserId", "CrewSessionUsers"), link("OwnerId", "CrewSessionUsers")
+	for _, tt := range []struct {
+		name  string
+		kinds []*deleteKind
+		table string
+		want  [][]deleteLink
+	}{
+		{name: "the account's", kinds: account.Taken, table: "CoFilters", want: [][]deleteLink{{user}, {owner}}},
+		{name: "the account's", kinds: account.Taken, table: "FilterColumns", want: [][]deleteLink{{link("FilterId", "ColumnedFilters"), user}}},
+		{name: "the group's", kinds: group.Taken, table: "GroupNotes", want: [][]deleteLink{{link("GroupId", "CrewGroups")}}},
+	} {
+		if diff := cmp.Diff(tt.want, waysOf(tt.kinds, tt.table)); diff != "" {
+			t.Errorf("the ways of %s %s (-want +got):\n%s", tt.name, tt.table, diff)
+		}
+	}
+
+	for _, own := range [][2]bool{{true, false}, {false, true}, {true, true}} {
+		kinds := addLibraryKind(nil, &deleteKind{Table: "BoardPins", Own: own[0]})
+		kinds = addLibraryKind(kinds, &deleteKind{Table: "BoardPins", Own: own[1]})
+		if want := own[0] && own[1]; len(kinds) != 1 || kinds[0].Own != want {
+			t.Errorf("a kind marked Own %v joined by one marked Own %v: %d kinds, Own %v, want one, Own %v", own[0], own[1], len(kinds), kinds[0].Own, want)
+		}
+	}
+
+	entries := takenEntries(run["CrewSessionUser"].DeleteTreeLiteral())
+	for _, mark := range wantAccount {
+		entry, ok := entries[mark.Table]
+		if !ok {
+			t.Errorf("the account's literal writes no taken kind %s", mark.Table)
+
+			continue
+		}
+		written := ownMarks{
+			Table: mark.Table, Own: strings.Contains(entry, "Own: true,"), Trusted: strings.Contains(entry, "Trusted: true,"),
+			AsCaller: strings.Contains(entry, "AsCaller: true,"), WithinReach: strings.Contains(entry, "WithinReach: true,"),
+		}
+		if written != mark {
+			t.Errorf("the account's literal writes %s with %+v, want %+v:\n%s", mark.Table, written, mark, entry)
+		}
+	}
+
+	for _, rule := range []bool{false, true} {
+		var b strings.Builder
+		writeTakenRowsValue(&b, &deleteKind{Name: "ColumnedFilter", Rule: rule, Own: true})
+		if got := b.String(); strings.Contains(got, "Enforce") || !strings.Contains(got, "*resource.Caller) {") || strings.Contains(got, "caller *resource.Caller") {
+			t.Errorf("the rows of an Own kind with rule %v are written armed:\n%s", rule, got)
+		}
+	}
+
+	r := &resourceGenerator{client: c}
+	r.resources = slices.Collect(maps.Values(run))
+	for _, name := range []string{"ColumnedFilter", "FilterColumn", "GroupNote", "PlainNote"} {
+		run[name].subjectReadThroughs = []subjectReadThrough{{}}
+	}
+	r.attachSubjectKinds()
+	for description, tree := range map[string]*deleteTree{"account": account, "group": group} {
+		for _, kind := range tree.Taken {
+			if want := kind.Table == "PlainNotes"; kind.Subject != want {
+				t.Errorf("the %s's kind %s: Subject %v, want %v", description, kind.Table, kind.Subject, want)
+			}
+		}
+	}
+
+	if strings.Contains(run["CrewSessionUser"].DeleteTreeLiteral(), "Tenants:") {
+		t.Error("the account's description names tenants with no tenant record")
+	}
+}
+
+// Test_belongsToAccount_tenantDelete pins that the tenant record's delete takes a person's
+// own table that names a tenant's record by a foreign key, Trusted, by its way through that
+// record; that the account's description then names the tenants only where a taken kind
+// of it is within reach, none where every one is Own.
+func Test_belongsToAccount_tenantDelete(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name        string
+		records     []string
+		wantTenants bool
+	}{
+		{name: "every taken kind of the account is Own", records: []string{"Company", "Invoice", "Bookmark"}},
+		{name: "a taken kind of the account is within reach", records: []string{"Company", "Invoice", "Bookmark", "PlainNote"}, wantTenants: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, run, err := belongsToAccountRun(t, tt.records, func(run map[string]*resourceInfo) {
+				company := run["Company"]
+				company.IsTenant, company.DeleteTree = true, nil
+			})
+			if err != nil {
+				t.Fatalf("belongsToAccountRun() error = %v", err)
+			}
+			var application []*resourceInfo
+			for _, name := range tt.records {
+				application = append(application, run[name])
+			}
+			if err := c.resolveDeleteTrees(application); err != nil {
+				t.Fatalf("resolveDeleteTrees() error = %v", err)
+			}
+			tenant := run["Company"].DeleteTree
+			if tenant == nil {
+				t.Fatal("the tenant record has no description after resolveDeleteTrees()")
+			}
+			if diff := cmp.Diff([]ownMarks{{Table: "Bookmarks", Trusted: true}}, marksOf(slices.DeleteFunc(slices.Clone(tenant.Taken), func(kind *deleteKind) bool { return kind.Table != "Bookmarks" }))); diff != "" {
+				t.Errorf("the tenant's kind of bookmarks (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff([][]deleteLink{{link("InvoiceId", "Invoices"), link("CompanyId", "Companies")}}, waysOf(tenant.Taken, "Bookmarks")); diff != "" {
+				t.Errorf("the ways of the tenant's kind of bookmarks (-want +got):\n%s", diff)
+			}
+
+			want := `Tenants: &resource.DeleteTenants{Table: "Companies", Key: "Id", Name: "", Word: "company"},`
+			if got := strings.Contains(run["CrewSessionUser"].DeleteTreeLiteral(), want); got != tt.wantTenants {
+				t.Errorf("the account's description names the tenants: %v, want %v:\n%s", got, tt.wantTenants, run["CrewSessionUser"].DeleteTreeLiteral())
+			}
+		})
 	}
 }
