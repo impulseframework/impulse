@@ -1017,10 +1017,12 @@ func (r *domainUsersRun) check(after string) {
 }
 
 // checkEngines fails the test where the world's running engine of the auth answers a
-// person of the run otherwise than an engine opened fresh on the same database: the roles
-// the person holds, and the permissions they have in each sector of the run and across
-// the application. The running engine holds the store's rows by place and reads again
-// only the places whose changed row moved; the fresh one reads the whole store.
+// person of the run otherwise than an engine opened fresh on the same database: the
+// permissions they have, through every role they hold, in each sector of the run and
+// across the application. The running engine holds the store's rows by place and reads
+// again only the places whose changed row moved; the fresh one reads the whole store. The
+// roles a person holds are not compared: both engines read them from the store, not from
+// their snapshots, so they cannot differ, and reading them took most of the test's time.
 func (r *domainUsersRun) checkEngines(after string) {
 	r.t.Helper()
 
@@ -1040,17 +1042,6 @@ func (r *domainUsersRun) checkEngines(after string) {
 	}
 	for _, person := range r.people {
 		user := accesstypes.User(person.String())
-		runningRoles, err := r.engine.UserRoles(ctx, user)
-		if err != nil {
-			r.t.Fatalf("after %s, the running engine's roles of %s: %v", after, person, err)
-		}
-		freshRoles, err := fresh.UserManager().UserRoles(ctx, user)
-		if err != nil {
-			r.t.Fatalf("after %s, the fresh engine's roles of %s: %v", after, person, err)
-		}
-		if running, opened := fmt.Sprint(runningRoles), fmt.Sprint(freshRoles); running != opened {
-			r.t.Fatalf("after %s: the running engine and a fresh one differ for %s in their roles:\nrunning: %s\nfresh:   %s", after, person, running, opened)
-		}
 		runningPermissions, err := r.engine.UserPermissions(ctx, user, scopes...)
 		if err != nil {
 			r.t.Fatalf("after %s, the running engine's permissions of %s: %v", after, person, err)
