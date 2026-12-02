@@ -1202,10 +1202,10 @@ func TestService_Signal_manyCallers(t *testing.T) {
 		answered++
 		if made.err != nil {
 			// The emulator has answered a live call as already canceled (see
-			// emulatorAllowance). Here calls are canceled beside every write, so a call the
-			// allowance sent again its few times may have been answered so each time, and
-			// that is still not the service's failure; no other failure of a call whose
-			// context lasted is expected, the service's or the store's.
+			// emulatorAllowance), and the allowance gives a call up after its few tries. A
+			// call it gave up on is still not the service's failure: the words can only be
+			// the emulator's. No other failure of a call whose context lasted is expected,
+			// the service's or the store's.
 			if made.lasting && !strings.Contains(made.err.Error(), "already cancel") {
 				t.Errorf("a Signal() whose context lasted error = %v, want it covered by a write", made.err)
 			}
