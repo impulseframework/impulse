@@ -299,7 +299,7 @@ type choice struct {
 }
 
 // choices are the parts of a schema's design no tool judges today: how the records of a
-// tenant link to one another.
+// tenant link to one another, and where a person's own data is kept.
 var choices = []choice{
 	{
 		name:     "Links between a tenant's records",
@@ -309,12 +309,20 @@ var choices = []choice{
 		question: "For each link, whether the record is ever meant to be moved to another tenant or to stand under another tenant's record. Where nothing in the code moves it or attaches it across tenants, the key that holds the tenant closes the link; where the application does, the free link is the design. For each record with two or more links to a tenant's records, whether the schema holds them to one tenant.",
 		edits:    "the migration that rewrites a foreign key to hold the tenant column of each table, in the order of the key it references (the generator prints the line for another order), for a record that must never be under another tenant's record; no edit for a link the application means to leave free, said so in the resource's doc; for a design fault, the record and its links named, with the keys that would hold them to one tenant where each table keeps the tenant column, and where one does not, the choice put to the developer as a question.",
 	},
+	{
+		name:     "Where a person's own data is kept",
+		read:     "read every table of the migrations that names an account by a foreign key to an auth's users table, and its resource struct",
+		reading:  "A table is one of three kinds by where it says its rows belong, and which one is the application's choice, table by table. A tenant's table (a tenant column, `@domain`) holds the tenant's data: a role of the tenant opens it, and the rows stay in the tenant when a person leaves. A table of the whole application (no tenant column) holds data for everyone or for staff: only a role of the whole application opens it, and only the people who manage the whole application give one. A table whose rows each belong to one account (`@belongsToAccount` on the column that names the account) holds a person's own data: the person reaches their rows in every tenant with no role, nobody else does unless a role of the whole application names the table, and the rows go when the account is deleted. Say a company is the tenant, with invoices. The filters a person saved on the invoice list are the person's: kept in a tenant's table they are missing in every other company the person works for and stay behind when they leave; kept in a table of the whole application nobody opens them without a role that staff gave.",
+		fault:    "A person's own data kept as one of the other two kinds: a table of the whole application with a column naming the account, opened through a role that every person is given; or a tenant's table of settings, filters or drafts that a person would look for in every tenant. And a table whose rows each belong to one account that names a tenant's record by a foreign key while that record's `@deleteCascade` does not list the table: the record's delete is refused by rows the person deleting cannot see. No tool looks for either.",
+		question: "For each table that names an account, whether its rows are the person's own (they should follow the person and go with the account), the tenant's (they should stay with the tenant), or a record that should outlive the person (no foreign key to the account at all).",
+		edits:    "`@belongsToAccount` on the account column, with the tenant column and `@permissionScope(domain)` taken off, for a person's own data, and the role that was given to everyone for it taken out of the role file; the table listed in the `@deleteCascade` of each record its rows name by a foreign key, or the foreign key dropped; no edit for a table that is rightly a tenant's or the whole application's, said so in the resource's doc.",
+	},
 }
 
 // rules are the agent's rules: an answer, no edit, no write.
 var rules = []string{
 	"Answer per warning and finding, in prose: name it, apply the reading above to it (read the resource struct, its migrations, the role file, and how the table is used, to say which branch of the reading holds), answer the question from what the code tells you, and name the edit you recommend, from the edits on offer or better, or say the warning should be accepted and where its pin goes (the program's warnings test for a schema warning, the deploy test for a role warning). The pinned values in those tests are warnings to advise on too.",
-	"Answer on each choice under \"What no tool judges\" too, whether or not anything was raised: for each link, say which design it is and whether that fits how the code uses the record, and name every design fault you find, with its table and its links.",
+	"Answer on each choice under \"What no tool judges\" too, whether or not anything was raised: for each link and each table a choice reads, say which design it is and whether that fits how the code uses the record, and name every design fault you find, with its table and its links.",
 	"Edit nothing. Run nothing that writes: no `go generate`, no `impulse` command, no test. Read the code.",
 	"Where the code cannot answer the question (whether a table will grow, whether a field's rank is sensitive to a role), say so and state the question for the developer in one sentence.",
 	"Finish with the edits you recommend as a list, in the order you would make them, each naming its file.",

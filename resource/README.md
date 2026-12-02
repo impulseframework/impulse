@@ -2189,9 +2189,11 @@ says what to write.
   removed there before the account can be deleted." It says "in another company" where
   the tenant record marks no name. A row of a table that belongs to no tenant is the
   whole application's, and so is a row whose way to its tenant ends empty: "This account
-  still has 3 saved filters that are not part of any company. Only someone who manages
-  accounts for the whole application can delete it." Removing a person from a tenant
-  takes none of these rows.
+  still has 3 review assignments that are not part of any company. Only someone who
+  manages accounts for the whole application can delete it." A row of a table whose rows
+  each belong to one account is not held to this: it goes with whatever it is declared to
+  go with, whoever deletes that (section 27). Removing a person from a tenant takes none
+  of these rows.
 - **Without it,** the delete is refused while a row names the group or the account, in
   the counted sentence: "This group has 5 tasks. Move or delete them first.", or "Delete
   them first." where the column may not be empty. For an account the count is of every
@@ -2254,6 +2256,9 @@ holds for a group, by `@enumerate(<Auth>Groups)`. A copy keeps personal data aft
 account is gone, so an application that must erase a person cleans up its own copies.
 Disable is the usual way to remove a person who has history; delete is for when the
 account itself must go, and a design that names people these three ways keeps it possible.
+Where the rows are the person's own (their saved filters, their settings, their drafts),
+declare the table as one whose rows each belong to one account (section 27): the person
+reaches them in every tenant with no role, and they go with the account.
 
 Example: [HangarPass](../lodestar/pkg/resources/hangar_passes.go), and
 [the served suite](../lodestar/test/integration/group_share_test.go).
@@ -7538,3 +7543,106 @@ from a tenant's list, or from the tenant record: the tenant such a method names 
 it acts in, as a tenant's method takes its tenant from its address, and what the caller may
 do there is for the method's own grant and its body to say; and the column that holds the
 row's own tenant key.
+
+## 27. A table whose rows each belong to one account
+
+Some data is a person's and no tenant's: the filters they saved, their settings, their
+drafts. It should be there in every tenant the person works in, and nobody should have
+to give them a role for it. A tenant's table does not do this: its rows stay in the
+tenant. A table of the whole application does not either: only a role of the whole
+application opens it, and only the people who manage the whole application give one.
+
+Declare the table as one whose rows each belong to one account: put
+`// @belongsToAccount` on the column that names the account.
+
+```go
+// @resource
+SavedFilter struct {
+	ID impulse.UUID `spanner:"Id"`
+	// @belongsToAccount
+	UserID impulse.UUID `spanner:"UserId"`
+	Name   string       `spanner:"Name"`
+	Filter string       `spanner:"Filter"`
+}
+```
+
+The table carries no tenant column and no `@permissionScope(domain)`, and its key does
+not hold the account. The schema holds the column, alone, by a foreign key to the key
+of the auth's users table, and the auth's management is generated (section 21). On
+anything else generation fails and says what to write.
+
+| A table of | Declared by | Opened by | Its rows go with |
+| --- | --- | --- | --- |
+| a tenant | a tenant column (`@domain`) | a role of the tenant | the tenant |
+| the whole application | no tenant column | a role of the whole application | nothing |
+| an account | `@belongsToAccount` on the column that names it | the person, with no role | the account |
+
+**What the person can do.** Everything the table's generated routes offer (list, read,
+create, update, delete), on every field, on their own rows, with no role. The role
+file does not name the table for them, and nobody gives or takes this. The routes
+carry no tenant in their address (`/saved-filters`) and answer the same rows whichever
+tenant the person is working in, and for a person who holds no role anywhere. Take an
+action away by not generating it (`@suppress`), and add a rule with the table's
+validation types.
+
+**The account column is the server's.** A create fills it from whoever makes the
+request. No request sends it and no update changes it, so a row is made for the person
+who makes it and stays theirs.
+
+**Nobody else reaches a row** unless a role of the whole application names the table in
+the role file: its holders reach every person's rows the grant covers, as on any
+table. A super administrator holds nothing on it unless a role says so, and a tenant's
+role cannot name it. Another person who asks for a row by its id is answered as for a
+row that is not there.
+
+**Sessions that act as someone.** A session that views or acts as a person reaches that
+person's rows as far as its kind lets it: a kind that only reads lists them, and a
+kind that may write changes them. To keep such sessions out of a table, have the
+kind's mask refuse the table by name (`accesstypes.RefusePermission` for List and for
+Read, `accesstypes.RefuseWrites` for its writes). A session that runs as a role
+reaches no person's rows. An API key or a token of the person's acts as the person.
+
+**In the browser** the page of such a table is a page every place has, like Your
+account: it opens under the open tenant's address inside a tenant and at its own
+address outside every tenant, and shows the same rows in each. Mount
+`resourceRoutes(config, resourceMeta)` in the children of the place outside every
+tenant and of the tenant segment, and place `resourcePage(config, resourceMeta)` in
+the menu file, in the person's menu or in any other.
+
+**Deletes.** The rows go when the account is deleted, and the question counts them:
+"Delete this account and everything under it: 3 saved filters. This can't be undone."
+No role gives Delete on another person's rows, so wherever a row of such a table goes
+with something, it goes on the permission to delete that thing: with its account,
+whoever may delete the account, a tenant's administrator among them; with a group it
+names in a column that says `@deletedWith`; and with a record that lists the table in
+its `@deleteCascade`. Each row's delete rule is asked all the same. A tenant's delete
+takes the accounts that were the tenant's alone (section 16), and their rows of these
+tables with them, counted by kind in the tenant's question. Removing a person from a
+tenant takes none of their rows.
+
+**Designing such a table.**
+
+- **Index the account column.** Every list of a person's rows filters by it.
+- **A table under such a table** (the columns of a saved filter) carries the account
+  column and `@belongsToAccount` itself where people open it by routes of its own.
+  Listed in the parent's `@deleteCascade`, its rows go with the parent's.
+- **A row that names a tenant's record** (a bookmark of an invoice). The request is
+  made in no tenant, so the write is not held to records the person can list
+  (section 26): a person can name any record whose id they know, and reads nothing of
+  it by doing so. With a foreign key to the record, list the table in the record's
+  `@deleteCascade`, so the record's delete takes the rows; without that, the record's
+  delete is refused while a person's row names it, by rows the person deleting cannot
+  see. With no foreign key the row can outlive the record, and the application shows
+  what the person can still open.
+- **A name kept in a change history** (section 24). Where a record's history keeps
+  the name of a row of such a table, the name is shown to those who may list the whole
+  table, and to the person the row belonged to when the change was made, who still
+  reads it after the row is deleted: the change record keeps the row's account beside
+  the name. Anyone else who reads that history sees the id.
+- **A column that may be empty.** A row with no account is reached only through a role.
+- **In a tenant's delete,** a row of another table that names a person's row, and is
+  not declared to go with it, refuses the save in the database's own sentence
+  (section 10, "Left to the database").
+
+Example: [LogbookEntry](../lodestar/pkg/resources/logbook_entries.go), and
+[the served suite](../lodestar/test/integration/logbook_test.go).
