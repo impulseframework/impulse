@@ -92,6 +92,16 @@ func (a *App) PatchResources() http.HandlerFunc {
 	}
 	hangarPassDecoder := NewDecoder[resources.HangarPass, hangarPassRequest](a, accesstypes.Create, accesstypes.Update, accesstypes.Delete)
 
+	type logbookEntryRequest struct {
+		ID          impulse.UUID     `json:"-"`
+		UserID      impulse.UUID     `json:"-"`
+		WrittenOn   civil.Date       `json:"writtenOn"`
+		Title       string           `json:"title"       sqltype:"STRING(200)"`
+		ContinuesID impulse.NullUUID `json:"continuesId"`
+		Entry       string           `json:"entry"`
+	}
+	logbookEntryDecoder := NewDecoder[resources.LogbookEntry, logbookEntryRequest](a, accesstypes.Create, accesstypes.Update, accesstypes.Delete)
+
 	type missionRequest struct {
 		ID                 impulse.UUID          `json:"-"`
 		SectorID           impulse.UUID          `json:"-"`
@@ -397,6 +407,38 @@ func (a *App) PatchResources() http.HandlerFunc {
 						id := httpio.Param[impulse.UUID](req, "id")
 						if err := resources.NewCommendationDeletePatchFromPatchSet(id, patchSet).Buffer(ctx, txn, eventSource); err != nil {
 							return errors.Wrap(err, "resources.CommendationDeletePatch.Buffer()")
+						}
+					}
+				case "logbook-entries":
+					patchSet, err := logbookEntryDecoder.DecodeOperation(op, userPermissions, accesstypes.GlobalScope())
+					if err != nil {
+						return errors.Wrap(err, "logbookEntryDecoder.DecodeOperation()")
+					}
+
+					req, err := op.ReqWithPattern("/{resource}/{id}")
+					if err != nil {
+						return errors.Wrap(err, "op.ReqWithPattern()")
+					}
+
+					switch op.Type {
+					case resource.OperationCreate:
+						patch, err := resources.NewLogbookEntryCreatePatchFromPatchSet(patchSet)
+						if err != nil {
+							return errors.Wrap(err, "logbookEntryCreatePatchFromPatchSet()")
+						}
+						if err := patch.Buffer(ctx, txn, eventSource); err != nil {
+							return errors.Wrap(err, "resources.LogbookEntryCreatePatch.Buffer()")
+						}
+						resp["logbookEntries"] = append(resp["logbookEntries"], patch.ID())
+					case resource.OperationUpdate:
+						id := httpio.Param[impulse.UUID](req, "id")
+						if err := resources.NewLogbookEntryUpdatePatchFromPatchSet(id, patchSet).Buffer(ctx, txn, eventSource); err != nil {
+							return errors.Wrap(err, "resources.LogbookEntryUpdatePatch.Buffer()")
+						}
+					case resource.OperationDelete:
+						id := httpio.Param[impulse.UUID](req, "id")
+						if err := resources.NewLogbookEntryDeletePatchFromPatchSet(id, patchSet).Buffer(ctx, txn, eventSource); err != nil {
+							return errors.Wrap(err, "resources.LogbookEntryDeletePatch.Buffer()")
 						}
 					}
 				case "pilots":

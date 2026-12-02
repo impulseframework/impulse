@@ -44,42 +44,54 @@ func (g *groupColumn) Literal() string {
 	return b.String()
 }
 
-// nameGroupColumns finds the columns that name a group of people of an auth, once the
-// application's resources and the generated management's are both known: on a tenant's
-// resource (@domain), each column a set's who: part tests against the set of a
-// person's groups one of the run's auths declares. A resource that is no tenant's
-// declares none, and neither does a view, which nothing writes: the rule is of a
-// write of a tenant's row.
+// nameGroupColumns finds the columns that name a group of people of an auth, once
+// every resource whose sets a who: may name is known: on a tenant's resource (@domain),
+// each column a set's who: part tests against the set of a person's groups of an auth
+// the run's program serves, which its store names (client.authStores), whether or not
+// the run generates the auth's management, so two sites declare the same columns for
+// the same struct. A column's word for a tenant is the tenant record's among the
+// resources, as the generated management says it. A resource that is no tenant's
+// declares none, and neither does a view, which nothing writes: the rule is of a write
+// of a tenant's row. The set of a person's groups the run's generated management
+// declares is marked as the generator's own (Offered).
 func (c *client) nameGroupColumns(resources []*resourceInfo) {
-	auths := make(map[string]*identityInstance)
+	offered := make(map[string]bool)
 	for _, inst := range c.identity {
 		if inst.groupSet != "" {
-			auths[inst.groupSet] = inst
+			offered[inst.groupSet] = true
 		}
 	}
 	for _, res := range resources {
 		for _, set := range res.SubjectSets {
-			set.Offered = auths[set.Name] != nil
+			set.Offered = offered[set.Name]
+		}
+	}
+	groups := make(map[string]string)
+	for _, store := range c.authStores {
+		if store.GroupSet != "" {
+			groups[store.GroupSet] = store.Groups
+		}
+	}
+	var tenantWord string
+	for _, res := range resources {
+		if res.IsTenant {
+			tenantWord = sentenceWord(res.Name(), res.TenantLabel)
 		}
 	}
 	for _, res := range resources {
 		res.groupColumns = nil
-		if res.DomainBinding == nil || res.IsVirtual || len(auths) == 0 {
+		if res.DomainBinding == nil || res.IsVirtual || len(groups) == 0 {
 			continue
 		}
 		named := make(map[string]bool)
 		for _, set := range res.SubjectSets {
 			for _, test := range set.Who {
-				inst, ok := auths[test.Set]
+				table, ok := groups[test.Set]
 				if !ok || named[test.Field.Name()] {
 					continue
 				}
 				named[test.Field.Name()] = true
-				column := &groupColumn{Field: test.Field, Domain: res.DomainBinding, Groups: inst.policy.Groups}
-				if inst.tenant != nil {
-					column.TenantWord = inst.tenant.word
-				}
-				res.groupColumns = append(res.groupColumns, column)
+				res.groupColumns = append(res.groupColumns, &groupColumn{Field: test.Field, Domain: res.DomainBinding, Groups: table, TenantWord: tenantWord})
 			}
 		}
 	}

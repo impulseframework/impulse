@@ -1674,5 +1674,8 @@ func Collection() *resource.GeneratedCollection {
 				Classes:     []accesstypes.ActionClass{ClassAccess},
 			},
 		},
+		RecordRoleStores: []resource.RecordRoleStoreData{
+			{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "staffGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"},
+		},
 	})
 }

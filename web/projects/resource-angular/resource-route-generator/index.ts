@@ -1,7 +1,7 @@
 import { Route } from '@angular/router';
 import { AuthorizationGuard } from '@impulseframework/resource-angular/auth-authorization-guard';
 import { featureMatch } from '@impulseframework/resource-angular/auth-feature';
-import { Page, page, pageRoute } from '@impulseframework/resource-angular/auth-frame';
+import { here, Page, page, pageRoute } from '@impulseframework/resource-angular/auth-frame';
 import { canDeactivateGuard } from '@impulseframework/resource-angular/guards';
 import { registerResourcePage, registerRowPage } from '@impulseframework/resource-angular/resource-nav';
 import {
@@ -19,6 +19,15 @@ import {
 
 /** The page each config makes, so the route and the menu file hold the same one. */
 const pages = new WeakMap<RootConfig, Page>();
+
+/**
+ * The route a resource's own page is declared and registered at: under `here` for a table
+ * whose rows each belong to one account (the metadata's `belongsToAccount`), a page every
+ * place has; as written for any other resource.
+ */
+function everyPlaceRoute(meta: ResourceMeta, path: string): readonly string[] {
+  return meta.belongsToAccount ? [here, path] : [path];
+}
 
 /** Whether the config's page lists its resource across tenants (ListViewConfig.acrossTenants). */
 function listsAcrossTenants(config: RootConfig): boolean {
@@ -57,7 +66,9 @@ function acrossTenantsScope(resource: Resource): PermissionScope {
  * the person instead (acrossTenantsScope).
  * The same config answers the same page, made once, so the place in the menu file and the
  * page on the route are one, as `unplacedPages` checks. Refused, naming what is missing: a
- * config with no page, and a resource the metadata does not carry.
+ * config with no page, and a resource the metadata does not carry. The page of a table whose
+ * rows each belong to one account (the metadata's `belongsToAccount`) is one every place
+ * has: its route starts with `here`.
  */
 export function resourcePage(config: RootConfig, resourceMeta: (resource: Resource) => ResourceMeta): Page {
   const made = pages.get(config);
@@ -78,7 +89,9 @@ export function resourcePage(config: RootConfig, resourceMeta: (resource: Resour
   const declared = page({
     label: config.page.label,
     icon: config.page.icon,
-    route: [across ? acrossTenantsRoute(config, resource) : config.routeData.route || meta.route],
+    route: across
+      ? [acrossTenantsRoute(config, resource)]
+      : everyPlaceRoute(meta, config.routeData.route || meta.route),
     // A list across tenants has no one tenant whose digest could answer List for it: the
     // global digest says whether the person may list the resource in any tenant of theirs.
     permission:
@@ -130,6 +143,13 @@ export function resourcePage(config: RootConfig, resourceMeta: (resource: Resour
  * else, and the route turns anyone else away. A `page.permission` on the config is what
  * the menus ask instead; the route's guard stays. The feature flag gates it as it gates
  * any page.
+ *
+ * The page of a table whose rows each belong to one account (the metadata's
+ * `belongsToAccount`) is one every place has. Its route is the one any page gets, at
+ * `routeData.route` or the metadata route, to be mounted twice by the application: in the
+ * children of the place outside every tenant and in the children of the tenant segment, as
+ * `frameRoutes()` is. The page and its rows are registered under `here`, so a link to the
+ * page or to one of its rows stays in the place the person is in (pageRouteResolver).
  */
 export const resourceRoutes = (config: RootConfig, resourceMeta: (resource: Resource) => ResourceMeta): Route => {
   const resource = config.parentConfig.primaryResource as Resource;
@@ -166,11 +186,12 @@ export const resourceRoutes = (config: RootConfig, resourceMeta: (resource: Reso
   }
 
   const path = config.routeData.route || meta.route;
+  const registered = everyPlaceRoute(meta, path).join('/');
   const rowResource = writeResource(resource, meta);
   const keyless = keyFields(meta).length === 0;
   if (!keyless) {
-    registerResourcePage(resource, path);
-    registerResourcePage(rowResource, path);
+    registerResourcePage(resource, registered);
+    registerResourcePage(rowResource, registered);
   }
 
   const data = { config, scope } satisfies RouteResourceData;
@@ -199,8 +220,8 @@ export const resourceRoutes = (config: RootConfig, resourceMeta: (resource: Reso
   // row route off, which the meta route never does.
   const opensRows = !keyless && (!config.routeData.route || config.routeData.hasViewRoute !== false);
   if (opensRows) {
-    registerRowPage(resource, path);
-    registerRowPage(rowResource, path);
+    registerRowPage(resource, registered);
+    registerRowPage(rowResource, registered);
   }
 
   // Each path matches one child alone, so their order decides nothing; a configured route

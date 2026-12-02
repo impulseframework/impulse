@@ -164,9 +164,13 @@ type CollectionData struct {
 	// the declaration is what makes it one the release has (List).
 	Permissions []accesstypes.Permission
 
-	// RecordRoleStores are where each auth keeps the roles held on records
-	// (CollectionResource.HoldsRoles), sorted by auth: an auth with no store has no role
-	// held on a record. Empty for an application that marks no record.
+	// RecordRoleStores are where each auth the site serves keeps its groups and the roles
+	// held on records (CollectionResource.HoldsRoles), sorted by auth. The generator lists
+	// every auth its program declares on an outlet, whether or not the site marks a record,
+	// so a subject set of the site and a grant's condition read the set of a person's
+	// groups from here where no struct of the site declares it (SubjectSet). An auth with
+	// no store has no role held on a record. Empty for a site whose program declares no
+	// auth.
 	RecordRoleStores []RecordRoleStoreData
 }
 
@@ -237,9 +241,12 @@ type CollectionResource struct {
 
 	// The resource's binding vocabulary (ABAC design plan §04), compiled from
 	// the field-level binding annotations: attributes conditions reference,
-	// the structural tenancy binding, and the subject-side vocabulary.
+	// the structural tenancy binding, the mark of a table whose rows each
+	// belong to one account (@belongsToAccount; nil for every other resource),
+	// and the subject-side vocabulary.
 	Attributes    []AttributeData
 	Domain        *DomainBindingData
+	Account       *AccountBindingData
 	SubjectSets   []SubjectBindingData
 	SubjectValues []SubjectBindingData
 
@@ -681,7 +688,7 @@ func NewGeneratedCollection(data CollectionData) (*GeneratedCollection, error) {
 	if err := validateCollectionBindings(data.Resources); err != nil {
 		return nil, err
 	}
-	wheres, err := validateSubjectSetParts(data.Resources)
+	wheres, err := validateSubjectSetParts(data.Resources, data.RecordRoleStores)
 	if err != nil {
 		return nil, err
 	}
@@ -743,6 +750,7 @@ func NewGeneratedCollection(data CollectionData) (*GeneratedCollection, error) {
 		g.setResourceBindings(res.Scope, res.Name, &Bindings{
 			Attributes:    res.Attributes,
 			Domain:        res.Domain,
+			Account:       res.Account,
 			SubjectSets:   res.SubjectSets,
 			SubjectValues: res.SubjectValues,
 		})
@@ -2295,6 +2303,7 @@ func applyBindingData(res *CollectionResource, bindings *Bindings) {
 	sorted := bindings.sorted()
 	res.Attributes = sorted.Attributes
 	res.Domain = sorted.Domain
+	res.Account = sorted.Account
 	res.SubjectSets = sorted.SubjectSets
 	res.SubjectValues = sorted.SubjectValues
 }

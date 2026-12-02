@@ -184,6 +184,14 @@ type DeleteKind struct {
 	// library's rows alone leaves the kind out (PatchSet.DeleteLibraryRowsAlone). The
 	// generator writes it.
 	WithinReach bool
+	// Own marks a kind of a table whose rows each belong to one account
+	// (Bindings.Account), in the description of a record of the library's (an account, a
+	// group). No role gives a grant on another person's rows of such a table, so its rows
+	// go with the record on the permission to delete the record: no grant is asked on
+	// them, every caller is told their count, and no row is beyond a caller's reach. The
+	// kind's delete rule is asked all the same. A delete told to take the library's rows
+	// alone leaves the kind out (PatchSet.DeleteLibraryRowsAlone). The generator writes it.
+	Own bool
 }
 
 // movable reports whether a row of the kind can be taken from under the record without

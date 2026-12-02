@@ -358,24 +358,38 @@ interface ColumnConfigBase {
    */
   said?: (value: string, data: any) => string;
   /**
-   * Draws a list field's items a line each, in place of one line of them joined by
-   * commas and cut short: for a short list a person reads whole (the roles a group
-   * holds). A row is as tall as its longest list. The column does not grow wide for a
-   * long line: where the list has room left over it takes its share and no more, as wide
-   * as the columns that share beside it, and a line longer than that is cut short and
-   * offered whole with the cell's other lines. On a field that holds no list the cell is
-   * drawn as any other, and the column keeps to its share all the same.
+   * Draws a list field's items a line each, in place of one run of them joined by commas:
+   * for a short list a person reads whole (the roles a group holds). A row is as tall as
+   * its longest list. The column does not grow wide for a long line: where the list has
+   * room left over it takes its share and no more, as wide as the columns that share
+   * beside it, and a line longer than that goes onto more lines (in a column that sets
+   * `wraps: false` it is cut short, and offered whole with the cell's other lines). On a
+   * field that holds no list the cell is drawn as any other, and the column keeps to its
+   * share all the same.
    */
   lines?: boolean;
   /**
-   * Draws the column's cells over as many lines as their words take, in place of one line
-   * cut short: for a sentence a person reads whole (what an audit log says was done). The
-   * row grows to fit its tallest cell. The column does not grow wide for a long text: where
-   * the list has room left over it takes its share and no more, as wide as the columns that
-   * share beside it, and its words break at that width; nothing in it is cut short. It is
-   * never narrower than its longest word, so a word breaks only where the frame cannot hold it.
+   * Opt the column out of wrapping with `false`. A column wraps without it: a value longer
+   * than the column is drawn over as many lines as it takes, and the row grows to fit its
+   * tallest cell. With `false` each cell is one line, a value wider than the column ends in
+   * an ellipsis, and the whole value is offered in a tooltip while the pointer is on the
+   * cell, at a tap, and at the Tab key, which stops on a cell that is cut short. For a
+   * column that should stay one line high whatever it holds. It changes no width: the list
+   * sizes the column as it sizes any other.
    */
   wraps?: boolean;
+  /**
+   * Keeps the column's words whole: the column is never narrower than its longest word, so
+   * a value goes onto more lines between its words and never inside one (an email address,
+   * an id). Without it a word longer than the column breaks at the column's edge, and the
+   * column is 160 pixels at the most at its narrowest. The column grows for a word as far
+   * as the list's frame is wide, and a word longer than that still breaks. On a narrow
+   * screen such a column can be as wide as the screen, and the list then lets its first
+   * column scroll with the rest. A heading's words are not counted. On a column that sets
+   * `wraps: false` no word is broken either way, and the column is never narrower than its
+   * longest word all the same.
+   */
+  wholeWords?: boolean;
   /**
    * Opt the column out of its filter control. A control is drawn only where the
    * generated metadata says the server filters the field (`filterable`); `false` removes
@@ -1084,10 +1098,12 @@ export interface ListViewConfigOptions extends BaseConfigOptions {
   enableRowExpansion?: boolean;
   rowExpansionConfig?: ChildResourceConfig;
   /**
-   * Whether the grid renders the rows in view alone and scrolls the rest, measuring the
-   * row height from the first rows drawn. For a page served whole (a key-less resource,
-   * whose page is the whole list) it is what keeps a long list light; row expansion is
-   * switched off while it is on.
+   * Whether the grid renders the rows in view alone and scrolls the rest. Its rows may
+   * differ in height (a value that wraps): the grid keeps the height of each row it has
+   * drawn and takes a row it has not drawn yet at the average of those, so the scrollbar's
+   * length and place are approximate for the part of the list not drawn yet. For a page
+   * served whole (a key-less resource, whose page is the whole list) it is what keeps a long
+   * list light; row expansion is switched off while it is on.
    */
   enableVirtualScroll?: boolean;
   listColumns: ColumnConfig[];

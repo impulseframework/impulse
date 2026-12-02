@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { ApiDescriptor, createClient, Domain } from '@impulseframework/resource';
+import { here } from '@impulseframework/resource-angular/auth-frame';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
 import { Resource, RESOURCE_DOMAIN } from '@impulseframework/resource-angular/types';
 
@@ -56,6 +57,7 @@ describe('pageRouteResolver', () => {
     return TestBed.runInInjectionContext(() => pageRouteResolver());
   };
 
+  const everyPlace = `${here}/logbook-entries`;
   const cases: { name: string; route: string; page: PageOptions; want: string }[] = [
     {
       name: 'a route naming no parameter as written, with no tenant known',
@@ -105,6 +107,33 @@ describe('pageRouteResolver', () => {
       page: { params: { sectorID: 'anvil' }, api: globalDescriptor },
       want: tenantRoute,
     },
+    // The page of a table whose rows each belong to one account is one every place has:
+    // its route starts with `here`, and a link to it or to one of its rows stays in the
+    // place the person is in.
+    {
+      name: "a page every place has inside the route's tenant",
+      route: `${everyPlace}/e-1`,
+      page: { params: { sectorID: 'anvil' }, domain: 'forge' as Domain },
+      want: 'sectors/anvil/logbook-entries/e-1',
+    },
+    {
+      name: 'a page every place has inside the selected tenant, when the page is not under the parameter',
+      route: everyPlace,
+      page: { domain: 'forge' as Domain },
+      want: 'sectors/forge/logbook-entries',
+    },
+    {
+      name: 'a page every place has outside every tenant',
+      route: `${everyPlace}/e-1`,
+      page: {},
+      want: 'logbook-entries/e-1',
+    },
+    {
+      name: 'a page every place has on an API declaring no domain route',
+      route: everyPlace,
+      page: { params: { sectorID: 'anvil' }, api: globalDescriptor },
+      want: 'logbook-entries',
+    },
   ];
 
   for (const tt of cases) {
@@ -119,6 +148,22 @@ describe('pageRouteResolver', () => {
     expect(() => resolve(tenantRoute)).toThrow(
       /^sectors\/:sectorID\/missions: the route names the tenant parameter :sectorID, and no tenant is known: the page is not under the parameter and no tenant is selected \(RESOURCE_DOMAIN\)$/,
     );
+  });
+
+  // A page every place has whose configured route names the tenant parameter cannot be
+  // drawn in every place: it is refused whether or not a tenant is open, naming the route
+  // as the config wrote it.
+  const everyPlaceRefusal =
+    "sectors/:sectorID/logbook: the route names the tenant parameter :sectorID, and it is the route of the page of a table whose rows each belong to one account, a page every place has. Set routeData.route in the page's config to a path with no tenant parameter, or leave it out.";
+
+  it('refuses a page every place has whose route names the parameter, with a tenant open', async () => {
+    const resolve = await resolverOf({ params: { sectorID: 'anvil' } });
+    expect(() => resolve(`${here}/sectors/:sectorID/logbook`)).toThrow(everyPlaceRefusal);
+  });
+
+  it('refuses a page every place has whose route names the parameter, with no tenant open', async () => {
+    const resolve = await resolverOf({});
+    expect(() => resolve(`${here}/sectors/:sectorID/logbook`)).toThrow(everyPlaceRefusal);
   });
 });
 

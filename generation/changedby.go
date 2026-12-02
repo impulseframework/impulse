@@ -107,10 +107,14 @@ func declareViewDeclarations(annotations genlang.StructAnnotations, rowsOf *rows
 }
 
 // resolveViewDeclarations resolves the views' struct-scope declarations in their order:
-// @rowsOf first, since the published set must hold the root it names, then the tables
-// each view's changes come from.
+// @rowsOf first, since the published set must hold the root it names, then each view's
+// @usesSortFilterQuery marks against its SortFilterSubquery method, then the tables each
+// view's changes come from.
 func (c *client) resolveViewDeclarations(resources []*resourceInfo, computed []*computedResource) error {
 	if err := c.resolveRowsOf(resources, computed); err != nil {
+		return err
+	}
+	if err := c.resolveSortFilterQueries(resources); err != nil {
 		return err
 	}
 
@@ -165,61 +169,115 @@ func (c *client) schemaTableNames() map[string]string {
 	return tables
 }
 
-// resolveVirtualPublished resolves one virtual resource. Its declaration, when it has
-// one, is the published set, the root checked; the query is still read, and a reading
-// that differs from the declaration is a warning, not a refusal, while a reading the
-// walk cannot make is nothing, since the declaration replaces it. Without a declaration
-// the reading is the set, and whatever stops it refuses with the declaration as the way
-// out.
+// resolveVirtualPublished resolves one virtual resource. Its queries are the one behind
+// Subquery and, where the view gives one, its sort-filter query (SortFilterSubquery):
+// the reading is the tables of the two together. Its declaration, when it has one, is
+// the published set, the root checked; the queries are still read, and a reading that
+// differs from the declaration is a warning, not a refusal, while a reading the walk
+// cannot make is nothing, since the declaration replaces it. Without a declaration the
+// reading is the set, and whatever stops the reading of either query refuses under that
+// query's method, with the declaration as the way out.
 func (c *client) resolveVirtualPublished(res *resourceInfo, tables map[string]string) error {
 	declared, err := declaredTables(res.Name(), &res.publishDecl, tables)
 	if err != nil {
 		return err
 	}
-	text, readable, err := c.subqueryText(res)
-	if err != nil {
-		return err
+	methods := []string{subqueryMethodName}
+	if c.hasSortFilterQuery(res) {
+		methods = append(methods, sortFilterSubqueryMethodName)
 	}
 	if res.hasChangedBy {
 		if res.HasRowsOf() && !slices.Contains(declared, res.RowsOf) {
 			return errors.Newf("struct %s: @%s(%s) leaves out %s, the table @%s names, whose rows the resource carries; declare it with the others", res.Name(), changedByKeyword, strings.Join(res.changedBy, ", "), res.RowsOf, rowsOfKeyword)
 		}
-		if readable {
-			if derived, err := queryTables(text, tables); err == nil {
-				res.publishWarnings = append(res.publishWarnings, changedByWarnings(res.Name(), res.changedBy, derived, declared)...)
-			}
+		derived, read, err := c.declaredViewReading(res, methods, tables)
+		if err != nil {
+			return err
+		}
+		if read {
+			res.publishWarnings = append(res.publishWarnings, changedByWarnings(res.Name(), res.changedBy, derived, declared, len(methods) > 1)...)
 		}
 		res.published = publishedSetOf(res.RowsOf, declared)
 
 		return nil
 	}
-	if !readable {
-		return errors.Newf("struct %s: the query behind %s is built at run time, so the generator cannot read which tables it reads and cannot publish the resource's changes to live pages; keep the query an embedded file or a string literal, or declare the tables it reads with @%s(Table, ...)", res.Name(), subqueryMethodName, changedByKeyword)
-	}
-	derived, err := queryTables(text, tables)
-	if err != nil {
-		return errors.Newf("struct %s: the query behind %s %s; declare the tables it reads with @%s(Table, ...), which replaces the reading", res.Name(), subqueryMethodName, err, changedByKeyword)
-	}
-	if res.HasRowsOf() && !slices.Contains(derived, res.RowsOf) {
-		return errors.Newf("struct %s: the query behind %s names no table called %s, the table @%s says the resource carries the rows of; a query over a table's rows names the table, so fix the query or the declaration, or declare the tables it reads with @%s(%s, ...), which replaces the reading", res.Name(), subqueryMethodName, res.RowsOf, rowsOfKeyword, changedByKeyword, res.RowsOf)
+	var derived []string
+	for _, method := range methods {
+		text, readable, err := c.subqueryText(res, method)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return errors.Newf("struct %s: the query behind %s is built at run time, so the generator cannot read which tables it reads and cannot publish the resource's changes to live pages; keep the query an embedded file or a string literal, or declare the tables it reads with @%s(Table, ...)", res.Name(), method, changedByKeyword)
+		}
+		read, err := queryTables(text, tables)
+		if err != nil {
+			return errors.Newf("struct %s: the query behind %s %s; declare the tables it reads with @%s(Table, ...), which replaces the reading", res.Name(), method, err, changedByKeyword)
+		}
+		if res.HasRowsOf() && !slices.Contains(read, res.RowsOf) {
+			return errors.Newf("struct %s: the query behind %s names no table called %s, the table @%s says the resource carries the rows of; a query over a table's rows names the table, so fix the query or the declaration, or declare the tables it reads with @%s(%s, ...), which replaces the reading", res.Name(), method, res.RowsOf, rowsOfKeyword, changedByKeyword, res.RowsOf)
+		}
+		derived = appendNew(derived, read...)
 	}
 	res.published = publishedSetOf(res.RowsOf, derived)
 
 	return nil
 }
 
+// declaredViewReading reads the tables a declared view's queries name, the tables of
+// the queries behind the methods together, each once, for the warning that compares
+// them with the declaration. read is false where the walk cannot read one of them: the
+// declaration replaces the reading, and a partial reading would warn of tables the
+// view does read.
+func (c *client) declaredViewReading(res *resourceInfo, methods []string, tables map[string]string) (derived []string, read bool, err error) {
+	for _, method := range methods {
+		text, readable, err := c.subqueryText(res, method)
+		if err != nil {
+			return nil, false, err
+		}
+		names, walked := walkedTables(text, tables)
+		if !readable || !walked {
+			return nil, false, nil
+		}
+		derived = appendNew(derived, names...)
+	}
+
+	return derived, true, nil
+}
+
+// walkedTables reads the tables a query names (queryTables); walked is false where the
+// walk cannot read the query, a reading that is nothing beside a declaration.
+func walkedTables(text string, tables map[string]string) (names []string, walked bool) {
+	names, err := queryTables(text, tables)
+
+	return names, err == nil
+}
+
+// appendNew appends each name the list does not already hold, in order.
+func appendNew(list []string, names ...string) []string {
+	for _, name := range names {
+		if !slices.Contains(list, name) {
+			list = append(list, name)
+		}
+	}
+
+	return list
+}
+
 // changedByWarnings compares a virtual resource's declaration with what its query
 // names: a difference either way is one warning, since the declaration is what is
 // published and its author should see what it departs from. written is the declaration
-// as written, derived and declared the two sets in the schema's spelling.
-func changedByWarnings(structName string, written, derived, declared []string) []Warning {
+// as written, derived and declared the two sets in the schema's spelling. sortFilterQuery
+// says derived is the reading of the resource's two queries together (Subquery and
+// SortFilterSubquery).
+func changedByWarnings(structName string, written, derived, declared []string, sortFilterQuery bool) []Warning {
 	undeclared := difference(derived, declared)
 	unread := difference(declared, derived)
 	if len(undeclared) == 0 && len(unread) == 0 {
 		return nil
 	}
 
-	return []Warning{ChangedByWarning{Resource: structName, Declared: written, Undeclared: undeclared, Unread: unread}}
+	return []Warning{ChangedByWarning{Resource: structName, Declared: written, Undeclared: undeclared, Unread: unread, SortFilterQuery: sortFilterQuery}}
 }
 
 // resolveComputedPublished resolves one computed resource: its declaration alone, the
@@ -290,17 +348,18 @@ func difference(a, b []string) []string {
 	return names
 }
 
-// subqueryText reads the text of a virtual resource's query: what its Subquery method
-// returns first, when that is a constant the compiler knows, a package-level variable
-// filled by a go:embed directive, or a concatenation of those. readable is false for a
-// query the generator cannot read: a method with no single return, or a value built at
-// run time. An error is a loaded-package problem, not a judgment about the query.
-func (c *client) subqueryText(res *resourceInfo) (text string, readable bool, err error) {
+// subqueryText reads the text of a virtual resource's query behind the method named
+// (Subquery, or SortFilterSubquery for its sort-filter query): what the method returns
+// first, when that is a constant the compiler knows, a package-level variable filled by
+// a go:embed directive, or a concatenation of those. readable is false for a query the
+// generator cannot read: a method with no single return, or a value built at run time.
+// An error is a loaded-package problem, not a judgment about the query.
+func (c *client) subqueryText(res *resourceInfo, method string) (text string, readable bool, err error) {
 	pkg := c.loadedPackages[res.PackageName()]
 	if pkg == nil {
-		return "", false, errors.Newf("struct %s: package %s was not loaded with the run, so its %s method cannot be read", res.Name(), res.PackageName(), subqueryMethodName)
+		return "", false, errors.Newf("struct %s: package %s was not loaded with the run, so its %s method cannot be read", res.Name(), res.PackageName(), method)
 	}
-	decl := methodDecl(pkg, res.Name(), subqueryMethodName)
+	decl := methodDecl(pkg, res.Name(), method)
 	if decl == nil || decl.Body == nil {
 		return "", false, nil
 	}

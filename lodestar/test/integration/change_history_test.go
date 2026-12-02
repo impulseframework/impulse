@@ -507,10 +507,12 @@ func TestChangeHistory_commitTime(t *testing.T) {
 
 // storedChange is one field's entry of a change record as the database holds it.
 type storedChange struct {
-	Old     any
-	New     any
-	OldName string
-	NewName string
+	Old            any
+	New            any
+	OldName        string
+	NewName        string
+	OldNameAccount string
+	NewNameAccount string
 }
 
 // storedChangeSets reads past the API the change sets of one row of a table, oldest first.

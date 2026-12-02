@@ -426,6 +426,14 @@ export interface ResourceMeta {
    * ResourceDescriptor.feature.
    */
   feature?: string;
+  /**
+   * Set on a table whose rows each belong to one account (`@belongsToAccount`): the person
+   * reaches their own rows in every tenant and outside every tenant, so the resource's page
+   * is one every place has. The generated routes read it: they declare the page under
+   * `here`, and a link to the page or to one of its rows stays in the place the person is
+   * in. Absent on every other resource. Emitted by the impulse TypeScript generator.
+   */
+  belongsToAccount?: true;
 }
 
 /**

@@ -29,7 +29,7 @@ import { firestoreChangeFeed } from '@impulseframework/resource-firestore';
 import { provideFrame } from '@impulseframework/resource-angular/auth-frame';
 import { ImpersonationBannerComponent } from '@components/shared/impersonation-banner/impersonation-banner.component';
 import { environment } from '@env';
-import { appMenus } from './app.menus';
+import { appMenus, personMenu } from './app.menus';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -44,7 +44,8 @@ export const appConfig: ApplicationConfig = {
     // and the person's own menu, with the impersonation banner above the bar while the
     // session views through another person's eyes. The sector the URL names is the tenant
     // the library's pages work in (the frame provides RESOURCE_DOMAIN from it), exactly as
-    // the hand-written decks do through SectorService.
+    // the hand-written decks do through SectorService. The person's own menu carries the
+    // console's entries of it (personMenu) after Your API keys.
     //
     // Demonstrates: frame.place-switcher.
     provideFrame({
@@ -52,6 +53,7 @@ export const appConfig: ApplicationConfig = {
       home: 'dashboard',
       outside: { label: 'Headquarters', icon: 'apartment' },
       menus: appMenus,
+      person: personMenu,
       banner: ImpersonationBannerComponent,
     }),
     // The idle session is the application's to configure. The three durations come from

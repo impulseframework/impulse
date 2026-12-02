@@ -760,3 +760,77 @@ func Test_snapshot_known(t *testing.T) {
 		}
 	}
 }
+
+// Test_snapshot_rebuilt_accountRecords holds a rebuild of the whole application's place to
+// the whole compile where a table's rows each belong to one account: every person there
+// keeps what every account holds on their own rows, beside the roles a change gives them,
+// a person the place held before and a person it did not, and a person a change takes a
+// role from, who keeps their own rows and nothing of the role.
+func Test_snapshot_rebuilt_accountRecords(t *testing.T) {
+	t.Parallel()
+
+	release := newAccountRecordsRelease()
+	defaults, err := compileDefaultRoles(release, mustParse(t, RoleFile(fmt.Sprintf(accountRecordsRoles, fixtureAuth))), nil, fixtureAuth)
+	if err != nil {
+		t.Fatalf("compileDefaultRoles() error = %v", err)
+	}
+	now := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+	global := accesstypes.GlobalScope()
+	users := []accesstypes.User{"dee", "eve", "fay"}
+	resources := []accesstypes.Resource{"SavedFilters", "SavedFilters.name", "Manifests"}
+	// view is what the snapshot answers each person in the whole application: the digest,
+	// and each permission's decision on each resource with its conditions.
+	view := func(s *snapshot) string {
+		var b strings.Builder
+		for _, user := range users {
+			fmt.Fprintf(&b, "%s: %v\n", user, s.userDigest(global, user))
+			for _, perm := range []accesstypes.Permission{"List", "Read", "Create", "Update"} {
+				for i, decision := range s.decideUserResources(user, global, perm, resources...) {
+					fmt.Fprintf(&b, "%s %s %s: %v %q\n", user, perm, resources[i], decision.granted, decision.conditions)
+				}
+			}
+		}
+
+		return b.String()
+	}
+	before := sourceOf(&policy.Records{Memberships: []policy.Membership{
+		{Scope: globalPolicy, Member: userSubject("dee"), Role: "FilterAuditor"},
+		{Scope: globalPolicy, Member: userSubject("fay"), Role: "FilterAuditor"},
+	}})
+	cur := compiledWhole(t, before, defaults, release, now)
+	changed := map[accesstypes.PolicyScope]*policy.Records{globalPolicy: {Memberships: []policy.Membership{
+		{Scope: globalPolicy, Member: userSubject("dee"), Role: "FilterAuditor"},
+		{Scope: globalPolicy, Member: userSubject("dee"), Role: "ManifestReader"},
+		{Scope: globalPolicy, Member: userSubject("eve"), Role: "ManifestReader"},
+	}}}
+	next := changedSource(before, changed)
+
+	got, ok := cur.rebuilt(next, []accesstypes.PolicyScope{globalPolicy}, defaults, release, placesAdministrators, now)
+	if !ok {
+		t.Fatal("rebuilt() answered no snapshot for a role given in the whole application")
+	}
+	if g, w := view(got), view(compiledWhole(t, next, defaults, release, now)); g != w {
+		t.Errorf("the snapshot rebuilt is not the whole compile:\nrebuilt:\n%s\nwhole:\n%s", g, w)
+	}
+	for _, user := range []accesstypes.User{"dee", "eve"} {
+		if !got.decideUserResources(user, global, "List", "Manifests")[0].granted {
+			t.Errorf("%s does not list Manifests after ManifestReader was given them", user)
+		}
+	}
+	if got.decideUserResources("fay", global, "List", "SavedFilters")[0].granted {
+		t.Error("fay still lists every saved filter after FilterAuditor was taken from them")
+	}
+	for name, s := range map[string]*snapshot{"the whole compile": cur, "the rebuild": got} {
+		if d := s.decideRoleResources(accountRoleName, global, "Read", "SavedFilters")[0]; d.granted || len(d.conditions) > 0 {
+			t.Errorf("%s: a session as %s reads SavedFilters: %v %q, want nothing", name, accountRoleName, d.granted, d.conditions)
+		}
+		if s.roleHasGrants(global, accountRoleName) {
+			t.Errorf("%s: %s holds grants in the whole application, want none: no session runs as it", name, accountRoleName)
+		}
+	}
+	for _, user := range users {
+		if d := got.decideUserResources(user, global, "Read", "SavedFilters")[0]; !slices.Equal(d.conditions, []string{accountCondition}) {
+			t.Errorf("%s's Read on SavedFilters = %v %q, want their own rows under %q", user, d.granted, d.conditions, accountCondition)
+		}
+	}
+}

@@ -176,11 +176,15 @@ func (c *Client) HoldsTenant(ctx context.Context, txn resource.ReadWriteTransact
 }
 
 // TenantKinds answers what the Staff auth holds for a tenant as kinds of the
-// tenant's delete (identity.Manager.TenantKinds): the accounts that are the tenant's
-// alone, the roles held in it, its groups, its custom roles and its invitations that
-// still stand. The generated delete of the tenant record hands them to the delete
-// (resource.PatchSet.DeleteAlso), which counts them in its question and takes them in
-// its rounds; an application that deletes a tenant in code of its own hands them to its
+// tenant's delete (identity.Manager.TenantKinds): the rows of the tables whose rows each
+// belong to one account that the accounts that are the tenant's alone hold, by kind, then
+// those accounts, the roles held in it, its groups, its custom roles and its invitations
+// that still stand. The accounts that belong to it alone take their rows of the tables
+// whose rows each belong to one account with them: the question counts those rows by
+// kind, and they go after the application's rows under the tenant and before the
+// accounts. The generated delete of the tenant record hands the kinds to the delete
+// (resource.PatchSet.DeleteAlso), which counts them in its question and takes them in its
+// rounds; an application that deletes a tenant in code of its own hands them to its
 // delete there.
 func (c *Client) TenantKinds(domain accesstypes.Domain) []resource.TakenKind {
 	return c.manager.TenantKinds(domain)

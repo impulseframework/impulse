@@ -6,6 +6,8 @@ package resource
 // and hand-built patch sets are untouched.
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,6 +121,209 @@ func TestPatchSet_stampTenantKey(t *testing.T) {
 			if tt.wantSet {
 				if got := p.Get("StationID"); got != tt.wantValue {
 					t.Errorf("Get(StationID) = %v (%T), want %v", got, got, tt.wantValue)
+				}
+			}
+		})
+	}
+}
+
+const (
+	accountRowsResource   = accesstypes.Resource("accountRows")
+	accountUUIDsResource  = accesstypes.Resource("accountUUIDRows")
+	accountCallerUUIDText = "6f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
+)
+
+type accountRow struct {
+	ID     impulse.UUID `spanner:"Id"`
+	UserID string       `spanner:"UserId"`
+	Name   string       `spanner:"Name"`
+}
+
+func (accountRow) Resource() accesstypes.Resource { return accountRowsResource }
+
+func (accountRow) DefaultConfig() Config { return Config{} }
+
+type accountRowRequest struct {
+	ID     impulse.UUID `json:"id"     perm:"-"`
+	UserID string       `json:"userId"`
+	Name   string       `json:"name"`
+}
+
+type accountUUIDRow struct {
+	ID     impulse.UUID `spanner:"Id"`
+	UserID impulse.UUID `spanner:"UserId"`
+	Name   string       `spanner:"Name"`
+}
+
+func (accountUUIDRow) Resource() accesstypes.Resource { return accountUUIDsResource }
+
+func (accountUUIDRow) DefaultConfig() Config { return Config{} }
+
+type accountUUIDRowRequest struct {
+	ID     impulse.UUID `json:"id"     perm:"-"`
+	UserID impulse.UUID `json:"userId"`
+	Name   string       `json:"name"`
+}
+
+// accountCallerPermissions answers as renderStubPermissions does, for the caller user.
+type accountCallerPermissions struct {
+	renderStubPermissions
+	user accesstypes.User
+}
+
+func (p accountCallerPermissions) User() accesstypes.User { return p.user }
+
+// accountCollection registers res as a table of the whole application; marked, its rows
+// each belong to one account of the crew auth, named by UserId.
+func accountCollection(t *testing.T, res accesstypes.Resource, marked bool) *GeneratedCollection {
+	t.Helper()
+
+	data := CollectionResource{
+		Name:        res,
+		Scope:       accesstypes.GlobalPermissionScope,
+		Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.Update},
+	}
+	if marked {
+		data.Attributes = []AttributeData{{Name: AccountAttribute, Column: "UserId", Type: AttributeTypeString}}
+		data.Account = &AccountBindingData{Column: "UserId", Auth: "crew"}
+	}
+	g, err := NewGeneratedCollection(CollectionData{Resources: []CollectionResource{data}})
+	if err != nil {
+		t.Fatalf("NewGeneratedCollection() error = %v", err)
+	}
+
+	return g
+}
+
+// TestDecoder_stampsAccountKey pins the create of a row of a table whose rows each belong
+// to one account: the decoder writes the caller into the account column, whatever the body
+// says of that field, for a column of text and for a column of impulse.UUID; an update is
+// left as its body has it; a table that is not marked is decoded as before; and a create
+// whose request names no account is refused.
+func TestDecoder_stampsAccountKey(t *testing.T) {
+	t.Parallel()
+
+	callerUUID, err := impulse.UUIDFromString(accountCallerUUIDText)
+	if err != nil {
+		t.Fatalf("impulse.UUIDFromString() error = %v", err)
+	}
+
+	type decoded interface {
+		IsSet(accesstypes.Field) bool
+		Get(accesstypes.Field) any
+	}
+	decodeText := func(t *testing.T, marked bool, user accesstypes.User, perm accesstypes.Permission, body string) (decoded, error) {
+		t.Helper()
+
+		rSet, err := NewSet[accountRow, accountRowRequest](accesstypes.Create, accesstypes.Update)
+		if err != nil {
+			t.Fatalf("NewSet() error = %v", err)
+		}
+		decoder, err := NewDecoder[accountRow, accountRowRequest](rSet)
+		if err != nil {
+			t.Fatalf("NewDecoder() error = %v", err)
+		}
+		decoder.collection = accountCollection(t, accountRowsResource, marked)
+		method := http.MethodPost
+		if perm == accesstypes.Update {
+			method = http.MethodPatch
+		}
+		req := httptest.NewRequestWithContext(t.Context(), method, "/", strings.NewReader(body))
+
+		return decoder.Decode(req, accountCallerPermissions{user: user}, accesstypes.GlobalScope(), perm)
+	}
+	decodeUUID := func(t *testing.T, user accesstypes.User, body string) (decoded, error) {
+		t.Helper()
+
+		rSet, err := NewSet[accountUUIDRow, accountUUIDRowRequest](accesstypes.Create, accesstypes.Update)
+		if err != nil {
+			t.Fatalf("NewSet() error = %v", err)
+		}
+		decoder, err := NewDecoder[accountUUIDRow, accountUUIDRowRequest](rSet)
+		if err != nil {
+			t.Fatalf("NewDecoder() error = %v", err)
+		}
+		decoder.collection = accountCollection(t, accountUUIDsResource, true)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body))
+
+		return decoder.Decode(req, accountCallerPermissions{user: user}, accesstypes.GlobalScope(), accesstypes.Create)
+	}
+
+	tests := []struct {
+		name      string
+		decode    func(t *testing.T) (decoded, error)
+		wantSet   bool
+		wantValue any
+		wantErr   string
+	}{
+		{
+			name: "a create of a text column carries the caller",
+			decode: func(t *testing.T) (decoded, error) {
+				return decodeText(t, true, "dana", accesstypes.Create, `{"name":"overdue"}`)
+			},
+			wantSet:   true,
+			wantValue: "dana",
+		},
+		{
+			name: "a create that names another account carries the caller",
+			decode: func(t *testing.T) (decoded, error) {
+				return decodeText(t, true, "dana", accesstypes.Create, `{"name":"overdue","userId":"sam"}`)
+			},
+			wantSet:   true,
+			wantValue: "dana",
+		},
+		{
+			name: "a create of an impulse.UUID column carries the caller",
+			decode: func(t *testing.T) (decoded, error) {
+				return decodeUUID(t, accountCallerUUIDText, `{"name":"overdue","userId":"0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"}`)
+			},
+			wantSet:   true,
+			wantValue: callerUUID,
+		},
+		{
+			name: "an update is left as its body has it",
+			decode: func(t *testing.T) (decoded, error) {
+				return decodeText(t, true, "dana", accesstypes.Update, `{"name":"overdue"}`)
+			},
+		},
+		{
+			name: "a create of a table that is not marked is decoded as before",
+			decode: func(t *testing.T) (decoded, error) {
+				return decodeText(t, false, "dana", accesstypes.Create, `{"name":"overdue","userId":"sam"}`)
+			},
+			wantSet:   true,
+			wantValue: "sam",
+		},
+		{
+			name: "a create whose request names no account is refused",
+			decode: func(t *testing.T) (decoded, error) {
+				return decodeText(t, true, "", accesstypes.Create, `{"name":"overdue"}`)
+			},
+			wantErr: "creating a accountRows: the request names no account, and a row of accountRows belongs to the account that creates it",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, err := tt.decode(t)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Decode() error = %v, want it to contain %q", err, tt.wantErr)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("Decode() error = %v", err)
+			}
+			if got := p.IsSet("UserID"); got != tt.wantSet {
+				t.Fatalf("IsSet(UserID) = %v, want %v", got, tt.wantSet)
+			}
+			if tt.wantSet {
+				if got := p.Get("UserID"); got != tt.wantValue {
+					t.Errorf("Get(UserID) = %v (%T), want %v", got, got, tt.wantValue)
 				}
 			}
 		})
@@ -497,7 +702,7 @@ func TestPatchSet_mutationTenancy_joinPath(t *testing.T) {
 	}
 }
 
-func TestTenantKeyValue(t *testing.T) {
+func TestKeyValue(t *testing.T) {
 	t.Parallel()
 
 	uuidText := "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
@@ -525,19 +730,19 @@ func TestTenantKeyValue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := tenantKeyValue(reflect.TypeOf(tt.typed), tt.domain)
+			got, err := keyValue(reflect.TypeOf(tt.typed), string(tt.domain))
 			if tt.wantErr {
 				if err == nil {
-					t.Fatal("tenantKeyValue() expected an error, got nil")
+					t.Fatal("keyValue() expected an error, got nil")
 				}
 
 				return
 			}
 			if err != nil {
-				t.Fatalf("tenantKeyValue() error = %v", err)
+				t.Fatalf("keyValue() error = %v", err)
 			}
 			if got != tt.want {
-				t.Errorf("tenantKeyValue() = %v (%T), want %v", got, got, tt.want)
+				t.Errorf("keyValue() = %v (%T), want %v", got, got, tt.want)
 			}
 		})
 	}

@@ -1,4 +1,4 @@
-// Demonstrates: auth.tenant-lists, auth.generated-identity, @attribute.view, virtual.keyed-read.
+// Demonstrates: auth.tenant-lists, auth.generated-identity, @attribute.view, virtual.keyed-read, virtual.sort-filter-query.
 package integration
 
 // generated_identity_lists_test: the lists a sector keeps of the crew, which the
@@ -35,8 +35,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -612,7 +617,9 @@ func TestGeneratedIdentitySectorPeople(t *testing.T) {
 // does, by its period and by whose the group is, and a person who signs in through two
 // sectors' directories is the lower key's. Each row carries the name of the sector that
 // manages the account for a reader who lists the sectors' names, whatever the reader
-// holds in that sector, and the list filters and sorts by it.
+// holds in that sector, and the list filters and sorts by it. Each list that says who
+// manages an account (the accounts, their sign-in identities, their sessions and their
+// tokens) answers, filtered, counted and sorted by it, what its rows say unfiltered.
 func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -685,6 +692,25 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	if sectors := managedAt["w8"]; !slices.Equal(sectors, []string{anvil, cinder}) {
 		t.Errorf("w8, who signs in through Anvil's directory and Cinder's, is managedHere at %v, want at both", sectors)
 	}
+
+	// A session and a token each for a person Anvil manages (ada), one Cinder manages
+	// (gil), one Bastion manages (w7) and one no sector manages (bo), and a session that
+	// names no account, so the lists of the sessions and the tokens hold rows of each.
+	// They are written before the parallel subtests run, so each of them reads them.
+	managedSessions := writeCrewSessions(ctx, t, w.db,
+		writtenSession{userID: w.ids["ada"], username: "ada"},
+		writtenSession{userID: w.ids["gil"], username: "gil"},
+		writtenSession{userID: w.ids["w7"], username: "w7"},
+		writtenSession{userID: w.ids["bo"], username: "bo"},
+		writtenSession{username: "departed"},
+	)
+	departed := managedSessions[len(managedSessions)-1]
+	managedTokens := writeCrewTokens(ctx, t, w.db,
+		writtenToken{userID: w.ids["ada"], kind: "application", lasts: time.Hour},
+		writtenToken{userID: w.ids["gil"], kind: "application", lasts: time.Hour},
+		writtenToken{userID: w.ids["w7"], kind: "application", lasts: time.Hour},
+		writtenToken{userID: w.ids["bo"], kind: "application", lasts: time.Hour},
+	)
 
 	t.Run("a person's sign-in identities say who manages the account", func(t *testing.T) {
 		t.Parallel()
@@ -828,6 +854,188 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 		}
 		if anvils != 5 || cinders != 5 || lastAnvil > firstCinder {
 			t.Errorf("the walk %v holds %d accounts Anvil manages and %d Cinder manages, want 5 then 5, every Anvil one before every Cinder one", forward, anvils, cinders)
+		}
+	})
+
+	t.Run("each list filtered, counted or sorted by who manages an account answers what its rows say", func(t *testing.T) {
+		t.Parallel()
+
+		// The sign-in identities and the tokens name the account to the governor by its id
+		// alone: the accounts' rows say whose it is.
+		usernameOf := make(map[string]string)
+		for name, row := range listedAccounts(t, w.h, "governor", "") {
+			usernameOf[cell[string](t, row, "id")] = name
+		}
+		byUsername := func(t *testing.T, row map[string]any) string {
+			t.Helper()
+
+			return cell[string](t, row, "username")
+		}
+		byAccount := func(t *testing.T, row map[string]any) string {
+			t.Helper()
+
+			return usernameOf[cell[string](t, row, "userId")]
+		}
+		lists := []struct {
+			name, path string
+			// posted says a filter is sent in the request's body, as the browser library
+			// sends one on a list that holds personal data; otherwise it is in the query.
+			posted bool
+			// whose is the username of the account a row is of.
+			whose func(t *testing.T, row map[string]any) string
+			// written are the rows the test wrote to the list, and nobodys the one of
+			// them that names no account.
+			written []string
+			nobodys string
+		}{
+			{name: "the accounts", path: crewListedAccountsPath, posted: true, whose: byUsername},
+			{name: "the sign-in identities", path: "crew-listed-identities", whose: byAccount},
+			{name: "the sessions", path: crewListedSessionsPath, posted: true, whose: byUsername, written: managedSessions, nobodys: departed},
+			{name: "the tokens", path: crewListedKeysPath, whose: byAccount, written: managedTokens},
+		}
+		for _, list := range lists {
+			t.Run(list.name, func(t *testing.T) {
+				t.Parallel()
+
+				read := func(t *testing.T, query, filter string) *httptest.ResponseRecorder {
+					t.Helper()
+
+					target, method, sent := consoleAPI+"/"+list.path+"?"+query, http.MethodGet, ""
+					switch {
+					case filter == "":
+					case list.posted:
+						method, sent = http.MethodPost, postedFilter(t, filter)
+					default:
+						target += "&filter=" + url.QueryEscape(filter)
+					}
+					rr := doRequestRecordedAs(t, w.h, "governor", method, target, sent)
+					assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
+
+					return rr
+				}
+
+				// Every row, as the list answers it with no filter and no sort.
+				rows := rowsByID(t, decodeRows(t, read(t, "limit=200", "").Body.Bytes()), "id")
+				if len(rows) == 200 {
+					t.Fatal("the list filled its page of 200 rows: the test reads every row on one page")
+				}
+				for id, row := range rows {
+					managing, managed := text(row, "managingTenant"), cell[bool](t, row, "managedByTenant")
+					if managed != (managing != "") {
+						t.Errorf("row %s: managedByTenant = %v, managingTenant = %q; want managedByTenant true exactly where managingTenant is present", id, managed, managing)
+					}
+					if name := list.whose(t, row); w.ids[name] != "" && managing != want[name] {
+						t.Errorf("%s's row %s: managingTenant = %q, want %q", name, id, managing, want[name])
+					}
+				}
+				for _, id := range list.written {
+					if rows[id] == nil {
+						t.Errorf("the row %s the test wrote is missing from the list", id)
+					}
+				}
+				if list.nobodys != "" {
+					if row := rows[list.nobodys]; row != nil {
+						if managing := row["managingTenant"]; cell[bool](t, row, "managedByTenant") || managing != nil {
+							t.Errorf("the row %s, which names no account, says managedByTenant = %v, managingTenant = %v; want false and none", list.nobodys, row["managedByTenant"], managing)
+						}
+					}
+				}
+
+				// Each filter answers the rows whose own cell meets it, each as it is
+				// without the filter.
+				answered := make(map[string][]string)
+				for _, f := range []struct {
+					filter, column string
+					value          any
+				}{
+					{filter: "managedByTenant:eq:false", column: "managedByTenant", value: false},
+					{filter: "managedByTenant:eq:true", column: "managedByTenant", value: true},
+					{filter: "managingTenant:isnull", column: "managingTenant", value: nil},
+					{filter: "managingTenant:eq:" + anvil, column: "managingTenant", value: anvil},
+					{filter: "managingTenant:eq:" + bastion, column: "managingTenant", value: bastion},
+					{filter: "managingTenant:eq:" + cinder, column: "managingTenant", value: cinder},
+				} {
+					got := rowsByID(t, decodeRows(t, read(t, "limit=200", f.filter).Body.Bytes()), "id")
+					for id, row := range rows {
+						if _, ok := got[id]; ok != (row[f.column] == f.value) {
+							t.Errorf("%s: the row %s is answered = %v, and its %s is %v", f.filter, id, ok, f.column, row[f.column])
+						}
+					}
+					for id, row := range got {
+						all := rows[id]
+						if all == nil {
+							t.Errorf("%s answered the row %s, which the list without the filter does not hold", f.filter, id)
+
+							continue
+						}
+						if row["managedByTenant"] != all["managedByTenant"] || row["managingTenant"] != all["managingTenant"] {
+							t.Errorf("%s: the row %s says managedByTenant = %v, managingTenant = %v; without the filter %v, %v", f.filter, id, row["managedByTenant"], row["managingTenant"], all["managedByTenant"], all["managingTenant"])
+						}
+					}
+					answered[f.filter] = slices.Sorted(maps.Keys(got))
+				}
+				if unmanaged, none := answered["managedByTenant:eq:false"], answered["managingTenant:isnull"]; !slices.Equal(unmanaged, none) {
+					t.Errorf("managingTenant:isnull answered %v, and managedByTenant:eq:false %v; want the same rows", none, unmanaged)
+				}
+
+				// The count of a filtered list is the number of rows the filter answers.
+				counted := read(t, "limit=1&count=true", "managedByTenant:eq:false")
+				if total, rowsAnswered := counted.Header().Get(resource.TotalCountHeader), strconv.Itoa(len(answered["managedByTenant:eq:false"])); total != rowsAnswered {
+					t.Errorf("managedByTenant:eq:false: Total-Count = %q, want %q, the rows the filter answers", total, rowsAnswered)
+				}
+
+				// Sorted by who manages the account, a page at a time, both ways.
+				keysOf := func(t *testing.T, body []byte) []string {
+					t.Helper()
+
+					var keys []string
+					for _, row := range decodeRows(t, body) {
+						keys = append(keys, cell[string](t, row, "id")+" "+text(row, "managingTenant"))
+					}
+
+					return keys
+				}
+				for _, direction := range []string{"asc", "desc"} {
+					by := "managingTenant:" + direction
+					forward, backward, pages := walkBothWays(t, w.h, "governor", consoleAPI+"/"+list.path+"?sort="+by+"&limit=2", keysOf)
+					if pages < 2 {
+						t.Errorf("%s: the walk turned %d pages, want more than one", by, pages)
+					}
+					if !slices.Equal(forward, backward) {
+						t.Errorf("%s: the walk forward %v and the walk back %v differ", by, forward, backward)
+					}
+					seen := make(map[string]bool, len(forward))
+					tenants := make([]string, 0, len(forward))
+					for _, key := range forward {
+						id, managing, _ := strings.Cut(key, " ")
+						if seen[id] {
+							t.Errorf("%s: the row %s is answered twice in the walk", by, id)
+						}
+						seen[id] = true
+						if all := rows[id]; all == nil {
+							t.Errorf("%s: the walk answered the row %s, which the list without a sort does not hold", by, id)
+						} else if managing != text(all, "managingTenant") {
+							t.Errorf("%s: the row %s says managingTenant = %q in the walk, %q without the sort", by, id, managing, text(all, "managingTenant"))
+						}
+						tenants = append(tenants, managing)
+					}
+					for id := range rows {
+						if !seen[id] {
+							t.Errorf("%s: the walk never answered the row %s", by, id)
+						}
+					}
+					// A row no tenant manages sorts as the empty key, before every other.
+					order := strings.Compare
+					if direction == "desc" {
+						order = func(a, b string) int {
+							return strings.Compare(b, a)
+						}
+					}
+					if !slices.IsSortedFunc(tenants, order) {
+						t.Errorf("%s: the walk answers the managing tenants %q; want every row with none first ascending and last descending, the keys in order between", by, tenants)
+					}
+				}
+			})
 		}
 	})
 }

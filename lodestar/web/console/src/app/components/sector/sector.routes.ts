@@ -64,15 +64,20 @@ export const sectorSignInPage = tenantSignInPage(apiDescriptor, { auth: 'Crew' }
  * server's words; leaving needs no guard, since the navigation that lands settles the
  * rest. Under it: the dashboard in the sector, the config-driven pages the caller hands in
  * (registered by resourceRoutes at the route their configs name,
- * `sectors/:sectorID/missions`, and mounted here by that route's last part), the decks,
- * the sector's sign-in page, and the library's pages, in every place.
+ * `sectors/:sectorID/missions`, and mounted here by that route's last part; a page every
+ * place has, Your logbook, by its route as it is), the decks, the sector's sign-in page,
+ * and the library's pages, in every place.
  *
  * Demonstrates: frame.place-switcher, tenancy.concealed.
  */
 export const sectorRoute = (pages: Route[]): Route => {
   // A config-driven page, mounted under the segment by the last part of the route its
-  // config names.
-  const inSector = (page: Route): Route => ({ ...page, path: page.path?.slice(DomainRoutePath.length + 1) });
+  // config names; a page every place has names no sector in its route, and is mounted by
+  // its route as it is.
+  const inSector = (page: Route): Route =>
+    page.path?.startsWith(`${DomainRoutePath}/`)
+      ? { ...page, path: page.path.slice(DomainRoutePath.length + 1) }
+      : page;
 
   return {
     path: DomainRoutePath,

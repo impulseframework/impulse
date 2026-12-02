@@ -603,6 +603,23 @@ func unplacedTest(reference string) (string, error) {
 	return test, nil
 }
 
+// withoutUnplacedTest returns a spec of the menu file without its test of a page the
+// routes carry and no menu places, and the blank line directly before it, and whether it
+// held one. That test names the pages a menu placed, so it goes from a project the pages of
+// an auth's management were taken out of. A spec with no such test comes back as it was.
+func withoutUnplacedTest(text string) (edited string, held bool) {
+	at := unplacedTestRE.FindStringIndex(text)
+	if at == nil {
+		return text, false
+	}
+	start := at[0]
+	if strings.HasSuffix(text[:start], "\n\n") {
+		start--
+	}
+
+	return text[:start] + text[at[1]:], true
+}
+
 // editMenusSpec writes the menu file's test of a page the routes carry and no menu places
 // again as the reference's, in the record's words, once the tenant menus are written. The
 // base skeleton's test takes the System menu away and lists the pages left, and with the
