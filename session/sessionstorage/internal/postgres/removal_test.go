@@ -755,6 +755,17 @@ func TestAuth_RemovalsReadTheirIndexes(t *testing.T) {
 		}
 	}
 
+	// The auth set indexes the sessions by UpdatedAt as well, for a list of them, and that
+	// index must not serve the removal: below the cutoff it also holds the sessions last
+	// used on the cutoff's own day, which are not due. With the day's index dropped, here in
+	// the transaction, an index on UpdatedAt is the only one the removal could turn to.
+	if _, err := tx.Exec(ctx, `DROP INDEX "Sessions_UpdatedOn_idx"`); err != nil {
+		t.Fatalf(`DROP INDEX "Sessions_UpdatedOn_idx" error = %v`, err)
+	}
+	if plan := removalPlan(ctx, t, tx, sessionsRemoval, `"Sessions"`); strings.Contains(plan, "Sessions_UpdatedAt_idx") {
+		t.Errorf("the removal from \"Sessions\" reads the index Sessions_UpdatedAt_idx once the day's index is gone, want no index on UpdatedAt to serve it: write its condition on UpdatedAt with the hours added to the column, as the comment of sessionsRemoval says; the plan:\n%s", plan)
+	}
+
 	// The sessions' day and its index are the base set's: a store on the base set alone,
 	// a Preauth store's, reads the due sessions by the index too.
 	t.Run("the sessions over the base set alone", func(t *testing.T) {
