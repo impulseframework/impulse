@@ -5102,7 +5102,11 @@ a developer's machine the Sessions page slows with the sessions in the local dat
 `managingTenant` or `managingTenantName`, or read under a grant whose condition reads
 one of them, a list has to know the fact for every account of the application, and reads
 its sort-filter query (`@usesSortFilterQuery`): the same reads without the user, each
-table once, grouped by the user and joined to the accounts. (Worked out one account at a
+table once, grouped by the user and joined to the accounts (on the same 12,057 accounts
+on 2026-12-02, each the median of five requests: the accounts sorted by `managingTenant`
+answered in 859 ms, and in 1.15 s with the rows on two servers, which made 373 calls
+between them; the accounts filtered to those no tenant manages in 1.15 s; their sessions
+filtered so in 2.07 s). (Worked out one account at a
 time, as the lists stood until then, the accounts sorted by `managingTenant` read
 111,146 rows over the 12,000 accounts and answered in 3.2 s on 2026-12-01, and in 36 s
 with the rows on two servers, which made 59,236 calls between them; the same page from a
@@ -5129,8 +5133,10 @@ users by username is as it stood before it stored `NormalizedUsername`, the colu
 list reads a person's sign-in lock by, is refused nothing either, and pays for it on the
 whole application's accounts: a first page reads and sorts every account, where with the
 index as the Auth's schema declares it the page reads its own rows of the index and
-stops (on the same 12,057 accounts on 2026-12-01, 446 rows in place of the 12,477; the
-database timed the statement at 12 to 29 ms in three runs). After a bulk load, run
+stops (on the same 12,057 accounts on 2026-12-02, 446 rows in place of the 12,477; on one
+server the time hardly moved at that size, and with the rows on two servers the page
+answered in 431 ms, the median of five requests, and made about 285 calls between the
+servers in place of about 480). After a bulk load, run
 `ANALYZE` (section 9): on the same database, loaded
 and not yet analyzed, the audit log filtered by one act read all 102,040 rows of its
 table for one page (0.7 s, against 318 rows and 4 ms afterwards), and the roles one
