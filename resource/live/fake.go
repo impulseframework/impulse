@@ -138,7 +138,7 @@ func (f *Fake) UnsubscribeAll(_ context.Context, principal string) error {
 }
 
 // Unregister deletes the one subscription and leaves the others.
-func (f *Fake) Unregister(_ context.Context, sub Subscription) error {
+func (f *Fake) Unregister(_ context.Context, sub Subscription) error { //nolint:gocritic // hugeParam: the record's methods take subscriptions by value, as Register and Renew do, and Unregister is the one the read hands back
 	if f.Err != nil {
 		return f.Err
 	}

@@ -102,7 +102,7 @@ type unregisterRecorded struct {
 	ctxs []context.Context
 }
 
-func (u *unregisterRecorded) Unregister(ctx context.Context, sub Subscription) error {
+func (u *unregisterRecorded) Unregister(ctx context.Context, sub Subscription) error { //nolint:gocritic // hugeParam: the record's methods take subscriptions by value, as Register and Renew do, and Unregister is the one the read hands back
 	u.mu.Lock()
 	u.subs = append(u.subs, sub)
 	u.ctxs = append(u.ctxs, ctx)
