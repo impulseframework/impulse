@@ -314,7 +314,7 @@ export interface LiveSubscription {
   nameField?: string;
 }
 
-/** The server's answer to a renewal: the subscriptions it kept and the ones the digest no longer grants, echoed as sent. */
+/** The server's answer to a renewal: the subscriptions it kept and the ones it dropped, echoed as sent. A row among the dropped is read again once (renew). */
 export interface RenewResponse {
   kept: LiveSubscription[];
   dropped: LiveSubscription[];
@@ -1054,8 +1054,12 @@ export class LiveSession {
    * watcher asks for them anew. A list with a `nameField` the server drops is forgotten
    * from every subscription that kept it, and nothing else is dropped with it: the
    * subscription stays current, and so does a list of the same resource the tab watches
-   * in its own right. At most liveRenewLimit subscriptions travel in one renewal, the
-   * server's limit. Nothing is sent while no feed runs or nothing is watched.
+   * in its own right. A row the server dropped is read again once, by a version of its own
+   * so that the browser's cache does not answer: where the read answers the row, the server
+   * registers it with the read and the tab renews it again (answered); where the read is
+   * refused or the row is not there, it stays out. A hidden tab reads when it is shown. At
+   * most liveRenewLimit subscriptions travel in one renewal, the server's limit. Nothing is
+   * sent while no feed runs or nothing is watched.
    */
   async renew(): Promise<RenewResponse | undefined> {
     if (!this.feed || !this.routes) {
@@ -1074,7 +1078,11 @@ export class LiveSession {
         this.forget(dropped);
         continue;
       }
-      this.dropped.add(subscriptionKey(dropped));
+      const key = subscriptionKey(dropped);
+      this.dropped.add(key);
+      if (dropped.key !== undefined && !dropped.acrossTenants) {
+        this.readAgain(dropped, key);
+      }
     }
     return response ?? undefined;
   }
@@ -1331,6 +1339,22 @@ export class LiveSession {
           this.fetch(watcher, true);
         }
       }
+    }
+  }
+
+  /**
+   * Reads once more a row the renewal did not keep: the row takes a version of its own, as
+   * a write of the tab's own gives it, so the browser's cache does not answer, and each of
+   * its watchers fetches once, at once while the tab is shown and when it is shown again
+   * otherwise.
+   */
+  private readAgain(row: LiveSubscription, key: string): void {
+    const version = versionKey(row);
+    this.versions.set(version, { value: mintLiveId(), at: this.versions.get(version)?.at, order: ++this.versionOrder });
+    for (const watcher of [...(this.watchers.get(key) ?? [])]) {
+      watcher.stale = true;
+      watcher.event = undefined;
+      this.fetch(watcher, false);
     }
   }
 
