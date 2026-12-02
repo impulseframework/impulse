@@ -49,7 +49,7 @@ The `access.Store` interface the two subpackages implement is sealed: only this 
 - `RecordUserRoles` and `RecordGroupRoles` hold the roles held on one record, a person's and a group's, each with its period (see Roles held on one record).
 - `<prefix>DomainUsers` holds one row for each way a user belongs to a domain, with the period that way counts in. Every write of a role, a place in a group, a group's role and a role on a record writes it in the same transaction, so who a domain's users are is one read by key. An application that writes one of those rows itself, past the store, writes this row with it (`access.DomainUserOf`).
 - `<prefix>PolicyChanges` holds one row for each place a permission row is held (the whole application, every domain, or one domain), with when a row of that place last changed. Every write of a custom role, a grant, a membership, a group, a place in a group, a group's role and a role on a record writes the row of its place in the same transaction. A row belongs to the place its own columns name; a group belongs to where it is kept, a place in a group to where that group is kept, and a role on a record to the record's domain. An application that writes one of those rows itself, past the store, writes this row with it, with the commit timestamp on Spanner and a later time than the row held on PostgreSQL.
-- `ReadPolicy` reads the custom roles, their grants, the memberships, the groups with their members and roles, and the roles held on records, with one consistent view of the store, for the snapshot to compile. `ReadPolicyChanges` reads the table and then the rows of only the places whose row is not the one the caller holds, with one consistent view of the store.
+- `ReadPolicy` reads the custom roles, their grants, the memberships, the groups with their members and roles, and the roles held on records, with one consistent view of the store, for the snapshot to compile. `ReadPolicyChanges` reads the table and then the rows of only the places whose row is not the one the caller holds, with one consistent view of the store; for a caller that holds none, or where more than sixteen places changed, it reads the whole store.
 - Inserting an existing row and deleting an absent one are no-ops, and list results are sorted.
 
 The library never runs DDL — applications own their schema lifecycle. `DDL()` returns the canonical schema rendered with the configured names; copy it into your migration file. The library's own test suites execute exactly these statements, so the shipped DDL is the tested DDL. The Spanner store's statements name no index: the database chooses how to read each one, and the indexes `DDL()` renders hold what the reads of one person and of one role test. A schema that leaves one of them out, or keeps it as an earlier release rendered it, still answers every read and may read many more rows to do it.
@@ -182,14 +182,16 @@ that moment, so a burst of requests costs one read and not one each. The engine'
 first read is the whole store. Every read after it reads the table of changes
 (`PolicyChanges`, see Policy Stores) and then the permission rows of only the
 places whose row there changed: a change in one tenant re-reads that tenant, not
-the store, and a read that finds no row changed leaves the snapshot as it is. The
-snapshot is then compiled again for those places alone. Three changes compile all
-of it again, from the rows already in memory and with no further read: a change to
-what is held in every domain; a change to a group kept for the whole application
-that holds a role in every domain; and a grant that names a permission, a
-resource, a field or a condition the snapshot has not compiled before. A
-hint that arrives while a read is already in flight is not cleared by that read:
-the next check reads once more.
+the store, and a read that finds no row changed leaves the snapshot as it is.
+Where more than sixteen places changed since the last read, as on a server that
+sat idle through an import, the read is the whole store once more, and all of the
+snapshot is compiled again. Otherwise the snapshot is compiled again for those
+places alone. Three changes compile all of it again, from the rows already in
+memory and with no further read: a change to what is held in every domain; a
+change to a group kept for the whole application that holds a role in every
+domain; and a grant that names a permission, a resource, a field or a condition
+the snapshot has not compiled before. A hint that arrives while a read is already
+in flight is not cleared by that read: the next check reads once more.
 
 **The background loop is an accelerator.** It re-reads the store on every
 heartbeat tick and on every hint, ahead of the checks, so on an instance that is

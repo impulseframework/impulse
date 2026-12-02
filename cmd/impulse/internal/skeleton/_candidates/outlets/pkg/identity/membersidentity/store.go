@@ -1292,7 +1292,7 @@ func tenantHoldingsRows[T any](ctx context.Context, txn resource.ReadWriteTransa
 func (store) DeleteCosts() identity.TenantDeleteCosts {
 	return identity.TenantDeleteCosts{
 		Membership:       resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
-		Group:            resource.DeleteCost{IndexEntries: 1}.Mutations(0),
+		Group:            resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
 		GroupMember:      resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
 		GroupRole:        resource.DeleteCost{IndexEntries: 1}.Mutations(0) + 4,
 		Role:             resource.DeleteCost{IndexEntries: 0}.Mutations(0) + 4,

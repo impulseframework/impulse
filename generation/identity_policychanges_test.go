@@ -242,8 +242,8 @@ func Test_prepareIdentity_policyChanges_schema(t *testing.T) {
 // Test_identityDeleteCosts_policyChanges pins that the delete of a permission row through
 // the store costs its place's row of the table of changes too, at what an update of the
 // row's ChangedAt costs: the delete of a membership, a place in a group, a group's role, a
-// role, and a role on a record, a person's or a group's. A group's own delete and the
-// rows outside the permission store do not.
+// role, a role on a record, a person's or a group's, and a group, whose delete writes the
+// row of where it is kept. The rows outside the permission store do not.
 func Test_identityDeleteCosts_policyChanges(t *testing.T) {
 	t.Parallel()
 
@@ -267,7 +267,7 @@ func Test_identityDeleteCosts_policyChanges(t *testing.T) {
 	const change = " + 4"
 	want := map[string]string{
 		"Membership":       "resource.DeleteCost{IndexEntries: 1}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
-		"Group":            "resource.DeleteCost{IndexEntries: 1}.Mutations(0)",
+		"Group":            "resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
 		"GroupMember":      "resource.DeleteCost{IndexEntries: 2}.Mutations(0) + resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
 		"GroupRole":        "resource.DeleteCost{IndexEntries: 1}.Mutations(0)" + change,
 		"Role":             "resource.DeleteCost{IndexEntries: 0}.Mutations(0)" + change,

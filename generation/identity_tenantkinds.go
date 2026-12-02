@@ -60,8 +60,12 @@ var (
 // place, a group's role, a role or a role on a record, writes its place's row of the table
 // of changes beside it (policyChanged), and costs what an update of the row's ChangedAt
 // costs, at the most once a row: rows of one place a remove deletes write the one row. A
-// group's delete is the exception: the store writes its rows before the delete is
-// buffered, and the remove's size does not count them (policyChangedOfGroup).
+// group's delete writes the row of every place the group has a row in, before the delete
+// is buffered (policyChangedOfGroup), and a group's cost carries one: the row of where the
+// group is kept. A tenant's delete counts a group at its cost and its members', its roles'
+// and its roles on records' costs, each of which carries a row too, so its count covers
+// every row the group's delete writes. The remove of a group's own delete counts none of
+// them.
 func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCost {
 	// withRow is what the delete of the row of the table of each domain's users a
 	// membership, a person's role on a record or a place takes with it adds to the row's
@@ -83,7 +87,7 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 		withRows string
 	}{
 		{"Membership", identityMemberships, withRow + withChange},
-		{"Group", identityGroups, ""},
+		{"Group", identityGroups, withChange},
 		{"GroupMember", identityGroupMembers, withRow + withChange},
 		{"GroupRole", identityGroupRoles, withChange},
 		{"Role", identityRoles, withChange},

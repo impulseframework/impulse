@@ -19,7 +19,10 @@ import (
 
 // TenantDeleteCosts is what the delete of one row of each of an auth's tables costs in a
 // commit, in mutations, as resource.DeleteCost counts one (Store.DeleteCosts). A table
-// the schema does not hold costs nothing: no row of it is deleted.
+// the schema does not hold costs nothing: no row of it is deleted. The delete of a
+// permission row (a membership, a group, a place in a group, a group's role, a custom role,
+// a role on a record) counts with it the write of its place's row of the table of changes,
+// which the store writes beside it.
 type TenantDeleteCosts struct {
 	// Membership is a row of the memberships table, with the person's row of the table
 	// of each domain's users the store removes with it.

@@ -66,9 +66,12 @@ var (
 // its account shows too. After every change it holds the world's running engine, which
 // reads again only the sectors whose changed row moved, to an engine opened fresh on the
 // same database, which reads the whole store: the two answer every person of the run the
-// same roles and the same permissions, in every sector of the run and across the
-// application. So every write of the generated store and of the permission store, in the
-// order an application makes them, writes the changed rows it should.
+// same permissions, in every sector of the run and across the application. So a write of
+// the generated store or of the permission store that changes what somebody may do, made
+// in the order an application makes them, is held to writing its place's changed row. A
+// write that changes nobody's permissions at the instants the run checks (a period still
+// to come, an ended row taken) is not held here: the permission stores' shared sequence
+// and the generator's test of every write of the emitted store hold those.
 //
 // Each auth runs a seeded sequence of some hundreds of changes, made through the
 // identity manager's methods and through the permission engine (access.UserManager)
@@ -1018,11 +1021,11 @@ func (r *domainUsersRun) check(after string) {
 
 // checkEngines fails the test where the world's running engine of the auth answers a
 // person of the run otherwise than an engine opened fresh on the same database: the
-// permissions they have, through every role they hold, in each sector of the run and
-// across the application. The running engine holds the store's rows by place and reads
-// again only the places whose changed row moved; the fresh one reads the whole store. The
-// roles a person holds are not compared: both engines read them from the store, not from
-// their snapshots, so they cannot differ, and reading them took most of the test's time.
+// permissions they have in each sector of the run and across the application, which an
+// engine answers from the rows it holds. The running engine holds the store's rows by
+// place and reads again only the places whose changed row moved; the fresh one reads the
+// whole store. The roles a person holds are not compared: both engines read those from
+// the store.
 func (r *domainUsersRun) checkEngines(after string) {
 	r.t.Helper()
 
