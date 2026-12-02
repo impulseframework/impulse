@@ -494,7 +494,12 @@ never served stale. It never serves one user another's cache: the seed is minted
 feed starts and again at logout. It delivers no change for a row or list the user's permitted
 request did not subscribe to, and the publisher checks no permission, since the subscription
 already did. It evaluates no filter on the client: a list change is a refetch, whatever the
-filter. It writes nothing to the database for versioning, and it does not work offline.
+filter. It writes nothing to the database for versioning, and it does not work offline. It
+delivers no change for a resource whose generated metadata says `live: false` (a table whose
+rows each belong to one account, or a view or computed resource whose changes are not
+published): a live request on one is cached by a version that no save moves, so for up to
+five minutes the browser answers with the rows as they were before a save. Ask for such a
+resource plainly, as the Angular pages do.
 
 The shape. The generated descriptor says whether the outlet serves it: `descriptor.live` is
 the block naming the outlet's live routes (`renewRoute`, `unsubscribeRoute`, `tokenRoute`),

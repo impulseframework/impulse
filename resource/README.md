@@ -2989,7 +2989,9 @@ scaling to zero.
 client-minted tab id of 1 to 64 characters of `[A-Za-z0-9_-]`; the client library sends
 it only on a live page's requests (list pages and record pages, live by default on a
 table-backed resource, whose generated metadata says its changes are published, unless
-the page says `live: false`; a table whose rows each belong to one account is the one table whose changes are not published, below), never from a picker, an edit form or an export. On a permitted list or read the generated handler
+the page says `live: false`; a table whose rows each belong to one account is the one
+table whose changes are not published, below), never from a picker, an edit form or an
+export. On a permitted list or read the generated handler
 registers the subscription — who, which tab, which resource, which key or which tenant
 domain, until when — *before* it runs the query, so a commit that lands during the
 query is not missed; a refused request registers nothing. A row is named by its key as

@@ -1263,7 +1263,8 @@ export interface ListViewConfigOptions extends BaseConfigOptions {
    * table-backed one but a table whose rows each belong to one account, is live unless
    * it says false here, and a page on one whose changes are not, a view, a computed
    * resource, or such a table, stays plain, true here announced once and ignored;
-   * metadata from a generator that predates the field makes no page live by itself. It takes effect only when the application provides a change feed
+   * metadata from a generator that predates the field makes no page live by itself. It
+   * takes effect only when the application provides a change feed
    * (CHANGE_FEED) and the outlet serves live subscriptions; otherwise the page asks as a
    * plain one.
    */
@@ -1413,7 +1414,8 @@ export interface ViewConfigOptions extends BaseConfigOptions {
    * table-backed one but a table whose rows each belong to one account, is live unless
    * it says false here, and a page on one whose changes are not, a view, a computed
    * resource, or such a table, stays plain, true here announced once and ignored;
-   * metadata from a generator that predates the field makes no page live by itself. It takes effect only when the application provides a change feed
+   * metadata from a generator that predates the field makes no page live by itself. It
+   * takes effect only when the application provides a change feed
    * (CHANGE_FEED) and the outlet serves live subscriptions; otherwise the page asks as a
    * plain one.
    */
