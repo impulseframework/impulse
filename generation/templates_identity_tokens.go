@@ -233,8 +233,6 @@ var _ resource.SortFilterSubqueryer = {{ .TenantToken }}{}
 	// identityTenantTokenSelect is the select of a tenant's tokens up to the person's
 	// facts, the tokens under k and the person under t and u, with who manages the account
 	// read over the inner select's columns. Both of the list's queries write it.
-	//
-	//nolint:gosec // SQL text of the tokens' list, not a credential
 	identityTenantTokenSelect = `
 SELECT
   * EXCEPT (HeldHere{{ if and .TenantDirectory .HasIdentities }}, ThroughHere, ThroughAnother{{ end }}),
