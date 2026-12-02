@@ -20,6 +20,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ApiError } from '@impulseframework/resource';
+import { here } from '@impulseframework/resource-angular/auth-frame';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { CamelCaseToTitlePipe } from '@impulseframework/resource-angular/camel-case-to-title';
 import { FormStateService } from '@impulseframework/resource-angular/resource-services';
@@ -417,11 +418,13 @@ export class ResourceCreateComponent implements OnInit {
    * The route the new row opens on. The page's own create opens it on the page's route
    * as the config wrote it, the tenant put in where the route names the parameter; a
    * create under a parent row, or on a page naming no route, opens it on the resource's
-   * metadata route.
+   * metadata route. A row of a table whose rows each belong to one account opens in the
+   * place the person is in, its page being one every place has (`here`).
    */
   private createdRowRoute(resourceMeta: ResourceMeta): string {
     const page = this.underParentRow() ? undefined : this.rootConfig().routeData.route;
-    return this.resolvePageRoute(page || resourceMeta.route);
+    const route = page || resourceMeta.route;
+    return this.resolvePageRoute(resourceMeta.belongsToAccount ? `${here}/${route}` : route);
   }
 
   cancelForm(): void {

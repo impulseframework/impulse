@@ -132,7 +132,7 @@ func belongsToAccountRun(t *testing.T, records []string, edit func(map[string]*r
 // Test_belongsToAccount_generates pins what @belongsToAccount gives a table: its account
 // column hidden from the create and patch wire and read as any column; the collection's
 // mark with the column and the auth, and the attribute the grants every account holds
-// read; no picker for the column; the browser descriptor's word; and the account's delete
+// read; no picker for the column; the browser metadata's word; and the account's delete
 // taking the table's rows. A column that may be empty generates the same, and a table
 // that says nothing of an account gets none of it.
 func Test_belongsToAccount_generates(t *testing.T) {
@@ -194,14 +194,18 @@ func Test_belongsToAccount_generates(t *testing.T) {
 	}
 	c.resources = []*resourceInfo{run["SavedFilter"], run["Manifest"]}
 	g := &typescriptGenerator{client: c}
-	out, err := g.generateTemplateOutput("typescriptAPITemplate", typescriptAPITemplate, g.apiClientData())
+	out, err := g.generateTemplateOutput(typescriptResourcesTemplate, typescriptResourcesTemplate, tsResourcesData{
+		File:      g,
+		Resources: c.resources,
+		GenPrefix: "zz_gen",
+	})
 	if err != nil {
 		t.Fatalf("generateTemplateOutput() error = %v", err)
 	}
 	if got := strings.Count(string(out), "belongsToAccount: true,"); got != 1 || !strings.Contains(string(out), "route: 'saved-filters',") {
-		t.Errorf("the descriptor writes belongsToAccount %d time(s), want once, for SavedFilters:\n%s", got, out)
+		t.Errorf("the metadata writes belongsToAccount %d time(s), want once, for SavedFilters:\n%s", got, out)
 	}
-	if _, after, _ := strings.Cut(string(out), "[Resources.SavedFilters]: {"); !strings.Contains(strings.SplitN(after, "},\n    [", 2)[0], "belongsToAccount: true,") {
+	if _, after, _ := strings.Cut(string(out), "[Resources.SavedFilters]: {"); !strings.Contains(strings.SplitN(after, "[Resources.", 2)[0], "belongsToAccount: true,") {
 		t.Errorf("SavedFilters' entry lacks belongsToAccount: true:\n%s", out)
 	}
 

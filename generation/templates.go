@@ -4756,6 +4756,9 @@ const resourceMap = defineResourceMap({
     {{- if $resource.Feature }}
     feature: '{{ $resource.Feature.Name }}',
     {{- end }}
+    {{- if $resource.AccountBinding }}
+    belongsToAccount: true,
+    {{- end }}
     {{- if $resource.IsConsolidated }}
     consolidatedRoute: '{{ $consolidatedRoute }}',
     {{- end }}
@@ -5319,9 +5322,6 @@ export const apiDescriptor = defineApiDescriptor({
       {{- end }}
       {{- if $r.AcrossTenants }}
       acrossTenants: true,
-      {{- end }}
-      {{- if $r.BelongsToAccount }}
-      belongsToAccount: true,
       {{- end }}
     },
 {{- end }}

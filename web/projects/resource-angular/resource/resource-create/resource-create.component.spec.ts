@@ -748,6 +748,8 @@ describe('ResourceCreateComponent opens the new row', () => {
     domain?: Domain;
     parentData?: RecordData;
     answer?: Record<string, string[]>;
+    /** The metadata says each row belongs to one account: the page is one every place has. */
+    belongsToAccount?: boolean;
   }): Promise<void> => {
     transport = scriptedTransport((request: TransportRequest): TransportResponse => {
       if (request.method === 'PATCH') {
@@ -769,7 +771,8 @@ describe('ResourceCreateComponent opens the new row', () => {
         }),
         {
           provide: RESOURCE_META,
-          useValue: (resource: Resource): ResourceMeta | undefined => (resource === missions ? meta : undefined),
+          useValue: (resource: Resource): ResourceMeta | undefined =>
+            resource === missions ? (options.belongsToAccount ? { ...meta, belongsToAccount: true } : meta) : undefined,
         },
         { provide: RESOURCE_DOMAIN, useValue: signal<Domain | undefined>(options.domain) },
         {
@@ -806,6 +809,23 @@ describe('ResourceCreateComponent opens the new row', () => {
     {
       name: 'on the metadata route, under a parent row',
       options: { route: 'sectors/:sectorID/missions', domain: 'forge' as Domain, parentData: { id: 'sq-1' } },
+      want: ['missions', 'm-1'],
+    },
+    // The page of a table whose rows each belong to one account is one every place has:
+    // the new row opens in the place the person is in.
+    {
+      name: "on a page every place has, inside the route's tenant",
+      options: { belongsToAccount: true, params: { sectorID: 'anvil' } },
+      want: ['sectors/anvil/missions', 'm-1'],
+    },
+    {
+      name: "on a page every place has, at the page's route inside the selected tenant",
+      options: { belongsToAccount: true, route: 'logbook', domain: 'forge' as Domain },
+      want: ['sectors/forge/logbook', 'm-1'],
+    },
+    {
+      name: 'on a page every place has, outside every tenant',
+      options: { belongsToAccount: true },
       want: ['missions', 'm-1'],
     },
     // A route of the resource's own answers the new row's id under `ids`, whatever the

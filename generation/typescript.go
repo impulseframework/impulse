@@ -1039,8 +1039,7 @@ func (t *typescriptGenerator) apiResource(res *resourceInfo) *tsAPIResource {
 		Files:        fileSegments(res.Files, res.ReadHandlerDisabled()),
 		Feature:      featureNameOf(res.Feature),
 
-		AcrossTenants:    res.ListsAcrossTenants,
-		BelongsToAccount: res.AccountBinding != nil,
+		AcrossTenants: res.ListsAcrossTenants,
 	}
 
 	for _, field := range res.PrimaryKeys() {

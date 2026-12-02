@@ -965,10 +965,6 @@ type tsAPIResource struct {
 	// segment (@listAcrossTenants): the descriptor carries the word, and the client
 	// hangs the list's handle off client.acrossTenants.
 	AcrossTenants bool
-	// BelongsToAccount says each row of the resource belongs to one account
-	// (@belongsToAccount): the descriptor carries the word, and a page of the resource is
-	// one every place has.
-	BelongsToAccount bool
 }
 
 // AcrossTenantsHandleType renders the handle of the resource's list across tenants:
