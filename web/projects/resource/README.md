@@ -427,7 +427,9 @@ key, and for a domain-scoped resource the domain it was read in, where the serve
 Read; the row itself is one whatever domain it was read in) or that list (the resource in the
 handle's domain; filter, sort, and cursor are not part of it, so any change to the resource in
 the domain refetches the page). The server registers the subscription before it runs the
-query, and only when the request is permitted; a refused request subscribes nothing. The tab
+query, and only when the request is permitted; a refused request subscribes nothing. A read
+answered that the row is not there, because it does not exist or the person may not see it,
+subscribes nothing either: the server takes the row's subscription back as it answers. The tab
 renews its subscriptions every two minutes (at most a thousand in one renewal, the server's
 limit), the server re-checking each against the permission digest, so a revoked grant ends a
 subscription at the next renewal and the refetch is refused meanwhile. The answer is cacheable by the browser for
