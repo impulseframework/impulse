@@ -368,13 +368,14 @@ func takenEntries(literal string) map[string]string {
 // Test_belongsToAccount_deletes pins the one rule the delete descriptions follow for a
 // person's own table: its rows go with the account, with a group the table names and with a
 // record that lists it, whoever deletes. In an account's and in a group's description the
-// table's kind is Own, and so is a kind under it by its @deleteCascade; a kind that also
-// comes from a record that is no person's own keeps the mark it would have without the
-// table's. A second account column that says @deletedWith adds its way to the one kind. A
-// record of the application's that lists the table in its @deleteCascade takes it Trusted,
-// and the tenant record's delete takes it Trusted by its way through a tenant's record. A
-// table that is no person's own keeps WithinReach and AsCaller, and a kind joined from a
-// person's own table and from a record that is not is Own in neither order. Written, an Own
+// table's kind is Own, and so is a kind under it by its @deleteCascade; a person's own table
+// that a record which is no person's own also takes stays Own, and a kind under a person's
+// own table that also comes from such a record keeps the mark it would have without it. A
+// second account column that says @deletedWith adds its way to the one kind. A record of the
+// application's that lists the table in its @deleteCascade takes it Trusted, and the tenant
+// record's delete takes it Trusted by its way through a tenant's record. A table that is no
+// person's own keeps WithinReach and AsCaller, and two kinds of one table joined are Own only
+// where both are, which is the rule for a kind under a person's own table. Written, an Own
 // kind says Own alone; a kind of the description's own package marked Own is never armed;
 // no Own kind asks its record's questions as a removal; and an account's description whose
 // taken kinds are all Own names no tenants.
@@ -391,7 +392,7 @@ func Test_belongsToAccount_deletes(t *testing.T) {
 	}
 
 	wantAccount := []ownMarks{
-		{Table: "BoardPins", WithinReach: true},
+		{Table: "BoardPins", Own: true},
 		{Table: "Boards", WithinReach: true},
 		{Table: "CoFilters", Own: true},
 		{Table: "ColumnedFilters", Own: true},

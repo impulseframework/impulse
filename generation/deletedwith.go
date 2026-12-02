@@ -329,6 +329,13 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 	account := record.isAccountRecord()
 	for _, kind := range taken {
 		kind.Package = pkg
+		res, ok := application[kind.Table]
+		// A table whose rows each belong to one account is never armed against a caller,
+		// whichever records its kind was joined from: its rows go on the permission to
+		// delete what they go with.
+		if ok && res.AccountBinding != nil {
+			kind.Own = true
+		}
 		switch {
 		case kind.Own:
 		case account:
@@ -336,7 +343,7 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 		default:
 			kind.AsCaller = true
 		}
-		if res, ok := application[kind.Table]; ok {
+		if ok {
 			res.takenFromAnotherPackage = true
 		}
 	}

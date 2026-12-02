@@ -7622,11 +7622,11 @@ tenant and of the tenant segment, and place `resourcePage(config, resourceMeta)`
 the menu file, in the person's menu or in any other.
 
 **Deletes.** The rows go when the account is deleted, and the question counts them:
-"Delete this account and everything under it: 3 saved filters. This can't be undone."
-No role gives Delete on another person's rows, so wherever a row of such a table goes
-with something, it goes on the permission to delete that thing: with its account,
-whoever may delete the account, a tenant's administrator among them; with a group it
-names in a column that says `@deletedWith`; and with a record that lists the table in
+"Delete this account and everything under it: 3 saved filters. This can't be undone." No
+role gives Delete on another person's rows, so wherever a row of such a table goes with
+something, it goes on the permission to delete that thing: with its account, whoever may
+delete the account, a tenant's administrator among them; with a group or another account
+it names in a column that says `@deletedWith`; and with a record that lists the table in
 its `@deleteCascade`. Each row's delete rule is asked all the same. A tenant's delete
 takes the accounts that were the tenant's alone (section 16), and their rows of these
 tables with them, counted by kind in the tenant's question. Removing a person from a
