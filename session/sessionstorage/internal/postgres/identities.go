@@ -51,7 +51,7 @@ func (s *SessionStorageDriver) Transact(ctx context.Context, fn func(ctx context
 }
 
 // SignInConflict classifies a unique violation a sign-in's transaction ended with: the
-// user table's username index, its address index, or the identities table's key.
+// user table's username indexes, its address index, or the identities table's key.
 func (s *SessionStorageDriver) SignInConflict(err error) dbtype.SignInConflict {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
@@ -65,7 +65,7 @@ func (s *SessionStorageDriver) SignInConflict(err error) dbtype.SignInConflict {
 	}
 
 	switch {
-	case pgErr.ConstraintName == s.usernameIndex():
+	case pgErr.ConstraintName == s.usernameIndex(), pgErr.ConstraintName == s.exactUsernameIndex():
 		return dbtype.UsernameConflict
 	case pgErr.ConstraintName == s.emailIndex():
 		return dbtype.EmailConflict

@@ -256,10 +256,10 @@ must be a plain identifier (a letter or underscore, then up to 127 letters, digi
 underscores): the store refuses any other, and the constructor reports it under the
 option's name, so a name never reaches SQL unchecked. Name the users
 table's unique indexes after the table as the shipped DDL does
-(`<UsersTable>_NormalizedUsername_idx` and `<UsersTable>_NormalizedEmail_idx` on
-PostgreSQL, `<UsersTable>ByNormalizedUsername`, `<UsersTable>ByUsername` and
-`<UsersTable>ByNormalizedEmail` on Spanner): the drivers read a username or an address
-conflict by those names. Build the
+(`<UsersTable>_NormalizedUsername_idx`, `<UsersTable>_Username_idx` and
+`<UsersTable>_NormalizedEmail_idx` on PostgreSQL, `<UsersTable>ByNormalizedUsername`,
+`<UsersTable>ByUsername` and `<UsersTable>ByNormalizedEmail` on Spanner): the drivers
+read a username or an address conflict by those names. Build the
 storage with `NewSpannerAuth` / `NewPostgresAuth`. The application's rules are given to
 the `Auth` and to each method,
 typed to the storage's transaction (`*spanner.ReadWriteTransaction` or `pgx.Tx`) so
