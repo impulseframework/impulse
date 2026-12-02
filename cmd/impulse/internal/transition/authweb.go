@@ -132,21 +132,32 @@ func (au Auth) webBaseAuth(a *app.App, choice *OutletChoice, source string, src 
 
 // rebindProject rebinds one project's files from the base auth to the new one: the
 // routes and the menu file, whose requests for the pages of an auth's management name the
-// auth, the test of the dialogs, whose test of the dialog that invites a person asks for
-// those pages too (rebindDialogsSpec), and the application configuration's XSRF lines
-// alone, since the rest of that file is the application's own providers.
+// auth, or are taken out with the test of the menu file that expected them
+// (dropUnplacedTest), the test of the dialogs, whose test of the dialog that invites a
+// person asks for those pages too (rebindDialogsSpec), and the application configuration's
+// XSRF lines alone, since the rest of that file is the application's own providers.
 func (au Auth) rebindProject(a *app.App, source, base string, managed bool, ch *Change) error {
 	templates, err := skeleton.FS(skeleton.Base)
 	if err != nil {
 		return err
 	}
+	rewritten := false
 	for _, bound := range pagesFiles {
 		rel := path.Join(source, bound.file)
-		outcome, err := au.rebindPages(a, templates, rel, bound.file, base, managed)
+		outcome, drop, err := au.rebindPages(a, templates, rel, bound.file, base, managed)
 		if err != nil {
 			return err
 		}
-		au.reportPages(rel, bound.call, base, outcome, managed, ch)
+		au.reportPages(rel, bound.call, base, outcome, drop, managed, ch)
+		if outcome == webRewritten {
+			rewritten = true
+		}
+	}
+	// Where the pages are renamed, the test of the menu file expects the same pages.
+	if !managed && rewritten {
+		if err := au.dropUnplacedTest(a, source, base, ch); err != nil {
+			return err
+		}
 	}
 	if err := au.rebindDialogsSpec(a, templates, source, base, managed, ch); err != nil {
 		return err
@@ -160,6 +171,31 @@ func (au Auth) rebindProject(a *app.App, source, base string, managed bool, ch *
 		return err
 	}
 	au.reportAppConfig(configRel, base, outcome, ch)
+
+	return nil
+}
+
+// dropUnplacedTest takes out of a project's test of its menu file the test of a page the
+// routes carry and no menu places, once the pages of the base auth's management were taken
+// out of the routes or the menu file: it expected them. A project with no such spec or no
+// such test in it is left without a word.
+func (au Auth) dropUnplacedTest(a *app.App, source, base string, ch *Change) error {
+	rel := path.Join(source, appMenusSpecFile)
+	data, mode, err := readFile(a, rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	edited, held := withoutUnplacedTest(string(data))
+	if !held {
+		return nil
+	}
+	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+	ch.didf("%s: without its test of a page the routes carry and no menu places: it expected pages of the %s auth's management, which were taken out of the routes and the menu file; its test that every page the routes carry is placed stays", rel, base)
 
 	return nil
 }
@@ -223,28 +259,30 @@ func (au Auth) rebindDialogsSpec(a *app.App, templates fs.FS, source, base strin
 // Where the outlet's program generates the new auth's management, the requests for the
 // base auth's pages name the new auth. Where it generates none, the API description
 // carries no management on this outlet any longer, and the requests are taken out
-// (webRewritten), since the library refuses one it cannot answer when the application
-// loads.
-func (au Auth) rebindPages(a *app.App, templates fs.FS, rel, templateRel, base string, managed bool) (webOutcome, error) {
+// (webRewritten, with what was taken), since the library refuses one it cannot answer
+// when the application loads.
+func (au Auth) rebindPages(a *app.App, templates fs.FS, rel, templateRel, base string, managed bool) (webOutcome, identityDrop, error) {
 	if managed {
-		return au.rebindFile(a, templates, rel, templateRel, base, routesRewrite)
+		outcome, err := au.rebindFile(a, templates, rel, templateRel, base, routesRewrite)
+
+		return outcome, identityDrop{}, err
 	}
 	if _, err := os.Stat(a.Abs(rel)); errors.Is(err, os.ErrNotExist) {
-		return webAbsent, nil
+		return webAbsent, identityDrop{}, nil
 	}
 	data, mode, err := readFile(a, rel)
 	if err != nil {
-		return webAbsent, err
+		return webAbsent, identityDrop{}, err
 	}
-	edited, found := dropIdentityRoutes(string(data))
-	if !found {
-		return webUntouched, nil
+	edited, drop := dropIdentityRoutes(string(data))
+	if len(drop.taken) == 0 {
+		return webUntouched, drop, nil
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
-		return webAbsent, errors.Wrap(err, "os.WriteFile()")
+		return webAbsent, identityDrop{}, errors.Wrap(err, "os.WriteFile()")
 	}
 
-	return webRewritten, nil
+	return webRewritten, drop, nil
 }
 
 // routesRewrite renames the auth in a routes or menu file's requests for the pages of an
@@ -333,9 +371,9 @@ func xsrfRewrite(text, from, to string) string {
 }
 
 // reportPages records what rebinding the routes or the menu file (call names the
-// library's call each spreads) did, or what is left where it asks for no page of the base
-// auth's.
-func (au Auth) reportPages(rel, call, base string, outcome webOutcome, managed bool, ch *Change) {
+// library's call each spreads, drop what was taken out of it) did, or what is left where
+// it asks for no page of the base auth's.
+func (au Auth) reportPages(rel, call, base string, outcome webOutcome, drop identityDrop, managed bool, ch *Change) {
 	request := fmt.Sprintf("%s(apiDescriptor, resourceMeta, { auth: '%s', scope: 'global' })", call, au.Pascal())
 	where, file, likeBase := "among the routes behind the login guard", "routes file", "as the base skeleton's routes do"
 	if call == identityMenuPagesCall {
@@ -343,7 +381,7 @@ func (au Auth) reportPages(rel, call, base string, outcome webOutcome, managed b
 	}
 	if !managed {
 		if outcome == webRewritten {
-			ch.didf("%s: without the pages of the %s auth's management (the %s spreads and what they alone used): the outlet's program generates no management of the %s auth, so its API description names no such page, and the library refuses a request for one when the application loads", rel, base, call, au.Name)
+			ch.didf("%s: without the pages of the %s auth's management (%s and what they alone used%s): the outlet's program generates no management of the %s auth, so its API description names no such page, and the library refuses a request for one when the application loads", rel, base, callsNamed(drop.taken), drop.emptiedClause(), au.Name)
 		}
 
 		return
@@ -376,5 +414,5 @@ func (au Auth) reportAppConfig(rel, base string, outcome webOutcome, ch *Change)
 // webPlan is the sentence the brief carries about the browser application, for the
 // Meaning: what the transition did to the outlet's project.
 func webPlan() string {
-	return "The outlet's browser application is rebound with the auth, in the flat layout and in the sites layout alike: its HttpClient names the auth's XSRF cookie, and its routes and its menu file ask the library for the pages of the auth's generated management by the auth's name (identityRoutes, identityMenuPages), or for none where the outlet's program generates no management of the auth; each of those files is rendered again from the skeleton's when nobody edited it and rewritten in place otherwise (the did lines say which). The skeleton's test of the dialog that invites a person (app/app.dialogs.spec.ts) follows the auth where nobody edited it: it is rendered again for the auth, or written without that test where the outlet's program generates no management of the auth; one edited since that still asks for the old auth's pages is left as it is, and a skipped line says what to change. The web-wired check holds the result."
+	return "The outlet's browser application is rebound with the auth, in the flat layout and in the sites layout alike: its HttpClient names the auth's XSRF cookie, and its routes and its menu file ask the library for the pages of the auth's generated management by the auth's name (identityRoutes, identityMenuPages), or for none where the outlet's program generates no management of the auth; each of those files is rendered again from the skeleton's when nobody edited it and rewritten in place otherwise (the did lines say which). The skeleton's test of the dialog that invites a person (app/app.dialogs.spec.ts) follows the auth where nobody edited it: it is rendered again for the auth, or written without that test where the outlet's program generates no management of the auth; one edited since that still asks for the old auth's pages is left as it is, and a skipped line says what to change. Where the pages are taken out, the menu file's test (app/app.menus.spec.ts) loses its test of a page the routes carry and no menu places, which expected them. The web-wired check holds the result."
 }

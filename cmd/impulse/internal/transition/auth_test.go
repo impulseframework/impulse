@@ -1070,8 +1070,8 @@ func sitesApp(t *testing.T, edits map[string]func(text string) string) *app.App 
 		if site == "portal" {
 			// As impulse add site lays the copy in: without the pages of the management.
 			for _, rel := range []string{appRoutesFile, appMenusFile} {
-				edited, found := dropIdentityRoutes(files[source+rel])
-				if !found {
+				edited, drop := dropIdentityRoutes(files[source+rel])
+				if len(drop.taken) == 0 {
 					t.Fatalf("the base skeleton's %s asks for no pages of the auth's management: the fixture is not the copy add site makes", rel)
 				}
 				files[source+rel] = edited
@@ -1112,6 +1112,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 		consoleRoutes = consoleSource + "app/app.routes.ts"
 		consoleMenus  = consoleSource + "app/app.menus.ts"
 		consoleConfig = consoleSource + "app/app.config.ts"
+		portalSpec    = portalSource + appMenusSpecFile
 	)
 	members := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "google", Authority: AuthorityApplication}}, Outlet: "portal"}
 	partners := Auth{Name: "partners", Outlet: "console"}
@@ -1142,6 +1143,10 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	keptMenus := func(string) string {
 		return skeletonWeb(t, appMenusFile)
 	}
+	menusSpec := skeletonWeb(t, appMenusSpecFile)
+	keptSpec := func(string) string {
+		return menusSpec
+	}
 
 	tests := []struct {
 		name        string
@@ -1157,6 +1162,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 		{
 			name:        "the portal, a copy of the console that serves no management, takes a tree of its own and the auth's cookie",
 			auth:        members,
+			edits:       map[string]func(string) string{portalSpec: keptSpec},
 			wantDid:     []string{ownTreeDid, renderedConfig},
 			wantSkipped: []string{noPages, noMenuPages},
 			wantText: map[string][]string{
@@ -1165,6 +1171,8 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 				"pkg/auth/members/members.go": {`"example.com/acme/beacon/apps/portal/pkg/identity/membersidentity"`, "identityClient, err := membersidentity.NewClient("},
 				consoleRoutes:                 {staffPages},
 				consoleConfig:                 {"cookieName: 'staff-xsrf'"},
+				// Pages are asked for, not taken out: the menu test stays as it was.
+				portalSpec: {menusSpec},
 			},
 			neverText: map[string][]string{
 				portalConfig: {"staff"},
@@ -1191,10 +1199,11 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 		{
 			name:  "a program that declares another auth gains no tree, and the pages of the auth it no longer serves are taken out",
 			auth:  members,
-			edits: map[string]func(string) string{portalProgram: secondOutlet, portalRoutes: keptPages, portalMenus: keptMenus},
+			edits: map[string]func(string) string{portalProgram: secondOutlet, portalRoutes: keptPages, portalMenus: keptMenus, portalSpec: keptSpec},
 			wantDid: []string{
 				portalRoutes + ": without the pages of the staff auth's management (the identityRoutes spreads and what they alone used): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
-				portalMenus + ": without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+				portalMenus + ": without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+				portalSpec + ": without its test of a page the routes carry and no menu places: it expected pages of the staff auth's management, which were taken out of the routes and the menu file; its test that every page the routes carry is placed stays",
 				renderedConfig,
 			},
 			wantSkipped: []string{portalProgram + ": the program generates no management of its auths' people (no generation.GenerateIdentity) and declares another auth beside the members auth, so the tool adds none: the members auth is rendered without an identity client, and nothing creates its people, gives them a role or invites an address until the application does; impulse check refuses an auth whose roles the application gives while it builds no identity client (first-administrator). To have it generated, add generation.GenerateIdentity with a tree of the program's own: it generates the management of every auth the program declares, and each auth's package builds its client from that tree in New, as an auth the tool renders for such a program does"},
@@ -1203,11 +1212,13 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 			wantText: map[string][]string{
 				portalRoutes: {"import { resourceMeta } from '@app/service/zz_gen_resources';\n", "      featureFlagsRoute(resourceMeta),\n"},
 				portalMenus:  {"import { resourceMeta } from '@app/service/zz_gen_resources';\n", "            featureFlagsPage(resourceMeta),\n"},
+				portalSpec:   {"places every page the routes carry"},
 			},
 			neverText: map[string][]string{
 				portalProgram:                 {"GenerateIdentity"},
 				portalRoutes:                  {"identityRoutes", "apiDescriptor"},
 				portalMenus:                   {"identityMenuPages", "apiDescriptor"},
+				portalSpec:                    {"names a page the routes carry and no menu places"},
 				"pkg/auth/members/members.go": {"identityClient", "membersidentity"},
 			},
 		},

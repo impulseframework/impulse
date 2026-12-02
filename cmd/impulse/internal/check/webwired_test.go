@@ -77,6 +77,30 @@ func webRoutes(auth string, tenant bool) string {
 	return routes + "];\n"
 }
 
+// webTenantMenus renders a menu file placing the library's tenant pages of the auth, as
+// impulse add tenancy writes them: the tenants page and the invitation of a tenant among a
+// menu's entries, each on a line of its own, and the tenant's Sign-in settings on one line.
+func webTenantMenus(auth string) string {
+	return "import { inviteTenantAction, tenantSignInPage, tenantsPage } from '@impulseframework/resource-angular/identity-pages';\n\n" +
+		"export const menus: Menu[] = [\n" +
+		"  {\n" +
+		"    label: 'Tenants',\n" +
+		"    groups: [\n" +
+		"      {\n" +
+		"        entries: [\n" +
+		"          tenantsPage(apiDescriptor, resourceMeta, { auth: '" + auth + "' }),\n" +
+		"          inviteTenantAction(apiDescriptor, resourceMeta, { auth: '" + auth + "' }),\n" +
+		"        ],\n" +
+		"      },\n" +
+		"    ],\n" +
+		"  },\n" +
+		"  {\n" +
+		"    label: 'Tenant',\n" +
+		"    groups: [{ entries: [tenantSignInPage(apiDescriptor, { auth: '" + auth + "' })] }],\n" +
+		"  },\n" +
+		"];\n"
+}
+
 // webAppConfig renders an application configuration whose HttpClient names the cookie.
 func webAppConfig(cookie string) string {
 	return "import { provideHttpClient, withInterceptors, withXsrfConfiguration } from '@angular/common/http';\n\nexport const appConfig = {\n  providers: [\n" +
@@ -264,6 +288,46 @@ func TestWebWired(t *testing.T) {
 			},
 		},
 		{
+			name:  "a site whose program generates no management still places the tenant pages",
+			files: bound(),
+			edit: func(files map[string]string) {
+				files[portalAPI] = webAPI("Members")
+				files[portalRoutes] = "export const routes: Routes = [];\n"
+				files[portalMenus] = webTenantMenus("Members")
+			},
+			wantStatus:  Fail,
+			wantSummary: "3 browser binding problem(s)",
+			wantDetails: []string{
+				portalMenus + ":9: tenantsPage asks the library for the pages of the Members auth's management, which " + portalAPI + ", the portal outlet's API description, does not carry (it carries no auth's management), so the library refuses the request when the application loads, which no build sees; the portal outlet's program generates none (generation.GenerateIdentity): take the request out, or have the program generate the management and run go generate ./...",
+				portalMenus + ":10: inviteTenantAction asks the library for the pages of the Members auth's management, which " + portalAPI + ", the portal outlet's API description, does not carry (it carries no auth's management), so the library refuses the request when the application loads, which no build sees; the portal outlet's program generates none (generation.GenerateIdentity): take the request out, or have the program generate the management and run go generate ./...",
+				portalMenus + ":17: tenantSignInPage asks the library for the pages of the Members auth's management, which " + portalAPI + ", the portal outlet's API description, does not carry (it carries no auth's management), so the library refuses the request when the application loads, which no build sees; the portal outlet's program generates none (generation.GenerateIdentity): take the request out, or have the program generate the management and run go generate ./...",
+			},
+		},
+		{
+			name:  "the tenant routes are asked of an auth the description does not carry",
+			files: bound(),
+			edit: func(files map[string]string) {
+				files[portalRoutes] = strings.Replace(webRoutes("Members", false), "];\n", "  tenantsRoute(apiDescriptor, resourceMeta, { auth: 'Staff' }),\n  tenantSignInRoute(apiDescriptor, { auth: 'Staff' }),\n];\n", 1)
+			},
+			wantStatus:  Fail,
+			wantSummary: "2 browser binding problem(s)",
+			wantDetails: []string{
+				portalRoutes + ":6: tenantsRoute asks the library for the pages of the Staff auth's management, which " + portalAPI + ", the portal outlet's API description, does not carry (it carries the management of Members), so the library refuses the request when the application loads, which no build sees; name an auth it carries (auth: 'Members'), as impulse add auth --outlet portal writes the site's routes",
+				portalRoutes + ":7: tenantSignInRoute asks the library for the pages of the Staff auth's management, which " + portalAPI + ", the portal outlet's API description, does not carry (it carries the management of Members), so the library refuses the request when the application loads, which no build sees; name an auth it carries (auth: 'Members'), as impulse add auth --outlet portal writes the site's routes",
+			},
+		},
+		{
+			name:  "the tenant pages of an auth the description carries pass, whichever sides it carries",
+			files: bound(),
+			edit: func(files map[string]string) {
+				files[portalRoutes] = strings.Replace(webRoutes("Members", false), "];\n", "  tenantsRoute(apiDescriptor, resourceMeta, { auth: 'Members' }),\n  tenantSignInRoute(apiDescriptor, { auth: 'Members' }),\n];\n", 1)
+				files[portalMenus] = webTenantMenus("Members")
+			},
+			wantStatus:  Pass,
+			wantSummary: "2 browser application(s) bound to their outlets' auths",
+			wantDetails: []string{consoleLine, portalLine},
+		},
+		{
 			name:  "both sides asked of a description that carries both",
 			files: bound(),
 			edit: func(files map[string]string) {
@@ -385,7 +449,7 @@ func TestWebWiredMeaning(t *testing.T) {
 	t.Parallel()
 
 	meaning := webWired{}.Meaning()
-	for _, want := range []string{"identityRoutes(apiDescriptor, resourceMeta, { auth: '<Auth>', scope: 'global' })", "Resources.<Name>", "withXsrfConfiguration({ cookieName: '<auth>-xsrf' })", "TS2339", "impulse add auth --outlet <site>"} {
+	for _, want := range []string{"identityRoutes(apiDescriptor, resourceMeta, { auth: '<Auth>', scope: 'global' })", "tenantsPage", "tenantSignInRoute", "Resources.<Name>", "withXsrfConfiguration({ cookieName: '<auth>-xsrf' })", "TS2339", "impulse add auth --outlet <site>"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q", want)
 		}
