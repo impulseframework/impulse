@@ -83,8 +83,9 @@ func (f *Fake) Register(_ context.Context, subs []Subscription) error {
 	return nil
 }
 
-// Renew writes the lists, as Register does, and extends each row the fake holds: a row
-// it does not hold, expired or not, is refused with ErrNotRegistered and written nowhere.
+// Renew writes the lists, as Register does, and extends each row the fake holds,
+// expired or not: a row it does not hold is refused with ErrNotRegistered and written
+// nowhere.
 func (f *Fake) Renew(_ context.Context, subs []Subscription) ([]Refusal, error) {
 	if f.Err != nil {
 		return nil, f.Err

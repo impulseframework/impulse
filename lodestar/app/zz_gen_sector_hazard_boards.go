@@ -211,6 +211,8 @@ func (a *App) SectorHazardBoard() http.HandlerFunc {
 		// left out.
 		fields, shown, err := querySet.Admit(row)
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		if !shown {

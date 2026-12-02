@@ -95,7 +95,7 @@ all on `subscriptions`: `(resource, key, expiry)` for a row's subscribers,
 `(resource, domains array-contains, expiry)` for a list's, and `(resource, expiry)` for
 every subscriber of a resource, the bulk path's one lookup. The unsubscribe queries are
 equality-only (`principal`, `principal` and `tab`) and need no composite index. Taking one
-subscription back (`Unregister`: a read answered that the row is not there) is a delete of
+subscription back (`Unregister`: a read did not answer the row) is a delete of
 the one document by its id, with no query at all. The change sets query one field, `at`,
 which the default single-field index serves.
 

@@ -147,7 +147,9 @@ func liveRequest(t *testing.T, ctx context.Context, svc Service, tab string, sub
 // TestSubscribe_registration pins what Subscribe answers: a permitted read with the header
 // answers the registration of its row, which NotThere takes back, and every request that
 // registered nothing answers a registration whose NotThere asks the record nothing and
-// leaves the answer's headers alone.
+// leaves the answer's headers alone. A request whose write the record answered as failed
+// is not one of those: the record may hold the row all the same, so its NotThere still
+// asks the record to take the row back.
 func TestSubscribe_registration(t *testing.T) {
 	t.Parallel()
 
@@ -159,6 +161,7 @@ func TestSubscribe_registration(t *testing.T) {
 		gate      gateFunc
 		recordErr error
 		wantTaken bool
+		wantAsked bool
 	}{
 		{
 			name:      "a permitted read with the header: its registration takes the row back",
@@ -197,10 +200,11 @@ func TestSubscribe_registration(t *testing.T) {
 			gate:   permit,
 		},
 		{
-			name:      "a record that did not take the write registered nothing",
+			name:      "a record that did not take the write is still asked to take the row back: it may hold the row all the same",
 			header:    "tab-1",
 			gate:      permit,
 			recordErr: errors.New("record down"),
+			wantAsked: true,
 		},
 	}
 
@@ -221,7 +225,7 @@ func TestSubscribe_registration(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			registration := Subscribe(ctx, w, req, svc, namedQuery{gate: tt.gate, sources: []resource.NameSource{squadrons}}, RowSubscription("Ships", "s1"))
-			if !tt.wantTaken {
+			if !tt.wantTaken && !tt.wantAsked {
 				// A header the answer carries, to show a registration of nothing leaves it.
 				w.Header().Set(NamesHeader, "left alone")
 			}
@@ -229,6 +233,13 @@ func TestSubscribe_registration(t *testing.T) {
 			registration.NotThere(ctx, w)
 			svc.Err = nil
 
+			if tt.wantAsked {
+				if calls := svc.calls(); len(calls) != 1 || calls[0].Key != "s1" {
+					t.Errorf("Unregister() calls = %+v, want the row alone: the record may hold what it answered as failed", calls)
+				}
+
+				return
+			}
 			if !tt.wantTaken {
 				if calls := svc.calls(); len(calls) != 0 {
 					t.Errorf("Unregister() calls = %+v, want none: the request registered nothing", calls)
@@ -382,7 +393,7 @@ func TestRegistration_NotThere_failureIsLogged(t *testing.T) { //nolint:parallel
 
 	registration.NotThere(ctx, answer)
 
-	want := "live: taking back the Ships subscription of tab tab-failed, whose row is not there, failed; it stays until it expires or the tab leaves: record down"
+	want := "live: taking back the Ships subscription of tab tab-failed, whose read did not answer the row, failed; it stays until it expires or the tab leaves: record down"
 	if !strings.Contains(logged.String(), want) {
 		t.Errorf("the log =\n%s\nwant it to say:\n%s", logged.String(), want)
 	}

@@ -7,9 +7,10 @@
 // generated list and read handlers register the subscription (who, which tab, which
 // resource, which key or domain, until when) before they run the query, so a commit
 // that lands during the query is not missed; a refused request registers nothing. A
-// read that answers that the row is not there, because no such row exists or the
-// caller may not see it, takes the row's registration back (Registration), so a tab
-// is not told of a row it was never shown. A mutation publishes, after its commit and
+// read that does not answer the row, because the row is not there for the caller (no
+// such row exists, or the caller may not see it) or because the read was refused or
+// failed, takes the row's registration back (Registration), so a tab is not told of a
+// row it was never shown. A mutation publishes, after its commit and
 // before its answer, one change document per subscriber into that user's change set,
 // which the browser listens to and answers with a refetch carrying the change's
 // timestamp as the version parameter (_v); a list or read response to such a request

@@ -1022,6 +1022,7 @@ func Test_handlerTemplates_live(t *testing.T) {
 				"live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.ListSubscription(querySet.Resource(),",
 				"liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey({{ .Resource.KeyParamList }})))",
 				"liveRow.ReadFailed(ctx, w, err)",
+				"fields, shown, err := querySet.Admit(row)\n\t\tif err != nil {\n\t\t\tliveRow.ReadFailed(ctx, w, err)",
 				"liveRow.NotThere(ctx, w)",
 				"live.SetCacheControl(w, r)",
 			},

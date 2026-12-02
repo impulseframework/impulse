@@ -8,10 +8,11 @@ import (
 )
 
 // Registration is what Subscribe answers: the request's own subscription as the record
-// took it, so the handler can take it back. The zero Registration is a request that
-// registered nothing, whose methods do nothing. The generated read handlers keep it: a
-// live row is registered before the read runs, and a read that answers that the row is
-// not there, because no such row exists or the caller may not see it, takes the
+// was handed it, so the handler can take it back. The zero Registration is a request
+// that registered nothing, whose methods do nothing. The generated read handlers keep
+// it: a live row is registered before the read runs, and a read that does not answer
+// the row, because the row is not there for the caller (no such row exists, or the
+// caller may not see it) or because the read was refused or failed, takes the
 // registration back, so the tab is not told of a row it was never shown.
 type Registration struct {
 	svc        Service
@@ -37,7 +38,7 @@ func (g Registration) NotThere(ctx context.Context, w http.ResponseWriter) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RecordTimeout)
 	defer cancel()
 	if err := g.svc.Unregister(ctx, *g.registered); err != nil {
-		logger.FromCtx(ctx).Errorf("live: taking back the %s subscription of tab %s, whose row is not there, failed; it stays until it expires or the tab leaves: %v", g.registered.Resource, g.registered.Tab, err)
+		logger.FromCtx(ctx).Errorf("live: taking back the %s subscription of tab %s, whose read did not answer the row, failed; it stays until it expires or the tab leaves: %v", g.registered.Resource, g.registered.Tab, err)
 	}
 }
 
