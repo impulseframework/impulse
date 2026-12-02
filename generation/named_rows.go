@@ -149,7 +149,8 @@ func (r *resourceGenerator) namedRowKinds(resources []*resourceInfo) (byName map
 // references where it has one (Stored). Not declared: a column whose source is an
 // enumeration table, which everyone picks from under no grant; a source the run does not
 // list, which has no picker and nothing to read it by; the column that holds the row's
-// own tenant key, which the request stamps; a column the server never stores (input
+// own tenant key, and the column that names the account the row belongs to
+// (@belongsToAccount), which the request stamps; a column the server never stores (input
 // only); and, on a resource that belongs to no tenant, a column naming a tenant's row,
 // which no request of one tenant writes. A column picked from a list of roles is declared
 // as any other: no method's grant stands over a write, so the writer's list is what holds
@@ -163,6 +164,9 @@ func (r *resourceGenerator) namedRowOf(res *resourceInfo, field *resourceField, 
 		return nil
 	}
 	if res.DomainBinding != nil && len(res.DomainBinding.Path) == 0 && res.DomainBinding.Anchor != nil && res.DomainBinding.Anchor.Name() == field.Name() {
+		return nil
+	}
+	if field.IsAccountKey {
 		return nil
 	}
 	pointed := byName[target]

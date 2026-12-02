@@ -123,6 +123,9 @@ type tableNames struct {
 	domainUsers      string
 	domainUsersIndex string
 
+	// policyChanges is the table of changes (policychanges.go).
+	policyChanges string
+
 	// auditRecords is the audit records table (WithAuditRecords), "" for none.
 	auditRecords string
 }
@@ -157,6 +160,7 @@ func resolveNames(opts []Option) (tableNames, error) {
 
 		domainUsers:      tables.DomainUsers,
 		domainUsersIndex: tables.DomainUsers + "ByGroupId",
+		policyChanges:    tables.PolicyChanges,
 		auditRecords:     c.auditRecords,
 	}, nil
 }
@@ -191,6 +195,17 @@ type Store struct {
 	sqlReadGrants          string
 	sqlReadMemberships     string
 
+	// sqlReadRolesAt, sqlReadGrantsAt and sqlReadMembershipsAt read the rows of one place
+	// (placeReads), and sqlReadChanged the table of changes.
+	sqlReadRolesAt       string
+	sqlReadGrantsAt      string
+	sqlReadMembershipsAt string
+	sqlReadChanged       string
+
+	// sqlEndedInDomainPlaces selects the places of the rows sqlEndedInDomain deletes, read
+	// before the delete so their changed rows are written with it.
+	sqlEndedInDomainPlaces string
+
 	// sqlDeleteEndedDomainUsers and sqlEndedDomainUsersInDomain delete the rows of the
 	// table of each domain's users that follow the ended holdings a role's deletion
 	// takes with it: in the role's scope, and for a role held in every domain the ones
@@ -220,7 +235,7 @@ func New(client *spanner.Client, opts ...Option) (*Store, error) {
 		sqlRoleHasMembers:      fmt.Sprintf("SELECT 1 FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s LIMIT 1", names.userRoles, standing("")),
 		sqlDeleteEndedMembers:  fmt.Sprintf("DELETE FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND %s", names.userRoles, ended),
 		sqlHeldInDomain:        fmt.Sprintf("SELECT u.DomainId FROM %s u WHERE %s AND %s ORDER BY u.DomainId LIMIT 1", names.userRoles, readsEveryDomainRow(names.roles), standing("u.")),
-		sqlEndedInDomain:       fmt.Sprintf("DELETE FROM %s u WHERE %s AND u.%s", names.userRoles, readsEveryDomainRow(names.roles), ended),
+		sqlEndedInDomain:       "DELETE " + endedInDomain(names.userRoles, names.roles),
 		sqlRoleExists:          fmt.Sprintf("SELECT 1 FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role", names.roles),
 		sqlListRoles:           fmt.Sprintf("SELECT Role, Description FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain ORDER BY Role", names.roles),
 		sqlReadMeetingRoles:    fmt.Sprintf("SELECT Kind, Axis, DomainId, Role FROM %s WHERE Axis = @axis AND ((Kind = @kind AND DomainId = @domain) OR (@kind != '%s' AND Kind = '%s') OR (@kind = '%s' AND Kind = '%s'))", names.roles, policy.KindGlobal, policy.KindEvery, policy.KindEvery, policy.KindDomain),
@@ -232,6 +247,13 @@ func New(client *spanner.Client, opts ...Option) (*Store, error) {
 		sqlReadRoles:           fmt.Sprintf("SELECT Kind, Axis, DomainId, Role FROM %s", names.roles),
 		sqlReadGrants:          fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, Permission, Resource, Field, Condition FROM %s", names.roleGrants),
 		sqlReadMemberships:     fmt.Sprintf("SELECT Kind, Axis, DomainId, UserId, Role, StartsAt, EndsAt FROM %s", names.userRoles),
+
+		sqlReadRolesAt:       fmt.Sprintf("SELECT Kind, Axis, DomainId, Role FROM %s %s", names.roles, wherePlace),
+		sqlReadGrantsAt:      fmt.Sprintf("SELECT Kind, Axis, DomainId, Role, Permission, Resource, Field, Condition FROM %s %s", names.roleGrants, wherePlace),
+		sqlReadMembershipsAt: fmt.Sprintf("SELECT Kind, Axis, DomainId, UserId, Role, StartsAt, EndsAt FROM %s %s", names.userRoles, wherePlace),
+		sqlReadChanged:       fmt.Sprintf("SELECT Kind, Axis, DomainId, ChangedAt FROM %s", names.policyChanges),
+
+		sqlEndedInDomainPlaces: "SELECT DISTINCT u.Kind, u.Axis, u.DomainId " + endedInDomain(names.userRoles, names.roles),
 
 		sqlDeleteEndedDomainUsers: fmt.Sprintf("DELETE FROM %s WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain AND Role = @role AND Resource = '' AND %s",
 			names.domainUsers, ended),
@@ -265,6 +287,17 @@ func standing(alias string) string {
 
 // ended is the predicate of an assignment whose end has passed.
 const ended = "EndsAt <= CURRENT_TIMESTAMP()"
+
+// wherePlace is the condition of the rows of one place, held where their own columns say.
+const wherePlace = "WHERE Kind = @kind AND Axis = @axis AND DomainId = @domain"
+
+// endedInDomain is the FROM and WHERE of the ended holdings, under the alias u, of table
+// that read the every-domain row of @role (readsEveryDomainRow): what a deletion of a role
+// held in every domain deletes in one domain, and the places of those rows, which it reads
+// first, from the same text so the two cannot differ.
+func endedInDomain(table, roles string) string {
+	return fmt.Sprintf("FROM %s u WHERE %s AND u.%s", table, readsEveryDomainRow(roles), ended)
+}
 
 // readsEveryDomainRow is the predicate of a holding, under the alias u, that reads the
 // every-domain row of @role: one held in one domain of @axis that names the role, where
@@ -340,7 +373,7 @@ func (s *Store) DDL() []string {
   %s,
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, Permission, Resource, Field, Condition),
   INTERLEAVE IN PARENT %s ON DELETE CASCADE`, n.roleGrants, kindCheck(n.roleGrants), n.roles),
-	}, slices.Concat(s.groupDDL(), s.recordDDL(), s.domainUsersDDL())...)
+	}, slices.Concat(s.groupDDL(), s.recordDDL(), s.domainUsersDDL(), s.policyChangesDDL())...)
 }
 
 // ReadPolicy reads roles, grants, memberships, the groups of people and the roles held
@@ -350,9 +383,15 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	txn := s.client.ReadOnlyTransaction()
 	defer txn.Close()
 
+	return s.readPolicy(ctx, txn, s.wholeReads())
+}
+
+// readPolicy runs the reads of the policy inside txn, the whole store's or one place's
+// (policyReads), and answers the rows they read.
+func (s *Store) readPolicy(ctx context.Context, txn *spanner.ReadOnlyTransaction, reads *policyReads) (*policy.Records, error) {
 	records := &policy.Records{}
 
-	err := txn.Query(ctx, spanner.Statement{SQL: s.sqlReadRoles}).Do(func(row *spanner.Row) error {
+	err := txn.Query(ctx, reads.roles).Do(func(row *spanner.Row) error {
 		var kind, axis, domain, role string
 		if err := row.Columns(&kind, &axis, &domain, &role); err != nil {
 			return errors.Wrap(err, "spanner.Row.Columns()")
@@ -369,7 +408,7 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 		return nil, errors.Wrap(err, "spanner.ReadOnlyTransaction.Query() roles")
 	}
 
-	err = txn.Query(ctx, spanner.Statement{SQL: s.sqlReadGrants}).Do(func(row *spanner.Row) error {
+	err = txn.Query(ctx, reads.grants).Do(func(row *spanner.Row) error {
 		var kind, axis, domain, role, perm, resource, field, condition string
 		if err := row.Columns(&kind, &axis, &domain, &role, &perm, &resource, &field, &condition); err != nil {
 			return errors.Wrap(err, "spanner.Row.Columns()")
@@ -393,7 +432,7 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 		return nil, errors.Wrap(err, "spanner.ReadOnlyTransaction.Query() grants")
 	}
 
-	err = txn.Query(ctx, spanner.Statement{SQL: s.sqlReadMemberships}).Do(func(row *spanner.Row) error {
+	err = txn.Query(ctx, reads.memberships).Do(func(row *spanner.Row) error {
 		var kind, axis, domain, user, role string
 		var start, end spanner.NullTime
 		if err := row.Columns(&kind, &axis, &domain, &user, &role, &start, &end); err != nil {
@@ -415,10 +454,10 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "spanner.ReadOnlyTransaction.Query() memberships")
 	}
-	if err := s.readGroups(ctx, txn, records); err != nil {
+	if err := s.readGroups(ctx, txn, reads, records); err != nil {
 		return nil, err
 	}
-	if err := s.readRecords(ctx, txn, records); err != nil {
+	if err := s.readRecords(ctx, txn, reads, records); err != nil {
 		return nil, err
 	}
 
@@ -470,10 +509,11 @@ func (s *Store) customRoleHeld(scope accesstypes.PolicyScope, role accesstypes.R
 // first that answers an error is answered, and nothing is written. The rows of the
 // table of each domain's users that the assignment writes, which rows answers
 // after the needs in the same transaction (nil for none), are written with the
-// row, each with its period, and so is the record of the act (auditMutations).
+// row, each with its period, and so are the changed rows of the places places
+// answers (policyChanged) and the record of the act (auditMutations).
 func (s *Store) assign(
 	ctx context.Context, table string, keyColumns []string, key spanner.Key, period accesstypes.Period, needs []requirement, rows domainUsersFor,
-	record *auditlog.Record, wrap string, with ...given,
+	places placesFor, record *auditlog.Record, wrap string, with ...given,
 ) error {
 	audit, err := s.auditMutations(record)
 	if err != nil {
@@ -497,6 +537,10 @@ func (s *Store) assign(
 				return err
 			}
 		}
+		var changed []accesstypes.PolicyScope
+		if changed, err = places(ctx, txn); err != nil {
+			return err
+		}
 		var m *spanner.Mutation
 		switch _, err := txn.ReadRow(ctx, table, key, keyColumns[:1]); {
 		case err == nil:
@@ -507,7 +551,7 @@ func (s *Store) assign(
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.ReadRow()")
 		}
 
-		if err := txn.BufferWrite(slices.Concat([]*spanner.Mutation{m}, s.writeDomainUsers(users), audit)); err != nil {
+		if err := txn.BufferWrite(slices.Concat([]*spanner.Mutation{m}, s.writeDomainUsers(users), s.policyChanged(changed...), audit)); err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 		}
 
@@ -557,12 +601,13 @@ func (s *Store) assignUserRole(
 	return s.assign(ctx, s.names.userRoles,
 		[]string{colKind, colAxis, colDomain, colRole, colUser},
 		spanner.Key{kind, axis, domain, string(role), string(user)},
-		period, needs, rows, record, "spannertxn.Serializable() assign user role",
+		period, needs, rows, placesAt(scope), record, "spannertxn.Serializable() assign user role",
 		given{column: colReason, value: spanner.NullString{StringVal: reason, Valid: reason != ""}})
 }
 
 // DeleteUserRole removes one user-role membership, with its row of the table of each
-// domain's users; removing an absent membership is a no-op. The record of the act is
+// domain's users and the changed row of its scope; removing an absent membership is a
+// no-op. The record of the act is
 // written with the removal, in its transaction, which reads the membership first: a
 // membership that is not there is removed by nobody, and no record is written.
 func (s *Store) DeleteUserRole(ctx context.Context, scope accesstypes.PolicyScope, user accesstypes.User, role accesstypes.Role, record *auditlog.Record) error {
@@ -572,7 +617,7 @@ func (s *Store) DeleteUserRole(ctx context.Context, scope accesstypes.PolicyScop
 	}
 	kind, axis, domain := policy.ScopeColumns(scope)
 	key := spanner.Key{kind, axis, domain, string(role), string(user)}
-	m := append([]*spanner.Mutation{spanner.Delete(s.names.userRoles, key)}, s.deleteDomainUsers(ownDomainUser(scope, user, role, accesstypes.Period{}))...)
+	m := slices.Concat([]*spanner.Mutation{spanner.Delete(s.names.userRoles, key)}, s.deleteDomainUsers(ownDomainUser(scope, user, role, accesstypes.Period{})), s.policyChanged(scope))
 	if len(audit) == 0 {
 		if _, err := s.client.Apply(ctx, m); err != nil {
 			return errors.Wrap(err, "spanner.Client.Apply() delete user role")
@@ -742,7 +787,7 @@ func (s *Store) InsertRole(ctx context.Context, scope accesstypes.PolicyScope, r
 		if twin, found := policy.CaseTwin(held, scope, role); found {
 			return errors.Wrapf(&policy.CaseTwinError{Held: twin}, "role %q in scope %s", role, scope)
 		}
-		if err := txn.BufferWrite([]*spanner.Mutation{m}); err != nil {
+		if err := txn.BufferWrite(append([]*spanner.Mutation{m}, s.policyChanged(scope)...)); err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 		}
 
@@ -810,7 +855,9 @@ func (s *Store) ListRoles(ctx context.Context, scope accesstypes.PolicyScope) ([
 // checked in the delete's own read-write transaction, since nothing in the
 // schema ties a membership or a group's role to a role row. The ended ones, a
 // person's and a group's, go with the role, and so do their rows of the table of
-// each domain's users, which have ended with them.
+// each domain's users, which have ended with them. A role deleted writes the changed
+// row of its scope and, for a role held in every domain, of each domain whose ended
+// holdings went with it, read before they are deleted.
 func (s *Store) DeleteRole(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role) (bool, error) {
 	kind, axis, domain := policy.ScopeColumns(scope)
 	params := map[string]any{paramKind: kind, paramAxis: axis, paramDomain: domain, paramRole: string(role)}
@@ -842,6 +889,16 @@ func (s *Store) DeleteRole(ctx context.Context, scope accesstypes.PolicyScope, r
 			// memberships are not this delete's to touch.
 			return nil
 		}
+		changed := []accesstypes.PolicyScope{scope}
+		if scope.IsEveryDomain() {
+			for _, sql := range []string{s.sqlEndedInDomainPlaces, s.groups.endedInDomainPlaces} {
+				places, err := readPlaces(ctx, txn, spanner.Statement{SQL: sql, Params: params})
+				if err != nil {
+					return errors.Wrap(err, "ended holdings in one domain")
+				}
+				changed = append(changed, places...)
+			}
+		}
 		if _, err := txn.Update(ctx, spanner.Statement{SQL: s.sqlDeleteEndedMembers, Params: params}); err != nil {
 			return errors.Wrap(err, "spanner.ReadWriteTransaction.Update() ended memberships")
 		}
@@ -857,6 +914,9 @@ func (s *Store) DeleteRole(ctx context.Context, scope accesstypes.PolicyScope, r
 					return errors.Wrap(err, "spanner.ReadWriteTransaction.Update() ended holdings in one domain")
 				}
 			}
+		}
+		if err := txn.BufferWrite(s.policyChanged(changed...)); err != nil {
+			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 		}
 
 		return nil
@@ -1038,7 +1098,7 @@ func (s *Store) ChangeGrants(ctx context.Context, scope accesstypes.PolicyScope,
 			if len(mutations) == 0 {
 				return nil
 			}
-			if err := txn.BufferWrite(mutations); err != nil {
+			if err := txn.BufferWrite(append(mutations, s.policyChanged(scope)...)); err != nil {
 				return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
 			}
 
@@ -1052,11 +1112,12 @@ func (s *Store) ChangeGrants(ctx context.Context, scope accesstypes.PolicyScope,
 	return nil
 }
 
-// DeleteGrant removes one grant row; removing an absent grant is a no-op.
+// DeleteGrant removes one grant row, with the changed row of its scope; removing an
+// absent grant is a no-op.
 func (s *Store) DeleteGrant(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role, perm accesstypes.Permission, resource, field, condition string) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 	m := spanner.Delete(s.names.roleGrants, spanner.Key{kind, axis, domain, string(role), string(perm), resource, field, condition})
-	if _, err := s.client.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+	if _, err := s.client.Apply(ctx, append([]*spanner.Mutation{m}, s.policyChanged(scope)...)); err != nil {
 		return errors.Wrap(err, "spanner.Client.Apply() delete grant")
 	}
 
@@ -1064,11 +1125,11 @@ func (s *Store) DeleteGrant(ctx context.Context, scope accesstypes.PolicyScope, 
 }
 
 // DeleteGrants removes every condition's row for the (permission, resource,
-// field); removing absent rows is a no-op.
+// field), with the changed row of its scope; removing absent rows is a no-op.
 func (s *Store) DeleteGrants(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role, perm accesstypes.Permission, resource, field string) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 	m := spanner.Delete(s.names.roleGrants, spanner.Key{kind, axis, domain, string(role), string(perm), resource, field}.AsPrefix())
-	if _, err := s.client.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+	if _, err := s.client.Apply(ctx, append([]*spanner.Mutation{m}, s.policyChanged(scope)...)); err != nil {
 		return errors.Wrap(err, "spanner.Client.Apply() delete grants")
 	}
 

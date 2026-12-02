@@ -126,8 +126,12 @@ func (p *PatchSet[Resource]) writeConditionGroups() ([]writeCheckGroup, error) {
 // insert, or an update that moves its row along a join path, proves its image
 // belongs to the partition. An image that does not is answered NotFound
 // before any conditional group is read; then any failing conditional
-// group aborts the mutation as Forbidden; nothing commits. No carried
-// conditions and no partition — no query.
+// group aborts the mutation as Forbidden; nothing commits. One failed group is
+// answered NotFound instead: on a table whose rows each belong to one account
+// (Bindings.Account), an update or a delete whose group is the condition every
+// account holds its own rows under and nothing else (AccountCondition) names
+// another person's row, and is answered as a read of that row is, as for a row
+// that is not there. No carried conditions and no partition — no query.
 func (p *PatchSet[Resource]) enforceWriteConditions(ctx context.Context, txn ReadWriteTransaction) error {
 	groups, err := p.writeConditionGroups()
 	if err != nil {
@@ -185,11 +189,33 @@ func (p *PatchSet[Resource]) enforceWriteConditions(ctx context.Context, txn Rea
 			return errors.Wrap(err, "spanner.Row.Column()")
 		}
 		if !passed.Valid || !passed.Bool {
+			if p.anotherPersonsRow(group) {
+				return recordNotFound[Resource](p.PrimaryKey().RowID())
+			}
+
 			return p.groupRefused(ctx, txn, group, tenancy)
 		}
 	}
 
 	return nil
+}
+
+// anotherPersonsRow reports whether a failed group names another person's row of a table
+// whose rows each belong to one account: the write is an update or a delete, the
+// resource's bindings in the whole application carry an account column, read as
+// stampAccountKey reads them, and the group is the condition every account holds its own
+// rows under and nothing else (AccountCondition).
+func (p *PatchSet[Resource]) anotherPersonsRow(group writeCheckGroup) bool {
+	if p.patchType != UpdatePatchType && p.patchType != DeletePatchType {
+		return false
+	}
+	q := p.querySet
+	if q.collection == nil || q.resourceSet == nil || group.source != AccountCondition {
+		return false
+	}
+	bindings, ok := q.collection.Bindings(accesstypes.GlobalPermissionScope, q.resourceSet.BaseResource())
+
+	return ok && bindings.Account != nil
 }
 
 // groupRefused is the answer to a write whose live check failed the group: the value's

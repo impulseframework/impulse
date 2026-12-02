@@ -26,6 +26,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
 
 // Site adds a site: a stand-alone application on a host of its own, with its own main
@@ -1415,12 +1416,12 @@ func declaresBrand(a *app.App, webDir string) bool {
 
 // dropIdentityPages takes the pages of the auths' generated management out of the copied
 // workspace's routes and menu file: the new site's program generates none, so its API
-// description names no such page. The projects are read again, since the copy renamed
-// one.
+// description names no such page. A project they were taken out of loses the test of its
+// menu file that expected them. The projects are read again, since the copy renamed one.
 func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 	projects, err := a.ReadAngular(webDir)
 	if err != nil {
-		ch.skipf("%s: its projects could not be read (%v); take the identityRoutes spreads out of the %s site's routes and the identityMenuPages spreads out of its menu file, since its program generates no management", webDir, err, s.Name)
+		ch.skipf("%s: its projects could not be read (%v); take the pages of the auths' generated management out of the %s site's routes (the identityRoutes spreads, tenantsRoute, tenantSignInRoute) and out of its menu file (the identityMenuPages spreads, tenantsPage, inviteTenantAction, tenantSignInPage), since its program generates no management", webDir, err, s.Name)
 
 		return
 	}
@@ -1429,31 +1430,118 @@ func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 		if source == "" {
 			source = path.Join(projects[i].Root, "src")
 		}
+		dropped := false
 		for _, bound := range pagesFiles {
-			s.dropFrom(a, path.Join(webDir, source, bound.file), bound.call, ch)
+			if s.dropFrom(a, path.Join(webDir, source, bound.file), ch) {
+				dropped = true
+			}
 		}
+		if dropped {
+			s.dropUnplacedTest(a, path.Join(webDir, source, appMenusSpecFile), ch)
+		}
+		s.dropInviteTest(a, path.Join(webDir, source, appDialogsSpecFile), ch)
 	}
 }
 
-// dropFrom takes the spreads of call out of one file of the copy.
-func (s Site) dropFrom(a *app.App, rel, call string, ch *Change) {
+// dropInviteTest takes out of the copy's test of the dialogs its test of the dialog that
+// invites a person, which asks the library for the pages of an auth's management and names
+// a method of it: the new site's program generates no management. Where nobody edited the
+// file since the skeleton rendered it for the auth it names, it is written as the outlets
+// reference's for that auth, as impulse add auth writes it for a program that generates no
+// management; one edited since is left, and a skipped line says what to take out. A project
+// with no such file, or one that asks for no such page, is left without a word.
+func (s Site) dropInviteTest(a *app.App, rel string, ch *Change) {
 	data, mode, err := readFile(a, rel)
 	if err != nil {
-		return // a project with no such file names no page
+		return // a project with no test of its dialogs asks for no page
 	}
-	edited, found := dropIdentityRoutes(string(data))
-	if strings.Contains(edited, call+"(") {
-		ch.skipf("%s: still calls %s where the tool does not rewrite it (a spread that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", rel, call, s.Name)
-	}
-	if !found {
+	text := string(data)
+	if !strings.Contains(text, "identityPages(") {
 		return
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
-		ch.skipf("%s: not rewritten (%v); take the %s spreads out of it, since the %s site's program generates no management", rel, err, call, s.Name)
+	written, edited, err := withoutInviteTest(text)
+	if err == nil && edited {
+		ch.skipf("%s was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of an auth's management (identityPages), which the %s site's API description does not carry, since the site's program generates no management; take the test of those pages out: the web-wired check refuses the application until then", rel, s.Name)
 
 		return
 	}
-	ch.didf("%s: without the pages of the auths' generated management (the %s spreads and what they alone used), which the %s site does not serve", rel, call, s.Name)
+	if err == nil {
+		err = os.WriteFile(a.Abs(rel), []byte(written), mode)
+	}
+	if err != nil {
+		ch.skipf("%s: not rewritten (%v); take its test of the dialog that invites a person out, since the %s site's program generates no management", rel, err, s.Name)
+
+		return
+	}
+	ch.didf("%s: written again without its test of the dialog that invites a person: the %s site's program generates no management, so its API description names no such page, and the library refuses a request for one", rel, s.Name)
+}
+
+// withoutInviteTest returns the outlets reference's test of the dialogs, for the auth a
+// test of the dialogs asks the pages of, where that test is the base skeleton's as rendered
+// for the auth. Edited where it is not, or names no auth in its request for the pages.
+func withoutInviteTest(text string) (written string, edited bool, err error) {
+	m := identityAuthRE.FindStringSubmatch(text)
+	if m == nil {
+		return "", true, nil
+	}
+	auth := lowerFirst(m[1])
+	base, err := referenceText(skeleton.Base, appDialogsSpecFile)
+	if err != nil {
+		return "", false, err
+	}
+	if text != forAuth(base, auth) {
+		return "", true, nil
+	}
+	reference, err := referenceText(ReferenceCandidate, appDialogsSpecFile)
+	if err != nil {
+		return "", false, err
+	}
+
+	return forAuth(reference, auth), false, nil
+}
+
+// dropFrom takes the pages of the auths' generated management out of one file of the
+// copy, and reports whether it took any out.
+func (s Site) dropFrom(a *app.App, rel string, ch *Change) bool {
+	data, mode, err := readFile(a, rel)
+	if err != nil {
+		return false // a project with no such file names no page
+	}
+	edited, drop := dropIdentityRoutes(string(data))
+	if len(drop.left) > 0 {
+		ch.skipf("%s: still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", rel, strings.Join(drop.left, ", "), s.Name)
+	}
+	if len(drop.taken) == 0 {
+		return false
+	}
+	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		ch.skipf("%s: not rewritten (%v); take %s out of it, since the %s site's program generates no management", rel, err, callsNamed(drop.taken), s.Name)
+
+		return false
+	}
+	ch.didf("%s: without the pages of the auths' generated management (%s and what they alone used%s), which the %s site does not serve", rel, callsNamed(drop.taken), drop.emptiedClause(), s.Name)
+
+	return true
+}
+
+// dropUnplacedTest takes out of a project's test of its menu file the test of a page the
+// routes carry and no menu places, which expected the pages taken out of the routes and the
+// menu file. A project with no such spec or no such test in it is left without a word.
+func (s Site) dropUnplacedTest(a *app.App, rel string, ch *Change) {
+	data, mode, err := readFile(a, rel)
+	if err != nil {
+		return // a project with no spec of its menu file expects no page
+	}
+	edited, held := withoutUnplacedTest(string(data))
+	if !held {
+		return
+	}
+	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		ch.skipf("%s: not rewritten (%v); take its test of a page the routes carry and no menu places out, since it expects pages the %s site does not serve", rel, err, s.Name)
+
+		return
+	}
+	ch.didf("%s: without its test of a page the routes carry and no menu places: it expected pages of the auths' generated management, which the %s site does not serve; its test that every page the routes carry is placed stays", rel, s.Name)
 }
 
 // writeCI rewrites the owned workflows from the code once the browser workspaces changed:

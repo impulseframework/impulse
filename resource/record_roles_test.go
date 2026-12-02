@@ -337,9 +337,11 @@ type onRecordRow struct {
 // onRecordRows are the fixture's rows, each written after the rows it refers to. In north:
 // erin holds ProjectEditor on p1, and on p2 until a time already past; omar holds it on
 // p2; the group crew holds ProjectViewer on p2 and erin has a place in it; the group
-// guests holds it on p3 and erin's place there has ended. Task t2 is in p2 and came from
-// p1; task t7 is in p1 and came from it. Milestones m1, m2 and m3 are in p1, p2 and p3.
-// In south erin holds ProjectEditor on p9, which milestone m9 is in.
+// guests holds it on p3 and erin's place there has ended; the group later holds nothing,
+// erin's place in it has not begun and omar's has. Task t2 is in p2 and came from p1;
+// task t7 is in p1 and came from it. Milestones m1, m2 and m3 are in p1, p2 and p3 and
+// name the groups crew, guests and later. In south erin holds ProjectEditor on p9, which
+// milestone m9 is in; it names no group.
 func onRecordRows() []onRecordRow {
 	row := func(table string, values map[string]any) onRecordRow {
 		return onRecordRow{table: table, values: values}
@@ -353,6 +355,7 @@ func onRecordRows() []onRecordRow {
 		return row(table, values)
 	}
 	ended := onRecordEnded
+	begun, begins := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	editor := func(domain, record, user string, ends *time.Time) onRecordRow {
 		return held("StaffRecordUserRoles", domain, record, "ProjectEditor", "UserId", user, ends)
 	}
@@ -380,15 +383,18 @@ func onRecordRows() []onRecordRow {
 		row("Comments", map[string]any{"Id": "k3", "DomainId": onRecordNorth, "TaskId": "t3"}),
 		row("Comments", map[string]any{"Id": "k4", "DomainId": onRecordNorth, "TaskId": "t4"}),
 		row("Comments", map[string]any{"Id": "k9", "DomainId": onRecordSouth, "TaskId": "t9"}),
-		row("Milestones", map[string]any{"Id": "m1", "DomainId": onRecordNorth, "ProjectId": "p1"}),
-		row("Milestones", map[string]any{"Id": "m2", "DomainId": onRecordNorth, "ProjectId": "p2"}),
-		row("Milestones", map[string]any{"Id": "m3", "DomainId": onRecordNorth, "ProjectId": "p3"}),
-		row("Milestones", map[string]any{"Id": "m9", "DomainId": onRecordSouth, "ProjectId": "p9"}),
 		row("Invoices", map[string]any{"Id": "i1", "DomainId": onRecordNorth}),
 		row("StaffGroups", map[string]any{"Id": "crew", "DomainId": onRecordNorth}),
 		row("StaffGroups", map[string]any{"Id": "guests", "DomainId": onRecordNorth}),
+		row("StaffGroups", map[string]any{"Id": "later", "DomainId": onRecordNorth}),
 		row("StaffGroupMembers", map[string]any{"GroupId": "crew", "UserId": "erin"}),
 		row("StaffGroupMembers", map[string]any{"GroupId": "guests", "UserId": "erin", "EndsAt": onRecordEnded}),
+		row("StaffGroupMembers", map[string]any{"GroupId": "later", "UserId": "erin", "StartsAt": begins}),
+		row("StaffGroupMembers", map[string]any{"GroupId": "later", "UserId": "omar", "StartsAt": begun}),
+		row("Milestones", map[string]any{"Id": "m1", "DomainId": onRecordNorth, "ProjectId": "p1", "GroupId": "crew"}),
+		row("Milestones", map[string]any{"Id": "m2", "DomainId": onRecordNorth, "ProjectId": "p2", "GroupId": "guests"}),
+		row("Milestones", map[string]any{"Id": "m3", "DomainId": onRecordNorth, "ProjectId": "p3", "GroupId": "later"}),
+		row("Milestones", map[string]any{"Id": "m9", "DomainId": onRecordSouth, "ProjectId": "p9"}),
 		editor(onRecordNorth, "p1", "erin", nil),
 		editor(onRecordNorth, "p2", "erin", &ended),
 		editor(onRecordNorth, "p2", "omar", nil),
@@ -477,6 +483,15 @@ func onRecordStatement(t *testing.T, collection *GeneratedCollection, dialect SQ
 	if !ok {
 		t.Fatalf("RecordCondition(%s, %s, Projects, %s, %s) is not ok", onRecordAuth, role, res, perm)
 	}
+
+	return onRecordLower(t, collection, dialect, source, res, perm, proposed)
+}
+
+// onRecordLower lowers the condition source over resource's rows for perm, as
+// onRecordStatement says.
+func onRecordLower(t *testing.T, collection *GeneratedCollection, dialect SQLDialect, source string, res accesstypes.Resource, perm accesstypes.Permission, proposed map[string]any) (string, *paramRegistry) {
+	t.Helper()
+
 	expr, err := condition.Parse(source)
 	if err != nil {
 		t.Fatalf("condition.Parse(%q) error = %v", source, err)
@@ -590,6 +605,64 @@ func askOnRecordSecondSite(t *testing.T, db onRecordDatabase) {
 				t.Errorf("%s holding %s reaches %s %v in the second site, want %v\n%s", read.user, read.role, read.resource, got, read.want, statement)
 			}
 		})
+	}
+}
+
+// onRecordGroupSiteData is the data of a site of the fixture's application that marks no
+// record and declares no set of a person's groups: it serves Milestones, each naming a
+// group, and declares the set groupMilestones of the milestones that name a group the
+// person is in, which reads the set of a person's groups from the store of staff, carried
+// as the generator writes it in every site.
+func onRecordGroupSiteData() CollectionData {
+	return CollectionData{
+		Resources: []CollectionResource{{
+			Name: "Milestones", Scope: accesstypes.DomainPermissionScope, Permissions: []accesstypes.Permission{accesstypes.Read},
+			Domain: &DomainBindingData{Column: "DomainId"},
+			Attributes: []AttributeData{
+				{Name: "milestone", Column: "Id", Type: AttributeTypeString},
+				{Name: "group", Column: "GroupId", Type: AttributeTypeString},
+			},
+			SubjectSets: []SubjectBindingData{{
+				Name: "groupMilestones", UserColumn: "GroupId", Column: "Id", Type: AttributeTypeString,
+				Who: []SubjectWhoData{{Column: "GroupId", Set: "staffGroups"}},
+			}},
+		}},
+		RecordRoleStores: onRecordConditionData().RecordRoleStores,
+	}
+}
+
+// askOnRecordGroupSite holds the database to a site's own rule that reads the set of a
+// person's groups from the auth's store (onRecordGroupSiteData), and to a grant's condition
+// that reads that set directly: each keeps the milestones that name a group the person has
+// a place in now, and none whose place has ended or has not begun.
+func askOnRecordGroupSite(t *testing.T, db onRecordDatabase) {
+	t.Helper()
+
+	collection, err := NewGeneratedCollection(onRecordGroupSiteData())
+	if err != nil {
+		t.Fatalf("NewGeneratedCollection() error = %v", err)
+	}
+	quote := newSQLGenerator(db.dialect).quoteIdentifier
+	for _, source := range []string{"milestone IN subject.groupMilestones", "group IN subject.staffGroups"} {
+		for _, read := range []struct {
+			user string
+			want []string
+		}{
+			// erin's place in crew counts; hers in guests has ended and hers in later has not begun.
+			{user: "erin", want: []string{"m1"}},
+			// omar's place in later has begun; he has none in crew.
+			{user: "omar", want: []string{"m3"}},
+		} {
+			t.Run(source+" for "+read.user, func(t *testing.T) {
+				t.Parallel()
+
+				sql, registry := onRecordLower(t, collection, db.dialect, source, "Milestones", accesstypes.Read, nil)
+				statement := fmt.Sprintf("SELECT %[1]s.%[2]s FROM %[3]s %[1]s WHERE %[4]s ORDER BY %[1]s.%[2]s", quote("r"), quote("Id"), quote("Milestones"), sql)
+				if got := db.keys(t, statement, onRecordParams(registry, read.user)); !slices.Equal(got, read.want) {
+					t.Errorf("%s reaches the milestones %v under %s, want %v\n%s", read.user, got, source, read.want, statement)
+				}
+			})
+		}
 	}
 }
 

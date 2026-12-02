@@ -11,7 +11,13 @@ const (
 	// session timeout, read as @{{ .SessionTimeoutParam }} in milliseconds, and, where the
 	// schema holds the impersonation records, the session's record neither ended nor past
 	// its time. The whole application's list of the sessions and a tenant's list of its
-	// people's sessions both select from it, so the two judge a session alike.
+	// people's sessions both select from it, so the two judge a session alike. Every column
+	// it reads from the sessions table is the key or a stored column of the session
+	// library's index of the sessions by last use (SessionsByUpdatedAt on Spanner, which the
+	// PostgreSQL set's Sessions_UpdatedAt_idx repeats), so a page of the whole application's
+	// list, the most recently used first, is read from the index and not from every session.
+	// A column added here is added to both (TestIdentityLiveSessions_readFromTheIndex, and
+	// the session package's TestSessionsByLastUseSchema).
 	identityLiveSessions = `  SELECT
     s.Id AS Id,
     s.UserId AS UserId,
@@ -42,6 +48,9 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	{{- if and .SaysWhoManages (.Has "users") }}
+	"github.com/impulseframework/impulse/resource"
+	{{- end }}
 )
 
 type (
@@ -102,8 +111,10 @@ type (
 		UpdatedAt       time.Time     ` + "`spanner:\"UpdatedAt\" index:\"true\"`" + `
 		{{- if and .SaysWhoManages (.Has "users") }}
 		// @attribute(managedByTenant)
+		// @usesSortFilterQuery
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
+		// @usesSortFilterQuery
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -119,11 +130,59 @@ type (
 // written once in the inner query, and its state, which reads it. The timeout is read
 // as @{{ .SessionTimeoutParam }}, in milliseconds.
 {{ end -}}
-const {{ GoCamel .ListedSession }}Query = ` + "`" + `{{ if and .SaysWhoManages (.Has "users") }}
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
-FROM ({{ end }}
+const {{ GoCamel .ListedSession }}Query = ` + "`" + `{{ if and .SaysWhoManages (.Has "users") }}` + identityManagedByTenantOver + `{{ end }}` + identityListedSessionSelect + `{{ if and .SaysWhoManages (.Has "users") }},
+` + identityManagingTenant + `{{ end }}` + identityListedSessionFrom + `{{ if and .SaysWhoManages (.Has "users") }}
+) p{{ end }}
+` + "`" + `
+{{- if and .SaysWhoManages (.Has "users") }}
+
+// {{ GoCamel .ListedSession }}SortFilterQuery is {{ GoCamel .ListedSession }}Query with who manages each
+// account worked out for every account together: the same reads without the user, each
+// table once, grouped by the user and joined to the account. A list reads it where it has
+// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
+// same, and a served test holds them to each other.
+const {{ GoCamel .ListedSession }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedSessionSelect + `,
+` + identityManagingTenantOfAll + identityListedSessionFrom + `
+` + identityManagingTenantsJoin + `
+) p
+` + "`" + `
+{{- end }}
+
+// {{ GoCamel .ListedSession }}Timeout is how long a session of the {{ .Auth }} auth may sit
+// idle, in milliseconds: what the list's query reads as @{{ .SessionTimeoutParam }}. Zero
+// until the auth's identity client is built, and then no session is live.
+var {{ GoCamel .ListedSession }}Timeout atomic.Int64
+
+// Set{{ .ListedSession }}Timeout tells the list how long a session may sit idle: the
+// timeout the {{ .Auth }} auth judges a request by (session.AuthAPI.SessionTimeout). The
+// auth's generated identity client calls it where it is built, so the list and the Auth
+// say which sessions are live by one length. It is one value for the process, as the
+// Auth is.
+func Set{{ .ListedSession }}Timeout(timeout time.Duration) {
+	{{ GoCamel .ListedSession }}Timeout.Store(timeout.Milliseconds())
+}
+
+// Subquery is the query the rows are read from, with the session timeout it reads.
+func ({{ .ListedSession }}) Subquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedSession }}Query, map[string]any{ {{- printf "%q" .SessionTimeoutParam }}: {{ GoCamel .ListedSession }}Timeout.Load()}
+}
+{{- if and .SaysWhoManages (.Has "users") }}
+
+// SortFilterSubquery is the query the list reads where it has to know who manages every
+// account: sorted or filtered by it, or held to a condition on it, with the session
+// timeout it reads.
+func ({{ .ListedSession }}) SortFilterSubquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedSession }}SortFilterQuery, map[string]any{ {{- printf "%q" .SessionTimeoutParam }}: {{ GoCamel .ListedSession }}Timeout.Load()}
+}
+
+var _ resource.SortFilterSubqueryer = {{ .ListedSession }}{}
+{{- end }}
+`
+
+	// identityListedSessionSelect is the sessions' select up to who manages the account,
+	// each session read under ls from identityLiveSessions and its account under u. Both
+	// of the list's queries write it.
+	identityListedSessionSelect = `
 SELECT
   ls.Id AS Id,
   ls.UserId AS UserId,
@@ -145,42 +204,18 @@ SELECT
   ls.Browser AS Browser,
   ls.AuthenticatedAt AS AuthenticatedAt,
   ls.CreatedAt AS CreatedAt,
-{{- if and .SaysWhoManages (.Has "users") }}
-  ls.UpdatedAt AS UpdatedAt,
-` + identityManagingTenant + `
-{{- else }}
-  ls.UpdatedAt AS UpdatedAt
-{{- end }}
+  ls.UpdatedAt AS UpdatedAt`
+
+	// identityListedSessionFrom is the sessions' FROM, the live sessions under ls joined,
+	// where the schema holds the accounts, to the account each names. Both of the list's
+	// queries write it.
+	identityListedSessionFrom = `
 FROM (
 ` + identityLiveSessions + `
 ) ls
 {{- if .Has "users" }}
 LEFT JOIN {{ .Tables.Users }} u ON u.Id = ls.UserId
-{{- end }}
-{{- if and .SaysWhoManages (.Has "users") }}
-) p
-{{- end }}
-` + "`" + `
-
-// {{ GoCamel .ListedSession }}Timeout is how long a session of the {{ .Auth }} auth may sit
-// idle, in milliseconds: what the list's query reads as @{{ .SessionTimeoutParam }}. Zero
-// until the auth's identity client is built, and then no session is live.
-var {{ GoCamel .ListedSession }}Timeout atomic.Int64
-
-// Set{{ .ListedSession }}Timeout tells the list how long a session may sit idle: the
-// timeout the {{ .Auth }} auth judges a request by (session.AuthAPI.SessionTimeout). The
-// auth's generated identity client calls it where it is built, so the list and the Auth
-// say which sessions are live by one length. It is one value for the process, as the
-// Auth is.
-func Set{{ .ListedSession }}Timeout(timeout time.Duration) {
-	{{ GoCamel .ListedSession }}Timeout.Store(timeout.Milliseconds())
-}
-
-// Subquery is the query the rows are read from, with the session timeout it reads.
-func ({{ .ListedSession }}) Subquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedSession }}Query, map[string]any{ {{- printf "%q" .SessionTimeoutParam }}: {{ GoCamel .ListedSession }}Timeout.Load()}
-}
-`
+{{- end }}`
 
 	// identityTenantSessionsTemplate declares the sessions of a tenant's people.
 	identityTenantSessionsTemplate = `// Code generated by resourcegeneration. DO NOT EDIT.

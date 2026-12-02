@@ -27,6 +27,7 @@ DROP TABLE StaffSessionAuthEvents;
 DROP INDEX StaffSessionIdentitiesByUserId;
 DROP INDEX StaffSessionIdentitiesByKey;
 DROP TABLE StaffSessionIdentities;
+DROP INDEX StaffSessionsByUpdatedAt;
 DROP INDEX StaffSessionsByProviderSessionId;
 DROP INDEX StaffSessionsByUserId;
 DROP INDEX StaffSessions_Expired_idx;

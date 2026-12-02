@@ -20,6 +20,7 @@ import { crewSessionImpersonationsConfig } from './configs/crewSessionImpersonat
 import { distressCallsConfig } from './configs/distressCalls.config';
 import { expenseManifestsConfig } from './configs/expenseManifests.config';
 import { hangarsConfig } from './configs/hangars.config';
+import { logbookEntriesConfig } from './configs/logbookEntries.config';
 import { sectorsPage } from './configs/issue-bulletin.config';
 import { missionDocumentsConfig } from './configs/missionDocuments.config';
 import { missionsConfig } from './configs/missions.config';
@@ -152,6 +153,13 @@ export const routes: Routes = [
           //
           // Demonstrates: feature.history.
           featureFlagsRoute(resourceMeta),
+          // Your logbook: the crew member's own entries, the page of a table whose rows each
+          // belong to one account (@belongsToAccount). It is a page every place has, so its
+          // route is mounted here and again under the sector segment below, and a row's link
+          // and the page after a create stay in the place the person is in.
+          //
+          // Demonstrates: @belongsToAccount.
+          resourceRoutes(logbookEntriesConfig, resourceMeta),
           // The person's account and API keys pages: the library's, in every place.
           ...frameRoutes(),
         ],
@@ -200,6 +208,9 @@ export const routes: Routes = [
         //
         // Demonstrates: auth.generated-identity, auth.identity-pages.
         ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' }),
+        // Your logbook, the same page in the sector: a page every place has is mounted by
+        // the route Headquarters mounts it at.
+        resourceRoutes(logbookEntriesConfig, resourceMeta),
       ]),
       { path: '**', redirectTo: 'dashboard' },
     ],

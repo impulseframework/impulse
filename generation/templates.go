@@ -165,6 +165,19 @@ func ({{ .Resource.Name }}) NameFields() []resource.NameField {
 	}
 }
 {{- end }}
+{{- if .Resource.SortFilterQueryFields }}
+
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery ({{ range $i, $field := .Resource.SortFilterQueryFields }}{{ if $i }}, {{ end }}{{ $field.Name }}{{ end }}):
+// a list that has to know one of them for every row reads the view's sort-filter query
+// (SortFilterSubquery).
+func ({{ .Resource.Name }}) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{
+	{{- range $field := .Resource.SortFilterQueryFields }}
+		"{{ $field.Name }}",
+	{{- end }}
+	}
+}
+{{- end }}
 {{- if .Resource.RecordedNames }}
 
 // RecordedNames names the rows a change record of the resource keeps the name of:
@@ -4756,6 +4769,9 @@ const resourceMap = defineResourceMap({
     {{- if $resource.Feature }}
     feature: '{{ $resource.Feature.Name }}',
     {{- end }}
+    {{- if $resource.AccountBinding }}
+    belongsToAccount: true,
+    {{- end }}
     {{- if $resource.IsConsolidated }}
     consolidatedRoute: '{{ $consolidatedRoute }}',
     {{- end }}
@@ -5574,6 +5590,9 @@ func Collection() *resource.GeneratedCollection {
 				{{- end }}
 				{{- with .Domain }}
 				Domain: &resource.DomainBindingData{Column: "{{ .Column }}"{{ BindingHops .Path }}},
+				{{- end }}
+				{{- with .Account }}
+				Account: &resource.AccountBindingData{Column: "{{ .Column }}", Auth: "{{ .Auth }}"},
 				{{- end }}
 				{{- with .SubjectSets }}
 				SubjectSets: []resource.SubjectBindingData{

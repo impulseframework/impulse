@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
+import { here } from '@impulseframework/resource-angular/auth-frame';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
 import { Resource, RESOURCE_DOMAIN } from '@impulseframework/resource-angular/types';
 import { filter } from 'rxjs';
@@ -64,17 +65,30 @@ export type PageRouteResolver = (route: string) => string;
  * parameter when no tenant is known is refused, naming the route and the parameter:
  * the link cannot be drawn.
  *
+ * A route that starts with `here` is the page of a table whose rows each belong to one
+ * account, a page every place has, and the rest of the route is resolved into the place
+ * the person is in: the rest alone on an API that declares no domain route; refused,
+ * naming the rest, where the rest names the tenant parameter, whether or not a tenant is
+ * known, since such a page cannot be drawn in every place; under the tenant's segment
+ * (the descriptor's `domainRoute.segment`, then the tenant) where a tenant is known, as
+ * above; else the rest alone, outside every tenant.
+ *
  * Call it in an injection context (a component's field initializer). The resolver
  * reads the last navigation, so one read in a computed follows the URL: a navigation
  * that changes the tenant re-resolves the links.
  */
 export function pageRouteResolver(): PageRouteResolver {
-  const param = inject(RESOURCE_CLIENT).descriptor.domainRoute?.param;
+  const domainRoute = inject(RESOURCE_CLIENT).descriptor.domainRoute;
+  const param = domainRoute?.param;
   const activatedRoute = inject(ActivatedRoute);
   const domain = inject(RESOURCE_DOMAIN);
   const navigated = toSignal(inject(Router).events.pipe(filter((event) => event instanceof NavigationEnd)));
 
   return (route: string): string => {
+    const [first, ...rest] = route.split('/');
+    if (first === here) {
+      return inThePlace(rest);
+    }
     if (!param) {
       return route;
     }
@@ -92,6 +106,23 @@ export function pageRouteResolver(): PageRouteResolver {
     }
     return segments.map((segment) => (segment === marker ? tenant : segment)).join('/');
   };
+
+  /** The rest of a route under `here`, in the place the person is in. */
+  function inThePlace(rest: readonly string[]): string {
+    const path = rest.join('/');
+    if (!domainRoute) {
+      return path;
+    }
+    const marker = `:${domainRoute.param}`;
+    if (rest.includes(marker)) {
+      throw new Error(
+        `${path}: the route names the tenant parameter ${marker}, and it is the route of the page of a table whose rows each belong to one account, a page every place has. Set routeData.route in the page's config to a path with no tenant parameter, or leave it out.`,
+      );
+    }
+    navigated();
+    const tenant = routeParam(activatedRoute.snapshot, domainRoute.param) ?? domain();
+    return tenant ? [domainRoute.segment, tenant, path].join('/') : path;
+  }
 }
 
 /**

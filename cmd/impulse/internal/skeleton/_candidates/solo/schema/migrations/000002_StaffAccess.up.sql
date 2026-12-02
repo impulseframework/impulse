@@ -120,3 +120,11 @@ CREATE TABLE StaffDomainUsers (
 ) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
 
 CREATE INDEX StaffDomainUsersByGroupId ON StaffDomainUsers (GroupId, UserId);
+
+CREATE TABLE StaffPolicyChanges (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+  CONSTRAINT StaffPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId);

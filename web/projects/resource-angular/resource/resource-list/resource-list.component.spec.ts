@@ -18,6 +18,7 @@ import {
   TransportResponse,
 } from '@impulseframework/resource';
 import { scriptedTransport, ScriptedTransport } from '@impulseframework/resource/testing';
+import { here } from '@impulseframework/resource-angular/auth-frame';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { AppGridComponent, ColumnFilter } from '@impulseframework/resource-angular/grid';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
@@ -2836,6 +2837,122 @@ describe('ResourceListComponent', () => {
       expect(shipsRequests()).toEqual([shipsUrl, narrowedUrl]);
       expect(fixture.componentInstance.columns().map((col) => col.id)).toEqual(['name']);
     });
+  });
+
+  describe('draws the View column of a page every place has in the place the person is in', () => {
+    // The page of a table whose rows each belong to one account is one every place has:
+    // resourceRoutes registered it under `here`, so the list opens its rows in the tenant
+    // the page is open in, or outside every tenant where none is. The page's own list is
+    // handed `isRootList` as undefined by a router that binds inputs
+    // (withComponentInputBinding), and opens its rows on the page's own route; any other
+    // list holding the table opens them on the registered page. Both stay in the place.
+    const logbook = 'LogbookEntries' as Resource;
+    const logbookMetas: Record<string, ResourceMeta> = {
+      ...metas,
+      [logbook]: {
+        route: 'logbook-entries',
+        fields: [field('id', { primaryKey: { ordinalPosition: 0 } }), field('title')],
+        belongsToAccount: true,
+      } as ResourceMeta,
+    };
+    const logbookDescriptor: ApiDescriptor = {
+      ...descriptor,
+      domainRoute: { segment: 'sectors', param: 'sectorID' },
+      resources: {
+        ...descriptor.resources,
+        [logbook]: {
+          resource: logbook,
+          property: 'logbookEntries',
+          route: 'logbook-entries',
+          scope: 'global',
+          consolidated: false,
+          keys: ['id'],
+          operations: ['list', 'read'],
+          page: { default: 25, max: 200 },
+        },
+      },
+    };
+    const server = (request: TransportRequest): TransportResponse => {
+      const url = new URL(request.url, 'http://logbook.test');
+      if (url.pathname === '/api/permission-digest') {
+        return {
+          status: 200,
+          body: { [logbook]: { List: 'granted', Read: 'granted' }, [`${logbook}.title`]: { List: 'granted' } },
+        };
+      }
+      if (url.pathname === '/api/logbook-entries') {
+        return { status: 200, body: [{ id: 'e-1', title: 'Day one' }], headers: { 'total-count': '1' } };
+      }
+      return { status: 404, body: { message: `unscripted ${request.url}` } };
+    };
+
+    const cases: { name: string; params: Record<string, string>; domain: Domain | undefined; want: string }[] = [
+      {
+        name: "inside the route's tenant",
+        params: { sectorID: 'anvil' },
+        domain: undefined,
+        want: 'sectors/anvil/logbook-entries',
+      },
+      {
+        name: 'inside the selected tenant',
+        params: {},
+        domain: 'forge' as Domain,
+        want: 'sectors/forge/logbook-entries',
+      },
+      { name: 'outside every tenant', params: {}, domain: undefined, want: 'logbook-entries' },
+    ];
+
+    const lists: { name: string; isRootList: boolean | undefined }[] = [
+      { name: 'the list a page holds', isRootList: true },
+      { name: "the page's own list, as a router that binds inputs opens it", isRootList: undefined },
+    ];
+
+    for (const list of lists) {
+      for (const tt of cases) {
+        it(`links each row of ${list.name} ${tt.name}`, async () => {
+          registerResourcePage(logbook, `${here}/logbook-entries`);
+          registerRowPage(logbook, `${here}/logbook-entries`);
+          const config = listViewConfig({
+            elements: [],
+            primaryResource: logbook,
+            listColumns: [{ id: 'title' as FieldName }],
+          });
+          transport = scriptedTransport(server);
+          await TestBed.configureTestingModule({
+            imports: [ResourceListComponent],
+            providers: [
+              provideResourceTesting({
+                transport,
+                client: (t) => createClient(logbookDescriptor, { baseUrl: '/api', transport: t }),
+              }),
+              { provide: RESOURCE_META, useValue: (resource: Resource): ResourceMeta => logbookMetas[resource] },
+              { provide: RESOURCE_DOMAIN, useValue: signal<Domain | undefined>(tt.domain) },
+              {
+                provide: ActivatedRoute,
+                useValue: {
+                  snapshot: {
+                    data: { config: rootConfig({ parentConfig: config }) },
+                    params: tt.params,
+                    queryParams: {},
+                  },
+                },
+              },
+            ],
+          }).compileComponents();
+          await TestBed.inject<ClientBase>(RESOURCE_CLIENT).permissions.loadDigest();
+          fixture = TestBed.createComponent(ResourceListComponent);
+          fixture.componentRef.setInput('compoundResourceComponent', CompoundResourceComponent);
+          fixture.componentRef.setInput('resourceConfig', config);
+          fixture.componentRef.setInput('isRootList', list.isRootList);
+          fixture.detectChanges();
+          await settle();
+          const view = fixture.componentInstance.columns().find((col) => col.id === 'view');
+          expect(view?.buttonConfig?.viewRoute).toBe(tt.want);
+          const link = (fixture.nativeElement as HTMLElement).querySelector('td.action-col a');
+          expect(link?.getAttribute('href')).toBe(`/${tt.want}/e-1`);
+        });
+      }
+    }
   });
 
   describe("draws the View column under the page's tenant", () => {

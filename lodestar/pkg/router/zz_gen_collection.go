@@ -2384,7 +2384,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "CrewSignInMethods",
@@ -2660,6 +2660,26 @@ func Collection() *resource.GeneratedCollection {
 				Name:        "IssueBulletin",
 				Scope:       accesstypes.GlobalPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
+			},
+			{
+				Name:        "LogbookEntries",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.Delete, accesstypes.List, accesstypes.Read, accesstypes.Update},
+				Tags: []resource.TagData{
+					{Name: "continuesId", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+					{Name: "entry", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+					{Name: "id"},
+					{Name: "title", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "writtenOn", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "held_account", Column: "UserId", Type: "string"},
+				},
+				Account:      &resource.AccountBindingData{Column: "UserId", Auth: "crew"},
+				Order:        []accesstypes.Tag{"writtenOn"},
+				QueryKeys:    []accesstypes.Tag{"userId"},
+				RequiredTags: []accesstypes.Tag{"entry", "title", "writtenOn"},
 			},
 			{
 				Name:        "MakeCrewInviteOnly",
@@ -2996,7 +3016,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "MembersSignInMethods",

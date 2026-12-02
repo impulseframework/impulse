@@ -1932,7 +1932,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "MembersSignInMethods",
@@ -2801,7 +2801,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "StaffSignInMethods",
@@ -3040,6 +3040,10 @@ func Collection() *resource.GeneratedCollection {
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
 				Classes:     []accesstypes.ActionClass{ClassAccess},
 			},
+		},
+		RecordRoleStores: []resource.RecordRoleStoreData{
+			{Auth: "members", UserRoles: "MembersRecordUserRoles", GroupRoles: "MembersRecordGroupRoles", GroupSet: "membersGroups", GroupMembers: "MembersGroupMembers", Groups: "MembersGroups"},
+			{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "staffGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"},
 		},
 	})
 }

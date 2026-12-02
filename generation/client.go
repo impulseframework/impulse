@@ -59,6 +59,12 @@ type client struct {
 	// instance, for the resource run and for every TypeScript target alike.
 	identityTree packageDir
 	identity     []*identityInstance
+	// authStores are where each auth the program declares on an outlet keeps its groups
+	// and the roles held on records (readAuthStores), read once a run, whether or not it
+	// generates the auth's management: a who: may name the set of a person's groups of
+	// any of them, and the columns that name a group are found by it (nameGroupColumns),
+	// in every extraction of the run, a TypeScript target's among them.
+	authStores []resource.RecordRoleStoreData
 	// imports are the import paths WithImports names beyond what the run derives: the
 	// escape hatch, each use of it a generator gap.
 	imports []string

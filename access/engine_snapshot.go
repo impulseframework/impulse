@@ -2,12 +2,14 @@ package access
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/access/internal/policy"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/internal/freshness"
 )
@@ -18,7 +20,7 @@ const (
 	// defaultHeartbeatInterval bounds cross-instance staleness: a check is
 	// never answered from a snapshot whose store read began longer ago than
 	// this, and the loop re-reads the policy store on every tick of it,
-	// recompiling only when the content hash changed. A ChangeSignal is the
+	// recompiling only when a place's changed row moved. A ChangeSignal is the
 	// intended propagation path and delivers changes in near-realtime; the
 	// interval is the bound for a broken or absent signal, so it is long.
 	defaultHeartbeatInterval = time.Minute
@@ -544,18 +546,20 @@ func (s *snapshotEngine) windowAt(current *snapshot, at time.Time) (*snapshot, e
 	s.windowMu.Lock()
 	defer s.windowMu.Unlock()
 
-	if len(s.windows) > 0 && s.windows[0].recordsHash != current.recordsHash {
-		// The windows were compiled from records the engine has moved on from.
+	if len(s.windows) > 0 && s.windows[0].source != current.source {
+		// The windows were compiled from rows the engine has moved on from.
 		s.windows = nil
 	}
 	window := s.keptWindow(at)
 	if window == nil {
-		compiled, _, err := newSnapshotAt(current.timed, s.defaults, s.collection, current.loadedAt, at)
+		compiled, findings, err := newSnapshotAt(current.source.records(), s.defaults, s.collection, current.loadedAt, at)
 		if err != nil {
 			return nil, errors.Wrap(err, "newSnapshotAt()")
 		}
-		// The window is compiled from the current snapshot's records, so the
+		// The window is compiled from the current snapshot's rows, so the
 		// same people administer the same tenants in the same periods.
+		compiled.source = current.source
+		compiled.findings = findings
 		compiled.administrators = current.administrators
 		if len(s.windows) == maxWindows {
 			s.windows = slices.Delete(s.windows, 0, 1)
@@ -611,35 +615,70 @@ func (s *snapshotEngine) currentSnapshot() (*snapshot, error) {
 	return nil, errors.Wrap(err, "freshness.Gate.Freshen()")
 }
 
-// reload reads the policy store and swaps in a freshly compiled snapshot when
-// its content changed. It is the read fresh makes, one at a time, under the
-// engine's own context with the engine's timeout.
+// reload reads what changed in the policy store since the rows the current
+// snapshot was compiled from, and swaps in a snapshot compiled from the rows held
+// with the places that moved read again. The first read is the whole store; a read
+// that finds no place moved leaves the snapshot as it is. It is the read fresh
+// makes, one at a time, under the engine's own context with the engine's timeout.
 func (s *snapshotEngine) reload(ctx context.Context) error {
-	records, err := s.store.ReadPolicy(ctx)
-	if err != nil {
-		return errors.Wrap(err, "access.Store.ReadPolicy()")
+	cur := s.snap.Load()
+	var held map[accesstypes.PolicyScope]time.Time
+	if cur != nil {
+		held = cur.source.changed
 	}
-
-	if cur := s.snap.Load(); cur != nil && cur.recordsHash == records.Hash() {
-		// The store holds what the snapshot was compiled from: the snapshot
-		// stays, and fresh records that it was read again.
+	changes, err := s.store.ReadPolicyChanges(ctx, held)
+	if err != nil {
+		return errors.Wrap(err, "access.Store.ReadPolicyChanges()")
+	}
+	if cur != nil && !changes.Whole && len(changes.Places) == 0 {
+		// No place's changed row moved: the store holds what the snapshot was
+		// compiled from. The snapshot stays, and fresh records that it was read
+		// again.
 		return nil
 	}
 
-	snap, findings, err := newSnapshot(records, s.defaults, s.collection, s.clock())
-	if err != nil {
-		return errors.Wrap(err, "newSnapshot()")
+	source := newPolicySource(changes)
+	if cur != nil {
+		source = cur.source.with(changes)
 	}
-	snap.administrators = compileTenantAdministrators(records, s.tenantAdministrators)
+	now := s.clock()
+	snap, err := s.compiled(cur, source, changes, now)
+	if err != nil {
+		return err
+	}
 	s.snap.Store(snap)
 	s.readyOnce.Do(func() { close(s.ready) })
 
 	// What the store holds that this release cannot use as written is
-	// reported once per compiled snapshot: an unchanged store does not
-	// recompile, so a persistent finding is not reported on every heartbeat.
-	for _, f := range findings {
+	// reported once per compiled snapshot, every finding that stands: an
+	// unchanged store does not recompile, so a persistent finding is not
+	// reported on every heartbeat.
+	for _, f := range snap.findings {
 		s.onError(f)
 	}
 
 	return nil
+}
+
+// compiled answers the snapshot of source at now. After a read that answered some places,
+// the current snapshot is compiled again for those places alone (snapshot.rebuilt); where
+// that cannot be, and after a whole read, the whole snapshot is compiled from the rows in
+// memory.
+func (s *snapshotEngine) compiled(cur *snapshot, source *policySource, changes *policy.Changes, now time.Time) (*snapshot, error) {
+	if cur != nil && !changes.Whole {
+		moved := slices.SortedFunc(maps.Keys(changes.Places), policy.CompareScopes)
+		if snap, ok := cur.rebuilt(source, moved, s.defaults, s.collection, s.tenantAdministrators, now); ok {
+			return snap, nil
+		}
+	}
+	records := source.records()
+	snap, findings, err := newSnapshotAt(records, s.defaults, s.collection, now, now)
+	if err != nil {
+		return nil, errors.Wrap(err, "newSnapshotAt()")
+	}
+	snap.source = source
+	snap.findings = findings
+	snap.administrators = compileTenantAdministrators(records, s.tenantAdministrators)
+
+	return snap, nil
 }

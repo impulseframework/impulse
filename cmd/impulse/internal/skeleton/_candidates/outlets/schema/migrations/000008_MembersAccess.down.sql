@@ -1,3 +1,5 @@
+DROP TABLE MembersPolicyChanges;
+
 DROP INDEX MembersDomainUsersByGroupId;
 
 DROP TABLE MembersDomainUsers;

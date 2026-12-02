@@ -21,17 +21,18 @@ import (
 // the outlet's auth: the resources its hand-written TypeScript takes from the generated
 // constants (Resources.<Name>) are ones its generated client exports, the pages it asks
 // the library for of an auth's generated management (identityRoutes, identityPages,
-// identityMenuPages) are of an auth and a side its generated API description carries,
-// and the XSRF cookie its HttpClient echoes (withXsrfConfiguration) is the one the
-// outlet's auth issues. A site's
-// browser application starts as a copy of the console's, bound to the console's auth;
-// when another auth is bound to the site's outlet the generated client describes that
-// auth instead, so every stale resource name fails the browser's own build (TS2339),
-// which no Go build or check sees, a request for the pages of an auth the description
-// does not carry is refused by the library when the application loads, which no build
-// sees at all, and a stale cookie has the server refuse every mutating request. impulse
-// add auth rewrites the routes and the cookie in the sites layout, and this check holds
-// the result.
+// identityMenuPages) are of an auth and a side its generated API description carries, and
+// the library's tenant pages (tenantsRoute, tenantsPage, inviteTenantAction,
+// tenantSignInRoute, tenantSignInPage), which name no side, are of an auth it carries, and
+// the XSRF cookie its HttpClient echoes (withXsrfConfiguration) is the one the outlet's
+// auth issues. A site's browser application starts as a copy of the console's, bound to
+// the console's auth; when another auth is bound to the site's outlet the generated client
+// describes that auth instead, so every stale resource name fails the browser's own build
+// (TS2339), which no Go build or check sees, a request for the pages of an auth the
+// description does not carry is refused by the library when the application loads, which
+// no build sees at all, and a stale cookie has the server refuse every mutating request.
+// impulse add auth rewrites the routes and the cookie in the sites layout, and this check
+// holds the result.
 type webWired struct{}
 
 func (webWired) Name() string {
@@ -73,7 +74,7 @@ const (
 
 var (
 	// identityCallRE finds a request for the pages of an auth's generated management.
-	identityCallRE = regexp.MustCompile(`\b(identityRoutes|identityPages|identityMenuPages)\(`)
+	identityCallRE = regexp.MustCompile(`\b(identityRoutes|identityPages|identityMenuPages|tenantsRoute|tenantsPage|inviteTenantAction|tenantSignInRoute|tenantSignInPage)\(`)
 	// pageAuthRE and pageScopeRE find the auth and the side a request or an entry names.
 	pageAuthRE  = regexp.MustCompile(`\bauth:\s*'([^']*)'`)
 	pageScopeRE = regexp.MustCompile(`\bscope:\s*'([^']*)'`)
@@ -490,10 +491,12 @@ func webUses(a *app.App, source string) (uses, cookies []webUse, pages []pageUse
 }
 
 // pageUses finds one file's requests for the pages of an auth's generated management:
-// the calls of identityRoutes, identityPages and identityMenuPages that name their auth
-// as a literal, each read through its closing parenthesis, since a formatter lays a long
-// one over several lines. A call in a comment is no request, and one that names its auth by a variable
-// is not read.
+// the calls of identityRoutes, identityPages and identityMenuPages, and of the tenant pages
+// (tenantsRoute, tenantsPage, inviteTenantAction, tenantSignInRoute, tenantSignInPage),
+// that name their auth as a literal, each read through its closing parenthesis, since a
+// formatter lays a long one over several lines. A tenant page names no side, so it is held
+// to its auth alone. A call in a comment is no request, and one that names its auth by a
+// variable is not read.
 func pageUses(rel, text string) []pageUse {
 	var uses []pageUse
 	for _, m := range identityCallRE.FindAllStringSubmatchIndex(text, -1) {
@@ -584,5 +587,5 @@ func sortUses(uses []webUse) {
 
 // Meaning explains the invariant for the brief.
 func (webWired) Meaning() string {
-	return "A browser application is bound to the auth of the outlet it is served from. Its routes ask the library for the pages of that auth's generated management by the auth's name (`...identityRoutes(apiDescriptor, resourceMeta, { auth: '<Auth>', scope: 'global' })`, and `scope: 'domain'` for a tenant's side): the library builds them from the generated API description (`zz_gen_api.ts`, its `identity` entries), and refuses a request for an auth or a side the description does not carry when the application loads, which no build sees. A page of the application's own names resources from the generated constants (`Resources.<Name>`), and a name the client does not export fails the browser's build (TS2339). Its HttpClient names the auth's XSRF cookie (`withXsrfConfiguration({ cookieName: '<auth>-xsrf' })`, the `XSRFCookie` of `pkg/auth/<auth>`), since the browser echoes the cookie in `X-XSRF-TOKEN` and the server verifies the echo. A site's browser application starts as a copy of the console's, bound to the console's auth; once the site's outlet is bound to another auth (`generation.Auth(...)` on its declaration), the generated client describes that auth instead, so each stale name fails the build, a stale request for pages fails at load, and the stale cookie has the server refuse every mutating request. `impulse add auth --outlet <site>` rewrites the routes and the cookie in the sites layout; each line under the check names a file still bound to the old auth, what it carries, and what to write."
+	return "A browser application is bound to the auth of the outlet it is served from. Its routes ask the library for the pages of that auth's generated management by the auth's name (`...identityRoutes(apiDescriptor, resourceMeta, { auth: '<Auth>', scope: 'global' })`, and `scope: 'domain'` for a tenant's side): the library builds them from the generated API description (`zz_gen_api.ts`, its `identity` entries), and refuses a request for an auth or a side the description does not carry when the application loads, which no build sees. The library's tenant pages are asked for and held the same way, by their auth alone: the tenants page and the invitation of a tenant (`tenantsRoute`, `tenantsPage`, `inviteTenantAction`) and a tenant's Sign-in settings (`tenantSignInRoute`, `tenantSignInPage`), each naming `{ auth: '<Auth>' }`. A page of the application's own names resources from the generated constants (`Resources.<Name>`), and a name the client does not export fails the browser's build (TS2339). Its HttpClient names the auth's XSRF cookie (`withXsrfConfiguration({ cookieName: '<auth>-xsrf' })`, the `XSRFCookie` of `pkg/auth/<auth>`), since the browser echoes the cookie in `X-XSRF-TOKEN` and the server verifies the echo. A site's browser application starts as a copy of the console's, bound to the console's auth; once the site's outlet is bound to another auth (`generation.Auth(...)` on its declaration), the generated client describes that auth instead, so each stale name fails the build, a stale request for pages fails at load, and the stale cookie has the server refuse every mutating request. `impulse add auth --outlet <site>` rewrites the routes and the cookie in the sites layout; each line under the check names a file still bound to the old auth, what it carries, and what to write."
 }

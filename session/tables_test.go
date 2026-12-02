@@ -135,6 +135,77 @@ func TestAuditRecordsSchema(t *testing.T) {
 	}
 }
 
+// TestSessionsByLastUseSchema holds the two auth sets' indexes of the sessions by last use
+// to one index: the PostgreSQL statement is the Spanner one with each column's name in
+// double quotes, and its key names the id after the Spanner key's columns, as Spanner adds
+// a table's key to every index by itself.
+func TestSessionsByLastUseSchema(t *testing.T) {
+	t.Parallel()
+
+	spannerStatement := onlyStatement(t, filepath.Join("schema", "spanner", "auth", "migrations", "000001_Auth.up.sql"), "CREATE INDEX SessionsByUpdatedAt ")
+	postgresStatement := onlyStatement(t, filepath.Join("schema", "postgresql", "auth", "migrations", "000001_Auth.up.sql"), `CREATE INDEX "Sessions_UpdatedAt_idx" `)
+
+	spannerKey, spannerStored := indexColumns(t, spannerStatement, " ON Sessions(", ") STORING (")
+	postgresKey, postgresIncluded := indexColumns(t, postgresStatement, ` ON "Sessions" USING btree (`, ") INCLUDE (")
+
+	if want := quotedColumns(spannerKey) + `, "Id"`; postgresKey != want {
+		t.Errorf(`the PostgreSQL index of the sessions by last use has the key %s, want %s: the Spanner key's columns and then "Id", which Spanner adds by itself`, postgresKey, want)
+	}
+	if want := quotedColumns(spannerStored); postgresIncluded != want {
+		t.Errorf("the PostgreSQL index of the sessions by last use includes %s, want %s: the columns the Spanner index stores, in its order", postgresIncluded, want)
+	}
+}
+
+// onlyStatement answers the one statement of a migration file that begins with prefix.
+func onlyStatement(t *testing.T, file, prefix string) string {
+	t.Helper()
+
+	var found []string
+	for _, statement := range migrationStatements(t, file) {
+		if strings.HasPrefix(statement, prefix) {
+			found = append(found, statement)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%s holds %d statements that begin %q, want 1", file, len(found), prefix)
+	}
+
+	return found[0]
+}
+
+// indexColumns answers an index statement's key, the text between on and carried, and the
+// columns the index carries, the text between carried and the statement's closing
+// parenthesis.
+func indexColumns(t *testing.T, statement, on, carried string) (key, stored string) {
+	t.Helper()
+
+	_, columns, ok := strings.Cut(statement, on)
+	if !ok {
+		t.Fatalf("%s is not on %q", statement, strings.TrimSpace(on))
+	}
+	key, stored, ok = strings.Cut(columns, carried)
+	if !ok || !strings.HasSuffix(stored, ")") {
+		t.Fatalf("%s does not end in %q, the columns it carries and a closing parenthesis", statement, carried)
+	}
+
+	return key, strings.TrimSuffix(stored, ")")
+}
+
+// quotedColumns answers a list of an index's columns with each column's name in double
+// quotes, as PostgreSQL's statements name them, and a direction after a name as it is.
+func quotedColumns(list string) string {
+	columns := strings.Split(list, ", ")
+	for i, column := range columns {
+		name, direction, ok := strings.Cut(column, " ")
+		columns[i] = `"` + name + `"`
+		if ok {
+			columns[i] += " " + direction
+		}
+	}
+
+	return strings.Join(columns, ", ")
+}
+
 // migrationStatements answers the statements of a migration file, each without its
 // semicolon: its comment lines, its blank lines and a transaction's BEGIN and COMMIT left
 // out.

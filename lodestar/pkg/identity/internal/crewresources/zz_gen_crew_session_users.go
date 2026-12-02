@@ -13,6 +13,7 @@ import (
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/eventsource"
+	"github.com/impulseframework/impulse/lodestar/pkg/resources"
 	"github.com/impulseframework/impulse/resource"
 )
 
@@ -22,6 +23,50 @@ func (CrewSessionUser) Resource() accesstypes.Resource {
 
 func (CrewSessionUser) DefaultConfig() resource.Config {
 	return defaultConfig()
+}
+
+// DeleteTree describes what a delete of a CrewSessionUser takes with it and what refuses
+// it: the library's own kinds, and the application's records that name the
+// CrewSessionUser, taken where their column says so (@deletedWith) and refusing its delete
+// where it does not. The kinds taken are in the order their rows are deleted, deepest
+// first, each with its ways up to the CrewSessionUser and what the delete of one of its
+// rows costs.
+func (CrewSessionUser) DeleteTree() *resource.DeleteTree {
+	return &resource.DeleteTree{
+		Record: "CrewSessionUsers",
+		Words:  resource.DeleteWords{One: "account", Many: "accounts"},
+		Key:    []string{"Id"},
+		Cost:   resource.DeleteCost{IndexEntries: 3, Files: 0},
+		Taken: []resource.DeleteKind{
+			{
+				Resource: "LogbookEntries",
+				Words:    resource.DeleteWords{One: "logbook entry", Many: "logbook entries"},
+				Key:      []string{"Id"},
+				Cost:     resource.DeleteCost{IndexEntries: 2, Files: 0},
+				Paths: []resource.DeletePath{
+					{
+						{Columns: []string{"UserId"}, Table: "CrewSessionUsers", References: []string{"Id"}},
+					},
+				},
+				Own:  true,
+				Rows: resources.LogbookEntryTakenRows(),
+			},
+		},
+		Under: []resource.DeleteKind{
+			{
+				Resource: "LogbookEntries",
+				Words:    resource.DeleteWords{One: "logbook entry", Many: "logbook entries"},
+				Key:      []string{"Id"},
+				Cost:     resource.DeleteCost{IndexEntries: 2, Files: 0},
+				Paths: []resource.DeletePath{
+					{
+						{Columns: []string{"UserId"}, Table: "CrewSessionUsers", References: []string{"Id"}},
+					},
+				},
+				AsCaller: true,
+			},
+		},
+	}
 }
 
 // crewSessionUserRead mirrors the wire shape the resource routes list

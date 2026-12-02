@@ -88,7 +88,9 @@ func (r *resourceInfo) TakenRowsLiteral() string {
 // known: an auth's group and its account record (libraryDeleteTree). It first holds each
 // column that says a row goes with what it names (@deletedWith) to the schema
 // (deletedWithStep), and refuses every one that names no group and no account of an
-// auth's. The application's records are the run's table-backed resources of no auth's
+// auth's; a column that names the account each row of its table belongs to
+// (@belongsToAccount) is held to an account of an auth's (accountStep), which names the
+// table's auth. The application's records are the run's table-backed resources of no auth's
 // that are no view and have a table in the schema. An account's description names the
 // application's tenant record, where it has one, for its sentences (resource.DeleteTenants).
 func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo) error {
@@ -115,32 +117,9 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 		}
 	}
 
-	// marked holds, by the library record's table, each record's steps up to it from the
-	// columns that say its row goes with that record, by the record's table.
-	marked := make(map[string]map[string][]deleteLink)
-	var errs []error
-	for _, res := range records {
-		for _, field := range res.Fields {
-			if !field.deletedWith {
-				continue
-			}
-			step, err := r.deletedWithStep(res, field, application, library)
-			if err != nil {
-				errs = append(errs, err)
-
-				continue
-			}
-			if marked[step.Table] == nil {
-				marked[step.Table] = make(map[string][]deleteLink)
-			}
-			table := r.pluralize(res.Name())
-			if !slices.ContainsFunc(marked[step.Table][table], step.equal) {
-				marked[step.Table][table] = append(marked[step.Table][table], step)
-			}
-		}
-	}
-	if len(errs) > 0 {
-		return errors.Wrapf(errors.Join(errs...), "@%s annotation error", deletedWithKeyword)
+	marked, err := r.markLibrarySteps(records, application, library)
+	if err != nil {
+		return err
 	}
 
 	var tenants *resource.DeleteTenants
@@ -164,6 +143,64 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 	return nil
 }
 
+// markLibrarySteps answers, by the library record's table, each record's steps up to it
+// from the columns that say its row goes with that record, by the record's table: each
+// column that says @deletedWith (deletedWithStep), and the column that names the account
+// each row belongs to (@belongsToAccount), held to the schema in its own sentences
+// (accountStep). It refuses every column it cannot hold, each annotation's refusals under
+// its own name.
+func (r *resourceGenerator) markLibrarySteps(records []*resourceInfo, application, library map[string]*resourceInfo) (map[string]map[string][]deleteLink, error) {
+	marked := make(map[string]map[string][]deleteLink)
+	var errs, accountErrs []error
+	for _, res := range records {
+		for _, field := range res.Fields {
+			if !field.deletedWith {
+				continue
+			}
+			if field.IsAccountKey {
+				step, err := r.accountStep(res, field, library)
+				if err != nil {
+					accountErrs = append(accountErrs, err)
+
+					continue
+				}
+				markStep(marked, step, r.pluralize(res.Name()))
+
+				continue
+			}
+			step, err := r.deletedWithStep(res, field, application, library)
+			if err != nil {
+				errs = append(errs, err)
+
+				continue
+			}
+			markStep(marked, step, r.pluralize(res.Name()))
+		}
+	}
+	switch {
+	case len(errs) > 0 && len(accountErrs) > 0:
+		return nil, errors.Wrapf(errors.Join(append(errs, accountErrs...)...), "@%s and @%s annotation error", deletedWithKeyword, belongsToAccountKeyword)
+	case len(errs) > 0:
+		return nil, errors.Wrapf(errors.Join(errs...), "@%s annotation error", deletedWithKeyword)
+	case len(accountErrs) > 0:
+		return nil, errors.Wrapf(errors.Join(accountErrs...), "@%s annotation error", belongsToAccountKeyword)
+	}
+
+	return marked, nil
+}
+
+// markStep records a column's step up to a record of an auth's (step.Table) from the
+// record's table, once: marked holds, by the library record's table, each record's steps
+// up to it, by the record's table.
+func markStep(marked map[string]map[string][]deleteLink, step deleteLink, table string) {
+	if marked[step.Table] == nil {
+		marked[step.Table] = make(map[string][]deleteLink)
+	}
+	if !slices.ContainsFunc(marked[step.Table][table], step.equal) {
+		marked[step.Table][table] = append(marked[step.Table][table], step)
+	}
+}
+
 // deletedWithStep holds a column that says a row of the record goes with what it names
 // (@deletedWith) to the schema, and answers the column's step up to the table it names:
 // the column is one the schema holds, alone, by a foreign key to the key of the groups
@@ -171,7 +208,11 @@ func (r *resourceGenerator) resolveLibraryDeleteTrees(resources []*resourceInfo)
 // refused first, whatever it names: a tenant is deleted by its own delete. A column the
 // schema holds to a record of the application's (the tenant record and a read-only table
 // each in a sentence of its own), a read-only table and any other column are refused,
-// each in a sentence that says what to write.
+// each in a sentence that says what to write. A column the schema holds to the groups
+// table of an auth whose management the run does not generate (an auth the program
+// serves, client.authStores, whose group record library does not hold) is refused in a
+// sentence of its own: the group is deleted by the site that generates the management,
+// and its delete takes only the records that site declares.
 func (c *client) deletedWithStep(res *resourceInfo, field *resourceField, application, library map[string]*resourceInfo) (deleteLink, error) {
 	if res.IsTenant {
 		return deleteLink{}, errors.Newf("@%s on %s.%s: %s is the tenant record, and a tenant is deleted by its own delete. Remove @%s.",
@@ -202,14 +243,39 @@ func (c *client) deletedWithStep(res *resourceInfo, field *resourceField, applic
 		return deleteLink{}, errors.Newf("@%s on %s.%s: %s is a read-only table (@%s): its rows are never deleted. Remove @%s.",
 			deletedWithKeyword, res.Name(), field.Name(), res.Name(), enumerateKeyword, deletedWithKeyword)
 	}
+	if foreignKey, _, ok := c.libraryForeignKey(table, column, library); ok {
+		return foreignKey.link(table), nil
+	}
 	for _, foreignKey := range table.ForeignKeys {
-		if _, ok := library[foreignKey.ReferencedTable]; ok && slices.Equal(foreignKey.Columns, []string{column}) && slices.Equal(foreignKey.ReferencedColumns, c.tableMap[foreignKey.ReferencedTable].keyColumns()) {
-			return foreignKey.link(table), nil
+		if _, ok := library[foreignKey.ReferencedTable]; ok || !slices.Contains(foreignKey.Columns, column) {
+			continue
+		}
+		for _, store := range c.authStores {
+			if store.Groups == "" || store.Groups != foreignKey.ReferencedTable {
+				continue
+			}
+
+			return deleteLink{}, errors.Newf("@%s on %s.%s: %s names a group of the auth %s, and this program does not generate the management of %s (GenerateIdentity). A group is deleted by the site that generates that management, and its delete takes rows only of the records that site declares, so nothing written here can make a row of %s go with the group. Remove @%s. To have the rows go with the group, declare %s in the site that generates the management of %s and put @%s on the column there; otherwise the group cannot be deleted while a row of %s names it.",
+				deletedWithKeyword, res.Name(), field.Name(), field.Name(), store.Auth, store.Auth, res.Name(), deletedWithKeyword, res.Name(), store.Auth, deletedWithKeyword, res.Name())
 		}
 	}
 
 	return deleteLink{}, errors.Newf("@%s on %s.%s: the schema holds %s to no group and no account of an auth by a foreign key. @%s goes on the column that names a group or an account of the library's; add the foreign key, or remove @%s.",
 		deletedWithKeyword, res.Name(), field.Name(), column, deletedWithKeyword, deletedWithKeyword)
+}
+
+// libraryForeignKey finds the foreign key by which the schema holds column, alone, to the
+// key of a record of an auth's that a column of the application's can name (library), and
+// that record. ok is false where the schema holds the column to none.
+func (c *client) libraryForeignKey(table *tableMetadata, column string, library map[string]*resourceInfo) (foreignKey *foreignKeyMeta, target *resourceInfo, ok bool) {
+	for i := range table.ForeignKeys {
+		foreignKey := &table.ForeignKeys[i]
+		if target, ok := library[foreignKey.ReferencedTable]; ok && slices.Equal(foreignKey.Columns, []string{column}) && slices.Equal(foreignKey.ReferencedColumns, c.tableMap[foreignKey.ReferencedTable].keyColumns()) {
+			return foreignKey, target, true
+		}
+	}
+
+	return nil, nil, false
 }
 
 // libraryDeleteTree writes the description of an auth's group or account record a second
@@ -234,9 +300,11 @@ func (c *client) deletedWithStep(res *resourceInfo, field *resourceField, applic
 // Kinds of one table from more than one record or column are one kind in a list, their
 // ways joined, each once. Every kind of the application's is checked as whoever asked for
 // the delete (AsCaller), but a kind an account's delete takes, which goes on the
-// permission to delete the account where it reaches (WithinReach); and a taken one is
-// deleted through the function its record's package declares for it (Package,
-// <Name>TakenRows). An account's description with a kind marked WithinReach names the
+// permission to delete the account where it reaches (WithinReach), and a kind of a table
+// whose rows each belong to one account, or under one by its @deleteCascade, taken from
+// such tables alone, which goes on the permission to delete the record with no reach
+// (Own); and a taken one is deleted through the function its record's package declares
+// for it (Package, <Name>TakenRows). An account's description with a kind marked WithinReach names the
 // tenants (tenants, nil where the application has no tenant record). RefusedBy is the
 // record's own, then the application's, by table. A record no record of the
 // application's names keeps the lists its first description has, and one with none has
@@ -261,12 +329,21 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 	account := record.isAccountRecord()
 	for _, kind := range taken {
 		kind.Package = pkg
-		if account {
+		res, ok := application[kind.Table]
+		// A table whose rows each belong to one account is never armed against a caller,
+		// whichever records its kind was joined from: its rows go on the permission to
+		// delete what they go with.
+		if ok && res.AccountBinding != nil {
+			kind.Own = true
+		}
+		switch {
+		case kind.Own:
+		case account:
 			kind.WithinReach = true
-		} else {
+		default:
 			kind.AsCaller = true
 		}
-		if res, ok := application[kind.Table]; ok {
+		if ok {
 			res.takenFromAnotherPackage = true
 		}
 	}
@@ -291,7 +368,7 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 		RefusedBy: slices.Concat(tree.RefusedBy, refusing),
 		Under:     under,
 	}
-	if account && len(taken) > 0 {
+	if account && slices.ContainsFunc(taken, func(kind *deleteKind) bool { return kind.WithinReach }) {
 		described.Tenants = tenants
 	}
 	record.DeleteTree = described
@@ -300,7 +377,8 @@ func (c *client) libraryDeleteTree(record *resourceInfo, resources, records []*r
 // applicationKinds is what the application's records that name a library record add to its
 // description, through the steps marked from each up to it: a marked record and the kinds
 // its own delete takes (@deleteCascade) are taken, the kinds that refuse its delete
-// refuse, and the kinds under a record with no @deleteCascade refuse.
+// refuse, and the kinds under a record with no @deleteCascade refuse. A taken kind is
+// marked Own where the marked record is a table whose rows each belong to one account.
 func (c *client) applicationKinds(records []*resourceInfo, marked, self map[string][]deleteLink) (taken, refusing []*deleteKind) {
 	for _, res := range records {
 		table := c.pluralize(res.Name())
@@ -314,6 +392,9 @@ func (c *client) applicationKinds(records []*resourceInfo, marked, self map[stri
 		}
 		own := c.deleteKindOf(res, paths)
 		own.Deletes, own.Rule = true, res.HasValidateDeleteType()
+		// A table whose rows each belong to one account goes on the permission to delete
+		// the record, and so does what its own delete takes.
+		own.Own = res.AccountBinding != nil
 		switch {
 		case res.deleteCascade != nil && res.DeleteTree != nil:
 			for _, kind := range res.DeleteTree.Taken {
@@ -322,7 +403,9 @@ func (c *client) applicationKinds(records []*resourceInfo, marked, self map[stri
 
 					continue
 				}
-				taken = addLibraryKind(taken, extendedKind(kind, steps))
+				extended := extendedKind(kind, steps)
+				extended.Own = own.Own
+				taken = addLibraryKind(taken, extended)
 			}
 			for _, kind := range res.DeleteTree.RefusedBy {
 				refusing = addLibraryKind(refusing, extendedKind(kind, steps))
@@ -357,12 +440,13 @@ func extendedKind(kind *deleteKind, steps []deleteLink) *deleteKind {
 
 // addLibraryKind adds a kind to a list of a group's or an account's description, joining
 // it to the kind of the same table where the list holds one: each way and each link to
-// itself once.
+// itself once, and Own where both are.
 func addLibraryKind(kinds []*deleteKind, kind *deleteKind) []*deleteKind {
 	i := slices.IndexFunc(kinds, func(k *deleteKind) bool { return k.Table == kind.Table })
 	if i < 0 {
 		return append(kinds, kind)
 	}
+	kinds[i].Own = kinds[i].Own && kind.Own
 	for _, path := range kind.Paths {
 		if !slices.ContainsFunc(kinds[i].Paths, func(way []deleteLink) bool { return slices.EqualFunc(way, path, deleteLink.equal) }) {
 			kinds[i].Paths = append(kinds[i].Paths, path)

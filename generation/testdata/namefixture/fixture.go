@@ -656,6 +656,52 @@ type (
 		RankName string       `spanner:"RankName"` // @enumerate(Ranks)
 	}
 
+	// Chart is a table whose rows each belong to one account, known by its title.
+	//
+	// @resource
+	Chart struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @belongsToAccount
+		SailorID impulse.UUID `spanner:"SailorId"`
+		// @name
+		Title string `spanner:"Title"`
+	}
+
+	// Sheet is an application's view over Chart, known by the chart's title.
+	//
+	// @virtual
+	Sheet struct {
+		ID impulse.UUID `spanner:"Id" index:"true"` // @primarykey
+		// @name
+		Title string `spanner:"Title"`
+	}
+
+	// Passage is a tenant's record pointing at a person's chart each way a field can: by a
+	// foreign key, by picking from a view over the table with the foreign key, and by
+	// picking the table itself with no foreign key; and at a kit, a table of nobody's.
+	//
+	// @resource
+	// @permissionScope(domain)
+	Passage struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @domain
+		BaseID       impulse.UUID `spanner:"BaseId"`
+		ChartID      impulse.UUID `spanner:"ChartId"`
+		SheetChartID impulse.UUID `spanner:"SheetChartId"` // @enumerate(Sheets)
+		LooseChartID impulse.UUID `spanner:"LooseChartId"` // @enumerate(Charts)
+		KitID        impulse.UUID `spanner:"KitId"`
+	}
+
+	// Bearing is a person's own record, which points at a person's chart.
+	//
+	// @resource
+	Bearing struct {
+		ID impulse.UUID `spanner:"Id"`
+		// @belongsToAccount
+		SailorID impulse.UUID `spanner:"SailorId"`
+		ChartID  impulse.UUID `spanner:"ChartId"`
+	}
+
 	// Dispatch is a method's request picking from each kind of source: the tenant record, a
 	// tenant's table, a table of no tenant, a tenant's view, a computed list of the whole
 	// application, a tenant's computed list, several rows of a tenant's table, an

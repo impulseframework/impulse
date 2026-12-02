@@ -131,6 +131,11 @@ CREATE INDEX CrewSessionsByUserId ON CrewSessions(UserId);
 
 CREATE INDEX CrewSessionsByProviderSessionId ON CrewSessions(ProviderSessionId);
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX CrewSessionsByUpdatedAt ON CrewSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
 ALTER TABLE CrewSessions ADD ROW DELETION POLICY (OLDER_THAN(UpdatedAt, INTERVAL 30 DAY));
@@ -301,6 +306,11 @@ CREATE INDEX MembersSessionsByUserId ON MembersSessions(UserId);
 
 CREATE INDEX MembersSessionsByProviderSessionId ON MembersSessions(ProviderSessionId);
 
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX MembersSessionsByUpdatedAt ON MembersSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
+
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
 ALTER TABLE MembersSessions ADD ROW DELETION POLICY (OLDER_THAN(UpdatedAt, INTERVAL 30 DAY));
@@ -404,6 +414,23 @@ CREATE UNIQUE INDEX PilotsByUserId ON Pilots(UserId);
 -- A list that shows a pilot by name (a squadron's roster, the commendations desk) is
 -- filtered by that name through this index.
 CREATE INDEX PilotsByDisplayName ON Pilots(DisplayName);
+
+CREATE TABLE LogbookEntries (
+  Id STRING(36) NOT NULL,
+  UserId STRING(36) NOT NULL,
+  WrittenOn DATE NOT NULL,
+  Title STRING(200) NOT NULL,
+  -- ContinuesId is the earlier entry this one continues. It has no foreign key on
+  -- purpose: an entry can be deleted while a later one still names it, and the later
+  -- entry's change history keeps the earlier one's title.
+  ContinuesId STRING(36),
+  Entry STRING(MAX) NOT NULL,
+
+  CONSTRAINT CK_LogbookEntries_Id CHECK (REGEXP_CONTAINS(Id, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
+  CONSTRAINT FK_LogbookEntries_UserId FOREIGN KEY (UserId) REFERENCES CrewSessionUsers(Id)
+) PRIMARY KEY (Id);
+
+CREATE INDEX LogbookEntriesByUserIdWrittenOn ON LogbookEntries(UserId, WrittenOn DESC);
 
 CREATE TABLE ClientContacts (
   Id STRING(36) NOT NULL,
@@ -957,6 +984,14 @@ CREATE TABLE CrewDomainUsers (
 
 CREATE INDEX CrewDomainUsersByGroupId ON CrewDomainUsers (GroupId, UserId);
 
+CREATE TABLE CrewPolicyChanges (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+  CONSTRAINT CrewPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId);
+
 CREATE TABLE MembersRoles (
   Kind STRING(16) NOT NULL,
   Axis STRING(128) NOT NULL,
@@ -1081,6 +1116,14 @@ CREATE TABLE MembersDomainUsers (
 ) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
 
 CREATE INDEX MembersDomainUsersByGroupId ON MembersDomainUsers (GroupId, UserId);
+
+CREATE TABLE MembersPolicyChanges (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+  CONSTRAINT MembersPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId);
 
 -- The delete tokens: one row for each delete a person was asked about and may go ahead
 -- with, written when the question passes and deleted with the record. The statements are

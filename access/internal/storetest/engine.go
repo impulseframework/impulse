@@ -50,6 +50,10 @@ var tenant1Request = accesstypes.DomainScope("tenant1")
 // it. A store whose client refuses a read under a transaction's context, or whose
 // database does not serve a read beside an open transaction, fails here: the read
 // fails or does not return, and the check answers from the snapshot before the change.
+//
+// Last, over a collection that marks a table whose rows each belong to one account, a
+// person the store holds no row for holds her own rows of it, and a global role the
+// store gives her settles it (runEngineAccountRecords).
 func RunEngine(t *testing.T, store access.Store, within Transaction) {
 	t.Helper()
 	ctx := t.Context()
@@ -69,6 +73,7 @@ func RunEngine(t *testing.T, store access.Store, within Transaction) {
 	t.Run("taken away on this instance", func(t *testing.T) { runEngineLocalWrite(t, store, within) })
 	t.Run("taken away on another instance and announced", func(t *testing.T) { runEngineHint(t, store, within) })
 	t.Run("taken away on another instance with nothing announced", func(t *testing.T) { runEngineBound(t, store, within) })
+	t.Run("every account holds its own rows", func(t *testing.T) { runEngineAccountRecords(t, store) })
 }
 
 // runEngineLocalWrite: a request of this instance takes the role away and commits; the
@@ -209,6 +214,19 @@ func (g *gatedStore) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	}
 
 	return records, nil
+}
+
+func (g *gatedStore) ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error) {
+	if g.turnAway.Load() {
+		return nil, errTurnedAway
+	}
+	g.reads.Add(1)
+	changes, err := g.Store.ReadPolicyChanges(ctx, held)
+	if err != nil {
+		return nil, errors.Wrap(err, "access.Store.ReadPolicyChanges()")
+	}
+
+	return changes, nil
 }
 
 // hintChannel is a change signal a test delivers hints on by hand: what an engine

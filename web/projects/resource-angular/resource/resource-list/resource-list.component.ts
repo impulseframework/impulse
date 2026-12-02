@@ -44,6 +44,7 @@ import {
   SortRule,
   withoutOrphanedCompanions,
 } from '@impulseframework/resource-angular/grid';
+import { here } from '@impulseframework/resource-angular/auth-frame';
 import { pageRouteResolver, resourcePageRoute, rowPageRoute } from '@impulseframework/resource-angular/resource-nav';
 import {
   Domain,
@@ -689,8 +690,10 @@ export class ResourceListComponent implements OnInit {
   /**
    * The page a row opens on, outside a list across tenants: the page's own row route for
    * the root list, else the target's page. Either is the page's route as its config wrote
-   * it, with the tenant put in where the route names the parameter. Read only while a row
-   * opens and the list is bound to a tenant.
+   * it, with the tenant put in where the route names the parameter. The page of a table
+   * whose rows each belong to one account is one every place has, so its own route is
+   * read under `here`, as resourceRoutes registered it, and a row opens in the place the
+   * person is in. Read only while a row opens and the list is bound to a tenant.
    */
   private viewColumnRoute = computed(() => {
     const target = this.rowTarget();
@@ -698,7 +701,11 @@ export class ResourceListComponent implements OnInit {
       return '';
     }
     const ownPage = this.viewRouteFallback() && this.isRootList() === undefined && !this.config().rowRoute;
-    return this.resolvePageRoute(ownPage ? this.viewRouteFallback() || '' : target.route);
+    if (!ownPage) {
+      return this.resolvePageRoute(target.route);
+    }
+    const route = this.viewRouteFallback() || '';
+    return this.resolvePageRoute(this.meta().belongsToAccount ? `${here}/${route}` : route);
   });
 
   /** Whether the digest left this page no column to ask for. */

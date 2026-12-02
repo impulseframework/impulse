@@ -165,6 +165,11 @@ type fakeStore struct {
 	fakeRecordTables
 	// failOn names a call that fails.
 	failOn string
+	// ownRows is what AccountOwnRows answers for the keys it is handed, nil answering
+	// nothing, as the generated store does where no table belongs to accounts; and
+	// holdingsRead counts the calls of TenantHoldings.
+	ownRows      func(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind
+	holdingsRead int
 
 	writes []string
 	// reads are the reads of the roles table.
@@ -403,6 +408,15 @@ func (f *fakeStore) DeleteUserWithTenant(_ context.Context, _ resource.ReadWrite
 	f.writes = append(f.writes, "delete user "+id.String()+" with its tenant")
 
 	return nil
+}
+
+// AccountOwnRows answers what ownRows answers for the keys, nothing where it is nil.
+func (f *fakeStore) AccountOwnRows(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind {
+	if f.ownRows == nil {
+		return nil
+	}
+
+	return f.ownRows(keys)
 }
 
 func (f *fakeStore) RowsWithUser(_ context.Context, _ resource.ReadWriteTransaction, userID impulse.UUID) (int, error) {
@@ -716,6 +730,7 @@ func (f *fakeStore) TenantMemberships(_ context.Context, _ resource.ReadWriteTra
 // those reads shows the delete asks it of nobody; DirectoryTenants are what managing holds
 // for a person with an identity link.
 func (f *fakeStore) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]PersonHoldings, error) {
+	f.holdingsRead++
 	if err := f.fail("TenantHoldings"); err != nil {
 		return nil, err
 	}

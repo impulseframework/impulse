@@ -66,5 +66,8 @@ func Collection() *resource.GeneratedCollection {
 				},
 			},
 		},
+		RecordRoleStores: []resource.RecordRoleStoreData{
+			{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "staffGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"},
+		},
 	})
 }

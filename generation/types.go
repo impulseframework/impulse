@@ -1498,6 +1498,11 @@ type resourceInfo struct {
 	DomainBinding *domainBinding
 	SubjectSets   []*subjectBinding
 	SubjectValues []*subjectBinding
+	// AccountBinding marks a table whose rows each belong to one account
+	// (@belongsToAccount): the column that names the account, and the auth whose account
+	// it is, known once the column is held to the schema (resolveLibraryDeleteTrees).
+	// Nil for every other resource.
+	AccountBinding *accountBinding
 	// subjectReadThroughs are the record's columns that facts about people declared on
 	// other records are read through (attachSubjectReadThroughs).
 	subjectReadThroughs []subjectReadThrough
@@ -2002,6 +2007,16 @@ type resourceField struct {
 	// account of an auth's it names (@deletedWith), held to the schema once the run's
 	// resources are all known (resolveLibraryDeleteTrees).
 	deletedWith bool
+	// sortFilterQuery marks a view's field whose column the view's sort-filter query works
+	// out for every row at once (@usesSortFilterQuery); the view's generated
+	// SortFilterQueryFields names it.
+	sortFilterQuery bool
+
+	// IsAccountKey marks the column that names the account each row of the table belongs
+	// to (@belongsToAccount): it decodes output-only, on create and on update, since the
+	// framework stamps it from the person who creates the row, and the row goes with the
+	// account (deletedWith).
+	IsAccountKey bool
 
 	// The @state marker (design plan §09): IsState derives output-only decode
 	// and the ungrantable Create/Update; StateDefault is the declared initial
@@ -2398,7 +2413,9 @@ func (f *resourceField) IsOutputOnly() bool {
 	// one that sets it behind a warning and the rule of who may give the role.
 	// And the directories record's word for its directory's second factor: the
 	// tenant's own methods say it and take it back.
-	if f.IsState || f.IsTenantKey || f.IsFileKey || f.IsGenerated || f.IsDirectoryKey || f.IsDirectoryOnly || f.IsDirectoryDefaultSeat || f.IsDirectorySecondFactor {
+	// And the account column of a table whose rows each belong to one account: the
+	// framework stamps it from the person who creates the row, and nothing moves it.
+	if f.IsState || f.IsTenantKey || f.IsAccountKey || f.IsFileKey || f.IsGenerated || f.IsDirectoryKey || f.IsDirectoryOnly || f.IsDirectoryDefaultSeat || f.IsDirectorySecondFactor {
 		return true
 	}
 
@@ -2698,6 +2715,7 @@ const (
 	warningKeyword               string = "warning"               // Declares an RPC method that warns before it runs: @warning, or @warning(typed: open) where a person types a word first; its Warning method writes the consequence of a call, and the dialog holds its confirm button until the server has answered and the word, where there is one, is typed
 	rowsOfKeyword                string = "rowsOf"                // Declares the table resource whose rows a virtual or computed view carries, one to one under the same key: @rowsOf(Missions)
 	changedByKeyword             string = "changedBy"             // Declares the tables whose changes change a virtual or computed resource, in place of what the generator reads off a virtual resource's query: @changedBy(Ships, DroidReports)
+	usesSortFilterQueryKeyword   string = "usesSortFilterQuery"   // Marks a field of a virtual resource whose column its sort-filter query (SortFilterSubquery) works out for every row at once: a list that has to know the field for every row reads that query
 	typescriptKeyword            string = "typescript"            // Declares the TypeScript type of a type used as a field, on the type's declaration: @typescript(Name, from: "module")
 	fileKeyword                  string = "file"                  // Declares a file served under the resource's read route: on the store-key field, @file[(segment[, name: Field, type: Field, log: word, trace: setting])]; on a keyed @computed struct, @file[(segment[, log: word, trace: setting])] rendered by <Name><Segment>
 	featureKeyword               string = "feature"               // Gates a resource, a field or an RPC method behind a feature flag, by the flag's constant: @feature(Debriefs)
@@ -2708,6 +2726,7 @@ const (
 	tenantSinceKeyword           string = "tenantSince"           // Marks the tenant record's timestamp column holding when the tenant was made, which the list of tenants an auth's generated management serves says as Since
 	nameKeyword                  string = "name"                  // Marks the string field a resource's rows are known by: a field pointing to one of its rows gains a name field beside it, read-only and stored nowhere
 	deletedWithKeyword           string = "deletedWith"           // Says a row of the record goes with the group or the account of the library's that the column names, when that group or account is deleted: no argument, on the column the schema holds to it by a foreign key
+	belongsToAccountKeyword      string = "belongsToAccount"      // Says each row of a table of the whole application belongs to the account the column names: the person reaches their own rows in every tenant with no role, and the rows go with the account; no argument, on the column the schema holds to an auth's users table by a foreign key
 	tenantDirectoryKeyword       string = "tenantDirectory"       // Declares the directories record: the tenant-scoped @resource whose rows are the directories a tenant admits its people through, one per declaration
 	directoryMethodKeyword       string = "directoryMethod"       // Marks the directories record's string column holding the sign-in method a directory is reached through (google, azure, workos)
 	directoryConnectionKeyword   string = "directoryConnection"   // Marks the directories record's string column holding the connection a directory's identities carry (a Google Workspace by its domain, a Microsoft Entra tenant by its tenant id)
@@ -2762,6 +2781,7 @@ func resourceKeywords() map[string]genlang.KeywordOpts {
 		deleteTokenKeyword:           {genlang.ScanField: genlang.Exclusive},
 		rowsOfKeyword:                {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
 		changedByKeyword:             {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
+		usesSortFilterQueryKeyword:   {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
 		typescriptKeyword:            {genlang.ScanNamedType: genlang.ArgsRequired | genlang.Exclusive, genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
 		fileKeyword:                  {genlang.ScanField: genlang.Exclusive, genlang.ScanStruct: genlang.Exclusive},
 		featureKeyword:               {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive, genlang.ScanField: genlang.ArgsRequired | genlang.Exclusive},
@@ -2772,6 +2792,7 @@ func resourceKeywords() map[string]genlang.KeywordOpts {
 		tenantSinceKeyword:           {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
 		nameKeyword:                  {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
 		deletedWithKeyword:           {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
+		belongsToAccountKeyword:      {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
 		tenantDirectoryKeyword:       {genlang.ScanStruct: genlang.NoArgs | genlang.Exclusive},
 		directoryMethodKeyword:       {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
 		directoryConnectionKeyword:   {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},

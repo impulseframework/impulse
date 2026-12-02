@@ -484,6 +484,7 @@ func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
 				"Description": "Bastion's night watch, for the move.", "UpdatedAt": spanner.CommitTimestamp,
 			}),
 			spanner.InsertMap("CrewGroupMembers", map[string]any{"GroupId": group.String(), "UserId": moverID.String(), "CreatedAt": spanner.CommitTimestamp}),
+			crewPolicyChanged(inBastion.Kind, inBastion.Axis, inBastion.Domain),
 			domainUser(&access.DomainUsersOfPlace(inBastion.Kind, inBastion.Axis, inBastion.Domain,
 				&access.GroupMemberKey{Group: accesstypes.Group(group.String()), User: accesstypes.User(moverID.String())}, accesstypes.Period{}, nil)[0]),
 		}); err != nil {

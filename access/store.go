@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"time"
 
 	"github.com/impulseframework/impulse/access/internal/policy"
 	"github.com/impulseframework/impulse/accesstypes"
@@ -102,11 +103,29 @@ import (
 //     role on a record writes or removes its rows in the transaction of its
 //     own write; DeleteGroup and DeleteRecordRoles remove theirs, and
 //     DeleteRole the rows of the ended holdings it takes with the role.
+//   - The table of changes (Tables.PolicyChanges) holds a row for each place a
+//     permission row is held, with when a row of that place last changed. A
+//     transaction that inserts, changes or deletes a permission row writes the
+//     changed row of that row's place (policy.ByPlace says where a row
+//     belongs): a role, a grant, a person's role and a group's role belong to
+//     the scope their row names, a group to the scope it is kept in, a person's
+//     place in a group to that group's scope, and a role on a record to the
+//     record's tenant. A writer never works out who else the change reaches;
+//     the engine does. No write deletes a row of the table.
 type Store interface {
 	// ReadPolicy returns the store's complete policy content as normalized
 	// records for the snapshot compiler: the custom roles, their grants and
 	// the memberships.
 	ReadPolicy(ctx context.Context) (*policy.Records, error)
+	// ReadPolicyChanges answers which places changed since the values held,
+	// with their rows, in one consistent view, so the table of changes and the
+	// rows read observe the same store state. held is the value of each
+	// place's changed row the engine holds; nil asks for the whole store, and
+	// is an engine's first read. The answer holds every place whose changed row
+	// is not the one held (policy.Moved) with its rows, or says Whole and holds
+	// the rows of every place, where held is nil or more than
+	// policy.PlacesReadApart places moved.
+	ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error)
 
 	// Membership. InsertUserRole gives the membership its period and its
 	// reason, replacing the period and the reason of one that is there; the
