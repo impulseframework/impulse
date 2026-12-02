@@ -2170,7 +2170,7 @@ says what to write.
   undone." Each row goes through its own kind's delete, as the part before says of every
   taken row. The generated methods that delete a group and a person ask the same way:
   sent without `everythingUnder` for one that rows go with, each answers 428 with the
-  question and its token, and the Groups page and the People page show it and send the
+  question and its token, and the Groups page and the Accounts page show it and send the
   delete again with `everythingUnder` and the token.
 - **A group's rows are checked as the person who asked,** though the library's own delete
   of the group is not armed (`DeleteKind.AsCaller`): whoever deletes the group needs what
@@ -4021,7 +4021,7 @@ whether the person has a password and not whether a session of theirs carries th
 second factor, which is asked at the sign-in. The sentence speaks of the tenant's
 directory and does not name it: the list is a query, which reads the directory's
 connection and not what the sign-in registrations call it, and a connection is never
-said to a person. The library's People page shows it as a column
+said to a person. A tenant's Accounts page shows it as a column
 ("Cannot enter") to a role that is granted the field, so the tenant's administrator sees
 who the flag keeps out for as long as it is on.
 
@@ -4970,7 +4970,11 @@ application's own administrators the accounts no tenant manages
 (`"condition": "managedByTenant = false"`).
 
 One party manages each account, and the lists say which. The tenant whose directory a
-person signs in through manages their account. A person who signs in through no tenant's
+person signs in through manages their account. A directory is matched by its sign-in
+method and connection, whichever Auth the identity belongs to: where two Auths'
+registrations give their identities the same connection, as an application whose staff
+and customers sign in through one organization does, the tenant that holds it as its
+directory manages the accounts of both. A person who signs in through no tenant's
 directory, and holds something in one tenant and nothing anywhere else, is managed by
 that tenant. Every other account is the application's own administrators' to manage.
 `managedHere` is true on the row of the tenant that manages the account. No sign-in
@@ -5072,12 +5076,21 @@ application's lists that say who manages an account (the accounts, their sign-in
 identities, their sessions and their tokens) work it out from one read of each kind of
 row the person holds: their memberships, their places in groups, their roles on records
 and their identities, each found by the user. A page that is neither sorted nor filtered
-by it needs those reads for the accounts of the page alone (the first page of the
-accounts on 2026-11-30 made them for its 26). Sorted or filtered by `managedByTenant`,
-`managingTenant` or `managingTenantName`, or read under a grant whose condition reads one
-of them, a list makes them for every account of the application. (On 2026-11-30, when the
-fact was asked of each tenant a person belonged to, eleven checks a tenant, the accounts
-sorted by `managingTenant` took 12.6 s and read 347,527 rows over the 12,000 accounts.) A reader who lists a tenant's own people reads
+by it needs those reads for the accounts of the page alone: measured the same way on the
+same accounts on 2026-12-01, with the users' index by username as it then stood (see
+below), the first page of the accounts read 12,477 rows and
+answered in 72 ms, 12,057 of the rows the accounts themselves, read whole to put the
+page in order by username. On the Spanner emulator a page pays those reads for every row
+that passes the list's filter, not for the page's rows alone as on Cloud Spanner, so on
+a developer's machine the Sessions page slows with the sessions in the local database
+(on the emulator on 2026-12-01 the time followed the rows that passed, 900 sessions and
+1,200, and not the pages of 25 and 200). Sorted or filtered by `managedByTenant`,
+`managingTenant` or `managingTenantName`, or read under a grant whose condition reads
+one of them, a list makes them for every account of the application: on 2026-12-01 the
+accounts sorted by `managingTenant` read 111,146 rows over the 12,000 accounts and
+answered in 3.2 s. (On 2026-11-30, when the fact was asked of each tenant a person
+belonged to, eleven checks a tenant, the same sort took 12.6 s and read 347,527 rows.) A
+reader who lists a tenant's own people reads
 the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
 filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
@@ -5090,11 +5103,18 @@ three indexes by user, or with them as they stood before they stored the period
 (`StartsAt`, `EndsAt`), is refused nothing, since no statement names an index, and may
 pay for it on these lists: on a database just loaded, with the indexes as they stood
 before, the second page of the people of the tenant of 2,020 read 1,390,806 rows, where
-it read 14,729 with the indexes `DDL()` renders (2026-11-30). After a bulk load, run
-`ANALYZE` (section 9): on the same database, loaded and not yet analyzed, the audit log
-filtered by one act read all 102,040 rows of its table for one page (0.7 s, against 318
-rows and 4 ms afterwards), and the roles one person holds read the tenant's 2,020
-memberships (0.25 s against 7 ms); every answer was right.
+it read 14,729 with the indexes `DDL()` renders (2026-11-30). One whose index of the
+users by username is as it stood before it stored `NormalizedUsername`, the column a
+list reads a person's sign-in lock by, is refused nothing either, and pays for it on the
+whole application's accounts: a first page reads and sorts every account, where with the
+index as the Auth's schema declares it the page reads its own rows of the index and
+stops (on the same 12,057 accounts on 2026-12-01, 446 rows in place of the 12,477; the
+database timed the statement at 12 to 29 ms in three runs). After a bulk load, run
+`ANALYZE` (section 9): on the same database, loaded
+and not yet analyzed, the audit log filtered by one act read all 102,040 rows of its
+table for one page (0.7 s, against 318 rows and 4 ms afterwards), and the roles one
+person holds read the tenant's 2,020 memberships (0.25 s against 7 ms); every answer was
+right.
 
 **The roles a tenant picks from.** Where a tenant gives roles by hand, the generated
 management declares one more list per Auth, `CrewSectorRoles`: the roles that

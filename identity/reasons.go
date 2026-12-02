@@ -53,7 +53,7 @@ func RequestReason(reason *string) string {
 type TakeLength string
 
 // The lengths a role is taken for. A longer need is an ordinary role with an end, given
-// from the people pages.
+// from the Accounts page.
 const (
 	TakeOneHour    TakeLength = "1 hour"
 	TakeFourHours  TakeLength = "4 hours"
@@ -128,7 +128,7 @@ func (m *Manager) TakeRole(ctx context.Context, txn resource.ReadWriteTransactio
 	}
 	lasts, offered := length.Duration()
 	if !offered {
-		return httpio.NewBadRequestMessagef("A role is taken for %s, %s, %s or %s, and %q is none of them. A longer need is an ordinary role with an end, given from the people pages.",
+		return httpio.NewBadRequestMessagef("A role is taken for %s, %s, %s or %s, and %q is none of them. A longer need is an ordinary role with an end, given from the Accounts page.",
 			TakeOneHour, TakeFourHours, TakeEightHours, TakeOneDay, string(length))
 	}
 	reason, err = access.ValidateReason(reason)

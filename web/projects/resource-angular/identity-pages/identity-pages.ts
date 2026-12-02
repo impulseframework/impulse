@@ -85,8 +85,8 @@ export interface IdentityPagesOptions {
   /**
    * The route of a page, where the default is not the one wanted. A tenant's page
    * lives under the API's tenant segment, with the tenant parameter as the router
-   * names it (`sectors/:sectorID/people`). By default a page's route is the Auth's
-   * name and what the page lists (`crew-accounts`, `sectors/:sectorID/crew-people`).
+   * names it (`sectors/:sectorID/accounts`). By default a page's route is the Auth's
+   * name and what the page lists (`crew-accounts`, `sectors/:sectorID/crew-accounts`).
    */
   routes?: Partial<Record<IdentityPage, string>>;
 }
@@ -341,10 +341,10 @@ class SideBuilder {
       this.tokensOf(),
     ].filter((config): config is ChildResourceConfig => config !== undefined);
     return rootConfig({
-      page: this.tenant ? { label: 'People', icon: 'group' } : { label: 'Accounts', icon: 'manage_accounts' },
-      routeData: { route: this.route('users', this.tenant ? 'people' : 'accounts'), hasViewRoute: true },
+      page: { label: 'Accounts', icon: 'manage_accounts' },
+      routeData: { route: this.route('users', 'accounts'), hasViewRoute: true },
       parentConfig: listViewConfig({
-        title: this.heading(this.tenant ? 'People' : 'Accounts'),
+        title: this.heading('Accounts'),
         // What the list says of a person who left it while their page was open. A tenant's
         // people are those who hold a role in it and those who sign in through its directory:
         // the last role taken away takes a person off the list unless the tenant's directory
@@ -424,7 +424,7 @@ class SideBuilder {
         listMethods: this.present([this.inviting()]),
         elements: [
           section({
-            label: this.tenant ? 'Person' : 'Account',
+            label: 'Account',
             children: this.personFields(users),
           }),
         ],
@@ -723,9 +723,8 @@ class SideBuilder {
   }
 
   /**
-   * Invite as the Accounts page and a tenant's People page present it, and the Mailed
-   * links page of an application without tenants: one presentation, so the two cannot
-   * differ.
+   * Invite as the Accounts page of either side presents it, and the Mailed links page of an
+   * application without tenants: one presentation, so they cannot differ.
    */
   private inviting(): [string | undefined, Omit<MethodPresentation, 'method'>] {
     const { methods } = this.side;
@@ -1418,7 +1417,7 @@ class SideBuilder {
   /**
    * What a person's page is headed by: the name with the username beside it ("Ada
    * Lovelace (ada)"), the one of the two the row holds where it holds one, and the page's
-   * word, "Person" or "Account", where the reader is shown neither.
+   * word, "Account", where the reader is shown neither.
    */
   private personTitle(row: RecordData): string {
     const name = typeof row['name'] === 'string' ? row['name'] : '';
@@ -1426,7 +1425,7 @@ class SideBuilder {
     if (name !== '' && username !== '') {
       return `${name} (${username})`;
     }
-    return name || username || (this.tenant ? 'Person' : 'Account');
+    return name || username || 'Account';
   }
 
   /**
@@ -2625,9 +2624,9 @@ class SideBuilder {
 
   /**
    * The heading of a page of either side: what the page lists, with the Auth's label before
-   * it ("Crew sessions", "Crew people") only where the description carries the management of
-   * more than one Auth, since with one there is no other Auth's page to tell it from
-   * ("Sessions", "People").
+   * it ("Crew sessions", "Crew accounts") only where the description carries the management
+   * of more than one Auth, since with one there is no other Auth's page to tell it from
+   * ("Sessions", "Accounts").
    */
   private heading(words: string): string {
     if (this.descriptor.identity?.length === 1) {

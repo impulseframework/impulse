@@ -28,10 +28,11 @@ import { standingOrdersConfig } from './configs/standingOrders.config';
  * draws on the bar and, on a phone, in the side panel. Each page holds its own label,
  * icon, address and the grant it needs, and the routes carry the same page; this file says
  * only where each is placed. The menus show what lives in the place the person is in:
- * Records and System in Headquarters, the place outside every sector; Operations, Decks,
- * People and Sector inside a sector; and each entry only under its grant, so a menu left
- * with nothing is not drawn. The library adds Help last, ending with About Lodestar, and
- * the person's own menu at the right (Your account, Your API keys, Appearance, Sign out).
+ * Records in Headquarters, the place outside every sector; Operations, Decks and Sector
+ * inside a sector; System in both, with the whole service's pages in Headquarters and the
+ * sector's inside a sector; and each entry only under its grant, so a menu left with
+ * nothing is not drawn. The library adds Help last, ending with About Lodestar, and the
+ * person's own menu at the right (Your account, Your API keys, Appearance, Sign out).
  * A page added to the routes and forgotten here fails app.menus.spec.ts, naming the page.
  *
  * The frame calls the function once, in an injection context, so an entry of the
@@ -98,23 +99,6 @@ export function appMenus(): Menu[] {
       ],
     },
     {
-      label: 'People',
-      groups: [
-        {
-          // The sector's crew and its invitations: the pages the library builds for the
-          // sector's side of the crew auth's generated management.
-          label: 'Crew',
-          entries: [...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' })],
-        },
-        {
-          // The members the sector manages, through the members auth the console manages,
-          // as System places the two auths' pages.
-          label: 'Members',
-          entries: [...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' })],
-        },
-      ],
-    },
-    {
       label: 'Sector',
       groups: [{ entries: [sectorSignInPage] }],
     },
@@ -134,12 +118,23 @@ export function appMenus(): Menu[] {
           //
           // Demonstrates: @warning.
           label: 'Crew',
-          entries: [...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'global' })],
+          entries: [
+            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'global' }),
+            // The sector's crew and its invitations: the pages the library builds for the
+            // sector's side of the crew auth's generated management. Shown inside a sector,
+            // in place of the ones above.
+            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' }),
+          ],
         },
         {
           // The clients' accounts, through the members auth the console manages.
           label: 'Members',
-          entries: [...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' })],
+          entries: [
+            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' }),
+            // The members the sector manages, through the members auth the console manages.
+            // Shown inside a sector, in place of the ones above.
+            ...identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' }),
+          ],
         },
         {
           entries: [
