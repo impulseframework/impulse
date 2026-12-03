@@ -5385,8 +5385,9 @@ name after the Auth's: `DisableCrewSectorUser` beside `DisableCrewUser`.
   begun, makes nobody an administrator, and a person removes their own freely. Nor does
   the rule keep a holding that ends by itself: a role held with an end, or held through
   a group where the person's place or the group's role has an end, goes at that end
-  whatever anyone does, so the person gives it up sooner, or leaves the tenant, though
-  nobody else administers the tenant. That is how a role taken for a set time is ended
+  whatever anyone does, so the person gives it up sooner though nobody else administers
+  the tenant, and leaves the tenant where everything that makes them its administrator
+  ends by itself. That is how a role taken for a set time is ended
   early by the person who took it. A holder whose account is disabled is not counted
   either: the account keeps its roles and administers nothing until it is enabled again,
   so the person beside it is the tenant's last administrator and keeps the role. A

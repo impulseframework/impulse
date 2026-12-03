@@ -21,8 +21,9 @@ import (
 
 // A person's own tenants. A signed-in person reads the tenants they hold something in,
 // with the roles they hold in each, and leaves one at their own word: everything they
-// hold in the tenant goes, and the tenant's last administrator stays. Where that was the
-// last thing the person held, the account stays, holding nothing.
+// hold in the tenant goes, and the tenant's last administrator stays, unless everything
+// that makes them one ends by itself. Where that was the last thing the person held, the
+// account stays, holding nothing.
 
 // The sentences a person is told about leaving a tenant themselves. Each %s is the
 // application's word for a tenant (WithTenantWord); none names the tenant's key or who
@@ -384,9 +385,9 @@ func (m *Manager) judgeLeaving(ctx context.Context, txn resource.ReadWriteTransa
 // The rule is the one that keeps a tenant's last administrator (refuseLastAdministrator),
 // judged for the whole leaving: a person who administers the tenant now
 // (administratorHoldings), by a membership of their own or through a group of the
-// tenant, leaves only where somebody else who can sign in does too. A person all of whose
-// holdings there end by themselves leaves too: the rule keeps no holding that ends by
-// itself (refuseLastAdministrator). Every holding of the person's in the tenant goes with
+// tenant, leaves only where somebody else who can sign in does too, or where every
+// holding of theirs that administers the tenant ends by itself: the rule keeps no
+// holding that ends by itself. Every holding of the person's in the tenant goes with
 // them, so none of theirs stands in for another. A person who holds an administrator
 // role in every tenant, or through a group kept for the whole application, is nobody the
 // tenant counts. Without the administrator roles (WithAdministratorRoles) nobody leaves a

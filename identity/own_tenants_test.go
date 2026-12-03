@@ -371,10 +371,10 @@ func TestManager_LeaveTenant_rows(t *testing.T) {
 // tenant, is refused while nobody else who can sign in does; another administrator of the
 // tenant's own lets them go; one whose account is disabled, one who holds the role in
 // every tenant only and one who holds it through a group kept for the whole application
-// do not. A person all of whose holdings in the tenant end by themselves leaves though
-// nobody else administers it: a membership with an end, a group's role with an end, or
-// a place with an end in a group whose role has none. One who also holds the role with
-// no end is refused.
+// do not. A person all of whose holdings that administer the tenant end by themselves
+// leaves though nobody else administers it: a membership with an end, a group's role
+// with an end, or a place with an end in a group whose role has none. One who also
+// holds the role with no end is refused.
 func TestManager_LeaveTenant_lastAdministrator(t *testing.T) {
 	t.Parallel()
 
