@@ -78,7 +78,9 @@ const ScanIssueTitle = "Security scan: a vulnerability check or an image scan fa
 const (
 	// GolangciLint is the golangci-lint release the skeleton's .golangci.yml is written for.
 	GolangciLint = "v2.14.0"
-	// Bun is the Bun that wrote the skeleton's bun.lock, so CI installs with the same one.
+	// Bun is the Bun the workflows install the browser workspaces with (bun ci). No
+	// skeleton carries a bun.lock: each application's own bun install writes it with this
+	// Bun, so CI installs with the one that wrote the lock.
 	Bun = "1.4.4"
 	// Govulncheck is the govulncheck release run over the module.
 	Govulncheck = "v1.8.0"
