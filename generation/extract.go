@@ -66,7 +66,7 @@ func (c *client) extractResources(structs []*parser.Struct, validators ...struct
 
 		// The annotations other kinds own: a method's frame, a view's table, and a
 		// field type's TypeScript type; and the name the library's flags resource holds.
-		if err := errors.Join(rejectRPCOnlyAnnotations(pStruct, annotations, "resource"), rejectClassAnnotation(pStruct, annotations, "table-backed resource"), rejectRowsOf(pStruct, annotations, "table-backed resource"), rejectChangedBy(pStruct, annotations, "table-backed resource"), rejectSortFilterQuery(pStruct, annotations, "table-backed resource"), rejectTypescriptAnnotation(pStruct, annotations, "table-backed resource"), c.rejectReservedResourceName(pStruct, "table-backed resource")); err != nil {
+		if err := errors.Join(rejectRPCOnlyAnnotations(pStruct, annotations, "resource"), rejectClassAnnotation(pStruct, annotations, "table-backed resource"), rejectRowsOf(pStruct, annotations, "table-backed resource"), rejectChangedBy(pStruct, annotations, "table-backed resource"), rejectSortFilterQuery(pStruct, annotations), rejectTypescriptAnnotation(pStruct, annotations, "table-backed resource"), c.rejectReservedResourceName(pStruct, "table-backed resource")); err != nil {
 			resourceErrors = append(resourceErrors, err)
 
 			continue
@@ -892,7 +892,7 @@ func (c *client) structsToRPCMethods(structs []*parser.Struct, validators ...str
 		// The annotations other kinds own: a resource's bindings, a view's table, and a
 		// field type's TypeScript type; and the masking tag, which a method's request
 		// never carries.
-		if err := errors.Join(rejectBindingAnnotations(s, annotations, "RPC method", attributeKeyword), rejectRowsOf(s, annotations, "RPC method"), rejectRowWord(s, annotations, "RPC method"), rejectChangedBy(s, annotations, "RPC method"), rejectSortFilterQuery(s, annotations, "RPC method"), rejectTypescriptAnnotation(s, annotations, "RPC method"), rejectDeletedWith(s, annotations, "a method (@"+rpcKeyword+")"), rejectBelongsToAccount(s, annotations, "a method (@"+rpcKeyword+")"), rejectMaskingTags(s, "RPC method"), rejectFileAnnotations(s, annotations, "RPC method"), rejectTenantAnnotation(s, annotations, "@"+rpcKeyword+" struct"), rejectSearchAlso(s, annotations, "RPC method"), rejectListAcrossTenants(s, annotations, "RPC method"), rejectRoleOf(s, annotations), rejectHoldsRoles(s, annotations), rejectReservedMethodName(s)); err != nil {
+		if err := errors.Join(rejectBindingAnnotations(s, annotations, "RPC method", attributeKeyword), rejectRowsOf(s, annotations, "RPC method"), rejectRowWord(s, annotations, "RPC method"), rejectChangedBy(s, annotations, "RPC method"), rejectSortFilterQuery(s, annotations), rejectTypescriptAnnotation(s, annotations, "RPC method"), rejectDeletedWith(s, annotations, "a method (@"+rpcKeyword+")"), rejectBelongsToAccount(s, annotations, "a method (@"+rpcKeyword+")"), rejectMaskingTags(s, "RPC method"), rejectFileAnnotations(s, annotations, "RPC method"), rejectTenantAnnotation(s, annotations, "@"+rpcKeyword+" struct"), rejectSearchAlso(s, annotations, "RPC method"), rejectListAcrossTenants(s, annotations, "RPC method"), rejectRoleOf(s, annotations), rejectHoldsRoles(s, annotations), rejectReservedMethodName(s)); err != nil {
 			errs = append(errs, err)
 
 			continue
@@ -1135,7 +1135,7 @@ func (c *client) structsToCompResources(structs []*parser.Struct, validators ...
 			continue
 		}
 
-		if err := errors.Join(rejectRPCOnlyAnnotations(s, annotations, "computed resource"), rejectClassAnnotation(s, annotations, "computed resource"), rejectRowName(s, annotations, "computed resource"), rejectSortFilterQuery(s, annotations, "computed resource"), rejectTypescriptAnnotation(s, annotations, "computed resource"), rejectDeletedWith(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectBelongsToAccount(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectTenantAnnotation(s, annotations, "@"+computedKeyword+" struct"), rejectFormerlyAnnotations(s, annotations, "computed resource"), rejectSearchAlso(s, annotations, "computed resource"), rejectListAcrossTenants(s, annotations, "computed resource"), rejectHoldsRoles(s, annotations), c.rejectReservedResourceName(s, "computed resource")); err != nil {
+		if err := errors.Join(rejectRPCOnlyAnnotations(s, annotations, "computed resource"), rejectClassAnnotation(s, annotations, "computed resource"), rejectRowName(s, annotations, "computed resource"), rejectSortFilterQuery(s, annotations), rejectTypescriptAnnotation(s, annotations, "computed resource"), rejectDeletedWith(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectBelongsToAccount(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectTenantAnnotation(s, annotations, "@"+computedKeyword+" struct"), rejectFormerlyAnnotations(s, annotations, "computed resource"), rejectSearchAlso(s, annotations, "computed resource"), rejectListAcrossTenants(s, annotations, "computed resource"), rejectHoldsRoles(s, annotations), c.rejectReservedResourceName(s, "computed resource")); err != nil {
 			resourceErrors = append(resourceErrors, err)
 
 			continue

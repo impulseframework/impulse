@@ -53,13 +53,10 @@ func TestSortFilterQuery_rejectedOnOtherKinds(t *testing.T) {
 	tests := []struct {
 		name       string
 		structName string
-		kind       string
 		wantErr    string
 	}{
-		{name: "a table-backed resource", structName: "Marked", kind: "table-backed resource", wantErr: "struct Marked field Name: @usesSortFilterQuery is only valid on a field of a view (@virtual), which has a query to write a second way; this table-backed resource has none, so remove the annotation"},
-		{name: "a computed resource", structName: "Marked", kind: "computed resource", wantErr: "struct Marked field Name: @usesSortFilterQuery is only valid on a field of a view (@virtual), which has a query to write a second way; this computed resource has none, so remove the annotation"},
-		{name: "an RPC method", structName: "Marked", kind: "RPC method", wantErr: "struct Marked field Name: @usesSortFilterQuery is only valid on a field of a view (@virtual), which has a query to write a second way; this RPC method has none, so remove the annotation"},
-		{name: "a struct that marks nothing passes", structName: "Berth", kind: "table-backed resource"},
+		{name: "a struct that is not a view, whatever its kind", structName: "Marked", wantErr: "Marked is not a view, so its field Name cannot be marked @usesSortFilterQuery. Remove the annotation."},
+		{name: "a struct that marks nothing passes", structName: "Berth"},
 	}
 
 	for _, tt := range tests {
@@ -67,7 +64,7 @@ func TestSortFilterQuery_rejectedOnOtherKinds(t *testing.T) {
 			t.Parallel()
 
 			pStruct, annotations := scanFixtureStruct(t, structs, tt.structName)
-			err := rejectSortFilterQuery(pStruct, annotations, tt.kind)
+			err := rejectSortFilterQuery(pStruct, annotations)
 			if (err != nil) != (tt.wantErr != "") {
 				t.Fatalf("rejectSortFilterQuery() error = %v, wantErr %v", err, tt.wantErr != "")
 			}
@@ -101,7 +98,7 @@ func TestSortFilterQuery_declared(t *testing.T) {
 		res := fixtureVirtualView(t, structs, "KeyMarked")
 		pStruct, annotations := scanFixtureStruct(t, structs, "KeyMarked")
 		err := declareSortFilterQuery(pStruct, res.Fields, annotations)
-		const want = "struct KeyMarked field ID: @usesSortFilterQuery on a field of the key; every list's order ends with the key, so every list would read the sort-filter query and none the view's own; write the view's query that way, or remove the annotation"
+		const want = "KeyMarked cannot mark its key field ID @usesSortFilterQuery. Remove the annotation."
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("declareSortFilterQuery() error = %v, want it to contain %q", err, want)
 		}
@@ -128,12 +125,12 @@ func TestSortFilterQuery_method(t *testing.T) {
 		{
 			name:       "marked, with no method",
 			structName: "Methodless",
-			wantErr:    "struct Methodless: field Visits is marked @usesSortFilterQuery and Methodless has no SortFilterSubquery method; write the method beside Subquery, returning the view's query with the marked columns worked out for every row at once, or remove the annotation",
+			wantErr:    "Methodless marks Visits @usesSortFilterQuery with no query named and has no SortFilterSubquery method. Name a query in the annotation, or write the method.",
 		},
 		{
 			name:       "the method, with no field marked",
 			structName: "Unmarked",
-			wantErr:    "struct Unmarked: the SortFilterSubquery method is read only where a list has to know a field marked @usesSortFilterQuery for every row, and Unmarked marks none; mark the fields the query works out for every row at once, or remove the method",
+			wantErr:    "Unmarked has a SortFilterSubquery method and marks no field @usesSortFilterQuery. Mark the fields its query works out, or remove the method.",
 		},
 		{name: "marked, with the method", structName: "Crowded"},
 		{name: "neither", structName: "Literal"},
@@ -546,7 +543,7 @@ func TestSortFilterQueries_refusedWhenRead(t *testing.T) {
 		t.Parallel()
 
 		pStruct, annotations := scanFixtureStruct(t, structs, "DeclaringTable")
-		err := rejectSortFilterQuery(pStruct, annotations, "table-backed resource")
+		err := rejectSortFilterQuery(pStruct, annotations)
 		for _, want := range []string{
 			"DeclaringTable is not a view, so it cannot declare a sort-filter query. Remove the @sortFilterQuery annotation.",
 			"DeclaringTable is not a view, so its field Visits cannot be marked @usesSortFilterQuery. Remove the annotation.",

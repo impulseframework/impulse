@@ -98,6 +98,11 @@ const (
 	sortFilterQueryUnmarked = "%s declares the sort-filter query %s and marks no field for it. Mark a field @" + usesSortFilterQueryKeyword + "(%s), or remove the declaration."
 	// sortFilterQueryMethodless names the struct, the method, the struct, the method.
 	sortFilterQueryMethodless = "%s declares the sort-filter query %s and has no method of that name. Write func (%s) %s() (query string, params map[string]any), or correct the name."
+	// wholeSortFilterQueryMethodless names the struct and the first field marked with no
+	// query named.
+	wholeSortFilterQueryMethodless = "%s marks %s @" + usesSortFilterQueryKeyword + " with no query named and has no " + sortFilterSubqueryMethodName + " method. Name a query in the annotation, or write the method."
+	// wholeSortFilterQueryUnmarked names the struct.
+	wholeSortFilterQueryUnmarked = "%s has a " + sortFilterSubqueryMethodName + " method and marks no field @" + usesSortFilterQueryKeyword + ". Mark the fields its query works out, or remove the method."
 )
 
 // sortFilterSubqueryMethodName is the method a view's sort-filter query is read from.
@@ -333,7 +338,7 @@ func declareSortFilterQuery(pStruct *parser.Struct, fields []*resourceField, ann
 				continue
 			}
 			if field.IsPrimaryKey {
-				errs = append(errs, errors.Newf("struct %s field %s: @%s on a field of the key; every list's order ends with the key, so every list would read the sort-filter query and none the view's own; write the view's query that way, or remove the annotation", pStruct.Name(), structField.Name(), usesSortFilterQueryKeyword))
+				errs = append(errs, errors.Newf(sortFilterQueryOnKey, pStruct.Name(), structField.Name()))
 
 				continue
 			}
@@ -349,25 +354,17 @@ func declareSortFilterQuery(pStruct *parser.Struct, fields []*resourceField, ann
 }
 
 // rejectSortFilterQuery refuses @usesSortFilterQuery on a field of a struct that is not
-// a view, and @sortFilterQuery on the struct: only a view has a query to join a
-// sort-filter query to, or to write a second way. A mark with no query named is refused
-// in the words of a whole second query's mark, one that names a query in the words of
-// the joined queries.
-func rejectSortFilterQuery(pStruct *parser.Struct, annotations genlang.StructAnnotations, kind string) error {
+// a view, whether it names a query or not, and @sortFilterQuery on the struct: only a view
+// has a query to join a sort-filter query to, or to write a second way.
+func rejectSortFilterQuery(pStruct *parser.Struct, annotations genlang.StructAnnotations) error {
 	var errs []error
 	if annotations.Struct.Has(sortFilterQueryKeyword) {
 		errs = append(errs, errors.Newf(notAViewDeclaration, pStruct.Name()))
 	}
 	for i, field := range pStruct.Fields() {
-		if !annotations.Fields[i].Has(usesSortFilterQueryKeyword) {
-			continue
-		}
-		if annotations.Fields[i].Get(usesSortFilterQueryKeyword) != "" {
+		if annotations.Fields[i].Has(usesSortFilterQueryKeyword) {
 			errs = append(errs, errors.Newf(notAViewMark, pStruct.Name(), field.Name()))
-
-			continue
 		}
-		errs = append(errs, errors.Newf("struct %s field %s: @%s is only valid on a field of a view (@%s), which has a query to write a second way; this %s has none, so remove the annotation", pStruct.Name(), field.Name(), usesSortFilterQueryKeyword, virtualKeyword, kind))
 	}
 
 	if len(errs) > 0 {
@@ -424,9 +421,9 @@ func (c *client) resolveSortFilterQueries(resources []*resourceInfo) error {
 		hasMethod, marked := c.hasSortFilterQuery(res), res.SortFilterQueryFields()
 		switch {
 		case len(marked) > 0 && !hasMethod:
-			errs = append(errs, errors.Newf("struct %s: field %s is marked @%s and %s has no %s method; write the method beside %s, returning the view's query with the marked columns worked out for every row at once, or remove the annotation", res.Name(), marked[0].Name(), usesSortFilterQueryKeyword, res.Name(), sortFilterSubqueryMethodName, subqueryMethodName))
+			errs = append(errs, errors.Newf(wholeSortFilterQueryMethodless, res.Name(), marked[0].Name()))
 		case len(marked) == 0 && hasMethod:
-			errs = append(errs, errors.Newf("struct %s: the %s method is read only where a list has to know a field marked @%s for every row, and %s marks none; mark the fields the query works out for every row at once, or remove the method", res.Name(), sortFilterSubqueryMethodName, usesSortFilterQueryKeyword, res.Name()))
+			errs = append(errs, errors.Newf(wholeSortFilterQueryUnmarked, res.Name()))
 		}
 	}
 	if len(errs) > 0 {
