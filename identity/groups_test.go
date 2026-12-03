@@ -210,6 +210,48 @@ func (f *fakeStore) UserGroups(_ context.Context, _ resource.ReadWriteTransactio
 	return places, nil
 }
 
+// GroupMembersHoldings answers, for each person in the group, what the fake's
+// Memberships, UserGroups and UserPeriods hold for them, with no reasons, read off the
+// maps in one call.
+func (f *fakeStore) GroupMembersHoldings(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) (map[accesstypes.User]*MemberHoldings, error) {
+	if err := f.fail("GroupMembersHoldings"); err != nil {
+		return nil, err
+	}
+	holdings := map[accesstypes.User]*MemberHoldings{}
+	for member, in := range f.groupMembers {
+		if !in || member.Group != GroupID(id) {
+			continue
+		}
+		held := &MemberHoldings{
+			Memberships: nil,
+			Places:      nil,
+			Periods: &UserPeriods{
+				Memberships: map[access.MembershipKey]accesstypes.Period{},
+				Places:      map[access.GroupMemberKey]accesstypes.Period{},
+				Reasons:     nil,
+			},
+		}
+		for key, own := range f.memberships {
+			if own && key.User == member.User {
+				held.Memberships = append(held.Memberships, key)
+				held.Periods.Memberships[key] = f.membershipPeriods[key]
+			}
+		}
+		for groupID, group := range f.groups {
+			place := access.GroupMemberKey{Group: GroupID(groupID), User: member.User}
+			if f.groupMembers[place] {
+				held.Places = append(held.Places, GroupPlace{ID: groupID, Kind: group.Kind, Axis: group.Axis, Domain: group.Domain})
+				held.Periods.Places[place] = f.placePeriods[place]
+			}
+		}
+		slices.SortFunc(held.Memberships, func(a, b access.MembershipKey) int { return strings.Compare(membershipText(&a), membershipText(&b)) })
+		slices.SortFunc(held.Places, func(a, b GroupPlace) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+		holdings[member.User] = held
+	}
+
+	return holdings, nil
+}
+
 func (f *fakeStore) GroupRoles(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) ([]access.GroupRoleKey, error) {
 	if err := f.fail("GroupRoles"); err != nil {
 		return nil, err
@@ -521,6 +563,92 @@ func TestManager_DeleteGroup(t *testing.T) {
 			}
 			if len(mail.asked) != 0 {
 				t.Errorf("mail asked %v, want nobody mailed", mail.asked)
+			}
+		})
+	}
+}
+
+// TestManager_DeleteGroup_readsTheGroupOnce pins what a group's delete reads, made by a
+// request of a caller who is not in the group: the group, its roles, its members and
+// their periods once for the whole call, however many members and roles it has, and
+// nothing a person holds where the rule of one tenant per person asks nothing of the
+// group. The delete answers what it answers where the group is read again for each.
+func TestManager_DeleteGroup_readsTheGroupOnce(t *testing.T) {
+	t.Parallel()
+
+	reader := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")
+	warden := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Warden")
+	clerk := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Clerk")
+	// people are the members of the cases: dana's account and accounts made for the test,
+	// never erin's, who asks.
+	people := []impulse.UUID{
+		userID,
+		mustUUID("0190d000-0000-7000-8000-000000000001"),
+		mustUUID("0190d000-0000-7000-8000-000000000002"),
+		mustUUID("0190d000-0000-7000-8000-000000000003"),
+		mustUUID("0190d000-0000-7000-8000-000000000004"),
+		mustUUID("0190d000-0000-7000-8000-000000000005"),
+	}
+	tests := []struct {
+		name            string
+		group           impulse.UUID
+		members         []impulse.UUID
+		roles           []access.GroupRoleKey
+		opts            []Option
+		everythingUnder bool
+	}{
+		{name: "three members and two roles, asked first", group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}},
+		{name: "six members and three roles, asked first", group: nightID, members: people, roles: []access.GroupRoleKey{reader, warden, clerk}},
+		{
+			name:  "three members and two roles, taken with everything under the group",
+			group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}, everythingUnder: true,
+		},
+		{
+			name:  "a group kept in a tenant, where a person belongs to one tenant",
+			group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}, opts: []Option{WithOneTenantPerPerson()},
+		},
+		{name: "a group kept for the whole application, where a person may hold roles in several tenants", group: staffID, members: people[:3]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := groupStore()
+			store.asked = map[string]int{}
+			for _, member := range tt.members {
+				store.groupMembers[memberKey(tt.group, member)] = true
+			}
+			for _, role := range tt.roles {
+				store.groupRoles[role] = true
+			}
+			opts := append([]Option{WithRoleGrants(&fakeGrants{})}, tt.opts...)
+			m, _ := newManager(t, store, engineRoles, opts...)
+
+			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				_, err := m.DeleteGroup(asCallerThrough(ctx, managedAuth, erin), txn, tt.group, tt.everythingUnder)
+
+				return err
+			})
+			var wantWrites []string
+			if tt.everythingUnder {
+				if err != nil {
+					t.Fatalf("DeleteGroup() error = %v", err)
+				}
+				wantWrites = []string{"delete group " + tt.group.String() + " with everything under it"}
+			} else if err == nil || !httpio.HasPreconditionRequired(err) || !strings.Contains(err.Error(), fakeGroupQuestion) {
+				t.Fatalf("DeleteGroup() error = %v, want the store's question", err)
+			}
+			if diff := cmp.Diff(wantWrites, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+			for _, call := range []string{"Group", "GroupRoles", "GroupMembers", "GroupPeriods"} {
+				if store.asked[call] != 1 {
+					t.Errorf("the store's %s was asked %d time(s), want once", call, store.asked[call])
+				}
+			}
+			for _, call := range []string{"Memberships", "UserGroups", "UserPeriods", "RecordMemberships", "GroupMembersHoldings"} {
+				if store.asked[call] != 0 {
+					t.Errorf("the store's %s was asked %d time(s), want never", call, store.asked[call])
+				}
 			}
 		})
 	}

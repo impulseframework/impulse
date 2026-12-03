@@ -438,6 +438,77 @@ func (s store) UserGroups(ctx context.Context, txn resource.ReadWriteTransaction
 	return places, nil
 }
 
+// GroupMembersHoldings reads past the declarations, as EndedAssignments does, in two
+// statements whatever the size of the group: the memberships of everyone in it, and every
+// place of theirs with where its group is kept, their place in this group among them, so
+// each person in the group has an entry. A place whose group has no row is left out, as
+// UserGroups leaves it out.
+func (store) GroupMembersHoldings(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {
+	holdings := map[accesstypes.User]*identity.MemberHoldings{}
+	holdingsOf := func(user accesstypes.User) *identity.MemberHoldings {
+		held, ok := holdings[user]
+		if !ok {
+			held = &identity.MemberHoldings{
+				Memberships: nil,
+				Places:      nil,
+				Periods: &identity.UserPeriods{
+					Memberships: map[access.MembershipKey]accesstypes.Period{},
+					Places:      map[access.GroupMemberKey]accesstypes.Period{},
+					Reasons:     nil,
+				},
+			}
+			holdings[user] = held
+		}
+
+		return held
+	}
+	own := spanner.Statement{
+		SQL: "SELECT r.Kind, r.Axis, r.DomainId, r.Role, r.UserId, r.StartsAt, r.EndsAt " +
+			"FROM {{ .Policy.GroupMembers }} m JOIN {{ .Policy.UserRoles }} r ON r.UserId = m.UserId " +
+			"WHERE m.GroupId = @group",
+		Params: map[string]any{"group": id.String()},
+	}
+	if err := txn.SpannerReadOnlyTransaction().Query(ctx, own).Do(func(row *spanner.Row) error {
+		key := access.MembershipKey{Kind: "", Axis: "", Domain: "", Role: "", User: ""}
+		var role, user string
+		var start, end *time.Time
+		if err := row.Columns(&key.Kind, &key.Axis, &key.Domain, &role, &user, &start, &end); err != nil {
+			return errors.Wrap(err, "spanner.Row.Columns()")
+		}
+		key.Role, key.User = accesstypes.Role(role), accesstypes.User(user)
+		held := holdingsOf(key.User)
+		held.Memberships = append(held.Memberships, key)
+		held.Periods.Memberships[key] = storedPeriod(start, end)
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "spanner.RowIterator.Do()")
+	}
+	places := spanner.Statement{
+		SQL: "SELECT p.UserId, p.GroupId, g.Kind, g.Axis, g.DomainId, p.StartsAt, p.EndsAt " +
+			"FROM {{ .Policy.GroupMembers }} m JOIN {{ .Policy.GroupMembers }} p ON p.UserId = m.UserId JOIN {{ .Policy.Groups }} g ON g.Id = p.GroupId " +
+			"WHERE m.GroupId = @group",
+		Params: map[string]any{"group": id.String()},
+	}
+	if err := txn.SpannerReadOnlyTransaction().Query(ctx, places).Do(func(row *spanner.Row) error {
+		place := identity.GroupPlace{ID: impulse.NilUUID, Kind: "", Axis: "", Domain: ""}
+		var user string
+		var start, end *time.Time
+		if err := row.Columns(&user, &place.ID, &place.Kind, &place.Axis, &place.Domain, &start, &end); err != nil {
+			return errors.Wrap(err, "spanner.Row.Columns()")
+		}
+		held := holdingsOf(accesstypes.User(user))
+		held.Places = append(held.Places, place)
+		held.Periods.Places[access.GroupMemberKey{Group: identity.GroupID(place.ID), User: accesstypes.User(user)}] = storedPeriod(start, end)
+
+		return nil
+	}); err != nil {
+		return nil, errors.Wrap(err, "spanner.RowIterator.Do()")
+	}
+
+	return holdings, nil
+}
+
 func (store) GroupRoles(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) ([]access.GroupRoleKey, error) {
 	// The table's key leads with the group: the list is the rows under it.
 	query := {{ .ResourcesPackage }}.New{{ .GroupRole }}Query().
@@ -647,6 +718,10 @@ func (store) DeleteGroupMember(context.Context, resource.ReadWriteTransaction, *
 }
 
 func (store) UserGroups(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]identity.GroupPlace, error) {
+	return nil, nil
+}
+
+func (store) GroupMembersHoldings(context.Context, resource.ReadWriteTransaction, impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {
 	return nil, nil
 }
 
