@@ -110,7 +110,11 @@ Two, named in `firestore.indexes.json` as `fieldOverrides` with `ttl: true`:
 
 - `subscriptions.expiry`: a subscription that was not renewed is deleted after it
   expires. Every lookup also filters `expiry > now`, since a policy deletes within a
-  day, not at the instant.
+  day, not at the instant. Until it is deleted an expired document is still there for
+  a renewal to extend, a row's by its update and a list's by its set, so a renewal
+  does not tell a subscription that ran out from one that did not. The client knows
+  how long it has been since it last renewed, and reads again what it holds when that
+  is longer than a subscription lives.
 - `changes.expires` (the `changes` collection group): a change document is deleted
   ten minutes after it was written. The browser only reads what is newer than what it
   saw, so an expired document was already consumed or never needed.

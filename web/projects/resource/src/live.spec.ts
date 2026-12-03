@@ -17,6 +17,7 @@ import {
   liveRenewLimit,
   LiveSubscription,
   liveSubscription,
+  liveSubscriptionTtl,
   mintLiveId,
   namesHeader,
   noLiveRoutesWarning,
@@ -30,7 +31,7 @@ import {
   versionedUrl,
   VisibilityEvents,
 } from './live';
-import { ApiError, TransportRequest } from './transport';
+import { ApiError, TransportRequest, TransportResponse } from './transport';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 
 // The tab's live session: a list or read asked to be live carries the tab's subscribe
@@ -1503,6 +1504,326 @@ describe('renew', () => {
   });
 });
 
+/**
+ * A renew route the spec turns: while `fails` is set it answers 503, as a server the tab
+ * cannot reach does; while held it keeps each renewal until `release`; otherwise it answers
+ * as the transport behind it does.
+ */
+class RenewRoute {
+  fails = false;
+  private gate: Promise<void> | undefined;
+  private open: (() => void) | undefined;
+
+  /** Keeps every renewal from now on until `release`. */
+  hold(): void {
+    this.gate = new Promise((resolve) => {
+      this.open = resolve;
+    });
+  }
+
+  /** Lets every kept renewal go on to its answer, and keeps none from now on. */
+  release(): void {
+    this.open?.();
+    this.gate = undefined;
+    this.open = undefined;
+  }
+
+  /** Answers one renewal: refused while the route fails, after `release` while it is held, else as `behind` does. */
+  async answer(request: TransportRequest, behind: ScriptedTransport): Promise<TransportResponse> {
+    if (this.fails) {
+      return { status: 503, body: { message: 'The server could not be reached.' } };
+    }
+    await this.gate;
+    return behind(request);
+  }
+}
+
+/** A harness as `harness` makes it, whose renew route the spec turns (`route`). */
+function sleeping(
+  pages: Record<string, ScriptedPage> = {},
+  drops?: RenewalDrops,
+): Harness & { route: RenewRoute; renewals: () => LiveSubscription[][] } {
+  const behind = scripted(pages, drops);
+  const route = new RenewRoute();
+  const transport = scriptedTransport((request) =>
+    request.url === '/api/live/renew' ? route.answer(request, behind) : behind(request),
+  );
+  const page = new FakePage();
+  const visibility = new FakeVisibility();
+  const clock = new FakeClock();
+  const keepalive: { url: string; init: RequestInit }[] = [];
+  const warnings: string[] = [];
+  const fetchStandIn = (async (url: string | URL | Request, init?: RequestInit) => {
+    keepalive.push({ url: String(url), init: init ?? {} });
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+  const client = createClient<Global, Sector>(descriptor, {
+    baseUrl: '/api',
+    transport,
+    warn: (message) => warnings.push(message),
+    timeZone: '',
+    live: { renewInterval: 60 * 60 * 1000, page, visibility, clock, fetch: fetchStandIn, xsrf: false },
+  });
+  const elapse = (): void => clock.advance(Math.max(liveChangeWait, liveRefetchInterval));
+  const renewals = (): LiveSubscription[][] =>
+    transport.requests
+      .filter((r) => r.url === '/api/live/renew')
+      .map((r) => (r.body as { subscriptions: LiveSubscription[] }).subscriptions);
+  return {
+    client,
+    transport,
+    feed: new FakeFeed(),
+    page,
+    visibility,
+    clock,
+    elapse,
+    keepalive,
+    warnings,
+    route,
+    renewals,
+  };
+}
+
+describe('a renewal that comes late', () => {
+  const minute = 60_000;
+
+  /** Watches a row, one tenant's list, a global list and a list across tenants, recording every fetch. */
+  const watchingAll = (h: Harness, fetches: Fetch[]): void => {
+    const ships = h.client.domain(anvil).ships;
+    watching(h, fetches, 'row', ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', ships.subscription());
+    watching(h, fetches, 'classes', h.client.shipClasses.subscription());
+    watching(h, fetches, 'across', { resource: 'Ships', acrossTenants: true });
+  };
+
+  /** Each watcher of watchingAll, once, by the version given. */
+  const everyOnce = (version: string): [string, string][] => [
+    ['row', version],
+    ['anvil list', version],
+    ['classes', version],
+    ['across', version],
+  ];
+
+  /** Who fetched, in order, and by which version. */
+  const fetched = (fetches: Fetch[]): [string, string][] => fetches.map((fetch) => [fetch.who, fetch.version]);
+
+  /** A session started with every kind of watcher, its fetches at the start forgotten. */
+  const started = async (h: Harness): Promise<Fetch[]> => {
+    const fetches: Fetch[] = [];
+    watchingAll(h, fetches);
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+    return fetches;
+  };
+
+  it('renewals answered two minutes apart for six minutes read nothing', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    for (let i = 0; i < 3; i++) {
+      h.clock.advance(2 * minute);
+      await h.client.live.renew();
+    }
+    expect(h.renewals()).toHaveLength(3);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+
+  it("a first renewal answered exactly the subscriptions' life after the start reads nothing", async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(1);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+
+  it('a first renewal answered a millisecond later reads again every row and list, once, by a fresh seed and with no event', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+    const seedBefore = h.client.live.seed;
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(h.client.live.seed).not.toBe(seedBefore);
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    expect(fetches.map((fetch) => fetch.event)).toEqual([undefined, undefined, undefined, undefined]);
+    h.elapse();
+    expect(fetches).toHaveLength(4);
+    await h.client.live.stop();
+  });
+
+  it('a row a late renewal dropped is read once, by the fresh seed, and the next renewal carries it again', async () => {
+    const h = sleeping(
+      { '/api/sectors/anvil/ships/s1': { rows: { id: 's1' } } },
+      (subscription, renewal) => renewal === 1 && subscription.key === 's1',
+    );
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    const reads: Promise<unknown>[] = [];
+    h.client.live.watch(ships.subscription(['s1']), () => {
+      reads.push(ships.read(['s1'], { live: true }).catch(() => undefined));
+    });
+    h.client.live.watch(ships.subscription(), () => undefined);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    await Promise.all(reads);
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    await Promise.all(reads);
+
+    const readsOfTheRow = h.transport.requests.filter((r) => split(r.url).url === '/api/sectors/anvil/ships/s1');
+    expect(readsOfTheRow).toHaveLength(1);
+    expect(split(readsOfTheRow[0].url).version).toBe(h.client.live.seed);
+    const renewals = h.renewals();
+    expect(renewals).toHaveLength(2);
+    expect(renewals[1].some((subscription) => subscription.key === 's1')).toBe(true);
+    await h.client.live.stop();
+  });
+
+  it('renewals that failed are not the one before: the first answered, at six minutes, is late', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.route.fails = true;
+    for (let i = 0; i < 2; i++) {
+      h.clock.advance(2 * minute);
+      const failed = await h.client.live.renew().catch((error: unknown) => error);
+      expect(failed).toBeInstanceOf(ApiError);
+    }
+    expect(fetches).toEqual([]);
+    h.route.fails = false;
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(3);
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('a renewal with nothing to send is the one before: a list watched after three of them is not read at the next', async () => {
+    const h = sleeping();
+    await h.client.live.start(h.feed);
+
+    for (let i = 0; i < 3; i++) {
+      h.clock.advance(2 * minute);
+      expect(await h.client.live.renew()).toBeUndefined();
+    }
+    expect(h.renewals()).toHaveLength(0);
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'anvil list', h.client.domain(anvil).ships.subscription());
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(1);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+
+  it('a resync is the one before: the renewal a minute after it reads nothing, and one more than five minutes after that renewal reads again', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(6 * minute);
+    h.feed.resync();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    fetches.length = 0;
+    h.clock.advance(minute);
+    await h.client.live.renew();
+    expect(fetches).toEqual([]);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('two late renewals in flight together read every row and list once', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await Promise.all([h.client.live.renew(), h.client.live.renew()]);
+    expect(h.renewals()).toHaveLength(2);
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('a renewal sent before the five minutes are up and answered after them is late', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl - 1000);
+    const renewal = h.client.live.renew();
+    h.clock.advance(2000);
+    await renewal;
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('the five minutes run from when the renewal before was sent, not from when it was answered', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(2 * minute);
+    const first = h.client.live.renew();
+    h.clock.advance(30_000);
+    await first;
+    expect(fetches).toEqual([]);
+    // Five minutes and ten seconds after the first was sent, four minutes and forty seconds
+    // after it was answered.
+    h.clock.advance(2 * minute + 310_000 - h.clock.time);
+    await h.client.live.renew();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('a hidden tab reads nothing at a late renewal, and every row and list once when it is shown', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.visibility.become('hidden');
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(fetches).toEqual([]);
+    h.visibility.become('visible');
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    expect(fetches.map((fetch) => fetch.event)).toEqual([undefined, undefined, undefined, undefined]);
+    h.elapse();
+    expect(fetches).toHaveLength(4);
+    await h.client.live.stop();
+  });
+
+  it('a late renewal answered after the session stopped reads nothing', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    h.route.hold();
+    const renewal = h.client.live.renew();
+    await h.client.live.stop();
+    h.route.release();
+    await renewal;
+    expect(fetches).toEqual([]);
+  });
+
+  it("the renewal two minutes after a late renewal's fetch reads nothing", async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    fetches.length = 0;
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(2);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+});
+
 describe('a live read answered not there', () => {
   /** The tab's renewal as it stands: each subscription by its resource, key and domain, and the name field of a names list. */
   const renewal = (h: Harness): string[] =>
@@ -1624,12 +1945,12 @@ describe('resync', () => {
 });
 
 describe('leaving and logging out', () => {
-  it('pagehide sends the tab unsubscribe with a keepalive fetch, and a restored page renews at once and reads again a row the renewal did not keep', async () => {
+  it('pagehide sends the tab unsubscribe with a keepalive fetch, and a restored page renews at once and reads again its row and its list', async () => {
     // The page deleted its subscriptions as it left: the renewal of the restored page drops the row.
     const h = harness({}, descriptor, {}, (subscription, renewal) => renewal === 1 && subscription.key === 's1');
-    h.client.live.watch({ resource: 'ShipClasses' }, () => undefined);
-    const rowFetches: string[] = [];
-    h.client.live.watch(h.client.domain(anvil).ships.subscription(['s1']), (version) => rowFetches.push(version));
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'classes', { resource: 'ShipClasses' });
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
     // Before the feed runs, leaving sends nothing: nothing was subscribed.
     h.page.fire('pagehide');
     expect(h.keepalive).toEqual([]);
@@ -1647,14 +1968,67 @@ describe('leaving and logging out', () => {
     expect((left.init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
 
     const renewsBefore = h.transport.requests.filter((r) => r.url === '/api/live/renew').length;
-    const rowFetchesBefore = rowFetches.length;
+    const seedBefore = h.client.live.seed;
+    fetches.length = 0;
     h.page.fire('pageshow', { persisted: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.transport.requests.filter((r) => r.url === '/api/live/renew')).toHaveLength(renewsBefore + 1);
-    expect(rowFetches).toHaveLength(rowFetchesBefore + 1);
+    // Once each, the row though the renewal dropped it, by a seed minted then.
+    expect(h.client.live.seed).not.toBe(seedBefore);
+    expect(fetches.map((f) => [f.who, f.version])).toEqual([
+      ['classes', h.client.live.seed],
+      ['row s1', h.client.live.seed],
+    ]);
     h.page.fire('pageshow', { persisted: false });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.transport.requests.filter((r) => r.url === '/api/live/renew')).toHaveLength(renewsBefore + 1);
+    expect(fetches).toHaveLength(2);
+    await h.client.live.stop();
+  });
+
+  it('a restored page whose renewal keeps everything reads again every row and list, once', async () => {
+    const h = harness({});
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', h.client.domain(anvil).ships.subscription());
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+
+    h.page.fire('pagehide');
+    h.page.fire('pageshow', { persisted: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.transport.requests.filter((r) => r.url === '/api/live/renew')).toHaveLength(1);
+    expect(fetches.map((f) => [f.who, f.version])).toEqual([
+      ['row s1', h.client.live.seed],
+      ['anvil list', h.client.live.seed],
+    ]);
+    h.elapse();
+    expect(fetches).toHaveLength(2);
+    await h.client.live.stop();
+  });
+
+  it('a restored page whose first renewal fails reads nothing then, and every row and list once at the next renewal answered', async () => {
+    const h = sleeping();
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', h.client.domain(anvil).ships.subscription());
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+
+    h.page.fire('pagehide');
+    expect(h.keepalive).toHaveLength(1);
+    h.route.fails = true;
+    h.page.fire('pageshow', { persisted: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.renewals()).toHaveLength(1);
+    expect(fetches).toEqual([]);
+    h.route.fails = false;
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(2);
+    expect(fetches.map((f) => [f.who, f.version])).toEqual([
+      ['row s1', h.client.live.seed],
+      ['anvil list', h.client.live.seed],
+    ]);
     await h.client.live.stop();
   });
 
