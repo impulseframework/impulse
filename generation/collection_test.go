@@ -1709,15 +1709,16 @@ func Test_computeCollectionData_declaredPermissions(t *testing.T) {
 	// the file of the same application declaring none.
 	const (
 		declared = ` Permissions: []accesstypes.Permission{accesstypes.Permission("ApproveBudgets"), accesstypes.Permission("ExportReports")},`
-		closing  = ` }) }`
+		closing  = ` }) }) // Collection returns`
 	)
 	with := render(t, data)
 	data.Permissions = nil
 	without := render(t, data)
-	if !strings.HasSuffix(without, closing) || strings.Contains(without, "ApproveBudgets") {
-		t.Fatalf("a collection file with no declared permission names one, or does not end with %q:\n%s", closing, without)
+	head, tail, found := strings.Cut(without, closing)
+	if !found || strings.Contains(without, "ApproveBudgets") {
+		t.Fatalf("a collection file with no declared permission names one, or does not close its data with %q:\n%s", closing, without)
 	}
-	if want := strings.TrimSuffix(without, closing) + declared + closing; with != want {
+	if want := head + declared + closing + tail; with != want {
 		t.Errorf("rendered collection file mismatch (-want +got):\n%s", cmp.Diff(want, with))
 	}
 }

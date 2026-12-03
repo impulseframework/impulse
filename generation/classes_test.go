@@ -328,10 +328,10 @@ func Test_collectionTemplate_classes(t *testing.T) {
 	}
 
 	// The constants stand as a declaration of their own between the imports and the
-	// function, each under its comment.
+	// collection, each under its comment.
 	for _, want := range []string{
 		")\n\n// The classes the application's actions carry (@class)",
-		"\n)\n\n// Collection returns the application's permission collection",
+		"\n)\n\n// generatedCollection builds the application's permission collection",
 		"const (\n\t// ClassCredential is the class credential.\n\tClassCredential ",
 	} {
 		if !strings.Contains(classedLayout, want) {
@@ -345,9 +345,9 @@ func Test_collectionTemplate_classes(t *testing.T) {
 	if strings.Contains(plain, "accesstypes.ActionClass") || strings.Contains(plain, "const (") {
 		t.Errorf("a collection whose actions carry no class declares a class:\n%s", plain)
 	}
-	// A collection with no class is written as it was before classes: the function's
+	// A collection with no class is written as it was before classes: the collection's
 	// comment a blank line under the imports, never on the line that closes them.
-	if want := "\t\"github.com/impulseframework/impulse/resource\"\n)\n\n// Collection returns the application's permission collection"; !strings.Contains(plainLayout, want) {
+	if want := "\t\"github.com/impulseframework/impulse/resource\"\n)\n\n// generatedCollection builds the application's permission collection"; !strings.Contains(plainLayout, want) {
 		t.Errorf("a collection with no class is not laid out with %q:\n%s", want, plainLayout)
 	}
 }
