@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
@@ -861,6 +863,855 @@ func TestSortFilterQuery_goFilter(t *testing.T) {
 		}
 		if !strings.Contains(sql, "`Note` = @") {
 			t.Errorf("statement =\n%s\nwant the filter to compare the note's own column", sql)
+		}
+	})
+}
+
+// The tests below pin the sort-filter queries the library joins (SortFilterQuery):
+// which queries a statement joins, how it joins them, and what the decoder refuses.
+
+// joinedTallyRowsQuery is the joined tally view's own query: each pass's visits and
+// squadron worked out a row at a time, its parameter leaving the gray notes out.
+const joinedTallyRowsQuery = "SELECT Id, SectorId, SquadronId, Visits, Note FROM TallyRows WHERE Note != @leftOut"
+
+// tallyVisitsQuery is the view's first sort-filter query, joined on the key: the
+// visits of every pass counted at once, its parameter, of the name the view's own query
+// binds, leaving the east gate out.
+const tallyVisitsQuery = "SELECT PassId AS Id, COUNT(*) AS Visits FROM TallyVisits WHERE Gate != @leftOut GROUP BY PassId"
+
+// tallySquadronsQuery is the view's second sort-filter query, joined on the sector and
+// the key: each pass's squadron, from the passes' postings in each sector.
+const tallySquadronsQuery = "SELECT SectorId, PassId AS Id, MAX(SquadronId) AS SquadronId FROM TallyPostings GROUP BY SectorId, PassId"
+
+// joinedTallyQueries gives a joined tally view its own query, its sort-filter queries
+// and its name fields.
+type joinedTallyQueries interface {
+	own() (query string, params map[string]any)
+	queries() []SortFilterQuery
+	names() []NameField
+}
+
+// twoJoined gives the view's own query, the visits' query and the squadron's, and
+// reads the squadron's name from the view of squadron labels.
+type twoJoined struct{}
+
+func (twoJoined) own() (query string, params map[string]any) {
+	return joinedTallyRowsQuery, map[string]any{"leftOut": "gray"}
+}
+
+func (twoJoined) queries() []SortFilterQuery {
+	return []SortFilterQuery{
+		{
+			Name: "VisitsQuery",
+			Query: func() (string, map[string]any) {
+				return tallyVisitsQuery, map[string]any{"leftOut": "east"}
+			},
+			On:     []accesstypes.Field{"ID"},
+			Fields: []accesstypes.Field{"Visits"},
+		},
+		{
+			Name: "SquadronQuery",
+			Query: func() (string, map[string]any) {
+				return tallySquadronsQuery, nil
+			},
+			On:     []accesstypes.Field{"SectorID", "ID"},
+			Fields: []accesstypes.Field{"SquadronID"},
+		},
+	}
+}
+
+func (twoJoined) names() []NameField {
+	return labelNameFields()
+}
+
+// twoJoinedAcross gives what twoJoined gives and reads no name, as a list across
+// tenants must.
+type twoJoinedAcross struct{ twoJoined }
+
+func (twoJoinedAcross) names() []NameField {
+	return nil
+}
+
+// joinedTally is a view of the passes' tallies that gives its costly columns as
+// sort-filter queries the library joins, with the own query, the queries and the name
+// fields Q gives.
+type joinedTally[Q joinedTallyQueries] struct {
+	ID         string  `spanner:"Id"         postgres:"Id"`
+	SectorID   string  `spanner:"SectorId"   postgres:"SectorId"`
+	SquadronID *string `spanner:"SquadronId" postgres:"SquadronId"`
+	Visits     int64   `spanner:"Visits"     postgres:"Visits"`
+	Note       string  `spanner:"Note"       postgres:"Note"`
+}
+
+// Resource names the resource in grants and routes.
+func (joinedTally[Q]) Resource() accesstypes.Resource {
+	return "PassTallies"
+}
+
+// DefaultConfig is the resource's configuration.
+func (joinedTally[Q]) DefaultConfig() Config {
+	return Config{}
+}
+
+// NameFields describes the view's name fields.
+func (joinedTally[Q]) NameFields() []NameField {
+	var q Q
+
+	return q.names()
+}
+
+// Subquery is the view's own query.
+func (joinedTally[Q]) Subquery() (query string, params map[string]any) {
+	var q Q
+
+	return q.own()
+}
+
+// SortFilterQueries names the view's sort-filter queries.
+func (joinedTally[Q]) SortFilterQueries() []SortFilterQuery {
+	var q Q
+
+	return q.queries()
+}
+
+// joinedTallies is the view of the tallies that gives the visits' query and the
+// squadron's.
+type joinedTallies = joinedTally[twoJoined]
+
+// joinedTallyDecoder is the list decoder of a joined tally view over the tallies'
+// request type, with the paging given, handed the squadron labels' view.
+func joinedTallyDecoder[Q joinedTallyQueries](t *testing.T, paging Paging) *QueryDecoder[joinedTally[Q], passTallyRequest] {
+	t.Helper()
+
+	return joinedTallyDecoderOf[Q, passTallyRequest](t, paging)
+}
+
+// joinedTallyDecoderOf is the list decoder of a joined tally view over the request
+// type, with the paging given, handed the squadron labels' view.
+func joinedTallyDecoderOf[Q joinedTallyQueries, Request any](t *testing.T, paging Paging) *QueryDecoder[joinedTally[Q], Request] {
+	t.Helper()
+
+	resSet, err := NewSet[joinedTally[Q], Request](accesstypes.List)
+	if err != nil {
+		t.Fatalf("NewSet() error = %v", err)
+	}
+	decoder, err := NewQueryDecoder[joinedTally[Q], Request](resSet)
+	if err != nil {
+		t.Fatalf("NewQueryDecoder() error = %v", err)
+	}
+	decoder.collection = tallyCollection(t)
+	key, err := NewCursorKey("dGVzdC1jdXJzb3Ita2V5LW1hdGVyaWFsLTMyLWJ5dGVzIQ==")
+	if err != nil {
+		t.Fatalf("NewCursorKey() error = %v", err)
+	}
+
+	return decoder.WithCursorKey(key).WithPaging(paging).WithNameViews(labelViews)
+}
+
+// whatTallyStatementJoins names the sort-filter queries a statement over the joined
+// tallies joins, in the order it joins them, "none" where it joins none. It fails the
+// test where the statement joins a query and does not read the view's own query under
+// v, or joins none and does not read the view's own query as the FROM item today's
+// statement writes.
+func whatTallyStatementJoins(t *testing.T, sql string) string {
+	t.Helper()
+
+	visits, squadron := strings.Index(sql, "FROM TallyVisits"), strings.Index(sql, "FROM TallyPostings")
+	if visits < 0 && squadron < 0 {
+		if want := "FROM (" + joinedTallyRowsQuery + " ) AS PassTallies"; !strings.Contains(sql, want) {
+			t.Errorf("statement =\n%s\nwant it to read the view's own query alone:\n%s", sql, want)
+		}
+
+		return "none"
+	}
+	if want := "FROM ( " + joinedTallyRowsQuery + " ) AS v LEFT JOIN ( "; !strings.Contains(sql, want) {
+		t.Errorf("statement =\n%s\nwant it to read the view's own query under v:\n%s", sql, want)
+	}
+	switch {
+	case squadron < 0:
+		return "VisitsQuery"
+	case visits < 0:
+		return "SquadronQuery"
+	case visits < squadron:
+		return "VisitsQuery, SquadronQuery"
+	default:
+		return "SquadronQuery, VisitsQuery"
+	}
+}
+
+// TestSortFilterQueries_statement pins which of a view's sort-filter queries a list's
+// statement, and its count, joins: each query one of whose fields the statement orders
+// or filters by, a name beside it counting as the field, or one of whose fields'
+// attributes a condition the statement's WHERE or ORDER BY carries reads; none where it
+// only returns a field or masks its cell; and how it joins them.
+func TestSortFilterQueries_statement(t *testing.T) {
+	t.Parallel()
+
+	const visitsHeld = "visits > 3"
+	tests := []struct {
+		name      string
+		target    string
+		perms     *nameGrantPermissions
+		count     bool
+		wantJoins string
+		// wantContains are fragments of the statement, its white space folded.
+		wantContains []string
+	}{
+		{
+			name:      "ordered by the key, both marked fields returned",
+			target:    "/?columns=id,squadronId,visits&sort=id&limit=2",
+			wantJoins: "none",
+		},
+		{
+			name:      "ordered by the number",
+			target:    "/?columns=id,squadronId,visits&sort=visits&limit=2",
+			wantJoins: "VisitsQuery",
+			wantContains: []string{
+				"( SELECT v.`Id` AS `Id`, v.`SectorId` AS `SectorId`, v.`SquadronId` AS `SquadronId`, IFNULL(sfq0.`Visits`, 0) AS `Visits`, v.`Note` AS `Note` FROM ( ",
+				" ) AS sfq0 ON sfq0.`Id` = v.`Id` ) AS PassTallies",
+			},
+		},
+		{
+			name:      "filtered by the text",
+			target:    "/?columns=id,visits&filter=squadronId:eq:red&sort=id&limit=2",
+			wantJoins: "SquadronQuery",
+			wantContains: []string{
+				"sfq0.`SquadronId` AS `SquadronId`, v.`Visits` AS `Visits`",
+				" AS sfq0 ON sfq0.`SectorId` = v.`SectorId` AND sfq0.`Id` = v.`Id` ) AS PassTallies",
+			},
+		},
+		{
+			name:      "filtered by the name beside the text",
+			target:    "/?columns=id,visits&filter=squadronName:eq:Red&sort=id&limit=2",
+			wantJoins: "SquadronQuery",
+			wantContains: []string{
+				" AS sfq0 ON sfq0.`SectorId` = v.`SectorId` AND sfq0.`Id` = v.`Id` ) AS PassTallies",
+			},
+		},
+		{
+			name:      "ordered by the number and filtered by the text",
+			target:    "/?columns=id,note&filter=squadronId:eq:red&sort=visits&limit=2",
+			wantJoins: "VisitsQuery, SquadronQuery",
+			wantContains: []string{
+				"v.`SectorId` AS `SectorId`, sfq1.`SquadronId` AS `SquadronId`, IFNULL(sfq0.`Visits`, 0) AS `Visits`, v.`Note` AS `Note`",
+				" AS sfq0 ON sfq0.`Id` = v.`Id` LEFT JOIN ( ",
+				" AS sfq1 ON sfq1.`SectorId` = v.`SectorId` AND sfq1.`Id` = v.`Id` ) AS PassTallies",
+			},
+		},
+		{
+			name:      "filtered by the number, counted",
+			target:    "/?columns=id,note&filter=visits:gt:3&sort=id&limit=2",
+			count:     true,
+			wantJoins: "VisitsQuery",
+		},
+		{
+			name:      "ordered by the number, counted: a count has no order",
+			target:    "/?columns=id,note&sort=visits&limit=2",
+			count:     true,
+			wantJoins: "none",
+		},
+		{
+			name:      "ordered by the key, the one field returned held under a condition on the number",
+			target:    "/?columns=id,note&sort=id&limit=2",
+			perms:     noteHeldOn(accesstypes.List, visitsHeld),
+			wantJoins: "VisitsQuery",
+		},
+		{
+			name:      "ordered by the key, one field returned held under that condition, another outright",
+			target:    "/?columns=id,note,sectorId&sort=id&limit=2",
+			perms:     noteHeldOn(accesstypes.List, visitsHeld),
+			wantJoins: "none",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			perms := tt.perms
+			if perms == nil {
+				perms = &nameGrantPermissions{}
+			}
+			qSet := decodeLabels(t, joinedTallyDecoder[twoJoined](t, Paging{}), tt.target, perms, SpannerDBType)
+			build := qSet.stmt
+			if tt.count {
+				build = qSet.countStmt
+			}
+			stmt, err := build(SpannerDBType)
+			if err != nil {
+				t.Fatalf("statement error = %v", err)
+			}
+			sql := oneLine(stmt.SQL)
+			if got := whatTallyStatementJoins(t, sql); got != tt.wantJoins {
+				t.Errorf("statement joins %s, want %s:\n%s", got, tt.wantJoins, sql)
+			}
+			for _, want := range tt.wantContains {
+				if !strings.Contains(sql, want) {
+					t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, want)
+				}
+			}
+		})
+	}
+
+	t.Run("read by its key, the field returned held under a condition on the number", func(t *testing.T) {
+		t.Parallel()
+
+		resSet, err := NewSet[joinedTallies, passTallyRequest](accesstypes.Read)
+		if err != nil {
+			t.Fatalf("NewSet() error = %v", err)
+		}
+		qSet := NewQuerySet(NewMetadata[joinedTallies]())
+		qSet.jsonNames = map[accesstypes.Field]string{"ID": "id", "Note": "note"}
+		qSet.collection = tallyCollection(t)
+		qSet.EnableUserPermissionEnforcement(resSet, noteHeldOn(accesstypes.Read, "visits > 3"), inSector1, accesstypes.Read)
+		qSet.SetKey("ID", "p1")
+		qSet.AddField("ID")
+		qSet.AddField("Note")
+		if err := qSet.checkPermissions(t.Context(), SpannerDBType); err != nil {
+			t.Fatalf("checkPermissions() error = %v", err)
+		}
+		stmt, err := qSet.stmt(SpannerDBType)
+		if err != nil {
+			t.Fatalf("stmt() error = %v", err)
+		}
+		sql := oneLine(stmt.SQL)
+		if !strings.Contains(sql, "`Visits` > @") {
+			t.Errorf("statement =\n%s\nwant the row held to its condition on the visits", sql)
+		}
+		if got := whatTallyStatementJoins(t, sql); got != "none" {
+			t.Errorf("statement joins %s, want none:\n%s", got, sql)
+		}
+	})
+
+	t.Run("filtered in Go by the number's column", func(t *testing.T) {
+		t.Parallel()
+
+		qSet := NewQuerySet(NewMetadata[joinedTallies]())
+		qSet.AddField("ID")
+		qSet.AddField("Note")
+		qSet.SetWhereClause(NewIdent[int64]("Visits", NewPartialQueryClause(), true).GreaterThan(3))
+		stmt, err := qSet.stmt(SpannerDBType)
+		if err != nil {
+			t.Fatalf("stmt() error = %v", err)
+		}
+		if sql := oneLine(stmt.SQL); whatTallyStatementJoins(t, sql) != "VisitsQuery" {
+			t.Errorf("statement joins %s, want VisitsQuery:\n%s", whatTallyStatementJoins(t, sql), sql)
+		}
+	})
+
+	t.Run("the search box alone, searching the text", func(t *testing.T) {
+		t.Parallel()
+
+		clause, err := NewPartialQueryClause().Search("red", "Id", []SearchColumn{{Column: "SquadronId", Tag: searchNameSpec.Tag()}}, nil)
+		if err != nil {
+			t.Fatalf("Search() error = %v", err)
+		}
+		qSet := NewQuerySet(NewMetadata[joinedTallies]())
+		qSet.AddField("ID")
+		qSet.SetWhereClause(clause)
+		joined, err := qSet.joinedSortFilterQueries(SpannerDBType, false)
+		if err != nil {
+			t.Fatalf("joinedSortFilterQueries() error = %v", err)
+		}
+		if len(joined) != 0 {
+			t.Errorf("joinedSortFilterQueries() = %v, want none", joined)
+		}
+	})
+}
+
+// TestSortFilterQueries_acrossTenants pins what a list over several tenants joins: the
+// visits' query where, in one of its tenants, the list's rows are held to a condition
+// on the visits; and the squadron's, held to the tenants the list reads, where it is
+// filtered by the squadron.
+func TestSortFilterQueries_acrossTenants(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		target       string
+		source       string
+		wantJoins    string
+		wantContains string
+	}{
+		{
+			name:      "in one tenant the rows are held to a condition on the number",
+			target:    "/?columns=id,note&sort=id&limit=2",
+			source:    "visits > 3",
+			wantJoins: "VisitsQuery",
+		},
+		{
+			name:         "filtered by the text",
+			target:       "/?columns=id,note&filter=squadronId:eq:red&sort=id&limit=2",
+			source:       "note != 'gray'",
+			wantJoins:    "SquadronQuery",
+			wantContains: "LEFT JOIN ( SELECT * FROM ( " + tallySquadronsQuery + " ) AS sq WHERE `sq`.`SectorId` IN UNNEST(@domains) ) AS sfq0 ON ",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			perms := &acrossPermissions{
+				reach: []accesstypes.Domain{"sector-1", "sector-2"},
+				grants: map[accesstypes.Domain]accesstypes.Decisions{
+					"sector-1": everyGrant(),
+					"sector-2": {tallyNote: conditionalOn(tallyNote, tt.source)},
+				},
+			}
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.target, http.NoBody)
+			qSet, err := joinedTallyDecoderOf[twoJoinedAcross, passTallyAcrossRequest](t, Paging{}).DecodeAcrossTenants(request, perms)
+			if err != nil {
+				t.Fatalf("QueryDecoder.DecodeAcrossTenants() error = %v", err)
+			}
+			if err := qSet.checkPermissions(t.Context(), SpannerDBType); err != nil {
+				t.Fatalf("checkPermissions() error = %v", err)
+			}
+			if qSet.severalTenants() == nil {
+				t.Fatalf("the list reads one tenant, want two")
+			}
+			stmt, err := qSet.stmt(SpannerDBType)
+			if err != nil {
+				t.Fatalf("stmt() error = %v", err)
+			}
+			sql := oneLine(stmt.SQL)
+			if got := whatTallyStatementJoins(t, sql); got != tt.wantJoins {
+				t.Errorf("statement joins %s, want %s:\n%s", got, tt.wantJoins, sql)
+			}
+			if !strings.Contains(sql, tt.wantContains) {
+				t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, tt.wantContains)
+			}
+		})
+	}
+}
+
+// TestSortFilterQueries_params pins how a joined query's parameters are bound: the view's
+// own query's under their own names, with their values, and each joined query's under a
+// placeholder of the statement's own, with its value, the joined text carrying the
+// placeholder in the parameter's place.
+func TestSortFilterQueries_params(t *testing.T) {
+	t.Parallel()
+
+	qSet := decodeLabels(t, joinedTallyDecoder[twoJoined](t, Paging{}), "/?columns=id,note&sort=visits&limit=2", &nameGrantPermissions{}, SpannerDBType)
+	stmt, err := qSet.stmt(SpannerDBType)
+	if err != nil {
+		t.Fatalf("stmt() error = %v", err)
+	}
+	sql := oneLine(stmt.SQL)
+	if stmt.Params["leftOut"] != "gray" {
+		t.Errorf("params = %v, want leftOut bound to gray", stmt.Params)
+	}
+	match := regexp.MustCompile(`LEFT JOIN \( SELECT PassId AS Id, COUNT\(\*\) AS Visits FROM TallyVisits WHERE Gate != @(_c\d+) GROUP BY PassId \) AS sfq0`).FindStringSubmatch(sql)
+	if match == nil {
+		t.Fatalf("statement =\n%s\nwant the visits' query joined with a placeholder of the statement's in its parameter's place", sql)
+	}
+	if stmt.Params[match[1]] != "east" {
+		t.Errorf("params = %v, want %s bound to east", stmt.Params, match[1])
+	}
+	if strings.Count(sql, "@leftOut") != 1 {
+		t.Errorf("statement =\n%s\nwant @leftOut named once, by the view's own query", sql)
+	}
+}
+
+// TestSortFilterQueries_tenant pins the test of the tenant the library writes into a
+// joined query that is joined on the view's tenant column: against the request's tenant
+// in a tenant's list, against none in a request of the whole application, and never into
+// a query not joined on the tenant column.
+func TestSortFilterQueries_tenant(t *testing.T) {
+	t.Parallel()
+
+	wrappedSquadrons := "LEFT JOIN ( SELECT * FROM ( " + tallySquadronsQuery + " ) AS sq WHERE `sq`.`SectorId` = @domain ) AS sfq1 ON "
+	bareSquadrons := "LEFT JOIN ( " + tallySquadronsQuery + " ) AS sfq1 ON "
+	bareVisits := "LEFT JOIN ( SELECT PassId AS Id, COUNT(*) AS Visits FROM TallyVisits"
+
+	t.Run("a tenant's list", func(t *testing.T) {
+		t.Parallel()
+
+		qSet := decodeLabels(t, joinedTallyDecoder[twoJoined](t, Paging{}), "/?columns=id,note&filter=squadronId:eq:red&sort=visits&limit=2", &nameGrantPermissions{}, SpannerDBType)
+		stmt, err := qSet.stmt(SpannerDBType)
+		if err != nil {
+			t.Fatalf("stmt() error = %v", err)
+		}
+		sql := oneLine(stmt.SQL)
+		for _, want := range []string{wrappedSquadrons, bareVisits} {
+			if !strings.Contains(sql, want) {
+				t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, want)
+			}
+		}
+		if stmt.Params["domain"] != "sector-1" {
+			t.Errorf("params = %v, want domain bound to sector-1", stmt.Params)
+		}
+	})
+
+	t.Run("a request of the whole application", func(t *testing.T) {
+		t.Parallel()
+
+		qSet := NewQuerySet(NewMetadata[joinedTallies]())
+		qSet.collection = tallyCollection(t)
+		qSet.scope = accesstypes.GlobalScope()
+		qSet.AddField("ID")
+		qSet.SetSortFields([]SortField{{Field: "Visits", Direction: SortAscending}})
+		qSet.SetWhereClause(NewIdent[string]("SquadronID", NewPartialQueryClause(), true).Equal("red"))
+		stmt, err := qSet.stmt(SpannerDBType)
+		if err != nil {
+			t.Fatalf("stmt() error = %v", err)
+		}
+		sql := oneLine(stmt.SQL)
+		for _, want := range []string{bareSquadrons, bareVisits} {
+			if !strings.Contains(sql, want) {
+				t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, want)
+			}
+		}
+		if strings.Contains(sql, "AS sq") {
+			t.Errorf("statement =\n%s\nwant no joined query held to a tenant", sql)
+		}
+	})
+}
+
+// tallyKind is a named text type.
+type tallyKind string
+
+// kindsView is a view whose one sort-filter query works out a field of each kind.
+type kindsView struct {
+	ID    string    `spanner:"Id"    postgres:"Id"`
+	Flag  bool      `spanner:"Flag"  postgres:"Flag"`
+	Count int64     `spanner:"Count" postgres:"Count"`
+	Ratio float64   `spanner:"Ratio" postgres:"Ratio"`
+	Kind  tallyKind `spanner:"Kind"  postgres:"Kind"`
+	Maybe *string   `spanner:"Maybe" postgres:"Maybe"`
+	Tags  []string  `spanner:"Tags"  postgres:"Tags"`
+}
+
+// Resource names the resource in grants and routes.
+func (kindsView) Resource() accesstypes.Resource {
+	return "Kinds"
+}
+
+// DefaultConfig is the resource's configuration.
+func (kindsView) DefaultConfig() Config {
+	return Config{}
+}
+
+// Subquery is the view's own query.
+func (kindsView) Subquery() (query string, params map[string]any) {
+	return "SELECT Id, Flag, Count, Ratio, Kind, Maybe, Tags FROM KindRows", nil
+}
+
+// SortFilterQueries names the view's one sort-filter query.
+func (kindsView) SortFilterQueries() []SortFilterQuery {
+	return []SortFilterQuery{{
+		Name: "KindsQuery",
+		Query: func() (string, map[string]any) {
+			return "SELECT Id, Flag, Count, Ratio, Kind, Maybe, Tags FROM KindFacts", nil
+		},
+		On:     []accesstypes.Field{"ID"},
+		Fields: []accesstypes.Field{"Flag", "Count", "Ratio", "Kind", "Maybe", "Tags"},
+	}}
+}
+
+// TestSortFilterQueries_emptyValues pins what a joined field reads where its query
+// gives no row: the empty value of its Go type, FALSE, 0 or an empty string, and NULL
+// for a pointer and a list; and the same statement on PostgreSQL.
+func TestSortFilterQueries_emptyValues(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		dbType DBType
+		want   string
+	}{
+		{
+			dbType: SpannerDBType,
+			want: "( SELECT v.`Id` AS `Id`, IFNULL(sfq0.`Flag`, FALSE) AS `Flag`, IFNULL(sfq0.`Count`, 0) AS `Count`, IFNULL(sfq0.`Ratio`, 0) AS `Ratio`, " +
+				"IFNULL(sfq0.`Kind`, '') AS `Kind`, sfq0.`Maybe` AS `Maybe`, sfq0.`Tags` AS `Tags` FROM ( SELECT Id, Flag, Count, Ratio, Kind, Maybe, Tags FROM KindRows ) AS v " +
+				"LEFT JOIN ( SELECT Id, Flag, Count, Ratio, Kind, Maybe, Tags FROM KindFacts ) AS sfq0 ON sfq0.`Id` = v.`Id` ) AS Kinds",
+		},
+		{
+			dbType: PostgresDBType,
+			want: `( SELECT v."Id" AS "Id", COALESCE(sfq0."Flag", FALSE) AS "Flag", COALESCE(sfq0."Count", 0) AS "Count", COALESCE(sfq0."Ratio", 0) AS "Ratio", ` +
+				`COALESCE(sfq0."Kind", '') AS "Kind", sfq0."Maybe" AS "Maybe", sfq0."Tags" AS "Tags" FROM ( SELECT Id, Flag, Count, Ratio, Kind, Maybe, Tags FROM KindRows ) AS v ` +
+				`LEFT JOIN ( SELECT Id, Flag, Count, Ratio, Kind, Maybe, Tags FROM KindFacts ) AS sfq0 ON sfq0."Id" = v."Id" ) AS Kinds`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.dbType), func(t *testing.T) {
+			t.Parallel()
+
+			qSet := NewQuerySet(NewMetadata[kindsView]())
+			qSet.AddField("ID")
+			qSet.SetSortFields([]SortField{{Field: "Count", Direction: SortAscending}})
+			stmt, err := qSet.stmt(tt.dbType)
+			if err != nil {
+				t.Fatalf("stmt() error = %v", err)
+			}
+			if sql := oneLine(stmt.SQL); !strings.Contains(sql, tt.want) {
+				t.Errorf("statement =\n%s\nwant it to read:\n%s", sql, tt.want)
+			}
+		})
+	}
+}
+
+// TestSortFilterQueries_postgres pins the statement of a list ordered by the number on
+// PostgreSQL: the joined select in that dialect's quoting, COALESCE where Spanner's has
+// IFNULL.
+func TestSortFilterQueries_postgres(t *testing.T) {
+	t.Parallel()
+
+	qSet := decodeLabels(t, joinedTallyDecoder[twoJoined](t, Paging{}), "/?columns=id,note&sort=visits&limit=2", &nameGrantPermissions{}, PostgresDBType)
+	stmt, err := qSet.stmt(PostgresDBType)
+	if err != nil {
+		t.Fatalf("stmt() error = %v", err)
+	}
+	sql := oneLine(stmt.SQL)
+	for _, want := range []string{
+		`( SELECT v."Id" AS "Id", v."SectorId" AS "SectorId", v."SquadronId" AS "SquadronId", COALESCE(sfq0."Visits", 0) AS "Visits", v."Note" AS "Note" FROM ( ` + joinedTallyRowsQuery + ` ) AS v LEFT JOIN ( `,
+		` ) AS sfq0 ON sfq0."Id" = v."Id" ) AS PassTallies`,
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, want)
+		}
+	}
+}
+
+// The views whose sort-filter queries the decoder refuses, each by one fault.
+type (
+	// onNoField joins the visits' query on a name that is no field of the view.
+	onNoField struct{ twoJoined }
+	// onNothing joins the visits' query on no field.
+	onNothing struct{ twoJoined }
+	// worksOutNothing marks no field for the visits' query.
+	worksOutNothing struct{ twoJoined }
+	// worksOutNoField marks a name that is no field of the view for the visits' query.
+	worksOutNoField struct{ twoJoined }
+	// withVisits opens the visits' query with WITH.
+	withVisits struct{ twoJoined }
+	// underscoreVisits binds two parameters of the visits' query whose names start
+	// with an underscore.
+	underscoreVisits struct{ twoJoined }
+	// unreadableVisits binds a parameter of the visits' query, whose text cannot be
+	// read to its end.
+	unreadableVisits struct{ twoJoined }
+	// visitsWithTable opens the view's own query with a WITH table whose name the
+	// visits' query reads.
+	visitsWithTable struct{ twoJoined }
+)
+
+// visitsQueryWith returns twoJoined's queries with the visits' query changed by edit.
+func visitsQueryWith(edit func(*SortFilterQuery)) []SortFilterQuery {
+	queries := twoJoined{}.queries()
+	edit(&queries[0])
+
+	return queries
+}
+
+func (onNoField) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) { q.On = []accesstypes.Field{"PassID"} })
+}
+
+func (onNothing) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) { q.On = nil })
+}
+
+func (worksOutNothing) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) { q.Fields = nil })
+}
+
+func (worksOutNoField) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) { q.Fields = []accesstypes.Field{"Visits", "Hours"} })
+}
+
+func (withVisits) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) {
+		q.Query = func() (string, map[string]any) {
+			return "WITH Counted AS (SELECT PassId, COUNT(*) AS Visits FROM TallyVisits GROUP BY PassId) SELECT PassId AS Id, Visits FROM Counted", nil
+		}
+	})
+}
+
+func (underscoreVisits) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) {
+		q.Query = func() (string, map[string]any) {
+			return "SELECT PassId AS Id, COUNT(*) AS Visits FROM TallyVisits WHERE Gate != @_since AND Gate != @_gate GROUP BY PassId", map[string]any{"_since": "x", "_gate": "east"}
+		}
+	})
+}
+
+// unreadableVisitsQuery is the visits' query of unreadableVisits, its last quote never
+// closed.
+const unreadableVisitsQuery = "SELECT PassId AS Id, COUNT(*) AS Visits FROM TallyVisits WHERE Gate != @leftOut AND Gate != 'west GROUP BY PassId"
+
+func (unreadableVisits) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) {
+		q.Query = func() (string, map[string]any) {
+			return unreadableVisitsQuery, map[string]any{"leftOut": "east"}
+		}
+	})
+}
+
+func (visitsWithTable) own() (query string, params map[string]any) {
+	return "WITH TallyVisits AS (SELECT Id FROM TallyRows) SELECT Id, SectorId, SquadronId, Visits, Note FROM TallyRows WHERE Note != @leftOut", map[string]any{"leftOut": "gray"}
+}
+
+// mixedTally is a view that gives both a whole second query and sort-filter queries the
+// library joins.
+type mixedTally struct {
+	ID       string `spanner:"Id"       postgres:"Id"`
+	SectorID string `spanner:"SectorId" postgres:"SectorId"`
+	Visits   int64  `spanner:"Visits"   postgres:"Visits"`
+}
+
+// Resource names the resource in grants and routes.
+func (mixedTally) Resource() accesstypes.Resource {
+	return "PassTallies"
+}
+
+// DefaultConfig is the resource's configuration.
+func (mixedTally) DefaultConfig() Config {
+	return Config{}
+}
+
+// Subquery is the view's own query.
+func (mixedTally) Subquery() (query string, params map[string]any) {
+	return "SELECT Id, SectorId, Visits FROM TallyRows", nil
+}
+
+// SortFilterSubquery is the view's whole second query.
+func (mixedTally) SortFilterSubquery() (query string, params map[string]any) {
+	return "SELECT Id, SectorId, Visits FROM TallyTotals", nil
+}
+
+// SortFilterQueryFields names the fields the view marks for its whole second query.
+func (mixedTally) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{"Visits"}
+}
+
+// SortFilterQueries names the view's sort-filter queries the library joins.
+func (mixedTally) SortFilterQueries() []SortFilterQuery {
+	return []SortFilterQuery{{
+		Name: "VisitsQuery",
+		Query: func() (string, map[string]any) {
+			return "SELECT PassId AS Id, COUNT(*) AS Visits FROM TallyVisits GROUP BY PassId", nil
+		},
+		On:     []accesstypes.Field{"ID"},
+		Fields: []accesstypes.Field{"Visits"},
+	}}
+}
+
+// mixedTallyRequest is the mixed view's list request type.
+type mixedTallyRequest struct {
+	ID       string `json:"id"       index:"true" perm:"-"`
+	SectorID string `json:"sectorId" index:"true"`
+	Visits   int64  `json:"visits"   index:"true"`
+}
+
+// joinedTallyRefusal builds the list decoder of a joined tally view and returns its
+// error.
+func joinedTallyRefusal[Q joinedTallyQueries](t *testing.T) error {
+	t.Helper()
+
+	resSet, err := NewSet[joinedTally[Q], passTallyRequest](accesstypes.List)
+	if err != nil {
+		t.Fatalf("NewSet() error = %v", err)
+	}
+	_, err = NewQueryDecoder[joinedTally[Q], passTallyRequest](resSet)
+
+	return err
+}
+
+// TestSortFilterQueries_refused pins each refusal of a view's sort-filter queries where
+// the list's decoder is built, word for word, and the same refusal from the statement of
+// a query set made by hand.
+func TestSortFilterQueries_refused(t *testing.T) {
+	t.Parallel()
+
+	_, lexErr := viewParamTokens(unreadableVisitsQuery, map[string]any{"leftOut": "east"})
+	if lexErr == nil {
+		t.Fatalf("viewParamTokens() of the unreadable query error = nil, want the lexer's")
+	}
+	tests := []struct {
+		name    string
+		refusal func(t *testing.T) error
+		want    string
+	}{
+		{
+			name: "a view that gives both kinds",
+			refusal: func(t *testing.T) error {
+				t.Helper()
+
+				resSet, err := NewSet[mixedTally, mixedTallyRequest](accesstypes.List)
+				if err != nil {
+					t.Fatalf("NewSet() error = %v", err)
+				}
+				_, err = NewQueryDecoder[mixedTally, mixedTallyRequest](resSet)
+
+				return err
+			},
+			want: "PassTallies mixes the two kinds of sort-filter query, which cannot be mixed. Use one kind or the other.",
+		},
+		{
+			name:    "joined on a name that is no field",
+			refusal: joinedTallyRefusal[onNoField],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, names PassID, which is not a field of PassTallies. Regenerate the view's file.",
+		},
+		{
+			name:    "joined on no field",
+			refusal: joinedTallyRefusal[onNothing],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, names no field to join on. Regenerate the view's file.",
+		},
+		{
+			name:    "working out no field",
+			refusal: joinedTallyRefusal[worksOutNothing],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, names no field it works out. Regenerate the view's file.",
+		},
+		{
+			name:    "working out a name that is no field",
+			refusal: joinedTallyRefusal[worksOutNoField],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, names Hours, which is not a field of PassTallies. Regenerate the view's file.",
+		},
+		{
+			name:    "opening with WITH",
+			refusal: joinedTallyRefusal[withVisits],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, cannot start with WITH. Write each WITH table as a subquery.",
+		},
+		{
+			name:    "binding parameters whose names start with an underscore",
+			refusal: joinedTallyRefusal[underscoreVisits],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, cannot bind the parameter _gate, because its name starts with an underscore. Rename the parameter.",
+		},
+		{
+			name:    "binding a parameter, and its text cannot be read to its end",
+			refusal: joinedTallyRefusal[unreadableVisits],
+			want:    fmt.Sprintf("VisitsQuery, a sort-filter query of PassTallies, cannot be read to its end (%v). Correct the query.", lexErr),
+		},
+		{
+			name:    "using the name of a WITH table of the view's own query",
+			refusal: joinedTallyRefusal[visitsWithTable],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, uses the name TallyVisits, which is also a WITH table of the view's own query. Rename the WITH table.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := tt.refusal(t); err == nil || errors.Cause(err).Error() != tt.want {
+				t.Errorf("NewQueryDecoder() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+
+	t.Run("binding parameters whose names start with an underscore, from a query set made by hand", func(t *testing.T) {
+		t.Parallel()
+
+		const want = "VisitsQuery, a sort-filter query of PassTallies, cannot bind the parameter _gate, because its name starts with an underscore. Rename the parameter."
+		qSet := NewQuerySet(NewMetadata[joinedTally[underscoreVisits]]())
+		qSet.AddField("ID")
+		for _, statement := range []struct {
+			kind  string
+			build func(DBType) (*Statement, error)
+		}{
+			{kind: "list", build: qSet.stmt},
+			{kind: "count", build: qSet.countStmt},
+		} {
+			if _, err := statement.build(SpannerDBType); err == nil || errors.Cause(err).Error() != want {
+				t.Errorf("the %s's statement error = %v, want %q", statement.kind, err, want)
+			}
 		}
 	})
 }

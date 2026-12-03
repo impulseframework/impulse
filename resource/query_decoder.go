@@ -340,6 +340,9 @@ func NewQueryDecoder[Resource Resourcer, Request any](resSet *Set[Resource]) (*Q
 	if err := refuseWithTableNamedAsNames[Resource](names); err != nil {
 		return nil, err
 	}
+	if err := refuseSortFilterQueries(resSet.ResourceMetadata()); err != nil {
+		return nil, err
+	}
 
 	// A name is a field to filter by only beside an id the request type carries,
 	// as it is a column to ask for only there (visibleNames).
