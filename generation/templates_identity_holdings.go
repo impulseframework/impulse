@@ -380,7 +380,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	{{- if or .OffersToEntering .HasTenant }}
+	{{- if .OffersToEntering }}
 	"github.com/impulseframework/impulse/resource"
 	{{- end }}
 )
@@ -429,9 +429,9 @@ type (
 	{{- end }}
 	//
 	// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read
-	// under a grant whose condition reads one, works them out for every account together
-	// ({{ GoCamel .ListedUser }}SortFilterQuery); every other read works them out for the
-	// accounts it reads.
+	// under a grant whose condition reads one, joins ManagingTenantsQuery, which works them
+	// out for every account together; every other read works them out for the accounts it
+	// reads.
 	//
 	// The list filters by the username, the name and the email address, and by the two
 	// facts of who manages the account.
@@ -441,6 +441,9 @@ type (
 	{{- end }}
 	//
 	// @virtual
+	{{- if .HasTenant }}
+	// @sortFilterQuery(ManagingTenantsQuery, on: ID)
+	{{- end }}
 	// @outlet({{ .Outlets }})
 	// @order(Username asc)
 	// @page(default: 25, max: 200)
@@ -466,13 +469,13 @@ type (
 		{{- end }}
 		{{- if .HasTenant }}
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
 		{{- if .TenantPicker }}
 		// @enumerate({{ .TenantPicker }})
 		{{- end }}
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -491,15 +494,13 @@ const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}` + identit
 ` + "`" + `
 {{- if .HasTenant }}
 
-// {{ GoCamel .ListedUser }}SortFilterQuery is {{ GoCamel .ListedUser }}Query with who manages each account
-// worked out for every account together: the same reads without the user, each table
-// once, grouped by the user and joined to the account. A list reads it where it has to
-// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const {{ GoCamel .ListedUser }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedUserSelect + `,
-` + identityManagingTenantOfAll + identityListedUserFrom + `
-` + identityManagingTenantsJoin + `
-) p
+// {{ GoCamel .ListedUser }}ManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key (Id),
+// worked out from the reads of {{ GoCamel .ListedUser }}Query's column without the user, each table
+// once, grouped by the user. The two answer the same, and a served test holds them to
+// each other.
+const {{ GoCamel .ListedUser }}ManagingTenantsQuery = ` + "`" + `
+` + identityManagingTenantsOnID + `
 ` + "`" + `
 {{- end }}
 
@@ -509,13 +510,10 @@ func ({{ .ListedUser }}) Subquery() (query string, params map[string]any) {
 }
 {{- if .HasTenant }}
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it.
-func ({{ .ListedUser }}) SortFilterSubquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedUser }}SortFilterQuery, nil
+` + identityManagingTenantsQueryDoc + `
+func ({{ .ListedUser }}) ManagingTenantsQuery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedUser }}ManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = {{ .ListedUser }}{}
 {{- end }}
 {{- if .OffersToEntering }}
 
@@ -527,8 +525,8 @@ func ({{ .ListedUser }}) TenantsToEnter() resource.TenantsToEnter {
 `
 
 	// identityListedUserSelect is the accounts' select up to who manages the account: the
-	// account's columns and what it holds, read over the account u. Both of the list's
-	// queries write it.
+	// account's columns and what it holds, read over the account u. The list's query
+	// writes it.
 	identityListedUserSelect = `
 SELECT
   u.Id AS Id,
@@ -552,8 +550,8 @@ SELECT
 {{ .LockedUntil "u" }}{{ end }}{{ if .CountsTrustedDevices }},
 {{ .TrustedDevices "u" }}{{ end }}`
 
-	// identityListedUserFrom is the accounts' FROM, the account read under u. Both of the
-	// list's queries write it.
+	// identityListedUserFrom is the accounts' FROM, the account read under u. The list's
+	// query writes it.
 	identityListedUserFrom = `
 FROM {{ .Tables.Users }} u`
 
@@ -569,7 +567,9 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
+	{{- if .OffersToEntering }}
 	"github.com/impulseframework/impulse/resource"
+	{{- end }}
 )
 
 type (
@@ -585,6 +585,7 @@ type (
 	// declaration over the table, stays for what reads the table.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
 	// @outlet({{ .Outlets }})
 	// @order(CreatedAt desc)
 	// @page(default: 25, max: 200)
@@ -602,10 +603,10 @@ type (
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 	}
 )
@@ -618,15 +619,13 @@ const {{ GoCamel .ListedIdentity }}Query = ` + "`" + identityManagedByTenantOver
 ) p
 ` + "`" + `
 
-// {{ GoCamel .ListedIdentity }}SortFilterQuery is {{ GoCamel .ListedIdentity }}Query with who manages each
-// account worked out for every account together: the same reads without the user, each
-// table once, grouped by the user and joined to the account. A list reads it where it has
-// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const {{ GoCamel .ListedIdentity }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedIdentitySelect + `
-` + identityManagingTenantOfAll + identityListedIdentityFrom + `
-` + identityManagingTenantsJoin + `
-) p
+// {{ GoCamel .ListedIdentity }}ManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of {{ GoCamel .ListedIdentity }}Query's column
+// without the user, each table once, grouped by the user. The two answer the same, and a
+// served test holds them to each other.
+const {{ GoCamel .ListedIdentity }}ManagingTenantsQuery = ` + "`" + `
+` + identityManagingTenantsOnUserID + `
 ` + "`" + `
 
 // Subquery is the query the rows are read from.
@@ -634,13 +633,10 @@ func ({{ .ListedIdentity }}) Subquery() (query string, params map[string]any) {
 	return {{ GoCamel .ListedIdentity }}Query, nil
 }
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it.
-func ({{ .ListedIdentity }}) SortFilterSubquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedIdentity }}SortFilterQuery, nil
+` + identityManagingTenantsQueryDoc + `
+func ({{ .ListedIdentity }}) ManagingTenantsQuery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedIdentity }}ManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = {{ .ListedIdentity }}{}
 {{- if .OffersToEntering }}
 
 ` + identityTenantsToEnterDoc + `
@@ -652,7 +648,7 @@ func ({{ .ListedIdentity }}) TenantsToEnter() resource.TenantsToEnter {
 
 	// identityListedIdentitySelect is the sign-in identities' select up to who manages the
 	// account: the identity's columns and the account's username, read over the identity i
-	// and the account u. Both of the list's queries write it.
+	// and the account u. The list's query writes it.
 	identityListedIdentitySelect = `
 SELECT
   i.Id AS Id,
@@ -667,7 +663,7 @@ SELECT
   i.LastUsedAt AS LastUsedAt,`
 
 	// identityListedIdentityFrom is the sign-in identities' FROM, each joined to its account
-	// by the users table's key. Both of the list's queries write it.
+	// by the users table's key. The list's query writes it.
 	identityListedIdentityFrom = `
 FROM {{ .Tables.Identities }} i
 JOIN {{ .Tables.Users }} u ON u.Id = i.UserId`

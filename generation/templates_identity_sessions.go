@@ -47,9 +47,6 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	{{- if and .SaysWhoManages (.Has "users") }}
-	"github.com/impulseframework/impulse/resource"
-	{{- end }}
 )
 
 type (
@@ -84,6 +81,9 @@ type (
 	{{- end }}
 	//
 	// @virtual
+	{{- if and .SaysWhoManages (.Has "users") }}
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
+	{{- end }}
 	// @outlet({{ .Outlets }})
 	// @order(UpdatedAt desc)
 	// @page(default: 25, max: 200)
@@ -110,10 +110,10 @@ type (
 		UpdatedAt       time.Time     ` + "`spanner:\"UpdatedAt\" index:\"true\"`" + `
 		{{- if and .SaysWhoManages (.Has "users") }}
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -136,15 +136,13 @@ const {{ GoCamel .ListedSession }}Query = ` + "`" + `{{ if and .SaysWhoManages (
 ` + "`" + `
 {{- if and .SaysWhoManages (.Has "users") }}
 
-// {{ GoCamel .ListedSession }}SortFilterQuery is {{ GoCamel .ListedSession }}Query with who manages each
-// account worked out for every account together: the same reads without the user, each
-// table once, grouped by the user and joined to the account. A list reads it where it has
-// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const {{ GoCamel .ListedSession }}SortFilterQuery = ` + "`" + identityManagedByTenantOver + identityListedSessionSelect + `,
-` + identityManagingTenantOfAll + identityListedSessionFrom + `
-` + identityManagingTenantsJoin + `
-) p
+// {{ GoCamel .ListedSession }}ManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of {{ GoCamel .ListedSession }}Query's column
+// without the user, each table once, grouped by the user. The two answer the same, and a
+// served test holds them to each other.
+const {{ GoCamel .ListedSession }}ManagingTenantsQuery = ` + "`" + `
+` + identityManagingTenantsOnUserID + `
 ` + "`" + `
 {{- end }}
 
@@ -168,20 +166,16 @@ func ({{ .ListedSession }}) Subquery() (query string, params map[string]any) {
 }
 {{- if and .SaysWhoManages (.Has "users") }}
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it, with the session
-// timeout it reads.
-func ({{ .ListedSession }}) SortFilterSubquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedSession }}SortFilterQuery, map[string]any{ {{- printf "%q" .SessionTimeoutParam }}: {{ GoCamel .ListedSession }}Timeout.Load()}
+` + identityManagingTenantsQueryDoc + `
+func ({{ .ListedSession }}) ManagingTenantsQuery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedSession }}ManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = {{ .ListedSession }}{}
 {{- end }}
 `
 
 	// identityListedSessionSelect is the sessions' select up to who manages the account,
-	// each session read under ls from identityLiveSessions and its account under u. Both
-	// of the list's queries write it.
+	// each session read under ls from identityLiveSessions and its account under u. The
+	// list's query writes it.
 	identityListedSessionSelect = `
 SELECT
   ls.Id AS Id,
@@ -207,8 +201,8 @@ SELECT
   ls.UpdatedAt AS UpdatedAt`
 
 	// identityListedSessionFrom is the sessions' FROM, the live sessions under ls joined,
-	// where the schema holds the accounts, to the account each names. Both of the list's
-	// queries write it.
+	// where the schema holds the accounts, to the account each names. The list's query
+	// writes it.
 	identityListedSessionFrom = `
 FROM (
 ` + identityLiveSessions + `
