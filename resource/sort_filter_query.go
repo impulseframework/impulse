@@ -476,17 +476,7 @@ func (q *QuerySet[Resource]) joinedFromItem(dbType DBType, registry *paramRegist
 		}
 		items = append(items, cell+" AS "+column)
 	}
-	fieldColumns := make(map[string]bool, len(dbFields))
-	for _, field := range dbFields {
-		fieldColumns[strings.ToLower(field.ColumnName)] = true
-	}
-	for _, searched := range searchColumnsRead(dbType, filterAst) {
-		if fieldColumns[strings.ToLower(searched)] {
-			continue
-		}
-		column := gen.quoteIdentifier(searched)
-		items = append(items, fmt.Sprintf("%s.%s AS %s", ownQueryAlias, column, column))
-	}
+	items = append(items, searchColumnItems(gen, dbType, filterAst, dbFields)...)
 
 	own, _ := view.Subquery()
 	_, own = extractWithClause(own)
@@ -508,6 +498,27 @@ func (q *QuerySet[Resource]) joinedFromItem(dbType DBType, registry *paramRegist
 	fmt.Fprintf(&b, "\n) AS %s", res)
 
 	return withClause, b.String(), params, nil
+}
+
+// searchColumnItems returns the items of a joined select that give the search columns
+// the statement's filter reads (searchColumnsRead) from the view's own query under v,
+// each under its own name, but for a column a field of the view names, compared without
+// regard to case, which the field's own item gives.
+func searchColumnItems(gen *sqlGenerator, dbType DBType, filterAst ExpressionNode, dbFields map[accesstypes.Field]dbFieldMetadata) []string {
+	fieldColumns := make(map[string]bool, len(dbFields))
+	for _, field := range dbFields {
+		fieldColumns[strings.ToLower(field.ColumnName)] = true
+	}
+	var items []string
+	for _, searched := range searchColumnsRead(dbType, filterAst) {
+		if fieldColumns[strings.ToLower(searched)] {
+			continue
+		}
+		column := gen.quoteIdentifier(searched)
+		items = append(items, fmt.Sprintf("%s.%s AS %s", ownQueryAlias, column, column))
+	}
+
+	return items
 }
 
 // searchColumnsRead returns the search columns a statement's filter reads, in the order
@@ -535,12 +546,12 @@ func searchColumnsRead(dbType DBType, filterAst ExpressionNode) []string {
 		}
 	}
 	for _, leaf := range leaves(filterAst) {
-		condition := &leaf.Condition
+		cond := &leaf.Condition
 		switch {
-		case condition.match != nil && condition.match.spec != nil:
-			addSpec(condition.match.spec)
-		case condition.search != nil:
-			for _, field := range condition.search.fields {
+		case cond.match != nil && cond.match.spec != nil:
+			addSpec(cond.match.spec)
+		case cond.search != nil:
+			for _, field := range cond.search.fields {
 				if field.spec != nil {
 					addSpec(field.spec)
 				}
