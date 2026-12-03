@@ -3013,7 +3013,10 @@ the row, because the row is not there (no such row exists or the person may not 
 the two are one answer), or because the read was refused or failed, takes the row's
 subscription back as it answers: one delete in the record, which leaves the tab's other
 subscriptions alone. So a tab is not told when a row it was never shown is saved or
-deleted. A row is named by its key as
+deleted. The one exception is a take-back the record fails: the failure is logged, the
+subscription stays, and a client written by hand can renew it under the tenant its read
+named for as long as the person may read the resource there, and is told when the row is
+saved or deleted, never what changed. A row is named by its key as
 the read route spells it: a single key's string form, a compound key's parts joined with
 `/` in route order (`resource.RowKey`). The record keeps a row's subscription under the
 tenant the row was read in, the request's domain, which is none for a global resource:
