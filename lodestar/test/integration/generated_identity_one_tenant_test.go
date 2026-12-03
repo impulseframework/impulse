@@ -423,9 +423,11 @@ func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
 			var left *crewidentity.DeleteCrewGroupResult
 			err := run(func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 				var err error
-				left, err = (&crewidentity.DeleteCrewGroup{GroupID: deckID, EverythingUnder: true}).Execute(ctx, txn, strict)
+				if left, err = (&crewidentity.DeleteCrewGroup{GroupID: deckID, EverythingUnder: true}).Execute(ctx, txn, strict); err != nil {
+					return fmt.Errorf("DeleteCrewGroup(%s): %w", deckID, err)
+				}
 
-				return err
+				return nil
 			})
 
 			return left, err
