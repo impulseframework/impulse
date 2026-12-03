@@ -223,6 +223,24 @@ func TestService_cost(t *testing.T) {
 			wantStored: 4,
 		},
 		{
+			name: "a row the record holds under one tenant is renewed under another: one write is sent, nothing is read, nothing is stored",
+			run: func(ctx context.Context) error {
+				elsewhere := engineerRow
+				elsewhere.Domain = "bastion"
+				refused, err := svc.Renew(ctx, []live.Subscription{elsewhere})
+				if err != nil {
+					return fmt.Errorf("Renew(): %w", err)
+				}
+				if len(refused) != 1 || !errors.Is(refused[0].Err, live.ErrNotRegistered) {
+					return fmt.Errorf("Renew() refused %+v, want the row alone, as not registered", refused)
+				}
+
+				return nil
+			},
+			want:       storeCost{Written: 1},
+			wantStored: 4,
+		},
+		{
 			name: "a row is written in the tenant: the list's two subscribers and the row's one are read, each is told",
 			run: func(ctx context.Context) error {
 				return publish(ctx, "anvil", rows(hangars, 1))

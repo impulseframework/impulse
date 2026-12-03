@@ -335,8 +335,16 @@ func Test_handlerContent_domainSource(t *testing.T) {
 			wantContains: []string{
 				"domain := httpio.Param[accesstypes.Domain](r, router.Domain)",
 				"decoder.Decode(r, a.UserPermissions(r), accesstypes.DomainScope(domain))",
+				"live.RowSubscription(querySet.Resource(), domain, resource.RowKey(",
 			},
 			wantNotContains: []string{"accesstypes.GlobalScope()", "DomainExists"},
+		},
+		{
+			name:            "global-scoped read handler registers its row under no domain",
+			scope:           "",
+			handlerType:     ReadHandler,
+			wantContains:    []string{`live.RowSubscription(querySet.Resource(), "", resource.RowKey(`},
+			wantNotContains: []string{"router.Domain"},
 		},
 		{
 			name:        "domain-scoped patch handler reads the route parameter before the transaction",

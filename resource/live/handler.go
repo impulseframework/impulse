@@ -265,9 +265,9 @@ func withNamed(own *Subscription, names []namedList) []Subscription {
 // Names is what NamesHeader carries: the request's own subscription as the record keeps
 // it (Of), and the lists registered beside it because the request shows names read
 // from them (Names), each with its name field (NameField), which the renewal re-checks
-// it by. Of is a list by its resource and domain, a row by its resource and key and no
-// domain, and a list across tenants by its resource, AcrossTenants and, where the page
-// narrowed it, Domains.
+// it by. Of is a list by its resource and domain, a row by its resource, its key and
+// the domain it was read in (none for a global resource), and a list across tenants by
+// its resource, AcrossTenants and, where the page narrowed it, Domains.
 type Names struct {
 	Of    SubscriptionRequest   `json:"of"`
 	Names []SubscriptionRequest `json:"names"`

@@ -461,11 +461,18 @@ func TestSubscribe(t *testing.T) {
 			want:   []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil"}},
 		},
 		{
-			name:   "a permitted read registers the row, with no domain",
+			name:   "a permitted read registers the row under the domain it was read in",
 			header: "tab-1",
 			gate:   permit,
-			sub:    &Subscription{Resource: "Ships", Key: "s1", Domain: "anvil"},
-			want:   []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1"}},
+			sub:    RowSubscription("Ships", "anvil", "s1"),
+			want:   []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil"}},
+		},
+		{
+			name:   "a read of a global resource's row registers it with no domain",
+			header: "tab-1",
+			gate:   permit,
+			sub:    RowSubscription("Makers", "", "m1"),
+			want:   []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Makers", Key: "m1"}},
 		},
 		{
 			name:    "a list showing names read from two lists registers the three in one write and names the two",
@@ -484,17 +491,17 @@ func TestSubscribe(t *testing.T) {
 			},
 		},
 		{
-			name:    "a read showing a name registers the row and the list; of names the row by its key and no domain",
+			name:    "a read showing a name registers the row and the list; of names the row by its key and the domain it was read in",
 			header:  "tab-1",
 			gate:    permit,
 			sources: []resource.NameSource{squadrons},
-			sub:     &Subscription{Resource: "Ships", Key: "s1", Domain: "anvil"},
+			sub:     RowSubscription("Ships", "anvil", "s1"),
 			want: []Subscription{
-				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1"},
+				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil"},
 				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Squadrons", Domain: "anvil"},
 			},
 			wantNames: &Names{
-				Of:    SubscriptionRequest{Resource: "Ships", Key: "s1"},
+				Of:    SubscriptionRequest{Resource: "Ships", Key: "s1", Domain: "anvil"},
 				Names: []SubscriptionRequest{{Resource: "Squadrons", Domain: "anvil", NameField: "name"}},
 			},
 		},
