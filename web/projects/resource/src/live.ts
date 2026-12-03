@@ -21,7 +21,11 @@ export const liveRenewInterval = 120_000;
 /** How many subscriptions one renewal carries at most; the server refuses a longer body. */
 export const liveRenewLimit = 1000;
 
-/** How long the server holds a subscription after it was written or renewed, in milliseconds. */
+/**
+ * How long the server holds a subscription after it was written or renewed, in milliseconds.
+ * A renewal answered later than this after the one before reads again everything the tab
+ * holds live (LiveSession.renew).
+ */
 export const liveSubscriptionTtl = 300_000;
 
 /** How long the server keeps a change document, in milliseconds; a page hidden longer than this resyncs on its return. */
@@ -674,7 +678,8 @@ interface Version {
  * arrives in it becomes the one fetch at its end, and while changes keep arriving the
  * row or list fetches once per `refetchInterval` (five seconds by default). While the
  * tab is hidden nothing fetches: the row or list remembers that something changed and
- * fetches once when the tab is shown again.
+ * fetches once when the tab is shown again. After a renewal that comes late, every
+ * watched row and list fetches once (renew).
  *
  * A live request (a list or read called with `{ live: true }`) carries the tab id in the
  * subscribe header and the version in the reserved parameter only while the session is
@@ -713,6 +718,14 @@ export class LiveSession {
   private readonly ownWrites = new Map<string, number>();
   /** Subscriptions the tab leaves out of its renewals: the ones the server dropped at the last renewal, and a row a live read answered was not there. One comes back when a watcher asks for it anew, and a row when a live read answers it. */
   private readonly dropped = new Set<string>();
+  /**
+   * When the tab's subscriptions were last known to be within their life, on the session's
+   * clock: when the last renewal the server answered was sent, when a renewal last had
+   * nothing to send, or when everything the tab holds live was last fetched again by a fresh
+   * seed (the feed's start among them), whichever came last. A renewal answered more than
+   * liveSubscriptionTtl after it is late (renew). Undefined while no feed runs.
+   */
+  private renewedAt: number | undefined;
   /**
    * The lists the names a watched subscription shows are read from, by the subscription
    * (subscriptionKey) and then by the list (namesKey), as the answers to its requests named
@@ -1007,7 +1020,8 @@ export class LiveSession {
 
   /**
    * Forgets every version seen, mints a fresh seed, and refetches every watched row and
-   * list by it: at once while the tab is shown, when it is shown again otherwise.
+   * list by it: at once while the tab is shown, when it is shown again otherwise. The feed
+   * asks for it when it may have missed a change, and renew when a renewal comes late.
    */
   resync(): void {
     for (const watcher of this.reseed()) {
@@ -1057,22 +1071,36 @@ export class LiveSession {
    * in its own right. A row the server dropped is read again once, by a version of its own
    * so that the browser's cache does not answer: where the read answers the row, the server
    * registers it with the read and the tab renews it again (answered); where the read is
-   * refused or the row is not there, it stays out. A hidden tab reads when it is shown. At
-   * most liveRenewLimit subscriptions travel in one renewal, the server's limit. Nothing is
-   * sent while no feed runs or nothing is watched.
+   * refused or the row is not there, it stays out. A hidden tab reads when it is shown. A
+   * renewal the server answers more than liveSubscriptionTtl after the one before is late:
+   * the tab's subscriptions may have run out in between, the server extends one that ran out
+   * for as long as its record still holds it, and nothing published meanwhile reached the
+   * tab. The tab then fetches every watched row and list again by a fresh seed, each once
+   * (resync), and a row this renewal dropped is read by that fetch and not a second time.
+   * The one before is whichever came last of: the last renewal the server answered, counted
+   * from when it was sent; a renewal that had nothing to send; and the last time everything
+   * was fetched again by a fresh seed, the feed's start among them. A renewal that failed is
+   * not one. At most liveRenewLimit subscriptions travel in one renewal, the server's limit.
+   * Nothing is sent while no feed runs or nothing is watched.
    */
   async renew(): Promise<RenewResponse | undefined> {
     if (!this.feed || !this.routes) {
       return undefined;
     }
+    const sentAt = this.clock.now();
     const subscriptions = this.subscriptions().slice(0, liveRenewLimit);
     if (subscriptions.length === 0) {
+      this.renewedAt = sentAt;
       return undefined;
     }
     const response = await this.request<RenewResponse | null>('POST', this.routes.renewRoute, {
       body: { tab: this.tab, subscriptions },
       headers: this.headers(),
     });
+    const late = this.renewedAt !== undefined && this.clock.now() - this.renewedAt > liveSubscriptionTtl;
+    if (this.renewedAt !== undefined) {
+      this.renewedAt = Math.max(this.renewedAt, sentAt);
+    }
     for (const dropped of response?.dropped ?? []) {
       if (dropped.nameField) {
         this.forget(dropped);
@@ -1080,9 +1108,12 @@ export class LiveSession {
       }
       const key = subscriptionKey(dropped);
       this.dropped.add(key);
-      if (dropped.key !== undefined && !dropped.acrossTenants) {
+      if (!late && dropped.key !== undefined && !dropped.acrossTenants) {
         this.readAgain(dropped, key);
       }
+    }
+    if (late) {
+      this.resync();
     }
     return response ?? undefined;
   }
@@ -1138,6 +1169,7 @@ export class LiveSession {
     this.ownWrites.clear();
     this.dropped.clear();
     this.names.clear();
+    this.renewedAt = undefined;
     this.seedValue = mintLiveId();
   }
 
@@ -1188,10 +1220,15 @@ export class LiveSession {
     this.versions.set(key, { value: at, at, order: ++this.versionOrder });
   }
 
-  /** Mints a fresh seed, forgets every version seen, and answers every watcher, each now stale. */
+  /**
+   * Mints a fresh seed, forgets every version seen, and answers every watcher, each now
+   * stale. The moment counts as the tab's last renewal (renewedAt): each watcher's fetch
+   * registers its subscription anew.
+   */
   private reseed(): Watcher[] {
     this.seedValue = mintLiveId();
     this.versions.clear();
+    this.renewedAt = this.clock.now();
     const all: Watcher[] = [];
     for (const [, held] of this.watchers) {
       for (const watcher of held) {
