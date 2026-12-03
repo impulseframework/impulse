@@ -21,7 +21,7 @@ import {
 // three kinds side by side, each picked from a list the generated metadata names and
 // nothing here repeats: a person from the sector's people, a squadron from the sector's
 // squadrons, or a group from the sector's groups, the groups the Groups page under
-// People manages. The group picker lists the groups kept in this sector alone, so a
+// System manages. The group picker lists the groups kept in this sector alone, so a
 // group of another sector, or one kept for the whole fleet, is never offered. A pass
 // that names two holders, or none, is refused by the server in words the dialog shows.
 //
@@ -102,8 +102,8 @@ export const hangarsConfig = rootConfig({
               // Each person by name, the login beside it: two people can share a name,
               // never a login.
               enumeratedConfig: enumeratedConfig({
-                listDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.fieldName.username],
-                viewDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.fieldName.username],
+                listDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.piiFieldName.username],
+                viewDisplay: [CrewSectorUsers.fieldName.name, CrewSectorUsers.piiFieldName.username],
               }),
             }),
             field({

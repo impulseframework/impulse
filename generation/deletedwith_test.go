@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/impulseframework/impulse/generation/parser"
+	"github.com/impulseframework/impulse/resource"
 )
 
 // deletedWithTables is the schema of deletedwithfixture: a group's members and roles name
@@ -86,16 +87,27 @@ func deletedWithTables() map[string]*tableMetadata {
 	}
 }
 
+// crewGroupsStore is where the fixture's auth crew keeps its groups and the roles held on
+// records, as recordRoleStore reads it from a schema that holds the auth's group tables:
+// the store every run whose program declares the auth knows (client.authStores).
+func crewGroupsStore() resource.RecordRoleStoreData {
+	return resource.RecordRoleStoreData{
+		Auth: "crew", UserRoles: "CrewRecordUserRoles", GroupRoles: "CrewRecordGroupRoles", GroupSet: "crewGroups",
+		GroupMembers: "CrewGroupMembers", Groups: "CrewGroups",
+	}
+}
+
 // deletedWithRun reads deletedwithfixture as a run reads it, over deletedWithTables: the
 // crew's declarations through the instance, and the application's records the test names
 // with none, which edit may change before the group's description is written a second
-// time over them (resolveLibraryDeleteTrees). It answers the run's resources by name, the
-// first description of each of the crew's records as its literal, and what the second
-// build answered.
+// time over them (resolveLibraryDeleteTrees). The run knows the crew's store, as every run
+// whose program declares the auth does. It answers the run's resources by name, the first
+// description of each of the crew's records as its literal, and what the second build
+// answered.
 func deletedWithRun(t *testing.T, records []string, edit func(map[string]*resourceInfo)) (run map[string]*resourceInfo, first map[string]string, err error) {
 	t.Helper()
 
-	c := &client{tableMap: deletedWithTables(), resource: "pkg/resources"}
+	c := &client{tableMap: deletedWithTables(), resource: "pkg/resources", authStores: []resource.RecordRoleStoreData{crewGroupsStore()}}
 	var crewStructs, applicationStructs []*parser.Struct
 	for _, s := range loadFixture(t, "deletedwithfixture").Structs {
 		switch {
@@ -412,6 +424,107 @@ func Test_deletedWith_refusals(t *testing.T) {
 	}
 }
 
+// deletedWithSiteRun reads deletedwithfixture as the run of a site that does not generate
+// the crew's management reads it, over deletedWithTables: the application's records the
+// test names, which edit may change, and none of the crew's declarations, with the client
+// knowing stores. It answers what the run's check of the columns marked @deletedWith
+// answered (resolveLibraryDeleteTrees).
+func deletedWithSiteRun(t *testing.T, records []string, stores []resource.RecordRoleStoreData, edit func(map[string]*resourceInfo)) error {
+	t.Helper()
+
+	c := &client{tableMap: deletedWithTables(), resource: "pkg/resources", authStores: stores}
+	var structs []*parser.Struct
+	for _, s := range loadFixture(t, "deletedwithfixture").Structs {
+		if slices.Contains(records, s.Name()) {
+			structs = append(structs, s)
+		}
+	}
+	resources, err := c.structsToResources(structs)
+	if err != nil {
+		t.Fatalf("structsToResources() error = %v", err)
+	}
+	if edit != nil {
+		run := make(map[string]*resourceInfo)
+		for _, res := range resources {
+			run[res.Name()] = res
+		}
+		edit(run)
+	}
+
+	return (&resourceGenerator{client: c}).resolveLibraryDeleteTrees(resources)
+}
+
+// Test_deletedWith_secondSite pins the refusal of @deletedWith in a site that does not
+// generate an auth's management: a column the schema holds to the auth's groups table, in
+// a run that knows the auth's store, is told that the group's delete is the managing
+// site's and what to write; a column no foreign key holds, a column that names an account,
+// and a column that names the groups table of an auth the run knows no store of, or whose
+// store keeps no groups, are refused as before.
+func Test_deletedWith_secondSite(t *testing.T) {
+	t.Parallel()
+
+	noGroups := crewGroupsStore()
+	noGroups.GroupRoles, noGroups.GroupSet, noGroups.GroupMembers, noGroups.Groups = "", "", "", ""
+	stores := []resource.RecordRoleStoreData{crewGroupsStore()}
+	tests := []struct {
+		name    string
+		records []string
+		stores  []resource.RecordRoleStoreData
+		edit    func(map[string]*resourceInfo)
+		wantErr string
+	}{
+		{
+			name:    "a column the schema holds to the groups table of an auth whose management the site does not generate",
+			records: []string{"HeldAssignment"},
+			stores:  stores,
+			wantErr: "@deletedWith on HeldAssignment.GroupID: GroupID names a group of the auth crew, and this program does not generate the management of crew (GenerateIdentity). " +
+				"A group is deleted by the site that generates that management, and its delete takes rows only of the records that site declares, so nothing written here can make a row of HeldAssignment go with the group. " +
+				"Remove @deletedWith. To have the rows go with the group, declare HeldAssignment in the site that generates the management of crew and put @deletedWith on the column there; " +
+				"otherwise the group cannot be deleted while a row of HeldAssignment names it.",
+		},
+		{
+			name:    "a column no foreign key holds",
+			records: []string{"LevelTask"},
+			stores:  stores,
+			wantErr: "@deletedWith on LevelTask.LevelID: the schema holds LevelId to no group and no account of an auth by a foreign key.",
+		},
+		{
+			name:    "a column that names an account",
+			records: []string{"Task", "TaskAssignment"},
+			stores:  stores,
+			edit: func(run map[string]*resourceInfo) {
+				markField(run, "TaskAssignment", "GroupID", false)
+				markField(run, "TaskAssignment", "UserID", true)
+			},
+			wantErr: "@deletedWith on TaskAssignment.UserID: the schema holds UserId to no group and no account of an auth by a foreign key.",
+		},
+		{
+			name:    "a column that names a group of an auth the run knows no store of",
+			records: []string{"HeldAssignment"},
+			wantErr: "@deletedWith on HeldAssignment.GroupID: the schema holds GroupId to no group and no account of an auth by a foreign key.",
+		},
+		{
+			name:    "a column that names a group of an auth whose store keeps no groups",
+			records: []string{"HeldAssignment"},
+			stores:  []resource.RecordRoleStoreData{noGroups},
+			wantErr: "@deletedWith on HeldAssignment.GroupID: the schema holds GroupId to no group and no account of an auth by a foreign key.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := deletedWithSiteRun(t, tt.records, tt.stores, tt.edit)
+			if err == nil {
+				t.Fatalf("resolveLibraryDeleteTrees() = nil, want the refusal %q", tt.wantErr)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("resolveLibraryDeleteTrees() error = %q, want %q", err.Error(), tt.wantErr)
+			}
+		})
+	}
+}
+
 // Test_rejectDeletedWith pins that a field of a kind with no rows of a table to delete
 // refuses @deletedWith, in the sentence that says where it goes, and that a struct with
 // no such field passes.
@@ -553,6 +666,7 @@ func Test_deletedWith_accountRecord(t *testing.T) {
 		"func (p *CrewSessionUserDeletePatch) WithEverythingUnder() *CrewSessionUserDeletePatch {",
 		"func (p *CrewSessionUserDeletePatch) Left() *resource.DeleteLeft {",
 		"func (p *CrewSessionUserDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *CrewSessionUserDeletePatch {",
+		"func (p *CrewSessionUserDeletePatch) Leaving(mutations int) *CrewSessionUserDeletePatch {",
 		"func (p *CrewSessionUserDeletePatch) WithLibraryRowsAlone() *CrewSessionUserDeletePatch {",
 	} {
 		if !strings.Contains(file, want) {

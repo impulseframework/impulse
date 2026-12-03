@@ -22,13 +22,25 @@ func (StaffListedSession) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
+// SortFilterQueries names the view's sort-filter queries (@sortFilterQuery): for each, the
+// method that gives it, the fields whose columns it is joined on, and the fields it works
+// out for every row at once (@usesSortFilterQuery). A list that has to know one of those
+// fields for every row joins the query to the view's own. Each method is taken from the
+// view's value: a build that fails on one of these lines has the method written with a
+// pointer receiver or with another signature, so correct the method.
+func (StaffListedSession) SortFilterQueries() []resource.SortFilterQuery {
+	return []resource.SortFilterQuery{
+		{Name: "ManagingTenantsQuery", Query: StaffListedSession{}.ManagingTenantsQuery, On: []accesstypes.Field{"UserID"}, Fields: []accesstypes.Field{"ManagedByTenant", "ManagingTenant"}},
+	}
+}
+
 // staffListedSessionRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; staffListedSessionReadSets holds one Set per read operation.
 type staffListedSessionRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	UserID          *impulse.UUID `json:"userId"`
-	Username        string        `json:"username"`
+	Username        string        `json:"username"        pii:"true"`
 	Name            *string       `json:"name"`
 	Expired         bool          `json:"expired"`
 	Live            bool          `json:"live"`
@@ -38,6 +50,8 @@ type staffListedSessionRead struct {
 	AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 	CreatedAt       time.Time     `json:"createdAt"`
 	UpdatedAt       time.Time     `json:"updatedAt"`
+	ManagedByTenant bool          `json:"managedByTenant"`
+	ManagingTenant  *string       `json:"managingTenant"`
 }
 
 var staffListedSessionReadSets resource.SetCache[StaffListedSession, staffListedSessionRead]
@@ -158,6 +172,8 @@ func (c *StaffListedSessionColumns) All() *StaffListedSessionColumns {
 		"AuthenticatedAt",
 		"CreatedAt",
 		"UpdatedAt",
+		"ManagedByTenant",
+		"ManagingTenant",
 	}
 
 	return c
@@ -235,6 +251,18 @@ func (c *StaffListedSessionColumns) UpdatedAt() *StaffListedSessionColumns {
 	return c
 }
 
+func (c *StaffListedSessionColumns) ManagedByTenant() *StaffListedSessionColumns {
+	c.fields = append(c.fields, "ManagedByTenant")
+
+	return c
+}
+
+func (c *StaffListedSessionColumns) ManagingTenant() *StaffListedSessionColumns {
+	c.fields = append(c.fields, "ManagingTenant")
+
+	return c
+}
+
 type StaffListedSessionQueryPartialClause struct {
 	partialClause resource.PartialQueryClause
 }
@@ -277,6 +305,14 @@ func (p StaffListedSessionQueryPartialClause) SignedInWith() StaffListedSessionQ
 
 func (p StaffListedSessionQueryPartialClause) UpdatedAt() StaffListedSessionQueryIdent[time.Time] {
 	return StaffListedSessionQueryIdent[time.Time]{Ident: resource.NewIdent[time.Time]("UpdatedAt", p.partialClause, true)}
+}
+
+func (p StaffListedSessionQueryPartialClause) ManagedByTenant() StaffListedSessionQueryIdent[bool] {
+	return StaffListedSessionQueryIdent[bool]{Ident: resource.NewIdent[bool]("ManagedByTenant", p.partialClause, true)}
+}
+
+func (p StaffListedSessionQueryPartialClause) ManagingTenant() StaffListedSessionQueryIdent[string] {
+	return StaffListedSessionQueryIdent[string]{Ident: resource.NewIdent[string]("ManagingTenant", p.partialClause, true)}
 }
 
 type StaffListedSessionQueryClause struct {
@@ -391,6 +427,14 @@ func (c *staffListedSessionSort) CreatedAt() *StaffListedSessionSort {
 
 func (c *staffListedSessionSort) UpdatedAt() *StaffListedSessionSort {
 	return c.addField("UpdatedAt")
+}
+
+func (c *staffListedSessionSort) ManagedByTenant() *StaffListedSessionSort {
+	return c.addField("ManagedByTenant")
+}
+
+func (c *staffListedSessionSort) ManagingTenant() *StaffListedSessionSort {
+	return c.addField("ManagingTenant")
 }
 
 type StaffListedSessionSort struct {

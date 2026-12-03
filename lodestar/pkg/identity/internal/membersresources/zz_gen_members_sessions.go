@@ -30,7 +30,7 @@ func (MembersSession) DefaultConfig() resource.Config {
 type membersSessionRead struct {
 	ID              impulse.UUID  `json:"id"              perm:"-"`
 	UserID          *impulse.UUID `json:"userId"`
-	Username        string        `json:"username"`
+	Username        string        `json:"username"        pii:"true"`
 	Expired         bool          `json:"expired"`
 	AuthenticatedAt *time.Time    `json:"authenticatedAt"`
 	CreatedAt       time.Time     `json:"createdAt"`
@@ -234,6 +234,10 @@ func (p MembersSessionQueryPartialClause) UserID() MembersSessionQueryIdent[impu
 
 func (p MembersSessionQueryPartialClause) Expired() MembersSessionQueryIdent[bool] {
 	return MembersSessionQueryIdent[bool]{Ident: resource.NewIdent[bool]("Expired", p.partialClause, true)}
+}
+
+func (p MembersSessionQueryPartialClause) UpdatedAt() MembersSessionQueryIdent[time.Time] {
+	return MembersSessionQueryIdent[time.Time]{Ident: resource.NewIdent[time.Time]("UpdatedAt", p.partialClause, true)}
 }
 
 type MembersSessionQueryClause struct {

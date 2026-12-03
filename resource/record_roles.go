@@ -23,10 +23,10 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
-// ReservedBindingPrefix opens every binding name the collection makes for the records a
-// role can be held on: the attributes by which a row is under a record or named by one
-// (RecordWayAttribute, RecordNameAttribute) and the subject sets of the records a person
-// holds a role on. A name an application declares does not open with it.
+// ReservedBindingPrefix opens every binding name the collection makes itself: the
+// attributes and subject sets of the records a role can be held on, and the attribute
+// that names the account a row belongs to (AccountAttribute). A name an application
+// declares does not open with it.
 const ReservedBindingPrefix = "held_"
 
 // RecordWayAttribute names the attribute of a resource that resolves, by the resource's
@@ -126,7 +126,7 @@ type RecordWayData struct {
 	Self bool
 }
 
-// RecordRoleStoreData is where one auth keeps the roles held on records.
+// RecordRoleStoreData is where one auth keeps its groups and the roles held on records.
 type RecordRoleStoreData struct {
 	// Auth is the auth, as its package names it.
 	Auth string
@@ -145,6 +145,24 @@ type RecordRoleStoreData struct {
 	// them (storeGroupSet).
 	GroupMembers string
 	Groups       string
+}
+
+// givesGroupSet reports whether the store gives the set of a person's groups of the name:
+// its set is so named and it names the tables the set is read from (storeGroupSet).
+func (s *RecordRoleStoreData) givesGroupSet(name string) bool {
+	return s.GroupSet == name && s.GroupMembers != "" && s.Groups != ""
+}
+
+// storesGiveGroupSet reports whether one of stores gives the set of a person's groups of
+// the name (givesGroupSet).
+func storesGiveGroupSet(stores []RecordRoleStoreData, name string) bool {
+	for i := range stores {
+		if stores[i].givesGroupSet(name) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // setResourceHoldsRoles marks res within scope as a record a role can be held on, replacing
@@ -477,7 +495,7 @@ func (g *GeneratedCollection) recordSet(name string) (SubjectAnchor, bool) {
 // groups.
 func (g *GeneratedCollection) storeGroupSet(name string) (SubjectAnchor, bool) {
 	for _, store := range g.recordRoleStores {
-		if store.GroupSet != name || store.GroupMembers == "" || store.Groups == "" {
+		if !store.givesGroupSet(name) {
 			continue
 		}
 		domain := &DomainBindingData{Column: recordGroupColumn, Path: []BindingHop{{Table: store.Groups, JoinColumn: "Id", Column: recordDomainColumn}}}

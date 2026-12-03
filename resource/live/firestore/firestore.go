@@ -235,7 +235,9 @@ func (emulatorCredentials) RequireTransportSecurity() bool {
 // tenants it is held over (live.Subscription.Tenants): the one tenant of a tenant's
 // list, the tenants of a list across tenants, and the empty domain alone for a global
 // resource's list and for a row. The publisher's lookup of a list in a tenant is the
-// documents whose set holds the tenant.
+// documents whose set holds the tenant. A row's own domain, the tenant it was read in, is
+// in the document's id alone (live.Subscription.ID): the publisher finds a row by its
+// key, and a renewal finds its document only under the domain the row was read in.
 type subscriptionDoc struct {
 	Principal string    `firestore:"principal"`
 	Tab       string    `firestore:"tab"`
@@ -301,11 +303,79 @@ func (s *Service) Register(ctx context.Context, subs []live.Subscription) error 
 	return nil
 }
 
-// Renew writes the renewed subscriptions with their fresh expiry, as Register does, and
-// answers the ones the store refused: a document Firestore judged invalid, which a
-// renewal that keeps the others drops.
+// Renew writes the renewed lists with their fresh expiry, as Register does, and extends
+// each row's document (extend): a renewal extends a row's subscription and never makes
+// one. It answers the ones the store refused: a row whose document is not there
+// (live.ErrNotRegistered), and a list document Firestore judged invalid, each of which a
+// renewal that keeps the others drops. No read is made.
 func (s *Service) Renew(ctx context.Context, subs []live.Subscription) ([]live.Refusal, error) {
-	return s.write(ctx, subs)
+	rows := make([]live.Subscription, 0, len(subs))
+	lists := make([]live.Subscription, 0, len(subs))
+	for i := range subs {
+		if subs[i].IsRow() {
+			rows = append(rows, subs[i])
+
+			continue
+		}
+		lists = append(lists, subs[i])
+	}
+	refused, err := s.extend(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	invalid, err := s.write(ctx, lists)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(refused, invalid...), nil
+}
+
+// extend updates each row's document in one batch, its expiry alone, with no read before
+// it; the same row handed twice is updated once, as write writes it. The store refuses the
+// update of a document that is not there (codes.NotFound): that row is answered in refused
+// with live.ErrNotRegistered and written nowhere, and stops none of the others. A row
+// the record holds under another domain than the renewal names is answered the same
+// way: the domain is part of the document's id, so the update finds no document. A row
+// that failed for any other reason is the error of the whole renewal.
+func (s *Service) extend(ctx context.Context, rows []live.Subscription) ([]live.Refusal, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	byID := make(map[string]live.Subscription, len(rows))
+	order := make([]string, 0, len(rows))
+	for i := range rows {
+		row := rows[i].Normalized()
+		id := row.ID()
+		if _, seen := byID[id]; !seen {
+			order = append(order, id)
+		}
+		byID[id] = row
+	}
+	writer := s.client.BulkWriter(ctx)
+	jobs := make([]*cloudfirestore.BulkWriterJob, 0, len(order))
+	for _, id := range order {
+		job, err := writer.Update(s.subscriptions().Doc(id), []cloudfirestore.Update{{Path: "expiry", Value: byID[id].Expiry}})
+		if err != nil {
+			return nil, errors.Wrap(err, "firestore.BulkWriter.Update()")
+		}
+		jobs = append(jobs, job)
+	}
+	writer.End()
+
+	var refused []live.Refusal
+	for i, job := range jobs {
+		_, err := job.Results()
+		switch {
+		case err == nil:
+		case status.Code(err) == codes.NotFound:
+			refused = append(refused, live.Refusal{Subscription: byID[order[i]], Err: live.ErrNotRegistered})
+		default:
+			return nil, errors.Wrap(err, "firestore.BulkWriterJob.Results()")
+		}
+	}
+
+	return refused, nil
 }
 
 // write writes the subscriptions in one batch, each under its id with its expiry; the
@@ -383,6 +453,16 @@ func (s *Service) UnsubscribeAll(ctx context.Context, principal string) error {
 	query := s.subscriptions().Where("principal", "==", principal)
 
 	return s.deleteMatching(ctx, &query)
+}
+
+// Unregister deletes the one subscription's document, by its id: one delete, with no
+// query and no read before it. A document that is not there is no failure.
+func (s *Service) Unregister(ctx context.Context, sub *live.Subscription) error {
+	if _, err := s.subscriptions().Doc(sub.ID()).Delete(ctx); err != nil {
+		return errors.Wrap(err, "firestore.DocumentRef.Delete()")
+	}
+
+	return nil
 }
 
 // deleteMatching deletes every document the query names, in one batch.

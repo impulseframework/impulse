@@ -50,7 +50,7 @@ type (
 	{{ .HeldRole }} struct {
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		// @primarykey
 		Kind string ` + "`spanner:\"Kind\" index:\"true\"`" + `
 		// @primarykey
@@ -213,7 +213,7 @@ type (
 		DomainID string ` + "`spanner:\"DomainId\" index:\"true\"`" + `
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		// @primarykey
 		// @attribute(role)
 		// @roleOf({{ .Auth }})
@@ -418,15 +418,20 @@ type (
 	// nothing anywhere else; otherwise the application's own administrators.
 	// ManagedByTenant (managedByTenant) says a {{ .TenantWord }} manages the account, and
 	// ManagingTenant (managingTenant) is that {{ .TenantWord }}'s key, empty where none does.
-	// They are read as each {{ .TenantWord }}'s own list reads ManagedHere ({{ .TenantUser }}), so
-	// the two always agree. A role file uses them to give the application's administrators
-	// the accounts no {{ .TenantWord }} manages (managedByTenant = false).
+	// They answer what each {{ .TenantWord }}'s own list answers as ManagedHere ({{ .TenantUser }}), so the
+	// two agree. A role file uses them to give the application's administrators the
+	// accounts no {{ .TenantWord }} manages (managedByTenant = false).
 	{{- if .TenantPicker }}
 	// ManagingTenant points to the {{ .TenantName }} record, so where the record marks its name a
 	// row carries that name beside the key (managingTenantName) for a reader who may list
 	// it. The list sorts by the name, and filters by it where the name is a filter key of
 	// the record.
 	{{- end }}
+	//
+	// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read
+	// under a grant whose condition reads one, joins ManagingTenantsQuery, which works them
+	// out for every account together; every other read works them out for the accounts it
+	// reads.
 	//
 	// The list filters by the username, the name and the email address, and by the two
 	// facts of who manages the account.
@@ -436,6 +441,9 @@ type (
 	{{- end }}
 	//
 	// @virtual
+	{{- if .HasTenant }}
+	// @sortFilterQuery(ManagingTenantsQuery, on: ID)
+	{{- end }}
 	// @outlet({{ .Outlets }})
 	// @order(Username asc)
 	// @page(default: 25, max: 200)
@@ -443,9 +451,9 @@ type (
 	{{ .ListedUser }} struct {
 		// @primarykey
 		ID                     impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
-		Username               string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username               string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Name                   *string      ` + "`spanner:\"Name\" index:\"true\"`" + `
-		Email                  *string      ` + "`spanner:\"Email\" index:\"true\"`" + `
+		Email                  *string      ` + "`spanner:\"Email\" index:\"true\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time   ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool         ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool         ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -461,11 +469,13 @@ type (
 		{{- end }}
 		{{- if .HasTenant }}
 		// @attribute(managedByTenant)
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
 		{{- if .TenantPicker }}
 		// @enumerate({{ .TenantPicker }})
 		{{- end }}
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 		{{- end }}
 	}
@@ -473,12 +483,51 @@ type (
 
 // {{ GoCamel .ListedUser }}Query selects the accounts, each with the lines of the roles
 // it holds{{ if .CountsFailedSignIns }} and until when its sign-in is locked{{ end }}{{ if .HasTenant }}, and
-// who manages it{{ end }}.
-const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
-FROM ({{ end }}
+// who manages it{{ end }}. The lines are read over the tables, from the person's own
+// memberships{{ if .KeepsGroups }} and the roles of the groups the person has a place in, and do not take
+// {{ GoCamel .HeldRole }}Query in: written over that query, the database read every group's
+// roles once for each account of a page (measured on Spanner, 2026-11-30). They are the
+// lines that list makes for the person, and a served test holds the two to each other.{{ else }}, and are the lines {{ GoCamel .HeldRole }}Query makes for the person.{{ end }}
+const {{ GoCamel .ListedUser }}Query = ` + "`" + `{{ if .HasTenant }}` + identityManagedByTenantOver + `{{ end }}` + identityListedUserSelect + `{{ if .HasTenant }},
+` + identityManagingTenant + `{{ end }}` + identityListedUserFrom + `{{ if .HasTenant }}
+) p{{ end }}
+` + "`" + `
+{{- if .HasTenant }}
+
+// {{ GoCamel .ListedUser }}ManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key (Id),
+// worked out from the reads of {{ GoCamel .ListedUser }}Query's column without the user, each table
+// once, grouped by the user. The two answer the same, and a served test holds them to
+// each other.
+const {{ GoCamel .ListedUser }}ManagingTenantsQuery = ` + "`" + `
+` + identityManagingTenantsOnID + `
+` + "`" + `
+{{- end }}
+
+// Subquery is the query the rows are read from.
+func ({{ .ListedUser }}) Subquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedUser }}Query, nil
+}
+{{- if .HasTenant }}
+
+` + identityManagingTenantsQueryDoc + `
+func ({{ .ListedUser }}) ManagingTenantsQuery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedUser }}ManagingTenantsQuery, nil
+}
+{{- end }}
+{{- if .OffersToEntering }}
+
+` + identityTenantsToEnterDoc + `
+func ({{ .ListedUser }}) TenantsToEnter() resource.TenantsToEnter {
+	return {{ GoCamel .User }}TenantsToEnter("Id")
+}
+{{- end }}
+`
+
+	// identityListedUserSelect is the accounts' select up to who manages the account: the
+	// account's columns and what it holds, read over the account u. The list's query
+	// writes it.
+	identityListedUserSelect = `
 SELECT
   u.Id AS Id,
   u.Username AS Username,
@@ -490,30 +539,21 @@ SELECT
   u.CreatedAt AS CreatedAt,
   u.LastSignInAt AS LastSignInAt,
   ARRAY(
-    SELECT DISTINCT {{ .PersonRoleLine "hr" }} AS Line
-    FROM (` + "`" + ` + {{ GoCamel .HeldRole }}Query + ` + "`" + `) hr{{ .PersonRoleTenant "hr" }}
-    WHERE hr.UserId = u.Id
+    SELECT DISTINCT hr.Line AS Line
+    FROM (
+      SELECT {{ .PersonRoleLine "o" }} AS Line
+      FROM {{ .Policy.UserRoles }} o
+      WHERE o.UserId = u.Id AND {{ .Standing "o" }}` + identityGroupAccountRoleLines + `
+    ) hr
     ORDER BY Line
   ) AS Roles{{ if .CountsFailedSignIns }},
 {{ .LockedUntil "u" }}{{ end }}{{ if .CountsTrustedDevices }},
-{{ .TrustedDevices "u" }}{{ end }}{{ if .HasTenant }},
-` + identityManagingTenant + `{{ end }}
-FROM {{ .Tables.Users }} u{{ if .HasTenant }}
-) p{{ end }}
-` + "`" + `
+{{ .TrustedDevices "u" }}{{ end }}`
 
-// Subquery is the query the rows are read from.
-func ({{ .ListedUser }}) Subquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedUser }}Query, nil
-}
-{{- if .OffersToEntering }}
-
-` + identityTenantsToEnterDoc + `
-func ({{ .ListedUser }}) TenantsToEnter() resource.TenantsToEnter {
-	return {{ GoCamel .User }}TenantsToEnter("Id")
-}
-{{- end }}
-`
+	// identityListedUserFrom is the accounts' FROM, the account read under u. The list's
+	// query writes it.
+	identityListedUserFrom = `
+FROM {{ .Tables.Users }} u`
 
 	// identityListedIdentitiesTemplate declares the whole application's list of the
 	// sign-in identities, each with who manages the person's account, where the
@@ -545,6 +585,7 @@ type (
 	// declaration over the table, stays for what reads the table.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
 	// @outlet({{ .Outlets }})
 	// @order(CreatedAt desc)
 	// @page(default: 25, max: 200)
@@ -553,17 +594,19 @@ type (
 		// @primarykey
 		ID          impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
 		UserID      impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username    string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username    string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Method      string       ` + "`spanner:\"Method\" index:\"true\"`" + `
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(managedByTenant)
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool ` + "`spanner:\"ManagedByTenant\" index:\"true\"`" + `
 		// @attribute(managingTenant)
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string ` + "`spanner:\"ManagingTenant\" index:\"true\"`" + `
 	}
 )
@@ -571,11 +614,42 @@ type (
 // {{ GoCamel .ListedIdentity }}Query selects the sign-in identities, each joined to its
 // account by the users table's key, with who manages the account as {{ .ListedUser }}
 // reads it.
-const {{ GoCamel .ListedIdentity }}Query = ` + "`" + `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
-FROM (
+const {{ GoCamel .ListedIdentity }}Query = ` + "`" + identityManagedByTenantOver + identityListedIdentitySelect + `
+` + identityManagingTenant + identityListedIdentityFrom + `
+) p
+` + "`" + `
+
+// {{ GoCamel .ListedIdentity }}ManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of {{ GoCamel .ListedIdentity }}Query's column
+// without the user, each table once, grouped by the user. The two answer the same, and a
+// served test holds them to each other.
+const {{ GoCamel .ListedIdentity }}ManagingTenantsQuery = ` + "`" + `
+` + identityManagingTenantsOnUserID + `
+` + "`" + `
+
+// Subquery is the query the rows are read from.
+func ({{ .ListedIdentity }}) Subquery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedIdentity }}Query, nil
+}
+
+` + identityManagingTenantsQueryDoc + `
+func ({{ .ListedIdentity }}) ManagingTenantsQuery() (query string, params map[string]any) {
+	return {{ GoCamel .ListedIdentity }}ManagingTenantsQuery, nil
+}
+{{- if .OffersToEntering }}
+
+` + identityTenantsToEnterDoc + `
+func ({{ .ListedIdentity }}) TenantsToEnter() resource.TenantsToEnter {
+	return {{ GoCamel .User }}TenantsToEnter("UserId")
+}
+{{- end }}
+`
+
+	// identityListedIdentitySelect is the sign-in identities' select up to who manages the
+	// account: the identity's columns and the account's username, read over the identity i
+	// and the account u. The list's query writes it.
+	identityListedIdentitySelect = `
 SELECT
   i.Id AS Id,
   u.Id AS UserId,
@@ -586,25 +660,13 @@ SELECT
   i.Tenant AS Tenant,
   i.EmailAtLink AS EmailAtLink,
   i.CreatedAt AS CreatedAt,
-  i.LastUsedAt AS LastUsedAt,
-` + identityManagingTenant + `
+  i.LastUsedAt AS LastUsedAt,`
+
+	// identityListedIdentityFrom is the sign-in identities' FROM, each joined to its account
+	// by the users table's key. The list's query writes it.
+	identityListedIdentityFrom = `
 FROM {{ .Tables.Identities }} i
-JOIN {{ .Tables.Users }} u ON u.Id = i.UserId
-) p
-` + "`" + `
-
-// Subquery is the query the rows are read from.
-func ({{ .ListedIdentity }}) Subquery() (query string, params map[string]any) {
-	return {{ GoCamel .ListedIdentity }}Query, nil
-}
-{{- if .OffersToEntering }}
-
-` + identityTenantsToEnterDoc + `
-func ({{ .ListedIdentity }}) TenantsToEnter() resource.TenantsToEnter {
-	return {{ GoCamel .User }}TenantsToEnter("UserId")
-}
-{{- end }}
-`
+JOIN {{ .Tables.Users }} u ON u.Id = i.UserId`
 
 	// identityListedGroupRolesTemplate declares the whole application's list of the
 	// roles the groups hold, each with how many people lose it with the group.
@@ -854,7 +916,7 @@ type (
 	{{ .TakenRole }} struct {
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Name     *string      ` + "`spanner:\"Name\"`" + `
 		// @primarykey
 		Kind string ` + "`spanner:\"Kind\" index:\"true\"`" + `

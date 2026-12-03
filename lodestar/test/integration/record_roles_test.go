@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -313,11 +314,11 @@ func TestRecordRoles_aMissionShared(t *testing.T) {
 	patch := func(user accesstypes.User, op, path, value string) (int, []byte) {
 		return w.as(user, http.MethodPatch, "/console/api/resources", fmt.Sprintf(`[{"op":%q,"path":%q,"value":%s}]`, op, opPath(anvil, path), value))
 	}
-	status, body = patch("ida", "add", "sorties", sortieOn(first.id))
+	status, body = patch("ida", "add", "sorties", sortieOn(first.id, w.ids["kit"]))
 	assertStatus(t, status, http.StatusNotFound, body)
 	status, body = patch("ida", "patch", "missions/"+first.id, `{"notes":"Charting the outer ring first"}`)
 	assertStatus(t, status, http.StatusOK, body)
-	status, body = patch("ida", "add", "sorties", sortieOn(second.id))
+	status, body = patch("ida", "add", "sorties", sortieOn(second.id, w.ids["kit"]))
 	assertStatus(t, status, http.StatusNotFound, body)
 	status, body = patch("ida", "add", "missions", fmt.Sprintf(`{"clientId":%q,"kindId":"courier","title":"A mission of her own","hazard":1,"fee":"100","deadline":"2027-03-01T08:00:00Z"}`, clientHalvardID))
 	assertStatus(t, status, http.StatusForbidden, body)
@@ -456,6 +457,25 @@ func TestRecordRoles_aMissionShared(t *testing.T) {
 	if got := w.holders("marshal", first.id); !slices.Equal(got, holdersOfFirst) {
 		t.Errorf("the first mission's holders = %v, want %v", got, holdersOfFirst)
 	}
+	// A holder's name is personal data, a person's being their username where they have
+	// none: a filter by it in the URL is refused, and the same filter posted is answered.
+	byName := "recordId:eq:" + first.id + ",name:eq:kit"
+	status, body = w.as("marshal", http.MethodGet, sectorPath(anvil, "crew-mission-holders?limit=200&filter="+url.QueryEscape(byName)), "")
+	assertStatus(t, status, http.StatusBadRequest, body)
+	if want := "cannot filter on sensitive field in URL: name"; !strings.Contains(string(body), want) {
+		t.Errorf("the refusal = %s, want it to say %q", body, want)
+	}
+	status, body = w.as("marshal", http.MethodPost, sectorPath(anvil, "crew-mission-holders?limit=200"), postedFilter(t, byName))
+	assertStatus(t, status, http.StatusOK, body)
+	kits := decodeRows(t, body)
+	if len(kits) == 0 {
+		t.Errorf("the first mission's holders filtered by %s, posted, answer no row, want kit's", byName)
+	}
+	for _, row := range kits {
+		if name := cell[string](t, row, "name"); name != "kit" {
+			t.Errorf("the first mission's holders filtered by %s, posted, answer a row named %q", byName, name)
+		}
+	}
 	w.done("ida", "take-crew-role-on-mission", w.share(first.id, "kit", "", "MissionObserver", none, none))
 	if got, want := w.holders("marshal", first.id), slices.DeleteFunc(slices.Clone(holdersOfFirst), func(row string) bool { return row == "person kit MissionObserver" }); !slices.Equal(got, want) {
 		t.Errorf("the first mission's holders after the lead took kit's = %v, want %v", got, want)
@@ -523,9 +543,10 @@ func TestRecordRoles_aMissionShared(t *testing.T) {
 	}
 }
 
-// sortieOn is the body of a sortie under the mission, flown by the Kingfisher.
-func sortieOn(mission string) string {
-	return fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":"ida","launchedAt":"2027-03-01T08:00:00Z"}`, mission, shipKingfisherID)
+// sortieOn is the body of a sortie under the mission, flown by the Kingfisher with the
+// pilot, the id of their account.
+func sortieOn(mission, pilot string) string {
+	return fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":%q,"launchedAt":"2027-03-01T08:00:00Z"}`, mission, shipKingfisherID, pilot)
 }
 
 // TestRecordRoles_aRowAWriteNames holds a write by a role held on a mission to the rows its
@@ -533,7 +554,9 @@ func sortieOn(mission string) string {
 // list of that kind would show, and any other is answered as a row that is not there. The
 // lead of the first mission lists no ship, so her sortie, which names one, is refused; a
 // lead who also holds the Engineer's role in the sector, which lists the ships and gives
-// nothing on missions, adds it under her mission and not under the other. The lead adds an
+// nothing on missions, is refused it while she lists none of the sector's people, the
+// pilot it names; given the MusterClerk's role too, which lists the sector's people, she
+// adds it under her mission and not under the other. The lead adds an
 // expense to her mission's sortie and not to the other's, and cannot point her mission at a
 // squadron it does not name, nor read that squadron, until the Marshal points it there.
 func TestRecordRoles_aRowAWriteNames(t *testing.T) {
@@ -561,11 +584,21 @@ func TestRecordRoles_aRowAWriteNames(t *testing.T) {
 		}
 	}
 
-	status, body := patch("ida", "add", "sorties", sortieOn(first.id))
+	pilot := w.ids["rex"]
+	status, body := patch("ida", "add", "sorties", sortieOn(first.id, pilot))
 	notThere(status, body, "the lead's sortie, naming a ship she cannot list")
-	status, body = patch("rex", "add", "sorties", sortieOn(first.id))
+	status, body = patch("rex", "add", "sorties", sortieOn(first.id, pilot))
+	notThere(status, body, "the second lead's sortie, naming a pilot she cannot list")
+	// A role given shows in the engine a moment later, so the case waits for it.
+	if err := w.engine.UserManager().AddUserRoles(ctx, accesstypes.DomainPolicyScope(anvil), accesstypes.User(pilot), "MusterClerk"); err != nil {
+		t.Fatalf("access.UserManager.AddUserRoles(rex, MusterClerk, Anvil) error = %v", err)
+	}
+	if d := decisionFor(ctx, t, w.engine.ForUser(accesstypes.User(pilot)), accesstypes.DomainScope(anvil), accesstypes.List, "CrewSectorUsers", time.Now().Add(15*time.Second)); !d.IsGranted() {
+		t.Fatalf("List on CrewSectorUsers for the second lead, given MusterClerk = %s, want granted before the case runs", d)
+	}
+	status, body = patch("rex", "add", "sorties", sortieOn(first.id, pilot))
 	assertStatus(t, status, http.StatusOK, body)
-	status, body = patch("rex", "add", "sorties", sortieOn(second.id))
+	status, body = patch("rex", "add", "sorties", sortieOn(second.id, pilot))
 	notThere(status, body, "the second lead's sortie under the mission she does not hold")
 
 	expense := func(sortie string) string {
@@ -615,10 +648,12 @@ func TestRecordRoles_heldElsewhere(t *testing.T) {
 
 	// The role on Bastion's mission, written as its give writes it: Bastion has no marshal
 	// among the cast.
+	onMission := access.NewRecordMembershipKey(accesstypes.NewRecordScope(bastion, "Missions", missionBeaconID), accesstypes.User(w.ids["cy"]), "MissionObserver")
+	onMissionRow := access.DomainUserOnRecord(&onMission, accesstypes.Period{})
 	if _, err := w.db.Apply(t.Context(), []*spanner.Mutation{spanner.InsertMap("CrewRecordUserRoles", map[string]any{
 		"Axis": "", "DomainId": bastion, "Resource": "Missions", "RecordId": missionBeaconID, "Role": "MissionObserver",
 		"UserId": w.ids["cy"], "CreatedAt": spanner.CommitTimestamp,
-	})}); err != nil {
+	}), domainUser(&onMissionRow), crewPolicyChanged("domain", "", bastion)}); err != nil {
 		t.Fatalf("writing cy's role on Bastion's beacon mission: %v", err)
 	}
 	if got := facts(); got != "true false" {

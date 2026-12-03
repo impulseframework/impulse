@@ -23,6 +23,7 @@ type (
 	// declaration over the table, stays for what reads the table.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
 	// @outlet(default)
 	// @order(CreatedAt desc)
 	// @page(default: 25, max: 200)
@@ -31,17 +32,19 @@ type (
 		// @primarykey
 		ID          impulse.UUID `spanner:"Id"          index:"true"`
 		UserID      impulse.UUID `spanner:"UserId"      index:"true"`
-		Username    string       `spanner:"Username"    index:"true"`
+		Username    string       `spanner:"Username"    index:"true"     conditions:"pii"`
 		Method      string       `spanner:"Method"      index:"true"`
 		Connection  string       `spanner:"Connection"`
 		Subject     string       `spanner:"Subject"`
 		Tenant      *string      `spanner:"Tenant"`
-		EmailAtLink *string      `spanner:"EmailAtLink"`
+		EmailAtLink *string      `spanner:"EmailAtLink" conditions:"pii"`
 		CreatedAt   time.Time    `spanner:"CreatedAt"   index:"true"`
 		LastUsedAt  time.Time    `spanner:"LastUsedAt"`
 		// @attribute(managedByTenant)
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -65,91 +68,100 @@ SELECT
   i.EmailAtLink AS EmailAtLink,
   i.CreatedAt AS CreatedAt,
   i.LastUsedAt AS LastUsedAt,
-  (SELECT MIN(mt.DomainId) FROM (
-    SELECT DomainId, (ThroughHere OR (NOT ThroughAnother AND HeldHere AND NOT HeldElsewhere AND NOT HeldGlobally)) AS ManagedHere,
-  (ThroughAnother AND NOT ThroughHere) AS ManagedByAnotherDirectory
-    FROM (
-      SELECT
-        t.DomainId AS DomainId,
-  (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
-    WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  ) OR EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
-    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm JOIN StaffGroups og ON og.Id = gm.GroupId
-    WHERE gm.UserId = u.Id AND og.Kind = 'domain' AND og.Axis = '' AND og.DomainId != t.DomainId
-      AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  )) AS HeldElsewhere,
-  (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} g
-    WHERE g.UserId = u.Id AND g.Kind = 'global'
-      AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
-  ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm JOIN StaffGroups gg ON gg.Id = gm.GroupId
-    WHERE gm.UserId = u.Id AND gg.Kind = 'global'
-      AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  )) AS HeldGlobally,
-  (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
-    WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
-      AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-  ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm
-    WHERE gm.UserId = u.Id AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-      AND EXISTS (
-        SELECT 1 FROM StaffGroups hg
-        WHERE hg.Id = gm.GroupId AND hg.Kind = 'domain' AND hg.Axis = '' AND hg.DomainId = t.DomainId
-      )
-  )) AS HeldHere,
-  EXISTS (
-    SELECT 1 FROM StaffSessionIdentities li
-    WHERE li.UserId = u.Id AND EXISTS (
-      SELECT 1 FROM TenantDirectories ld
-      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.TenantId = t.DomainId
-    )
-  ) AS ThroughHere,
-  EXISTS (
-    SELECT 1 FROM StaffSessionIdentities li
-    WHERE li.UserId = u.Id AND EXISTS (
-      SELECT 1 FROM TenantDirectories ld
-      WHERE ld.Method = li.Method AND ld.Connection = li.Connection AND ld.TenantId != t.DomainId
-    )
-  ) AS ThroughAnother
-      FROM (
-        SELECT mm.DomainId AS DomainId
-        FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} mm
-        WHERE mm.UserId = u.Id AND mm.Kind = 'domain' AND mm.Axis = ''
-          AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
-        UNION DISTINCT
-        SELECT mg AS DomainId
-        FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} mp, UNNEST(ARRAY(
-          SELECT g.DomainId FROM StaffGroups g
-          WHERE g.Id = mp.GroupId AND g.Kind = 'domain' AND g.Axis = ''
-        )) AS mg
-        WHERE mp.UserId = u.Id AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
-        UNION DISTINCT
-        SELECT md AS DomainId
-        FROM StaffSessionIdentities mi, UNNEST(ARRAY(
-          SELECT d.TenantId FROM TenantDirectories d
-          WHERE d.Method = mi.Method AND d.Connection = mi.Connection
-        )) AS md
-        WHERE mi.UserId = u.Id
-      ) t
-    )
-  ) mt
-  WHERE mt.ManagedHere) AS ManagingTenant
+  (SELECT COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL))
+   FROM (
+    SELECT
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffUserRoles mm
+    WHERE mm.UserId = u.Id AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,
+      IF(mg.Kind = 'domain' AND mg.Axis = '' AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP()), mg.DomainId, NULL) AS HeldNow,
+      (mg.Kind = 'global') AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffGroupMembers mp, UNNEST(ARRAY(
+      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM StaffGroups g
+      WHERE g.Id = mp.GroupId
+    )) AS mg
+    WHERE mp.UserId = u.Id AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM StaffSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.TenantId FROM TenantDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+    WHERE mi.UserId = u.Id
+  ) mh) AS ManagingTenant
 FROM StaffSessionIdentities i
 JOIN StaffSessionUsers u ON u.Id = i.UserId
 ) p
 `
 
+// staffListedIdentityManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of staffListedIdentityQuery's column
+// without the user, each table once, grouped by the user. The two answer the same, and a
+// served test holds them to each other.
+const staffListedIdentityManagingTenantsQuery = `
+SELECT mt.UserId AS UserId, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
+SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
+FROM (
+    SELECT
+      mm.UserId AS UserId,
+      IF(mm.Kind = 'domain' AND mm.Axis = '', mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = 'domain' AND mm.Axis = '' AND (mm.StartsAt IS NULL OR mm.StartsAt <= CURRENT_TIMESTAMP()) AND (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP()), mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffUserRoles mm
+    WHERE (mm.EndsAt IS NULL OR mm.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      mp.UserId AS UserId,
+      IF(mg.Kind = 'domain' AND mg.Axis = '', mg.DomainId, NULL) AS Held,
+      IF(mg.Kind = 'domain' AND mg.Axis = '' AND (mp.StartsAt IS NULL OR mp.StartsAt <= CURRENT_TIMESTAMP()) AND (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP()), mg.DomainId, NULL) AS HeldNow,
+      (mg.Kind = 'global') AS Wider,
+      CAST(NULL AS STRING) AS Directory
+    FROM StaffGroupMembers mp, UNNEST(ARRAY(
+      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM StaffGroups g
+      WHERE g.Id = mp.GroupId
+    )) AS mg
+    WHERE (mp.EndsAt IS NULL OR mp.EndsAt > CURRENT_TIMESTAMP())
+    UNION ALL
+    SELECT
+      mi.UserId AS UserId,
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM StaffSessionIdentities mi, UNNEST(ARRAY(
+      SELECT d.TenantId FROM TenantDirectories d
+      WHERE d.Method = mi.Method AND d.Connection = mi.Connection
+    )) AS md
+) mh
+GROUP BY mh.UserId
+) mt
+`
+
 // Subquery is the query the rows are read from.
 func (StaffListedIdentity) Subquery() (query string, params map[string]any) {
 	return staffListedIdentityQuery, nil
+}
+
+// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.
+func (StaffListedIdentity) ManagingTenantsQuery() (query string, params map[string]any) {
+	return staffListedIdentityManagingTenantsQuery, nil
 }
 
 // TenantsToEnter names the tenants the person administers: a caller whose session

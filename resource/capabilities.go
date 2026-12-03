@@ -375,11 +375,12 @@ func (g *capabilityGroups) internMark(held bool, ownColumn string) int {
 // stateMembershipExpr builds a transition's from set as a `state IN (…)`
 // expression over the pre-image's uniform state binding, sorted for a
 // canonical key so every transition with the same set shares one boolean.
+// It sorts from in place: the list is its caller's own, the copy
+// MethodsTargeting hands out with each transition.
 func stateMembershipExpr(from []string) condition.Expr {
-	values := slices.Clone(from)
-	slices.Sort(values)
-	literals := make([]condition.Literal, 0, len(values))
-	for _, v := range values {
+	slices.Sort(from)
+	literals := make([]condition.Literal, 0, len(from))
+	for _, v := range from {
 		literals = append(literals, condition.StringLiteral{Value: v})
 	}
 

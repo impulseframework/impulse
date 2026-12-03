@@ -28,6 +28,10 @@ const mailLinkStateSQL = "  CASE\n" +
 // first. Withdraw and Send again name a row of it, and the description names it for the
 // invitations. A tenant's list of its invitations says the same of each.
 func Test_prepareIdentity_listedMailLinks(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -45,7 +49,7 @@ func Test_prepareIdentity_listedMailLinks(t *testing.T) { //nolint:paralleltest 
 		"// @primarykey\n\t\tID impulse.UUID `spanner:\"Id\" index:\"true\"`",
 		"Kind string `spanner:\"Kind\" index:\"true\"`",
 		"State string `spanner:\"State\" index:\"true\"`",
-		"Email string `spanner:\"Email\" index:\"true\"`",
+		"Email string `spanner:\"Email\" index:\"true\" conditions:\"pii\"`",
 		"// @attribute(role)\n\t\t// @roleOf(Crew)\n\t\tRoleNames []string `spanner:\"RoleNames\"`",
 		// The tenant is a picker of the tenant record, as on the table's declaration, so a
 		// page's filter by it offers the tenants by name.
@@ -92,6 +96,10 @@ var mailLinksByTenantColumns = []string{"Id", "TenantId", "Kind", "CreatedAt", "
 // query reads is one the index holds, so a page of the list reads its rows from the
 // index and no row of the table.
 func Test_prepareIdentity_tenantMailLinksReadTheIndex(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

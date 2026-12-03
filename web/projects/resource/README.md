@@ -359,7 +359,7 @@ or one per domain), loaded on demand and cached for the session.
   `passwords`, whether the reader's auth has a password method; `signedIn`, a sentence
   that says how the reader signed in; `sessionDirectory`, the organization's directory the
   reader is signed in through; and `people`, how many people the tenant's list holds
-  (`seated`: who holds a role in the tenant, and who signs in through its directory) and
+  (`seated`: who holds something in the tenant, and who signs in through its directory) and
   how many of them the switch keeps out (`outside`), counted as the warning counts them. While the switch is off and the tenant has a directory, the read says what
   turning it on takes of the person asking (`conditions`): each in the sentence the
   server's refusal opens with (`sentence`), whether they meet it (`met`), and what they do
@@ -423,14 +423,23 @@ pages ask; pickers, edit forms, exports, reports, and one-off lookups do not, an
 that did not ask is handled exactly as before.
 
 What a live request opts into. The tab subscribes to changes of that row (the resource and
-key, and for a domain-scoped resource the domain it was read in, where the server re-checks
-Read; the row itself is one whatever domain it was read in) or that list (the resource in the
-handle's domain; filter, sort, and cursor are not part of it, so any change to the resource in
-the domain refetches the page). The server registers the subscription before it runs the
-query, and only when the request is permitted; a refused request subscribes nothing. The tab
+key, and for a domain-scoped resource the domain it was read in, which is where the server
+re-checks Read and where it keeps the subscription, so a renewal that names another domain
+keeps nothing; a change to the row reaches it whatever domain it is watched in) or that list
+(the resource in the handle's domain; filter, sort, and cursor are not part of it, so any
+change to the resource in the domain refetches the page). The server registers the
+subscription before it runs the
+query, and only when the request is permitted; a refused request subscribes nothing. A read
+answered that the row is not there, because it does not exist or the person may not see it,
+subscribes nothing either: the server takes the row's subscription back as it answers. The tab
+then leaves that row out of its renewals until a live read answers it. The tab
 renews its subscriptions every two minutes (at most a thousand in one renewal, the server's
 limit), the server re-checking each against the permission digest, so a revoked grant ends a
-subscription at the next renewal and the refetch is refused meanwhile. The answer is cacheable by the browser for
+subscription at the next renewal and the refetch is refused meanwhile. A renewal keeps a row's
+subscription alive and never makes one: only a read that answered the row does. A row the
+renewal did not keep is read again once: the read registers it again where it answers the row,
+and a row that is refused or not there stays out of the renewals. The answer is cacheable by
+the browser for
 five minutes, keyed by a version the client carries in the URL: a seed the tab minted, then
 the timestamp of the last change seen for that row or list. A change the server publishes
 reaches the tab through a change feed, one listener per tab over the user's own change set,
@@ -467,8 +476,9 @@ resource (a list of work orders that shows each one's station by name) is told w
 name changes, by the same means. The server registers, beside the request's own
 subscription, the list of each resource its names are read from, in the tenant they are
 read in, and its answer says which in the `X-Names` header, which the client hands the
-session as it does `X-Changes` (`parseNamesHeader`, `LiveSession.named`). The session keeps
-those lists under the subscription while a watcher holds it, joined over its answers. A
+session as it does `X-Changes` (`parseNamesHeader`, `LiveSession.named`). The header names
+the request's own subscription, a row with the domain it was read in. The session keeps
+those lists under that one subscription while a watcher holds it, joined over its answers. A
 change to one of them, or to its whole resource, fetches the page as a change to its own
 list does: at once for the tab's own write, after the wait for somebody else's. A change to
 one of their rows alone does not, since every write to them reaches their list too. The
@@ -485,16 +495,21 @@ What it costs. One feed listener per tab. One renewal request every two minutes 
 live row or list is held. For a watched row or list: one request for each write the tab
 made to it, one for a burst of other people's changes and at most one every five seconds
 while they keep coming, none while the tab is hidden and one when it is shown again if
-something changed; the whole page again for a list. One unsubscribe when the page leaves (a
-keepalive request) and one at logout. The server holds no connection and keeps scaling to
-zero.
+something changed; the whole page again for a list. When a renewal comes late (a laptop
+that slept), one request for each row and list held, once, and nothing for it otherwise. One
+unsubscribe when the page leaves (a keepalive request) and one at logout. The server holds
+no connection and keeps scaling to zero.
 
 What it never does. It caches nothing without the version parameter, so a plain request is
 never served stale. It never serves one user another's cache: the seed is minted when the
 feed starts and again at logout. It delivers no change for a row or list the user's permitted
 request did not subscribe to, and the publisher checks no permission, since the subscription
 already did. It evaluates no filter on the client: a list change is a refetch, whatever the
-filter. It writes nothing to the database for versioning, and it does not work offline.
+filter. It writes nothing to the database for versioning, and it does not work offline. It
+delivers no change for a view or computed resource whose changes are not published (its
+generated metadata says `live: false`): a live request on one is cached by a version that
+no save moves, so for up to five minutes the browser answers with the rows as they were
+before a save. Ask for such a resource plainly, as the Angular pages do.
 
 The shape. The generated descriptor says whether the outlet serves it: `descriptor.live` is
 the block naming the outlet's live routes (`renewRoute`, `unsubscribeRoute`, `tokenRoute`),
@@ -547,12 +562,21 @@ releaseRow();
 await api.live.stop(); // at logout, before the session is logged out
 ```
 
-Everything is refetched by a fresh seed on four occasions and no other: when the live
+Everything is refetched by a fresh seed on five occasions and no other: when the live
 session starts; when the feed's listener recovers after an error; when the page becomes
 visible again after being hidden longer than the change document's ten-minute life, since a
-browser throttles or drops a background page's connection; and when the answer to a write
-the tab made says the write changed more of what the person holds live than its header
-names (`all`). In a hidden tab each of these waits for the tab to be shown, like any other
+browser throttles or drops a background page's connection; when the answer to a write the
+tab made says the write changed more of what the person holds live than its header names
+(`all`); and when a renewal is answered more than five minutes after the one before
+(`liveSubscriptionTtl`), as after a laptop slept or while the server could not be reached. A
+subscription lives five minutes from its last renewal, and one that ran out is extended by
+the next renewal for as long as the server's record still holds it, with nothing said of
+what was published in between: so the tab reads again every row and list it holds live, each
+once. A renewal that failed does not count as the one before; the session's start and a
+refetch of everything on another of these occasions do, so everything is read once and not
+twice. A page the browser restores from its back-forward cache is read again the same way
+whatever the time: the tab deleted its subscriptions as the page left, so its first renewal
+counts as late. In a hidden tab each of these waits for the tab to be shown, like any other
 fetch. A quiet stretch is not one of
 them: the listener keeps its connection and resumes after a drop, so nothing is missed while
 it runs. `LiveOptions` on `createApi` (`live: { changeWait, refetchInterval, renewInterval,
@@ -961,14 +985,15 @@ An Auth whose management is generated (`GenerateIdentity`) is named in the descr
 `identity` block: `auth`, `label`, `tenant` (the tenant record's name, where the application
 has one) and `sides`, one for each scope the outlet serves (`global` first, then `domain`),
 each with its `lists` (`users`, `roles`, `identities`, `signInWays`, `invitations`, `sessions`,
-`signInAttempts`, `invitedTenants`; `signInWays` is how one person signs in, the password and the identities
+`tokens`, `signInAttempts`, `invitedTenants`; `signInWays` is how one person signs in, the password and the identities
 that can sign them in as the server judges it, from which a page offers the removal of a
-password; `invitedTenants` is the invitations that make a tenant and still stand, on the whole
+password; `tokens` is the auth's bearer tokens, each with whether it is live, named only where a
+machine outlet takes the auth's tokens; `invitedTenants` is the invitations that make a tenant and still stand, on the whole
 application's side of the Auth whose people make the tenants) and its `methods` (`invite`, `withdrawInvitation`, `inviteTenant`,
 `withdrawInvitedTenant`, `assignRole`,
 `removeRole`, `disable`, `enable`, `delete`, `rename`, `setName`, `setEmail`, `sendPasswordResetLink`,
 `requirePasswordChange`, `endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`,
-`removePassword`, `endSession`, `unlockSignIn`) by the names the generator gave them. Every key but `users` is
+`removePassword`, `endSession`, `revokeToken`, `revokeUserTokens`, `unlockSignIn`) by the names the generator gave them. Every key but `users` is
 optional: the block names what the outlet serves and nothing else. The lists and the methods
 are ordinary entries of `resources` and `methods`; the block says which is which, so a page
 over an Auth's people is written once for every application (`IdentityDescriptor`,

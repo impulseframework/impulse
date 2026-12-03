@@ -358,24 +358,38 @@ interface ColumnConfigBase {
    */
   said?: (value: string, data: any) => string;
   /**
-   * Draws a list field's items a line each, in place of one line of them joined by
-   * commas and cut short: for a short list a person reads whole (the roles a group
-   * holds). A row is as tall as its longest list. The column does not grow wide for a
-   * long line: where the list has room left over it takes its share and no more, as wide
-   * as the columns that share beside it, and a line longer than that is cut short and
-   * offered whole with the cell's other lines. On a field that holds no list the cell is
-   * drawn as any other, and the column keeps to its share all the same.
+   * Draws a list field's items a line each, in place of one run of them joined by commas:
+   * for a short list a person reads whole (the roles a group holds). A row is as tall as
+   * its longest list. The column does not grow wide for a long line: where the list has
+   * room left over it takes its share and no more, as wide as the columns that share
+   * beside it, and a line longer than that goes onto more lines (in a column that sets
+   * `wraps: false` it is cut short, and offered whole with the cell's other lines). On a
+   * field that holds no list the cell is drawn as any other, and the column keeps to its
+   * share all the same.
    */
   lines?: boolean;
   /**
-   * Draws the column's cells over as many lines as their words take, in place of one line
-   * cut short: for a sentence a person reads whole (what an audit log says was done). The
-   * row grows to fit its tallest cell. The column does not grow wide for a long text: where
-   * the list has room left over it takes its share and no more, as wide as the columns that
-   * share beside it, and its words break at that width; nothing in it is cut short. It is
-   * never narrower than its longest word, so a word breaks only where the frame cannot hold it.
+   * Opt the column out of wrapping with `false`. A column wraps without it: a value longer
+   * than the column is drawn over as many lines as it takes, and the row grows to fit its
+   * tallest cell. With `false` each cell is one line, a value wider than the column ends in
+   * an ellipsis, and the whole value is offered in a tooltip while the pointer is on the
+   * cell, at a tap, and at the Tab key, which stops on a cell that is cut short. For a
+   * column that should stay one line high whatever it holds. It changes no width: the list
+   * sizes the column as it sizes any other.
    */
   wraps?: boolean;
+  /**
+   * Keeps the column's words whole: the column is never narrower than its longest word, so
+   * a value goes onto more lines between its words and never inside one (an email address,
+   * an id). Without it a word longer than the column breaks at the column's edge, and the
+   * column is 160 pixels at the most at its narrowest. The column grows for a word as far
+   * as the list's frame is wide, and a word longer than that still breaks. On a narrow
+   * screen such a column can be as wide as the screen, and the list then lets its first
+   * column scroll with the rest. A heading's words are not counted. On a column that sets
+   * `wraps: false` no word is broken either way, and the column is never narrower than its
+   * longest word all the same.
+   */
+  wholeWords?: boolean;
   /**
    * Opt the column out of its filter control. A control is drawn only where the
    * generated metadata says the server filters the field (`filterable`); `false` removes
@@ -1060,13 +1074,16 @@ export const switchParamsDefaults = {
 
 /**
  * A link a list draws under its rows (ListViewConfigOptions.more): the words, the page it
- * opens, by the route that page's config names (routeData.route), and the query parameters
- * it opens with, such as the column filters filterQueryParams answers.
+ * opens, by the route that page's config names (routeData.route), and what it opens the
+ * page with: query parameters, and the fragment and navigation state filterLink answers
+ * for the column filters the page's list opens with.
  */
 export interface ListLink {
   label: string;
   route: string;
   queryParams?: Record<string, string | string[]>;
+  fragment?: string;
+  state?: Record<string, unknown>;
 }
 
 export interface ListViewConfigOptions extends BaseConfigOptions {
@@ -1081,10 +1098,12 @@ export interface ListViewConfigOptions extends BaseConfigOptions {
   enableRowExpansion?: boolean;
   rowExpansionConfig?: ChildResourceConfig;
   /**
-   * Whether the grid renders the rows in view alone and scrolls the rest, measuring the
-   * row height from the first rows drawn. For a page served whole (a key-less resource,
-   * whose page is the whole list) it is what keeps a long list light; row expansion is
-   * switched off while it is on.
+   * Whether the grid renders the rows in view alone and scrolls the rest. Its rows may
+   * differ in height (a value that wraps): the grid keeps the height of each row it has
+   * drawn and takes a row it has not drawn yet at the average of those, so the scrollbar's
+   * length and place are approximate for the part of the list not drawn yet. For a page
+   * served whole (a key-less resource, whose page is the whole list) it is what keeps a long
+   * list light; row expansion is switched off while it is on.
    */
   enableVirtualScroll?: boolean;
   listColumns: ColumnConfig[];
@@ -1206,9 +1225,10 @@ export interface ListViewConfigOptions extends BaseConfigOptions {
    * The column filters the page opens with where its address names none: for a page that
    * shows first the part of its list a person most often wants (the sessions that are
    * live). They are filters like any the person set, shown in their columns' menus and
-   * written into the address, and the person changes or clears them. An address with no
-   * filter opens the list on them again, except the one the list writes when the person
-   * clears every filter. Only the list a page is built on reads it.
+   * kept where the person's are (the address's fragment, or the page's history entry for a
+   * field the metadata marks `pii`), and the person changes or clears them. An address and
+   * history entry with no filter open the list on them again, except the one the list
+   * writes when the person clears every filter. Only the list a page is built on reads it.
    */
   opensWith?: readonly { field: string; operator: string; value: string }[];
   /**
@@ -1242,10 +1262,12 @@ export interface ListViewConfigOptions extends BaseConfigOptions {
    * (ResourceMeta.live): a page on a resource whose changes are published, every
    * table-backed one, is live unless it says false here, and a page on one whose changes
    * are not, a view or a computed resource, stays plain, true here announced once and
-   * ignored; metadata from a generator that predates the field makes no page live by
-   * itself. It takes effect only when the application provides a change feed
-   * (CHANGE_FEED) and the outlet serves live subscriptions; otherwise the page asks as a
-   * plain one.
+   * ignored; a page of a table whose rows each belong to one account
+   * (ResourceMeta.belongsToAccount) is plain unless it says true here, though the
+   * table's changes are published; metadata from a generator that predates the field
+   * makes no page live by itself. It takes effect only when the application provides a
+   * change feed (CHANGE_FEED) and the outlet serves live subscriptions; otherwise the
+   * page asks as a plain one.
    */
   live?: boolean;
   /**
@@ -1392,10 +1414,12 @@ export interface ViewConfigOptions extends BaseConfigOptions {
    * (ResourceMeta.live): a page on a resource whose changes are published, every
    * table-backed one, is live unless it says false here, and a page on one whose changes
    * are not, a view or a computed resource, stays plain, true here announced once and
-   * ignored; metadata from a generator that predates the field makes no page live by
-   * itself. It takes effect only when the application provides a change feed
-   * (CHANGE_FEED) and the outlet serves live subscriptions; otherwise the page asks as a
-   * plain one.
+   * ignored; a page of a table whose rows each belong to one account
+   * (ResourceMeta.belongsToAccount) is plain unless it says true here, though the
+   * table's changes are published; metadata from a generator that predates the field
+   * makes no page live by itself. It takes effect only when the application provides a
+   * change feed (CHANGE_FEED) and the outlet serves live subscriptions; otherwise the
+   * page asks as a plain one.
    */
   live?: boolean;
 }

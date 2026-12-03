@@ -2,11 +2,14 @@ package spannerstore
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/access/internal/storetest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
@@ -69,6 +72,48 @@ func TestStore_conformance_namedStore(t *testing.T) {
 
 	store, database := prepareStore(ctx, t, WithStore("AdminPortal"))
 	storetest.Run(t, store, roleWriter(database, store))
+}
+
+// TestStore_domainUsers runs the shared sequence of the table of each domain's users on
+// Spanner, reading the table straight from the database.
+func TestStore_domainUsers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, database := prepareStore(ctx, t)
+	storetest.RunDomainUsers(t, store, func(t *testing.T) []access.DomainUser {
+		t.Helper()
+		iter := database.Single().Query(t.Context(), spanner.Statement{SQL: "SELECT Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId, StartsAt, EndsAt FROM " + store.names.domainUsers})
+		defer iter.Stop()
+		var rows []access.DomainUser
+		for {
+			row, err := iter.Next()
+			if errors.Is(err, iterator.Done) {
+				return rows
+			}
+			if err != nil {
+				t.Fatalf("read the domain users: %v", err)
+			}
+			var r access.DomainUser
+			var user, group, role string
+			var start, end spanner.NullTime
+			if err := row.Columns(&r.Kind, &r.Axis, &r.Domain, &user, &group, &role, &r.Resource, &r.Record, &start, &end); err != nil {
+				t.Fatalf("read the domain users: %v", err)
+			}
+			r.User, r.Group, r.Role, r.Period = accesstypes.User(user), accesstypes.Group(group), accesstypes.Role(role), periodOf(start, end)
+			rows = append(rows, r)
+		}
+	})
+}
+
+// TestStore_policyChanges runs the shared sequence of the table of changes on Spanner:
+// after every write, the rows read by place through ReadPolicyChanges are the store's rows.
+func TestStore_policyChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, _ := prepareStore(ctx, t)
+	storetest.RunPolicyChanges(t, store)
 }
 
 // TestStore_auditRecords runs the shared audit phase on Spanner: the store named the
@@ -240,7 +285,7 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessUserRolesKind CHECK (Kind IN ('global', 'domain', 'every'))",
 			"PRIMARY KEY (Kind, Axis, DomainId, Role, UserId)",
 		}},
-		{name: "user roles by user", stmt: 2, want: []string{"CREATE INDEX AccessUserRolesByUserId ON AccessUserRoles (UserId, Kind, Axis, DomainId)"}},
+		{name: "user roles by user", stmt: 2, want: []string{"CREATE INDEX AccessUserRolesByUserId ON AccessUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt)"}},
 		{name: "role grants interleaved in roles", stmt: 3, want: []string{
 			"Kind STRING(16) NOT NULL", "Axis STRING(128) NOT NULL",
 			"CONSTRAINT AccessRoleGrantsKind CHECK (Kind IN ('global', 'domain', 'every'))",
@@ -252,24 +297,24 @@ func TestDDL_keys(t *testing.T) {
 			"CONSTRAINT AccessGroupsKind CHECK (Kind IN ('global', 'domain'))",
 			"PRIMARY KEY (Id)",
 		}},
-		{name: "a group's name is one group's where it is kept", stmt: 5, want: []string{"CREATE UNIQUE INDEX AccessGroupsByName ON AccessGroups (Kind, Axis, DomainId, Name)"}},
+		{name: "a group's name is one group's where it is kept", stmt: 5, want: []string{"CREATE UNIQUE INDEX AccessGroupsByName ON AccessGroups (Kind, Axis, DomainId, Name) STORING (Description)"}},
 		{name: "a member needs the group", stmt: 6, want: []string{
 			"CONSTRAINT AccessGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, UserId)",
 		}},
-		{name: "group members by user", stmt: 7, want: []string{"CREATE INDEX AccessGroupMembersByUserId ON AccessGroupMembers (UserId, GroupId)"}},
+		{name: "group members by user", stmt: 7, want: []string{"CREATE INDEX AccessGroupMembersByUserId ON AccessGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt)"}},
 		{name: "a group's role needs the group", stmt: 8, want: []string{
 			"CONSTRAINT AccessGroupRolesKind CHECK (Kind IN ('global', 'domain', 'every'))",
 			"CONSTRAINT AccessGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES AccessGroups (Id)",
 			"PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role)",
 		}},
-		{name: "group roles by where they are held", stmt: 9, want: []string{"CREATE INDEX AccessGroupRolesByScope ON AccessGroupRoles (Kind, Axis, DomainId, Role)"}},
+		{name: "group roles by where they are held", stmt: 9, want: []string{"CREATE INDEX AccessGroupRolesByScope ON AccessGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt)"}},
 		{name: "a person's roles on a record lead with the record", stmt: 10, want: []string{
 			"CREATE TABLE AccessRecordUserRoles (",
 			"Resource STRING(128) NOT NULL", "RecordId STRING(MAX) NOT NULL", "UserId STRING(320) NOT NULL",
 			"PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId)",
 		}},
-		{name: "a person's roles on records by user", stmt: 11, want: []string{"CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId)"}},
+		{name: "a person's roles on records by user", stmt: 11, want: []string{"CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt)"}},
 		{name: "a group's role on a record needs the group", stmt: 12, want: []string{
 			"CREATE TABLE AccessRecordGroupRoles (",
 			"GroupId STRING(36) NOT NULL",
@@ -277,6 +322,21 @@ func TestDDL_keys(t *testing.T) {
 			"PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, GroupId)",
 		}},
 		{name: "a group's roles on records by group", stmt: 13, want: []string{"CREATE INDEX AccessRecordGroupRolesByGroupId ON AccessRecordGroupRoles (GroupId)"}},
+		{name: "a domain's users lead with the domain, then the user", stmt: 14, want: []string{
+			"CREATE TABLE AccessDomainUsers (",
+			"UserId STRING(320) NOT NULL", "GroupId STRING(36) NOT NULL", "Role STRING(128) NOT NULL",
+			"Resource STRING(128) NOT NULL", "RecordId STRING(MAX) NOT NULL", "StartsAt TIMESTAMP,", "EndsAt TIMESTAMP,",
+			"CONSTRAINT AccessDomainUsersKind CHECK (Kind IN ('domain', 'every'))",
+			"PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId)",
+		}},
+		{name: "a domain's users by group", stmt: 15, want: []string{"CREATE INDEX AccessDomainUsersByGroupId ON AccessDomainUsers (GroupId, UserId)"}},
+		{name: "a place's changed row is keyed by the place", stmt: 16, want: []string{
+			"CREATE TABLE AccessPolicyChanges (",
+			"Kind STRING(16) NOT NULL", "Axis STRING(128) NOT NULL", "DomainId STRING(128) NOT NULL",
+			"ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true)",
+			"CONSTRAINT AccessPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every'))",
+			"PRIMARY KEY (Kind, Axis, DomainId)",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,5 +347,43 @@ func TestDDL_keys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStatements_nameNoIndex holds that no statement the store sends carries a
+// hint: the database chooses how to read each one. It reads every string the
+// Store holds, and every string of its statement sets, by reflection, so a
+// statement added later is covered without a change here.
+func TestStatements_nameNoIndex(t *testing.T) {
+	t.Parallel()
+
+	store, err := New(nil)
+	if err != nil {
+		t.Fatalf("New(): %v", err)
+	}
+
+	seen := 0
+	var walk func(path string, v reflect.Value)
+	walk = func(path string, v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			seen++
+			if strings.Contains(v.String(), "@{") {
+				t.Errorf("%s carries a hint:\n%s", path, v.String())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(fmt.Sprintf("%s[%d]", path, i), v.Index(i))
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				walk(path+"."+v.Type().Field(i).Name, v.Field(i))
+			}
+		default:
+		}
+	}
+	walk("Store", reflect.ValueOf(store).Elem())
+	if seen == 0 {
+		t.Fatal("found no statement in Store")
 	}
 }

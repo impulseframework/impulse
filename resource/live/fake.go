@@ -83,9 +83,27 @@ func (f *Fake) Register(_ context.Context, subs []Subscription) error {
 	return nil
 }
 
-// Renew writes the subscriptions, as Register does. It refuses none.
-func (f *Fake) Renew(ctx context.Context, subs []Subscription) ([]Refusal, error) {
-	return nil, f.Register(ctx, subs)
+// Renew writes the lists, as Register does, and extends each row the fake holds under
+// the domain the renewal names, expired or not: a row it does not hold there is refused
+// with ErrNotRegistered and written nowhere.
+func (f *Fake) Renew(_ context.Context, subs []Subscription) ([]Refusal, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var refused []Refusal
+	for _, sub := range subs {
+		sub = sub.Normalized()
+		if _, held := f.subs[sub.ID()]; sub.IsRow() && !held {
+			refused = append(refused, Refusal{Subscription: sub, Err: ErrNotRegistered})
+
+			continue
+		}
+		f.subs[sub.ID()] = sub
+	}
+
+	return refused, nil
 }
 
 // Unsubscribe deletes the tab's subscriptions.
@@ -116,6 +134,18 @@ func (f *Fake) UnsubscribeAll(_ context.Context, principal string) error {
 			delete(f.subs, id)
 		}
 	}
+
+	return nil
+}
+
+// Unregister deletes the one subscription and leaves the others.
+func (f *Fake) Unregister(_ context.Context, sub *Subscription) error {
+	if f.Err != nil {
+		return f.Err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.subs, sub.ID())
 
 	return nil
 }

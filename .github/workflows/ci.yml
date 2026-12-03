@@ -276,7 +276,7 @@ jobs:
       - name: Test
         working-directory: lodestar/web
         run: bun run test
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -337,7 +337,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.RUN == 'true' }}
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.RUN == 'true' }}
         with:
           go-version-file: lodestar/go.mod
@@ -389,7 +389,7 @@ jobs:
       COMPILE_ONLY: ${{ needs.changes.outputs.lodestar-go == 'compile' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: lodestar/go.mod
           cache: false
@@ -482,7 +482,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.RUN == 'true' }}
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.RUN == 'true' }}
         with:
           go-version-file: lodestar/go.mod
@@ -667,7 +667,7 @@ jobs:
             echo "::notice::no release of the framework exists yet; the pins leg has nothing to render against"
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.RUN == 'true' && steps.release.outputs.released != 'false' }}
         with:
           go-version-file: impulse/go.mod
@@ -1027,7 +1027,7 @@ jobs:
         if: ${{ env.RUN == 'true' }}
         with:
           path: impulse
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.RUN == 'true' }}
         with:
           go-version-file: impulse/go.mod
@@ -1151,7 +1151,7 @@ jobs:
         if: ${{ env.RUN == 'true' }}
         with:
           path: impulse
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.RUN == 'true' }}
         with:
           go-version-file: impulse/go.mod

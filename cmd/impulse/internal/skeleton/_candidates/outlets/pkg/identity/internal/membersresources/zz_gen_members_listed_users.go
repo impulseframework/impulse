@@ -22,14 +22,26 @@ func (MembersListedUser) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
+// SortFilterQueries names the view's sort-filter queries (@sortFilterQuery): for each, the
+// method that gives it, the fields whose columns it is joined on, and the fields it works
+// out for every row at once (@usesSortFilterQuery). A list that has to know one of those
+// fields for every row joins the query to the view's own. Each method is taken from the
+// view's value: a build that fails on one of these lines has the method written with a
+// pointer receiver or with another signature, so correct the method.
+func (MembersListedUser) SortFilterQueries() []resource.SortFilterQuery {
+	return []resource.SortFilterQuery{
+		{Name: "ManagingTenantsQuery", Query: MembersListedUser{}.ManagingTenantsQuery, On: []accesstypes.Field{"ID"}, Fields: []accesstypes.Field{"ManagedByTenant", "ManagingTenant"}},
+	}
+}
+
 // membersListedUserRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; membersListedUserReadSets holds one Set per read operation.
 type membersListedUserRead struct {
 	ID                     impulse.UUID `json:"id"                     perm:"-"`
-	Username               string       `json:"username"`
+	Username               string       `json:"username"               pii:"true"`
 	Name                   *string      `json:"name"`
-	Email                  *string      `json:"email"`
+	Email                  *string      `json:"email"                  pii:"true"`
 	EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 	Disabled               bool         `json:"disabled"`
 	PasswordChangeRequired bool         `json:"passwordChangeRequired"`

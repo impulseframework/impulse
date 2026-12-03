@@ -26,8 +26,10 @@ type fakeGroupTables struct {
 	// nextGroupID is the id InsertGroup answers.
 	nextGroupID impulse.UUID
 	// groupLeft is what DeleteGroup answers one remove deleted, nil for a delete that
-	// took everything.
+	// took everything, and groupRoom the room each of its calls was handed (leaving), in
+	// order.
 	groupLeft *resource.DeleteLeft
+	groupRoom []int
 	// The periods of the committed rows that carry one (periods_test.go): a
 	// membership's, a place's in a group and a group's role's.
 	membershipPeriods map[access.MembershipKey]accesstypes.Period
@@ -95,11 +97,12 @@ const fakeGroupQuestion = "Delete this group and everything under it. This can't
 // DeleteGroup buffers the group's delete as the generated store does: told
 // everythingUnder, the delete takes the group's members and roles with it, and not told,
 // a group with either is asked about (428) and nothing is written. What one remove deleted is
-// f.groupLeft.
-func (f *fakeStore) DeleteGroup(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+// f.groupLeft. It notes the room it is handed (groupRoom).
+func (f *fakeStore) DeleteGroup(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	if err := f.fail("DeleteGroup"); err != nil {
 		return nil, err
 	}
+	f.groupRoom = append(f.groupRoom, leaving)
 	if everythingUnder {
 		f.writes = append(f.writes, "delete group "+id.String()+" with everything under it")
 
@@ -205,6 +208,48 @@ func (f *fakeStore) UserGroups(_ context.Context, _ resource.ReadWriteTransactio
 	slices.SortFunc(places, func(a, b GroupPlace) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 
 	return places, nil
+}
+
+// GroupMembersHoldings answers, for each person in the group, what the fake's
+// Memberships, UserGroups and UserPeriods hold for them, with no reasons, read off the
+// maps in one call.
+func (f *fakeStore) GroupMembersHoldings(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) (map[accesstypes.User]*MemberHoldings, error) {
+	if err := f.fail("GroupMembersHoldings"); err != nil {
+		return nil, err
+	}
+	holdings := map[accesstypes.User]*MemberHoldings{}
+	for member, in := range f.groupMembers {
+		if !in || member.Group != GroupID(id) {
+			continue
+		}
+		held := &MemberHoldings{
+			Memberships: nil,
+			Places:      nil,
+			Periods: &UserPeriods{
+				Memberships: map[access.MembershipKey]accesstypes.Period{},
+				Places:      map[access.GroupMemberKey]accesstypes.Period{},
+				Reasons:     nil,
+			},
+		}
+		for key, own := range f.memberships {
+			if own && key.User == member.User {
+				held.Memberships = append(held.Memberships, key)
+				held.Periods.Memberships[key] = f.membershipPeriods[key]
+			}
+		}
+		for groupID, group := range f.groups {
+			place := access.GroupMemberKey{Group: GroupID(groupID), User: member.User}
+			if f.groupMembers[place] {
+				held.Places = append(held.Places, GroupPlace{ID: groupID, Kind: group.Kind, Axis: group.Axis, Domain: group.Domain})
+				held.Periods.Places[place] = f.placePeriods[place]
+			}
+		}
+		slices.SortFunc(held.Memberships, func(a, b access.MembershipKey) int { return strings.Compare(membershipText(&a), membershipText(&b)) })
+		slices.SortFunc(held.Places, func(a, b GroupPlace) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+		holdings[member.User] = held
+	}
+
+	return holdings, nil
 }
 
 func (f *fakeStore) GroupRoles(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) ([]access.GroupRoleKey, error) {
@@ -415,11 +460,12 @@ func TestManager_CreateGroup(t *testing.T) {
 // told once the transaction has committed. Each role and each member whose period has
 // not ended is asked what its own removal asks before the store is called, so a delete
 // that would take a tenant's last administrator is refused in the words of a role taken
-// from a group. What one remove deleted is answered, and nobody is mailed.
+// from a group, and one whose role there has an end goes. What one remove deleted is
+// answered, and nobody is mailed.
 func TestManager_DeleteGroup(t *testing.T) {
 	t.Parallel()
 
-	ended, upcoming, _ := periodFixtures()
+	ended, upcoming, current := periodFixtures()
 	reader := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")
 	warden := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Warden")
 	danaSteward := access.NewMembershipKey(globalScope, dana, "Steward")
@@ -464,6 +510,13 @@ func TestManager_DeleteGroup(t *testing.T) {
 			places:  map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}, memberKey(nightID, otherUser): {}},
 			roles:   map[access.GroupRoleKey]accesstypes.Period{warden: {}},
 			wantErr: httpio.HasForbidden, wantSays: "You are the last administrator of this tenant. Give another person the role before you take it from the group that gives you yours.",
+		},
+		{
+			name:  "a delete by the tenant's last administrator goes where the group's role there has an end",
+			group: nightID, everythingUnder: true, caller: dana, held: []access.MembershipKey{danaSteward},
+			places:     map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}, memberKey(nightID, otherUser): {}},
+			roles:      map[access.GroupRoleKey]accesstypes.Period{warden: current},
+			wantWrites: []string{"delete group " + nightID.String() + " with everything under it"}, wantChanged: 1,
 		},
 		{name: "a group that does not exist", group: newGroupID, everythingUnder: true, wantErr: httpio.HasNotFound},
 	}
@@ -520,6 +573,143 @@ func TestManager_DeleteGroup(t *testing.T) {
 				t.Errorf("mail asked %v, want nobody mailed", mail.asked)
 			}
 		})
+	}
+}
+
+// TestManager_DeleteGroup_readsTheGroupOnce pins what a group's delete reads, made by a
+// request of a caller who is not in the group: the group, its roles, its members and
+// their periods once for the whole call, however many members and roles it has, and
+// nothing a person holds where the rule of one tenant per person asks nothing of the
+// group. The delete answers what it answers where the group is read again for each.
+func TestManager_DeleteGroup_readsTheGroupOnce(t *testing.T) {
+	t.Parallel()
+
+	reader := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")
+	warden := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Warden")
+	clerk := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Clerk")
+	// people are the members of the cases: dana's account and accounts made for the test,
+	// never erin's, who asks.
+	people := []impulse.UUID{
+		userID,
+		mustUUID("0190d000-0000-7000-8000-000000000001"),
+		mustUUID("0190d000-0000-7000-8000-000000000002"),
+		mustUUID("0190d000-0000-7000-8000-000000000003"),
+		mustUUID("0190d000-0000-7000-8000-000000000004"),
+		mustUUID("0190d000-0000-7000-8000-000000000005"),
+	}
+	tests := []struct {
+		name            string
+		group           impulse.UUID
+		members         []impulse.UUID
+		roles           []access.GroupRoleKey
+		opts            []Option
+		everythingUnder bool
+	}{
+		{name: "three members and two roles, asked first", group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}},
+		{name: "six members and three roles, asked first", group: nightID, members: people, roles: []access.GroupRoleKey{reader, warden, clerk}},
+		{
+			name:  "three members and two roles, taken with everything under the group",
+			group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}, everythingUnder: true,
+		},
+		{
+			name:  "a group kept in a tenant, where a person belongs to one tenant",
+			group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}, opts: []Option{WithOneTenantPerPerson()},
+		},
+		{name: "a group kept for the whole application, where a person may hold roles in several tenants", group: staffID, members: people[:3]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := groupStore()
+			store.asked = map[string]int{}
+			for _, member := range tt.members {
+				store.groupMembers[memberKey(tt.group, member)] = true
+			}
+			for _, role := range tt.roles {
+				store.groupRoles[role] = true
+			}
+			opts := append([]Option{WithRoleGrants(&fakeGrants{})}, tt.opts...)
+			m, _ := newManager(t, store, engineRoles, opts...)
+
+			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				_, err := m.DeleteGroup(asCallerThrough(ctx, managedAuth, erin), txn, tt.group, tt.everythingUnder)
+
+				return err
+			})
+			var wantWrites []string
+			if tt.everythingUnder {
+				if err != nil {
+					t.Fatalf("DeleteGroup() error = %v", err)
+				}
+				wantWrites = []string{"delete group " + tt.group.String() + " with everything under it"}
+			} else if err == nil || !httpio.HasPreconditionRequired(err) || !strings.Contains(err.Error(), fakeGroupQuestion) {
+				t.Fatalf("DeleteGroup() error = %v, want the store's question", err)
+			}
+			if diff := cmp.Diff(wantWrites, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+			for _, call := range []string{"Group", "GroupRoles", "GroupMembers", "GroupPeriods"} {
+				if store.asked[call] != 1 {
+					t.Errorf("the store's %s was asked %d time(s), want once", call, store.asked[call])
+				}
+			}
+			for _, call := range []string{"Memberships", "UserGroups", "UserPeriods", "RecordMemberships", "GroupMembersHoldings"} {
+				if store.asked[call] != 0 {
+					t.Errorf("the store's %s was asked %d time(s), want never", call, store.asked[call])
+				}
+			}
+		})
+	}
+}
+
+// TestManager_DeleteGroup_leavesRoom pins the room a group's delete hands the store: what
+// the row of the group's removal costs as the rule records it (auditRecordMutations), the
+// same in a remove that leaves rows and in the one that takes the group, and the row
+// recorded when the group goes is that row.
+func TestManager_DeleteGroup_leavesRoom(t *testing.T) {
+	t.Parallel()
+
+	store := groupStore()
+	store.groupMembers[memberKey(nightID, userID)] = true
+	store.groupRoles[access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")] = true
+	store.groupLeft = &resource.DeleteLeft{Deleted: 2}
+	sessions := fakeSessions{tenantNames: map[accesstypes.Domain]string{"alpha": "Alpha Sector"}}
+	m, err := New(managedAuth, store, &fakeEngine{roles: engineRoles}, sessions)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	round := func(t *testing.T) *resource.DeleteLeft {
+		t.Helper()
+
+		var left *resource.DeleteLeft
+		if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+			var err error
+			left, err = m.DeleteGroup(ctx, txn, nightID, true)
+
+			return err
+		}); err != nil {
+			t.Fatalf("DeleteGroup() error = %v", err)
+		}
+
+		return left
+	}
+
+	if left := round(t); left == nil {
+		t.Fatal("the first remove's DeleteGroup() left nothing, want what the fake left")
+	}
+	store.groupLeft = nil
+	if left := round(t); left != nil {
+		t.Fatalf("the second remove's DeleteGroup() left %+v, want the group gone", left)
+	}
+	if len(store.audit) != 1 {
+		t.Fatalf("the two removes wrote %d audit rows, want the one of the group's removal", len(store.audit))
+	}
+	want, err := auditRecordMutations(&store.audit[0])
+	if err != nil {
+		t.Fatalf("auditRecordMutations() error = %v", err)
+	}
+	if diff := cmp.Diff([]int{want, want}, store.groupRoom); diff != "" {
+		t.Errorf("the room handed to each remove (-want +got), want what the row of the group's removal costs:\n%s", diff)
 	}
 }
 

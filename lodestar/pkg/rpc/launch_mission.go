@@ -15,8 +15,10 @@ import (
 type (
 	// LaunchMission moves a mission claimed -> underway and creates its first sortie
 	// (ship and pilot) in the same transaction — a transition with a visible side
-	// effect one hop down the workflow. ShipID carries the field-scope @enumerate, so the
-	// launch dialog renders it as the Ships picker.
+	// effect one hop down the workflow. ShipID and PilotUserID each carry the
+	// field-scope @enumerate, so the launch dialog draws a picker of the sector's ships
+	// and one of the sector's people, and the generated handler holds each to a row the
+	// caller can list.
 	//
 	// Demonstrates: @transition, @enumerate.
 	//
@@ -29,7 +31,9 @@ type (
 		// @enumerate(Ships)
 		ShipID impulse.UUID
 		// PilotUserID names the pilot who flies the sortie by the id of their account,
-		// the value Pilots.UserId holds.
+		// picked from the sector's people.
+		//
+		// @enumerate(CrewSectorUsers)
 		PilotUserID string
 	}
 )

@@ -22,10 +22,10 @@ func (h *Handlers) MembersSectorUsers() http.HandlerFunc {
 	type membersSectorUser struct {
 		ID                        impulse.UUID `json:"id"                        index:"true"        perm:"-"`
 		DomainID                  string       `json:"domainId"                  index:"true"`
-		Username                  string       `json:"username"                  index:"true"`
+		Username                  string       `json:"username"                  index:"true"        pii:"true"`
 		Name                      *string      `json:"name"`
-		DisplayName               string       `json:"displayName"               allow_filter:"true"`
-		Email                     *string      `json:"email"`
+		DisplayName               string       `json:"displayName"               allow_filter:"true" pii:"true"`
+		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
 		PasswordChangeRequired    bool         `json:"passwordChangeRequired"`
@@ -193,10 +193,10 @@ func (h *Handlers) MembersSectorUser() http.HandlerFunc {
 	type response struct {
 		ID                        impulse.UUID `json:"id"                        index:"true" perm:"-"`
 		DomainID                  string       `json:"domainId"`
-		Username                  string       `json:"username"`
+		Username                  string       `json:"username"                  pii:"true"`
 		Name                      *string      `json:"name"`
-		DisplayName               string       `json:"displayName"`
-		Email                     *string      `json:"email"`
+		DisplayName               string       `json:"displayName"               pii:"true"`
+		Email                     *string      `json:"email"                     pii:"true"`
 		EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 		Disabled                  bool         `json:"disabled"`
 		PasswordChangeRequired    bool         `json:"passwordChangeRequired"`
@@ -229,14 +229,19 @@ func (h *Handlers) MembersSectorUser() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(id)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), domain, resource.RowKey(id)))
 
 		res := membersresources.NewMembersSectorUserQueryFromQuerySet(querySet).SetID(id)
 
 		row, err := res.Read(ctx, h.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := (*response)(&row.Data)

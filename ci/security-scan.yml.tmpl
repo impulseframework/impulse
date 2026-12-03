@@ -9,7 +9,7 @@
 # scan posts nowhere but this repository's issues. A failed check or scan opens one issue
 # titled "[[.ScanIssueTitle]]" naming the failed
 # legs and the run, or comments that on the open one; a run that passes every check and
-# scan closes it; a cancelled or skipped leg does neither. Nothing here gates anything.
+# scan closes it; a canceled or skipped leg does neither. Nothing here gates anything.
 # The pins fix the engines, not what they know: govulncheck reads vuln.go.dev and Grype
 # downloads its vulnerability database when the job runs, so a run finds what was
 # published since the last merge.
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.ref }}
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -113,14 +113,14 @@ jobs:
         run: docker build --build-arg VERSION=ci --build-arg COMMIT="$(git rev-parse HEAD)" --build-arg PROGRAMS=[[if .Programs]]"[[.Programs]]"[[end]] $BUILD_INPUTS -t application:ci .
       - name: Grype
         if: steps.dockerfile.outputs.present == 'true'
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: application:ci
           fail-build: true
           severity-cutoff: high
           output-format: table
 
-  # The report, whatever the legs did: a failed leg opens the issue, or comments on the open one, naming the failed legs and the run; a run with every leg passed closes the open issue; a cancelled or skipped leg does neither. The failed legs are read from the run's jobs (actions: read), the issue is found by its exact title.
+  # The report, whatever the legs did: a failed leg opens the issue, or comments on the open one, naming the failed legs and the run; a run with every leg passed closes the open issue; a canceled or skipped leg does neither. The failed legs are read from the run's jobs (actions: read), the issue is found by its exact title.
   report:
     runs-on: [[.StandardRunner]]
     timeout-minutes: 5

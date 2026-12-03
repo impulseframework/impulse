@@ -408,7 +408,9 @@ func (c *client) pickedName(res *resourceInfo, field *resourceField, target stri
 
 // nameOfRow is the name of the row field points to in target, nil where there is none,
 // as pointedName answers it. declared says the field's picker names target, so the id
-// matches target's key column rather than the column the foreign key references.
+// matches target's key column rather than the column the foreign key references. The
+// name a change record keeps of a row of a table whose rows each belong to one account
+// carries that table's account column (AccountColumn); a list's name field never does.
 func (c *client) nameOfRow(res *resourceInfo, field *resourceField, target string, declared bool, byName map[string]*resourceInfo, goName string) *nameField {
 	listed := goName != ""
 	name := &nameField{key: field}
@@ -451,6 +453,13 @@ func (c *client) nameOfRow(res *resourceInfo, field *resourceField, target strin
 	name.KeyColumn = keyColumn
 	name.NameColumn = fieldColumn(name.source)
 	name.Features = gatesOf(pointed.Feature, name.source.Feature)
+	if !listed && pointed.AccountBinding != nil {
+		// A change record keeps, beside the name of a row of a table whose rows each
+		// belong to one account, whose row it was, so the record's history can answer
+		// the name to that person. A list's lookup judges the reader's condition on the
+		// row itself, and keeps none.
+		name.AccountColumn = fieldColumn(pointed.AccountBinding.Anchor)
+	}
 
 	return name
 }

@@ -38,7 +38,8 @@ import (
 // person's session, an address
 // counts for an invitation once its holder has confirmed it, and the crew's own
 // people, who hold a role for the whole fleet or in every sector, are outside the rule
-// and keep their last such role while they hold roles in two sectors.
+// and keep their last such role while they hold roles in two sectors, a group of the
+// whole fleet among them while it is all that keeps one of its people outside the sectors.
 //
 // Demonstrates: auth.generated-identity.
 func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
@@ -359,6 +360,137 @@ func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
 		}
 	})
 
+	t.Run("a group kept for the whole fleet is not deleted while it is all that keeps one of its people outside the sectors", func(t *testing.T) {
+		// makeGroup makes a group kept for the whole fleet through the generated method.
+		makeGroup := func(name string) impulse.UUID {
+			t.Helper()
+
+			var id impulse.UUID
+			if err := run(func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				made, err := (&crewidentity.CreateCrewGroup{Name: name + " " + suffix, Description: "A group of the whole fleet, for its delete.", Domain: nil}).Execute(ctx, txn, strict)
+				if err != nil {
+					return fmt.Errorf("CreateCrewGroup(%s): %w", name, err)
+				}
+				id = made.ID
+
+				return nil
+			}); err != nil {
+				t.Fatalf("making a group kept for the whole fleet: %v", err)
+			}
+
+			return id
+		}
+		// placeIn puts the account in the group through the generated method, with no period.
+		placeIn := func(groupID, userID impulse.UUID) {
+			t.Helper()
+
+			if err := run(func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				return (&crewidentity.AddCrewGroupMember{GroupID: groupID, UserID: userID}).Execute(ctx, txn, strict)
+			}); err != nil {
+				t.Fatalf("a place in a group of the whole fleet: %v", err)
+			}
+		}
+		// count answers the rows the statement counts.
+		count := func(sql string, params map[string]any) int64 {
+			t.Helper()
+
+			var n int64
+			if err := s.db.Single().Query(ctx, spanner.Statement{SQL: sql, Params: params}).Do(func(row *spanner.Row) error { return row.Columns(&n) }); err != nil {
+				t.Fatalf("counting rows: %v", err)
+			}
+
+			return n
+		}
+		deckID, harborID, oldID := makeGroup("Deck watch"), makeGroup("Harbor watch"), makeGroup("Old watch")
+		inDeck := map[string]any{"group": deckID.String()}
+
+		// sailor is in the deck watch, and is then given a role in Anvil and one in Bastion:
+		// the place is held outside the sectors, so both are given. deckhand holds nothing
+		// but a place in the deck watch.
+		sailor, deckhand := "sailor-"+suffix, "deckhand-"+suffix
+		sailorID, deckhandID := s.seedCrewAccount(ctx, t, sailor, nil), s.seedCrewAccount(ctx, t, deckhand, nil)
+		placeIn(deckID, sailorID)
+		for _, sector := range []*string{&anvilSector, &bastionSector} {
+			if err := run(func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				return (&crewidentity.AssignCrewRole{UserID: sailorID, Role: "Cadet", Domain: sector}).Execute(ctx, txn, strict)
+			}); err != nil {
+				t.Fatalf("a role in %s for a person in a group of the whole fleet: %v", *sector, err)
+			}
+		}
+		placeIn(deckID, deckhandID)
+
+		deleteDeck := func() (*crewidentity.DeleteCrewGroupResult, error) {
+			var left *crewidentity.DeleteCrewGroupResult
+			err := run(func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				var err error
+				if left, err = (&crewidentity.DeleteCrewGroup{GroupID: deckID, EverythingUnder: true}).Execute(ctx, txn, strict); err != nil {
+					return fmt.Errorf("DeleteCrewGroup(%s): %w", deckID, err)
+				}
+
+				return nil
+			})
+
+			return left, err
+		}
+		severalSectors := "This account holds roles in more than one sector, which only a person who also holds a role for the whole application or in every sector may. Take the roles in all but one sector away first."
+
+		// The deck watch is all that keeps the sailor outside the sectors: it stays.
+		_, err := deleteDeck()
+		if !httpio.HasConflict(err) || httpio.Message(err) != severalSectors {
+			t.Fatalf("deleting the group that is all that keeps a person of two sectors outside them: error = %v, want a Conflict that says so", err)
+		}
+		if n := count("SELECT COUNT(*) FROM CrewGroupMembers WHERE GroupId = @group", inDeck); n != 2 {
+			t.Errorf("after the refusal the group has %d places, want 2", n)
+		}
+
+		// A place in another group of the whole fleet that has ended keeps nobody outside
+		// the sectors, and neither does a role of the sailor's own for the whole fleet that
+		// has ended. Both are written straight to the tables: the method gives no place that
+		// has ended, and the role's row holds an end and no start.
+		now := time.Now()
+		global := access.NewMembershipKey(accesstypes.GlobalPolicyScope(), "", "")
+		if _, err := s.db.Apply(ctx, []*spanner.Mutation{
+			spanner.InsertMap("CrewGroupMembers", map[string]any{
+				"GroupId": oldID.String(), "UserId": sailorID.String(), "StartsAt": now.Add(-2 * time.Hour), "EndsAt": now.Add(-time.Hour), "CreatedAt": spanner.CommitTimestamp,
+			}),
+			spanner.InsertMap("CrewUserRoles", map[string]any{
+				"Kind": global.Kind, "Axis": global.Axis, "DomainId": global.Domain, "Role": "ClientBrowser", "UserId": sailorID.String(),
+				"EndsAt": now.Add(-time.Hour), "CreatedAt": spanner.CommitTimestamp,
+			}),
+			crewPolicyChanged(global.Kind, global.Axis, global.Domain),
+		}); err != nil {
+			t.Fatalf("a place in a group of the whole fleet and a role for the whole fleet that have ended: %v", err)
+		}
+		_, err = deleteDeck()
+		if !httpio.HasConflict(err) || httpio.Message(err) != severalSectors {
+			t.Fatalf("deleting the group beside a place in another and a role for the whole fleet that have ended: error = %v, want a Conflict that says so", err)
+		}
+
+		// A place in another group of the whole fleet that counts keeps the sailor outside
+		// the sectors: the delete goes, and takes the deck watch's places alone.
+		placeIn(harborID, sailorID)
+		left, err := deleteDeck()
+		if err != nil || left != nil {
+			t.Fatalf("deleting the group beside a place that counts in another: (%v, %v), want the group gone with nothing left", left, err)
+		}
+		if n := count("SELECT COUNT(*) FROM CrewGroups WHERE Id = @group", inDeck); n != 0 {
+			t.Errorf("after the delete the group's row is there (%d), want it gone", n)
+		}
+		if n := count("SELECT COUNT(*) FROM CrewGroupMembers WHERE GroupId = @group", inDeck); n != 0 {
+			t.Errorf("after the delete the group has %d places, want none", n)
+		}
+		// The role that has ended is a row still: nothing here removes it.
+		want := []string{"domain/" + anvil + " Cadet", "domain/" + bastion + " Cadet", "global/ ClientBrowser"}
+		slices.Sort(want)
+		if held := crewHolds(t, s.db, sailor); !slices.Equal(held, want) {
+			t.Errorf("after the delete the sailor holds %v, want %v", held, want)
+		}
+		inHarbor := map[string]any{"group": harborID.String(), "user": sailorID.String()}
+		if n := count("SELECT COUNT(*) FROM CrewGroupMembers WHERE GroupId = @group AND UserId = @user", inHarbor); n != 1 {
+			t.Errorf("after the delete the sailor has %d places in the harbor watch, want 1", n)
+		}
+	})
+
 	t.Run("the roles of one sign-in are judged together, in the transaction the session library hands its hooks", func(t *testing.T) {
 		// The session library creates the person and hands the hooks the id of the
 		// account. Here the account stands before the sign-in, holding nothing.
@@ -484,6 +616,9 @@ func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
 				"Description": "Bastion's night watch, for the move.", "UpdatedAt": spanner.CommitTimestamp,
 			}),
 			spanner.InsertMap("CrewGroupMembers", map[string]any{"GroupId": group.String(), "UserId": moverID.String(), "CreatedAt": spanner.CommitTimestamp}),
+			crewPolicyChanged(inBastion.Kind, inBastion.Axis, inBastion.Domain),
+			domainUser(&access.DomainUsersOfPlace(inBastion.Kind, inBastion.Axis, inBastion.Domain,
+				&access.GroupMemberKey{Group: accesstypes.Group(group.String()), User: accesstypes.User(moverID.String())}, accesstypes.Period{}, nil)[0]),
 		}); err != nil {
 			t.Fatalf("a place in a group of Bastion: %v", err)
 		}

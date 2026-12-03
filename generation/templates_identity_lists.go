@@ -14,10 +14,12 @@ const (
 	// so it reads that person's memberships and nothing else. HeldElsewhere is two checks
 	// for that reason: written as one, with the two kinds under an OR, the database read
 	// the memberships table by its key for every listed person (measured on Spanner).
-	// Each check names that index in the statement (FORCE_INDEX): left to choose, the
-	// database read a tenant's whole membership by the table's key for each person of a
-	// list where the check also names the tenant, about a thousand rows a person for a
-	// tenant of two thousand (measured on Spanner, 2026-11-26).
+	// The index stores the period each check tests (StartsAt, EndsAt), so a check needs
+	// no row of the table, and no check names an index: the database chooses how to read.
+	// Read by the table's key instead, a check that also names the tenant read the
+	// tenant's whole membership for each person of a list, about a thousand rows a person
+	// for a tenant of two thousand (measured on Spanner, 2026-11-26, when the index held
+	// its key alone).
 	// Where the auth keeps groups, a place in a group counts as a role held where the
 	// group is kept (identityGroupPersonElsewhere, identityGroupPersonGlobally). Where it
 	// keeps the roles held on a record, a role on a record of another tenant is held
@@ -26,17 +28,21 @@ const (
 	// A membership that has ended is no role held anywhere. One that has not begun is one:
 	// the person is known there and will hold it, as the rules on where a person belongs
 	// read it (identitySourceData.Standing).
+	//
+	// Where a list of several rows for one person has to know the facts for every row, it
+	// reads identityTenantPeopleWithFacts in their place (identityTenantPersonFactsOfAll):
+	// another text of these facts, so a change to what a fact counts is made in both.
 	identityTenantPersonFacts = `  (EXISTS (
-    SELECT 1 FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} o
+    SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindEvery }} AND o.Axis = {{ .ScopeAxis }}
       AND {{ .Standing "o" }}
   ) OR EXISTS (
-    SELECT 1 FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} o
+    SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindDomain }} AND o.Axis = {{ .ScopeAxis }} AND o.DomainId != t.DomainId
       AND {{ .Standing "o" }}
   )` + identityRecordPersonElsewhere + identityGroupPersonElsewhere + `) AS HeldElsewhere,
   {{ if .KeepsGroups }}({{ end }}EXISTS (
-    SELECT 1 FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} g
+    SELECT 1 FROM {{ .Policy.UserRoles }} g
     WHERE g.UserId = u.Id AND g.Kind = {{ .KindGlobal }}
       AND {{ .Standing "g" }}
   )` + identityGroupPersonGlobally + ` AS HeldGlobally`
@@ -56,7 +62,7 @@ const (
 	// who manages the account (identityTenantManagedFacts).
 	identityTenantPersonHeldHere = `,
   (EXISTS (
-    SELECT 1 FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} o
+    SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindDomain }} AND o.Axis = {{ .ScopeAxis }} AND o.DomainId = t.DomainId
       AND {{ .Standing "o" }}
   )` + identityRecordPersonHere + identityGroupPersonHere + `) AS HeldHere`
@@ -68,20 +74,20 @@ const (
 	// columns of the people's table's index by user, as the checks beside it are on theirs.
 	// A role held through a group is counted by the person's place in the group.
 	identityRecordPersonElsewhere = `{{- if .HoldsRecordRoles }} OR EXISTS (
-    SELECT 1 FROM {{ .Policy.RecordUserRoles }}@{FORCE_INDEX={{ .Policy.RecordUserRolesByUserID }}} o
+    SELECT 1 FROM {{ .Policy.RecordUserRoles }} o
     WHERE o.UserId = u.Id AND o.Axis = {{ .ScopeAxis }} AND o.DomainId != t.DomainId
       AND {{ .Standing "o" }}
   ){{- end }}`
 
 	identityRecordPersonHere = `{{- if .HoldsRecordRoles }} OR EXISTS (
-    SELECT 1 FROM {{ .Policy.RecordUserRoles }}@{FORCE_INDEX={{ .Policy.RecordUserRolesByUserID }}} o
+    SELECT 1 FROM {{ .Policy.RecordUserRoles }} o
     WHERE o.UserId = u.Id AND o.Axis = {{ .ScopeAxis }} AND o.DomainId = t.DomainId
       AND {{ .Standing "o" }}
   ){{- end }}`
 
 	identityTenantPersonInEveryTenant = `,
   (EXISTS (
-    SELECT 1 FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} o
+    SELECT 1 FROM {{ .Policy.UserRoles }} o
     WHERE o.UserId = u.Id AND o.Kind = {{ .KindEvery }} AND o.Axis = {{ .ScopeAxis }}
       AND {{ .Standing "o" }}
   )` + identityGroupPersonInEveryTenant + `) AS HeldInEveryTenant`
@@ -94,8 +100,8 @@ const (
 	// one that has not begun among them, and, where the auth keeps groups, the roles that
 	// come through a group (identityGroupPersonRoles). The column is written over the
 	// tables and does not take that list's query in: the query joins tables, six where the
-	// auth keeps groups, and the statement a page reads the people by already holds the
-	// twenty Spanner allows (identityTenantThroughDirectory). The person's memberships are
+	// auth keeps groups, each a join more in the statement a page reads the people by, of
+	// the twenty Spanner allows (identityTenantThroughDirectory). The person's memberships are
 	// read by the store's index by user, as the facts read them (identityTenantPersonFacts),
 	// and each period by the test the lists of roles apply (identitySourceData.Standing). A
 	// served test holds the column to the list.
@@ -103,7 +109,7 @@ const (
     SELECT DISTINCT hr.Role
     FROM (
       SELECT o.Role AS Role
-      FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} o
+      FROM {{ .Policy.UserRoles }} o
       WHERE o.UserId = u.Id AND o.Kind = {{ .KindDomain }} AND o.Axis = {{ .ScopeAxis }} AND o.DomainId = t.DomainId
         AND {{ .Standing "o" }}` + identityGroupPersonRoles + `
     ) hr
@@ -118,12 +124,12 @@ const (
 	// identities are read by the identities table's index on the user, which stores the
 	// method and the connection, and a directory by its table's index on the two. It is
 	// written with EXISTS alone and joins no table: Spanner refuses a statement of more
-	// than twenty joins of tables, and the list of a tenant's people holds eighteen where
+	// than twenty joins of tables, and the list of a tenant's people holds eleven where
 	// the record declares the directory-only switch and the auth has the password method
 	// and keeps groups (identityGroupPersonHere). A page reads the list with the methods
 	// each row offers, and for a session that does not enter some tenant the statement
 	// adds the query of the tenants a person administers (TenantsToEnter), two joins
-	// more where the auth keeps groups: twenty.
+	// more where the auth keeps groups: thirteen.
 	identityTenantThroughDirectory = `EXISTS (
     SELECT 1 FROM {{ .Tables.Identities }} li
     WHERE li.UserId = u.Id AND EXISTS (
@@ -171,118 +177,334 @@ const (
 	// that points to them cannot differ.
 	identityTenantDisplayName = `COALESCE(NULLIF(u.Name, ''), u.Username)`
 
-	// identityManagingTenant is who manages an account as the whole application's lists
-	// say it, as one column of a select over the account read under u: ManagingTenant, the
-	// key of the tenant whose list of its people says ManagedHere on the person's row, the
-	// lower key where two lists say it, and NULL where none does. ManagedHere is read as
-	// the tenant's list reads it, by the same constants over the same columns, so the two
-	// always agree; each list that carries the column says ManagedByTenant beside it, as
-	// ManagingTenant IS NOT NULL.
+	// identityManagingTenant is who manages an account as the whole application's lists say
+	// it, as one column of a select over the account read under u: ManagingTenant, the key
+	// of the tenant whose list of its people says ManagedHere on the person's row, the
+	// lower key where two lists say it, and NULL where none does. Each list that carries
+	// the column says ManagedByTenant beside it, as ManagingTenant IS NOT NULL.
 	//
-	// The tenants asked about are the ones in whose list the person is a row by something
-	// they hold there themselves now (a membership in the tenant, a place in one of its
-	// own groups, a role of their own on one of its records, each inside its period:
-	// identitySourceData.Counting, as the list reads who its people are) and the ones whose
-	// directory the person signs in through. A row a tenant's list holds only through a
-	// role held in every tenant, or through a group kept for the whole application, says
-	// ManagedHere through the tenant's directory alone, so those tenants are found by the
-	// directory. Each is found through an index by user (the memberships', the group
-	// members', the roles on records', the identities'): no row reads the tenant record's
-	// table or the memberships table as a whole. The three indexes of the permission
-	// store are named in the statement (identityTenantPersonFacts); the identities' is
-	// left to the database, since it holds every column the read uses and the table's key
-	// is the link's id. A group's tenant and a
-	// directory's are read as an array unnested beside the place's or the identity's row,
-	// which Spanner counts as no join (identityTenantDirectoryPeople): the column adds to
-	// the joins of the statement only the two of identityGroupPersonElsewhere and
-	// identityGroupPersonGlobally, where the auth keeps groups.
-	identityManagingTenant = `  (SELECT MIN(mt.DomainId) FROM (
-    SELECT DomainId, ` + identityTenantManagedFacts + `
-    FROM (
-      SELECT
-        t.DomainId AS DomainId,
-` + identityTenantPersonFacts + identityTenantPersonHeldHere + identityTenantThroughFacts + `
-      FROM (
-        SELECT mm.DomainId AS DomainId
-        FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} mm
-        WHERE mm.UserId = u.Id AND mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }}
-          AND {{ .Counting "mm" }}
+	// It is worked out from one read of each kind of row the person holds, whatever the
+	// number of tenants they belong to: their memberships, their places in groups with each
+	// group's row, their roles on records, and their identities with the directories each
+	// signs in through. A row of those reads says up to four things. Held is the tenant the
+	// person holds something in themselves that has not ended: a membership in the tenant,
+	// a place in one of its own groups, a role on one of its records
+	// (identitySourceData.Standing). HeldNow is the same tenant where the row's period has
+	// also begun (identitySourceData.Counting). Wider says the row is held past any one
+	// tenant: a role in every tenant or for the whole application, or a place in a group
+	// kept for the whole application. Directory is a tenant whose directory the person
+	// signs in through. identityManagedBy decides from them.
+	//
+	// Each read is an equality on the leading column of an index by user that holds every
+	// column the read uses (the memberships', the group members', the roles on records',
+	// the identities'), and none is named in the statement. The memberships' read tests the
+	// user and the period alone and tells the kind and the axis in its select: with a kind
+	// beside the user under an OR, the database read the memberships by the table's key
+	// for every person (identityTenantPersonFacts). A group's row and a directory's tenant
+	// are read as an array unnested beside the place's or the identity's row, by key,
+	// which Spanner counts as no join (identityTenantDirectoryPeople): the column adds no
+	// join to a statement.
+	//
+	// Each tenant's list answers the same as ManagedHere, one tenant's row at a time, over
+	// the facts of that row (identityTenantManagedFacts). Asked of each tenant a person
+	// belongs to, those facts cost up to eleven checks a tenant for every account (measured
+	// on Spanner, 2026-11-30: twelve seconds to sort 12,000 accounts by the column), so the
+	// column is written from the person's rows instead, and a served test holds the two to
+	// each other. Where a list has to know it for every account it joins
+	// identityManagingTenants in the column's place, as the list's sort-filter query
+	// (identityManagingTenantsOnID).
+	identityManagingTenant = `  (SELECT ` + identityManagedBy + `
+   FROM (
+    SELECT` + identityHeldMemberships + `
+    WHERE mm.UserId = u.Id AND ` + identityHeldMembershipsWhere + `
 {{- if .KeepsGroups }}
-        UNION DISTINCT
-        SELECT mg AS DomainId
-        FROM {{ .Policy.GroupMembers }}@{FORCE_INDEX={{ .Policy.GroupMembersByUserID }}} mp, UNNEST(ARRAY(
-          SELECT g.DomainId FROM {{ .Policy.Groups }} g
-          WHERE g.Id = mp.GroupId AND g.Kind = {{ .KindDomain }} AND g.Axis = {{ .ScopeAxis }}
-        )) AS mg
-        WHERE mp.UserId = u.Id AND {{ .Counting "mp" }}
+    UNION ALL
+    SELECT` + identityHeldPlaces + `
+    WHERE mp.UserId = u.Id AND ` + identityHeldPlacesWhere + `
 {{- end }}
 {{- if .HoldsRecordRoles }}
-        UNION DISTINCT
-        SELECT mr.DomainId AS DomainId
-        FROM {{ .Policy.RecordUserRoles }}@{FORCE_INDEX={{ .Policy.RecordUserRolesByUserID }}} mr
-        WHERE mr.UserId = u.Id AND mr.Axis = {{ .ScopeAxis }}
-          AND {{ .Counting "mr" }}
+    UNION ALL
+    SELECT` + identityHeldRecordRoles + `
+    WHERE mr.UserId = u.Id AND ` + identityHeldRecordRolesWhere + `
 {{- end }}
 {{- if and .TenantDirectory .HasIdentities }}
-        UNION DISTINCT
-        SELECT md AS DomainId
-        FROM {{ .Tables.Identities }} mi, UNNEST(ARRAY(
-          SELECT d.{{ .TenantDirectory.TenantColumn }} FROM {{ .TenantDirectory.Table }} d
-          WHERE d.{{ .TenantDirectory.MethodColumn }} = mi.Method AND d.{{ .TenantDirectory.ConnectionColumn }} = mi.Connection
-        )) AS md
-        WHERE mi.UserId = u.Id
+    UNION ALL
+    SELECT` + identitySignInDirectories + `
+    WHERE mi.UserId = u.Id
 {{- end }}
-      ) t
-    )
-  ) mt
-  WHERE mt.ManagedHere) AS ManagingTenant`
+  ) mh) AS ManagingTenant`
+
+	// identityManagingTenants is who manages every account, as one select: a row for each
+	// account that holds anything or signs in through a directory, UserId and
+	// ManagingTenant, and no row for an account no tenant manages because it holds
+	// nothing. It is identityManagingTenant's reads with the user taken out of each test
+	// and selected first, grouped by the user, so each table is read once whatever the
+	// number of accounts, and identityManagedBy decides from the rows of one user as it
+	// does there. It is the list's sort-filter query (identityManagingTenantsOnID), which
+	// the list joins to its rows where it has to know the fact for every account, to sort
+	// or to filter by it: worked out one account at a time, 12,000 accounts took 4.2 s
+	// and, with the rows on two servers, 59,236 calls between them; in this form 0.7 s and
+	// 10 calls (measured on Spanner, 2026-12-01). The two are one text: a change to a read
+	// changes both.
+	identityManagingTenants = `SELECT mh.UserId AS UserId, ` + identityManagedBy + ` AS ManagingTenant
+FROM (
+    SELECT
+      mm.UserId AS UserId,` + identityHeldMemberships + `
+    WHERE ` + identityHeldMembershipsWhere + `
+{{- if .KeepsGroups }}
+    UNION ALL
+    SELECT
+      mp.UserId AS UserId,` + identityHeldPlaces + `
+    WHERE ` + identityHeldPlacesWhere + `
+{{- end }}
+{{- if .HoldsRecordRoles }}
+    UNION ALL
+    SELECT
+      mr.UserId AS UserId,` + identityHeldRecordRoles + `
+    WHERE ` + identityHeldRecordRolesWhere + `
+{{- end }}
+{{- if and .TenantDirectory .HasIdentities }}
+    UNION ALL
+    SELECT
+      mi.UserId AS UserId,` + identitySignInDirectories + `
+{{- end }}
+) mh
+GROUP BY mh.UserId`
+
+	// identityManagingTenantsOnID is the sort-filter query of the list of the accounts:
+	// who manages every account (identityManagingTenants) under the account's key, Id, with
+	// ManagedByTenant read off ManagingTenant, the two facts under the names the list's
+	// query gives them. The library joins it to the list's rows on the key: an account it
+	// holds no row of joins nothing, and no tenant manages it.
+	identityManagingTenantsOnID = `SELECT mt.UserId AS Id, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
+` + identityManagingTenants + `
+) mt`
+
+	// identityManagingTenantsQueryDoc is the comment of the method that gives the
+	// sort-filter query of each of the whole application's lists that say who manages each
+	// account (identityManagingTenantsOnID, identityManagingTenantsOnUserID).
+	identityManagingTenantsQueryDoc = `// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.`
+
+	// identityManagingTenantsOnUserID is identityManagingTenantsOnID under the column that
+	// names the account in the lists of what an account has, UserId: the sort-filter query
+	// of the lists of the sign-in identities, the sessions and the tokens. A row that names
+	// no account joins nothing, and no tenant manages it.
+	identityManagingTenantsOnUserID = `SELECT mt.UserId AS UserId, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
+` + identityManagingTenants + `
+) mt`
+
+	// identityManagedByTenantOver is the head of a list's query that says who manages
+	// each account: every column of the select it opens, and ManagedByTenant read off
+	// ManagingTenant. The select closes with ") p".
+	identityManagedByTenantOver = `
+SELECT
+  *,
+  ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (`
+
+	// The reads of who manages an account, each written once for identityManagingTenant
+	// and identityManagingTenants: a read's select items after the user's and its FROM
+	// (identityHeldMemberships), and what its WHERE tests beside the user
+	// (identityHeldMembershipsWhere). The two constants write the user's column and the
+	// user's test around them.
+
+	// identityHeldMemberships is the read of the person's memberships, by mm.
+	identityHeldMemberships = `
+      IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }}, mm.DomainId, NULL) AS Held,
+      IF(mm.Kind = {{ .KindDomain }} AND mm.Axis = {{ .ScopeAxis }} AND {{ .Counting "mm" }}, mm.DomainId, NULL) AS HeldNow,
+      (mm.Kind = {{ .KindGlobal }} OR ` + identityHeldEverywhere + `) AS Wider` + identityNoDirectory + `
+    FROM {{ .Policy.UserRoles }} mm`
+
+	// identityHeldEverywhere is the memberships' read's test that a membership is a role
+	// held in every tenant: Wider reads it, and the people of every tenant with their
+	// facts select it as Everywhere (identityTenantPeopleWithFacts).
+	identityHeldEverywhere = `(mm.Kind = {{ .KindEvery }} AND mm.Axis = {{ .ScopeAxis }})`
+
+	// identityHeldMembershipsWhere is what the memberships' read tests beside the user:
+	// the membership has not ended.
+	identityHeldMembershipsWhere = `{{ .Standing "mm" }}`
+
+	// identityHeldPlaces is the read of the person's places in groups, by mp, each with
+	// its group's row unnested beside it as mg.
+	identityHeldPlaces = `
+      IF(mg.Kind = {{ .KindDomain }} AND mg.Axis = {{ .ScopeAxis }}, mg.DomainId, NULL) AS Held,
+      IF(mg.Kind = {{ .KindDomain }} AND mg.Axis = {{ .ScopeAxis }} AND {{ .Counting "mp" }}, mg.DomainId, NULL) AS HeldNow,
+      (mg.Kind = {{ .KindGlobal }}) AS Wider` + identityNoDirectory + `
+    FROM {{ .Policy.GroupMembers }} mp, UNNEST(ARRAY(
+      SELECT AS STRUCT g.Kind AS Kind, g.Axis AS Axis, g.DomainId AS DomainId FROM {{ .Policy.Groups }} g
+      WHERE g.Id = mp.GroupId
+    )) AS mg`
+
+	// identityHeldPlacesWhere is what the places' read tests beside the user: the place
+	// has not ended.
+	identityHeldPlacesWhere = `{{ .Standing "mp" }}`
+
+	// identityHeldRecordRoles is the read of the person's roles on records, by mr.
+	identityHeldRecordRoles = `
+      mr.DomainId AS Held,
+      IF({{ .Counting "mr" }}, mr.DomainId, NULL) AS HeldNow,
+      FALSE AS Wider` + identityNoDirectory + `
+    FROM {{ .Policy.RecordUserRoles }} mr`
+
+	// identityHeldRecordRolesWhere is what the roles on records' read tests beside the
+	// user: the role is held on the tenant's axis and has not ended.
+	identityHeldRecordRolesWhere = `mr.Axis = {{ .ScopeAxis }} AND {{ .Standing "mr" }}`
+
+	// identitySignInDirectories is the read of the person's identities, by mi, each with
+	// the tenants whose directories it signs in through unnested beside it as md. It tests
+	// nothing beside the user.
+	identitySignInDirectories = `
+      CAST(NULL AS STRING) AS Held,
+      CAST(NULL AS STRING) AS HeldNow,
+      FALSE AS Wider,
+      md AS Directory
+    FROM {{ .Tables.Identities }} mi, UNNEST(ARRAY(
+      SELECT d.{{ .TenantDirectory.TenantColumn }} FROM {{ .TenantDirectory.Table }} d
+      WHERE d.{{ .TenantDirectory.MethodColumn }} = mi.Method AND d.{{ .TenantDirectory.ConnectionColumn }} = mi.Connection
+    )) AS md`
+
+	// identityManagedBy is the tenant that manages an account, over the rows
+	// identityManagingTenant reads for it under mh. A tenant whose directory the person
+	// signs in through manages the account, the lower key of two, where the tenant record
+	// declares a directory and the auth keeps identities. Otherwise the one tenant the
+	// person holds something in manages it (identityHeldInOneTenant).
+	identityManagedBy = `{{ if and .TenantDirectory .HasIdentities }}COALESCE(MIN(mh.Directory), ` + identityHeldInOneTenant + `){{ else }}` + identityHeldInOneTenant + `{{ end }}`
+
+	// identityHeldInOneTenant is the one tenant a person holds something in, where they
+	// hold nothing in a second tenant and nothing wider, and NULL while nothing they hold
+	// there has begun: a tenant's list holds a person by what counts now.
+	identityHeldInOneTenant = `IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)`
+
+	// identityNoDirectory is the Directory column of a read that finds no directory,
+	// written where the statement has the directory's read.
+	identityNoDirectory = `{{ if and .TenantDirectory .HasIdentities }},
+      CAST(NULL AS STRING) AS Directory{{ end }}`
 
 	// identityTenantPeopleFrom selects the people of every tenant, t the tenant and the
-	// name and u the account: who holds a role in a tenant (one tenant's memberships, and
-	// the memberships held in every tenant once per row of the tenant record's table),
-	// joined to the account. A membership names its person by the id of their account,
-	// and the join is on the users table's key: a page reads one row of the table for
-	// each person. The memberships held in every tenant are read by the
-	// table's key (the hint), where they are one short range; left to choose, the database
-	// ranged over the index by user when a page continued from a cursor. Where the auth
-	// keeps groups, the people a tenant holds through one join them
-	// (identityTenantGroupPeople), and where it keeps the roles held on a record, the people
-	// who hold one on a record of the tenant (identityTenantRecordPeople).
+	// person and u the account, from the table of each domain's users (identityDomainUser),
+	// which every write of a role, a place in a group, a group's role and a role on a record
+	// keeps beside its own row: a row of one tenant counts for that tenant, and a row of
+	// every tenant counts for each row of the tenant record's table, read as the array of
+	// such people beside the tenant's row, which Spanner counts as no join. The one join
+	// is the account's, on the users table's key: a page reads one row of the table for
+	// each person.
 	//
-	// A person is one of a tenant's people by what they hold at the moment: a membership
-	// outside its period, ended or not yet begun, puts nobody in the list, whether or not
-	// its row still stands in the table (identitySourceData.Counting). Where the tenant
-	// record declares a directory and the auth keeps identities, a person who signs in
-	// through a tenant's directory is one of its people whatever they hold
-	// (identityTenantDirectoryPeople).
-	identityTenantPeopleFrom = `FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM {{ .Policy.UserRoles }} m
-  WHERE m.Kind = {{ .KindDomain }} AND m.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "m" }}
-  UNION DISTINCT
-  SELECT s.{{ .TenantKey }} AS DomainId, m.UserId AS UserId
-  FROM {{ .Policy.UserRoles }}@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN {{ .TenantTable }} s
-  WHERE m.Kind = {{ .KindEvery }} AND m.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "m" }}` + identityTenantGroupPeople + identityTenantRecordPeople + identityTenantDirectoryPeople + `
+	// A person is one of a tenant's people by what they hold at the moment: a row outside
+	// its period, ended or not yet begun, puts nobody in the list, whether or not it still
+	// stands in the table (identitySourceData.Counting). Where the tenant record declares a
+	// directory and the auth keeps identities, a person who signs in through a tenant's
+	// directory is one of its people whatever they hold (identityTenantDirectoryPeople).
+	identityTenantPeopleFrom = `FROM (` + identityTenantPeople + `
 ) t
-JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
+` + identityTenantAccountJoin
 
-	// identityTenantRecordPeople are the people a tenant's list holds because they hold a
-	// role on one of the tenant's records, as a branch of the union the people are selected
-	// from (identityTenantPeopleFrom), where the auth keeps the roles held on a record: the
-	// rows of the people's table, each under its record's tenant. A role on a record counts
-	// inside its period alone, as a membership does (identitySourceData.Counting). A person
-	// who holds one through a group of the tenant is a member of the group, whom the group's
-	// branch lists already. The branch reads one table and joins none.
-	identityTenantRecordPeople = `{{- if .HoldsRecordRoles }}
+	// identityTenantPeople are the selects of the people of every tenant, DomainId and
+	// UserId, as one union, after the opening parenthesis of the FROM they are read under:
+	// identityTenantPeopleFrom and identityTenantPeopleWithFacts both write them.
+	identityTenantPeople = `
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM {{ .Policy.DomainUsers }} p
+  WHERE p.Kind = {{ .KindDomain }} AND p.Axis = {{ .ScopeAxis }} AND {{ .Counting "p" }}
   UNION DISTINCT
-  SELECT rr.DomainId AS DomainId, rr.UserId AS UserId
-  FROM {{ .Policy.RecordUserRoles }} rr
-  WHERE rr.Axis = {{ .ScopeAxis }}
-    AND {{ .Counting "rr" }}
-{{- end }}`
+  SELECT s.{{ .TenantKey }} AS DomainId, eu AS UserId
+  FROM {{ .TenantTable }} s, UNNEST(ARRAY(
+    SELECT e.UserId FROM {{ .Policy.DomainUsers }} e
+    WHERE e.Kind = {{ .KindEvery }} AND e.Axis = {{ .ScopeAxis }} AND {{ .Counting "e" }}
+  )) AS eu` + identityTenantDirectoryPeople
+
+	// identityTenantAccountJoin joins the account of a person of the people of every
+	// tenant, read under t, as u, on the users table's key.
+	identityTenantAccountJoin = `JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
+
+	// identityTenantPeopleWithFacts is the people of every tenant, each with the facts of
+	// where the person holds roles and whose directory they sign in through, as one select:
+	// a row for each person of each tenant, the people identityTenantPeopleFrom selects,
+	// with DomainId, UserId and the columns a list's own query works out for each of its
+	// rows (identityTenantPersonFacts, identityTenantPersonHeldHere,
+	// identityTenantThroughFacts): HeldElsewhere, HeldGlobally, HeldHere and, where the
+	// tenant record declares a directory and the auth keeps identities, ThroughHere and
+	// ThroughAnother. A person's rows are read once: the reads of who manages one account
+	// (identityManagingTenant), the person in the account's place, left-joined to the
+	// person as an array unnested beside their row, which Spanner counts as no join, and
+	// grouped by the tenant and the person. A person who holds no row is one row whose
+	// facts are all false. Everywhere says a row is a role held in every tenant, which is
+	// held elsewhere and not for the whole application. A list that holds several rows for
+	// one person, their sessions or their tokens, reads it where it has to know a fact for
+	// every row, so the facts are worked out once for each person and not once for each
+	// row. The select names no tenant: it groups by DomainId, so that the test of the
+	// tenant a list's statement makes can be carried through the grouping to the people's
+	// selects, and a list held to one tenant then reads the rows of that tenant's people
+	// and nothing of the rest of the application. Worked out for each session, a tenant of
+	// 2,020 people with 12,184 sessions, listed under a grant held to the accounts the
+	// tenant manages, took 8.8 s and 180,669 rows, a dozen look-ups a session, and 139,888
+	// calls with the rows on two servers (measured on Spanner, 2026-12-02). The reads are
+	// one text with identityManagingTenant's: a change to a read changes both. The checks a
+	// list's own query makes (identityTenantPersonFacts, identityTenantPersonHeldHere,
+	// identityTenantThroughFacts) are another text of the same facts: a change to what a
+	// fact counts is made in both, and the served test that holds these facts to the ones
+	// the lists' own queries work out fails where it is made in one.
+	identityTenantPeopleWithFacts = `SELECT
+  tp.DomainId AS DomainId,
+  tp.UserId AS UserId,
+  COUNTIF(ph.Everywhere OR ph.Held != tp.DomainId) > 0 AS HeldElsewhere,
+  COUNTIF(ph.Wider AND NOT ph.Everywhere) > 0 AS HeldGlobally,
+  COUNTIF(ph.Held = tp.DomainId) > 0 AS HeldHere{{ if and .TenantDirectory .HasIdentities }},
+  COUNTIF(ph.Directory = tp.DomainId) > 0 AS ThroughHere,
+  COUNTIF(ph.Directory != tp.DomainId) > 0 AS ThroughAnother{{ end }}
+FROM (` + identityTenantPeople + `
+) tp
+LEFT JOIN UNNEST(ARRAY(
+  SELECT AS STRUCT mh.Everywhere AS Everywhere, mh.Held AS Held, mh.Wider AS Wider{{ if and .TenantDirectory .HasIdentities }}, mh.Directory AS Directory{{ end }}
+  FROM (
+    SELECT
+      ` + identityHeldEverywhere + ` AS Everywhere,` + identityHeldMemberships + `
+    WHERE mm.UserId = tp.UserId AND ` + identityHeldMembershipsWhere + `
+{{- if .KeepsGroups }}
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,` + identityHeldPlaces + `
+    WHERE mp.UserId = tp.UserId AND ` + identityHeldPlacesWhere + `
+{{- end }}
+{{- if .HoldsRecordRoles }}
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,` + identityHeldRecordRoles + `
+    WHERE mr.UserId = tp.UserId AND ` + identityHeldRecordRolesWhere + `
+{{- end }}
+{{- if and .TenantDirectory .HasIdentities }}
+    UNION ALL
+    SELECT
+      FALSE AS Everywhere,` + identitySignInDirectories + `
+    WHERE mi.UserId = tp.UserId
+{{- end }}
+  ) mh
+)) AS ph ON TRUE
+GROUP BY tp.DomainId, tp.UserId`
+
+	// identityTenantPeopleWithFactsFrom is the FROM of a tenant's list's sort-filter
+	// query: the people of every tenant with their facts (identityTenantPeopleWithFacts)
+	// under t, joined to the account under u as identityTenantPeopleFrom joins it, so every
+	// line of a list's select that reads t or u is the line its own query writes.
+	identityTenantPeopleWithFactsFrom = `FROM (
+` + identityTenantPeopleWithFacts + `
+) t
+` + identityTenantAccountJoin
+
+	// identityTenantPersonFactsOfAll are the columns of the person's facts in a tenant's
+	// list's sort-filter query, read off identityTenantPeopleWithFactsFrom in the place of
+	// identityTenantPersonFacts, identityTenantPersonHeldHere and
+	// identityTenantThroughFacts, under the same names in the same order, so
+	// identityTenantManagedFacts reads them as it reads those.
+	identityTenantPersonFactsOfAll = `  t.HeldElsewhere AS HeldElsewhere,
+  t.HeldGlobally AS HeldGlobally,
+  t.HeldHere AS HeldHere{{ if and .TenantDirectory .HasIdentities }},
+  t.ThroughHere AS ThroughHere,
+  t.ThroughAnother AS ThroughAnother{{ end }}`
 
 	// identityTenantRecordsHeldOn is the records of the tenant a person of its list of
 	// people holds a role on, as a column of the list's select after the roles, where the
@@ -299,13 +521,13 @@ JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
     SELECT AS STRUCT hr.Resource AS Resource, hr.RecordId AS RecordId
     FROM (
       SELECT o.Resource AS Resource, o.RecordId AS RecordId
-      FROM {{ .Policy.RecordUserRoles }}@{FORCE_INDEX={{ .Policy.RecordUserRolesByUserID }}} o
+      FROM {{ .Policy.RecordUserRoles }} o
       WHERE o.UserId = u.Id AND o.Axis = {{ .ScopeAxis }} AND o.DomainId = t.DomainId
         AND {{ .Standing "o" }}
 {{- if .KeepsRecordGroupRoles }}
       UNION ALL
       SELECT gr.Resource AS Resource, gr.RecordId AS RecordId
-      FROM {{ .Policy.GroupMembers }}@{FORCE_INDEX={{ .Policy.GroupMembersByUserID }}} gm, UNNEST(ARRAY(
+      FROM {{ .Policy.GroupMembers }} gm, UNNEST(ARRAY(
         SELECT AS STRUCT r.Resource AS Resource, r.RecordId AS RecordId
         FROM {{ .Policy.RecordGroupRoles }} r
         WHERE r.GroupId = gm.GroupId AND r.Axis = {{ .ScopeAxis }} AND r.DomainId = t.DomainId
@@ -335,15 +557,15 @@ JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
 
 	// identityTenantDirectoryPeople are the people a tenant's list holds because they
 	// sign in through the tenant's directory, as a branch of the union the people are
-	// selected from (identityTenantPeopleFrom), after the group branches, where the
+	// selected from (identityTenantPeopleFrom), after the table's, where the
 	// tenant record declares a directory and the auth keeps identities: every account
 	// with an identity under the method and the connection of a row of the directories
 	// table, the directory's tenant as the row's tenant. The tenant that manages the
 	// account so finds it, whether or not the person holds anything there. The
 	// identities are read by the table's index on the method, the connection and the
 	// subject, as the array of a directory's accounts unnested beside the directory's
-	// row: Spanner counts that as no join, and a join here would bring the statement a
-	// page reads the list by past the twenty it allows (identityTenantThroughDirectory).
+	// row, which Spanner counts as no join, as it counts the people of every tenant read
+	// beside a tenant's row.
 	identityTenantDirectoryPeople = `{{- if and .TenantDirectory .HasIdentities }}
   UNION DISTINCT
   SELECT dr.{{ .TenantDirectory.TenantColumn }} AS DomainId, du AS UserId
@@ -388,7 +610,7 @@ JOIN {{ .Tables.Users }} u ON u.Id = t.UserId`
     SELECT 1 FROM {{ .Tables.Identities }} di
     WHERE di.UserId = u.Id AND di.Method = td.{{ .TenantDirectory.MethodColumn }} AND di.Connection = td.{{ .TenantDirectory.ConnectionColumn }}
   ){{ end }} AND NOT EXISTS (
-    SELECT 1 FROM {{ .Policy.UserRoles }}@{FORCE_INDEX={{ .Policy.UserRolesByUserID }}} sa
+    SELECT 1 FROM {{ .Policy.UserRoles }} sa
     WHERE sa.UserId = u.Id AND sa.Kind = {{ .KindGlobal }} AND sa.Role = {{ .SuperAdministratorRole }}
       AND {{ .Counting "sa" }}
   ){{ if .AdministratorsEnter }} AND NOT (` + identityTenantAdministratorWithPassword + `){{ end }}`
@@ -468,7 +690,7 @@ import (
 
 type (
 	// {{ .TenantUser }} is one person of the {{ .Auth }} auth as one {{ .TenantName }} sees
-	// them: a row for each person who holds a role in the tenant or in every tenant{{ if and .TenantDirectory .HasIdentities }},
+	// them: a row for each person who holds something in the tenant{{ if and .TenantDirectory .HasIdentities }},
 	// and for each person who signs in through the tenant's directory{{ end }}, with
 	// the columns of {{ .User }}. A person is one account for the whole application, so
 	// the same person is a row in each tenant they hold a role in: the account's id is the
@@ -500,7 +722,9 @@ type (
 	// them under a condition at no cost to a page. DisplayName is what a list that points
 	// to a person shows them by: their name, or their username when they have none. It is
 	// the view's name (@name), so a field of another resource that holds a person's id
-	// gets a name field read from it.
+	// gets a name field read from it. It is personal data, since it is the username of a
+	// person with no name: a filter by it, and by a name field read from it, travels in the
+	// request's body, never in a URL.
 	//
 	// Roles (roles) is what the person holds in this tenant itself: the name of each role
 	// once, in alphabetical order, of the roles {{ .TenantHeldRole }} lists for the person
@@ -566,11 +790,11 @@ type (
 		ID impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
 		// @domain
 		DomainID string  ` + "`spanner:\"DomainId\" index:\"true\"`" + `
-		Username string  ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string  ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Name     *string ` + "`spanner:\"Name\"`" + `
 		// @name
-		DisplayName            string     ` + "`spanner:\"DisplayName\" allow_filter:\"true\"`" + `
-		Email                  *string    ` + "`spanner:\"Email\"`" + `
+		DisplayName            string     ` + "`spanner:\"DisplayName\" allow_filter:\"true\" conditions:\"pii\"`" + `
+		Email                  *string    ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 		EmailVerifiedAt        *time.Time ` + "`spanner:\"EmailVerifiedAt\"`" + `
 		Disabled               bool       ` + "`spanner:\"Disabled\"`" + `
 		PasswordChangeRequired bool       ` + "`spanner:\"PasswordChangeRequired\"`" + `
@@ -608,12 +832,11 @@ type (
 	}
 )
 
-// {{ GoCamel .TenantUser }}Query selects the people of every tenant: who holds a role in a
-// tenant ({{ .Policy.UserRoles }}, one tenant's memberships, and the memberships held in
-// every tenant once per row of {{ .TenantTable }}){{ if .HoldsRecordRoles }}, who holds a role on one of its records
-// ({{ .Policy.RecordUserRoles }}){{ end }}{{ if and .TenantDirectory .HasIdentities }}, and who signs in through a tenant's
+// {{ GoCamel .TenantUser }}Query selects the people of every tenant: who holds something in a
+// tenant as the table of each domain's users says ({{ .Policy.DomainUsers }}, one tenant's rows, and the
+// rows of every tenant once per row of {{ .TenantTable }}){{ if and .TenantDirectory .HasIdentities }}, and who signs in through a tenant's
 // directory ({{ .TenantDirectory.Table }} and {{ .Tables.Identities }}){{ end }}, joined to the account by the id a
-// membership names its person by. Who manages each account is read over the columns of
+// row names its person by. Who manages each account is read over the columns of
 // that select, so where the person holds roles is read once for a row.
 const {{ GoCamel .TenantUser }}Query = ` + "`" + `
 SELECT
@@ -752,7 +975,7 @@ type (
 		DomainID string ` + "`spanner:\"DomainId\" index:\"true\"`" + `
 		// @primarykey
 		UserID   impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		// @primarykey
 		// @attribute(role)
 		// @roleOf({{ .Auth }})
@@ -793,7 +1016,7 @@ FROM (
     AND {{ .Standing "m" }}
   UNION ALL
   SELECT s.{{ .TenantKey }} AS DomainId, m.UserId AS UserId, m.Role AS Role, TRUE AS EveryDomain, m.CreatedAt AS CreatedAt, m.StartsAt AS StartsAt, m.EndsAt AS EndsAt, m.Reason AS Reason
-  FROM {{ .Policy.UserRoles }}@{FORCE_INDEX=_BASE_TABLE} m
+  FROM {{ .Policy.UserRoles }} m
   CROSS JOIN {{ .TenantTable }} s
   WHERE m.Kind = {{ .KindEvery }} AND m.Axis = {{ .ScopeAxis }}
     AND {{ .Standing "m" }}
@@ -853,7 +1076,7 @@ type (
 		ID impulse.UUID ` + "`spanner:\"Id\" index:\"true\"`" + `
 		// @domain
 		DomainID   string        ` + "`spanner:\"DomainId\" index:\"true\"`" + `
-		Email      string        ` + "`spanner:\"Email\" index:\"true\"`" + `
+		Email      string        ` + "`spanner:\"Email\" index:\"true\" conditions:\"pii\"`" + `
 		Name       *string       ` + "`spanner:\"Name\"`" + `
 		// @attribute(role)
 		// @roleOf({{ .Auth }})
@@ -949,12 +1172,12 @@ type (
 		// @domain
 		DomainID    string       ` + "`spanner:\"DomainId\" index:\"true\"`" + `
 		UserID      impulse.UUID ` + "`spanner:\"UserId\" index:\"true\"`" + `
-		Username    string       ` + "`spanner:\"Username\" index:\"true\"`" + `
+		Username    string       ` + "`spanner:\"Username\" index:\"true\" conditions:\"pii\"`" + `
 		Method      string       ` + "`spanner:\"Method\" index:\"true\"`" + `
 		Connection  string       ` + "`spanner:\"Connection\"`" + `
 		Subject     string       ` + "`spanner:\"Subject\"`" + `
 		Tenant      *string      ` + "`spanner:\"Tenant\"`" + `
-		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\"`" + `
+		EmailAtLink *string      ` + "`spanner:\"EmailAtLink\" conditions:\"pii\"`" + `
 		CreatedAt   time.Time    ` + "`spanner:\"CreatedAt\" index:\"true\"`" + `
 		LastUsedAt  time.Time    ` + "`spanner:\"LastUsedAt\"`" + `
 		// @attribute(heldElsewhere)

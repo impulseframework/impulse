@@ -14,7 +14,7 @@ import (
 
 type (
 	// StaffTenantUser is one person of the Staff auth as one Tenant sees
-	// them: a row for each person who holds a role in the tenant or in every tenant,
+	// them: a row for each person who holds something in the tenant,
 	// and for each person who signs in through the tenant's directory, with
 	// the columns of StaffSessionUser. A person is one account for the whole application, so
 	// the same person is a row in each tenant they hold a role in: the account's id is the
@@ -46,7 +46,9 @@ type (
 	// them under a condition at no cost to a page. DisplayName is what a list that points
 	// to a person shows them by: their name, or their username when they have none. It is
 	// the view's name (@name), so a field of another resource that holds a person's id
-	// gets a name field read from it.
+	// gets a name field read from it. It is personal data, since it is the username of a
+	// person with no name: a filter by it, and by a name field read from it, travels in the
+	// request's body, never in a URL.
 	//
 	// Roles (roles) is what the person holds in this tenant itself: the name of each role
 	// once, in alphabetical order, of the roles StaffTenantHeldRole lists for the person
@@ -92,11 +94,11 @@ type (
 		ID impulse.UUID `spanner:"Id" index:"true"`
 		// @domain
 		DomainID string  `spanner:"DomainId" index:"true"`
-		Username string  `spanner:"Username" index:"true"`
+		Username string  `spanner:"Username" index:"true" conditions:"pii"`
 		Name     *string `spanner:"Name"`
 		// @name
-		DisplayName            string     `spanner:"DisplayName"            allow_filter:"true"`
-		Email                  *string    `spanner:"Email"`
+		DisplayName            string     `spanner:"DisplayName"            allow_filter:"true" conditions:"pii"`
+		Email                  *string    `spanner:"Email"                  conditions:"pii"`
 		EmailVerifiedAt        *time.Time `spanner:"EmailVerifiedAt"`
 		Disabled               bool       `spanner:"Disabled"`
 		PasswordChangeRequired bool       `spanner:"PasswordChangeRequired"`
@@ -123,11 +125,11 @@ type (
 	}
 )
 
-// staffTenantUserQuery selects the people of every tenant: who holds a role in a
-// tenant (StaffUserRoles, one tenant's memberships, and the memberships held in
-// every tenant once per row of Tenants), and who signs in through a tenant's
+// staffTenantUserQuery selects the people of every tenant: who holds something in a
+// tenant as the table of each domain's users says (StaffDomainUsers, one tenant's rows, and the
+// rows of every tenant once per row of Tenants), and who signs in through a tenant's
 // directory (TenantDirectories and StaffSessionIdentities), joined to the account by the id a
-// membership names its person by. Who manages each account is read over the columns of
+// row names its person by. Who manages each account is read over the columns of
 // that select, so where the person holds roles is read once for a row.
 const staffTenantUserQuery = `
 SELECT
@@ -151,12 +153,12 @@ SELECT
     SELECT DISTINCT hr.Role
     FROM (
       SELECT o.Role AS Role
-      FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
+      FROM StaffUserRoles o
       WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
         AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
       UNION ALL
       SELECT gr AS Role
-      FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm, UNNEST(ARRAY(
+      FROM StaffGroupMembers gm, UNNEST(ARRAY(
         SELECT r.Role FROM StaffGroupRoles r
         WHERE r.GroupId = gm.GroupId AND r.Kind = 'domain' AND r.Axis = '' AND r.DomainId = t.DomainId
           AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
@@ -181,33 +183,33 @@ SELECT
    WHERE la.Name IN (u.NormalizedUsername, CONCAT('FIRST-PASSWORD:', u.Id), CONCAT('CODE-GUESS:', u.Id))
      AND la.LockedUntil > CURRENT_TIMESTAMP()) AS LockedUntil,
   (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
+    SELECT 1 FROM StaffUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   ) OR EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
+    SELECT 1 FROM StaffUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm JOIN StaffGroups og ON og.Id = gm.GroupId
+    SELECT 1 FROM StaffGroupMembers gm JOIN StaffGroups og ON og.Id = gm.GroupId
     WHERE gm.UserId = u.Id AND og.Kind = 'domain' AND og.Axis = '' AND og.DomainId != t.DomainId
       AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
   )) AS HeldElsewhere,
   (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} g
+    SELECT 1 FROM StaffUserRoles g
     WHERE g.UserId = u.Id AND g.Kind = 'global'
       AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
   ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm JOIN StaffGroups gg ON gg.Id = gm.GroupId
+    SELECT 1 FROM StaffGroupMembers gm JOIN StaffGroups gg ON gg.Id = gm.GroupId
     WHERE gm.UserId = u.Id AND gg.Kind = 'global'
       AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
   )) AS HeldGlobally,
   (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
+    SELECT 1 FROM StaffUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm
+    SELECT 1 FROM StaffGroupMembers gm
     WHERE gm.UserId = u.Id AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
       AND EXISTS (
         SELECT 1 FROM StaffGroups hg
@@ -215,11 +217,11 @@ SELECT
       )
   )) AS HeldHere,
   (EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} o
+    SELECT 1 FROM StaffUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   ) OR EXISTS (
-    SELECT 1 FROM StaffGroupMembers@{FORCE_INDEX=StaffGroupMembersByUserId} gm
+    SELECT 1 FROM StaffGroupMembers gm
     WHERE gm.UserId = u.Id AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
       AND EXISTS (
         SELECT 1 FROM StaffGroups eg
@@ -249,7 +251,7 @@ SELECT
     SELECT 1 FROM StaffSessionIdentities di
     WHERE di.UserId = u.Id AND di.Method = td.Method AND di.Connection = td.Connection
   ) AND NOT EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} sa
+    SELECT 1 FROM StaffUserRoles sa
     WHERE sa.UserId = u.Id AND sa.Kind = 'global' AND sa.Role = 'SuperAdministrator'
       AND (sa.StartsAt IS NULL OR sa.StartsAt <= CURRENT_TIMESTAMP()) AND (sa.EndsAt IS NULL OR sa.EndsAt > CURRENT_TIMESTAMP())
   ) AND NOT (u.PasswordHash IS NOT NULL AND (EXISTS (
@@ -272,7 +274,7 @@ SELECT
     SELECT 1 FROM StaffSessionIdentities di
     WHERE di.UserId = u.Id AND di.Method = td.Method AND di.Connection = td.Connection
   ) AND NOT EXISTS (
-    SELECT 1 FROM StaffUserRoles@{FORCE_INDEX=StaffUserRolesByUserId} sa
+    SELECT 1 FROM StaffUserRoles sa
     WHERE sa.UserId = u.Id AND sa.Kind = 'global' AND sa.Role = 'SuperAdministrator'
       AND (sa.StartsAt IS NULL OR sa.StartsAt <= CURRENT_TIMESTAMP()) AND (sa.EndsAt IS NULL OR sa.EndsAt > CURRENT_TIMESTAMP())
   ) AND NOT (u.PasswordHash IS NOT NULL AND (EXISTS (
@@ -310,39 +312,15 @@ SELECT
       AND (tm.StartsAt IS NULL OR tm.StartsAt <= CURRENT_TIMESTAMP()) AND (tm.EndsAt IS NULL OR tm.EndsAt > CURRENT_TIMESTAMP())
   ))) AS AdministratorWithPassword
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM StaffUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM StaffDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM StaffUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Tenants s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT g.DomainId AS DomainId, gm.UserId AS UserId
-  FROM StaffGroups g
-  JOIN StaffGroupMembers gm ON gm.GroupId = g.Id
-  WHERE g.Kind = 'domain' AND g.Axis = ''
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT r.DomainId AS DomainId, gm.UserId AS UserId
-  FROM StaffGroupRoles r
-  JOIN StaffGroups g ON g.Id = r.GroupId
-  JOIN StaffGroupMembers gm ON gm.GroupId = r.GroupId
-  WHERE r.Kind = 'domain' AND r.Axis = '' AND g.Kind = 'global' AND r.Role != 'SuperAdministrator'
-    AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT s.Id AS DomainId, gm.UserId AS UserId
-  FROM StaffGroupRoles r
-  JOIN StaffGroups g ON g.Id = r.GroupId
-  JOIN StaffGroupMembers gm ON gm.GroupId = r.GroupId
-  CROSS JOIN Tenants s
-  WHERE r.Kind = 'every' AND r.Axis = '' AND g.Kind = 'global'
-    AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Tenants s, UNNEST(ARRAY(
+    SELECT e.UserId FROM StaffDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.TenantId AS DomainId, du AS UserId
   FROM TenantDirectories dr, UNNEST(ARRAY(
@@ -368,39 +346,15 @@ SELECT
   t.DomainId AS DomainId,
   COALESCE(NULLIF(u.Name, ''), u.Username) AS DisplayName
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM StaffUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM StaffDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM StaffUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Tenants s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT g.DomainId AS DomainId, gm.UserId AS UserId
-  FROM StaffGroups g
-  JOIN StaffGroupMembers gm ON gm.GroupId = g.Id
-  WHERE g.Kind = 'domain' AND g.Axis = ''
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT r.DomainId AS DomainId, gm.UserId AS UserId
-  FROM StaffGroupRoles r
-  JOIN StaffGroups g ON g.Id = r.GroupId
-  JOIN StaffGroupMembers gm ON gm.GroupId = r.GroupId
-  WHERE r.Kind = 'domain' AND r.Axis = '' AND g.Kind = 'global' AND r.Role != 'SuperAdministrator'
-    AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  UNION DISTINCT
-  SELECT s.Id AS DomainId, gm.UserId AS UserId
-  FROM StaffGroupRoles r
-  JOIN StaffGroups g ON g.Id = r.GroupId
-  JOIN StaffGroupMembers gm ON gm.GroupId = r.GroupId
-  CROSS JOIN Tenants s
-  WHERE r.Kind = 'every' AND r.Axis = '' AND g.Kind = 'global'
-    AND (r.StartsAt IS NULL OR r.StartsAt <= CURRENT_TIMESTAMP()) AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-    AND (gm.StartsAt IS NULL OR gm.StartsAt <= CURRENT_TIMESTAMP()) AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Tenants s, UNNEST(ARRAY(
+    SELECT e.UserId FROM StaffDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.TenantId AS DomainId, du AS UserId
   FROM TenantDirectories dr, UNNEST(ARRAY(

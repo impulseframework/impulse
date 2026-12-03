@@ -24,22 +24,16 @@ type identityDeleteCost struct {
 
 // identityUserCascade is a table whose rows the database removes with a user's row by a
 // foreign key declared ON DELETE CASCADE, straight or through another such table: the
-// statement that counts the table's rows under the user (@userId), the same count under
-// each person of the second statement of TenantHoldings (heldPerson), and the number of
-// its indexes besides its key, each of which loses an entry for each row.
+// statement that counts the table's rows under the user (@userId), the statement that
+// counts them under each of the people the store's TenantHoldings found (@people), a row
+// for each person who has any, and the number of its indexes besides its key, each of
+// which loses an entry for each row.
 type identityUserCascade struct {
 	Table        string
 	Count        string
-	PersonCount  string
+	PeopleCount  string
 	IndexEntries int
 }
-
-// heldPerson is the id of one person the second statement of the store's TenantHoldings
-// reads, each a row of the people the first found (TenantHoldingsSessionsSQL). It is
-// written with the people's alias, as the first statement writes it: a bare name is read
-// as a column of that name of the table a count reads, where the table has one, and the
-// count would compare each row with itself.
-const heldPerson = "p.UserId"
 
 // withdrawnColumns are the columns of the mail links table the withdrawal of an
 // invitation writes (the store's ConsumeMailLink).
@@ -57,44 +51,78 @@ var (
 // a tenant's delete takes costs, for the tables the schema holds: the delete and an entry
 // out of each of the table's indexes besides its key, with no change record, since the
 // instance's declarations write none (defaultConfig), but for the roles held on a record,
-// whose declarations write one. An invitation's withdrawal, a session's end and an
+// whose declarations write one. A membership's delete, a person's role on a record's and
+// a place's each take the person's row of the table of each domain's users with them, and
+// cost its delete too: a place a tenant's delete takes is in one of the tenant's groups,
+// which writes one row a place. An invitation's withdrawal, a session's end and an
 // impersonation record's end each cost what an update of the columns they write costs
-// (updateMutations).
+// (updateMutations). A delete of a permission row through the store, a membership, a
+// place, a group's role, a role or a role on a record, writes its place's row of the table
+// of changes beside it (policyChanged), and costs what an update of the row's ChangedAt
+// costs, at the most once a row: rows of one place a remove deletes write the one row. A
+// group's delete writes the row of every place the group has a row in, before the delete
+// is buffered (policyChangedOfGroup), and a group's cost carries one: the row of where the
+// group is kept. A tenant's delete counts a group at its cost and its members', its roles'
+// and its roles on records' costs, each of which carries a row too, so its count covers
+// every row the group's delete writes. The remove of a group's own delete counts none of
+// them: the store's delete leaves room for them in every remove, at PolicyChange a place
+// (resource.PatchSet.DeleteLeaving).
 func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCost {
+	// withRow is what the delete of the row of the table of each domain's users a
+	// membership, a person's role on a record or a place takes with it adds to the row's
+	// cost.
+	withRow := ""
+	if table, ok := c.tableMap[inst.tableName(identityDomainUser)]; ok && inst.has(identityDomainUser) {
+		withRow = fmt.Sprintf(" + resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())
+	}
+	// change is what the write of a place's row of the table of changes costs, and
+	// withChange what the one a permission row's delete writes beside it adds to the row's
+	// cost; neither where the instance holds no such table.
+	change, withChange := "", ""
+	if table, ok := c.tableMap[inst.tableName(identityPolicyChange)]; ok && inst.has(identityPolicyChange) {
+		change = strconv.Itoa(table.updateMutations([]string{"ChangedAt"}))
+		withChange = " + " + change
+	}
 	var costs []identityDeleteCost
 	for _, field := range []struct {
-		name string
-		kind identityTable
+		name     string
+		kind     identityTable
+		withRows string
 	}{
-		{"Membership", identityMemberships},
-		{"Group", identityGroups},
-		{"GroupMember", identityGroupMembers},
-		{"GroupRole", identityGroupRoles},
-		{"Role", identityRoles},
-		{"Identity", identityIdentities},
-		{"User", identityUsers},
+		{"Membership", identityMemberships, withRow + withChange},
+		{"Group", identityGroups, withChange},
+		{"GroupMember", identityGroupMembers, withRow + withChange},
+		{"GroupRole", identityGroupRoles, withChange},
+		{"Role", identityRoles, withChange},
+		{"Identity", identityIdentities, ""},
+		{"User", identityUsers, ""},
+		{"DomainUser", identityDomainUser, ""},
 	} {
 		table, ok := c.tableMap[inst.tableName(field.kind)]
 		if !ok || !inst.has(field.kind) {
 			continue
 		}
-		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes())})
+		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(0)", table.secondaryIndexes()) + field.withRows})
 	}
 	// The declarations of the roles held on a record write a change record with each write
 	// (identityRecordUserRolesTemplate), so a row's delete costs its change record too,
 	// counted at the most a record can cost: the generated store decides who it names.
 	for _, field := range []struct {
-		name string
-		kind identityTable
+		name     string
+		kind     identityTable
+		withRows string
 	}{
-		{"RecordMembership", identityRecordUserRoles},
-		{"RecordGroupRole", identityRecordGroupRoles},
+		{"RecordMembership", identityRecordUserRoles, withRow + withChange},
+		{"RecordGroupRole", identityRecordGroupRoles, withChange},
 	} {
 		table, ok := c.tableMap[inst.tableName(field.kind)]
 		if !ok || !inst.has(field.kind) {
 			continue
 		}
-		costs = append(costs, identityDeleteCost{Field: field.name, Cost: fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(resource.ChangeRecordMutations())", table.secondaryIndexes())})
+		costs = append(costs, identityDeleteCost{
+			Field: field.name,
+			Cost:  fmt.Sprintf("resource.DeleteCost{IndexEntries: %d}.Mutations(resource.ChangeRecordMutations())", table.secondaryIndexes()) + field.withRows,
+		})
 	}
 	for _, field := range []struct {
 		name    string
@@ -110,6 +138,9 @@ func (c *client) identityDeleteCosts(inst *identityInstance) []identityDeleteCos
 			continue
 		}
 		costs = append(costs, identityDeleteCost{Field: field.name, Cost: strconv.Itoa(table.updateMutations(field.columns))})
+	}
+	if change != "" {
+		costs = append(costs, identityDeleteCost{Field: "PolicyChange", Cost: change})
 	}
 
 	return costs
@@ -198,8 +229,8 @@ func (c *client) identityUserCascades(users string) []identityUserCascade {
 		key := c.tableMap[name].keyColumns()
 		cascades = append(cascades, identityUserCascade{
 			Table:        name,
-			Count:        walk.count(name, key, "@userId"),
-			PersonCount:  walk.count(name, key, heldPerson),
+			Count:        walk.count(name, key),
+			PeopleCount:  walk.peopleCount(name, key),
 			IndexEntries: c.tableMap[name].secondaryIndexes(),
 		})
 	}
@@ -218,21 +249,48 @@ type userCascadeWalk struct {
 }
 
 // count is the statement that counts the rows of table the database removes with the row
-// of the user the expression user names (@userId, or a person of TenantHoldings), written
-// from the user down: one route counts the rows its joins reach, and several count the
-// table's key columns (key) of the rows any of them reaches, each row once.
-func (w *userCascadeWalk) count(table string, key []string, user string) string {
+// of the user @userId names, written from the user down: one route counts the rows its
+// joins reach, and several count the table's key columns (key) of the rows any of them
+// reaches, each row once.
+func (w *userCascadeWalk) count(table string, key []string) string {
 	routes := w.routes(table)
 	if len(routes) == 1 {
-		return "(SELECT COUNT(*) " + w.from(table, routes[0], user) + ")"
+		from, user := w.from(table, routes[0])
+
+		return "(SELECT COUNT(*) " + from + " WHERE " + user + " = @userId)"
 	}
 	columns := "c0." + strings.Join(key, ", c0.")
 	selects := make([]string, 0, len(routes))
 	for _, route := range routes {
-		selects = append(selects, "SELECT "+columns+" "+w.from(table, route, user))
+		from, user := w.from(table, route)
+		selects = append(selects, "SELECT "+columns+" "+from+" WHERE "+user+" = @userId")
 	}
 
 	return "(SELECT COUNT(*) FROM (" + strings.Join(selects, " UNION DISTINCT ") + "))"
+}
+
+// peopleCount is the statement that counts the rows of table the database removes with
+// the rows of the users @people names, as count counts them for one, in one statement for
+// all of them: a row for each user who has any, the user's id (UserId) and the count
+// (WithUser). One route groups the rows its joins reach by the user; several read the
+// table's key columns (key) of the rows each reaches with the user it was reached from
+// (OfUser), and group them by the user, so a row two routes reach for one user is counted
+// once for that user.
+func (w *userCascadeWalk) peopleCount(table string, key []string) string {
+	routes := w.routes(table)
+	if len(routes) == 1 {
+		from, user := w.from(table, routes[0])
+
+		return "SELECT " + user + " AS UserId, COUNT(*) AS WithUser " + from + " WHERE " + user + " IN UNNEST(@people) GROUP BY " + user
+	}
+	columns := "c0." + strings.Join(key, ", c0.")
+	selects := make([]string, 0, len(routes))
+	for _, route := range routes {
+		from, user := w.from(table, route)
+		selects = append(selects, "SELECT "+user+" AS OfUser, "+columns+" "+from+" WHERE "+user+" IN UNNEST(@people)")
+	}
+
+	return "SELECT c.OfUser AS UserId, COUNT(*) AS WithUser FROM (" + strings.Join(selects, " UNION DISTINCT ") + ") c GROUP BY c.OfUser"
 }
 
 // routes lists the ways a row of table hangs on the users table: each the links from the
@@ -255,11 +313,11 @@ func (w *userCascadeWalk) routes(table string) [][]deleteLink {
 }
 
 // from is one route of table written from the user down: the route's top, then each table
-// under it joined by the link that leads up from it, the table itself last as c0, and the
-// condition that the top's row is the user's. The top is the table whose link names the
-// user's key by one column, held to user; any other last link joins the users table as
-// the top, its key held to user.
-func (w *userCascadeWalk) from(table string, route []deleteLink, user string) string {
+// under it joined by the link that leads up from it, the table itself last as c0; and
+// user, the column of the top that holds the user's id. The top is the table whose link
+// names the user's key by one column, and user that column; any other last link joins the
+// users table as the top, and user is its key.
+func (w *userCascadeWalk) from(table string, route []deleteLink) (from, user string) {
 	tables := make([]string, 0, len(route)+1)
 	tables = append(tables, table)
 	for _, link := range route {
@@ -267,22 +325,22 @@ func (w *userCascadeWalk) from(table string, route []deleteLink, user string) st
 	}
 	last := route[len(route)-1]
 	top := len(route)
-	condition := "c" + strconv.Itoa(top) + "." + w.key[0] + " = " + user
+	user = "c" + strconv.Itoa(top) + "." + w.key[0]
 	if len(last.Columns) == 1 && slices.Equal(last.References, w.key) {
 		top = len(route) - 1
-		condition = "c" + strconv.Itoa(top) + "." + last.Columns[0] + " = " + user
+		user = "c" + strconv.Itoa(top) + "." + last.Columns[0]
 	}
-	statement := "FROM " + tables[top] + " c" + strconv.Itoa(top)
+	from = "FROM " + tables[top] + " c" + strconv.Itoa(top)
 	for i := top - 1; i >= 0; i-- {
 		link := route[i]
 		match := make([]string, 0, len(link.Columns))
 		for j, column := range link.Columns {
 			match = append(match, "c"+strconv.Itoa(i)+"."+column+" = c"+strconv.Itoa(i+1)+"."+link.References[j])
 		}
-		statement += " JOIN " + tables[i] + " c" + strconv.Itoa(i) + " ON " + strings.Join(match, " AND ")
+		from += " JOIN " + tables[i] + " c" + strconv.Itoa(i) + " ON " + strings.Join(match, " AND ")
 	}
 
-	return statement + " WHERE " + condition
+	return from, user
 }
 
 // DeleteCosts are the fields of the store's DeleteCosts (identityDeleteCosts).
@@ -296,85 +354,164 @@ func (d *identitySourceData) UserCascades() []identityUserCascade {
 	return d.userCascades
 }
 
-// TenantHoldingsSQL is the statement the store's TenantHoldings reads a tenant's people
+// The store's TenantHoldings reads a tenant's people by one statement from the tenant's
+// key, then what they hold by one statement for each kind, each over all of them at once:
+// the ids the first statement read are the parameter people, and each statement reads its
+// table's rows of those people by the table's column of the user (IN UNNEST(@people)),
+// each row carrying the person's id (UserId) so the store matches it to the person. A
+// lookup for each person, a subquery a statement makes for each of its rows, is a call to
+// another server for each person once the database has spread a table's rows over several
+// servers, which it does as the table grows; one statement over all the people makes one
+// call to each server that holds some of their rows. No statement names an index: the
+// database chooses how to read. Each statement is there where the store keeps the tables
+// it reads, as the store's own read of the same kind for one person is, and answers ""
+// where it is not.
+
+// TenantHoldingsSQL is the statement the store's TenantHoldings finds a tenant's people
 // by, as a Go string literal, "" where the instance keeps no table a person holds
-// something in a tenant by. The people come from the tenant's key, one branch of a union
-// for each way to hold something there: a membership under the tenant's scope, a place in
-// a group kept in the tenant, a role on one of its records, and a sign-in identity that
-// came through its directory. Each person's holdings are a column each, reached by its
-// table's column of the user, which the table has an index on: the username, every
-// membership, every place with its group, every role on a record with its end, and every
-// identity link with the tenants whose directory it came through. The memberships, the
-// places and the roles on records name their table's index by user in the statement
-// (FORCE_INDEX), as the lists' reads of one person do (identityTenantPersonFacts), where
-// the database, left to choose, read the group members' table whole for each person
-// (measured on Spanner, 2026-11-26). Each branch and each column is there where the store
-// keeps the table its own per-person read reads. Nothing reads the tenant's list of its
-// people.
+// something in a tenant by. The people come from the tenant's key, their ids read distinct
+// from one branch for each way to hold something there, so a person who holds two things
+// one way is one of the people once: a membership under the tenant's scope, a place in a
+// group kept in the tenant, a role on one of its records, and a sign-in identity that came
+// through its directory. Nothing reads the tenant's list of its people.
 func (d *identitySourceData) TenantHoldingsSQL() string {
 	var people []string
-	columns := []string{"p.UserId", "(SELECT u.Username FROM " + d.Tables.Users + " u WHERE u.Id = p.UserId) AS Username"}
 	if d.has(identityMemberships) {
 		people = append(people, "SELECT m.UserId FROM "+d.Policy.UserRoles+" m WHERE m.Kind = @kind AND m.Axis = @axis AND m.DomainId = @domain")
-		columns = append(columns, "ARRAY(SELECT AS STRUCT m.Kind, m.Axis, m.DomainId, m.Role FROM "+d.Policy.UserRoles+"@{FORCE_INDEX="+d.Policy.UserRolesByUserID+"}"+
-			" m WHERE m.UserId = p.UserId) AS Memberships")
 	}
 	if d.keepsGroups() {
 		people = append(people, "SELECT gm.UserId FROM "+d.Policy.Groups+" g JOIN "+d.Policy.GroupMembers+" gm ON gm.GroupId = g.Id"+
 			" WHERE g.Kind = @groupKind AND g.Axis = @groupAxis AND g.DomainId = @groupDomain")
-		columns = append(columns, "ARRAY(SELECT AS STRUCT g.Id, g.Kind, g.Axis, g.DomainId FROM "+d.Policy.GroupMembers+"@{FORCE_INDEX="+d.Policy.GroupMembersByUserID+"}"+
-			" gm JOIN "+d.Policy.Groups+" g ON g.Id = gm.GroupId WHERE gm.UserId = p.UserId) AS Places")
 	}
 	if d.holdsRecordRoles() {
 		people = append(people, "SELECT r.UserId FROM "+d.Policy.RecordUserRoles+" r WHERE r.Axis = @recordAxis AND r.DomainId = @recordDomain")
-		columns = append(columns, "ARRAY(SELECT AS STRUCT r.Axis, r.DomainId, r.Resource, r.RecordId, r.Role, r.EndsAt FROM "+d.Policy.RecordUserRoles+
-			"@{FORCE_INDEX="+d.Policy.RecordUserRolesByUserID+"} r WHERE r.UserId = p.UserId) AS RecordRoles")
 	}
-	if d.HasIdentities() {
-		links := "ARRAY(SELECT AS STRUCT i.Id, i.Method, i.Connection"
-		if directory := d.TenantDirectory(); directory != nil {
-			people = append(people, "SELECT i.UserId FROM "+directory.Table+" d JOIN "+d.Tables.Identities+" i"+
-				" ON i.Method = d."+directory.MethodColumn+" AND i.Connection = d."+directory.ConnectionColumn+" WHERE d."+directory.TenantColumn+" = @tenant")
-			links += ", ARRAY(SELECT d." + directory.TenantColumn + " FROM " + directory.Table + " d" +
-				" WHERE d." + directory.MethodColumn + " = i.Method AND d." + directory.ConnectionColumn + " = i.Connection) AS Tenants"
-		}
-		columns = append(columns, links+" FROM "+d.Tables.Identities+" i WHERE i.UserId = p.UserId) AS Links")
+	if directory := d.TenantDirectory(); directory != nil && d.HasIdentities() {
+		people = append(people, "SELECT i.UserId FROM "+directory.Table+" d JOIN "+d.Tables.Identities+" i"+
+			" ON i.Method = d."+directory.MethodColumn+" AND i.Connection = d."+directory.ConnectionColumn+" WHERE d."+directory.TenantColumn+" = @tenant")
 	}
 	if len(people) == 0 {
 		return ""
 	}
 
-	return strconv.Quote("SELECT " + strings.Join(columns, ", ") + " FROM (" + strings.Join(people, " UNION DISTINCT ") + ") p ORDER BY p.UserId")
+	return strconv.Quote("SELECT DISTINCT p.UserId FROM (" + strings.Join(people, " UNION ALL ") + ") p ORDER BY p.UserId")
 }
 
-// TenantHoldingsSessionsSQL is the second statement the store's TenantHoldings reads by,
-// as a Go string literal, over the people the first found (@people, each heldPerson):
-// each person's sessions that have not ended, by the sessions table's column of the user,
-// each with whether its impersonation record stands, by the record's key; the records the
-// person holds as actor that have not ended, by the impersonations table's column of the
-// actor's name joined to the person's username, each with whether its session stands, by
-// the session's key; and what the database removes with the person's row, a count for
-// each table of UserCascades (WithUser0 on), as RowsWithUser counts them. The records are
-// read where the store keeps the impersonations table, as its own reads of them are.
-func (d *identitySourceData) TenantHoldingsSessionsSQL() string {
-	sessions := "ARRAY(SELECT AS STRUCT s.Id"
-	if d.has(identityImpersonations) {
-		sessions += ", EXISTS (SELECT 1 FROM " + d.Tables.Impersonations + " r WHERE r.SessionId = s.Id AND r.EndedAt IS NULL) AS Record"
-	}
-	columns := []string{
-		heldPerson,
-		sessions + " FROM " + d.Tables.Sessions + " s WHERE s.UserId = " + heldPerson + " AND s.Expired = FALSE) AS Sessions",
-	}
-	if d.has(identityImpersonations) {
-		columns = append(columns, "ARRAY(SELECT AS STRUCT r.SessionId, EXISTS (SELECT 1 FROM "+d.Tables.Sessions+" s WHERE s.Id = r.SessionId AND s.Expired = FALSE) AS Session"+
-			" FROM "+d.Tables.Users+" u JOIN "+d.Tables.Impersonations+" r ON r.ActorUsername = u.Username"+
-			" WHERE u.Id = "+heldPerson+" AND r.ActorRealm IS NULL AND r.EndedAt IS NULL) AS Held")
-	}
-	for i, cascade := range d.userCascades {
-		columns = append(columns, cascade.PersonCount+" AS WithUser"+strconv.Itoa(i))
+// TenantHoldingsAccountsSQL is the statement the store's TenantHoldings reads the people's
+// accounts by, as a Go string literal: the username of each whose row stands, by the users
+// table's key.
+func (d *identitySourceData) TenantHoldingsAccountsSQL() string {
+	return strconv.Quote("SELECT u.Id AS UserId, u.Username FROM " + d.Tables.Users + " u WHERE u.Id IN UNNEST(@people)")
+}
+
+// TenantHoldingsMembershipsSQL is the statement the store's TenantHoldings reads every
+// membership of the people by, wherever held, as a Go string literal, "" where the
+// instance keeps no memberships.
+func (d *identitySourceData) TenantHoldingsMembershipsSQL() string {
+	if !d.has(identityMemberships) {
+		return ""
 	}
 
-	return strconv.Quote("SELECT " + strings.Join(columns, ", ") + " FROM (SELECT id AS UserId FROM UNNEST(@people) AS id) p ORDER BY " + heldPerson)
+	return strconv.Quote("SELECT m.UserId, m.Kind, m.Axis, m.DomainId, m.Role FROM " + d.Policy.UserRoles + " m WHERE m.UserId IN UNNEST(@people)")
+}
+
+// TenantHoldingsPlacesSQL is the statement the store's TenantHoldings reads every place of
+// the people in a group by, with where the group is kept, as a Go string literal, "" where
+// the instance keeps no groups.
+func (d *identitySourceData) TenantHoldingsPlacesSQL() string {
+	if !d.keepsGroups() {
+		return ""
+	}
+
+	return strconv.Quote("SELECT gm.UserId, g.Id, g.Kind, g.Axis, g.DomainId FROM " + d.Policy.GroupMembers + " gm JOIN " + d.Policy.Groups +
+		" g ON g.Id = gm.GroupId WHERE gm.UserId IN UNNEST(@people)")
+}
+
+// TenantHoldingsRecordRolesSQL is the statement the store's TenantHoldings reads every
+// role of the people on a record by, with its end, as a Go string literal, "" where the
+// instance keeps no roles held on a record.
+func (d *identitySourceData) TenantHoldingsRecordRolesSQL() string {
+	if !d.holdsRecordRoles() {
+		return ""
+	}
+
+	return strconv.Quote("SELECT r.UserId, r.Axis, r.DomainId, r.Resource, r.RecordId, r.Role, r.EndsAt FROM " + d.Policy.RecordUserRoles +
+		" r WHERE r.UserId IN UNNEST(@people)")
+}
+
+// TenantHoldingsLinksSQL is the statement the store's TenantHoldings reads every identity
+// link of the people by, as a Go string literal, "" where the instance keeps no
+// identities.
+func (d *identitySourceData) TenantHoldingsLinksSQL() string {
+	if !d.HasIdentities() {
+		return ""
+	}
+
+	return strconv.Quote("SELECT i.UserId, i.Id, i.Method, i.Connection FROM " + d.Tables.Identities + " i WHERE i.UserId IN UNNEST(@people)")
+}
+
+// TenantHoldingsDirectoryTenantsSQL is the statement the store's TenantHoldings reads the
+// tenants whose directory one of the people's identity links came through by, a row for
+// each link and tenant, as a Go string literal, "" where the tenant record declares no
+// directory or the instance keeps no identities.
+func (d *identitySourceData) TenantHoldingsDirectoryTenantsSQL() string {
+	directory := d.TenantDirectory()
+	if directory == nil || !d.HasIdentities() {
+		return ""
+	}
+
+	return strconv.Quote("SELECT i.UserId, d." + directory.TenantColumn + " AS Tenant FROM " + d.Tables.Identities + " i JOIN " + directory.Table +
+		" d ON d." + directory.MethodColumn + " = i.Method AND d." + directory.ConnectionColumn + " = i.Connection WHERE i.UserId IN UNNEST(@people)")
+}
+
+// TenantHoldingsSessionsSQL is the statement the store's TenantHoldings reads the people's
+// sessions that have not ended by, as a Go string literal, each with whether its
+// impersonation record stands where the instance keeps the impersonations table. The
+// record is joined by its key, which is its session's id, so a session is one row with
+// its record or with none (LEFT JOIN); that the record has not ended is a condition of the
+// join, so a session whose record has ended is read with Record false, not left out.
+func (d *identitySourceData) TenantHoldingsSessionsSQL() string {
+	if !d.has(identityImpersonations) {
+		return strconv.Quote("SELECT s.UserId, s.Id FROM " + d.Tables.Sessions + " s WHERE s.UserId IN UNNEST(@people) AND s.Expired = FALSE")
+	}
+
+	return strconv.Quote("SELECT s.UserId, s.Id, r.SessionId IS NOT NULL AS Record FROM " + d.Tables.Sessions + " s LEFT JOIN " + d.Tables.Impersonations +
+		" r ON r.SessionId = s.Id AND r.EndedAt IS NULL WHERE s.UserId IN UNNEST(@people) AND s.Expired = FALSE")
+}
+
+// TenantHoldingsHeldSQL is the statement the store's TenantHoldings reads the
+// impersonation records the people hold as actor that have not ended by, as a Go string
+// literal, "" where the instance keeps no impersonations table: by the records' column of
+// the actor's name joined to each person's username, an actor another realm signed in
+// being someone else, each with whether its session stands. The session is joined by its
+// key, its id, so a record is one row with its session or with none (LEFT JOIN); that the
+// session has not ended is a condition of the join, so a record whose session has ended
+// is read with Session false, not left out.
+func (d *identitySourceData) TenantHoldingsHeldSQL() string {
+	if !d.has(identityImpersonations) {
+		return ""
+	}
+
+	return strconv.Quote("SELECT u.Id AS UserId, r.SessionId, s.Id IS NOT NULL AS Session FROM " + d.Tables.Users + " u JOIN " + d.Tables.Impersonations +
+		" r ON r.ActorUsername = u.Username LEFT JOIN " + d.Tables.Sessions + " s ON s.Id = r.SessionId AND s.Expired = FALSE" +
+		" WHERE u.Id IN UNNEST(@people) AND r.ActorRealm IS NULL AND r.EndedAt IS NULL")
+}
+
+// TenantHoldingsWithUserSQL is the statement the store's TenantHoldings reads what the
+// database removes with the people's account rows by, as a Go string literal, "" where it
+// removes nothing: for each table of UserCascades, each person's count of its rows
+// (PeopleCount), with the table's place among them (CascadeAt, 0 on), the tables' counts
+// one after another (UNION ALL).
+func (d *identitySourceData) TenantHoldingsWithUserSQL() string {
+	counts := make([]string, 0, len(d.userCascades))
+	for i, cascade := range d.userCascades {
+		counts = append(counts, "SELECT "+strconv.Itoa(i)+" AS CascadeAt, w.UserId, w.WithUser FROM ("+cascade.PeopleCount+") w")
+	}
+	if len(counts) == 0 {
+		return ""
+	}
+
+	return strconv.Quote(strings.Join(counts, " UNION ALL "))
 }
 
 // RowsWithUserSQL is the statement the store's RowsWithUser counts by, as a Go string

@@ -20,15 +20,16 @@ import (
 
 func (a *App) Sorties() http.HandlerFunc {
 	type sortie struct {
-		ID          impulse.UUID `json:"id"          index:"true"       perm:"-"`
-		MissionID   impulse.UUID `json:"missionId"   index:"true"`
-		ShipID      impulse.UUID `json:"shipId"      index:"true"`
-		PilotUserID string       `json:"pilotUserId"`
-		LaunchedAt  time.Time    `json:"launchedAt"`
-		ReturnedAt  *time.Time   `json:"returnedAt"`
-		Debrief     *string      `json:"debrief"`
-		MissionName *string      `json:"missionName" nameof:"MissionID" allow_filter:"true" search:"token=Title_Search;index=MissionsSearch;role=text;contains"`
-		ShipName    *string      `json:"shipName"    nameof:"ShipID"`
+		ID            impulse.UUID `json:"id"            index:"true"         perm:"-"`
+		MissionID     impulse.UUID `json:"missionId"     index:"true"`
+		ShipID        impulse.UUID `json:"shipId"        index:"true"`
+		PilotUserID   string       `json:"pilotUserId"`
+		LaunchedAt    time.Time    `json:"launchedAt"`
+		ReturnedAt    *time.Time   `json:"returnedAt"`
+		Debrief       *string      `json:"debrief"`
+		MissionName   *string      `json:"missionName"   nameof:"MissionID"   allow_filter:"true" search:"token=Title_Search;index=MissionsSearch;role=text;contains"`
+		ShipName      *string      `json:"shipName"      nameof:"ShipID"`
+		PilotUserName *string      `json:"pilotUserName" nameof:"PilotUserID"`
 	}
 
 	type response []map[string]any
@@ -128,15 +129,16 @@ func (a *App) Sorties() http.HandlerFunc {
 
 func (a *App) Sortie() http.HandlerFunc {
 	type response struct {
-		ID          impulse.UUID `json:"id"          index:"true"       perm:"-"`
-		MissionID   impulse.UUID `json:"missionId"`
-		ShipID      impulse.UUID `json:"shipId"`
-		PilotUserID string       `json:"pilotUserId"`
-		LaunchedAt  time.Time    `json:"launchedAt"`
-		ReturnedAt  *time.Time   `json:"returnedAt"`
-		Debrief     *string      `json:"debrief"`
-		MissionName *string      `json:"missionName" nameof:"MissionID"`
-		ShipName    *string      `json:"shipName"    nameof:"ShipID"`
+		ID            impulse.UUID `json:"id"            index:"true"         perm:"-"`
+		MissionID     impulse.UUID `json:"missionId"`
+		ShipID        impulse.UUID `json:"shipId"`
+		PilotUserID   string       `json:"pilotUserId"`
+		LaunchedAt    time.Time    `json:"launchedAt"`
+		ReturnedAt    *time.Time   `json:"returnedAt"`
+		Debrief       *string      `json:"debrief"`
+		MissionName   *string      `json:"missionName"   nameof:"MissionID"`
+		ShipName      *string      `json:"shipName"      nameof:"ShipID"`
+		PilotUserName *string      `json:"pilotUserName" nameof:"PilotUserID"`
 	}
 
 	decoder := NewQueryDecoder[resources.Sortie, response](a, accesstypes.Read)
@@ -154,14 +156,19 @@ func (a *App) Sortie() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(id)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), domain, resource.RowKey(id)))
 
 		res := resources.NewSortieQueryFromQuerySet(querySet).SetID(id)
 
 		row, err := res.Read(ctx, a.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := &row.Data
@@ -215,15 +222,16 @@ func (a *App) Sortie() http.HandlerFunc {
 // SortieChangeHistory answers a page of one sortie's change records, newest first, to whoever may read the record, with the fields they may see on it. It answers 404 while the resource does not track its changes.
 func (a *App) SortieChangeHistory() http.HandlerFunc {
 	type response struct {
-		ID          impulse.UUID `json:"id"          index:"true"       perm:"-"`
-		MissionID   impulse.UUID `json:"missionId"`
-		ShipID      impulse.UUID `json:"shipId"`
-		PilotUserID string       `json:"pilotUserId"`
-		LaunchedAt  time.Time    `json:"launchedAt"`
-		ReturnedAt  *time.Time   `json:"returnedAt"`
-		Debrief     *string      `json:"debrief"`
-		MissionName *string      `json:"missionName" nameof:"MissionID"`
-		ShipName    *string      `json:"shipName"    nameof:"ShipID"`
+		ID            impulse.UUID `json:"id"            index:"true"         perm:"-"`
+		MissionID     impulse.UUID `json:"missionId"`
+		ShipID        impulse.UUID `json:"shipId"`
+		PilotUserID   string       `json:"pilotUserId"`
+		LaunchedAt    time.Time    `json:"launchedAt"`
+		ReturnedAt    *time.Time   `json:"returnedAt"`
+		Debrief       *string      `json:"debrief"`
+		MissionName   *string      `json:"missionName"   nameof:"MissionID"`
+		ShipName      *string      `json:"shipName"      nameof:"ShipID"`
+		PilotUserName *string      `json:"pilotUserName" nameof:"PilotUserID"`
 	}
 
 	decoder := NewQueryDecoder[resources.Sortie, response](a, accesstypes.Read)

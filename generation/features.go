@@ -154,6 +154,8 @@ func fieldGateRefusal(res *resourceInfo, field *resourceField) (string, bool) {
 		return "the primary key: it is the row's identity and its route", true
 	case field.IsTenantKey:
 		return "the tenant key: it is the partition every request binds", true
+	case field.IsAccountKey:
+		return "the account column: it says whose row it is", true
 	case field.IsState:
 		return "the state column: the workflow turns on it", true
 	case field.IsFileKey:

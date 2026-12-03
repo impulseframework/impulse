@@ -11,18 +11,20 @@ import (
 
 type Resourcer interface {
 	resource.Resourcer
-	crewresources.CrewGroup | crewresources.CrewGroupMember | crewresources.CrewGroupRole |
-		crewresources.CrewGroupUser | crewresources.CrewHeldRole |
+	crewresources.CrewDomainUser | crewresources.CrewGroup | crewresources.CrewGroupMember |
+		crewresources.CrewGroupRole | crewresources.CrewGroupUser | crewresources.CrewHeldRole |
 		crewresources.CrewListedGroup | crewresources.CrewListedGroupRole |
 		crewresources.CrewListedIdentity | crewresources.CrewListedMailLink |
 		crewresources.CrewListedSector | crewresources.CrewListedSession |
-		crewresources.CrewListedSignInAttempt | crewresources.CrewListedUser |
-		crewresources.CrewMissionHolder | crewresources.CrewRecordGroupRole |
+		crewresources.CrewListedSignInAttempt | crewresources.CrewListedToken |
+		crewresources.CrewListedUser | crewresources.CrewMissionHolder |
+		crewresources.CrewPolicyChange | crewresources.CrewRecordGroupRole |
 		crewresources.CrewRecordUserRole | crewresources.CrewRole |
 		crewresources.CrewRoleGrant | crewresources.CrewSectorGroup |
 		crewresources.CrewSectorGroupRole | crewresources.CrewSectorGroupUser |
 		crewresources.CrewSectorHeldRole | crewresources.CrewSectorIdentity |
-		crewresources.CrewSectorInvitation | crewresources.CrewSectorUser |
+		crewresources.CrewSectorInvitation | crewresources.CrewSectorSession |
+		crewresources.CrewSectorToken | crewresources.CrewSectorUser |
 		crewresources.CrewSectorUserGroupRole | crewresources.CrewSectorUserRole |
 		crewresources.CrewSession | crewresources.CrewSessionAuthEvent |
 		crewresources.CrewSessionIdentity | crewresources.CrewSessionImpersonation |

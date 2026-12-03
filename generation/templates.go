@@ -165,6 +165,41 @@ func ({{ .Resource.Name }}) NameFields() []resource.NameField {
 	}
 }
 {{- end }}
+{{- if .Resource.SortFilterQueryFields }}
+
+// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery ({{ range $i, $field := .Resource.SortFilterQueryFields }}{{ if $i }}, {{ end }}{{ $field.Name }}{{ end }}):
+// a list that has to know one of them for every row reads the view's sort-filter query
+// (SortFilterSubquery).
+func ({{ .Resource.Name }}) SortFilterQueryFields() []accesstypes.Field {
+	return []accesstypes.Field{
+	{{- range $field := .Resource.SortFilterQueryFields }}
+		"{{ $field.Name }}",
+	{{- end }}
+	}
+}
+
+// The view gives its sort-filter query the way the library reads it: SortFilterSubquery
+// on the view's value, with the signature of resource.SortFilterSubqueryer. A build that
+// fails on this line has the method written another way, with a pointer receiver or
+// another signature: correct the method.
+var _ resource.SortFilterSubqueryer = {{ .Resource.Name }}{}
+{{- end }}
+{{- if .Resource.SortFilterQueries }}
+
+// SortFilterQueries names the view's sort-filter queries (@sortFilterQuery): for each, the
+// method that gives it, the fields whose columns it is joined on, and the fields it works
+// out for every row at once (@usesSortFilterQuery). A list that has to know one of those
+// fields for every row joins the query to the view's own. Each method is taken from the
+// view's value: a build that fails on one of these lines has the method written with a
+// pointer receiver or with another signature, so correct the method.
+func ({{ .Resource.Name }}) SortFilterQueries() []resource.SortFilterQuery {
+	return []resource.SortFilterQuery{
+	{{- range $query := .Resource.SortFilterQueries }}
+		{Name: "{{ $query.Method }}", Query: {{ $.Resource.Name }}{}.{{ $query.Method }}, On: []accesstypes.Field{ {{- range $i, $on := $query.On }}{{ if $i }}, {{ end }}"{{ $on }}"{{ end -}} }, Fields: []accesstypes.Field{ {{- range $i, $field := $query.Fields }}{{ if $i }}, {{ end }}"{{ $field.Name }}"{{ end -}} }},
+	{{- end }}
+	}
+}
+{{- end }}
 {{- if .Resource.RecordedNames }}
 
 // RecordedNames names the rows a change record of the resource keeps the name of:
@@ -953,6 +988,15 @@ func (p *{{ .Resource.Name }}DeletePatch) Left() *resource.DeleteLeft {
 // the description lists and before the {{ .Resource.Name }}.
 func (p *{{ .Resource.Name }}DeletePatch) DeleteAlso(kinds ...resource.TakenKind) *{{ .Resource.Name }}DeletePatch {
 	p.patchSet.DeleteAlso(kinds...)
+
+	return p
+}
+
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *{{ .Resource.Name }}DeletePatch) Leaving(mutations int) *{{ .Resource.Name }}DeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
 
 	return p
 }
@@ -3863,9 +3907,12 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ Pluralize .Resource.Name }
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey({{ .Resource.KeyParamList }})))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), {{ if .Resource.IsDomainScoped }}domain{{ else }}""{{ end }}, resource.RowKey({{ .Resource.KeyParamList }})))
 
 	{{ if .Resource.HasCompoundPrimaryKey }}
 		res := {{ if .Resource.IsVirtual }}{{ .VirtualResourcesPackage }}{{ else }}{{ .ResourcePackage }}{{ end }}.New{{ .Resource.Name }}QueryFromQuerySet(querySet){{ range $_, $field := .Resource.PrimaryKeys }}.Set{{ $field.Name }}({{ GoCamel $field.Name }}){{ end }}
@@ -3875,6 +3922,8 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ Pluralize .Resource.Name }
 
 		row, err := res.Read(ctx, {{ .ReceiverName }}.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := {{ if .Resource.NameFields }}&row.Data{{ else }}(*response)(&row.Data){{ end }}
@@ -4756,6 +4805,9 @@ const resourceMap = defineResourceMap({
     {{- if $resource.Feature }}
     feature: '{{ $resource.Feature.Name }}',
     {{- end }}
+    {{- if $resource.AccountBinding }}
+    belongsToAccount: true,
+    {{- end }}
     {{- if $resource.IsConsolidated }}
     consolidatedRoute: '{{ $consolidatedRoute }}',
     {{- end }}
@@ -5500,6 +5552,8 @@ export enum {{ $namedType.Name }} {
 package {{ .Package }}
 
 import (
+	"sync"
+
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -5517,10 +5571,9 @@ const (
 )
 
 {{ end -}}
-// Collection returns the application's permission collection, computed by the Resource
-// Generator from the resource definitions and generated routes, for deployment tooling
-// such as role migration and bootstrap.
-func Collection() *resource.GeneratedCollection {
+// generatedCollection builds the application's permission collection the first time it
+// is asked for and answers that same collection from then on.
+var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {
 	return resource.MustNewGeneratedCollection(resource.CollectionData{
 		{{- with .Data.Auths }}
 		Auths: []string{ {{- range $i, $auth := . }}{{ if $i }}, {{ end }}"{{ $auth }}"{{ end -}} },
@@ -5574,6 +5627,9 @@ func Collection() *resource.GeneratedCollection {
 				{{- end }}
 				{{- with .Domain }}
 				Domain: &resource.DomainBindingData{Column: "{{ .Column }}"{{ BindingHops .Path }}},
+				{{- end }}
+				{{- with .Account }}
+				Account: &resource.AccountBindingData{Column: "{{ .Column }}", Auth: "{{ .Auth }}"},
 				{{- end }}
 				{{- with .SubjectSets }}
 				SubjectSets: []resource.SubjectBindingData{
@@ -5648,6 +5704,16 @@ func Collection() *resource.GeneratedCollection {
 		},
 		{{- end }}
 	})
+})
+
+// Collection returns the application's permission collection, computed by the Resource
+// Generator from the resource definitions and generated routes. It is built once, at the
+// first call, and every caller in the process is handed the same collection: the decoder
+// of each generated handler, the permission engine, and deployment tooling such as role
+// migration and bootstrap. Nothing changes the collection once it is built, and what it
+// hands a caller is read and never written to: a write would reach every other caller.
+func Collection() *resource.GeneratedCollection {
+	return generatedCollection()
 }
 `
 
@@ -7413,9 +7479,12 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .Resource.Name }}() http.H
 		ctx = resource.WithCaller(ctx, querySet.Caller())
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey({{ .Resource.KeyParamList }})))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), {{ if .Resource.IsDomainScoped }}domain{{ else }}""{{ end }}, resource.RowKey({{ .Resource.KeyParamList }})))
 
 		{{ if .Resource.HasCompoundPrimaryKey }}
 		row, err := {{ .ComputedPackage }}.Read{{ .Resource.Name }}(ctx, {{ range $i, $field := .Resource.PrimaryKeys }}{{ if $i }}, {{ end }}{{ GoCamel $field.Name }}{{ end }}, querySet, {{ .ReceiverName }}.ResourceClient(), {{ .ReceiverName }}.ComputedClient())
@@ -7423,6 +7492,8 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .Resource.Name }}() http.H
 		row, err := {{ .ComputedPackage }}.Read{{ .Resource.Name }}(ctx, id, querySet, {{ .ReceiverName }}.ResourceClient(), {{ .ReceiverName }}.ComputedClient())
 		{{- end }}
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		// The row is admitted by the caller's grants, where one carries a condition
@@ -7431,9 +7502,13 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .Resource.Name }}() http.H
 		// left out.
 		fields, shown, err := querySet.Admit(row)
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		if !shown {
+			liveRow.NotThere(ctx, w)
+
 			return httpio.NewEncoder(w).Ok(nil)
 		}
 		{{- if .Resource.Shape.Flat }}

@@ -61,7 +61,10 @@ func TestRenewHandler(t *testing.T) {
 	tests := []struct {
 		name string
 		// user is the session's user name through the crew auth, dispatcher when empty.
-		user       string
+		user string
+		// held is what the record holds before the renewal: the rows the tab's reads
+		// registered.
+		held       []Subscription
 		body       string
 		wantStatus int
 		wantKept   []SubscriptionRequest
@@ -71,6 +74,7 @@ func TestRenewHandler(t *testing.T) {
 	}{
 		{
 			name: "kept subscriptions are written with a fresh expiry, dropped ones echoed",
+			held: []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil", Expiry: time.Now().Add(time.Minute)}},
 			body: `{"tab":"tab-1","subscriptions":[
 				{"resource":"Ships","domain":"anvil"},
 				{"resource":"Ships","key":"s1","domain":"anvil"},
@@ -92,9 +96,19 @@ func TestRenewHandler(t *testing.T) {
 			wantSubs: []Subscription{
 				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Clients"},
 				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Refits", Domain: "anvil"},
-				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1"},
+				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil"},
 				{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil"},
 			},
+		},
+		{
+			name: "a row the record does not hold is dropped and written nowhere: a renewal extends a row's subscription and never makes one",
+			body: `{"tab":"tab-unheld","subscriptions":[
+				{"resource":"Ships","domain":"anvil"},
+				{"resource":"Ships","key":"s1","domain":"anvil"}]}`,
+			wantStatus: http.StatusOK,
+			wantKept:   []SubscriptionRequest{{Resource: "Ships", Domain: "anvil"}},
+			wantDrop:   []SubscriptionRequest{{Resource: "Ships", Key: "s1", Domain: "anvil"}},
+			wantSubs:   []Subscription{{Principal: "crew|dispatcher", Tab: "tab-unheld", Resource: "Ships", Domain: "anvil"}},
 		},
 		{
 			name:       "a row subscription without its domain is re-checked in the global scope, where a domain-scoped resource has no grant",
@@ -128,6 +142,9 @@ func TestRenewHandler(t *testing.T) {
 			t.Parallel()
 
 			fake := NewFake()
+			if err := fake.Register(t.Context(), tt.held); err != nil {
+				t.Fatalf("Register() error = %v", err)
+			}
 			handler := RenewHandler(fake, permissionsFor(&grantTable{decisions: digest}))
 			user := "dispatcher"
 			if tt.user != "" {
@@ -168,6 +185,70 @@ func TestRenewHandler(t *testing.T) {
 				t.Errorf("Subscriptions() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestRenewHandler_rowOfALostTenant pins that a person who has lost a row's tenant cannot
+// keep the row's subscription. The record holds the dispatcher's row of Ships read in
+// anvil; the dispatcher may now read Ships in bastion alone. A renewal that names the row
+// in anvil is dropped by the grants, one that names it in bastion finds no subscription
+// there, and one that names no domain is dropped too: none extends the row, and it runs
+// out.
+func TestRenewHandler_rowOfALostTenant(t *testing.T) {
+	t.Parallel()
+
+	expiry := time.Now().Add(time.Minute)
+	held := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil", Expiry: expiry}
+	fake := NewFake()
+	if err := fake.Register(t.Context(), []Subscription{held}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+	handler := RenewHandler(fake, permissionsFor(&grantTable{decisions: map[string]accesstypes.Decision{
+		"Read|bastion|Ships": accesstypes.Granted(),
+	}}))
+
+	renewals := []struct {
+		name string
+		sent SubscriptionRequest
+	}{
+		{name: "in anvil, which the grants no longer cover", sent: SubscriptionRequest{Resource: "Ships", Key: "s1", Domain: "anvil"}},
+		{name: "in bastion, where the record holds no subscription", sent: SubscriptionRequest{Resource: "Ships", Key: "s1", Domain: "bastion"}},
+		{name: "in no domain", sent: SubscriptionRequest{Resource: "Ships", Key: "s1"}},
+	}
+	for _, renewal := range renewals {
+		sent, err := json.Marshal(RenewRequest{Tab: "tab-1", Subscriptions: []SubscriptionRequest{renewal.sent}})
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		req := httptest.NewRequestWithContext(withSession(t.Context(), crewAuth, "dispatcher"), http.MethodPost, "/api/live/renew", strings.NewReader(string(sent)))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("the renewal %s: status = %d, want 200: %s", renewal.name, rr.Code, rr.Body.String())
+		}
+		var resp RenewResponse
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v: %s", err, rr.Body.String())
+		}
+		if diff := cmp.Diff([]SubscriptionRequest{}, resp.Kept); diff != "" {
+			t.Errorf("the renewal %s: kept mismatch (-want +got):\n%s", renewal.name, diff)
+		}
+		if diff := cmp.Diff([]SubscriptionRequest{renewal.sent}, resp.Dropped); diff != "" {
+			t.Errorf("the renewal %s: dropped mismatch (-want +got):\n%s", renewal.name, diff)
+		}
+		if diff := cmp.Diff([]Subscription{held}, fake.Subscriptions()); diff != "" {
+			t.Errorf("the record after the renewal %s mismatch (-want +got):\n%s", renewal.name, diff)
+		}
+	}
+
+	fake.Now = fixedClock(expiry.Add(time.Second))
+	told, err := fake.SubscribersOfRow(t.Context(), "Ships", "s1")
+	if err != nil {
+		t.Fatalf("SubscribersOfRow() error = %v", err)
+	}
+	if len(told) != 0 {
+		t.Errorf("SubscribersOfRow() = %+v once the row's subscription ran out, want none", told)
 	}
 }
 

@@ -1,12 +1,16 @@
 package deploy_test
 
 import (
+	"bytes"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -95,6 +99,73 @@ func TestRoles_validateAgainstTheCollection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCollection_secondSiteReadsTheGroupSetFromTheStore pins that a site that does not
+// generate the crew auth's management reads the set of a person's groups from the auth's
+// store as the generated declaration defines it: the generated collection with the
+// declaration of crewGroups taken out, its resource left, still builds, though the hangar
+// passes test a column against crewGroups, and answers crewGroups as the whole collection
+// does. Were the two ever to part, a person would be granted in one site and not in the
+// other, and the union of two sites, which compares only the sets a person wrote, would
+// not say so.
+func TestCollection_secondSiteReadsTheGroupSetFromTheStore(t *testing.T) {
+	t.Parallel()
+
+	collection := router.Collection()
+	data := collection.Data()
+	removed := false
+	for i := range data.Resources {
+		before := len(data.Resources[i].SubjectSets)
+		data.Resources[i].SubjectSets = slices.DeleteFunc(data.Resources[i].SubjectSets, func(set resource.SubjectBindingData) bool {
+			return set.Name == "crewGroups"
+		})
+		removed = removed || len(data.Resources[i].SubjectSets) < before
+	}
+	if !removed {
+		t.Fatal("no resource of the generated collection declares crewGroups")
+	}
+	second, err := resource.NewGeneratedCollection(data)
+	if err != nil {
+		t.Fatalf("resource.NewGeneratedCollection() without the declaration of crewGroups: error = %v", err)
+	}
+	declared, ok := collection.SubjectSet("crewGroups")
+	if !ok {
+		t.Fatal("router.Collection() does not answer crewGroups")
+	}
+	read, ok := second.SubjectSet("crewGroups")
+	if !ok {
+		t.Fatal("the collection without the declaration of crewGroups does not answer it from the store")
+	}
+	if !reflect.DeepEqual(declared, read) {
+		t.Errorf("SubjectSet(crewGroups) read from the store = %+v, want the generated declaration's %+v", read, declared)
+	}
+	if got, want := second.SubjectSetDefinition("crewGroups"), collection.SubjectSetDefinition("crewGroups"); !reflect.DeepEqual(got, want) {
+		t.Errorf("SubjectSetDefinition(crewGroups) read from the store = %q, want the generated declaration's %q", got, want)
+	}
+}
+
+// TestCollection_isBuiltOnce pins that the generated router builds the permission
+// collection once for the process: asked once, then from sixteen goroutines at once,
+// router.Collection() answers the same collection every time, so the decoder of each
+// generated handler points at one collection, not at a copy of its own.
+func TestCollection_isBuiltOnce(t *testing.T) {
+	t.Parallel()
+
+	first := router.Collection()
+	answers := make([]*resource.GeneratedCollection, 16)
+	var wg sync.WaitGroup
+	for i := range answers {
+		wg.Go(func() {
+			answers[i] = router.Collection()
+		})
+	}
+	wg.Wait()
+	for i, got := range answers {
+		if got != first {
+			t.Errorf("router.Collection() call %d returned another collection: the generated router builds one for the process and hands it to every caller", i+2)
+		}
 	}
 }
 
@@ -207,6 +278,34 @@ func TestAuditRecordsMigration(t *testing.T) {
 	}
 }
 
+// TestAccessMigration pins the permission tables of each of Lodestar's two auths to the
+// library's statements for them, under the auth's prefix, so that a change of the
+// store's DDL cannot leave the schema's copy behind: an index left as an earlier
+// release rendered it answers every read, and no error shows it.
+func TestAccessMigration(t *testing.T) {
+	t.Parallel()
+
+	migration, err := os.ReadFile("../../schema/migrations/000001_Baseline.up.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	for _, prefix := range []string{"Crew", "Members"} {
+		store, err := spannerstore.New(nil, spannerstore.WithPrefix(prefix))
+		if err != nil {
+			t.Fatalf("spannerstore.New(nil, WithPrefix(%q)) error = %v", prefix, err)
+		}
+		statements := store.DDL()
+		if len(statements) == 0 {
+			t.Fatalf("spannerstore's DDL() under the prefix %q declares no statement", prefix)
+		}
+		for _, stmt := range statements {
+			if !strings.Contains(string(migration), stmt+";") {
+				t.Errorf("the migration does not carry the permission store's statement:\n%s\ncopy the statements of spannerstore's DDL() into it", stmt)
+			}
+		}
+	}
+}
+
 // TestSessionRowDeletionPolicies pins the row deletion policy of each session table of
 // Lodestar's two auths that would otherwise keep every row ever written, as the generator
 // writes them for an auth.
@@ -233,6 +332,38 @@ func TestSessionRowDeletionPolicies(t *testing.T) {
 	} {
 		if !strings.Contains(string(migration), stmt+";") {
 			t.Errorf("the migration does not carry the statement:\n%s", stmt)
+		}
+	}
+}
+
+// TestSessionsByLastUse pins the index of the sessions by last use on each of Lodestar's two
+// auths, which a page of the whole application's Sessions page is read through, as the
+// session library declares it, and its drop before its table's.
+func TestSessionsByLastUse(t *testing.T) {
+	t.Parallel()
+
+	up, err := os.ReadFile("../../schema/migrations/000001_Baseline.up.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	down, err := os.ReadFile("../../schema/migrations/000001_Baseline.down.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	for _, stmt := range []string{
+		"CREATE INDEX CrewSessionsByUpdatedAt ON CrewSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt)",
+		"CREATE INDEX MembersSessionsByUpdatedAt ON MembersSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt)",
+	} {
+		if !strings.Contains(string(up), stmt+";") {
+			t.Errorf("the migration does not carry the statement:\n%s", stmt)
+		}
+	}
+	for drop, table := range map[string]string{
+		"DROP INDEX CrewSessionsByUpdatedAt;":    "DROP TABLE CrewSessions;",
+		"DROP INDEX MembersSessionsByUpdatedAt;": "DROP TABLE MembersSessions;",
+	} {
+		if i := bytes.Index(down, []byte(drop)); i < 0 || i > bytes.Index(down, []byte(table)) {
+			t.Errorf("the down migration does not carry the statement before %q:\n%s", table, drop)
 		}
 	}
 }

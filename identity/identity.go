@@ -78,6 +78,9 @@ type Store interface {
 	Token(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (token *Token, found bool, err error)
 	// FamilyTokens lists the tokens of a family that are not revoked.
 	FamilyTokens(ctx context.Context, txn resource.ReadWriteTransaction, family impulse.UUID) ([]impulse.UUID, error)
+	// UserTokens lists the tokens of one person that are not revoked, the expired among
+	// them.
+	UserTokens(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error)
 	// RevokeToken buffers the revocation of one token, with the reason.
 	RevokeToken(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, reason string) error
 
@@ -113,13 +116,21 @@ type Store interface {
 	// declares no @deleteToken, it takes them on code's word, every remove asking everything
 	// again (resource.PatchSet.DeleteEverythingUnder). It is refused while a row names the
 	// account in a column that does not say so. It answers the rows one remove deleted, nil
-	// where the row went.
-	DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error)
+	// where the row went. leaving is what the caller buffers beside the delete in the
+	// remove that takes the row, in mutations: every remove leaves that much unspent
+	// (resource.PatchSet.DeleteLeaving).
+	DeleteUser(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error)
 	// DeleteUserWithTenant buffers the delete of the user row of an account that goes with
 	// its tenant, and nothing of the application's: the tenant's delete takes the
 	// application's rows under the tenant itself, on its one permission, so the rows that
 	// name the account are neither counted, asked about nor taken here.
 	DeleteUserWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) error
+	// AccountOwnRows answers, as kinds of a tenant's delete, the rows of the application's
+	// tables whose rows each belong to one account (resource.OwnRows) that the accounts keys
+	// answers hold, by kind: the tenant's delete takes them for all of its accounts at once,
+	// before the accounts, since the account's own delete with its tenant leaves them out
+	// (DeleteUserWithTenant). It answers nil where the application has no such table.
+	AccountOwnRows(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind
 	// RowsWithUser counts what the database's own rules add to the delete of the user's
 	// row, in mutations: each row of each table that hangs on the user by a foreign key
 	// declared ON DELETE CASCADE, and that table's index entries for it, read in the
@@ -178,8 +189,9 @@ type Store interface {
 	// the transaction reads it, in the order of their ids: everyone who holds a membership
 	// in the tenant, a place in one of its groups or a role on one of its records, or who
 	// signs in through its directory. It makes the same few statements whatever the tenant
-	// holds, each from the tenant's key, and none for a person: a tenant's delete decides
-	// from it which accounts are the tenant's alone.
+	// holds: one from the tenant's key, which finds the people, then one for each kind of
+	// holding, which reads that kind for all of them at once, and none for one person. A
+	// tenant's delete decides from it which accounts are the tenant's alone.
 	TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]PersonHoldings, error)
 	// TenantRoles counts the custom roles made in one tenant: the rows of the roles
 	// table under the tenant's own scope, as the transaction reads them.
@@ -455,7 +467,8 @@ type Manager struct {
 	// (AnnounceWith), nil until one is handed over.
 	announcer atomic.Pointer[announceFunc]
 	// now is the application's clock, which the session library holds a deadline
-	// against (a token's expiry).
+	// against (a token's expiry) and every check of a period against the present
+	// reads.
 	now func() time.Time
 }
 
@@ -478,9 +491,10 @@ type Option func(*Manager)
 // roles a person holds in the tenant itself, by a membership of their own or through a
 // group kept in the tenant. The rule on a person removing a role from themselves in a
 // tenant reads them (RemoveRole): nobody gives up a tenant's administrator role nobody
-// else would hold there. A person who holds one in every tenant is none of the tenant's
-// own administrators, and does not stand in for its last one. Without them a person
-// removes no role from themselves in a tenant at all.
+// else would hold there. A role that ends by itself is not kept. A person who holds one
+// in every tenant is none of the tenant's own administrators, and does not stand in for
+// its last one. Without them a person removes no role from themselves in a tenant at
+// all.
 //
 // The application as a whole needs no such list: its last administrator is the last
 // super administrator, the holder of the role the framework defines

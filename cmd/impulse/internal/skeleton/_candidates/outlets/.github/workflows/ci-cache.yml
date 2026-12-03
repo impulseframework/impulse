@@ -32,7 +32,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -70,7 +70,7 @@ jobs:
         run: find "$(go env GOCACHE)" -type f -mtime +1 -delete
       - name: Save the Go caches
         # Under this commit's key, so the next pull request run restores this entry as the
-        # newest of its lineage; a cancelled run saves nothing.
+        # newest of its lineage; a canceled run saves nothing.
         if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -95,7 +95,7 @@ jobs:
         with:
           # The generators run bedrock migration renumber, which reads origin's copy of the default branch.
           fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -127,7 +127,7 @@ jobs:
         run: find "$(go env GOCACHE)" -type f -mtime +1 -delete
       - name: Save the Go caches
         # Under this commit's key, so the next pull request run restores this entry as the
-        # newest of its lineage; a cancelled run saves nothing.
+        # newest of its lineage; a canceled run saves nothing.
         if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -152,7 +152,7 @@ jobs:
         with:
           # The generators run bedrock migration renumber, which reads origin's copy of the default branch.
           fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -184,7 +184,7 @@ jobs:
         run: find "$(go env GOCACHE)" -type f -mtime +1 -delete
       - name: Save the Go caches
         # Under this commit's key, so the next pull request run restores this entry as the
-        # newest of its lineage; a cancelled run saves nothing.
+        # newest of its lineage; a canceled run saves nothing.
         if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

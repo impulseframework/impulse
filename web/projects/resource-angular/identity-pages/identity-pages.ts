@@ -8,7 +8,7 @@ import {
 } from '@impulseframework/resource';
 import { AuthorizationGuard } from '@impulseframework/resource-angular/auth-authorization-guard';
 import { Page, page, pageRoute } from '@impulseframework/resource-angular/auth-frame';
-import { articleFor, filterQueryParams } from '@impulseframework/resource-angular/resource';
+import { articleFor, filterLink } from '@impulseframework/resource-angular/resource';
 import { resourcePage, resourceRoutes } from '@impulseframework/resource-angular/resource-route-generator';
 import {
   ChildResourceConfig,
@@ -17,6 +17,7 @@ import {
   ConfigElement,
   field,
   FieldName,
+  ListLink,
   ListPermission,
   listViewConfig,
   ListViewConfig,
@@ -84,8 +85,8 @@ export interface IdentityPagesOptions {
   /**
    * The route of a page, where the default is not the one wanted. A tenant's page
    * lives under the API's tenant segment, with the tenant parameter as the router
-   * names it (`sectors/:sectorID/people`). By default a page's route is the Auth's
-   * name and what the page lists (`crew-accounts`, `sectors/:sectorID/crew-people`).
+   * names it (`sectors/:sectorID/accounts`). By default a page's route is the Auth's
+   * name and what the page lists (`crew-accounts`, `sectors/:sectorID/crew-accounts`).
    */
   routes?: Partial<Record<IdentityPage, string>>;
 }
@@ -323,9 +324,7 @@ class SideBuilder {
    * person's sign-in, and on a tenant's list that another tenant or the whole application
    * also holds the person. It is blank when all is well. Its words come from several
    * fields, so the column neither sorts nor filters. Where the server says what each
-   * person holds, a Roles column lists it, a line for each role. Both columns draw each
-   * line whole, over as many lines as its words take (`wraps`): a record's name or a
-   * state's sentence is longer than a column of one line holds.
+   * person holds, a Roles column lists it, a line for each role.
    * A person's page is headed by the person (personTitle), and says the same state on
    * one line, where there is any, and whether the email address is confirmed
    * (personFields).
@@ -339,12 +338,13 @@ class SideBuilder {
       this.signInWaysOf(),
       this.identitiesOf(),
       this.sessionsOf(),
+      this.tokensOf(),
     ].filter((config): config is ChildResourceConfig => config !== undefined);
     return rootConfig({
-      page: this.tenant ? { label: 'People', icon: 'group' } : { label: 'Accounts', icon: 'manage_accounts' },
-      routeData: { route: this.route('users', this.tenant ? 'people' : 'accounts'), hasViewRoute: true },
+      page: { label: 'Accounts', icon: 'manage_accounts' },
+      routeData: { route: this.route('users', 'accounts'), hasViewRoute: true },
       parentConfig: listViewConfig({
-        title: this.tenant ? 'People' : this.heading('Accounts'),
+        title: this.heading('Accounts'),
         // What the list says of a person who left it while their page was open. A tenant's
         // people are those who hold a role in it and those who sign in through its directory:
         // the last role taken away takes a person off the list unless the tenant's directory
@@ -373,7 +373,6 @@ class SideBuilder {
                   id: 'roles' as FieldName,
                   header: 'Roles',
                   lines: true,
-                  wraps: true,
                   filterable: false,
                   valueGetter: this.has(users, 'recordsHeld') ? (row: RecordData) => this.rolesHeld(row) : undefined,
                 },
@@ -386,7 +385,6 @@ class SideBuilder {
                   id: 'disabled' as FieldName,
                   header: 'State',
                   lines: true,
-                  wraps: true,
                   sortable: false,
                   filterable: false,
                   valueGetter: (row: RecordData) => this.statesOf(row),
@@ -426,7 +424,7 @@ class SideBuilder {
         listMethods: this.present([this.inviting()]),
         elements: [
           section({
-            label: this.tenant ? 'Person' : 'Account',
+            label: 'Account',
             children: this.personFields(users),
           }),
         ],
@@ -473,7 +471,7 @@ class SideBuilder {
       page: { label: 'Groups', icon: 'groups' },
       routeData: { route: this.route('groups', 'groups'), hasViewRoute: true },
       parentConfig: listViewConfig({
-        title: this.tenant ? 'Groups' : this.heading('Groups'),
+        title: this.heading('Groups'),
         primaryResource: groups,
         showRowCount: true,
         // A group's page is headed by its name.
@@ -557,7 +555,7 @@ class SideBuilder {
       scope,
       page: page({ label: 'Groups', icon: 'groups', route: [path], permission: scope }),
       says: {
-        title: this.tenant ? 'Groups' : this.heading('Groups'),
+        title: this.heading('Groups'),
         paragraphs: [
           `Here, ${directory} decides who holds which role, so the groups in ${directory} do the job that groups do in other applications.`,
           `To give several people a role at once, or take it away, change who is in the group in ${directory}. Each person's roles follow at their next sign-in.`,
@@ -661,7 +659,7 @@ class SideBuilder {
         hasViewRoute: false,
       },
       parentConfig: listViewConfig({
-        title: this.tenant ? 'Invitations' : this.heading('Mailed links'),
+        title: this.heading(this.tenant ? 'Invitations' : 'Mailed links'),
         primaryResource: resource,
         showViewButton: false,
         showRowCount: true,
@@ -725,9 +723,8 @@ class SideBuilder {
   }
 
   /**
-   * Invite as the Accounts page and a tenant's People page present it, and the Mailed
-   * links page of an application without tenants: one presentation, so the two cannot
-   * differ.
+   * Invite as the Accounts page of either side presents it, and the Mailed links page of an
+   * application without tenants: one presentation, so they cannot differ.
    */
   private inviting(): [string | undefined, Omit<MethodPresentation, 'method'>] {
     const { methods } = this.side;
@@ -880,16 +877,17 @@ class SideBuilder {
 
   /**
    * Every session of the Auth's people, each with End the session: the whole application's
-   * alone. Where the server says each session's state in one word (the list has `state`),
-   * the page opens on the live sessions and a row says whose the session is, how it signed
-   * in, the browser, marking the session the reader is using, and its state, by which the
-   * list filters (Live, Timed out, Ended); the username opens the account where the
-   * person's id names the list of the accounts. Otherwise a row says whether the session
-   * ended.
+   * alone. A tenant's side names its people's sessions too, for the list under a person,
+   * and gets no page of them. Where the server says each session's state in one word (the
+   * list has `state`), the page opens on the live sessions and a row says whose the
+   * session is, how it signed in, the browser, marking the session the reader is using,
+   * and its state, by which the list filters (Live, Timed out, Ended); the username opens
+   * the account where the person's id names the list of the accounts. Otherwise a row
+   * says whether the session ended.
    */
   sessions(): RootConfig | undefined {
     const { lists } = this.side;
-    if (!lists.sessions) {
+    if (!lists.sessions || this.tenant) {
       return undefined;
     }
     const resource = lists.sessions as Resource;
@@ -1013,10 +1011,8 @@ class SideBuilder {
    * in, and why. A tenant's side lists the rows done in that tenant. The server writes the
    * words of a row (`who`, `what`, `doneTo`) as it reads the row, so the page holds no
    * sentence of the log: its own words are the labels and the act filter's choices
-   * (auditActWords). Who acted and what was done are drawn over as many lines as their
-   * words take (`wraps`), since a row is read for them whole; every other column is one
-   * line. A row done to an account opens the account where the person's id names the
-   * list of the accounts. The list is built as it is read, so the page asks for
+   * (auditActWords). A row done to an account opens the account where the person's id
+   * names the list of the accounts. The list is built as it is read, so the page asks for
    * no total and sorts by the time alone. It draws no search box: a box would search the
    * names a row stores, not the words its cells draw.
    */
@@ -1036,8 +1032,8 @@ class SideBuilder {
       }));
     const listColumns: ColumnConfig[] = [
       ...this.columns(resource, [['at', 'When']]),
-      ...drawn('actorUsername', 'Who', 'who').map((column) => ({ ...column, wraps: true })),
-      ...drawn('act', 'What', 'what').map((column) => ({ ...column, wraps: true, filterChoices: auditActWords })),
+      ...drawn('actorUsername', 'Who', 'who'),
+      ...drawn('act', 'What', 'what').map((column) => ({ ...column, filterChoices: auditActWords })),
       ...drawn('subjectName', 'Done to', 'doneTo').map((column) => ({ ...column, opensRow: true })),
       ...this.columns(resource, [['role', 'Role']]).map((column) => ({ ...column, sortable: false })),
       ...(this.tenant
@@ -1065,7 +1061,7 @@ class SideBuilder {
       page: { label: 'Audit log', icon: 'fact_check' },
       routeData: { route: this.route('auditLog', 'audit-log'), hasViewRoute: false },
       parentConfig: listViewConfig({
-        title: this.tenant ? 'Audit log' : this.heading('Audit log'),
+        title: this.heading('Audit log'),
         primaryResource: resource,
         showViewButton: opensAccount,
         ...(opensAccount ? { rowRoute: 'userId' as FieldName } : {}),
@@ -1398,12 +1394,11 @@ class SideBuilder {
    * The columns a list of people leads with: the person's name, which is the link to the
    * person's page, then the username and the email address. A person with no name is
    * named by the username, so every row has words to press. Where the list has no name,
-   * the username leads and is the link. The address is drawn whole (`wraps`): a list of
-   * people is read for who someone is, and an address cut short hides its domain.
+   * the username leads and is the link.
    */
   private leadingColumns(users: Resource): ColumnConfig[] {
     const username = this.columns(users, [['username', 'Username']]);
-    const email = this.columns(users, [['email', 'Email']]).map((column) => ({ ...column, wraps: true }));
+    const email = this.columns(users, [['email', 'Email']]);
     if (!this.has(users, 'name')) {
       return [...username.map((column) => ({ ...column, opensRow: true })), ...email];
     }
@@ -1422,7 +1417,7 @@ class SideBuilder {
   /**
    * What a person's page is headed by: the name with the username beside it ("Ada
    * Lovelace (ada)"), the one of the two the row holds where it holds one, and the page's
-   * word, "Person" or "Account", where the reader is shown neither.
+   * word, "Account", where the reader is shown neither.
    */
   private personTitle(row: RecordData): string {
     const name = typeof row['name'] === 'string' ? row['name'] : '';
@@ -1430,7 +1425,7 @@ class SideBuilder {
     if (name !== '' && username !== '') {
       return `${name} (${username})`;
     }
-    return name || username || (this.tenant ? 'Person' : 'Account');
+    return name || username || 'Account';
   }
 
   /**
@@ -1881,13 +1876,14 @@ class SideBuilder {
   }
 
   /**
-   * A person's live sessions, under the person's row: the whole application's alone. The
-   * list is the sessions the server says are live, each with how it signed in and its
-   * browser where the list says them, the session the reader is using marked, and under it
-   * a link opens the Sessions page filtered by the person's username, where every session
-   * of theirs is. Where the
-   * server's list does not say which are live (a description from before it did), the list
-   * is every session, as it was.
+   * A person's live sessions, under the person's row, on both sides. The list is the
+   * sessions the server says are live, each with how it signed in and its browser where
+   * the list says them, the session the reader is using marked, and End the session on
+   * each row. On the whole application's side a link under it opens the Sessions page
+   * filtered by the person's username, where every session of theirs is; a tenant has no
+   * Sessions page, so a tenant's list has no link, and its empty list says what is shown,
+   * not what is. Where the server's list does not say which are live (a description from
+   * before it did), the list is every session, as it was.
    */
   private sessionsOf(): ChildResourceConfig | undefined {
     const { lists } = this.side;
@@ -1909,6 +1905,17 @@ class SideBuilder {
       });
     }
     const sessionsPage = this.route('sessions', 'sessions');
+    const allSessions = (person: RecordData | undefined): ListLink | undefined => {
+      const username = person?.['username'];
+      if (typeof username !== 'string' || username === '') {
+        return undefined;
+      }
+      return {
+        label: `All of ${username}'s sessions`,
+        route: sessionsPage,
+        ...filterLink([{ field: 'username', operator: 'eq', value: username }], this.resourceMeta(resource)),
+      };
+    };
     return listViewConfig({
       title: 'Live sessions',
       primaryResource: resource,
@@ -1917,25 +1924,84 @@ class SideBuilder {
       filter: () => 'live:eq:true',
       showViewButton: false,
       collapsible: false,
-      emptyMessage: 'This person has no live session.',
+      // A role file may keep a person's sessions from a tenant's reader, so an empty list
+      // there says what is shown, not what is.
+      emptyMessage: this.tenant ? 'No live session is shown here.' : 'This person has no live session.',
       listColumns: [
         ...this.sessionDetails(resource),
         ...this.columns(resource, sessionColumns),
         // Read with each row and not drawn: the Browser cell marks the reader's own by it.
         ...(this.has(resource, 'browser') && this.has(resource, 'id') ? [{ id: 'id' as FieldName, hidden: true }] : []),
       ],
-      more: (person) => {
-        const username = person?.['username'];
-        if (typeof username !== 'string' || username === '') {
-          return undefined;
-        }
-        return {
-          label: `All of ${username}'s sessions`,
-          route: sessionsPage,
-          queryParams: filterQueryParams([{ field: 'username', operator: 'eq', value: username }]),
-        };
-      },
+      // A tenant has no Sessions page to link to.
+      more: this.tenant ? undefined : allSessions,
       rowMethods: this.onSession(),
+      elements: [],
+    });
+  }
+
+  /**
+   * A person's API keys, under the person's row, on both sides: the tokens the server says
+   * are live, each named and said as the person's own API keys page says it, with when it
+   * was issued and when it expires. Each row offers Revoke, and Revoke all stands above the
+   * list while it shows a key; each is drawn where the server's answer for the row offers
+   * it. Where the side names no list of the tokens (the application issues the Auth's
+   * people none), there is no such list.
+   */
+  private tokensOf(): ChildResourceConfig | undefined {
+    const { lists, methods } = this.side;
+    if (!lists.tokens) {
+      return undefined;
+    }
+    const resource = lists.tokens as Resource;
+    return listViewConfig({
+      title: 'API keys',
+      primaryResource: resource,
+      parentRelation: { parentKey: 'id' as FieldName, childKey: 'userId' as FieldName },
+      // The list's own filter, sent beside the one by the person's id.
+      filter: () => 'live:eq:true',
+      showViewButton: false,
+      collapsible: false,
+      // A role file may keep a person's keys from a tenant's reader, so an empty list there
+      // says what is shown, not what is.
+      emptyMessage: this.tenant ? 'No API key is shown here.' : 'This person has no API keys.',
+      listColumns: [
+        {
+          id: 'name' as FieldName,
+          header: 'Name',
+          sortable: false,
+          filterable: false,
+          valueGetter: (row: RecordData) => tokenNamed(row),
+        },
+        {
+          id: 'kind' as FieldName,
+          header: 'Kind',
+          sortable: false,
+          filterable: false,
+          valueGetter: (row: RecordData) => tokenKindWords(row),
+        },
+        ...this.columns(resource, [
+          ['createdAt', 'Created'],
+          ['expiresAt', 'Expires'],
+        ]),
+        // Read with each row and not drawn: a program's token is named by its client.
+        { id: 'clientId' as FieldName, hidden: true },
+      ],
+      rowMethods: this.present([
+        [methods.revokeToken, { label: 'Revoke', icon: 'delete', confirm: (row) => revokeTokenQuestion(row) }],
+      ]),
+      listMethods: this.present([
+        [
+          methods.revokeUserTokens,
+          {
+            label: 'Revoke all',
+            icon: 'delete_sweep',
+            when: (_person, keys) => (keys ?? []).length > 0,
+            confirm: (person) =>
+              `Revoke all of ${String(person['username'] ?? 'this person')}'s API keys? Every device or program using one stops working at once.`,
+          },
+        ],
+      ]),
       elements: [],
     });
   }
@@ -2013,6 +2079,8 @@ class SideBuilder {
       ],
       // Offered above the ways the person signs in, on the person's page.
       [methods.removePassword, { hidden: true, group: 'sign-in' }],
+      // Offered above the person's API keys, on the person's page.
+      [methods.revokeUserTokens, { hidden: true, group: 'sign-in' }],
       [
         methods.endUserSessions,
         {
@@ -2555,10 +2623,10 @@ class SideBuilder {
   }
 
   /**
-   * The heading of a page of the whole application's side: what the page lists, with the
-   * Auth's label before it ("Crew sessions") only where the description carries the
-   * management of more than one Auth, since with one there is no other Auth's page to
-   * tell it from ("Sessions").
+   * The heading of a page of either side: what the page lists, with the Auth's label before
+   * it ("Crew sessions", "Crew accounts") only where the description carries the management
+   * of more than one Auth, since with one there is no other Auth's page to tell it from
+   * ("Sessions", "Accounts").
    */
   private heading(words: string): string {
     if (this.descriptor.identity?.length === 1) {
@@ -2652,6 +2720,8 @@ const doneWords: Partial<Record<MethodKind, string>> = {
   unlinkIdentity: 'The sign-in identity is unlinked.',
   removePassword: 'The password is removed.',
   endSession: 'The session is ended.',
+  revokeToken: 'The API key is revoked.',
+  revokeUserTokens: 'The API keys are revoked.',
   unlockSignIn: 'The name is unlocked.',
   createGroup: 'The group was added.',
   describeGroup: 'The description was changed.',
@@ -2856,6 +2926,39 @@ function linkWordsColumn(id: string, header: string, words: readonly { value: st
       return words.find((said) => said.value === stored)?.label ?? stored;
     },
   };
+}
+
+/**
+ * The words for a token of a person's API keys, as the person's own API keys page says
+ * them: an application token by its name, a program's token by its client.
+ */
+function tokenNamed(row: RecordData): string {
+  const said = row['kind'] === 'application' ? row['name'] : row['clientId'];
+  return typeof said === 'string' ? said : '';
+}
+
+/** What a token is, by the word stored for its kind, in the words of the person's own API keys page; a word it has none for is written as stored. */
+function tokenKindWords(row: RecordData): string {
+  switch (row['kind']) {
+    case 'application':
+      return 'Application token';
+    case 'access':
+      return 'Access token of a program';
+    case 'refresh':
+      return 'Refresh token of a program';
+    default:
+      return typeof row['kind'] === 'string' ? row['kind'] : '';
+  }
+}
+
+/**
+ * The question before a token is revoked: what stops working, and for a program's token
+ * that its access and refresh tokens go together.
+ */
+function revokeTokenQuestion(row: RecordData): string {
+  return row['kind'] === 'application'
+    ? `Revoke ${tokenNamed(row)}? A device or a program using it stops working at once.`
+    : `Revoke ${tokenNamed(row)}? Its access and refresh tokens go together, and the program holding them stops working at once.`;
 }
 
 /** The State column of the mailed links and a tenant's invitations (linkStateWords). */

@@ -20,7 +20,7 @@ import (
 func (h *Handlers) CrewHeldRoles() http.HandlerFunc {
 	type crewHeldRole struct {
 		UserID     impulse.UUID `json:"userId"     index:"true"      perm:"-"`
-		Username   string       `json:"username"   index:"true"`
+		Username   string       `json:"username"   index:"true"      pii:"true"`
 		Kind       string       `json:"kind"       index:"true"      perm:"-"`
 		Axis       string       `json:"axis"       perm:"-"`
 		DomainID   string       `json:"domainId"   index:"true"      perm:"-"`

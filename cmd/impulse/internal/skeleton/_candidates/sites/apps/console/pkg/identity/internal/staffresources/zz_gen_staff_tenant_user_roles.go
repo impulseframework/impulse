@@ -28,7 +28,7 @@ func (StaffTenantUserRole) DefaultConfig() resource.Config {
 type staffTenantUserRoleRead struct {
 	DomainID    string       `json:"domainId"`
 	UserID      impulse.UUID `json:"userId"      perm:"-"`
-	Username    string       `json:"username"`
+	Username    string       `json:"username"    pii:"true"`
 	Role        string       `json:"role"        perm:"-"`
 	EveryDomain bool         `json:"everyDomain"`
 	CreatedAt   time.Time    `json:"createdAt"`

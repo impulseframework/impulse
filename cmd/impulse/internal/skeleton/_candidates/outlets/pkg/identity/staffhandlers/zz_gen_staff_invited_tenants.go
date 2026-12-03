@@ -20,7 +20,7 @@ import (
 func (h *Handlers) StaffInvitedTenants() http.HandlerFunc {
 	type staffInvitedTenant struct {
 		ID                  impulse.UUID  `json:"id"                  perm:"-"`
-		Email               string        `json:"email"`
+		Email               string        `json:"email"               pii:"true"`
 		Name                *string       `json:"name"`
 		TenantName          *string       `json:"tenantName"`
 		TenantDirectoryOnly *bool         `json:"tenantDirectoryOnly"`

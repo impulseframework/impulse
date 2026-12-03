@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,6 +192,116 @@ func TestManager_TenantKinds_counts(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantWords, words); diff != "" {
 		t.Errorf("the kinds' words, in the order returned (-want +got):\n%s", diff)
+	}
+}
+
+// ownRowsKind is a kind of the rows of a table whose rows each belong to one account, as
+// a store answers it for a tenant's delete (Store.AccountOwnRows): each of its calls reads
+// the keys it was handed on the transaction it is asked on, and keeps what they answered.
+type ownRowsKind struct {
+	keys   func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)
+	handed [][]string
+}
+
+func (*ownRowsKind) Words() resource.DeleteWords {
+	return resource.DeleteWords{One: "saved filter", Many: "saved filters"}
+}
+
+func (k *ownRowsKind) read(ctx context.Context, txn resource.ReadWriteTransaction) (int64, error) {
+	keys, err := k.keys(ctx, txn)
+	if err != nil {
+		return 0, err
+	}
+	k.handed = append(k.handed, keys)
+
+	return int64(len(keys)), nil
+}
+
+func (k *ownRowsKind) Count(ctx context.Context, txn resource.ReadWriteTransaction) (int64, error) {
+	return k.read(ctx, txn)
+}
+
+func (k *ownRowsKind) Check(ctx context.Context, txn resource.ReadWriteTransaction) error {
+	_, err := k.read(ctx, txn)
+
+	return err
+}
+
+func (k *ownRowsKind) Take(ctx context.Context, txn resource.ReadWriteTransaction, _ int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
+	rows, err = k.read(ctx, txn)
+
+	return rows, int(rows), false, err
+}
+
+// TestManager_TenantKinds_ownRows pins the kinds of the rows of tables whose rows each
+// belong to one account in a tenant's delete: the kinds the store answers come first, then
+// the six of the auth's; the keys they are handed answer the accounts that are the
+// tenant's alone and no others; and the tenant's people are read once for a transaction
+// (Store.TenantHoldings), across the Count, the Check and the Take of every kind, and once
+// again on a second transaction.
+func TestManager_TenantKinds_ownRows(t *testing.T) {
+	t.Parallel()
+
+	store := alphaStore()
+	var own *ownRowsKind
+	store.ownRows = func(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind {
+		own = &ownRowsKind{keys: keys, handed: nil}
+
+		return []resource.TakenKind{own}
+	}
+	m, _ := newManager(t, store, engineRoles)
+	kinds := m.TenantKinds("alpha")
+	var words []string
+	for _, kind := range kinds {
+		words = append(words, kind.Words().Many)
+	}
+	if want := []string{"saved filters", "accounts", "roles held", "roles held on records", "groups", "custom roles", "invitations"}; !slices.Equal(words, want) {
+		t.Fatalf("the kinds, in the order returned = %q, want %q", words, want)
+	}
+
+	if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		for _, kind := range kinds {
+			if _, err := kind.Count(ctx, txn); err != nil {
+				return errors.Wrapf(err, "counting the %s", kind.Words().Many)
+			}
+		}
+		for _, kind := range kinds {
+			if err := kind.Check(ctx, txn); err != nil {
+				return errors.Wrapf(err, "checking the %s", kind.Words().Many)
+			}
+		}
+		for _, kind := range kinds {
+			if _, _, _, err := kind.Take(ctx, txn, resource.DeleteMutationLimit); err != nil {
+				return errors.Wrapf(err, "taking the %s", kind.Words().Many)
+			}
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("inTransaction() error = %v", err)
+	}
+	if store.holdingsRead != 1 {
+		t.Errorf("the tenant's people were read %d times in one transaction, want once", store.holdingsRead)
+	}
+	alone := []string{annaID.String(), benID.String(), doraID.String()}
+	if diff := cmp.Diff([][]string{alone, alone, alone}, own.handed); diff != "" {
+		t.Errorf("the keys the store's kind was handed at Count, Check and Take (-want +got):\n%s", diff)
+	}
+
+	if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		if _, err := kinds[0].Count(ctx, txn); err != nil {
+			return errors.Wrap(err, "the first kind's Count")
+		}
+		if _, err := kinds[1].Count(ctx, txn); err != nil {
+			return errors.Wrap(err, "the second kind's Count")
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("inTransaction() error = %v", err)
+	}
+	if store.holdingsRead != 2 {
+		t.Errorf("the tenant's people were read %d times over two transactions, want twice", store.holdingsRead)
 	}
 }
 
@@ -560,6 +671,67 @@ func TestManager_TenantKinds_otherKindsInRounds(t *testing.T) {
 			m, _ := newManager(t, store, engineRoles)
 			if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 				rows, mutations, more, err := m.TenantKinds("alpha")[tt.kind].Take(ctx, txn, tt.budget)
+				if err != nil {
+					return errors.Wrap(err, "resource.TakenKind.Take()")
+				}
+				if got := (takenRows{Rows: rows, Mutations: mutations, More: more}); got != tt.want {
+					t.Errorf("Take() = %+v, want %+v", got, tt.want)
+				}
+
+				return nil
+			}); err != nil {
+				t.Fatalf("Take() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.wantWrites, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestManager_TenantKinds_aGroupRoleOfTheApplication pins what the roles held cost a role
+// a group of the whole application holds in the tenant: its row, and a row of the table of
+// each domain's users for each of the group's members, which the store's delete of the role
+// takes with it. The staff group has anna and dora in it, so its role in alpha costs three
+// beside alpha's four memberships, one each: a budget of seven takes everything, and one of
+// six takes the memberships and says roles are left.
+func TestManager_TenantKinds_aGroupRoleOfTheApplication(t *testing.T) {
+	t.Parallel()
+
+	memberships := []string{
+		"delete membership " + membershipText(&annaAlpha),
+		"delete membership " + membershipText(&benAlpha),
+		"delete membership " + membershipText(&caraAlpha),
+		"delete membership " + membershipText(&evanAlpha),
+	}
+	tests := []struct {
+		name       string
+		budget     int
+		want       takenRows
+		wantWrites []string
+	}{
+		{
+			name: "room for the role and its members' rows", budget: 7,
+			want:       takenRows{Rows: 5, Mutations: 7},
+			wantWrites: append(slices.Clone(memberships), "delete group role "+groupRoleText(&staffInAlpha)),
+		},
+		{
+			name: "room for the role's row but not its members'", budget: 6,
+			want:       takenRows{Rows: 4, Mutations: 4, More: true},
+			wantWrites: memberships,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := alphaStore()
+			store.groupMembers[memberKey(staffID, annaID)] = true
+			store.groupMembers[memberKey(staffID, doraID)] = true
+			store.costs = TenantDeleteCosts{Membership: 1, GroupRole: 1, DomainUser: 1}
+			m, _ := newManager(t, store, engineRoles)
+			if err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				rows, mutations, more, err := m.TenantKinds("alpha")[1].Take(ctx, txn, tt.budget)
 				if err != nil {
 					return errors.Wrap(err, "resource.TakenKind.Take()")
 				}

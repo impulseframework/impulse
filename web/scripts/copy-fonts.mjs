@@ -1,8 +1,8 @@
 // Copies the fonts @impulseframework/resource-angular ships (projects/resource-angular/styles/_fonts.scss)
 // from the two font packages the library builds with into the package's fonts folder, which
-// ng-packagr carries into the package as assets: Roboto in the three weights the Material
+// the library build carries into the package as assets: Roboto in the three weights the Material
 // typography uses, in its latin and latin-ext subsets, and the filled Material Icons, each
-// with its licence. The root build script runs it before `ng build resource-angular`; the
+// with its license. The root build script runs it before `ng build resource-angular`; the
 // folder is generated, never committed. An application gains no dependency on the font
 // packages; a font update is a release of this library.
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';

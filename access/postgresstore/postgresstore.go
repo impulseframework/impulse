@@ -6,8 +6,9 @@
 //
 // Each Store owns three tables named {Prefix}{Store}{Roles|UserRoles|
 // RoleGrants} — defaults yield AccessRoles, AccessUserRoles, AccessRoleGrants —
-// and the three of the groups of people (groups.go), and the two of the roles held on
-// one record of a tenant (records.go).
+// and the three of the groups of people (groups.go), the two of the roles held on
+// one record of a tenant (records.go), and the table of each domain's users
+// (domainusers.go), and the table of changes (policychanges.go).
 // Rows are partitioned by where the policy is held, persisted as the
 // structural column triple ("Kind", "Axis", "DomainId"): Kind names the global
 // partition, one domain or every domain — never a distinguished domain value
@@ -103,6 +104,16 @@ type tableNames struct {
 	rawRecordUserIndex  string
 	rawRecordGroupIndex string
 
+	// domainUsers is the table of each domain's users, and rawDomainUsersIndex its index
+	// led by the group.
+	domainUsers         string
+	rawDomainUsers      string
+	rawDomainUsersIndex string
+
+	// policyChanges is the table of changes (policychanges.go).
+	policyChanges    string
+	rawPolicyChanges string
+
 	// auditRecords is the audit records table (WithAuditRecords), unquoted, "" for none.
 	auditRecords string
 }
@@ -133,6 +144,10 @@ func resolveNames(opts []Option) (tableNames, error) {
 		rawRecordGroupRoles: tables.RecordGroupRoles,
 		rawRecordUserIndex:  tables.RecordUserRolesByUserID,
 		rawRecordGroupIndex: tables.RecordGroupRolesByGroupID,
+
+		rawDomainUsers:      tables.DomainUsers,
+		rawDomainUsersIndex: tables.DomainUsers + "ByGroupId",
+		rawPolicyChanges:    tables.PolicyChanges,
 		auditRecords:        c.auditRecords,
 	}
 	n.groups = pgx.Identifier{n.rawGroups}.Sanitize()
@@ -143,6 +158,8 @@ func resolveNames(opts []Option) (tableNames, error) {
 	n.roleGrants = pgx.Identifier{n.rawRoleGrants}.Sanitize()
 	n.recordUserRoles = pgx.Identifier{n.rawRecordUserRoles}.Sanitize()
 	n.recordGroupRoles = pgx.Identifier{n.rawRecordGroupRoles}.Sanitize()
+	n.domainUsers = pgx.Identifier{n.rawDomainUsers}.Sanitize()
+	n.policyChanges = pgx.Identifier{n.rawPolicyChanges}.Sanitize()
 
 	return n, nil
 }
@@ -190,10 +207,21 @@ type Store struct {
 	sqlReadGrants          string
 	sqlReadMemberships     string
 
+	// sqlReadRolesAt, sqlReadGrantsAt and sqlReadMembershipsAt read the rows of one place
+	// (placeReads).
+	sqlReadRolesAt       string
+	sqlReadGrantsAt      string
+	sqlReadMembershipsAt string
+
 	// groups are the statements of the group tables (groups.go).
 	groups groupStatements
 	// recordRoles are the statements of the record tables (records.go).
 	recordRoles recordStatements
+	// domainUsers are the statements of the table of each domain's users
+	// (domainusers.go).
+	domainUsers domainUserStatements
+	// changes are the statements of the table of changes (policychanges.go).
+	changes changeStatements
 }
 
 // New creates a Store on the application's existing pool. It validates the
@@ -218,7 +246,7 @@ func New(pool *pgxpool.Pool, opts ...Option) (*Store, error) {
 		sqlRoleHasMembers:     fmt.Sprintf(`select exists(select 1 from %s where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3 and "Role" = $4 and %s)`, names.userRoles, standing("")),
 		sqlDeleteEndedMembers: fmt.Sprintf(`delete from %s where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3 and "Role" = $4 and %s`, names.userRoles, ended),
 		sqlHeldInDomain:       fmt.Sprintf(`select u."DomainId" from %s u where %s and %s order by u."DomainId" limit 1`, names.userRoles, readsEveryDomainRow(names.roles), standing("u.")),
-		sqlEndedInDomain:      fmt.Sprintf(`delete from %s u where %s and u.%s`, names.userRoles, readsEveryDomainRow(names.roles), ended),
+		sqlEndedInDomain:      fmt.Sprintf(`delete from %s u where %s and u.%s returning u."Kind", u."Axis", u."DomainId"`, names.userRoles, readsEveryDomainRow(names.roles), ended),
 		sqlRoleExists:         fmt.Sprintf(`select exists(select 1 from %s where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3 and "Role" = $4)`, names.roles),
 		sqlListRoles:          fmt.Sprintf(`select "Role", "Description" from %s where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3 order by "Role"`, names.roles),
 		sqlInsertUserRole: fmt.Sprintf(`insert into %s ("Kind", "Axis", "DomainId", "Role", "UserId", "StartsAt", "EndsAt", "Reason") values ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -240,8 +268,14 @@ on conflict ("Kind", "Axis", "DomainId", "Role", "UserId") do update set %s, "Re
 		sqlReadGrants:      fmt.Sprintf(`select "Kind", "Axis", "DomainId", "Role", "Permission", "Resource", "Field", "Condition" from %s`, names.roleGrants),
 		sqlReadMemberships: fmt.Sprintf(`select "Kind", "Axis", "DomainId", "UserId", "Role", "StartsAt", "EndsAt" from %s`, names.userRoles),
 
+		sqlReadRolesAt:       fmt.Sprintf(`select "Kind", "Axis", "DomainId", "Role" from %s %s`, names.roles, wherePlace),
+		sqlReadGrantsAt:      fmt.Sprintf(`select "Kind", "Axis", "DomainId", "Role", "Permission", "Resource", "Field", "Condition" from %s %s`, names.roleGrants, wherePlace),
+		sqlReadMembershipsAt: fmt.Sprintf(`select "Kind", "Axis", "DomainId", "UserId", "Role", "StartsAt", "EndsAt" from %s %s`, names.userRoles, wherePlace),
+
 		groups:      newGroupStatements(&names),
 		recordRoles: newRecordStatements(&names),
+		domainUsers: newDomainUserStatements(&names),
+		changes:     newChangeStatements(&names),
 	}, nil
 }
 
@@ -274,6 +308,9 @@ const (
 	// as it was.
 	replacePeriod = `"StartsAt" = excluded."StartsAt", "EndsAt" = excluded."EndsAt"`
 )
+
+// wherePlace is the condition of the rows of one place, held where their own columns say.
+const wherePlace = `where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3`
 
 // readsEveryDomainRow is the predicate of a holding, under the alias u, that reads the
 // every-domain row of the role $2: one held in one domain of the axis $1 that names the
@@ -349,7 +386,7 @@ func (s *Store) DDL() []string {
   FOREIGN KEY ("Kind", "Axis", "DomainId", "Role") REFERENCES %s ("Kind", "Axis", "DomainId", "Role") ON DELETE CASCADE,
   %s
 )`, n.roleGrants, n.roles, kindCheck(n.rawRoleGrants)),
-	}, slices.Concat(s.groupDDL(), s.recordDDL())...)
+	}, slices.Concat(s.groupDDL(), s.recordDDL(), s.domainUsersDDL(), s.policyChangesDDL())...)
 }
 
 // ReadPolicy reads roles, grants, memberships, the groups of people and the roles held
@@ -362,9 +399,23 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 
+	records, err := s.readPolicy(ctx, tx, s.wholeReads())
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, errors.Wrap(err, "pgx.Tx.Commit()")
+	}
+
+	return records, nil
+}
+
+// readPolicy runs the reads of the policy inside tx, the whole store's or one place's
+// (policyReads), and answers the rows they read.
+func (s *Store) readPolicy(ctx context.Context, tx pgx.Tx, reads *policyReads) (*policy.Records, error) {
 	records := &policy.Records{}
 
-	roleRows, err := tx.Query(ctx, s.sqlReadRoles)
+	roleRows, err := tx.Query(ctx, reads.roles.sql, reads.roles.args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "pgx.Tx.Query() roles")
 	}
@@ -386,7 +437,7 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 		return nil, errors.Wrap(err, "pgx.CollectRows() roles")
 	}
 
-	grantRows, err := tx.Query(ctx, s.sqlReadGrants)
+	grantRows, err := tx.Query(ctx, reads.grants.sql, reads.grants.args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "pgx.Tx.Query() grants")
 	}
@@ -409,7 +460,7 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 		return nil, errors.Wrap(err, "pgx.CollectRows() grants")
 	}
 
-	memberRows, err := tx.Query(ctx, s.sqlReadMemberships)
+	memberRows, err := tx.Query(ctx, reads.memberships.sql, reads.memberships.args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "pgx.Tx.Query() memberships")
 	}
@@ -433,15 +484,11 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "pgx.CollectRows() memberships")
 	}
-	if err := s.readGroups(ctx, tx, records); err != nil {
+	if err := s.readGroups(ctx, tx, reads, records); err != nil {
 		return nil, err
 	}
-	if err := s.readRecords(ctx, tx, records); err != nil {
+	if err := s.readRecords(ctx, tx, reads, records); err != nil {
 		return nil, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, errors.Wrap(err, "pgx.Tx.Commit()")
 	}
 
 	return records, nil
@@ -451,8 +498,9 @@ func (s *Store) ReadPolicy(ctx context.Context) (*policy.Records, error) {
 // membership is added where the user does not hold the role, and given the new
 // period and the new reason where they do, an empty reason as none. The role
 // is named by name alone: no role row is required, since the release's default
-// roles have none. A record of the act is written with the membership, in one
-// transaction (writeUnder); with none it is one statement.
+// roles have none. The membership's row of the table of each domain's users, the
+// record of the act and the changed row of scope are written with it, in one transaction
+// (writeUnder).
 func (s *Store) InsertUserRole(
 	ctx context.Context, scope accesstypes.PolicyScope, user accesstypes.User, role accesstypes.Role, period accesstypes.Period, reason string, record *auditlog.Record,
 ) error {
@@ -461,14 +509,9 @@ func (s *Store) InsertUserRole(
 	if reason != "" {
 		why = &reason
 	}
-	if s.records(record) {
-		return s.writeUnder(ctx, "assign user role", s.sqlInsertUserRole, []any{kind, axis, domain, role, user, period.StartPtr(), period.EndPtr(), why}, record)
-	}
-	if _, err := s.pool.Exec(ctx, s.sqlInsertUserRole, kind, axis, domain, role, user, period.StartPtr(), period.EndPtr(), why); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() assign user role")
-	}
 
-	return nil
+	return s.writeUnder(ctx, "assign user role", s.sqlInsertUserRole, []any{kind, axis, domain, role, user, period.StartPtr(), period.EndPtr(), why},
+		rowsOf(ownDomainUser(scope, user, role, period)), s.policyChangedStatements(scope), record)
 }
 
 // InsertCustomUserRole writes what InsertUserRole writes, only while the roles table
@@ -484,7 +527,8 @@ func (s *Store) InsertCustomUserRole(
 		why = &reason
 	}
 
-	return s.writeUnder(ctx, "assign user role", s.sqlInsertUserRole, []any{kind, axis, domain, role, user, period.StartPtr(), period.EndPtr(), why}, record, s.customRole(scope, role))
+	return s.writeUnder(ctx, "assign user role", s.sqlInsertUserRole, []any{kind, axis, domain, role, user, period.StartPtr(), period.EndPtr(), why},
+		rowsOf(ownDomainUser(scope, user, role, period)), s.policyChangedStatements(scope), record, s.customRole(scope, role))
 }
 
 // parent is the row, or the rows, a write stands on: the statement that reads them for
@@ -531,9 +575,11 @@ func (s *Store) ownRole(scope accesstypes.PolicyScope, role accesstypes.Role) pa
 // writes nothing and answers that parent's error. A deletion of a parent locks its row
 // for update before it looks for what stands on it, so the two take turns: the deletion
 // that comes second reads the row written and refuses, and the write that comes second
-// reads no row. The record of the act, nil for none, is written after the row, in the
-// same transaction (writeRecord).
-func (s *Store) writeUnder(ctx context.Context, what, insert string, args []any, record *auditlog.Record, parents ...parent) error {
+// reads no row. The rows of the table of each domain's users that rows answers after the
+// insert (nil for none) are written next, each with its period, the record of the act,
+// nil for none, after them (writeRecord), and the changed rows last, in the same
+// transaction.
+func (s *Store) writeUnder(ctx context.Context, what, insert string, args []any, rows domainUsersFor, changed []statement, record *auditlog.Record, parents ...parent) error {
 	// Read committed whatever the database's default, as InsertRole: the read of a
 	// parent that waited on a deletion reads what the deletion committed.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -550,7 +596,19 @@ func (s *Store) writeUnder(ctx context.Context, what, insert string, args []any,
 	if _, err := tx.Exec(ctx, insert, args...); err != nil {
 		return errors.Wrapf(err, "pgx.Tx.Exec() %s", what)
 	}
+	if rows != nil {
+		users, err := rows(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := s.writeDomainUsers(ctx, tx, users); err != nil {
+			return err
+		}
+	}
 	if err := s.writeRecord(ctx, tx, record); err != nil {
+		return err
+	}
+	if err := execAll(ctx, tx, what, changed); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -604,18 +662,17 @@ func shareParents(ctx context.Context, tx pgx.Tx, parents []parent) error {
 	return nil
 }
 
-// DeleteUserRole removes one user-role membership; removing an absent
+// DeleteUserRole removes one user-role membership, with its row of the table of each
+// domain's users and the changed row of scope, in one transaction; removing an absent
 // membership is a no-op. A record of the act is written in the removal's transaction,
-// after a delete that removed a row: a membership that is not there is removed by
-// nobody, and no record is written. With no record it is one statement.
+// after a delete that removed a row: a membership that is not there is removed by nobody,
+// and no record is written.
 func (s *Store) DeleteUserRole(ctx context.Context, scope accesstypes.PolicyScope, user accesstypes.User, role accesstypes.Role, record *auditlog.Record) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
+	rows := ownDomainUser(scope, user, role, accesstypes.Period{})
 	if !s.records(record) {
-		if _, err := s.pool.Exec(ctx, s.sqlDeleteUserRole, kind, axis, domain, role, user); err != nil {
-			return errors.Wrap(err, "pgxpool.Pool.Exec() delete user role")
-		}
-
-		return nil
+		return s.inOneTransaction(ctx, "delete user role",
+			slices.Concat([]statement{{sql: s.sqlDeleteUserRole, args: []any{kind, axis, domain, role, user}}}, s.domainUserDeletes(rows), s.policyChangedStatements(scope))...)
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -631,7 +688,13 @@ func (s *Store) DeleteUserRole(ctx context.Context, scope accesstypes.PolicyScop
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	if err := s.deleteDomainUsers(ctx, tx, rows); err != nil {
+		return err
+	}
 	if err := s.writeRecord(ctx, tx, record); err != nil {
+		return err
+	}
+	if err := execAll(ctx, tx, "delete user role", s.policyChangedStatements(scope)); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -743,7 +806,7 @@ func (s *Store) ListRoleUsers(ctx context.Context, scope accesstypes.PolicyScope
 // the roles the name is held to and the insert are one transaction, which first
 // takes an advisory lock keyed by the roles table and the folded name: two
 // inserts of names alike but for case, in whatever scope, take turns, and the
-// second reads the first's row.
+// second reads the first's row. A role inserted writes the changed row of scope.
 func (s *Store) InsertRole(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role, description string) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 	// Read committed whatever the database's default: each statement reads what
@@ -772,6 +835,9 @@ func (s *Store) InsertRole(ctx context.Context, scope accesstypes.PolicyScope, r
 	}
 	if _, err := tx.Exec(ctx, s.sqlInsertRole, kind, axis, domain, role, description); err != nil {
 		return errors.Wrap(err, "pgx.Tx.Exec() insert role")
+	}
+	if err := execAll(ctx, tx, "insert role", s.policyChangedStatements(scope)); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return errors.Wrap(err, "pgx.Tx.Commit() insert role")
@@ -838,14 +904,17 @@ func (s *Store) ListRoles(ctx context.Context, scope accesstypes.PolicyScope) ([
 // delete, and so does a group that holds the role there, now or for a period
 // that has not begun: each is checked in the delete's own transaction, since
 // nothing in the schema ties a membership or a group's role to a role row. The
-// ended ones, a person's and a group's, go with the role. The transaction first
+// ended ones, a person's and a group's, go with the role, and so do their rows of
+// the table of each domain's users, which have ended with them. The transaction first
 // locks the role's row for update, which a holding of the role written by the
 // store, or by a transaction that reads the row for key share, waits on and holds
 // a lock against: of such a holding and the delete at the same moment, the checks
 // read the holding and refuse, or the holding finds the row gone. Before it
 // removes a group's ended roles it reads the rows of the groups that hold them for
 // key share, as a write under a group does, so it takes its turn with a DeleteGroup
-// of one of them.
+// of one of them. A role deleted writes the changed row of scope and, for a role held in
+// every domain, of each domain whose ended holdings went with it, as the deletes of those
+// return them.
 func (s *Store) DeleteRole(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role) (bool, error) {
 	kind, axis, domain := policy.ScopeColumns(scope)
 	// Read committed whatever the database's default, as InsertRole: the checks after
@@ -905,12 +974,21 @@ func (s *Store) DeleteRole(ctx context.Context, scope accesstypes.PolicyScope, r
 		if _, err := tx.Exec(ctx, s.groups.deleteEndedOf, kind, axis, domain, role); err != nil {
 			return false, errors.Wrap(err, "pgx.Tx.Exec() ended group roles")
 		}
+		if _, err := tx.Exec(ctx, s.domainUsers.deleteEnded, kind, axis, domain, role); err != nil {
+			return false, errors.Wrap(err, "pgx.Tx.Exec() ended domain users")
+		}
+		changed := []accesstypes.PolicyScope{scope}
 		if scope.IsEveryDomain() {
-			for _, sql := range []string{s.sqlEndedInDomain, s.groups.endedInDomain} {
-				if _, err := tx.Exec(ctx, sql, axis, role); err != nil {
-					return false, errors.Wrap(err, "pgx.Tx.Exec() ended holdings in one domain")
+			for _, sql := range []string{s.sqlEndedInDomain, s.groups.endedInDomain, s.domainUsers.endedInDomain} {
+				places, err := placesDeleted(ctx, tx, sql, axis, role)
+				if err != nil {
+					return false, errors.Wrap(err, "ended holdings in one domain")
 				}
+				changed = append(changed, places...)
 			}
+		}
+		if err := execAll(ctx, tx, "delete role", s.policyChangedStatements(changed...)); err != nil {
+			return false, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -977,7 +1055,7 @@ func (s *Store) InsertGrants(ctx context.Context, scope accesstypes.PolicyScope,
 // idempotent. Where there are additions, the transaction first reads the (scope,
 // role) parent row for key share, as writeUnder reads a parent, and where it is not
 // there wraps policy.ErrNoRole and writes nothing; the change then goes as one
-// batched round trip.
+// batched round trip, the changed row of scope last.
 func (s *Store) ChangeGrants(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role, removals, additions []policy.RoleGrant) error {
 	if len(removals) == 0 && len(additions) == 0 {
 		return nil
@@ -990,6 +1068,9 @@ func (s *Store) ChangeGrants(ctx context.Context, scope accesstypes.PolicyScope,
 	}
 	for _, g := range additions {
 		batch.Queue(s.sqlInsertGrant, kind, axis, domain, role, g.Perm, g.Resource, g.Field, g.Condition)
+	}
+	for _, st := range s.policyChangedStatements(scope) {
+		batch.Queue(st.sql, st.args...)
 	}
 
 	// Read committed whatever the database's default, as writeUnder.
@@ -1024,25 +1105,23 @@ func (s *Store) ChangeGrants(ctx context.Context, scope accesstypes.PolicyScope,
 	return nil
 }
 
-// DeleteGrant removes one grant row; removing an absent grant is a no-op.
+// DeleteGrant removes one grant row, with the changed row of scope, in one transaction;
+// removing an absent grant is a no-op.
 func (s *Store) DeleteGrant(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role, perm accesstypes.Permission, resource, field, condition string) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
-	if _, err := s.pool.Exec(ctx, s.sqlDeleteGrant, kind, axis, domain, role, perm, resource, field, condition); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete grant")
-	}
 
-	return nil
+	return s.inOneTransaction(ctx, "delete grant",
+		append([]statement{{sql: s.sqlDeleteGrant, args: []any{kind, axis, domain, role, perm, resource, field, condition}}}, s.policyChangedStatements(scope)...)...)
 }
 
 // DeleteGrants removes every condition's row for the (permission, resource,
-// field); removing absent rows is a no-op.
+// field), with the changed row of scope, in one transaction; removing absent rows is a
+// no-op.
 func (s *Store) DeleteGrants(ctx context.Context, scope accesstypes.PolicyScope, role accesstypes.Role, perm accesstypes.Permission, resource, field string) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
-	if _, err := s.pool.Exec(ctx, s.sqlDeleteGrants, kind, axis, domain, role, perm, resource, field); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete grants")
-	}
 
-	return nil
+	return s.inOneTransaction(ctx, "delete grants",
+		append([]statement{{sql: s.sqlDeleteGrants, args: []any{kind, axis, domain, role, perm, resource, field}}}, s.policyChangedStatements(scope)...)...)
 }
 
 // ListRoleGrants returns the role's grant rows in scope, sorted.

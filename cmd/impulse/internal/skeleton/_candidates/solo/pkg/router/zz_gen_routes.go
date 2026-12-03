@@ -30,6 +30,7 @@ const (
 	StaffListedGroupID          httpio.ParamType = "staffListedGroupID"
 	StaffListedMailLinkID       httpio.ParamType = "staffListedMailLinkID"
 	StaffListedSessionID        httpio.ParamType = "staffListedSessionID"
+	StaffListedTokenID          httpio.ParamType = "staffListedTokenID"
 	StaffListedUserID           httpio.ParamType = "staffListedUserID"
 	StaffSessionID              httpio.ParamType = "staffSessionID"
 	StaffSessionIdentityID      httpio.ParamType = "staffSessionIdentityID"
@@ -112,6 +113,8 @@ type GeneratedHandlers interface {
 
 	RevokeStaffSessionToken() http.HandlerFunc
 
+	RevokeStaffUserTokens() http.HandlerFunc
+
 	RevokeStaffUserTrustedDevices() http.HandlerFunc
 
 	SendStaffUserPasswordResetLink() http.HandlerFunc
@@ -157,6 +160,9 @@ type GeneratedHandlers interface {
 	StaffListedSession() http.HandlerFunc
 
 	StaffListedSignInAttempts() http.HandlerFunc
+
+	StaffListedTokens() http.HandlerFunc
+	StaffListedToken() http.HandlerFunc
 
 	StaffListedUsers() http.HandlerFunc
 	StaffListedUser() http.HandlerFunc
@@ -306,6 +312,8 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 
 	asked.Post("/api/revoke-staff-session-token", h.RevokeStaffSessionToken())
 
+	asked.Post("/api/revoke-staff-user-tokens", h.RevokeStaffUserTokens())
+
 	asked.Post("/api/revoke-staff-user-trusted-devices", h.RevokeStaffUserTrustedDevices())
 
 	asked.Post("/api/send-staff-user-password-reset-link", h.SendStaffUserPasswordResetLink())
@@ -393,6 +401,14 @@ func generatedRoutes(r chi.Router, h GeneratedHandlers) {
 	staffListedSignInAttemptsHandler := h.StaffListedSignInAttempts()
 	bounded.Get("/api/staff-listed-sign-in-attempts", staffListedSignInAttemptsHandler)
 	bounded.Post("/api/staff-listed-sign-in-attempts", staffListedSignInAttemptsHandler)
+
+	staffListedTokensHandler := h.StaffListedTokens()
+	bounded.Get("/api/staff-listed-tokens", staffListedTokensHandler)
+	bounded.Post("/api/staff-listed-tokens", staffListedTokensHandler)
+
+	staffListedTokenHandler := h.StaffListedToken()
+	bounded.Get("/api/staff-listed-tokens/{staffListedTokenID}", staffListedTokenHandler)
+	bounded.Post("/api/staff-listed-tokens/{staffListedTokenID}", staffListedTokenHandler)
 
 	staffListedUsersHandler := h.StaffListedUsers()
 	bounded.Get("/api/staff-listed-users", staffListedUsersHandler)

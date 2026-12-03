@@ -167,12 +167,12 @@ func WithNamedFileStore[S NamedStore](store FileStore) ClientOption {
 
 // WithDeleteRemoveTime sets how long one remove of a delete that takes the rows under its
 // record may run before it stops taking rows, commits what it has and answers that there
-// is more to do (DeleteLeft). A remove also stops at Spanner's limit of mutations in a
-// commit (DeleteMutationLimit); whichever comes first ends it. A remove whose time has
-// passed before it reaches its first row takes the whole of the first page of rows it
-// reads, as many rows of one kind as the commit has room for, so that it does not take
-// one row a request: it runs past the limit by its reads and that page. Without the
-// option a remove runs for DefaultDeleteRemoveTime. A limit below zero is none: the mutations
+// is more to do (DeleteLeft). A remove also stops at the most mutations a remove takes
+// (DeleteRemoveSize); whichever comes first ends it. A remove whose time has passed
+// before it reaches its first row takes the whole of the first page of rows it reads, as
+// many rows of one kind as the commit has room for, so that it does not take one row a
+// request: it runs past the limit by its reads and that page. Without the option a remove
+// runs for DefaultDeleteRemoveTime. A limit below zero is none: the mutations
 // alone end a remove. Set it under the time the deployment gives one request, or a large
 // delete is cut off before its remove commits and starts again from nothing.
 func WithDeleteRemoveTime(limit time.Duration) ClientOption {

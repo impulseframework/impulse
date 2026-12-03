@@ -19,17 +19,33 @@ import (
 
 // TenantDeleteCosts is what the delete of one row of each of an auth's tables costs in a
 // commit, in mutations, as resource.DeleteCost counts one (Store.DeleteCosts). A table
-// the schema does not hold costs nothing: no row of it is deleted.
+// the schema does not hold costs nothing: no row of it is deleted. The delete of a
+// permission row (a membership, a group, a place in a group, a group's role, a custom role,
+// a role on a record) counts with it the write of its place's row of the table of changes,
+// which the store writes beside it.
 type TenantDeleteCosts struct {
-	// Membership is a row of the memberships table.
+	// Membership is a row of the memberships table, with the person's row of the table
+	// of each domain's users the store removes with it.
 	Membership int
-	// Group, GroupMember and GroupRole are a row of each of the group tables.
+	// Group, GroupMember and GroupRole are a row of each of the group tables. GroupMember
+	// counts with the place the person's row of the table of each domain's users the store
+	// removes with it, the one row a place in one of the tenant's own groups writes.
 	Group       int
 	GroupMember int
 	GroupRole   int
+	// DomainUser is a row of the table of each domain's users. A role a group kept for the
+	// whole application holds in a tenant takes one with it for each of the group's members.
+	DomainUser int
+	// PolicyChange is the write of one place's row of the table of changes, counted as an
+	// update of its ChangedAt is. The cost of each permission row here holds one
+	// (Membership, Group, GroupMember, GroupRole, RecordMembership, RecordGroupRole, Role);
+	// a group's own delete leaves room for one for each place the group has a row in
+	// (GroupStore.DeleteGroup).
+	PolicyChange int
 	// RecordMembership and RecordGroupRole are a row of each of the tables of the roles
 	// held on one record, a person's and a group's, with the change record its removal
-	// writes.
+	// writes; a person's, with their row of the table of each domain's users the store
+	// removes with it too.
 	RecordMembership int
 	RecordGroupRole  int
 	// Role is a row of the roles table, a custom role. Its grants go by the database's
@@ -81,11 +97,15 @@ type HeldRecord struct {
 }
 
 // TenantKinds answers what the auth holds for a tenant as kinds of the tenant's delete
-// (resource.TakenKind): the accounts that are the tenant's alone, the roles held in it,
-// the roles held on its records, its groups, its custom roles and its invitations that
-// still stand. The generated delete of the tenant record hands them to the delete, which
-// counts them in its question, asks them before anything goes, and takes them in its
-// rounds after the application's own rows. An account is the tenant's alone where
+// (resource.TakenKind): the rows of the tables whose rows each belong to one account that
+// the accounts that are the tenant's alone hold, by kind (Store.AccountOwnRows), then the
+// accounts that are the tenant's alone, the roles held in it, the roles held on its
+// records, its groups, its custom roles and its invitations that still stand. The accounts
+// that belong to it alone take their rows of the tables whose rows each belong to one
+// account with them: the question counts those rows by kind, and they go after the
+// application's rows under the tenant and before the accounts. The generated delete of the
+// tenant record hands the kinds to the delete, which counts them in its question, asks them
+// before anything goes, and takes them in its rounds after the application's own rows. An account is the tenant's alone where
 // everything it holds is in the tenant, a role on one of its records among it, or the
 // tenant's directory manages it and it holds nothing elsewhere; a person who holds
 // anything elsewhere, a role on another tenant's record among it, or whom another
@@ -97,23 +117,26 @@ type HeldRecord struct {
 // not fit. A kind that changed who holds what has the permission engine told once the
 // transaction commits.
 func (m *Manager) TenantKinds(domain accesstypes.Domain) []resource.TakenKind {
-	held := &tenantHeld{manager: m, domain: domain}
+	held := &tenantHeld{manager: m, domain: domain, asked: nil, answer: nil}
 
-	return []resource.TakenKind{
+	return slices.Concat(m.store.AccountOwnRows(held.aloneKeys), []resource.TakenKind{
 		&tenantAccounts{held},
 		&tenantRolesHeld{held},
 		&tenantRecordRoles{held},
 		&tenantGroups{held},
 		&tenantCustomRoles{held},
 		&tenantInvitations{held},
-	}
+	})
 }
 
-// tenantHeld is the tenant whose delete the kinds take part in, and the manager whose
-// store holds the auth's rows of it.
+// tenantHeld is the tenant whose delete the kinds take part in, the manager whose store
+// holds the auth's rows of it, and the accounts that are the tenant's alone (answer) as
+// the transaction last asked (asked) read them (accounts).
 type tenantHeld struct {
 	manager *Manager
 	domain  accesstypes.Domain
+	asked   resource.ReadWriteTransaction
+	answer  []tenantAccount
 }
 
 // inTenant reports whether a membership is held in the tenant itself: a membership held
@@ -155,8 +178,14 @@ type tenantAccount struct {
 // on one of its records, and whom no other tenant's directory signs in. A person who
 // holds a role for the whole application, in every tenant, in another tenant or on
 // another tenant's record stays, and so does an id that is no account's. The people and
-// what they hold are read once for the tenant (Store.TenantHoldings) and decided here.
+// what they hold are read once for the tenant (Store.TenantHoldings) and decided here, and
+// the answer is kept for the transaction it was read on: asked again on it, the accounts
+// answer it again, read nothing; a retried save runs on a new transaction, which reads them
+// anew.
 func (h *tenantHeld) accounts(ctx context.Context, txn resource.ReadWriteTransaction) ([]tenantAccount, error) {
+	if h.asked != nil && h.asked == txn {
+		return h.answer, nil
+	}
 	store := h.manager.store
 	people, err := store.TenantHoldings(ctx, txn, h.domain)
 	if err != nil {
@@ -177,8 +206,25 @@ func (h *tenantHeld) accounts(ctx context.Context, txn resource.ReadWriteTransac
 			})
 		}
 	}
+	h.asked, h.answer = txn, accounts
 
 	return accounts, nil
+}
+
+// aloneKeys are the ids, as text, of the accounts that are the tenant's alone (accounts):
+// the accounts whose rows of the tables whose rows each belong to one account go with the
+// tenant (Store.AccountOwnRows).
+func (h *tenantHeld) aloneKeys(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error) {
+	accounts, err := h.accounts(ctx, txn)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(accounts))
+	for i := range accounts {
+		keys = append(keys, accounts[i].id.String())
+	}
+
+	return keys, nil
 }
 
 // alone reports whether the person's account is the tenant's alone (accounts), from what
@@ -307,22 +353,31 @@ func (k *tenantAccounts) Take(ctx context.Context, txn resource.ReadWriteTransac
 // holds, what the database removes with the row, and the row of the audit log that
 // records its delete (auditRecordMutations). It reads nothing: the account carries it.
 func (k *tenantAccounts) cost(ctx context.Context, account *tenantAccount, costs *TenantDeleteCosts) (int, error) {
-	ended := 0
-	for i := range account.endings {
-		if account.endings[i].session {
-			ended += costs.SessionEnd
-		}
-		if account.endings[i].record {
-			ended += costs.ImpersonationEnd
-		}
-	}
 	audit, err := auditRecordMutations(k.deleted(ctx, account))
 	if err != nil {
 		return 0, err
 	}
 
 	return len(account.memberships)*costs.Membership + len(account.places)*costs.GroupMember +
-		len(account.links)*costs.Identity + costs.User + ended + account.withUser + audit, nil
+		len(account.links)*costs.Identity + costs.User + endingMutations(account.endings, costs) + account.withUser + audit, nil
+}
+
+// endingMutations is what ending a person's sessions costs in a commit: each session that
+// stands (SessionEnd) and each impersonation record that stands (ImpersonationEnd), as
+// endSessions writes them. An account's delete with its tenant (tenantAccounts.cost) and
+// on its own (Manager.accountRoom) both count the endings by it.
+func endingMutations(endings []sessionEnding, costs *TenantDeleteCosts) int {
+	ended := 0
+	for i := range endings {
+		if endings[i].session {
+			ended += costs.SessionEnd
+		}
+		if endings[i].record {
+			ended += costs.ImpersonationEnd
+		}
+	}
+
+	return ended
 }
 
 // take buffers the delete of the account and of what it holds in the tenant, and the row
@@ -429,7 +484,8 @@ func (k *tenantRolesHeld) Check(context.Context, resource.ReadWriteTransaction) 
 
 // Take takes the memberships, then the groups' roles, while the next one's cost fits the
 // budget and the remove has time (resource.DeleteRemoveOver, asked once a row is taken): one
-// row of its table each.
+// row of its table each, and for a group's role the row of the table of each domain's users
+// it wrote for each of the group's members (groupRoleCost).
 func (k *tenantRolesHeld) Take(ctx context.Context, txn resource.ReadWriteTransaction, budget int, _ ...eventsource.EventSource) (rows int64, mutations int, more bool, err error) {
 	held, roles, err := k.rolesHeld(ctx, txn)
 	if err != nil {
@@ -448,17 +504,40 @@ func (k *tenantRolesHeld) Take(ctx context.Context, txn resource.ReadWriteTransa
 		mutations += costs.Membership
 	}
 	for i := range roles {
-		if mutations+costs.GroupRole > budget || (rows > 0 && resource.DeleteRemoveOver(ctx)) {
+		if rows > 0 && resource.DeleteRemoveOver(ctx) {
+			return rows, mutations, true, k.policyChanged(txn, rows)
+		}
+		cost, err := k.groupRoleCost(ctx, txn, &roles[i], &costs)
+		if err != nil {
+			return rows, mutations, false, err
+		}
+		if mutations+cost > budget {
 			return rows, mutations, true, k.policyChanged(txn, rows)
 		}
 		if err := store.DeleteGroupRole(ctx, txn, &roles[i]); err != nil {
 			return rows, mutations, false, errors.Wrap(err, "identity.Store.DeleteGroupRole()")
 		}
 		rows++
-		mutations += costs.GroupRole
+		mutations += cost
 	}
 
 	return rows, mutations, false, k.policyChanged(txn, rows)
+}
+
+// groupRoleCost is what taking a role a group kept for the whole application holds in the
+// tenant costs: the role's row, and a row of the table of each domain's users for each of
+// the group's members, which the store's delete of the role takes with it.
+func (k *tenantRolesHeld) groupRoleCost(ctx context.Context, txn resource.ReadWriteTransaction, key *access.GroupRoleKey, costs *TenantDeleteCosts) (int, error) {
+	id, err := impulse.UUIDFromString(string(key.Group))
+	if err != nil {
+		return 0, errors.Wrap(err, "impulse.UUIDFromString()")
+	}
+	members, err := k.manager.store.GroupMembers(ctx, txn, id)
+	if err != nil {
+		return 0, errors.Wrap(err, "identity.Store.GroupMembers()")
+	}
+
+	return costs.GroupRole + len(members)*costs.DomainUser, nil
 }
 
 // tenantRecordRoles is the kind of the roles held on the tenant's records: every role a

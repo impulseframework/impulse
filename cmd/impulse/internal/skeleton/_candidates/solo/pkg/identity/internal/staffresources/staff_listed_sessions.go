@@ -45,7 +45,7 @@ type (
 		//
 		// @enumerate(StaffListedUsers)
 		UserID          *impulse.UUID `spanner:"UserId"          index:"true"`
-		Username        string        `spanner:"Username"        index:"true"`
+		Username        string        `spanner:"Username"        index:"true" conditions:"pii"`
 		Name            *string       `spanner:"Name"`
 		Expired         bool          `spanner:"Expired"         index:"true"`
 		Live            bool          `spanner:"Live"            index:"true"`
@@ -59,8 +59,8 @@ type (
 )
 
 // staffListedSessionQuery selects the sessions, each with whether it is live,
-// written once in the inner query, and its state, which reads it. The timeout is read
-// as @sessionTimeoutMilliseconds, in milliseconds.
+// written in the inner query, and its state, which writes the same rule again over the
+// session's columns. The timeout is read as @sessionTimeoutMilliseconds, in milliseconds.
 const staffListedSessionQuery = `
 SELECT
   ls.Id AS Id,
@@ -69,7 +69,8 @@ SELECT
   NULLIF(u.Name, '') AS Name,
   ls.Expired AS Expired,
   ls.Live AS Live,
-  CASE WHEN ls.Live THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
+  CASE WHEN (NOT ls.Expired
+      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
   (SELECT CASE e.Method
       WHEN 'password' THEN 'Password'
       WHEN 'impersonation' THEN 'Viewing as someone else'

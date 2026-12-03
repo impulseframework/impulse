@@ -37,12 +37,12 @@ type (
 		// @domain
 		DomainID    string       `spanner:"DomainId"    index:"true"`
 		UserID      impulse.UUID `spanner:"UserId"      index:"true"`
-		Username    string       `spanner:"Username"    index:"true"`
+		Username    string       `spanner:"Username"    index:"true"     conditions:"pii"`
 		Method      string       `spanner:"Method"      index:"true"`
 		Connection  string       `spanner:"Connection"`
 		Subject     string       `spanner:"Subject"`
 		Tenant      *string      `spanner:"Tenant"`
-		EmailAtLink *string      `spanner:"EmailAtLink"`
+		EmailAtLink *string      `spanner:"EmailAtLink" conditions:"pii"`
 		CreatedAt   time.Time    `spanner:"CreatedAt"   index:"true"`
 		LastUsedAt  time.Time    `spanner:"LastUsedAt"`
 		// @attribute(heldElsewhere)
@@ -80,21 +80,21 @@ SELECT
   i.CreatedAt AS CreatedAt,
   i.LastUsedAt AS LastUsedAt,
   (EXISTS (
-    SELECT 1 FROM MembersUserRoles@{FORCE_INDEX=MembersUserRolesByUserId} o
+    SELECT 1 FROM MembersUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'every' AND o.Axis = ''
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   ) OR EXISTS (
-    SELECT 1 FROM MembersUserRoles@{FORCE_INDEX=MembersUserRolesByUserId} o
+    SELECT 1 FROM MembersUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId != t.DomainId
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   )) AS HeldElsewhere,
   EXISTS (
-    SELECT 1 FROM MembersUserRoles@{FORCE_INDEX=MembersUserRolesByUserId} g
+    SELECT 1 FROM MembersUserRoles g
     WHERE g.UserId = u.Id AND g.Kind = 'global'
       AND (g.EndsAt IS NULL OR g.EndsAt > CURRENT_TIMESTAMP())
   ) AS HeldGlobally,
   (EXISTS (
-    SELECT 1 FROM MembersUserRoles@{FORCE_INDEX=MembersUserRolesByUserId} o
+    SELECT 1 FROM MembersUserRoles o
     WHERE o.UserId = u.Id AND o.Kind = 'domain' AND o.Axis = '' AND o.DomainId = t.DomainId
       AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
   )) AS HeldHere,
@@ -113,16 +113,15 @@ SELECT
     )
   ) AS ThroughAnother
 FROM (
-  SELECT m.DomainId AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles m
-  WHERE m.Kind = 'domain' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT p.DomainId AS DomainId, p.UserId AS UserId
+  FROM MembersDomainUsers p
+  WHERE p.Kind = 'domain' AND p.Axis = '' AND (p.StartsAt IS NULL OR p.StartsAt <= CURRENT_TIMESTAMP()) AND (p.EndsAt IS NULL OR p.EndsAt > CURRENT_TIMESTAMP())
   UNION DISTINCT
-  SELECT s.Id AS DomainId, m.UserId AS UserId
-  FROM MembersUserRoles@{FORCE_INDEX=_BASE_TABLE} m
-  CROSS JOIN Sectors s
-  WHERE m.Kind = 'every' AND m.Axis = ''
-    AND (m.StartsAt IS NULL OR m.StartsAt <= CURRENT_TIMESTAMP()) AND (m.EndsAt IS NULL OR m.EndsAt > CURRENT_TIMESTAMP())
+  SELECT s.Id AS DomainId, eu AS UserId
+  FROM Sectors s, UNNEST(ARRAY(
+    SELECT e.UserId FROM MembersDomainUsers e
+    WHERE e.Kind = 'every' AND e.Axis = '' AND (e.StartsAt IS NULL OR e.StartsAt <= CURRENT_TIMESTAMP()) AND (e.EndsAt IS NULL OR e.EndsAt > CURRENT_TIMESTAMP())
+  )) AS eu
   UNION DISTINCT
   SELECT dr.SectorId AS DomainId, du AS UserId
   FROM SectorDirectories dr, UNNEST(ARRAY(

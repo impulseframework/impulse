@@ -18,6 +18,17 @@ func standingSQL(alias string) string {
 	return "(" + alias + ".EndsAt IS NULL OR " + alias + ".EndsAt > CURRENT_TIMESTAMP())"
 }
 
+// tenantPeopleSQL is what a tenant's list of its people and its list of names select the
+// people from, for the auth's prefix, where the fixture's tenant record is the ship: the
+// table of each domain's users, a row of one tenant for that tenant and a row of every
+// tenant for each ship, read beside it, each counting inside its period.
+func tenantPeopleSQL(prefix string) string {
+	return "FROM (\n  SELECT p.DomainId AS DomainId, p.UserId AS UserId\n  FROM " + prefix + "DomainUsers p\n" +
+		"  WHERE p.Kind = 'domain' AND p.Axis = '' AND " + countingSQL("p") + "\n  UNION DISTINCT\n" +
+		"  SELECT s.Id AS DomainId, eu AS UserId\n  FROM Ships s, UNNEST(ARRAY(\n    SELECT e.UserId FROM " + prefix + "DomainUsers e\n" +
+		"    WHERE e.Kind = 'every' AND e.Axis = '' AND " + countingSQL("e") + "\n  )) AS eu"
+}
+
 // requireLines fails for each line a file of the fixture's tree lacks.
 func requireLines(t *testing.T, files map[string][]string) {
 	t.Helper()
@@ -42,6 +53,10 @@ func requireLines(t *testing.T, files map[string][]string) {
 // the period and leave out a row that has ended. An auth whose directory writes its
 // roles gives none by hand: it has no method that takes a period and no hook.
 func Test_prepareIdentity_periods(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -138,6 +153,10 @@ func Test_prepareIdentity_periods(t *testing.T) {
 // its period putting nobody there; the two facts about a person read what has not
 // ended; and its lists of roles carry the period and leave out a row that has ended.
 func Test_prepareIdentity_periods_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -155,12 +174,10 @@ func Test_prepareIdentity_periods_tenant(t *testing.T) {
 		"crewidentity/add_crew_ship_group_member.go": {"\tStartsAt *time.Time\n", "\tEndsAt *time.Time\n}", requestPeriod, "tenant.AddGroupMemberFor(ctx, txn, m.GroupID, m.UserID, period)"},
 		"crewidentity/give_crew_ship_group_role.go":  {"\tStartsAt *time.Time\n", "\tEndsAt *time.Time\n}", requestPeriod, "tenant.GiveGroupRoleFor(ctx, txn, m.GroupID, accesstypes.Role(m.Role), period)"},
 		"internal/crewresources/crew_ship_users.go": {
-			// Who holds a role of their own in the tenant, or in every tenant, now.
-			"FROM CrewUserRoles m\n  WHERE m.Kind = 'domain' AND m.Axis = ''\n    AND " + countingSQL("m") + "\n  UNION DISTINCT",
-			"CROSS JOIN Ships s\n  WHERE m.Kind = 'every' AND m.Axis = ''\n    AND " + countingSQL("m") + "\n  UNION DISTINCT",
-			// Who a group puts there now: the place counts, and so does the group's role.
-			"WHERE g.Kind = 'domain' AND g.Axis = ''\n    AND " + countingSQL("gm") + "\n  UNION DISTINCT",
-			"AND r.Role != 'SuperAdministrator'\n    AND " + countingSQL("r") + "\n    AND " + countingSQL("gm") + "\n  UNION DISTINCT",
+			// Who holds something in the tenant, or in every tenant, now: a role of their
+			// own, a place in a group or the group's role, each a row of the table of each
+			// domain's users that counts inside its period alone.
+			tenantPeopleSQL("Crew") + "\n) t\n",
 			// The facts read what has not ended: a role that will count is one held there.
 			"WHERE g.UserId = u.Id AND g.Kind = 'global'\n      AND " + standingSQL("g") + "\n  )",
 		},
@@ -195,6 +212,10 @@ func Test_prepareIdentity_periods_tenant(t *testing.T) {
 // group tables: its memberships carry a period, and it answers that no place and no
 // group's role has one.
 func Test_prepareIdentity_periods_absent(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

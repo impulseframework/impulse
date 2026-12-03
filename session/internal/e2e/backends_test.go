@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
@@ -56,6 +57,12 @@ type appDB interface {
 	seatDirectory(ctx context.Context, t *testing.T, tenant string, directory signin.Directory, seat accesstypes.Role)
 	// auditRows reads the Auth's audit log, oldest first.
 	auditRows(ctx context.Context, t *testing.T) []auditRow
+	// expireMailLink puts the time limit of the mail link id a minute behind this process's
+	// clock, so that the library reads the link as one that ran out: it compares a link's
+	// ExpiresAt with the clock of the process that reads it, never with the database's. It
+	// is how a scenario lets an invitation run out without waiting for it. It fails the
+	// test when no link has the id.
+	expireMailLink(ctx context.Context, t *testing.T, id impulse.UUID)
 }
 
 // auditRow is a row of the Auth's audit log as a scenario reads it: the act, what it was
@@ -352,6 +359,18 @@ func (d postgresDB) seatDirectory(ctx context.Context, t *testing.T, tenant stri
 	}
 }
 
+func (d postgresDB) expireMailLink(ctx context.Context, t *testing.T, id impulse.UUID) {
+	t.Helper()
+
+	tag, err := d.Exec(ctx, `UPDATE "SessionMailLinks" SET "ExpiresAt" = $2 WHERE "Id" = $1`, id, time.Now().Add(-time.Minute))
+	if err != nil {
+		t.Fatalf("expire the mail link: %v", err)
+	}
+	if n := tag.RowsAffected(); n != 1 {
+		t.Fatalf("expire the mail link: rows changed = %d, want 1", n)
+	}
+}
+
 var spannerBackend = backend[*spanner.ReadWriteTransaction]{
 	name: "spanner",
 	newStore: func(ctx context.Context, t *testing.T) (appDB, *sessionstorage.Auth[*spanner.ReadWriteTransaction]) {
@@ -582,5 +601,14 @@ func (d spannerDB) seatDirectory(ctx context.Context, t *testing.T, tenant strin
 	m := spanner.InsertOrUpdate("TenantDeclarations", []string{"Tenant", "Directories", "DirectoryOnly"}, []any{tenant, withSeat(directories, directory, seat), directoryOnly})
 	if _, err := d.Apply(ctx, []*spanner.Mutation{m}); err != nil {
 		t.Fatalf("seat the directory: %v", err)
+	}
+}
+
+func (d spannerDB) expireMailLink(ctx context.Context, t *testing.T, id impulse.UUID) {
+	t.Helper()
+
+	m := spanner.Update("SessionMailLinks", []string{"Id", "ExpiresAt"}, []any{id.String(), time.Now().Add(-time.Minute)})
+	if _, err := d.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+		t.Fatalf("expire the mail link: %v", err)
 	}
 }

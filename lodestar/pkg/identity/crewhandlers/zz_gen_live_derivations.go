@@ -80,16 +80,33 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// CrewListedSessions: the tables its query reads.
 		{Resource: crewresources.CrewListedSession{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
+			{Name: crewresources.CrewGroup{}.Resource(), Global: true},
+			{Name: crewresources.CrewRecordUserRole{}.Resource()},
 			{Name: crewresources.CrewSessionAuthEvent{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionIdentity{}.Resource(), Global: true},
 			{Name: crewresources.CrewSessionImpersonation{}.Resource(), Global: true},
 			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
 			{Name: crewresources.CrewSession{}.Resource(), Global: true},
+			{Name: crewresources.CrewUserRole{}.Resource(), Global: true},
+			{Name: resources.SectorDirectory{}.Resource()},
 		}},
 		// CrewListedSignInAttempts: the tables its query reads.
 		{Resource: crewresources.CrewListedSignInAttempt{}.Resource(), Global: true, Tables: []live.SourceTable{
 			{Name: crewresources.CrewSessionMailLink{}.Resource(), Global: true},
 			{Name: crewresources.CrewSessionSignInAttempt{}.Resource(), Global: true},
 			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
+		}},
+		// CrewListedTokens: the tables its query reads.
+		{Resource: crewresources.CrewListedToken{}.Resource(), Global: true, Tables: []live.SourceTable{
+			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
+			{Name: crewresources.CrewGroup{}.Resource(), Global: true},
+			{Name: crewresources.CrewRecordUserRole{}.Resource()},
+			{Name: crewresources.CrewSessionIdentity{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionToken{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
+			{Name: crewresources.CrewUserRole{}.Resource(), Global: true},
+			{Name: resources.SectorDirectory{}.Resource()},
 		}},
 		// CrewListedUsers: the tables its query reads.
 		{Resource: crewresources.CrewListedUser{}.Resource(), Global: true, Tables: []live.SourceTable{
@@ -144,8 +161,8 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// CrewSectorIdentities: the tables its query reads.
 		{Resource: crewresources.CrewSectorIdentity{}.Resource(), Tables: []live.SourceTable{
+			{Name: crewresources.CrewDomainUser{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
-			{Name: crewresources.CrewGroupRole{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroup{}.Resource(), Global: true},
 			{Name: crewresources.CrewRecordUserRole{}.Resource()},
 			{Name: crewresources.CrewSessionIdentity{}.Resource(), Global: true},
@@ -159,6 +176,21 @@ var LiveDerivations = &live.Derivations{
 			{Name: crewresources.CrewSessionMailLink{}.Resource(), Global: true},
 			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
 		}},
+		// CrewSectorSessions: the tables its query reads.
+		{Resource: crewresources.CrewSectorSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: crewresources.CrewDomainUser{}.Resource(), Global: true},
+			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
+			{Name: crewresources.CrewGroup{}.Resource(), Global: true},
+			{Name: crewresources.CrewRecordUserRole{}.Resource()},
+			{Name: crewresources.CrewSessionAuthEvent{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionIdentity{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionImpersonation{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
+			{Name: crewresources.CrewSession{}.Resource(), Global: true},
+			{Name: crewresources.CrewUserRole{}.Resource(), Global: true},
+			{Name: resources.SectorDirectory{}.Resource()},
+			{Name: resources.Sector{}.Resource(), Global: true},
+		}},
 		// CrewSectorSignInWays: the tables declared with @changedBy.
 		{Resource: crewidentity.CrewSectorSignInWay{}.Resource(), Tables: []live.SourceTable{
 			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
@@ -168,8 +200,22 @@ var LiveDerivations = &live.Derivations{
 			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
 			{Name: crewresources.CrewUserRole{}.Resource(), Global: true},
 		}},
+		// CrewSectorTokens: the tables its query reads.
+		{Resource: crewresources.CrewSectorToken{}.Resource(), Tables: []live.SourceTable{
+			{Name: crewresources.CrewDomainUser{}.Resource(), Global: true},
+			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
+			{Name: crewresources.CrewGroup{}.Resource(), Global: true},
+			{Name: crewresources.CrewRecordUserRole{}.Resource()},
+			{Name: crewresources.CrewSessionIdentity{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionToken{}.Resource(), Global: true},
+			{Name: crewresources.CrewSessionUser{}.Resource(), Global: true},
+			{Name: crewresources.CrewUserRole{}.Resource(), Global: true},
+			{Name: resources.SectorDirectory{}.Resource()},
+			{Name: resources.Sector{}.Resource(), Global: true},
+		}},
 		// CrewSectorUsers: the tables its query reads.
 		{Resource: crewresources.CrewSectorUser{}.Resource(), Tables: []live.SourceTable{
+			{Name: crewresources.CrewDomainUser{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroupMember{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroupRole{}.Resource(), Global: true},
 			{Name: crewresources.CrewGroup{}.Resource(), Global: true},

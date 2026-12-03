@@ -93,6 +93,14 @@ func (a *App) StaffListedSignInAttempts() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffListedSignInAttempts()
 }
 
+func (a *App) StaffListedTokens() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffListedTokens()
+}
+
+func (a *App) StaffListedToken() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).StaffListedToken()
+}
+
 func (a *App) StaffListedUsers() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).StaffListedUsers()
 }
@@ -327,6 +335,10 @@ func (a *App) ResendStaffInvitation() http.HandlerFunc {
 
 func (a *App) RevokeStaffSessionToken() http.HandlerFunc {
 	return staffhandlers.New(a, liveDerivations).RevokeStaffSessionToken()
+}
+
+func (a *App) RevokeStaffUserTokens() http.HandlerFunc {
+	return staffhandlers.New(a, liveDerivations).RevokeStaffUserTokens()
 }
 
 func (a *App) RevokeStaffUserTrustedDevices() http.HandlerFunc {

@@ -548,11 +548,15 @@ func TestResolveSubjectSetReferences(t *testing.T) {
 	t.Parallel()
 
 	structs := fixtureStructs(loadFixture(t, "subjectsetfixture"))
+	noGroups := staffGroupsStore()
+	noGroups.GroupRoles, noGroups.GroupSet, noGroups.GroupMembers, noGroups.Groups = "", "", "", ""
 
 	tests := []struct {
 		name    string
 		structs []string
-		want    []string
+		// stores are the stores of the auths the run's program serves (client.authStores).
+		stores []resource.RecordRoleStoreData
+		want   []string
 	}{
 		{
 			name:    "sets two levels deep, a tenant's set on a global one and a global set on a tenant's",
@@ -605,6 +609,52 @@ func TestResolveSubjectSetReferences(t *testing.T) {
 			},
 		},
 		{
+			name:    "a who: naming the set of a person's groups of an auth the run serves, which no struct of the run declares",
+			structs: []string{"Realm", "Depot", "DepotPass", "DepotVisit", "OpenPass"},
+			stores:  []resource.RecordRoleStoreData{staffGroupsStore()},
+		},
+		{
+			name:    "a who: naming the set of a person's groups of an auth that keeps no groups",
+			structs: []string{"Depot", "DepotPass"},
+			stores:  []resource.RecordRoleStoreData{noGroups},
+			want:    []string{"struct DepotPass field UserID: @subjectSet(depotsOpen): who: tests GroupID against subject.staffGroups, which no @subjectSet declares; the sets declared are: depotsOpen, depotsRun"},
+		},
+		{
+			name:    "a who: naming the set of a person's groups of an auth the run does not serve",
+			structs: []string{"Depot", "DepotPass"},
+			want:    []string{"struct DepotPass field UserID: @subjectSet(depotsOpen): who: tests GroupID against subject.staffGroups, which no @subjectSet declares; the sets declared are: depotsOpen, depotsRun"},
+		},
+		{
+			name:    "a who: naming a set nothing declares lists the set of a person's groups of an auth the run serves",
+			structs: []string{"TeamMember", "Assignment", "WhoUndeclaredSet"},
+			stores:  []resource.RecordRoleStoreData{staffGroupsStore()},
+			want:    []string{"tests TeamID against subject.squads, which no @subjectSet declares", "the sets declared are: follows, leads, staffGroups, teams, viaNowhere"},
+		},
+		{
+			name:    "a who: testing a column of another type against the set of a person's groups of an auth the run serves",
+			structs: []string{"WhoGroupsOtherType"},
+			stores:  []resource.RecordRoleStoreData{staffGroupsStore()},
+			want: []string{
+				"struct WhoGroupsOtherType field Rank: @subjectSet(viaGroupNumber): who: Rank is a number column and subject.staffGroups (the groups a person of the auth staff is in) is a set of string values",
+				"a column is tested against a set of its own type",
+			},
+		},
+		{
+			name:    "a who: naming the set of a person's groups of an auth the run serves from a set of another auth's people",
+			structs: []string{"WhoOtherAuthGroups"},
+			stores:  []resource.RecordRoleStoreData{staffGroupsStore()},
+			want: []string{
+				"struct WhoOtherAuthGroups field UserID: @subjectSet(viaStaffGroups): who: tests GroupID against subject.staffGroups, which describes the people of staff (the groups a person of that auth is in), and viaStaffGroups describes the people of patrons (auth: patrons)",
+				"a set describes the people of one auth, and through this test viaStaffGroups would hold rows for the people of staff: test a set that describes the people of patrons, or take the test out",
+			},
+		},
+		{
+			name:    "a struct's declaration of the set of a person's groups wins over the store's",
+			structs: []string{"StaffGroup", "StaffGroupMember", "WhoOtherAuthGroups"},
+			stores:  []resource.RecordRoleStoreData{staffGroupsStore()},
+			want:    []string{"which describes the people of staff (declared on StaffGroupMember, auth: staff)"},
+		},
+		{
 			name:    "two sets that build on each other",
 			structs: []string{"TeamMember", "LoopFirst", "LoopSecond"},
 			want:    []string{"subject sets build on each other in a loop: loopFirst (LoopFirst) → loopSecond (LoopSecond) → loopFirst (LoopFirst)", "a set's who: may name only sets that do not come back to it"},
@@ -621,6 +671,7 @@ func TestResolveSubjectSetReferences(t *testing.T) {
 			t.Parallel()
 
 			c := subjectSetFixtureClient(t, structs)
+			c.authStores = tt.stores
 			_, err := c.structsToResources(subjectSetStructs(t, structs, tt.structs...))
 			if len(tt.want) == 0 {
 				if err != nil {

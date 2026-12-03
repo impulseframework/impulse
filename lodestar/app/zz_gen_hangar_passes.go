@@ -30,7 +30,7 @@ func (a *App) HangarPasses() http.HandlerFunc {
 		ExpiresAt    *time.Time       `json:"expiresAt"`
 		SectorName   *string          `json:"sectorName"   nameof:"SectorID"   index:"true"`
 		HangarName   *string          `json:"hangarName"   nameof:"HangarID"   index:"true"        search:"lower=Name_Lower"`
-		UserName     *string          `json:"userName"     nameof:"UserID"     allow_filter:"true"`
+		UserName     *string          `json:"userName"     nameof:"UserID"     allow_filter:"true" pii:"true"`
 		SquadronName *string          `json:"squadronName" nameof:"SquadronID" index:"true"        search:"token=Name_Search;index=SquadronsSearch;role=text;anchors=prefix,suffix;contains"`
 		GroupName    *string          `json:"groupName"    nameof:"GroupID"    index:"true"`
 		LevelName    *string          `json:"levelName"    nameof:"LevelID"    index:"true"`
@@ -168,14 +168,19 @@ func (a *App) HangarPass() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(id)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), domain, resource.RowKey(id)))
 
 		res := resources.NewHangarPassQueryFromQuerySet(querySet).SetID(id)
 
 		row, err := res.Read(ctx, a.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := &row.Data

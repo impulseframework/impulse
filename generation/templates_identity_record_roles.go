@@ -133,8 +133,17 @@ func ({{ .RecordGroupRole }}) Config() resource.Config {
 // SetRecordMembership writes the person's role on the record with its period: a row that
 // is not there is created, and one that is, committed or written earlier in this
 // transaction, keeps the time the role was given and takes the period handed. Each write
-// leaves its change event under the caller.
+// leaves its change event under the caller. The person's row of {{ .Policy.DomainUsers }}
+// is written the same way first (access.DomainUserOnRecord), after the row of
+// {{ .Policy.PolicyChanges }} of the record's tenant (policyChangedOnRecord).
 func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey, period accesstypes.Period) error {
+	if err := policyChangedOnRecord(ctx, txn, key.Axis, key.Domain); err != nil {
+		return err
+	}
+	row := access.DomainUserOnRecord(key, period)
+	if err := setDomainUser(ctx, txn, &row); err != nil {
+		return err
+	}
 	create := {{ .ResourcesPackage }}.New{{ .RecordUserRole }}CreatePatch(key.Axis, key.Domain, key.Resource, key.Record, string(key.Role), string(key.User)).
 		SetStartsAt(period.StartPtr()).
 		SetEndsAt(period.EndPtr()).
@@ -157,10 +166,19 @@ func (store) SetRecordMembership(ctx context.Context, txn resource.ReadWriteTran
 }
 
 // DeleteRecordMembership removes the person's role on the record, the delete recorded as
-// the request's person's (deletedBy). A role the person does not hold there is no error:
-// the delete stays buffered, as on a table that keeps no change records, and no change
-// record is written.
+// the request's person's (deletedBy), and the person's row of {{ .Policy.DomainUsers }}
+// with it. A role the person does not hold there is no error: the delete stays buffered,
+// as on a table that keeps no change records, and no change record is written. The row
+// of {{ .Policy.PolicyChanges }} of the record's tenant is written first
+// (policyChangedOnRecord).
 func (store) DeleteRecordMembership(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordMembershipKey) error {
+	if err := policyChangedOnRecord(ctx, txn, key.Axis, key.Domain); err != nil {
+		return err
+	}
+	row := access.DomainUserOnRecord(key, accesstypes.Period{})
+	if err := deleteDomainUser(ctx, txn, &row); err != nil {
+		return err
+	}
 	patch := {{ .ResourcesPackage }}.New{{ .RecordUserRole }}DeletePatch(key.Axis, key.Domain, key.Resource, key.Record, string(key.Role), string(key.User))
 	if err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {
 		if httpio.HasNotFound(err) {
@@ -174,10 +192,14 @@ func (store) DeleteRecordMembership(ctx context.Context, txn resource.ReadWriteT
 }
 {{ if .KeepsRecordGroupRoles }}
 // SetRecordGroupRole writes the group's role on the record with its period, as
-// SetRecordMembership writes a person's.
+// SetRecordMembership writes a person's, the row of {{ .Policy.PolicyChanges }} of the
+// record's tenant first (policyChangedOnRecord).
 func (store) SetRecordGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordGroupRoleKey, period accesstypes.Period) error {
 	id, err := groupID(key.Group)
 	if err != nil {
+		return err
+	}
+	if err := policyChangedOnRecord(ctx, txn, key.Axis, key.Domain); err != nil {
 		return err
 	}
 	create := {{ .ResourcesPackage }}.New{{ .RecordGroupRole }}CreatePatch(key.Axis, key.Domain, key.Resource, key.Record, string(key.Role), id).
@@ -202,10 +224,14 @@ func (store) SetRecordGroupRole(ctx context.Context, txn resource.ReadWriteTrans
 }
 
 // DeleteRecordGroupRole removes the group's role on the record, as DeleteRecordMembership
-// removes a person's.
+// removes a person's, the row of {{ .Policy.PolicyChanges }} of the record's tenant
+// first (policyChangedOnRecord).
 func (store) DeleteRecordGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RecordGroupRoleKey) error {
 	id, err := groupID(key.Group)
 	if err != nil {
+		return err
+	}
+	if err := policyChangedOnRecord(ctx, txn, key.Axis, key.Domain); err != nil {
 		return err
 	}
 	patch := {{ .ResourcesPackage }}.New{{ .RecordGroupRole }}DeletePatch(key.Axis, key.Domain, key.Resource, key.Record, string(key.Role), id)
@@ -522,7 +548,8 @@ type (
 	// {{ .HolderPerson }} or {{ .HolderGroup }}), the holder's id (MemberID: the account's or
 	// the group's) and the role; DomainID is the tenant. Name is the holder's name: a
 	// person's as the tenant's list of its people shows it ({{ .TenantUser }}), a group's
-	// its own.
+	// its own. The name is personal data, since a person's is their username where they
+	// have no name: a filter by it travels in the request's body, never in a URL.
 	//
 	// The list is under its record: a grant on it held on one {{ .SharedRecord }} lists
 	// that record's holders alone. A record's page lists its own by RecordID.
@@ -549,7 +576,7 @@ type (
 		Role string ` + "`spanner:\"Role\" index:\"true\"`" + `
 		// @domain
 		DomainID string     ` + "`spanner:\"DomainId\" index:\"true\"`" + `
-		Name     string     ` + "`spanner:\"Name\" index:\"true\"`" + `
+		Name     string     ` + "`spanner:\"Name\" index:\"true\" conditions:\"pii\"`" + `
 		StartsAt *time.Time ` + "`spanner:\"StartsAt\"`" + `
 		EndsAt   *time.Time ` + "`spanner:\"EndsAt\"`" + `
 	}

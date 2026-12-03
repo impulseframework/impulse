@@ -22,7 +22,7 @@ func (a *App) SquadronMemberships() http.HandlerFunc {
 		SquadronID   impulse.UUID `json:"squadronId"   index:"true"        perm:"-"`
 		UserID       string       `json:"userId"       index:"true"        perm:"-"`
 		SquadronName *string      `json:"squadronName" nameof:"SquadronID" index:"true"        search:"token=Name_Search;index=SquadronsSearch;role=text;anchors=prefix,suffix;contains"`
-		UserName     *string      `json:"userName"     nameof:"UserID"     allow_filter:"true"`
+		UserName     *string      `json:"userName"     nameof:"UserID"     allow_filter:"true" pii:"true"`
 	}
 
 	type response []map[string]any
@@ -124,14 +124,19 @@ func (a *App) SquadronMembership() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(squadronID, userID)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), domain, resource.RowKey(squadronID, userID)))
 
 		res := resources.NewSquadronMembershipQueryFromQuerySet(querySet).SetSquadronID(squadronID).SetUserID(userID)
 
 		row, err := res.Read(ctx, a.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := &row.Data

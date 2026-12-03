@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"errors"
 	"fmt"
 	"go/format"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -24,12 +26,60 @@ func loadCollectionFixture(t *testing.T) *parser.Package {
 	return loadFixture(t, "collectionfixture")
 }
 
+// loadFixture answers a parse of the named fixture package, the caller's own to change,
+// over a package loaded once for the whole test process: a load starts the go command
+// and type checks the package, and the tests of this package ask for the same forty
+// fixtures several hundred times. The loaded package itself is handed to nobody.
+// parser.ParsePackage writes into a loaded package's syntax (a declaration's doc comment
+// is copied to its type), and the generator does the same through parser.TypeSpecOf and
+// parser.TypeDocs, so each parse here is made under the fixture's lock, and a test that
+// hands a loaded package to the generator loads its own with loadFixturePackage.
 func loadFixture(t *testing.T, name string) *parser.Package {
 	t.Helper()
 
-	_, parsed := loadFixturePackage(t, name)
+	kept := keptFixture(name)
+	if kept.err != nil {
+		t.Fatal(kept.err)
+	}
 
-	return parsed
+	kept.parsing.Lock()
+	defer kept.parsing.Unlock()
+
+	return parser.ParsePackage(kept.loaded)
+}
+
+// keptFixtureLoad is one fixture package loaded once for the whole test process, or the
+// failure of that load, with the lock each parse of the package is made under.
+type keptFixtureLoad struct {
+	once    sync.Once
+	loaded  *packages.Package
+	err     error
+	parsing sync.Mutex
+}
+
+// keptFixtureLoads holds each fixture's kept load by the fixture's name.
+var (
+	keptFixtureLoadsMu sync.Mutex
+	keptFixtureLoads   = make(map[string]*keptFixtureLoad)
+)
+
+// keptFixture answers the named fixture's kept load, loading the fixture at the first call
+// for its name in the test process. A call for the name that arrives while that load runs
+// waits for it. The load reports to no test: each caller judges the kept failure itself.
+func keptFixture(name string) *keptFixtureLoad {
+	keptFixtureLoadsMu.Lock()
+	kept, ok := keptFixtureLoads[name]
+	if !ok {
+		kept = &keptFixtureLoad{}
+		keptFixtureLoads[name] = kept
+	}
+	keptFixtureLoadsMu.Unlock()
+
+	kept.once.Do(func() {
+		kept.loaded, kept.err = findAndLoadFixture(name)
+	})
+
+	return kept
 }
 
 // loadCollectionFixturePackage returns the collection fixture's loaded package
@@ -43,31 +93,42 @@ func loadCollectionFixturePackage(t *testing.T) (loaded *packages.Package, parse
 func loadFixturePackage(t *testing.T, name string) (loaded *packages.Package, parsed *parser.Package) {
 	t.Helper()
 
+	pkg, err := findAndLoadFixture(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return pkg, parser.ParsePackage(pkg)
+}
+
+// findAndLoadFixture loads the named fixture package from this package's testdata, for
+// loadFixture's kept load and for loadFixturePackage's load of every call.
+func findAndLoadFixture(name string) (*packages.Package, error) {
 	// Other tests in the package chdir to the module root (client construction does),
 	// so resolve the fixture relative to this source file, not the working directory.
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
-		t.Fatal("runtime.Caller() failed")
+		return nil, errors.New("runtime.Caller() failed")
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
-		t.Fatalf("os.Getwd() error = %v", err)
+		return nil, fmt.Errorf("os.Getwd() error = %w", err)
 	}
 	fixtureDir, err := filepath.Rel(cwd, filepath.Join(filepath.Dir(thisFile), "testdata", name))
 	if err != nil {
-		t.Fatalf("filepath.Rel() error = %v", err)
+		return nil, fmt.Errorf("filepath.Rel() error = %w", err)
 	}
 
 	pkgs, err := parser.LoadPackages(fixtureDir)
 	if err != nil {
-		t.Fatalf("parser.LoadPackages() error = %v", err)
+		return nil, fmt.Errorf("parser.LoadPackages() error = %w", err)
 	}
 	pkg := pkgs[name]
 	if pkg == nil {
-		t.Fatalf("fixture package %s not loaded", name)
+		return nil, fmt.Errorf("fixture package %s not loaded", name)
 	}
 
-	return pkg, parser.ParsePackage(pkg)
+	return pkg, nil
 }
 
 func fixtureStructs(pkg *parser.Package) map[string]*parser.Struct {
@@ -523,6 +584,9 @@ func Test_collectionTemplate(t *testing.T) {
 	normalized := strings.Join(strings.Fields(string(formatted)), " ")
 	for _, want := range []string{
 		"package router",
+		`"sync"`,
+		"var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {",
+		"func Collection() *resource.GeneratedCollection { return generatedCollection() }",
 		"func Collection() *resource.GeneratedCollection {",
 		"resource.MustNewGeneratedCollection(resource.CollectionData{",
 		`Name: "Widgets",`,
@@ -1645,15 +1709,16 @@ func Test_computeCollectionData_declaredPermissions(t *testing.T) {
 	// the file of the same application declaring none.
 	const (
 		declared = ` Permissions: []accesstypes.Permission{accesstypes.Permission("ApproveBudgets"), accesstypes.Permission("ExportReports")},`
-		closing  = ` }) }`
+		closing  = ` }) }) // Collection returns`
 	)
 	with := render(t, data)
 	data.Permissions = nil
 	without := render(t, data)
-	if !strings.HasSuffix(without, closing) || strings.Contains(without, "ApproveBudgets") {
-		t.Fatalf("a collection file with no declared permission names one, or does not end with %q:\n%s", closing, without)
+	head, tail, found := strings.Cut(without, closing)
+	if !found || strings.Contains(without, "ApproveBudgets") {
+		t.Fatalf("a collection file with no declared permission names one, or does not close its data with %q:\n%s", closing, without)
 	}
-	if want := strings.TrimSuffix(without, closing) + declared + closing; with != want {
+	if want := head + declared + closing + tail; with != want {
 		t.Errorf("rendered collection file mismatch (-want +got):\n%s", cmp.Diff(want, with))
 	}
 }

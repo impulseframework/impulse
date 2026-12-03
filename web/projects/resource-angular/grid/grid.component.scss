@@ -46,6 +46,13 @@
   isolation: isolate;
 }
 
+// A list that draws only the rows in view moves its scroll place itself where rows over the
+// view turn out taller or shorter than it took them to be; the browser's own anchoring
+// would move it a second time.
+.impulse-grid-scroll.scrolls-virtually {
+  overflow-anchor: none;
+}
+
 // A list that is held back, because its columns have not been read (its first load, a
 // font its page asked for that is on its way, or a moment in which something around it
 // draws it at no size), is not drawn: nothing of its headings, its rows and its pager, and
@@ -62,20 +69,28 @@
   visibility: hidden;
 }
 
+// The list's type size, which the space rule is laid out in too, so that how wide a space
+// is read off the rule is how wide it is between two words of the list.
+.impulse-grid-table,
+.space-rule {
+  font-size: 14px;
+}
+
 .impulse-grid-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
   table-layout: fixed;
 
+  // A cell's and a heading's words are drawn over as many lines as they take, and the row
+  // grows to fit; a word longer than the column breaks at its edge.
   th,
   td {
     box-sizing: border-box;
     padding: 8px 12px;
     text-align: left;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
     border-right: 1px solid var(--mat-sys-outline-variant, #eee);
     border-bottom: 1px solid var(--mat-sys-outline-variant, #eee);
   }
@@ -94,11 +109,11 @@
     overflow: visible;
   }
 
-  // A column whose words wrap (wraps): its cells are drawn over as many lines as their
-  // words take, and the row grows to fit; a word longer than the column breaks.
-  td.wraps {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  // The cell of a column marked not to wrap (`wraps: false`): one line, and a text wider
+  // than the column ends in an ellipsis.
+  td.one-line {
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 
@@ -142,6 +157,23 @@
   height: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+// One space, laid out with the list in the list's type (the family and weight it inherits
+// as the table does) and never seen. How wide it is drawn is how wide a space is between two
+// words of the list: a text drawn over several lines is read as its words with one such
+// space between each two, as wide as it would be on one line.
+.space-rule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+
+  &::before {
+    content: ' ';
+  }
 }
 
 // A whole value is longer than the line or two Material's 200px tooltip is made for: an
@@ -258,8 +290,9 @@ $held-header-layer: 6;
 
   .col-header {
     flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .sort-icon {
@@ -390,7 +423,11 @@ $held-header-layer: 6;
 }
 
 .impulse-row {
-  &:nth-child(even) td {
+  // Every second row is shaded: the one the component marks by its place in the list. Nothing
+  // here counts the rows drawn, since the body also holds an opened row's detail and, in a list
+  // that draws only the rows in view, a spacer and only some of the rows, and a count of those
+  // moves the shade from row to row.
+  &.impulse-row-shaded td {
     background-color: var(--mat-sys-surface-container-low, #fafafa);
   }
 
@@ -465,7 +502,7 @@ $held-header-layer: 6;
         background-color: var(--impulse-grid-ground, var(--mat-sys-surface, #fff));
       }
 
-      &:nth-child(even) {
+      &.impulse-row-shaded {
         > .select-col,
         > .expand-col,
         > .first-col {
@@ -510,12 +547,19 @@ $held-header-layer: 6;
   left: 0;
   box-sizing: border-box;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .virtual-scroll-spacer td {
   padding: 0;
   border: none;
+}
+
+// The spacer over the rows stands for the rows before the first row drawn, and draws the line
+// the last of them would draw under itself. Without it the first row drawn has no line over
+// it, and is laid out shorter there than anywhere else by the part of a shared line a browser
+// gives a row: the list would read it at another height each time it became the first row drawn.
+.virtual-scroll-spacer.over-rows td {
+  border-bottom: 1px solid var(--mat-sys-outline-variant, #eee);
 }
 
 .no-records-row > td {
@@ -534,6 +578,7 @@ $held-header-layer: 6;
   padding: 0;
   overflow: visible;
   white-space: normal;
+  overflow-wrap: normal;
   background-color: var(--mat-sys-surface, #fff);
 
   > .impulse-grid-across {
@@ -619,17 +664,21 @@ a[mat-icon-button] {
   color: var(--mat-sys-on-surface-variant);
 }
 
-// A cell whose text is cut short is a stop of the Tab key, where its whole text is
-// offered. The line that marks the focus is drawn inside the cell: outside it, the cells
-// beside it and the frame's edge would cut it.
+// A cell of a column marked not to wrap whose text is cut short is a stop of the Tab key,
+// where its whole text is offered. The line that marks the focus is drawn inside the cell:
+// outside it, the cells beside it and the frame's edge would cut it.
 .impulse-row > td:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--mat-sys-primary, #1976d2) 50%, transparent);
   outline-offset: -2px;
 }
 
-/* A list drawn a line each: every item on a line of its own, cut short like any cell. */
+/* A list drawn a line each: every item on a line of its own, which wraps like any cell. */
 .data-col .cell-line {
   display: block;
+}
+
+/* In a column marked not to wrap each line is cut short, as the cell would be. */
+.data-col.one-line .cell-line {
   overflow: hidden;
   text-overflow: ellipsis;
 }

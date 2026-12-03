@@ -82,7 +82,9 @@ func UserID(user accesstypes.User) (userID impulse.UUID, ok bool) {
 // give it does (refuseLongerForOneself). Nor does the last administrator of a tenant's
 // own cut their role there short: a period of the caller's giving that takes their own
 // role away from now on, or from an instant sooner than the one it had, is refused as
-// the role's removal is, in the same words (refuseLastAdministrator).
+// the role's removal is, in the same words (refuseLastAdministrator). A role that has an
+// end already is the exception, as it is for the removal: the caller gives it a shorter
+// period.
 //
 // reason says why the role is given: one line of plain text, empty for none
 // (access.ValidateReason). It is kept with the membership and shown wherever the roles a
@@ -126,7 +128,7 @@ func (m *Manager) assignRole(ctx context.Context, txn resource.ReadWriteTransact
 	if err := access.ValidatePeriod(role, period); err != nil {
 		return errors.Wrap(err, "access.ValidatePeriod()")
 	}
-	if err := refuseEnded(period, "the role"); err != nil {
+	if err := refuseEnded(period, m.now(), "the role"); err != nil {
 		return err
 	}
 	if role == accesstypes.SuperAdministrator && !scope.IsGlobal() {
@@ -193,9 +195,11 @@ func (m *Manager) assignRole(ctx context.Context, txn resource.ReadWriteTransact
 // like any other.
 //
 // A person who removes a role from themselves in a tenant is held to the rule on the
-// tenant's last administrator (refuseLastAdministrator). The Super Administrator role has
-// its own rule: it is taken away by a caller who holds it, and never from the last holder
-// who can sign in, whoever asks (requireSuperAdministrator, refuseLastSuperAdministrator).
+// tenant's last administrator (refuseLastAdministrator), which keeps no role that ends by
+// itself: a role held with an end is removed early by the person who holds it. The Super
+// Administrator role has its own rule: it is taken away by a caller who holds it, and
+// never from the last holder who can sign in, whoever asks (requireSuperAdministrator,
+// refuseLastSuperAdministrator).
 // Where a person belongs to one tenant (WithOneTenantPerPerson) there is another: the
 // last role a person holds outside the tenants stays while they hold roles in more than
 // one tenant (refuseLeavingSeveralTenants). Where the role is the last thing the person

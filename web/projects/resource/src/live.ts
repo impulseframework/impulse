@@ -21,7 +21,11 @@ export const liveRenewInterval = 120_000;
 /** How many subscriptions one renewal carries at most; the server refuses a longer body. */
 export const liveRenewLimit = 1000;
 
-/** How long the server holds a subscription after it was written or renewed, in milliseconds. */
+/**
+ * How long the server holds a subscription after it was written or renewed, in milliseconds.
+ * A renewal answered later than this after the one before reads again everything the tab
+ * holds live (LiveSession.renew).
+ */
 export const liveSubscriptionTtl = 300_000;
 
 /** How long the server keeps a change document, in milliseconds; a page hidden longer than this resyncs on its return. */
@@ -166,8 +170,8 @@ export function parseChangesHeader(value: string | undefined): WriteChanges | un
 /**
  * What a live request's answer tells the tab in the names header. `of` is the request's own
  * subscription as the server keeps it: a list by its resource and domain; a row by its
- * resource and key, with no domain, since the server's record of a row names none; a list
- * across tenants by its resource, `acrossTenants`, and the tenants it was narrowed to.
+ * resource and key, and the domain it was read in where its resource belongs to a tenant; a
+ * list across tenants by its resource, `acrossTenants`, and the tenants it was narrowed to.
  * `names` are the lists the server registered beside it, the ones the names the answer
  * shows are read from: each a resource, its domain where the resource belongs to a tenant,
  * and its `nameField` unless the name is the resource's key.
@@ -282,10 +286,10 @@ export interface ChangeFeed {
  * What a live request subscribes to, and what a tab renews. A list is its resource and
  * domain, with no domain for a global resource. A row is its resource and key, and, for a
  * domain-scoped resource, the domain it was read in: the server re-checks Read in that
- * domain at each renewal (a domain-scoped resource holds no grant in the global scope), while
- * its own record of the row ignores the domain, so two tabs reading one row in two domains
- * share it. A row of a global resource carries no domain. Filter, sort, and cursor are not
- * part of a subscription: any change to the resource in the domain refetches the page.
+ * domain at each renewal (a domain-scoped resource holds no grant in the global scope) and
+ * keeps its record of the row under that domain, so a renewal that names another domain
+ * keeps nothing. A row of a global resource carries no domain. Filter, sort, and cursor are
+ * not part of a subscription: any change to the resource in the domain refetches the page.
  *
  * A list across tenants (`acrossTenants`) is one subscription over a set of tenants the
  * server works out, when the list is asked for and again at each renewal: the tenants the
@@ -314,7 +318,7 @@ export interface LiveSubscription {
   nameField?: string;
 }
 
-/** The server's answer to a renewal: the subscriptions it kept and the ones the digest no longer grants, echoed as sent. */
+/** The server's answer to a renewal: the subscriptions it kept and the ones it dropped, echoed as sent. A row among the dropped is read again once (renew). */
 export interface RenewResponse {
   kept: LiveSubscription[];
   dropped: LiveSubscription[];
@@ -489,8 +493,7 @@ function covers(subscription: LiveSubscription, domain: string): boolean {
 
 /**
  * The row or list a version belongs to. A row's version is the row's whatever domain it was
- * read in (a row event names no domain, and the server keeps one record per row); a list's
- * is the resource's in its domain.
+ * read in (a row event names no domain); a list's is the resource's in its domain.
  */
 function versionKey(subscription: LiveSubscription): string {
   return subscription.key === undefined
@@ -674,7 +677,8 @@ interface Version {
  * arrives in it becomes the one fetch at its end, and while changes keep arriving the
  * row or list fetches once per `refetchInterval` (five seconds by default). While the
  * tab is hidden nothing fetches: the row or list remembers that something changed and
- * fetches once when the tab is shown again.
+ * fetches once when the tab is shown again. After a renewal that comes late, every
+ * watched row and list fetches once (renew).
  *
  * A live request (a list or read called with `{ live: true }`) carries the tab id in the
  * subscribe header and the version in the reserved parameter only while the session is
@@ -711,8 +715,18 @@ export class LiveSession {
    * document.
    */
   private readonly ownWrites = new Map<string, number>();
-  /** Subscriptions the server dropped at the last renewal; not renewed again until a watcher asks for them anew. */
+  /** Subscriptions the tab leaves out of its renewals: the ones the server dropped at the last renewal, and a row a live read answered was not there. One comes back when a watcher asks for it anew, and a row when a live read answers it. */
   private readonly dropped = new Set<string>();
+  /**
+   * When the tab's subscriptions were last known to be within their life, on the session's
+   * clock: when the last renewal the server answered was sent, when a renewal last had
+   * nothing to send, or when everything the tab holds live was last fetched again by a fresh
+   * seed (the feed's start among them), whichever came last. A renewal answered more than
+   * liveSubscriptionTtl after it is late (renew). Undefined while no feed runs. The page-leave
+   * unsubscribe sets it to the earliest time there is, since it deleted the tab's
+   * subscriptions: the next renewal the server answers is late.
+   */
+  private renewedAt: number | undefined;
   /**
    * The lists the names a watched subscription shows are read from, by the subscription
    * (subscriptionKey) and then by the list (namesKey), as the answers to its requests named
@@ -885,30 +899,54 @@ export class LiveSession {
   /**
    * Takes a live request's names header: the lists the server registered beside the
    * request's own subscription, the ones the names its answer shows are read from. They
-   * are kept under each watched subscription the header's `of` names, joined with the ones
-   * kept already, each once: a list by its resource and domain, a list across tenants by
-   * its resource and the tenants it was narrowed to, and a row by its resource and key in
-   * every domain the tab watches it in, since the server's record of a row names no
-   * domain. From then on a change to one of those lists, or to its whole resource, reaches
-   * the subscription's watchers as a change to their own list does; the subscription's
-   * version is the latest among its own and theirs; and each renewal carries them. An `of`
-   * nothing watches keeps nothing, and nothing happens while no feed runs: the pages are
-   * plain then.
+   * are kept under the watched subscription the header's `of` names, joined with the ones
+   * kept already, each once: a list by its resource and domain, a row by its resource, its
+   * key and the domain it was read in, and a list across tenants by its resource and the
+   * tenants it was narrowed to. From then on a change to one of those lists, or to its
+   * whole resource, reaches the subscription's watchers as a change to their own list
+   * does; the subscription's version is the latest among its own and theirs; and each
+   * renewal carries them. An `of` nothing watches keeps nothing, and nothing happens while
+   * no feed runs: the pages are plain then.
    */
   named(names: LiveNames): void {
     if (!this.feed || names.names.length === 0) {
       return;
     }
-    for (const holder of this.holders(names.of)) {
-      let kept = this.names.get(holder);
-      if (!kept) {
-        kept = new Map();
-        this.names.set(holder, kept);
-      }
-      for (const list of names.names) {
-        kept.set(namesKey(list), namesList(list));
-      }
+    const holder = this.holder(names.of);
+    if (holder === undefined) {
+      return;
     }
+    let kept = this.names.get(holder);
+    if (!kept) {
+      kept = new Map();
+      this.names.set(holder, kept);
+    }
+    for (const list of names.names) {
+      kept.set(namesKey(list), namesList(list));
+    }
+  }
+
+  /**
+   * Takes a live read's answer that the row is not there (a 404, or no row): the server
+   * took the row's subscription back as it answered, so the tab leaves the row out of its
+   * renewals, and forgets the lists kept under it, until a live read answers the row or a
+   * watcher asks for it anew. Its watchers stay. Nothing happens while no feed runs.
+   */
+  notThere(subscription: LiveSubscription): void {
+    if (!this.feed) {
+      return;
+    }
+    const key = subscriptionKey(subscription);
+    this.dropped.add(key);
+    this.names.delete(key);
+  }
+
+  /**
+   * Takes a live read's answer that carried the row: the server registered the row's
+   * subscription with the read, so the tab renews it again if it had left it out.
+   */
+  answered(subscription: LiveSubscription): void {
+    this.dropped.delete(subscriptionKey(subscription));
   }
 
   /**
@@ -984,7 +1022,8 @@ export class LiveSession {
 
   /**
    * Forgets every version seen, mints a fresh seed, and refetches every watched row and
-   * list by it: at once while the tab is shown, when it is shown again otherwise.
+   * list by it: at once while the tab is shown, when it is shown again otherwise. The feed
+   * asks for it when it may have missed a change, and renew when a renewal comes late.
    */
   resync(): void {
     for (const watcher of this.reseed()) {
@@ -1031,27 +1070,52 @@ export class LiveSession {
    * watcher asks for them anew. A list with a `nameField` the server drops is forgotten
    * from every subscription that kept it, and nothing else is dropped with it: the
    * subscription stays current, and so does a list of the same resource the tab watches
-   * in its own right. At most liveRenewLimit subscriptions travel in one renewal, the
-   * server's limit. Nothing is sent while no feed runs or nothing is watched.
+   * in its own right. A row the server dropped is read again once, by a version of its own
+   * so that the browser's cache does not answer: where the read answers the row, the server
+   * registers it with the read and the tab renews it again (answered); where the read is
+   * refused or the row is not there, it stays out. A hidden tab reads when it is shown. A
+   * renewal the server answers more than liveSubscriptionTtl after the one before is late:
+   * the tab's subscriptions may have run out in between, the server extends one that ran out
+   * for as long as its record still holds it, and nothing published meanwhile reached the
+   * tab. The tab then fetches every watched row and list again by a fresh seed, each once
+   * (resync), and a row this renewal dropped is read by that fetch and not a second time.
+   * The one before is whichever came last of: the last renewal the server answered, counted
+   * from when it was sent; a renewal that had nothing to send; and the last time everything
+   * was fetched again by a fresh seed, the feed's start among them. A renewal that failed is
+   * not one. At most liveRenewLimit subscriptions travel in one renewal, the server's limit.
+   * Nothing is sent while no feed runs or nothing is watched.
    */
   async renew(): Promise<RenewResponse | undefined> {
     if (!this.feed || !this.routes) {
       return undefined;
     }
+    const sentAt = this.clock.now();
     const subscriptions = this.subscriptions().slice(0, liveRenewLimit);
     if (subscriptions.length === 0) {
+      this.renewedAt = sentAt;
       return undefined;
     }
     const response = await this.request<RenewResponse | null>('POST', this.routes.renewRoute, {
       body: { tab: this.tab, subscriptions },
       headers: this.headers(),
     });
+    const late = this.renewedAt !== undefined && this.clock.now() - this.renewedAt > liveSubscriptionTtl;
+    if (this.renewedAt !== undefined) {
+      this.renewedAt = Math.max(this.renewedAt, sentAt);
+    }
     for (const dropped of response?.dropped ?? []) {
       if (dropped.nameField) {
         this.forget(dropped);
         continue;
       }
-      this.dropped.add(subscriptionKey(dropped));
+      const key = subscriptionKey(dropped);
+      this.dropped.add(key);
+      if (!late && dropped.key !== undefined && !dropped.acrossTenants) {
+        this.readAgain(dropped, key);
+      }
+    }
+    if (late) {
+      this.resync();
     }
     return response ?? undefined;
   }
@@ -1107,13 +1171,16 @@ export class LiveSession {
     this.ownWrites.clear();
     this.dropped.clear();
     this.names.clear();
+    this.renewedAt = undefined;
     this.seedValue = mintLiveId();
   }
 
   /**
    * The page-leave unsubscribe: deletes this tab's subscriptions with a keepalive fetch,
    * which outlives the page where the transport would not. Best effort, sent only while a
-   * feed runs; a page restored from the back-forward cache renews at once instead.
+   * feed runs; a page restored from the back-forward cache renews at once, and since this
+   * deleted the tab's subscriptions that renewal is late: the restored page fetches again
+   * every row and list it holds live (renew).
    */
   leave(): void {
     if (!this.feed || !this.routes || !this.keepaliveFetch) {
@@ -1137,6 +1204,7 @@ export class LiveSession {
       credentials: 'same-origin',
       keepalive: true,
     }).catch(() => undefined);
+    this.renewedAt = -Infinity;
   }
 
   /** The subscribe header every live-route request carries, so each shows the tab on its request log line. */
@@ -1157,10 +1225,15 @@ export class LiveSession {
     this.versions.set(key, { value: at, at, order: ++this.versionOrder });
   }
 
-  /** Mints a fresh seed, forgets every version seen, and answers every watcher, each now stale. */
+  /**
+   * Mints a fresh seed, forgets every version seen, and answers every watcher, each now
+   * stale. The moment counts as the tab's last renewal (renewedAt): each watcher's fetch
+   * registers its subscription anew.
+   */
   private reseed(): Watcher[] {
     this.seedValue = mintLiveId();
     this.versions.clear();
+    this.renewedAt = this.clock.now();
     const all: Watcher[] = [];
     for (const [, held] of this.watchers) {
       for (const watcher of held) {
@@ -1209,30 +1282,10 @@ export class LiveSession {
     return reached;
   }
 
-  /**
-   * The watched subscriptions a names header's `of` names: a list, or a list across
-   * tenants, by its own key; a row by its resource and key in every domain it is watched
-   * in.
-   */
-  private holders(of: LiveSubscription): string[] {
-    if (of.key === undefined || of.acrossTenants) {
-      const key = subscriptionKey(of);
-      return this.watchers.has(key) ? [key] : [];
-    }
-    const holders: string[] = [];
-    for (const [key, held] of this.watchers) {
-      const [first] = held;
-      const subscription = first?.subscription;
-      if (
-        subscription &&
-        !subscription.acrossTenants &&
-        subscription.resource === of.resource &&
-        subscription.key === of.key
-      ) {
-        holders.push(key);
-      }
-    }
-    return holders;
+  /** The watched subscription a names header's `of` names, by its resource, key and domain: one, or none when nothing watches it. */
+  private holder(of: LiveSubscription): string | undefined {
+    const key = subscriptionKey(of);
+    return this.watchers.has(key) ? key : undefined;
   }
 
   /** Forgets a list the names of a subscription are read from, from every subscription that kept it. */
@@ -1311,6 +1364,22 @@ export class LiveSession {
     }
   }
 
+  /**
+   * Reads once more a row the renewal did not keep: the row takes a version of its own, as
+   * a write of the tab's own gives it, so the browser's cache does not answer, and each of
+   * its watchers fetches once, at once while the tab is shown and when it is shown again
+   * otherwise.
+   */
+  private readAgain(row: LiveSubscription, key: string): void {
+    const version = versionKey(row);
+    this.versions.set(version, { value: mintLiveId(), at: this.versions.get(version)?.at, order: ++this.versionOrder });
+    for (const watcher of [...(this.watchers.get(key) ?? [])]) {
+      watcher.stale = true;
+      watcher.event = undefined;
+      this.fetch(watcher, false);
+    }
+  }
+
   /** Ends a watcher's wait and forgets that it was stale: it was released, or the session stopped. */
   private settle(watcher: Watcher): void {
     if (watcher.timer !== undefined) {
@@ -1325,17 +1394,20 @@ export class LiveSession {
 /**
  * Whether a page is live, from its own choice (`live` on its config, undefined when it made
  * none) and its resource's metadata (`ResourceMeta.live`, whether the resource's changes
- * are published). The metadata decides the default: a resource whose changes are published
- * makes its page live unless the page said false; one whose changes are not, a view or a
- * computed resource, makes it plain, and a page that asked anyway is announced once through
- * `warn` and asks plainly, since its subscription would never hear a change. Metadata
- * without the field, from a generator that predates it, leaves the page's own choice
- * standing, plain when it made none.
+ * are published, and `ResourceMeta.belongsToAccount`). The metadata decides the default: a
+ * resource whose changes are published makes its page live unless the page said false; one
+ * whose changes are not, a view or a computed resource, makes it plain, and a page that
+ * asked anyway is announced once through `warn` and asks plainly, since its subscription
+ * would never hear a change. A table whose rows each belong to one account is published
+ * like any other table, and its page is live only when the page said true: every account
+ * opens that page and reads only its own rows there, so a page that listened would be told
+ * of every person's save. Metadata without the field, from a generator that predates it,
+ * leaves the page's own choice standing, plain when it made none.
  */
 export function pageIsLive(
   resource: string,
   choice: boolean | undefined,
-  meta: { live?: boolean } | undefined,
+  meta: { live?: boolean; belongsToAccount?: true } | undefined,
   warn: Warn,
 ): boolean {
   if (choice === false) {
@@ -1349,7 +1421,7 @@ export function pageIsLive(
     return false;
   }
   if (published === true) {
-    return true;
+    return meta?.belongsToAccount === true ? choice === true : true;
   }
   return choice === true;
 }

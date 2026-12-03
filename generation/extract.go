@@ -66,7 +66,7 @@ func (c *client) extractResources(structs []*parser.Struct, validators ...struct
 
 		// The annotations other kinds own: a method's frame, a view's table, and a
 		// field type's TypeScript type; and the name the library's flags resource holds.
-		if err := errors.Join(rejectRPCOnlyAnnotations(pStruct, annotations, "resource"), rejectClassAnnotation(pStruct, annotations, "table-backed resource"), rejectRowsOf(pStruct, annotations, "table-backed resource"), rejectChangedBy(pStruct, annotations, "table-backed resource"), rejectTypescriptAnnotation(pStruct, annotations, "table-backed resource"), c.rejectReservedResourceName(pStruct, "table-backed resource")); err != nil {
+		if err := errors.Join(rejectRPCOnlyAnnotations(pStruct, annotations, "resource"), rejectClassAnnotation(pStruct, annotations, "table-backed resource"), rejectRowsOf(pStruct, annotations, "table-backed resource"), rejectChangedBy(pStruct, annotations, "table-backed resource"), rejectSortFilterQuery(pStruct, annotations), rejectTypescriptAnnotation(pStruct, annotations, "table-backed resource"), c.rejectReservedResourceName(pStruct, "table-backed resource")); err != nil {
 			resourceErrors = append(resourceErrors, err)
 
 			continue
@@ -100,6 +100,11 @@ func (c *client) extractResources(structs []*parser.Struct, validators ...struct
 		markDeletedWith(pStruct, fields, annotations)
 
 		if err := c.resolveResource(resource, pStruct, annotations, structsByTable, table); err != nil {
+			resourceErrors = append(resourceErrors, err)
+
+			continue
+		}
+		if err := markBelongsToAccount(resource, pStruct, annotations); err != nil {
 			resourceErrors = append(resourceErrors, err)
 
 			continue
@@ -532,7 +537,7 @@ func (c *client) structsToVirtualResources(structs []*parser.Struct, validators 
 			continue
 		}
 
-		if err := errors.Join(rejectRPCOnlyAnnotations(pStruct, annotations, "virtual resource"), rejectClassAnnotation(pStruct, annotations, "virtual resource"), rejectTypescriptAnnotation(pStruct, annotations, "virtual resource"), rejectDeletedWith(pStruct, annotations, "a view (@"+virtualKeyword+")"), rejectTenantAnnotation(pStruct, annotations, "@"+virtualKeyword+" struct"), rejectHoldsRoles(pStruct, annotations), c.rejectReservedResourceName(pStruct, "virtual resource")); err != nil {
+		if err := errors.Join(rejectRPCOnlyAnnotations(pStruct, annotations, "virtual resource"), rejectClassAnnotation(pStruct, annotations, "virtual resource"), rejectTypescriptAnnotation(pStruct, annotations, "virtual resource"), rejectDeletedWith(pStruct, annotations, "a view (@"+virtualKeyword+")"), rejectBelongsToAccount(pStruct, annotations, "a view (@"+virtualKeyword+")"), rejectTenantAnnotation(pStruct, annotations, "@"+virtualKeyword+" struct"), rejectHoldsRoles(pStruct, annotations), c.rejectReservedResourceName(pStruct, "virtual resource")); err != nil {
 			errs = append(errs, err)
 
 			continue
@@ -564,7 +569,7 @@ func (c *client) structsToVirtualResources(structs []*parser.Struct, validators 
 
 		// A view declares the pickers its fields list and its order and page sizes as a
 		// table does, and its list handler and descriptor carry them the same way.
-		if err := errors.Join(declareFieldEnumerations(pStruct, fields, annotations), declareRoleOf(pStruct, fields, annotations), resolveResourcePaging(resource, annotations)); err != nil {
+		if err := errors.Join(declareFieldEnumerations(pStruct, fields, annotations), declareRoleOf(pStruct, fields, annotations), declareSortFilterQueries(pStruct, resource, annotations), resolveResourcePaging(resource, annotations)); err != nil {
 			errs = append(errs, err)
 
 			continue
@@ -718,6 +723,11 @@ func newResourceFields(parent *resourceInfo, pStruct *parser.Struct, table *tabl
 
 			continue
 		}
+		if refusal, ok := columnReadRefusal(field.GoType(), tableColumn.SpannerType); ok {
+			field.AddError(refusal)
+
+			continue
+		}
 
 		fields = append(fields, &resourceField{
 			Field:              field,
@@ -831,6 +841,11 @@ func newVirtualFields(parent *resourceInfo, pStruct *parser.Struct, annotations 
 
 			continue
 		}
+		if refusal, ok := columnReadRefusal(field.GoType(), ""); ok {
+			field.AddError(refusal)
+
+			continue
+		}
 
 		rField := &resourceField{
 			Field:         field,
@@ -877,7 +892,7 @@ func (c *client) structsToRPCMethods(structs []*parser.Struct, validators ...str
 		// The annotations other kinds own: a resource's bindings, a view's table, and a
 		// field type's TypeScript type; and the masking tag, which a method's request
 		// never carries.
-		if err := errors.Join(rejectBindingAnnotations(s, annotations, "RPC method", attributeKeyword), rejectRowsOf(s, annotations, "RPC method"), rejectRowWord(s, annotations, "RPC method"), rejectChangedBy(s, annotations, "RPC method"), rejectTypescriptAnnotation(s, annotations, "RPC method"), rejectDeletedWith(s, annotations, "a method (@"+rpcKeyword+")"), rejectMaskingTags(s, "RPC method"), rejectFileAnnotations(s, annotations, "RPC method"), rejectTenantAnnotation(s, annotations, "@"+rpcKeyword+" struct"), rejectSearchAlso(s, annotations, "RPC method"), rejectListAcrossTenants(s, annotations, "RPC method"), rejectRoleOf(s, annotations), rejectHoldsRoles(s, annotations), rejectReservedMethodName(s)); err != nil {
+		if err := errors.Join(rejectBindingAnnotations(s, annotations, "RPC method", attributeKeyword), rejectRowsOf(s, annotations, "RPC method"), rejectRowWord(s, annotations, "RPC method"), rejectChangedBy(s, annotations, "RPC method"), rejectSortFilterQuery(s, annotations), rejectTypescriptAnnotation(s, annotations, "RPC method"), rejectDeletedWith(s, annotations, "a method (@"+rpcKeyword+")"), rejectBelongsToAccount(s, annotations, "a method (@"+rpcKeyword+")"), rejectMaskingTags(s, "RPC method"), rejectFileAnnotations(s, annotations, "RPC method"), rejectTenantAnnotation(s, annotations, "@"+rpcKeyword+" struct"), rejectSearchAlso(s, annotations, "RPC method"), rejectListAcrossTenants(s, annotations, "RPC method"), rejectRoleOf(s, annotations), rejectHoldsRoles(s, annotations), rejectReservedMethodName(s)); err != nil {
 			errs = append(errs, err)
 
 			continue
@@ -1120,7 +1135,7 @@ func (c *client) structsToCompResources(structs []*parser.Struct, validators ...
 			continue
 		}
 
-		if err := errors.Join(rejectRPCOnlyAnnotations(s, annotations, "computed resource"), rejectClassAnnotation(s, annotations, "computed resource"), rejectRowName(s, annotations, "computed resource"), rejectTypescriptAnnotation(s, annotations, "computed resource"), rejectDeletedWith(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectTenantAnnotation(s, annotations, "@"+computedKeyword+" struct"), rejectFormerlyAnnotations(s, annotations, "computed resource"), rejectSearchAlso(s, annotations, "computed resource"), rejectListAcrossTenants(s, annotations, "computed resource"), rejectHoldsRoles(s, annotations), c.rejectReservedResourceName(s, "computed resource")); err != nil {
+		if err := errors.Join(rejectRPCOnlyAnnotations(s, annotations, "computed resource"), rejectClassAnnotation(s, annotations, "computed resource"), rejectRowName(s, annotations, "computed resource"), rejectSortFilterQuery(s, annotations), rejectTypescriptAnnotation(s, annotations, "computed resource"), rejectDeletedWith(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectBelongsToAccount(s, annotations, "a computed resource (@"+computedKeyword+")"), rejectTenantAnnotation(s, annotations, "@"+computedKeyword+" struct"), rejectFormerlyAnnotations(s, annotations, "computed resource"), rejectSearchAlso(s, annotations, "computed resource"), rejectListAcrossTenants(s, annotations, "computed resource"), rejectHoldsRoles(s, annotations), c.rejectReservedResourceName(s, "computed resource")); err != nil {
 			resourceErrors = append(resourceErrors, err)
 
 			continue
@@ -1354,7 +1369,7 @@ func checkOpaqueInner(path string, shape *wireShape, seen map[*wireShape]bool) e
 // generatedSetMethods are the methods the generated set may declare on a resource's
 // struct (resourceFileTemplate), which no field of it may be named.
 func generatedSetMethods() []string {
-	return []string{"Resource", "DefaultConfig", "FileKeys", "GroupColumns", "NamedRows", "TenantBinding", "DeleteTree", "SearchBranches", "NameFields", "RecordedNames", "SecretContext"}
+	return []string{"Resource", "DefaultConfig", "FileKeys", "GroupColumns", "NamedRows", "TenantBinding", "DeleteTree", "SearchBranches", "NameFields", "SortFilterQueryFields", "SortFilterQueries", "RecordedNames", "SecretContext"}
 }
 
 // reservedRowName reports whether a column or field name collides with one of
@@ -1458,8 +1473,7 @@ func fieldNullability(pStruct *parser.Struct) (map[string]bool, error) {
 		if slices.Contains([]string{
 			"*string",
 			"*bool",
-			"*uint", "*uint8", "*uint16", "*uint32", "*uint64",
-			"*int", "*int8", "*int16", "*int32", "*int64",
+			"*int64",
 			"*float32", "*float64",
 			"*time.Time",
 			"*interface {}",

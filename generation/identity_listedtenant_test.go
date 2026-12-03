@@ -224,6 +224,10 @@ func listedCitadelQuery(t *testing.T, source string) string {
 // client, which hands the list the roles that administer a citadel. The members, whose
 // people make no citadel, have no such list.
 func Test_prepareIdentity_listedTenant(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -322,7 +326,11 @@ func Test_prepareIdentity_listedTenant(t *testing.T) { //nolint:paralleltest // 
 // Test_prepareIdentity_listedTenant_shapes pins what the list of tenants carries of a
 // record that marks less, of an auth that keeps less, of the field shapes another package
 // writes, and which auths declare the list at all.
-func Test_prepareIdentity_listedTenant_shapes(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+func Test_prepareIdentity_listedTenant_shapes(t *testing.T) { //nolint:paralleltest,tparallel // t.Chdir: the working directory belongs to the whole process; ownProcess: the subtests run one after another in the test's own process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: each case's working directory is the process's, no
 	// t.Parallel.
 	t.Run("a record that marks no name nor when it was made, declares no switch and has no directories record", func(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
@@ -641,6 +649,10 @@ func Test_identityInstance_refuseListedTenantNamesTaken(t *testing.T) {
 // Test_prepareIdentity_listedTenantNamesTaken pins that the run refuses a record with a
 // field named as a column the list of tenants adds before any source is written.
 func Test_prepareIdentity_listedTenantNamesTaken(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -661,6 +673,10 @@ func Test_prepareIdentity_listedTenantNamesTaken(t *testing.T) { //nolint:parall
 // packages, its key, its scope and its outlet are the record's, and its @rowsOf resolves to
 // the record, which marks when a tenant was made.
 func Test_listedTenant_rowsOf(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

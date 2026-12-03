@@ -322,9 +322,12 @@ How it is wired:
   the browser's feed connects there directly ([`live.pages`](app/app.go)).
 - The browser. Every list page and record page on a table-backed resource is live by
   default: the generated metadata's `live` says the resource's changes are published, and
-  the library makes such a page live unless its config says `live: false`. A page on a
-  virtual or computed resource stays plain until that resource's changes are published,
-  and a config asking `live: true` of one is announced once in the browser console. So
+  the library makes such a page live unless its config says `live: false`. The logbook's
+  pages are the exception: its rows each belong to one account, and the pages of such a
+  table are live only when their config says `live: true`, which the logbook's does not.
+  A page on a virtual or computed resource stays plain until that resource's changes are
+  published, and a config asking `live: true` of one is announced once in the browser
+  console. So
   [`ships.config.ts`](web/console/src/app/configs/ships.config.ts) says nothing about it
   and the fleet board and its row page are live, while the pickers and the edit form on
   them stay plain; [`app.config.ts`](web/console/src/app/app.config.ts) provides
@@ -406,9 +409,10 @@ How it is wired:
   `test/authz/zz_gen_features_test.go`, every gated route and field driven in both states;
   the TypeScript descriptor and metadata carry `feature: 'commendations'` and the client
   file declares the `Feature` union and constants.
-- The table and the seed. Migration `000043` creates the desk's table, which ships whether
-  or not the flag is on, with three seeded citations; migration `000042` carries the
-  library's `FeatureFlags` and `FeatureFlagChanges` tables. The bootstrap and the deploy's
+- The table and the seed. The schema (`schema/migrations/000001_Baseline`) creates the
+  desk's table, which ships whether or not the flag is on, with three seeded citations,
+  and carries the library's `FeatureFlags` and `FeatureFlagChanges` tables. The bootstrap
+  and the deploy's
   migrate step call `deploy.MigrateFeatures`, which writes the declared flag off where the
   table has no row and keeps the state where it has one, so a fresh stack starts with the
   desk dark and a release never flips anything.
@@ -772,12 +776,12 @@ section 25). A write, and a method's picked field, names only a row its sender c
 (section 26), and a role held on one mission lists nothing of the sector's own. So what a
 lead picks from the sector's lists she picks by a second role, held in the sector: a
 sortie's ship with a role that lists the ships (`Harbormaster` lists them and gives
-nothing else), a group to share the mission with from the groups she is in herself
-(`SectorCrew`), and a person to share it with, or any other group of the sector, with
-`MusterClerk`, which lists the sector's people and its groups and gives nothing else.
-Harbormaster Hollis (`harbormaster`) holds all three: give her **MissionLead** on a
-mission from its Sharing list, as the Marshal, and she shares it with any person of the
-sector. The lead's role sets neither the mission's client nor its briefing sheet, and
+nothing else), a sortie's pilot and a person to share the mission with from the sector's
+people, which `MusterClerk` lists with the sector's groups and nothing else, and a group
+to share it with from the groups she is in herself (`SectorCrew`) or, with `MusterClerk`,
+any group of the sector. Harbormaster Hollis (`harbormaster`) holds all three: give her
+**MissionLead** on a mission from its Sharing list, as the Marshal, and she shares it with
+any person of the sector. The lead's role sets neither the mission's client nor its briefing sheet, and
 holding nothing else a lead points her mission at no squadron but the one it names. Every
 list pages at the size its `@page` annotation declares, and the seed is deep enough that
 every list of consequence has a second page.
@@ -795,6 +799,15 @@ server answers the request as a row that is not there (the resource package's se
 The seed gives every persona who sets one of these the role that lists it
 (`cmd/bootstrap/users.json`), and so does the cast for its warden
 (`pkg/auth/crew/cast.json`).
+
+The logbook is the one table that is neither a sector's nor Headquarters': each entry
+belongs to the crew member who wrote it (`@belongsToAccount`). No role names it. A crew
+member opens Your logbook from their own menu in Headquarters and in every sector and finds
+the same entries; nobody else reads them; and they go when the account is deleted, by
+Headquarters or by the sector that manages the account. An entry can continue an earlier
+one, and its history names that entry by its title to the crew member who wrote it, still
+after the earlier entry is deleted. The logbook's pages do not update on their own: a
+second tab shows a new entry when it is reloaded.
 
 ## Two populations, two auths
 
@@ -905,9 +918,11 @@ person's username as it was when the row was written (`resources.CurrentUserName
 written by the server alone and granted for reading wherever the column beside it is. A
 record that anchors a person carries its own name (`Pilots.DisplayName`,
 `ClientContacts.DisplayName`), and the purser's expense sheet names a sortie's pilot from
-the pilot's record. A method that gives or takes a role names the person by `userId`
-(`assign-crew-role`, `remove-crew-role`, and the sector's pair), and a role is given to
-an account: an id no account holds is refused. A record's history says who made each
+the pilot's record. A list of sorties shows the pilot's name beside the id
+(`pilotUserName`), read from the sector's people for whoever may list their names. A
+method that gives or takes a role names the person by `userId` (`assign-crew-role`,
+`remove-crew-role`, and the sector's pair), and a role is given to an account: an id no
+account holds is refused. A record's history says who made each
 change as one sentence: the username (`booking`), the method where an RPC method made the
 change (`lead, through the RPC CompleteMission`), and for a session acting as someone
 else the real person first (`marshal, acting as cadet`, `governor, acting as the role
@@ -931,7 +946,7 @@ mailbox; send a password reset link, through which the person chooses their own
 password, and require a password change; say whether people may ask for a reset link
 themselves at the sign-in page; reset the second factor; clear a lockout; assign and
 remove a role; end a session, all of a person's sessions or an impersonation; unlink an
-identity; remove a password; revoke a token), and their handlers
+identity; remove a password; revoke a token or all of a person's tokens), and their handlers
 (`pkg/identity/crewhandlers`); the members get the same three, without the methods
 their auth has no use for (their roles are the directory's and the auth declares no
 password, so they have no invitation, no role method and no password method). The
@@ -964,19 +979,28 @@ through their directory alone and have none to remove. A row's menu holds the
 methods the server says the caller may run on that row, so a role that holds no grant on
 a method sees no entry for it, and the members' pages offer nothing that gives a role,
 adds an account or invites one. Headquarters holds the grants
-(`pkg/auth/crew/roles.json`). Those that change a crew member's account or mail its
-password reset link it holds only for the accounts no sector manages
-(`managedByTenant = false`): a crew member a sector manages is listed like anyone, and
-their row offers Headquarters none of those methods. Giving and taking the crew's roles,
-ending one session, revoking a token and clearing a lockout name no account's row and
-stay Headquarters' whoever manages the account. Two things follow: a role Headquarters
+(`pkg/auth/crew/roles.json`). Those that change a crew member's account, revoke one of
+their tokens or all of them, end one session, or mail its password reset link it holds
+only for the accounts no sector manages (`managedByTenant = false`): a crew member a
+sector manages is listed like anyone, and their row offers Headquarters none of those
+methods; the sector ends one session of a person it manages. Giving and taking the crew's
+roles and clearing a lockout name no account's row and stay Headquarters' whoever manages
+the account. Two things follow: a role Headquarters
 gives for the whole fleet, or in a second sector, makes the account of a person who
 signs in through no sector's directory the fleet's to manage; and the last thing
-it takes from a person leaves the account standing, holding nothing. The members' accounts are Headquarters' to change, all of them,
-whoever the list says manages each: a client's roles are their company directory's,
-held for the whole fleet or in every sector, and no sector's role holds a method on
-a member's account, so under the condition a member who signs in through a sector's
-directory would have nobody to manage the account. Those grants carry no condition.
+it takes from a person leaves the account standing, holding nothing. The members' accounts
+follow the same rule. Headquarters holds the methods that change a member's account, end
+one of their sessions or all of them, forget their remembered browsers or unlink a sign-in
+identity only for the accounts no sector manages (`managedByTenant = false`), and the
+Sector Marshal holds the sector's method for each (`disable-members-sector-user` and the
+rest, under the sector's address) for the members the sector manages
+(`managedHere = true`), of whom alone it reads the account, the sign-in identities and the
+sessions. A client's roles are their company directory's, held for the whole fleet or in
+every sector, so a sector manages a member's account in one case: the member signs in
+through the sector's directory. In the seeded world that is every client who has signed
+in: the members sign in through the fleet's Workspace alone, and the seed makes it
+Cinder's directory, so Cinder's Marshal changes their accounts and Headquarters changes
+none of them. Clearing a member's lockout names no account's row and stays Headquarters'.
 
 Lodestar has a tenant record, so the generated management also declares, per auth, the
 lists a sector keeps of the auth's people. An account is one row for the whole
@@ -999,15 +1023,23 @@ The role file says what a sector sees with them. The Sector Marshal holds all th
 lists, and sees a person's name, their address and whether the account is disabled, and
 the rest of the account only where the sector manages it (`managedHere = true`); the
 Dispatcher sees the sector's own crew, the rows whose role the sector itself gave
-(`everyDomain = false`). A role given or a person's name changed through the generated
-methods reaches the open lists: the views' record is part of the application's live
+(`everyDomain = false`). Of the sector's members the Marshal holds the people, their
+sign-in identities and their sessions (`members-sector-users`, `members-sector-identities`,
+`members-sector-sessions`) for the accounts the sector manages alone, each under
+`managedHere = true`. A role given or a person's name changed through the generated methods
+reaches the open lists: the views' record is part of the application's live
 derivations. A sector changes its people through the methods the management writes
 beside the lists (`invite-crew-sector-user`, `assign-crew-sector-role`,
 `remove-crew-sector-role` and the account methods), each run against a row of the
 sector's lists, so a grant's condition decides row by row: the Sector Marshal disables a
 person whose account the sector manages and nobody else, and gives every role but its
-own. The sector's People, Invitations and Audit log pages ("Sector crew", under the
-sector's URL) are built by the library from the same description.
+own. The sector's Accounts, Invitations and Audit log pages ("Sector crew", under the
+sector's URL) are built by the library from the same description. The same pages over the
+sector's members stand beside them, in a group of their own in the System menu
+(Members): Accounts lists the members the sector manages, each with their roles, sign-in
+identities and live sessions, Groups says that the company directory decides the members'
+roles, and Audit log lists what was done to a member from the sector. The two sets are told
+apart by their headings ("Crew accounts", "Members accounts"), as the whole service's are.
 
 Who may enter a sector is the sector record's declaration, data of the application
 rather than deploy configuration: the sector's directory (`SectorDirectory`, one row at
@@ -1150,7 +1182,7 @@ and no names. Where a sector's own marshals keep a way in with a password, the a
 carries `also` as well: a note that counts the marshals of the sector who have a
 password, and a note that counts the invitations not yet accepted that give a role that
 administers the sector, each with names only for a caller who may list them. While it is
-on, the sector's People page says who
+on, the sector's Accounts page says who
 it keeps out, on the row of each person with no sign-in through the directory ("Has not
 signed in through this sector's directory, so cannot enter while this sector is
 directory only"), but for a marshal of the sector itself who has a password, whose row
@@ -1242,8 +1274,10 @@ the id, not the login, that a role method, a view-as session and the rows of the
 world name the persona by. On the pages nobody types an id: the roster's "view as" lists
 the sector's people by username, and a record that names an account declares a picker
 over the auth's people (`@enumerate(CrewSessionUsers)` on a pilot's account, the crew's
-accounts; `@enumerate(CrewSectorUsers)` on a squadron member, the sector's people), which
-whoever may add the record may list. The marshal views the console as the cadet with
+accounts; `@enumerate(CrewSectorUsers)` on a squadron member and on a sortie's pilot, the
+sector's people), which every role that adds the record lists but the one held on a
+single mission: a mission's lead picks a sortie's pilot by a second role, held in the
+sector (`MusterClerk`). The marshal views the console as the cadet with
 `POST /console/api/impersonate` and
 `{"kind":"view","principal":"f0000000-0000-4000-8000-000000000003"}`, the id of the
 cadet's account (a username there is refused, 400); the session route and the watch
@@ -1399,7 +1433,7 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
 | `adjutant` | Adjutant Alba, headquarters | The commendations desk, the one resource behind a feature flag, and the key that turns it: `FeatureAdministrator` (List and Read on `FeatureFlags`, Execute on `SetFeature`, global) beside `Adjutant` (List, Read and Create on `Commendations`, and List and Read on a pilot's name, which a commendation's pilot is picked by). Off, the desk's routes answer the router's own 404, the digest leaves the desk and the card's `commendations` field out, and the field named in a request is unknown; she turns the flag on through `SetFeature`, the desk answers, Pax's card counts his citations, and a second server process serves the desk at its next request with no restart; off again, both refuse. Demonstrates: @feature, @feature.field. |
 | `surveyor` | Surveyor Shen, headquarters | Charts new sectors by inviting the person who will run each: `Surveyor` (Create, Update, List and Read on `Sectors`, the invitation's method, the list of the invitations that wait and the list its starting role is picked from, global) beside `SectorCrew` held in every sector. Nobody creates a sector directly, so her Create grant is what her invitation's details are checked under, and she names no starting role: she may give no role, so the invitation's pick offers her none. Her grant on the invitation's method holds only while the invitation does not say directory only (the condition `new.directoryOnly = false` in the role file): closing a new sector to everything but its directory is Headquarters' to say. `Sectors` is the tenant record (`@tenant`) and every instance holds a roster of it: when the person she invited to found Dawn first signs in, the instance that took the sign-in makes Dawn, adds it to its roster after the commit and signals the tenants kind, so her place switcher lists Dawn and Dawn's wings answer her at once, with no restart, no migrate job and no new login; the marshal's does not list it and Dawn answers her as a sector that does not exist; the client's portal, the governor and the archivist, all held in every sector, see Dawn with nothing written for them; and a second server process serves Dawn at its next request. Demonstrates: tenancy.run-time-tenant, tenancy.invited-tenant. |
 | `pioneer` | Pioneer Pia, on no manifest | Signs up with any Google account (the crew auth's `sign-up` registration, once the governor has opened it to sign-up on the console's Sign-in page: no roles, the application the authority), a crew login holding nothing, and charts her own sector through the generated `create-sector` route: who may chart one is apart from who may enter one and is headquarters' choice in the running application, so while the sign-in method she came through is open the route, given the sector's fields and no key, writes Ember under an id it generates and answers, seats her as its marshal (`SectorMarshal`, the roles `SectorAdministratorRoles` names) and hands it to the roster in one call, and her chart lights Ember at once; a second sector is refused her, as the route is refused the marshal and the governor, who hold sectors already. Sign in first, then name the sector. Demonstrates: tenancy.self-service, auth.open-sign-up. |
-| `rigger` | Rigger Rook, Anvil and Bastion, no global role | `SectorCrew` in Anvil and in Bastion, by password, and nothing global: Bastion admits its people through its directory only (`Sector.DirectoryOnly`), so her chart lights Anvil alone, lists Bastion as not available, with the reason, and Bastion answers her as a sector that does not exist, until a marshal turns Bastion's directory only off and her chart lights it at once. Bastion's People page keeps her row, which says she cannot enter while it is on. Demonstrates: tenancy.directory-only. |
+| `rigger` | Rigger Rook, Anvil and Bastion, no global role | `SectorCrew` in Anvil and in Bastion, by password, and nothing global: Bastion admits its people through its directory only (`Sector.DirectoryOnly`), so her chart lights Anvil alone, lists Bastion as not available, with the reason, and Bastion answers her as a sector that does not exist, until a marshal turns Bastion's directory only off and her chart lights it at once. Bastion's Accounts page keeps her row, which says she cannot enter while it is on. Demonstrates: tenancy.directory-only. |
 | `bosun` | Bosun Bram, Bastion only | `SectorCrew` in Bastion alone, by password: every sector of his is directory only, so his sign-in is refused naming the rule (`directory_only`), and admitted once a marshal turns Bastion's directory only off. Demonstrates: tenancy.directory-only. |
 | `liaison` | Liaison Lark, Anvil and Cinder | `Cadet` and `SectorCrew` in Anvil, `Archivist` in Cinder, nothing in Bastion: the list across tenants. `Mission` declares `@listAcrossTenants`, so its list is also served without the sector's segment (`GET /console/api/missions`), and her one request reads the missions of every sector she reaches in which she may list them, with one filter, one sort, one page and one count across them. Each row is checked under her roles in its own sector and names it (`zzTenant`): Anvil's fourteen low-hazard missions carry no fee and no client, Cinder's closed sweep carries both, and Bastion, where she holds no role, contributes nothing and is never named, asked for by name (`domains=`) or not. The search box and every filter apply in each sector; `MissionsByDeadline` serves the list's order across sectors. Her page is Missions in every sector, in Headquarters: the library's list with `acrossTenants` on its config, the mission's title first, the sector named in the column after it, and each row a link to the mission itself inside its own sector. The link is the mission's own route under the sector's Missions page, which asks Read on the mission and nothing of the mission board that page lists, so her click opens the mission though her sector roles do not list the board; a row in a sector where a person may list missions and read none would draw no link. The config names no permission for the page: the server tells the global digest whether a person may list missions in at least one sector they reach, so the liaison sees the entry in Records and the yeoman, who may list missions in no sector, sees none and is turned away from its route. A list across tenants is plain unless its page asks, and this page asks (`live: true`): her one request registers one subscription over the sectors her list reads, so a mission changed in Anvil or in Cinder reaches her change set as that sector's list and her page fetches once, a mission changed in Bastion never reaches her, and the renewal works her set out again. Demonstrates: list.across-tenants, list.across-tenants.live. |
 | `client` | Client Cleo, portal only | Signs in through her company's directory, whose groups are her roles, held in every sector: her session enters every sector that is not directory only, and Bastion, whose directory is not the one she came through, stays on her portal's sector list as not available; the second browser app over the second TypeScript target; `client = subject.client` from the ClientContact anchor; a conditional Execute fired from a portal session; a PII field an external user writes. Demonstrates: auth.directory-roles, auth.skipauth-directory, typescript.second-target, outlet.session, @subjectValue.second-anchor. |

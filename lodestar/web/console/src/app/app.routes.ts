@@ -20,6 +20,7 @@ import { crewSessionImpersonationsConfig } from './configs/crewSessionImpersonat
 import { distressCallsConfig } from './configs/distressCalls.config';
 import { expenseManifestsConfig } from './configs/expenseManifests.config';
 import { hangarsConfig } from './configs/hangars.config';
+import { logbookEntriesConfig } from './configs/logbookEntries.config';
 import { sectorsPage } from './configs/issue-bulletin.config';
 import { missionDocumentsConfig } from './configs/missionDocuments.config';
 import { missionsConfig } from './configs/missions.config';
@@ -152,6 +153,13 @@ export const routes: Routes = [
           //
           // Demonstrates: feature.history.
           featureFlagsRoute(resourceMeta),
+          // Your logbook: the crew member's own entries, the page of a table whose rows each
+          // belong to one account (@belongsToAccount). It is a page every place has, so its
+          // route is mounted here and again under the sector segment below, and a row's link
+          // and the page after a create stay in the place the person is in.
+          //
+          // Demonstrates: @belongsToAccount.
+          resourceRoutes(logbookEntriesConfig, resourceMeta),
           // The person's account and API keys pages: the library's, in every place.
           ...frameRoutes(),
         ],
@@ -192,6 +200,17 @@ export const routes: Routes = [
         //
         // Demonstrates: auth.generated-identity, auth.identity-pages, list.row-methods, method.rehearsal.
         ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Crew', scope: 'domain' }),
+        // The same pages over the sector's side of the members' management, for the Marshal
+        // of the sector that manages a member's account: the members the sector manages,
+        // with their roles, sign-in identities and live sessions under each, a Groups page
+        // that says the company directory decides their roles, and the sector's audit log.
+        // The role file's conditions decide which members the Marshal sees and acts on.
+        //
+        // Demonstrates: auth.generated-identity, auth.identity-pages.
+        ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'domain' }),
+        // Your logbook, the same page in the sector: a page every place has is mounted by
+        // the route Headquarters mounts it at.
+        resourceRoutes(logbookEntriesConfig, resourceMeta),
       ]),
       { path: '**', redirectTo: 'dashboard' },
     ],

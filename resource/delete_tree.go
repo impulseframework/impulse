@@ -11,10 +11,19 @@ import (
 )
 
 const (
-	// DeleteMutationLimit is the most mutations Spanner takes in one commit. A delete
-	// that would need more takes what fits and answers the rows it deleted
-	// (PatchSet.DeleteLeft); the same delete sent again takes the next part.
+	// DeleteMutationLimit is the most mutations Spanner takes in one commit. A delete that
+	// would need more than a remove holds (DeleteRemoveSize) takes what fits and answers
+	// the rows it deleted (PatchSet.DeleteLeft); the same delete sent again takes the next
+	// part.
 	DeleteMutationLimit = 80_000
+
+	// DeleteRemoveSize is the most mutations the library puts in one remove of a delete
+	// that takes rows: DeleteMutationLimit less one mutation in a hundred, 79,200. A remove
+	// is counted exactly, by what each write the library knows of costs; the hundredth is a
+	// margin, so that a remove still commits where the count missed a write. A remove on a
+	// token takes the token's write off this size, and a delete told to leave room
+	// (PatchSet.DeleteLeaving) the room.
+	DeleteRemoveSize = DeleteMutationLimit - DeleteMutationLimit/100
 
 	// DefaultDeleteRemoveTime is how long one remove of a delete that takes rows runs where
 	// the client was given no WithDeleteRemoveTime. Thirty seconds was chosen from large
@@ -184,6 +193,14 @@ type DeleteKind struct {
 	// library's rows alone leaves the kind out (PatchSet.DeleteLibraryRowsAlone). The
 	// generator writes it.
 	WithinReach bool
+	// Own marks a kind of a table whose rows each belong to one account
+	// (Bindings.Account), in the description of a record of the library's (an account, a
+	// group). No role gives a grant on another person's rows of such a table, so its rows
+	// go with the record on the permission to delete the record: no grant is asked on
+	// them, every caller is told their count, and no row is beyond a caller's reach. The
+	// kind's delete rule is asked all the same. A delete told to take the library's rows
+	// alone leaves the kind out (PatchSet.DeleteLibraryRowsAlone). The generator writes it.
+	Own bool
 }
 
 // movable reports whether a row of the kind can be taken from under the record without

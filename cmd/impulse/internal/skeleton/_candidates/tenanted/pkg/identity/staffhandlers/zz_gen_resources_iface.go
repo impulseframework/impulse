@@ -11,14 +11,15 @@ import (
 
 type Resourcer interface {
 	resource.Resourcer
-	staffresources.StaffGroup | staffresources.StaffGroupMember |
-		staffresources.StaffGroupRole | staffresources.StaffGroupUser |
-		staffresources.StaffHeldRole | staffresources.StaffListedGroup |
-		staffresources.StaffListedGroupRole | staffresources.StaffListedIdentity |
-		staffresources.StaffListedMailLink | staffresources.StaffListedSession |
-		staffresources.StaffListedSignInAttempt | staffresources.StaffListedTenant |
-		staffresources.StaffListedUser | staffresources.StaffRole |
-		staffresources.StaffRoleGrant | staffresources.StaffSession |
+	staffresources.StaffDomainUser | staffresources.StaffGroup |
+		staffresources.StaffGroupMember | staffresources.StaffGroupRole |
+		staffresources.StaffGroupUser | staffresources.StaffHeldRole |
+		staffresources.StaffListedGroup | staffresources.StaffListedGroupRole |
+		staffresources.StaffListedIdentity | staffresources.StaffListedMailLink |
+		staffresources.StaffListedSession | staffresources.StaffListedSignInAttempt |
+		staffresources.StaffListedTenant | staffresources.StaffListedToken |
+		staffresources.StaffListedUser | staffresources.StaffPolicyChange |
+		staffresources.StaffRole | staffresources.StaffRoleGrant | staffresources.StaffSession |
 		staffresources.StaffSessionAuthEvent | staffresources.StaffSessionIdentity |
 		staffresources.StaffSessionMailLink | staffresources.StaffSessionSignInAttempt |
 		staffresources.StaffSessionSignInMethod | staffresources.StaffSessionSignInSetting |
@@ -27,6 +28,7 @@ type Resourcer interface {
 		staffresources.StaffTenantGroup | staffresources.StaffTenantGroupRole |
 		staffresources.StaffTenantGroupUser | staffresources.StaffTenantHeldRole |
 		staffresources.StaffTenantIdentity | staffresources.StaffTenantInvitation |
+		staffresources.StaffTenantSession | staffresources.StaffTenantToken |
 		staffresources.StaffTenantUser | staffresources.StaffTenantUserGroupRole |
 		staffresources.StaffTenantUserRole | staffresources.StaffUserGroupRole |
 		staffresources.StaffUserRole | staffidentity.StaffGivableRole |

@@ -179,15 +179,14 @@ func digestOf(ctx context.Context, t *testing.T, b *browser, sector string) acce
 // added to the generated set is asked here without this suite naming it. The governor
 // runs each as a dry run in a session of his own, a sector's method on a person Anvil
 // holds alone and one of the whole application on a person no sector manages, and is
-// let through every one his roles give him; the ones the shipped role file gives nobody
-// (the members' methods of a sector) are refused him by policy, which says so, and never
-// by a mask. The marshal, given the grant to act as a person, then starts three sessions
-// as the governor, and each is refused every one: a session whose mask keeps no Execute,
-// by the masked check, which the log names with the mask; a read-only view, by the
-// read-only guard in front of every route, which records the blocked write with the
-// mask; and a session that acts as the governor, whose mask keeps every kind and refuses
-// the class credential, by the masked check, which the log names with the class. Each
-// session still does what its mask keeps.
+// let through every one: his roles give him each, and the comparison with the same
+// person unmasked stands on all of them. The marshal, given the grant to act as a
+// person, then starts three sessions as the governor, and each is refused every one: a
+// session whose mask keeps no Execute, by the masked check, which the log names with the
+// mask; a read-only view, by the read-only guard in front of every route, which records
+// the blocked write with the mask; and a session that acts as the governor, whose mask
+// keeps every kind and refuses the class credential, by the masked check, which the log
+// names with the class. Each session still does what its mask keeps.
 //
 // The test runs on its own, never in parallel: the console exporter writes through the
 // standard logger, which the test redirects to read each denial.
@@ -210,7 +209,8 @@ func TestImpersonationMask_credentialMethods(t *testing.T) {
 	// holds alone, whom the sector's own methods reach (their grants stop at a person whose
 	// account the sector does not manage); for a method of the whole application, one no
 	// sector manages, whom the whole application's methods reach (their grants stop at a
-	// person whose account a sector manages).
+	// person whose account a sector manages). Both are of the crew: a method of the
+	// members' finds no row of either and answers not found, which lets the method through.
 	anvils, fleets := anvilsOwn(ctx, t, s), fleetsOwn(ctx, t, s)
 	target := func(action accesstypes.Resource) accesstypes.User {
 		if router.Collection().HasPermission(accesstypes.DomainPermissionScope, accesstypes.Execute, action) {
@@ -230,11 +230,6 @@ func TestImpersonationMask_credentialMethods(t *testing.T) {
 
 		return ok
 	}
-	// The credential methods the shipped role file gives no role, the governor
-	// included: the members' methods of a sector. Every other one he holds.
-	nobodyHolds := []accesstypes.Resource{"RenameMembersSectorUser", "SetMembersSectorUserEmail", "UnlinkMembersSectorSessionIdentity"}
-	var held int
-
 	type masked struct {
 		name    string
 		browser *browser
@@ -288,22 +283,15 @@ func TestImpersonationMask_credentialMethods(t *testing.T) {
 	for _, action := range credential {
 		route, payload := methodRoute(action), credentialBody(t, action, target(action))
 
-		// The governor in a session of his own. A method his roles give him lets him
-		// through: the answer is the method's own (it ran, or it found nothing to run
-		// on), never a refusal. One the role file gives nobody is refused by policy,
-		// which names the grant he lacks. Either way no mask is named in the log.
-		holdsIt := holds(action)
-		if holdsIt == slices.Contains(nobodyHolds, action) {
-			t.Errorf("%s: the governor's digest says he holds it = %t, want %t: the comparison with the same person unmasked stands on every credential method the role file gives him", action, holdsIt, !holdsIt)
+		// The governor in a session of his own. His roles give him every credential
+		// method, and each lets him through: the answer is the method's own (it ran, or it
+		// found nothing to run on), never a refusal, and no mask is named in the log.
+		if !holds(action) {
+			t.Errorf("%s: the governor's digest says he does not hold it, want him to: the comparison with the same person unmasked stands on every credential method", action)
 		}
 		output.reset()
-		switch status, answer := dryRun(ctx, governor, route, payload); {
-		case holdsIt && status == http.StatusForbidden:
+		if status, answer := dryRun(ctx, governor, route, payload); status == http.StatusForbidden {
 			t.Errorf("%s as the governor, unmasked: status 403, want the method let through: %s", action, answer)
-		case holdsIt:
-			held++
-		case status != http.StatusForbidden || !strings.Contains(answer, "You may not do this here."):
-			t.Errorf("%s as the governor, who does not hold it, unmasked: status %d, want 403 from policy, in its own words: %s", action, status, answer)
 		}
 		if logged := output.String(); strings.Contains(logged, "denied by mask") || strings.Contains(logged, "WriteBlocked") {
 			t.Errorf("%s as the governor, unmasked: the log names a mask: %s", action, logged)
@@ -322,12 +310,6 @@ func TestImpersonationMask_credentialMethods(t *testing.T) {
 				}
 			}
 		}
-	}
-
-	// The comparison stands on the methods the governor holds: every credential method
-	// but the ones the role file gives nobody.
-	if want := len(credential) - len(nobodyHolds); held != want {
-		t.Errorf("the governor was let through %d credential methods unmasked, want %d: the suite compares a masked session with the same person unmasked", held, want)
 	}
 
 	// Each session still does what its mask keeps: the two that keep no Execute read,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/access/internal/policy"
 	"github.com/impulseframework/impulse/access/internal/storetest"
 	"github.com/impulseframework/impulse/accesstypes"
@@ -275,6 +276,20 @@ func TestDDL_keys(t *testing.T) {
 			`PRIMARY KEY ("Axis", "DomainId", "Resource", "RecordId", "Role", "GroupId")`,
 		}},
 		{name: "a group's roles on records by group", stmt: 13, want: []string{`CREATE INDEX "AccessRecordGroupRolesByGroupId" ON "AccessRecordGroupRoles" ("GroupId")`}},
+		{name: "a domain's users lead with the domain, then the user", stmt: 14, want: []string{
+			`CREATE TABLE "AccessDomainUsers" (`,
+			`"UserId" TEXT NOT NULL`, `"GroupId" TEXT NOT NULL`, `"Role" TEXT NOT NULL`, `"Resource" TEXT NOT NULL`, `"RecordId" TEXT NOT NULL`,
+			`"StartsAt" TIMESTAMPTZ,`, `"EndsAt" TIMESTAMPTZ,`,
+			`PRIMARY KEY ("Kind", "Axis", "DomainId", "UserId", "GroupId", "Role", "Resource", "RecordId")`,
+			`CONSTRAINT "AccessDomainUsersKind" CHECK ("Kind" IN ('domain', 'every'))`,
+		}},
+		{name: "a domain's users by group", stmt: 15, want: []string{`CREATE INDEX "AccessDomainUsersByGroupId" ON "AccessDomainUsers" ("GroupId", "UserId")`}},
+		{name: "a place's changed row is keyed by the place", stmt: 16, want: []string{
+			`CREATE TABLE "AccessPolicyChanges" (`,
+			`"Kind" TEXT NOT NULL`, `"Axis" TEXT NOT NULL`, `"DomainId" TEXT NOT NULL`, `"ChangedAt" TIMESTAMPTZ NOT NULL`,
+			`PRIMARY KEY ("Kind", "Axis", "DomainId")`,
+			`CONSTRAINT "AccessPolicyChangesKind" CHECK ("Kind" IN ('global', 'domain', 'every'))`,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -283,6 +298,180 @@ func TestDDL_keys(t *testing.T) {
 				if !strings.Contains(ddl[tt.stmt], want) {
 					t.Errorf("DDL()[%d] lacks %q:\n%s", tt.stmt, want, ddl[tt.stmt])
 				}
+			}
+		})
+	}
+}
+
+// TestStore_policyChanges runs the shared sequence of the table of changes on PostgreSQL:
+// after every write, the rows read by place through ReadPolicyChanges are the store's rows.
+func TestStore_policyChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, _ := prepareStore(ctx, t)
+	storetest.RunPolicyChanges(t, store)
+}
+
+// TestStore_policyChanged_isLaterEachTime pins that every write of a place's changed row
+// leaves a value later than the one it replaces, though two writes fall inside one tick
+// of the clock: the engine tells a change by the value differing, and a write that left
+// the value it found would not be read.
+func TestStore_policyChanged_isLaterEachTime(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, _ := prepareStore(ctx, t)
+	tenant := accesstypes.DomainPolicyScope("acme")
+	var last time.Time
+	for i := range 20 {
+		if err := store.InsertUserRole(ctx, tenant, "maria", "Editor", accesstypes.Period{}, "", nil); err != nil {
+			t.Fatalf("write %d: InsertUserRole() error = %v", i, err)
+		}
+		changes, err := store.ReadPolicyChanges(ctx, nil)
+		if err != nil {
+			t.Fatalf("write %d: ReadPolicyChanges() error = %v", i, err)
+		}
+		at, ok := changes.Changed[tenant]
+		if !ok {
+			t.Fatalf("write %d: the table of changes holds no row of %s", i, tenant)
+		}
+		if !at.After(last) {
+			t.Fatalf("write %d: the changed row holds %s, want later than %s", i, at, last)
+		}
+		last = at
+	}
+}
+
+// TestStore_domainUsers runs the shared sequence of the table of each domain's users on
+// PostgreSQL, reading the table straight from the database.
+func TestStore_domainUsers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	store, database := prepareStore(ctx, t)
+	storetest.RunDomainUsers(t, store, domainUsersReader(store, database.Pool))
+}
+
+// domainUsersReader reads every row of the store's table of each domain's users straight
+// from the database (storetest.DomainUserRows).
+func domainUsersReader(store *Store, database *pgxpool.Pool) storetest.DomainUserRows {
+	return func(t *testing.T) []access.DomainUser {
+		t.Helper()
+		rows, err := database.Query(t.Context(), `select "Kind", "Axis", "DomainId", "UserId", "GroupId", "Role", "Resource", "RecordId", "StartsAt", "EndsAt" from `+store.names.domainUsers)
+		if err != nil {
+			t.Fatalf("read the domain users: %v", err)
+		}
+		users, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (access.DomainUser, error) {
+			var r access.DomainUser
+			var start, end *time.Time
+			if err := row.Scan(&r.Kind, &r.Axis, &r.Domain, &r.User, &r.Group, &r.Role, &r.Resource, &r.Record, &start, &end); err != nil {
+				return access.DomainUser{}, errors.Wrap(err, "pgx.CollectableRow.Scan()")
+			}
+			r.Period = periodOf(start, end)
+
+			return r, nil
+		})
+		if err != nil {
+			t.Fatalf("read the domain users: %v", err)
+		}
+
+		return users
+	}
+}
+
+// TestStore_domainUsers_changesOfOneGroupAtOnce pins that the writes and the removals that
+// change what an application-wide group gives take turns on the group's row: two of them
+// made from two goroutines at once, many times, leave the table of each domain's users
+// holding what the rules of the table answer from the source rows every time. A person
+// put in the group and a role given to it at once leave the pair's row; a role given
+// while a member is taken out leaves no row of the member; a person put in while a role
+// is taken leaves no row of the role. Writers or removals that did not lock the group's
+// row would each read the other's row before it committed: the pair's row would be
+// missing, or a row of the place or the role taken would be left.
+func TestStore_domainUsers_changesOfOneGroupAtOnce(t *testing.T) {
+	t.Parallel()
+	const staff = accesstypes.Group("7f2f6a52-6c63-4a7a-9c1e-0000000000a2")
+	scope := func(round int) accesstypes.PolicyScope {
+		return accesstypes.DomainPolicyScope(accesstypes.Domain(fmt.Sprintf("tenant-%d", round)))
+	}
+	person := func(round int) accesstypes.User {
+		return accesstypes.User(fmt.Sprintf("person-%d", round))
+	}
+
+	tests := []struct {
+		name string
+		// before writes what the round's two changes find, nil for nothing.
+		before func(ctx context.Context, store *Store, round int) error
+		// first and second are the two changes made at once.
+		first, second func(ctx context.Context, store *Store, round int) error
+	}{
+		{
+			name: "a person put in the group and a role given to it",
+			first: func(ctx context.Context, store *Store, round int) error {
+				return store.InsertGroupMember(ctx, staff, person(round), accesstypes.Period{})
+			},
+			second: func(ctx context.Context, store *Store, round int) error {
+				return store.InsertGroupRole(ctx, staff, scope(round), "Editor", accesstypes.Period{})
+			},
+		},
+		{
+			name: "a role given to the group while a member is taken out",
+			before: func(ctx context.Context, store *Store, round int) error {
+				return store.InsertGroupMember(ctx, staff, person(round), accesstypes.Period{})
+			},
+			first: func(ctx context.Context, store *Store, round int) error {
+				return store.InsertGroupRole(ctx, staff, scope(round), "Editor", accesstypes.Period{})
+			},
+			second: func(ctx context.Context, store *Store, round int) error {
+				return store.DeleteGroupMember(ctx, staff, person(round))
+			},
+		},
+		{
+			name: "a person put in the group while a role is taken from it",
+			before: func(ctx context.Context, store *Store, round int) error {
+				return store.InsertGroupRole(ctx, staff, scope(round), "Editor", accesstypes.Period{})
+			},
+			first: func(ctx context.Context, store *Store, round int) error {
+				return store.InsertGroupMember(ctx, staff, person(round), accesstypes.Period{})
+			},
+			second: func(ctx context.Context, store *Store, round int) error {
+				return store.DeleteGroupRole(ctx, staff, scope(round), "Editor")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			store, database := prepareStore(ctx, t)
+			group := &policy.GroupRow{Group: policy.Group{ID: staff, Scope: accesstypes.GlobalPolicyScope()}, Name: "Staff", Description: "The application's own people."}
+			if taken, err := store.InsertGroup(ctx, group); err != nil || taken {
+				t.Fatalf("InsertGroup() = (%v, %v), want it written", taken, err)
+			}
+			rows := domainUsersReader(store, database.Pool)
+
+			for round := range 100 {
+				if tt.before != nil {
+					if err := tt.before(ctx, store, round); err != nil {
+						t.Fatalf("round %d: the write before error = %v", round, err)
+					}
+				}
+				start := make(chan struct{})
+				errs := make(chan error, 2)
+				for _, change := range []func(ctx context.Context, store *Store, round int) error{tt.first, tt.second} {
+					go func() {
+						<-start
+						errs <- change(ctx, store, round)
+					}()
+				}
+				close(start)
+				for range 2 {
+					if err := <-errs; err != nil {
+						t.Fatalf("round %d: a change error = %v", round, err)
+					}
+				}
+				storetest.CheckDomainUsers(t, store, rows, fmt.Sprintf("round %d", round))
 			}
 		})
 	}

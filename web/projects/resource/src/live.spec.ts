@@ -17,6 +17,7 @@ import {
   liveRenewLimit,
   LiveSubscription,
   liveSubscription,
+  liveSubscriptionTtl,
   mintLiveId,
   namesHeader,
   noLiveRoutesWarning,
@@ -30,7 +31,7 @@ import {
   versionedUrl,
   VisibilityEvents,
 } from './live';
-import { TransportRequest } from './transport';
+import { ApiError, TransportRequest, TransportResponse } from './transport';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 
 // The tab's live session: a list or read asked to be live carries the tab's subscribe
@@ -266,11 +267,33 @@ interface ScriptedPage {
   meanwhile?: () => void;
 }
 
-/** A transport scripted by URL with the version parameter set aside; the live routes answer themselves. */
-function scripted(pages: Record<string, ScriptedPage>): ScriptedTransport {
+/**
+ * Which subscriptions a renewal drops: the subscription as sent, and which renewal it is,
+ * counted from one. Every other is kept.
+ */
+type RenewalDrops = (subscription: LiveSubscription, renewal: number) => boolean;
+
+/**
+ * A transport scripted by URL with the version parameter set aside; the live routes answer
+ * themselves, the renewal with nothing kept or dropped unless `drops` decides what it drops.
+ */
+function scripted(pages: Record<string, ScriptedPage>, drops?: RenewalDrops): ScriptedTransport {
+  let renewal = 0;
   return scriptedTransport((request) => {
     if (request.url === '/api/live/token') {
       return { status: 200, body: identity };
+    }
+    if (request.url === '/api/live/renew' && drops) {
+      renewal++;
+      const { subscriptions } = request.body as { subscriptions: LiveSubscription[] };
+      return {
+        status: 200,
+        body: {
+          kept: subscriptions.filter((subscription) => !drops(subscription, renewal)),
+          dropped: subscriptions.filter((subscription) => drops(subscription, renewal)),
+          expiresAt: '2026-10-02T12:05:00Z',
+        },
+      };
     }
     if (request.url === '/api/live/renew') {
       return { status: 200, body: { kept: [], dropped: [], expiresAt: '2026-10-02T12:00:00Z' } };
@@ -307,8 +330,9 @@ function harness(
   pages: Record<string, ScriptedPage>,
   api: ApiDescriptor = descriptor,
   live: Partial<LiveOptions> = {},
+  drops?: RenewalDrops,
 ): Harness {
-  const transport = scripted(pages);
+  const transport = scripted(pages, drops);
   const page = new FakePage();
   const visibility = new FakeVisibility();
   const clock = new FakeClock();
@@ -1390,6 +1414,509 @@ describe('renew', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(transport.requests.filter((r) => r.url === '/api/live/renew').length).toBe(renewals);
   });
+
+  it('a row the renewal dropped is read again once, by a version of its own; a kept list and a dropped list are not', async () => {
+    const h = harness(
+      {},
+      descriptor,
+      {},
+      (subscription) => subscription.key === 's1' || subscription.resource === 'ShipClasses',
+    );
+    const ships = h.client.domain(anvil).ships;
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'row s1', ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', ships.subscription());
+    watching(h, fetches, 'classes', h.client.shipClasses.subscription());
+    await h.client.live.start(h.feed);
+    h.feed.emit({ kind: 'row', resource: 'Ships', key: 's1', at: '1700000000000001' });
+    h.elapse();
+    const last = fetches.filter((fetch) => fetch.who === 'row s1').at(-1)?.version;
+    expect(last).toBe('1700000000000001');
+    fetches.length = 0;
+
+    await h.client.live.renew();
+    expect(fetches.map((fetch) => fetch.who)).toEqual(['row s1']);
+    expect(fetches[0].version).not.toBe(h.client.live.seed);
+    expect(fetches[0].version).not.toBe(last);
+    expect(fetches[0].event).toBeUndefined();
+    h.elapse();
+    expect(fetches).toHaveLength(1);
+    await h.client.live.stop();
+  });
+
+  const rereads: { name: string; page: ScriptedPage; carried: boolean }[] = [
+    { name: 'answered, the next renewal carries the row again', page: { rows: { id: 's1' } }, carried: true },
+    { name: 'refused, the row stays out', page: { status: 403, rows: { message: 'Not permitted.' } }, carried: false },
+    {
+      name: 'not there, the row stays out',
+      page: { status: 404, rows: { message: 'This ship does not exist.' } },
+      carried: false,
+    },
+  ];
+  for (const reread of rereads) {
+    it(`the read made for a dropped row: ${reread.name}, and no second read is made at the next renewal`, async () => {
+      const h = harness(
+        { '/api/sectors/anvil/ships/s1': reread.page },
+        descriptor,
+        {},
+        (subscription, renewal) => renewal === 1 && subscription.key === 's1',
+      );
+      const ships = h.client.domain(anvil).ships;
+      await h.client.live.start(h.feed);
+      const reads: Promise<unknown>[] = [];
+      h.client.live.watch(ships.subscription(['s1']), () => {
+        reads.push(ships.read(['s1'], { live: true }).catch(() => undefined));
+      });
+      h.client.live.watch(ships.subscription(), () => undefined);
+
+      await h.client.live.renew();
+      await Promise.all(reads);
+      await h.client.live.renew();
+      await Promise.all(reads);
+
+      const readsOfTheRow = h.transport.requests.filter((r) => split(r.url).url === '/api/sectors/anvil/ships/s1');
+      expect(readsOfTheRow).toHaveLength(1);
+      expect(readsOfTheRow[0].headers?.[subscribeHeader]).toBe(h.client.live.tab);
+      const renewals = h.transport.requests
+        .filter((r) => r.url === '/api/live/renew')
+        .map((r) => (r.body as { subscriptions: LiveSubscription[] }).subscriptions);
+      expect(renewals).toHaveLength(2);
+      expect(renewals[1].some((subscription) => subscription.key === 's1')).toBe(reread.carried);
+      await h.client.live.stop();
+    });
+  }
+
+  it('a hidden tab reads a dropped row when it is shown, once', async () => {
+    const h = harness({}, descriptor, {}, (subscription) => subscription.key === 's1');
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+
+    h.visibility.become('hidden');
+    await h.client.live.renew();
+    expect(fetches).toEqual([]);
+    h.visibility.become('visible');
+    expect(fetches.map((fetch) => fetch.who)).toEqual(['row s1']);
+    h.elapse();
+    expect(fetches).toHaveLength(1);
+    await h.client.live.stop();
+  });
+});
+
+/**
+ * A renew route the spec turns: while `fails` is set it answers 503, as a server the tab
+ * cannot reach does; while held it keeps each renewal until `release`; otherwise it answers
+ * as the transport behind it does.
+ */
+class RenewRoute {
+  fails = false;
+  private gate: Promise<void> | undefined;
+  private open: (() => void) | undefined;
+
+  /** Keeps every renewal from now on until `release`. */
+  hold(): void {
+    this.gate = new Promise((resolve) => {
+      this.open = resolve;
+    });
+  }
+
+  /** Lets every kept renewal go on to its answer, and keeps none from now on. */
+  release(): void {
+    this.open?.();
+    this.gate = undefined;
+    this.open = undefined;
+  }
+
+  /** Answers one renewal: refused while the route fails, after `release` while it is held, else as `behind` does. */
+  async answer(request: TransportRequest, behind: ScriptedTransport): Promise<TransportResponse> {
+    if (this.fails) {
+      return { status: 503, body: { message: 'The server could not be reached.' } };
+    }
+    await this.gate;
+    return behind(request);
+  }
+}
+
+/** A harness as `harness` makes it, whose renew route the spec turns (`route`). */
+function sleeping(
+  pages: Record<string, ScriptedPage> = {},
+  drops?: RenewalDrops,
+): Harness & { route: RenewRoute; renewals: () => LiveSubscription[][] } {
+  const behind = scripted(pages, drops);
+  const route = new RenewRoute();
+  const transport = scriptedTransport((request) =>
+    request.url === '/api/live/renew' ? route.answer(request, behind) : behind(request),
+  );
+  const page = new FakePage();
+  const visibility = new FakeVisibility();
+  const clock = new FakeClock();
+  const keepalive: { url: string; init: RequestInit }[] = [];
+  const warnings: string[] = [];
+  const fetchStandIn = (async (url: string | URL | Request, init?: RequestInit) => {
+    keepalive.push({ url: String(url), init: init ?? {} });
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+  const client = createClient<Global, Sector>(descriptor, {
+    baseUrl: '/api',
+    transport,
+    warn: (message) => warnings.push(message),
+    timeZone: '',
+    live: { renewInterval: 60 * 60 * 1000, page, visibility, clock, fetch: fetchStandIn, xsrf: false },
+  });
+  const elapse = (): void => clock.advance(Math.max(liveChangeWait, liveRefetchInterval));
+  const renewals = (): LiveSubscription[][] =>
+    transport.requests
+      .filter((r) => r.url === '/api/live/renew')
+      .map((r) => (r.body as { subscriptions: LiveSubscription[] }).subscriptions);
+  return {
+    client,
+    transport,
+    feed: new FakeFeed(),
+    page,
+    visibility,
+    clock,
+    elapse,
+    keepalive,
+    warnings,
+    route,
+    renewals,
+  };
+}
+
+describe('a renewal that comes late', () => {
+  const minute = 60_000;
+
+  /** Watches a row, one tenant's list, a global list and a list across tenants, recording every fetch. */
+  const watchingAll = (h: Harness, fetches: Fetch[]): void => {
+    const ships = h.client.domain(anvil).ships;
+    watching(h, fetches, 'row', ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', ships.subscription());
+    watching(h, fetches, 'classes', h.client.shipClasses.subscription());
+    watching(h, fetches, 'across', { resource: 'Ships', acrossTenants: true });
+  };
+
+  /** Each watcher of watchingAll, once, by the version given. */
+  const everyOnce = (version: string): [string, string][] => [
+    ['row', version],
+    ['anvil list', version],
+    ['classes', version],
+    ['across', version],
+  ];
+
+  /** Who fetched, in order, and by which version. */
+  const fetched = (fetches: Fetch[]): [string, string][] => fetches.map((fetch) => [fetch.who, fetch.version]);
+
+  /** A session started with every kind of watcher, its fetches at the start forgotten. */
+  const started = async (h: Harness): Promise<Fetch[]> => {
+    const fetches: Fetch[] = [];
+    watchingAll(h, fetches);
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+    return fetches;
+  };
+
+  it('renewals answered two minutes apart for six minutes read nothing', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    for (let i = 0; i < 3; i++) {
+      h.clock.advance(2 * minute);
+      await h.client.live.renew();
+    }
+    expect(h.renewals()).toHaveLength(3);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+
+  it("a first renewal answered exactly the subscriptions' life after the start reads nothing", async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(1);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+
+  it('a first renewal answered a millisecond later reads again every row and list, once, by a fresh seed and with no event', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+    const seedBefore = h.client.live.seed;
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(h.client.live.seed).not.toBe(seedBefore);
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    expect(fetches.map((fetch) => fetch.event)).toEqual([undefined, undefined, undefined, undefined]);
+    h.elapse();
+    expect(fetches).toHaveLength(4);
+    await h.client.live.stop();
+  });
+
+  it('a row a late renewal dropped is read once, by the fresh seed, and the next renewal carries it again', async () => {
+    const h = sleeping(
+      { '/api/sectors/anvil/ships/s1': { rows: { id: 's1' } } },
+      (subscription, renewal) => renewal === 1 && subscription.key === 's1',
+    );
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    const reads: Promise<unknown>[] = [];
+    h.client.live.watch(ships.subscription(['s1']), () => {
+      reads.push(ships.read(['s1'], { live: true }).catch(() => undefined));
+    });
+    h.client.live.watch(ships.subscription(), () => undefined);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    await Promise.all(reads);
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    await Promise.all(reads);
+
+    const readsOfTheRow = h.transport.requests.filter((r) => split(r.url).url === '/api/sectors/anvil/ships/s1');
+    expect(readsOfTheRow).toHaveLength(1);
+    expect(split(readsOfTheRow[0].url).version).toBe(h.client.live.seed);
+    const renewals = h.renewals();
+    expect(renewals).toHaveLength(2);
+    expect(renewals[1].some((subscription) => subscription.key === 's1')).toBe(true);
+    await h.client.live.stop();
+  });
+
+  it('renewals that failed are not the one before: the first answered, at six minutes, is late', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.route.fails = true;
+    for (let i = 0; i < 2; i++) {
+      h.clock.advance(2 * minute);
+      const failed = await h.client.live.renew().catch((error: unknown) => error);
+      expect(failed).toBeInstanceOf(ApiError);
+    }
+    expect(fetches).toEqual([]);
+    h.route.fails = false;
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(3);
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('a renewal with nothing to send is the one before: a list watched after three of them is not read at the next', async () => {
+    const h = sleeping();
+    await h.client.live.start(h.feed);
+
+    for (let i = 0; i < 3; i++) {
+      h.clock.advance(2 * minute);
+      expect(await h.client.live.renew()).toBeUndefined();
+    }
+    expect(h.renewals()).toHaveLength(0);
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'anvil list', h.client.domain(anvil).ships.subscription());
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(1);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+
+  it('a resync is the one before: the renewal a minute after it reads nothing, and one more than five minutes after that renewal reads again', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(6 * minute);
+    h.feed.resync();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    fetches.length = 0;
+    h.clock.advance(minute);
+    await h.client.live.renew();
+    expect(fetches).toEqual([]);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('two late renewals in flight together read every row and list once', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await Promise.all([h.client.live.renew(), h.client.live.renew()]);
+    expect(h.renewals()).toHaveLength(2);
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('a renewal sent before the five minutes are up and answered after them is late', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl - 1000);
+    const renewal = h.client.live.renew();
+    h.clock.advance(2000);
+    await renewal;
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('the five minutes run from when the renewal before was sent, not from when it was answered', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(2 * minute);
+    const first = h.client.live.renew();
+    h.clock.advance(30_000);
+    await first;
+    expect(fetches).toEqual([]);
+    // Five minutes and ten seconds after the first was sent, four minutes and forty seconds
+    // after it was answered.
+    h.clock.advance(2 * minute + 310_000 - h.clock.time);
+    await h.client.live.renew();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    await h.client.live.stop();
+  });
+
+  it('a hidden tab reads nothing at a late renewal, and every row and list once when it is shown', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.visibility.become('hidden');
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(fetches).toEqual([]);
+    h.visibility.become('visible');
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    expect(fetches.map((fetch) => fetch.event)).toEqual([undefined, undefined, undefined, undefined]);
+    h.elapse();
+    expect(fetches).toHaveLength(4);
+    await h.client.live.stop();
+  });
+
+  it('a late renewal answered after the session stopped reads nothing', async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    h.route.hold();
+    const renewal = h.client.live.renew();
+    await h.client.live.stop();
+    h.route.release();
+    await renewal;
+    expect(fetches).toEqual([]);
+  });
+
+  it("the renewal two minutes after a late renewal's fetch reads nothing", async () => {
+    const h = sleeping();
+    const fetches = await started(h);
+
+    h.clock.advance(liveSubscriptionTtl + 1);
+    await h.client.live.renew();
+    expect(fetched(fetches)).toEqual(everyOnce(h.client.live.seed));
+    fetches.length = 0;
+    h.clock.advance(2 * minute);
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(2);
+    expect(fetches).toEqual([]);
+    await h.client.live.stop();
+  });
+});
+
+describe('a live read answered not there', () => {
+  /** The tab's renewal as it stands: each subscription by its resource, key and domain, and the name field of a names list. */
+  const renewal = (h: Harness): string[] =>
+    h.client.live
+      .subscriptions()
+      .map((s) => `${s.resource}|${s.key ?? ''}|${s.domain ?? ''}${s.nameField ? `|${s.nameField}` : ''}`);
+
+  it('leaves the row out of the renewals after a 404 and keeps the list and the other row; a read that answers it takes it back', async () => {
+    const pages: Record<string, ScriptedPage> = {
+      '/api/sectors/anvil/ships/s1': { status: 404, rows: { message: 'This ship does not exist.' } },
+    };
+    const h = harness(pages);
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(), () => undefined);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+    h.client.live.watch(ships.subscription(['s2']), () => undefined);
+
+    const refused = await ships.read(['s1'], { live: true }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).status).toBe(404);
+    expect(renewal(h)).toEqual(['Ships||anvil', 'Ships|s2|anvil']);
+
+    pages['/api/sectors/anvil/ships/s1'] = { rows: { id: 's1' } };
+    expect(await ships.read(['s1'], { live: true })).toEqual({ id: 's1' });
+    expect(renewal(h)).toEqual(['Ships||anvil', 'Ships|s1|anvil', 'Ships|s2|anvil']);
+    await h.client.live.stop();
+  });
+
+  it('leaves the row out after an answer with no row, as after a 404', async () => {
+    const h = harness({ '/api/sectors/anvil/ships/s1': { rows: null } });
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+    h.client.live.watch(ships.subscription(['s2']), () => undefined);
+
+    expect(await ships.read(['s1'], { live: true })).toBe(null);
+    expect(renewal(h)).toEqual(['Ships|s2|anvil']);
+    await h.client.live.stop();
+  });
+
+  it('keeps the row after a 403: the read was refused, not answered not there', async () => {
+    const h = harness({ '/api/sectors/anvil/ships/s1': { status: 403, rows: { message: 'Not permitted.' } } });
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+
+    const refused = await ships.read(['s1'], { live: true }).catch((error: unknown) => error);
+    expect((refused as ApiError).status).toBe(403);
+    expect(renewal(h)).toEqual(['Ships|s1|anvil']);
+    await h.client.live.stop();
+  });
+
+  it('a plain read answered 404, and a live read before the feed runs, change nothing', async () => {
+    const h = harness({
+      '/api/sectors/anvil/ships/s1': { status: 404, rows: { message: 'This ship does not exist.' } },
+    });
+    const ships = h.client.domain(anvil).ships;
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+
+    await ships.read(['s1'], { live: true }).catch(() => undefined);
+    await h.client.live.start(h.feed);
+    expect(renewal(h)).toEqual(['Ships|s1|anvil']);
+    await ships.read(['s1']).catch(() => undefined);
+    expect(renewal(h)).toEqual(['Ships|s1|anvil']);
+    expect(sent(h.transport.requests).filter((r) => r.url === '/api/sectors/anvil/ships/s1')).toEqual([
+      { method: 'GET', url: '/api/sectors/anvil/ships/s1', version: undefined, subscribed: false },
+      { method: 'GET', url: '/api/sectors/anvil/ships/s1', version: undefined, subscribed: false },
+    ]);
+    await h.client.live.stop();
+  });
+
+  it('forgets the lists kept under the row, and still sends a list the tab watches in its own right', async () => {
+    const pages: Record<string, ScriptedPage> = {
+      '/api/sectors/anvil/ships/s1': {
+        rows: { id: 's1' },
+        headers: namesAnswer({ of: { resource: 'Ships', key: 's1', domain: 'anvil' }, names: [squadronNames] }),
+      },
+    };
+    const h = harness(pages);
+    const ships = h.client.domain(anvil).ships;
+    await h.client.live.start(h.feed);
+    h.client.live.watch(ships.subscription(['s1']), () => undefined);
+    h.client.live.watch({ resource: 'Squadrons' as Resource, domain: anvil }, () => undefined);
+
+    await ships.read(['s1'], { live: true });
+    expect(renewal(h)).toEqual(['Ships|s1|anvil', 'Squadrons||anvil|name', 'Squadrons||anvil']);
+
+    pages['/api/sectors/anvil/ships/s1'] = { status: 404, rows: { message: 'This ship does not exist.' } };
+    await ships.read(['s1'], { live: true }).catch(() => undefined);
+    expect(renewal(h)).toEqual(['Squadrons||anvil']);
+    await h.client.live.stop();
+  });
 });
 
 describe('resync', () => {
@@ -1418,9 +1945,12 @@ describe('resync', () => {
 });
 
 describe('leaving and logging out', () => {
-  it('pagehide sends the tab unsubscribe with a keepalive fetch, and a restored page renews at once', async () => {
-    const h = harness({});
-    h.client.live.watch({ resource: 'ShipClasses' }, () => undefined);
+  it('pagehide sends the tab unsubscribe with a keepalive fetch, and a restored page renews at once and reads again its row and its list', async () => {
+    // The page deleted its subscriptions as it left: the renewal of the restored page drops the row.
+    const h = harness({}, descriptor, {}, (subscription, renewal) => renewal === 1 && subscription.key === 's1');
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'classes', { resource: 'ShipClasses' });
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
     // Before the feed runs, leaving sends nothing: nothing was subscribed.
     h.page.fire('pagehide');
     expect(h.keepalive).toEqual([]);
@@ -1438,12 +1968,67 @@ describe('leaving and logging out', () => {
     expect((left.init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
 
     const renewsBefore = h.transport.requests.filter((r) => r.url === '/api/live/renew').length;
+    const seedBefore = h.client.live.seed;
+    fetches.length = 0;
     h.page.fire('pageshow', { persisted: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.transport.requests.filter((r) => r.url === '/api/live/renew')).toHaveLength(renewsBefore + 1);
+    // Once each, the row though the renewal dropped it, by a seed minted then.
+    expect(h.client.live.seed).not.toBe(seedBefore);
+    expect(fetches.map((f) => [f.who, f.version])).toEqual([
+      ['classes', h.client.live.seed],
+      ['row s1', h.client.live.seed],
+    ]);
     h.page.fire('pageshow', { persisted: false });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.transport.requests.filter((r) => r.url === '/api/live/renew')).toHaveLength(renewsBefore + 1);
+    expect(fetches).toHaveLength(2);
+    await h.client.live.stop();
+  });
+
+  it('a restored page whose renewal keeps everything reads again every row and list, once', async () => {
+    const h = harness({});
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', h.client.domain(anvil).ships.subscription());
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+
+    h.page.fire('pagehide');
+    h.page.fire('pageshow', { persisted: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.transport.requests.filter((r) => r.url === '/api/live/renew')).toHaveLength(1);
+    expect(fetches.map((f) => [f.who, f.version])).toEqual([
+      ['row s1', h.client.live.seed],
+      ['anvil list', h.client.live.seed],
+    ]);
+    h.elapse();
+    expect(fetches).toHaveLength(2);
+    await h.client.live.stop();
+  });
+
+  it('a restored page whose first renewal fails reads nothing then, and every row and list once at the next renewal answered', async () => {
+    const h = sleeping();
+    const fetches: Fetch[] = [];
+    watching(h, fetches, 'row s1', h.client.domain(anvil).ships.subscription(['s1']));
+    watching(h, fetches, 'anvil list', h.client.domain(anvil).ships.subscription());
+    await h.client.live.start(h.feed);
+    fetches.length = 0;
+
+    h.page.fire('pagehide');
+    expect(h.keepalive).toHaveLength(1);
+    h.route.fails = true;
+    h.page.fire('pageshow', { persisted: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.renewals()).toHaveLength(1);
+    expect(fetches).toEqual([]);
+    h.route.fails = false;
+    await h.client.live.renew();
+    expect(h.renewals()).toHaveLength(2);
+    expect(fetches.map((f) => [f.who, f.version])).toEqual([
+      ['row s1', h.client.live.seed],
+      ['anvil list', h.client.live.seed],
+    ]);
     await h.client.live.stop();
   });
 
@@ -1571,7 +2156,15 @@ describe('leaving and logging out', () => {
 describe('pageIsLive', () => {
   // The metadata decides the default; the page's own word declines, or asks where the
   // metadata is silent; asking of a resource whose changes are not published is announced.
-  const cases: { name: string; choice?: boolean; meta?: { live?: boolean }; want: boolean; announced: boolean }[] = [
+  // A table whose rows each belong to one account is published, and its page is live only
+  // when it asks.
+  const cases: {
+    name: string;
+    choice?: boolean;
+    meta?: { live?: boolean; belongsToAccount?: true };
+    want: boolean;
+    announced: boolean;
+  }[] = [
     { name: 'published, no choice: live', meta: { live: true }, want: true, announced: false },
     { name: 'published, asked: live', choice: true, meta: { live: true }, want: true, announced: false },
     { name: 'published, declined: plain', choice: false, meta: { live: true }, want: false, announced: false },
@@ -1593,6 +2186,39 @@ describe('pageIsLive', () => {
     { name: 'metadata without the field, no choice: plain', meta: {}, want: false, announced: false },
     { name: 'metadata without the field, asked: live', choice: true, meta: {}, want: true, announced: false },
     { name: 'no metadata yet, asked: live', choice: true, want: true, announced: false },
+    {
+      name: "a person's own table, declined: plain, nothing said",
+      choice: false,
+      meta: { live: true, belongsToAccount: true },
+      want: false,
+      announced: false,
+    },
+    {
+      name: "a person's own table, no choice: plain, nothing said",
+      meta: { live: true, belongsToAccount: true },
+      want: false,
+      announced: false,
+    },
+    {
+      name: "a person's own table, asked: live, nothing said",
+      choice: true,
+      meta: { live: true, belongsToAccount: true },
+      want: true,
+      announced: false,
+    },
+    {
+      name: "a person's own table, metadata without live, no choice: plain",
+      meta: { belongsToAccount: true },
+      want: false,
+      announced: false,
+    },
+    {
+      name: "a person's own table, metadata without live, asked: live",
+      choice: true,
+      meta: { belongsToAccount: true },
+      want: true,
+      announced: false,
+    },
   ];
   for (const tt of cases) {
     it(tt.name, () => {
@@ -1601,6 +2227,14 @@ describe('pageIsLive', () => {
       expect(warnings).toEqual(tt.announced ? [unpublishedLiveWarning('Ships')] : []);
     });
   }
+
+  it('announces a page that asked to be live on a view or a computed resource in these words', () => {
+    expect(unpublishedLiveWarning('Manifests')).toBe(
+      'The Manifests page asked to be live, but the generated metadata says changes to Manifests are not ' +
+        'published (a view or a computed resource), so the page asks as a plain one. Drop live: true from its ' +
+        'config, or make the resource one whose changes are published.',
+    );
+  });
 });
 
 // One subscription over a set of tenants: a list across tenants is plain unless the page
@@ -1818,8 +2452,14 @@ describe('parseNamesHeader', () => {
   });
 
   it('reads a row and a list across tenants as the server names them', () => {
-    const row = namesAnswer({ of: { resource: 'Ships', key: 's1' }, names: [squadronNames] });
-    expect(parseNamesHeader(row[namesHeader.toLowerCase()])?.of).toEqual({ resource: 'Ships', key: 's1' });
+    const row = namesAnswer({ of: { resource: 'Ships', key: 's1', domain: 'anvil' }, names: [squadronNames] });
+    expect(parseNamesHeader(row[namesHeader.toLowerCase()])?.of).toEqual({
+      resource: 'Ships',
+      key: 's1',
+      domain: 'anvil',
+    });
+    const globalRow = namesAnswer({ of: { resource: 'Makers', key: 'm1' }, names: [squadronNames] });
+    expect(parseNamesHeader(globalRow[namesHeader.toLowerCase()])?.of).toEqual({ resource: 'Makers', key: 'm1' });
     const across = namesAnswer({
       of: { resource: 'Ships', acrossTenants: true, domains: 'anvil,cinder' },
       names: [{ resource: 'ShipClasses', nameField: 'name' }],
@@ -1937,7 +2577,7 @@ describe('the lists the names of a page are read from', () => {
     await live.start(h.feed);
     live.named(shipsNamed);
     live.named({
-      of: { resource: 'Ships', key: 's1' },
+      of: { resource: 'Ships', key: 's1', domain: 'anvil' },
       names: [
         squadronNames,
         { resource: 'ShipClasses', nameField: 'name' },
@@ -1979,7 +2619,7 @@ describe('the lists the names of a page are read from', () => {
     r.client.live.watch(r.client.domain(anvil).ships.subscription(['s1']), () => undefined);
     r.client.live.named(shipsNamed);
     r.client.live.named({
-      of: { resource: 'Ships', key: 's1' },
+      of: { resource: 'Ships', key: 's1', domain: 'anvil' },
       names: [{ resource: 'Pilots', domain: 'anvil', nameField: 'callsign' }],
     });
     await r.client.live.renew();
@@ -2077,7 +2717,7 @@ describe('the lists the names of a page are read from', () => {
     expect(live.subscriptions()).toEqual([{ resource: 'Ships', domain: 'anvil' }]);
   });
 
-  it('a row is found by an of that names no domain, in every domain it is watched in; a list across tenants by its tenants; an of nothing watches keeps nothing', async () => {
+  it('a row is found by an of that names its domain, and under no other; a list across tenants by its tenants; an of nothing watches keeps nothing', async () => {
     const h = harness({});
     const live = h.client.live;
     const fetches: Fetch[] = [];
@@ -2085,10 +2725,18 @@ describe('the lists the names of a page are read from', () => {
     watching(h, fetches, 'bastion s1', h.client.domain('bastion' as Domain).ships.subscription(['s1']));
     watching(h, fetches, 'anvil s2', h.client.domain(anvil).ships.subscription(['s2']));
     watching(h, fetches, 'across', { resource: 'Ships', acrossTenants: true, domains: 'anvil,cinder' });
+    watching(h, fetches, 'maker m1', { resource: 'Makers', key: 'm1' });
     await live.start(h.feed);
     fetches.length = 0;
 
-    live.named({ of: { resource: 'Ships', key: 's1' }, names: [squadronNames] });
+    live.named({ of: { resource: 'Ships', key: 's1', domain: 'anvil' }, names: [squadronNames] });
+    // A row of a tenant's resource is named with its domain: an of that names none is no row the tab watches.
+    live.named({
+      of: { resource: 'Ships', key: 's2' },
+      names: [{ resource: 'Pilots', domain: 'anvil', nameField: 'callsign' }],
+    });
+    // A row of a global resource is watched, and named, with no domain.
+    live.named({ of: { resource: 'Makers', key: 'm1' }, names: [{ resource: 'Yards', nameField: 'name' }] });
     live.named({
       of: { resource: 'Ships', acrossTenants: true, domains: 'anvil,cinder' },
       names: [{ resource: 'ShipClasses', nameField: 'name' }],
@@ -2102,11 +2750,13 @@ describe('the lists the names of a page are read from', () => {
 
     h.feed.emit({ kind: 'list', resource: 'Squadrons', domain: 'anvil', at: '1700000000000341' });
     h.feed.emit({ kind: 'list', resource: 'ShipClasses', at: '1700000000000342' });
+    h.feed.emit({ kind: 'list', resource: 'Pilots', domain: 'anvil', at: '1700000000000343' });
+    h.feed.emit({ kind: 'list', resource: 'Yards', at: '1700000000000344' });
     h.elapse();
     expect(fetches.map((f) => [f.who, f.version]).sort()).toEqual([
       ['across', '1700000000000342'],
       ['anvil s1', '1700000000000341'],
-      ['bastion s1', '1700000000000341'],
+      ['maker m1', '1700000000000344'],
     ]);
 
     h.client.live.watch(h.client.domain('bastion' as Domain).ships.subscription(), () => undefined);
@@ -2114,6 +2764,7 @@ describe('the lists the names of a page are read from', () => {
     expect(live.subscriptions().filter((s) => s.nameField !== undefined)).toEqual([
       squadronNames,
       { resource: 'ShipClasses', nameField: 'name' },
+      { resource: 'Yards', nameField: 'name' },
     ]);
     await live.stop();
   });

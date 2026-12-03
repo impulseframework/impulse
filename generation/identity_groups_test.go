@@ -56,6 +56,10 @@ func readTreeFile(t *testing.T, file string) string {
 // its roles keeps none, whatever tables the schema holds: nothing of groups is written
 // for it, and its store answers that nobody is in a group.
 func Test_prepareIdentity_groups(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -106,10 +110,12 @@ func Test_prepareIdentity_groups(t *testing.T) {
 		"internal/crewresources/crew_group_roles.go": {"// @suppress(readHandler)", "CrewGroupRole struct {", "// @roleOf(Crew)\n\t\tRole      string     `spanner:\"Role\"`"},
 		"internal/crewresources/crew_group_users.go": {
 			"// @virtual", "CrewGroupUser struct {", "// @primarykey\n\t\t// @attribute(group)\n\t\tGroupID impulse.UUID", "// @primarykey\n\t\tUserID    impulse.UUID",
+			"Username  string       `spanner:\"Username\"  index:\"true\" conditions:\"pii\"`",
 			"FROM CrewGroups g\nJOIN CrewGroupMembers m ON m.GroupId = g.Id\nJOIN CrewSessionUsers u ON u.Id = m.UserId\nWHERE " + standingSQL("m") + "\n`",
 		},
 		"internal/crewresources/crew_user_group_roles.go": {
 			"// @virtual", "CrewUserGroupRole struct {", "// @order(Username asc, GroupName asc, Role asc)",
+			"Username string       `spanner:\"Username\" index:\"true\" conditions:\"pii\"`",
 			"FROM CrewGroupRoles r\nJOIN CrewGroups g ON g.Id = r.GroupId\nJOIN CrewGroupMembers m ON m.GroupId = r.GroupId\nJOIN CrewSessionUsers u ON u.Id = m.UserId",
 			// The list shows what the permission engine gives: no Super Administrator
 			// through a group, and a tenant's group gives its roles in its tenant alone.
@@ -164,22 +170,29 @@ func Test_prepareIdentity_groups(t *testing.T) {
 		"crewidentity/store.go": {
 			"var _ identity.Store = store{}",
 			"func (store) InsertGroup(ctx context.Context, txn resource.ReadWriteTransaction, group *access.GroupRow) (impulse.UUID, error) {",
-			"func (store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {",
+			"func (s store) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {",
 			// A row the delete takes that keeps a change history records its delete as the
 			// request's person's, where the delete is made in a request (deletedBy).
 			// Where the method declared its token the delete goes on it; anywhere else it is
 			// code's word.
-			"patch := crewresources.NewCrewGroupDeletePatch(id)\n\tif everythingUnder {\n\t\t// Where the method that called declared a token (@deleteToken), the delete goes on\n\t\t// it, and asks where it does not hold. Anywhere else it is code's word: every remove\n\t\t// asks everything again.\n\t\tif token, declared := resource.DeleteTokenFrom(ctx); declared {\n\t\t\tpatch = patch.WithDeleteToken(token)\n\t\t} else {\n\t\t\tpatch = patch.WithEverythingUnder()\n\t\t}\n\t}\n\tif err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {",
+			"patch := crewresources.NewCrewGroupDeletePatch(id).DeleteAlso(groupDomainUsers{id: id}).Leaving(leaving + places*s.DeleteCosts().PolicyChange)\n\tif everythingUnder {\n\t\t// Where the method that called declared a token (@deleteToken), the delete goes on\n\t\t// it, and asks where it does not hold. Anywhere else it is code's word: every remove\n\t\t// asks everything again.\n\t\tif token, declared := resource.DeleteTokenFrom(ctx); declared {\n\t\t\tpatch = patch.WithDeleteToken(token)\n\t\t} else {\n\t\t\tpatch = patch.WithEverythingUnder()\n\t\t}\n\t}\n\tif err := patch.Buffer(ctx, txn, deletedBy(ctx)...); err != nil {",
 			// The tenant's delete takes the application's rows under the tenant, so a group
 			// it takes leaves them out.
-			"func (store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {",
-			"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone()",
+			"func (s store) DeleteGroupWithTenant(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (*resource.DeleteLeft, error) {",
+			"patch := crewresources.NewCrewGroupDeletePatch(id).WithEverythingUnder().WithLibraryRowsAlone().DeleteAlso(groupDomainUsers{id: id})",
 			"return patch.Left(), nil",
 			"Where(clause.Kind().Equal(place.Kind).And().Axis().Equal(place.Axis).And().DomainID().Equal(place.Domain).And().Name().Equal(place.Name))",
 			"crewresources.NewCrewGroupMemberQueryClause().UserID().Equal(userID.String())",
 			"crewresources.NewCrewGroupMemberCreatePatch(id, string(key.User)).\n\t\tSetCreatedAt(spanner.CommitTimestamp).\n\t\tOrSkip()",
 			"crewresources.NewCrewGroupRoleDeletePatch(id, key.Kind, key.Axis, key.Domain, string(key.Role))",
 			"SetKind(at.Kind).SetAxis(at.Axis).SetDomainID(at.Domain)",
+			// What everyone in a group holds is read in two statements, whatever the size of
+			// the group: their own memberships, and each place of theirs with where its group
+			// is kept.
+			"func (store) GroupMembersHoldings(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {",
+			"\"SELECT r.Kind, r.Axis, r.DomainId, r.Role, r.UserId, r.StartsAt, r.EndsAt \" +\n\t\t\t\"FROM CrewGroupMembers m JOIN CrewUserRoles r ON r.UserId = m.UserId \" +\n\t\t\t\"WHERE m.GroupId = @group\"",
+			"\"SELECT p.UserId, p.GroupId, g.Kind, g.Axis, g.DomainId, p.StartsAt, p.EndsAt \" +\n\t\t\t\"FROM CrewGroupMembers m JOIN CrewGroupMembers p ON p.UserId = m.UserId JOIN CrewGroups g ON g.Id = p.GroupId \" +\n\t\t\t\"WHERE m.GroupId = @group\"",
+			`Params: map[string]any{"group": id.String()},`,
 		},
 		// The directory's own groups do the job for an auth whose roles it writes: the
 		// store stands for identity.Store and answers that nobody is in a group, which
@@ -189,6 +202,7 @@ func Test_prepareIdentity_groups(t *testing.T) {
 			"a directory writes the Members auth's roles at every",
 			`var errNoGroups = errors.New("the Members auth keeps no groups of people: its groups are not managed here")`,
 			"func (store) UserGroups(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]identity.GroupPlace, error) {\n\treturn nil, nil\n}",
+			"func (store) GroupMembersHoldings(context.Context, resource.ReadWriteTransaction, impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {\n\treturn nil, nil\n}",
 			"func (store) InsertGroupMember(context.Context, resource.ReadWriteTransaction, *access.GroupMemberKey) (bool, error) {\n\treturn false, errNoGroups\n}",
 			"func (store) DeleteGroupWithTenant(context.Context, resource.ReadWriteTransaction, impulse.UUID) (*resource.DeleteLeft, error) {\n\treturn nil, errNoGroups\n}",
 		},
@@ -218,6 +232,10 @@ func Test_prepareIdentity_groups(t *testing.T) {
 // nothing of groups is written, its store says so, and the lists a tenant keeps of its
 // people read no group table.
 func Test_prepareIdentity_groups_absent(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -250,6 +268,10 @@ func Test_prepareIdentity_groups_absent(t *testing.T) {
 // group) and its seven methods, each of the tenant's scope and naming a row of one of the
 // lists; and the tenant's list of people, which holds who a group puts there.
 func Test_prepareIdentity_groups_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -315,11 +337,10 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 			"WHERE t.Role != 'SuperAdministrator'\n  AND (g.Kind = 'global' OR (NOT t.EveryDomain AND g.Kind = 'domain' AND g.Axis = '' AND g.DomainId = t.DomainId))",
 		},
 		// Who a group puts in a tenant is one of the tenant's people: the members of its
-		// own groups, and of a group kept for the whole application that holds a role there.
+		// own groups, and of a group kept for the whole application that holds a role there,
+		// each a row of the table of each domain's users, which the list reads.
 		"internal/crewresources/crew_ship_users.go": {
-			"WHERE m.Kind = 'every' AND m.Axis = ''\n    AND " + countingSQL("m") + "\n  UNION DISTINCT\n  SELECT g.DomainId AS DomainId, gm.UserId AS UserId\n  FROM CrewGroups g\n  JOIN CrewGroupMembers gm ON gm.GroupId = g.Id\n  WHERE g.Kind = 'domain' AND g.Axis = ''\n    AND " + countingSQL("gm"),
-			"WHERE r.Kind = 'domain' AND r.Axis = '' AND g.Kind = 'global' AND r.Role != 'SuperAdministrator'",
-			"CROSS JOIN Ships s\n  WHERE r.Kind = 'every' AND r.Axis = '' AND g.Kind = 'global'\n    AND " + countingSQL("r") + "\n    AND " + countingSQL("gm") + "\n) t",
+			tenantPeopleSQL("Crew") + "\n) t\n",
 			// A place in another tenant's group is a role held elsewhere, and a place in
 			// a group kept for the whole application makes the person one of its own.
 			"WHERE gm.UserId = u.Id AND og.Kind = 'domain' AND og.Axis = '' AND og.DomainId != t.DomainId\n      AND " + standingSQL("gm") + "\n  )) AS HeldElsewhere,",
@@ -328,13 +349,13 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 			// itself, and a place in a group kept for the whole application that holds a role
 			// in every tenant is a role held in every tenant.
 			// Each is written with EXISTS alone, as it adds no join to the query (below).
-			"SELECT 1 FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} gm\n    WHERE gm.UserId = u.Id AND " + standingSQL("gm") + "\n      AND EXISTS (\n        SELECT 1 FROM CrewGroups hg\n        WHERE hg.Id = gm.GroupId AND hg.Kind = 'domain' AND hg.Axis = '' AND hg.DomainId = t.DomainId\n      )\n  )) AS HeldHere,",
-			"SELECT 1 FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} gm\n    WHERE gm.UserId = u.Id AND " + standingSQL("gm") + "\n      AND EXISTS (\n        SELECT 1 FROM CrewGroups eg\n        WHERE eg.Id = gm.GroupId AND eg.Kind = 'global'\n      )\n      AND EXISTS (\n        SELECT 1 FROM CrewGroupRoles er\n        WHERE er.GroupId = gm.GroupId AND er.Kind = 'every' AND er.Axis = ''\n          AND " + standingSQL("er") + "\n      )\n  )) AS HeldInEveryTenant",
+			"SELECT 1 FROM CrewGroupMembers gm\n    WHERE gm.UserId = u.Id AND " + standingSQL("gm") + "\n      AND EXISTS (\n        SELECT 1 FROM CrewGroups hg\n        WHERE hg.Id = gm.GroupId AND hg.Kind = 'domain' AND hg.Axis = '' AND hg.DomainId = t.DomainId\n      )\n  )) AS HeldHere,",
+			"SELECT 1 FROM CrewGroupMembers gm\n    WHERE gm.UserId = u.Id AND " + standingSQL("gm") + "\n      AND EXISTS (\n        SELECT 1 FROM CrewGroups eg\n        WHERE eg.Id = gm.GroupId AND eg.Kind = 'global'\n      )\n      AND EXISTS (\n        SELECT 1 FROM CrewGroupRoles er\n        WHERE er.GroupId = gm.GroupId AND er.Kind = 'every' AND er.Axis = ''\n          AND " + standingSQL("er") + "\n      )\n  )) AS HeldInEveryTenant",
 			// What the person holds in the tenant itself through a group: for each place of
 			// theirs, the roles the group holds in the row's tenant and gives its members, as
 			// the tenant's list of the roles held through a group reads them, unnested beside
 			// the place's row.
-			"      UNION ALL\n      SELECT gr AS Role\n      FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} gm, UNNEST(ARRAY(\n        SELECT r.Role FROM CrewGroupRoles r\n" +
+			"      UNION ALL\n      SELECT gr AS Role\n      FROM CrewGroupMembers gm, UNNEST(ARRAY(\n        SELECT r.Role FROM CrewGroupRoles r\n" +
 				"        WHERE r.GroupId = gm.GroupId AND r.Kind = 'domain' AND r.Axis = '' AND r.DomainId = t.DomainId\n          AND " + standingSQL("r") + "\n" +
 				"          AND ((" + countingSQL("r") + ") OR NOT EXISTS (\n            SELECT 1 FROM CrewGroupRoles e\n" +
 				"            WHERE e.GroupId = r.GroupId AND e.Kind = 'every' AND e.Axis = r.Axis AND e.Role = r.Role\n              AND " + countingSQL("e") + "\n          ))\n" +
@@ -386,7 +407,7 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 	// The two facts of what a person holds in the tenant itself and in every tenant add no
 	// join to the list of the tenant's people: Spanner refuses a query of more than twenty
 	// joins, and the list of a tenant whose record declares the directory-only switch,
-	// for an auth that keeps groups, holds eighteen without these two.
+	// for an auth that keeps groups, holds eleven without these two.
 	users := readTreeFile(t, "internal/crewresources/crew_ship_users.go")
 	from, to := strings.Index(users, ") AS HeldGlobally,"), strings.Index(users, ") AS HeldInEveryTenant")
 	if from < 0 || to < from {
@@ -420,6 +441,10 @@ func Test_prepareIdentity_groups_tenant(t *testing.T) {
 // read from the view. The two lists are written as the run writes them, then read back as
 // the run reads the auth's resources.
 func Test_prepareIdentity_tenantRowNames(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	module, err := os.Getwd()
 	if err != nil {
@@ -474,6 +499,10 @@ func Test_prepareIdentity_tenantRowNames(t *testing.T) {
 // the store's reads the rules of a group ask. An auth that keeps no groups is written
 // none of it.
 func Test_prepareIdentity_grants(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -513,8 +542,8 @@ func Test_prepareIdentity_grants(t *testing.T) {
 			// No tenant, so nobody is a tenant's person.
 			"func (store) TenantPerson(context.Context, resource.ReadWriteTransaction, accesstypes.Domain, impulse.UUID) (bool, error) {\n\treturn false, nil\n}",
 			// What has ended is the database's to say, by its own clock.
-			"FROM CrewUserRoles@{FORCE_INDEX=CrewUserRolesByUserId} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
-			"FROM CrewGroupMembers@{FORCE_INDEX=CrewGroupMembersByUserId} WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
+			"FROM CrewUserRoles WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
+			"FROM CrewGroupMembers WHERE UserId = @user AND EndsAt <= CURRENT_TIMESTAMP()",
 		},
 		// A group is no part of an auth that keeps none: nothing asks its grants.
 		"membersidentity/store.go": {
@@ -546,6 +575,10 @@ func Test_prepareIdentity_grants(t *testing.T) {
 // a person is one of the tenant's people from the tenant's own list, the store of an auth
 // that keeps no groups among them.
 func Test_prepareIdentity_grants_tenant(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 

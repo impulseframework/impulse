@@ -33,24 +33,48 @@ go get github.com/impulseframework/impulse/access
 
 ## Policy Stores
 
-Each store owns eight tables named `{Prefix}{Store}{Roles|UserRoles|RoleGrants|Groups|GroupMembers|GroupRoles|RecordUserRoles|RecordGroupRoles}` — defaults yield `AccessRoles`, `AccessUserRoles`, `AccessRoleGrants`, `AccessGroups`, `AccessGroupMembers`, `AccessGroupRoles`, `AccessRecordUserRoles`, `AccessRecordGroupRoles`. Applications with several independent permission stores in one database give each a store name (`WithStore("AdminPortal")` → `AccessAdminPortalRoles`, ...); separate tables make cross-store leakage structurally impossible.
+Each store owns ten tables named `{Prefix}{Store}{Roles|UserRoles|RoleGrants|Groups|GroupMembers|GroupRoles|RecordUserRoles|RecordGroupRoles|DomainUsers|PolicyChanges}` — defaults yield `AccessRoles`, `AccessUserRoles`, `AccessRoleGrants`, `AccessGroups`, `AccessGroupMembers`, `AccessGroupRoles`, `AccessRecordUserRoles`, `AccessRecordGroupRoles`, `AccessDomainUsers`, `AccessPolicyChanges`. Applications with several independent permission stores in one database give each a store name (`WithStore("AdminPortal")` → `AccessAdminPortalRoles`, ...); separate tables make cross-store leakage structurally impossible.
 
 The tables hold what is written at run time: custom roles, their grants, role memberships, and the groups of people with their members and the roles they hold. The release's default roles have no rows. Each row records where it is held in its own columns, never in a distinguished domain value: `Kind` is `global`, `domain` or `every` and is checked in the database, `DomainId` carries the tenant's id on a `domain` row and is empty otherwise, and `Axis` is the empty string on every row today. Any tenant name is therefore ordinary data.
 
 The `access.Store` interface the two subpackages implement is sealed: only this module's stores satisfy it. The stores are thin; validation, change signaling and snapshot compilation live in the access package, one code path for every store. Both stores keep the same contract:
 
 - `Roles` holds custom roles only, each with the description it was created with.
-- `UserRoles` stands alone. A membership names its role by name alone, since a default role has no row to reference. `InsertUserRole` writes by role name and is how a default role is given. `InsertCustomUserRole` gives a custom role: it reads the role's row (the scope's own, or every domain's for one domain) in the transaction that writes the membership and writes nothing where the row is not there, so a role deleted at that moment is not given. An index led by the user (`{Prefix}{Store}UserRolesByUserID`) serves `ListUserMemberships`, which lists every membership a user holds wherever it is held. `InsertUserRole`, `InsertCustomUserRole` and `DeleteUserRole` take an audit record as their last parameter and write it in the transaction of the role's own write, into the table `WithAuditRecords` names. A caller that records nothing passes nil. The user manager passes one only for the role changes a directory makes at a sign-in, where the session library tells it the directory and the person.
+- `UserRoles` stands alone. A membership names its role by name alone, since a default role has no row to reference. `InsertUserRole` writes by role name and is how a default role is given. `InsertCustomUserRole` gives a custom role: it reads the role's row (the scope's own, or every domain's for one domain) in the transaction that writes the membership and writes nothing where the row is not there, so a role deleted at that moment is not given. An index led by the user (`{Prefix}{Store}UserRolesByUserId`) serves `ListUserMemberships`, which lists every membership a user holds wherever it is held; on Spanner it stores the membership's period (`StartsAt`, `EndsAt`), so the listing needs the index alone. `InsertUserRole`, `InsertCustomUserRole` and `DeleteUserRole` take an audit record as their last parameter and write it in the transaction of the role's own write, into the table `WithAuditRecords` names. A caller that records nothing passes nil. The user manager passes one only for the role changes a directory makes at a sign-in, where the session library tells it the directory and the person.
 - `RoleGrants` belongs to its custom role: interleaved in `Roles` on Spanner and a foreign key on PostgreSQL, both with cascading delete. A grant needs its role's row, and deleting a custom role deletes its grants.
 - `DeleteRole` refuses while memberships held in that scope that have not ended still name the role, checked in the same transaction as the delete, and takes the ended ones with the role. A custom role given at the same moment takes its turn with the delete, by Spanner's serializable transactions and on PostgreSQL by the role's row, which the giver locks shared while it writes and the delete locks before it looks for who holds the role: either the delete sees the new row and refuses, or the giver finds the role gone and writes nothing. A role held in every domain is also refused while a membership or a group's role held in one domain names it and that domain has no custom role of the name itself, and the ended ones of those go with the role.
 - A membership, a place in a group and a group's role each carry the period they count in, in two nullable columns, `StartsAt` and `EndsAt` (see Periods). An insert gives the row its period: it writes the row where the key is free, and where it is taken it replaces the period and leaves the rest of the row as it was. A membership carries the reason it was given for too, in a nullable column `Reason` (see What is held and why): its insert writes the reason with the period and replaces both where the key is taken, so the reason kept is the one the role was last given with. No row is written when a period begins or ends. The listings of what a person or a group holds return the rows that count at the database's present; `ReadPolicy` returns every row with its period.
-- `Groups` holds the groups of people, each under an id the access package generates, with where it is kept (`Kind` is `global` or `domain`, checked in the database: no group is kept in every domain), its name and its description. A unique index (`{Prefix}{Store}GroupsByName`) holds a name to one group where the group is kept.
-- `GroupMembers` holds the people in each group and `GroupRoles` the roles each group holds, a role named by name alone as a membership names it (`InsertCustomGroupRole` reads a custom role's row as `InsertCustomUserRole` does). Both reference their group (a foreign key in both stores), and `DeleteGroup` deletes a group with its members and the roles it holds, in one transaction. A grant written to a role, or a person or a role given to a group, that was deleted at that moment is not written, and the caller is told the role or the group does not exist. An index led by the user (`{Prefix}{Store}GroupMembersByUserId`) serves the groups a person is in, and one led by where a role is held (`{Prefix}{Store}GroupRolesByScope`) serves the group roles held in one tenant.
+- `Groups` holds the groups of people, each under an id the access package generates, with where it is kept (`Kind` is `global` or `domain`, checked in the database: no group is kept in every domain), its name and its description. A unique index (`{Prefix}{Store}GroupsByName`) holds a name to one group where the group is kept; on Spanner it stores the group's description, so the list of the groups kept in one place needs the index alone.
+- `GroupMembers` holds the people in each group and `GroupRoles` the roles each group holds, a role named by name alone as a membership names it (`InsertCustomGroupRole` reads a custom role's row as `InsertCustomUserRole` does). Both reference their group (a foreign key in both stores), and `DeleteGroup` deletes a group with its members and the roles it holds, in one transaction. A grant written to a role, or a person or a role given to a group, that was deleted at that moment is not written, and the caller is told the role or the group does not exist. An index led by the user (`{Prefix}{Store}GroupMembersByUserId`) serves the groups a person is in, and one led by where a role is held (`{Prefix}{Store}GroupRolesByScope`) serves the group roles held in one tenant. On Spanner each stores its row's period, as the memberships' index does, and so does the index by user of the roles held on a record (`{Prefix}{Store}RecordUserRolesByUserId`).
 - `RecordUserRoles` and `RecordGroupRoles` hold the roles held on one record, a person's and a group's, each with its period (see Roles held on one record).
-- `ReadPolicy` reads the custom roles, their grants, the memberships, the groups with their members and roles, and the roles held on records, with one consistent view of the store, for the snapshot to compile.
+- `<prefix>DomainUsers` holds one row for each way a user belongs to a domain, with the period that way counts in. Every write of a role, a place in a group, a group's role and a role on a record writes it in the same transaction, so who a domain's users are is one read by key. An application that writes one of those rows itself, past the store, writes this row with it (`access.DomainUserOf`).
+- `<prefix>PolicyChanges` holds one row for each place a permission row is held (the whole application, every domain, or one domain), with when a row of that place last changed. Every write of a custom role, a grant, a membership, a group, a place in a group, a group's role and a role on a record writes the row of its place in the same transaction. A row belongs to the place its own columns name; a group belongs to where it is kept, a place in a group to where that group is kept, and a role on a record to the record's domain. An application that writes one of those rows itself, past the store, writes this row with it, with the commit timestamp on Spanner and a later time than the row held on PostgreSQL.
+- `ReadPolicy` reads the custom roles, their grants, the memberships, the groups with their members and roles, and the roles held on records, with one consistent view of the store, for the snapshot to compile. `ReadPolicyChanges` reads the table and then the rows of only the places whose row is not the one the caller holds, with one consistent view of the store; for a caller that holds none, or where more than sixteen places changed, it reads the whole store.
 - Inserting an existing row and deleting an absent one are no-ops, and list results are sorted.
 
-The library never runs DDL — applications own their schema lifecycle. `DDL()` returns the canonical schema rendered with the configured names; copy it into your migration file. The library's own test suites execute exactly these statements, so the shipped DDL is the tested DDL.
+The library never runs DDL — applications own their schema lifecycle. `DDL()` returns the canonical schema rendered with the configured names; copy it into your migration file. The library's own test suites execute exactly these statements, so the shipped DDL is the tested DDL. The Spanner store's statements name no index: the database chooses how to read each one, and the indexes `DDL()` renders hold what the reads of one person and of one role test. A schema that leaves one of them out, or keeps it as an earlier release rendered it, still answers every read and may read many more rows to do it.
+
+The table of each domain's users, as `DDL()` renders it for Spanner with the default names. Its key leads with the domain and then the user, the order its readers ask in; a part of the key a way does not use is the empty string. Its one index, led by the group, serves the writes that follow a group.
+
+```sql
+CREATE TABLE AccessDomainUsers (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  UserId STRING(320) NOT NULL,
+  GroupId STRING(36) NOT NULL,
+  Role STRING(128) NOT NULL,
+  Resource STRING(128) NOT NULL,
+  RecordId STRING(MAX) NOT NULL,
+  StartsAt TIMESTAMP,
+  EndsAt TIMESTAMP,
+  CONSTRAINT AccessDomainUsersKind CHECK (Kind IN ('domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
+
+CREATE INDEX AccessDomainUsersByGroupId ON AccessDomainUsers (GroupId, UserId);
+```
+
+PostgreSQL's `DDL()` renders the same table in its own types.
 
 ### PostgreSQL
 
@@ -154,10 +178,20 @@ answers in three cases: no snapshot is loaded yet; the snapshot's store read
 began longer ago than the heartbeat interval; or a change was announced, by a
 policy write on this instance or a hint from another, and no store read that
 began after the announcement has landed. One read serves every check waiting at
-that moment, so a burst of requests costs one read and not one each, and the
-snapshot is swapped only when the content changed. A hint that arrives while a
-read is already in flight is not cleared by that read: the next check reads
-once more.
+that moment, so a burst of requests costs one read and not one each. The engine's
+first read is the whole store. Every read after it reads the table of changes
+(`PolicyChanges`, see Policy Stores) and then the permission rows of only the
+places whose row there changed: a change in one tenant re-reads that tenant, not
+the store, and a read that finds no row changed leaves the snapshot as it is.
+Where more than sixteen places changed since the last read, as on a server that
+sat idle through an import, the read is the whole store once more, and all of the
+snapshot is compiled again. Otherwise the snapshot is compiled again for those
+places alone. Three changes compile all of it again, from the rows already in
+memory and with no further read: a change to what is held in every domain; a
+change to a group kept for the whole application that holds a role in every
+domain; and a grant that names a permission, a resource, a field or a condition
+the snapshot has not compiled before. A hint that arrives while a read is already
+in flight is not cleared by that read: the next check reads once more.
 
 **The background loop is an accelerator.** It re-reads the store on every
 heartbeat tick and on every hint, ahead of the checks, so on an instance that is
@@ -168,6 +202,12 @@ check after an idle spell still answers from a store read no older than the
 heartbeat interval, because the check makes that read itself. An instance can
 record a hint only once it has CPU to receive it; one that sat idle is covered
 by the interval until its listener has run.
+
+**A row written past the store.** The engine learns of a change from its place's
+row of `PolicyChanges`. A permission row inserted, changed or deleted by hand,
+with no write of that row, is not found at the next heartbeat. It is found when a
+store next writes to its place, or when the process starts again. Write the
+place's row in the same transaction (see Policy Stores).
 
 **No read runs on the caller's context.** The engine reads the store under its
 own context, with its own timeout (ten seconds), whoever asked. A check made
@@ -601,6 +641,12 @@ mgr.DeleteGroup(ctx, watch)
 - No group holds the Super Administrator role, so a group is no way around the rule that
   only a super administrator makes another: the writes refuse it
 - `DeleteGroup` deletes a group with its members and the roles it holds.
+- Giving an application-wide group a role, in a tenant or in every tenant, writes one row
+  for each member, and putting a person in such a group writes one row for each role it
+  holds in a tenant or in every tenant. Spanner refuses a save of more than about 7,000 of
+  these rows, and nothing is written. A group that would hold a role in that many tenants
+  one by one is given the role in every tenant instead, which is one row a member; a group
+  of that many members is split in two before it is given a role.
 - `DeleteRole` refuses a custom role a group holds, as it refuses one a person holds: a
   role deleted from under a group would leave the group's row behind, and a role of the
   name made again would at once be held by everyone in the group. Take the role away
@@ -748,7 +794,7 @@ CREATE TABLE AccessRecordUserRoles (
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId);
 
-CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId);
+CREATE INDEX AccessRecordUserRolesByUserId ON AccessRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE AccessRecordGroupRoles (
   Axis STRING(128) NOT NULL,
@@ -1339,9 +1385,10 @@ permissions (fields included), scope, immutability, computed marking, or method 
 and two that place it differently under a record a role can be held on (how its rows
 stand to the record, the columns each way to it passes, or the condition each gives a
 holder of a role on it); a site that registers the resource and does not mark the record
-places it apart, and is refused with the others. The sites' collections each carry where
-an auth keeps its roles on records, so a condition the union gives is read by every
-site.
+places it apart, and is refused with the others. Each site's collection carries where
+every auth the site serves keeps its roles on records and its groups, so a condition the
+union gives, and a condition that tests the set of a person's groups, is read by every site
+that serves the auth.
 An action one site marks as an action no role is given is no role's in the union, and a
 site that registers the same name for roles is refused: a name is one or the other in
 every site. Collections that declare one subject set in two different ways are refused,

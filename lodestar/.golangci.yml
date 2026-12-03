@@ -163,9 +163,11 @@ linters:
           TestGeneratedIdentitySectorAccountMethods|TestGeneratedIdentitySectorRoleMethods|TestGeneratedIdentitySectorIdentities|\
           TestImpersonationOperator|\
           TestConditionLanguageWrites|\
+          TestLogbook_ownRows|TestLogbook_keptNames|\
           TestChangeRecordTenant|\
           TestDeleteCascade_takesWhatIsUnder|TestDeleteCascade_byAnotherColumnAndUnderItsOwnKind|\
           TestManagedAccountSectorMethods|TestManagedAccountApplicationMethods|\
+          TestManagedMemberApplicationMethods|TestManagedMemberSectorMethods|\
           TestMethodRequestFieldsNoTarget|TestMethodRequestFieldsList|TestMethodRequestFieldsTarget|\
           TestRoleRemovalWarning|\
           TestRowsOfWrites|\

@@ -22,7 +22,7 @@ func (h *Handlers) StaffSessionMailLinks() http.HandlerFunc {
 	type staffSessionMailLink struct {
 		ID              impulse.UUID  `json:"id"              index:"true"      perm:"-"`
 		Kind            string        `json:"kind"            index:"true"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"          index:"true"`
 		TenantID        *string       `json:"tenantId"        index:"true"`
@@ -34,7 +34,7 @@ func (h *Handlers) StaffSessionMailLinks() http.HandlerFunc {
 		ConsumedAt      *time.Time    `json:"consumedAt"`
 		MailFailedAt    *time.Time    `json:"mailFailedAt"`
 		WithdrawnAt     *time.Time    `json:"withdrawnAt"`
-		UserName        *string       `json:"userName"        nameof:"UserID"   index:"true"`
+		UserName        *string       `json:"userName"        nameof:"UserID"   index:"true" pii:"true"`
 		TenantName      *string       `json:"tenantName"      nameof:"TenantID" index:"true"`
 	}
 
@@ -164,7 +164,7 @@ func (h *Handlers) StaffSessionMailLink() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true"      perm:"-"`
 		Kind            string        `json:"kind"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`
@@ -194,14 +194,19 @@ func (h *Handlers) StaffSessionMailLink() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(id)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), "", resource.RowKey(id)))
 
 		res := staffresources.NewStaffSessionMailLinkQueryFromQuerySet(querySet).SetID(id)
 
 		row, err := res.Read(ctx, h.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := &row.Data
@@ -285,7 +290,7 @@ func (h *Handlers) StaffSessionMailLinkChangeHistory() http.HandlerFunc {
 	type response struct {
 		ID              impulse.UUID  `json:"id"              index:"true"      perm:"-"`
 		Kind            string        `json:"kind"`
-		Email           string        `json:"email"`
+		Email           string        `json:"email"           pii:"true"`
 		Name            *string       `json:"name"`
 		UserID          *impulse.UUID `json:"userId"`
 		TenantID        *string       `json:"tenantId"`

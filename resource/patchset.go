@@ -67,8 +67,12 @@ type PatchSet[Resource Resourcer] struct {
 	// deleteLeft is what the delete the patch buffered left under its record (DeleteLeft).
 	deleteLeft *DeleteLeft
 	// deleteRemoveSize is the most mutations one remove of a delete that takes rows holds,
-	// DeleteMutationLimit where it is zero: a test makes it small.
+	// DeleteRemoveSize where it is zero: a test makes it small, and a size a test sets is
+	// used as set, with no margin taken off.
 	deleteRemoveSize int
+	// deleteLeaves is what each remove of the delete leaves unspent for rows the caller
+	// buffers beside it (DeleteLeaving), nothing where it is zero.
+	deleteLeaves int
 	// deleteRemoveTime is how long one remove of a delete that takes rows runs, the
 	// transaction's where it is zero: a test makes it short.
 	deleteRemoveTime time.Duration
@@ -802,6 +806,18 @@ func (p *PatchSet[Resource]) DeleteWithToken(token string) *PatchSet[Resource] {
 // handed kinds takes rows though its description lists none.
 func (p *PatchSet[Resource]) DeleteAlso(kinds ...TakenKind) *PatchSet[Resource] {
 	p.alsoTaken = append(p.alsoTaken, kinds...)
+
+	return p
+}
+
+// DeleteLeaving says each remove of the delete the patch carries leaves that many
+// mutations unspent: room for rows the caller buffers beside the delete in a remove's
+// transaction, which the delete cannot count. Without it those rows come out of the
+// margin a remove keeps (DeleteRemoveSize), and a remove the delete filled goes over the
+// commit's limit where they cost more than the margin. A number below one leaves nothing,
+// and the last call holds. It changes nothing for a delete that takes no rows.
+func (p *PatchSet[Resource]) DeleteLeaving(mutations int) *PatchSet[Resource] {
+	p.deleteLeaves = mutations
 
 	return p
 }

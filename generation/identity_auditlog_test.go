@@ -36,6 +36,10 @@ func auditLogFiles(t *testing.T) []string {
 // of the record's columns, at the commit's time, where the schema holds it, and no rows
 // and no write where it does not.
 func Test_prepareIdentity_auditLog(t *testing.T) { //nolint:paralleltest // t.Chdir: the working directory belongs to the whole process
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -61,9 +65,9 @@ func Test_prepareIdentity_auditLog(t *testing.T) { //nolint:paralleltest // t.Ch
 		"Who           string       `spanner:\"Who\"`",
 		"What          string       `spanner:\"What\"`",
 		"DoneTo        string       `spanner:\"DoneTo\"`",
-		"ActorUsername *string      `spanner:\"ActorUsername\" allow_filter:\"true\"`",
+		"ActorUsername *string      `spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`",
 		"SubjectKind   string       `spanner:\"SubjectKind\"`",
-		"SubjectName   *string      `spanner:\"SubjectName\" allow_filter:\"true\"`",
+		"SubjectName   *string      `spanner:\"SubjectName\" allow_filter:\"true\" conditions:\"pii\"`",
 		"// @enumerate(CrewListedUsers)\n\tUserID *impulse.UUID `spanner:\"UserId\"`",
 		"// @roleOf(Crew)\n\tRole       *string `spanner:\"Role\" allow_filter:\"true\"`",
 		"TenantID   *string `spanner:\"TenantId\"`",
@@ -158,6 +162,7 @@ func TestIdentityTenantAuditRecords_template(t *testing.T) {
 		"// CrewSectorAuditRecord is one row of the Crew auth's audit log done in one\n// sector, as the sector reads it",
 		"// It is a tenant's list: served under the address of one sector, it lists the\n// rows done in the sector the request was checked in, and no other.",
 		"// @computed\n// @permissionScope(domain)\n// @suppress(readHandler)\n// @outlet(default)\n// @order(At desc)\n// @page(default: 25, max: 200)\n// @rowWord(audit record)\ntype CrewSectorAuditRecord struct {",
+		"ActorUsername *string      `spanner:\"ActorUsername\" allow_filter:\"true\" conditions:\"pii\"`",
 		"// @roleOf(Crew)\n\tRole *string `spanner:\"Role\" allow_filter:\"true\"`",
 		`return "CrewSectorAuditRecords"`,
 		"domain, ok := qSet.Scope().Domain()\n\t\tif !ok {\n\t\t\tyield(nil, errors.Newf(\"%s lists the audit records of one tenant and was checked in a scope that names none\", qSet.Resource()))",

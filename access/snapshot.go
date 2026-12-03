@@ -1,7 +1,6 @@
 package access
 
 import (
-	"crypto/sha256"
 	"maps"
 	"math"
 	"slices"
@@ -45,6 +44,14 @@ type snapshot struct {
 	every   *scopePolicy
 	domains map[accesstypes.Domain]*scopePolicy
 
+	// accountGrants are the grants every account holds on its own rows of the
+	// tables whose rows each belong to one account (accountRecordGrants), and
+	// accountUserGrants each person of the global partition's own grants there
+	// merged with them, once, when the snapshot is compiled (joinAccountGrants).
+	// Both are empty where the release marks no such table.
+	accountGrants     grantMap
+	accountUserGrants map[accesstypes.User]grantMap
+
 	// permNames and resourceNames are the reverse of perms and resources,
 	// aligned by dense ID: the digest enumeration walks grant maps and needs
 	// names back out of keys.
@@ -59,10 +66,6 @@ type snapshot struct {
 	compiled   []condition.Expr
 	condIDs    map[string]uint16
 
-	// recordsHash identifies the snapshot's source content; the heartbeat
-	// skips recompiling when a fresh read matches it.
-	recordsHash [sha256.Size]byte
-
 	// since and until bound the instants the snapshot answers for. It is
 	// compiled from the assignments that count at one instant, and the same
 	// ones count from since, the latest start or end of a period at or before
@@ -71,16 +74,23 @@ type snapshot struct {
 	// carry no period compiles to one snapshot for all time.
 	since, until time.Time
 
-	// timed is the records the snapshot was compiled from, kept where an
-	// assignment carries a period, so the snapshot for an instant outside the
-	// window compiles without a store read; nil where none does.
-	timed *policy.Records
+	// source is the store's rows the snapshot was compiled from, by place, with the
+	// changed rows they were read at: the next reload asks the store what moved since,
+	// and the snapshot for an instant outside the window compiles from its rows without
+	// a store read. The engine sets it on the snapshot it compiles, before the snapshot
+	// is anyone's; nil on a snapshot compiled outside an engine.
+	source *policySource
 
 	// administrators are the people who administer each tenant, with the
 	// periods their holdings count in (compileTenantAdministrators): nil where
 	// the application named no administrator role. The engine sets it on the
 	// snapshot it compiles, before the snapshot is anyone's.
 	administrators tenantAdministrators
+
+	// findings are what the snapshot's compile reported, sorted (sortFindings):
+	// a snapshot compiled again for some places keeps the other places'. The
+	// engine sets them where it sets administrators.
+	findings []policyFinding
 }
 
 // holdsAt reports whether the snapshot answers for the instant: the
@@ -419,9 +429,11 @@ func (s *snapshot) decideResources(grants grantMap, perm accesstypes.Permission,
 // userHasGrants reports whether user holds at least one grant in scope —
 // any permission, resource-attached or scope-wide, unconditional or
 // conditional. Role membership alone is not a grant: a user whose roles
-// resolve to nothing can observe nothing in the scope.
+// resolve to nothing can observe nothing in the scope. What every account
+// holds on its own rows is not counted: holding it is no foothold in the
+// whole application's place.
 func (s *snapshot) userHasGrants(scope accesstypes.Scope, user accesstypes.User) bool {
-	return len(s.userGrants(scope, user)) > 0
+	return len(s.ownUserGrants(scope, user)) > 0
 }
 
 // userIsSuperAdministrator reports whether user holds the Super Administrator
@@ -558,10 +570,12 @@ func (s *snapshot) conditionalState(terms condTerms) accesstypes.DigestState {
 // name: the permissions held scope-wide and the permissions held on each
 // resource, all-fields grants as Resource.* and field grants as
 // Resource.field, a conditional grant counted as held. The management
-// listing answers from the same compiled policy the checks do.
+// listing answers from the same compiled policy the checks do, with the
+// person's own grants: what every account holds on its own rows is no one's
+// to list.
 func (s *snapshot) userPermissions(scope accesstypes.Scope, user accesstypes.User) accesstypes.UserScopePermissions {
 	out := accesstypes.UserScopePermissions{Resources: make(map[accesstypes.Resource][]accesstypes.Permission)}
-	s.forEachHeld(s.userGrants(scope, user), func(perm accesstypes.Permission, res accesstypes.Resource) {
+	s.forEachHeld(s.ownUserGrants(scope, user), func(perm accesstypes.Permission, res accesstypes.Resource) {
 		if res == "" {
 			out.ScopeWide = append(out.ScopeWide, perm)
 
@@ -626,10 +640,29 @@ func (s *snapshot) forEachHeld(grants grantMap, visit func(perm accesstypes.Perm
 	}
 }
 
-// userGrants resolves user's effective grants within scope: the global
-// partition's entry for the global scope; in a domain, the domain's own entry
-// when its rows touched the user and every's otherwise.
+// userGrants resolves user's effective grants within scope, the ones a check
+// and the digest read: in the global scope, the person's own grants there
+// (ownUserGrants) with those every account holds on its own rows
+// (accountGrants), and the latter alone for a person the partition holds no
+// entry for; in a domain, the person's own grants.
 func (s *snapshot) userGrants(scope accesstypes.Scope, user accesstypes.User) grantMap {
+	if scope.IsGlobal() && len(s.accountGrants) > 0 {
+		if merged, ok := s.accountUserGrants[user]; ok {
+			return merged
+		}
+
+		return s.accountGrants
+	}
+
+	return s.ownUserGrants(scope, user)
+}
+
+// ownUserGrants resolves the grants user holds within scope by their own
+// memberships and direct grants: the global partition's entry for the global
+// scope; in a domain, the domain's own entry when its rows touched the user
+// and every's otherwise. What every account holds on its own rows is not
+// among them.
+func (s *snapshot) ownUserGrants(scope accesstypes.Scope, user accesstypes.User) grantMap {
 	if scope.IsGlobal() {
 		return s.global.userGrants[user]
 	}
@@ -647,6 +680,13 @@ func (s *snapshot) userGrants(scope accesstypes.Scope, user accesstypes.User) gr
 // resolves a user's.
 func (s *snapshot) roleGrants(scope accesstypes.Scope, role accesstypes.Role) grantMap {
 	if scope.IsGlobal() {
+		if role == accountRoleName {
+			// What every account holds on its own rows is a person's, read through
+			// userGrants: nobody is a member of the name it is held under, and no
+			// session runs as it.
+			return nil
+		}
+
 		return s.global.roleGrants[role]
 	}
 	domain, _ := scope.Domain()
@@ -774,20 +814,25 @@ func newSnapshot(records *policy.Records, defaults *defaultRoles, collection Per
 // holds that the release cannot use is reported whether or not it counts now.
 func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection PermissionCollection, loadedAt, at time.Time) (*snapshot, []policyFinding, error) {
 	s := &snapshot{
-		perms:       make(map[accesstypes.Permission]uint16),
-		resources:   make(map[string]uint16),
-		condIDs:     make(map[string]uint16),
-		domains:     make(map[accesstypes.Domain]*scopePolicy),
-		loadedAt:    loadedAt,
-		recordsHash: records.Hash(),
-		collection:  collection,
+		perms:      make(map[accesstypes.Permission]uint16),
+		resources:  make(map[string]uint16),
+		condIDs:    make(map[string]uint16),
+		domains:    make(map[accesstypes.Domain]*scopePolicy),
+		loadedAt:   loadedAt,
+		collection: collection,
 	}
 
 	customs, storeGrants, findings := definedRoles(records, defaults)
 	// The roles held on records are the release's roles, compiled for what a record
 	// reaches (snapshot_records.go).
 	heldGrants, heldMemberships, heldFindings := compileRecordRoles(records, defaults, collection)
-	grants, skipped, err := s.intern(slices.Concat(defaults.allGrants(), heldGrants), storeGrants, collection, defaults.authName())
+	// Every account holds its own rows of the tables whose rows each belong to one
+	// account, with no role (accountrecords.go).
+	accountGrants, err := accountRecordGrants(defaults, collection)
+	if err != nil {
+		return nil, nil, err
+	}
+	grants, skipped, err := s.intern(slices.Concat(defaults.allGrants(), heldGrants, accountGrants), storeGrants, collection, defaults.authName())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -803,17 +848,14 @@ func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection P
 	memberships = append(memberships, heldMemberships...)
 	findings = append(findings, heldFindings...)
 	sortFindings(findings)
-	var timed bool
-	memberships, s.since, s.until, timed = countingAt(memberships, at)
-	if timed {
-		s.timed = records
-	}
+	memberships, s.since, s.until = countingAt(memberships, at)
 
 	// Group the records by where they are held and compile the global
 	// partition and every-domain policy outright; each domain with rows of
 	// its own is then an overlay on every.
 	global, every, byDomain := groupByScope(grants, memberships)
 	s.global = s.compileScope(global.grants, global.memberships)
+	s.joinAccountGrants()
 	s.every = s.compileScope(every.grants, every.memberships)
 	for domain, sr := range byDomain {
 		s.domains[domain] = s.overlayScope(s.every, sr.grants, sr.memberships)
@@ -825,11 +867,11 @@ func newSnapshotAt(records *policy.Records, defaults *defaultRoles, collection P
 // countingAt keeps the memberships that count at the instant, and answers the
 // window around it in which the same ones count: since is the latest start or
 // end of a period at or before the instant, until the earliest after it, each
-// the zero time where there is none. timed reports whether any membership
-// carries a period; where none does the memberships come back as they are.
-func countingAt(memberships []policy.Membership, at time.Time) (kept []policy.Membership, since, until time.Time, timed bool) {
+// the zero time where there is none. Where no membership carries a period the
+// memberships come back as they are.
+func countingAt(memberships []policy.Membership, at time.Time) (kept []policy.Membership, since, until time.Time) {
 	if !slices.ContainsFunc(memberships, func(m policy.Membership) bool { return !m.Period.IsZero() }) {
-		return memberships, since, until, false
+		return memberships, since, until
 	}
 	// A start or an end at or before the instant has happened, and one after
 	// it has not: the same split Period.Contains makes.
@@ -853,7 +895,7 @@ func countingAt(memberships []policy.Membership, at time.Time) (kept []policy.Me
 		}
 	}
 
-	return kept, since, until, true
+	return kept, since, until
 }
 
 // definedRoles sorts the store's roles against the release's defaults: a

@@ -44,8 +44,11 @@ var LiveDerivations = &live.Derivations{
 		// MembersListedSessions: the tables its query reads.
 		{Resource: membersresources.MembersListedSession{}.Resource(), Global: true, Tables: []live.SourceTable{
 			{Name: membersresources.MembersSessionAuthEvent{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSession{}.Resource(), Global: true},
+			{Name: membersresources.MembersUserRole{}.Resource(), Global: true},
+			{Name: resources.SectorDirectory{}.Resource()},
 		}},
 		// MembersListedSignInAttempts: the tables its query reads.
 		{Resource: membersresources.MembersListedSignInAttempt{}.Resource(), Global: true, Tables: []live.SourceTable{
@@ -72,6 +75,7 @@ var LiveDerivations = &live.Derivations{
 		}},
 		// MembersSectorIdentities: the tables its query reads.
 		{Resource: membersresources.MembersSectorIdentity{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersUserRole{}.Resource(), Global: true},
@@ -83,8 +87,20 @@ var LiveDerivations = &live.Derivations{
 			{Name: membersresources.MembersSessionMailLink{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
 		}},
+		// MembersSectorSessions: the tables its query reads.
+		{Resource: membersresources.MembersSectorSession{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionAuthEvent{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
+			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},
+			{Name: membersresources.MembersSession{}.Resource(), Global: true},
+			{Name: membersresources.MembersUserRole{}.Resource(), Global: true},
+			{Name: resources.SectorDirectory{}.Resource()},
+			{Name: resources.Sector{}.Resource(), Global: true},
+		}},
 		// MembersSectorUsers: the tables its query reads.
 		{Resource: membersresources.MembersSectorUser{}.Resource(), Tables: []live.SourceTable{
+			{Name: membersresources.MembersDomainUser{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionIdentity{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionSignInAttempt{}.Resource(), Global: true},
 			{Name: membersresources.MembersSessionUser{}.Resource(), Global: true},

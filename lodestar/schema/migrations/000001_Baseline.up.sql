@@ -1,8 +1,8 @@
 -- Lodestar's schema as one migration. It grew through sixty migrations until 2026-11-02;
 -- on a real Cloud Spanner instance each was a schema operation of its own, so they were
 -- folded into this file. Each table carries every column and constraint it had gained, and
--- what a later migration had dropped is gone. Schema changes from here append files after
--- this one.
+-- what a later migration had dropped is gone. A schema change edits this file, and a database
+-- made from an earlier state of it is made again.
 
 -- The change history: one record for every create, update and delete of a tracked row.
 -- The key puts a row's records together, newest first, so reading a page of one record's
@@ -88,7 +88,7 @@ CREATE TABLE CrewSessionUsers (
   -- relies on one requires the time. An operator may put an address on a user by hand,
   -- unverified, which reserves it: uniqueness holds among every address held, verified or
   -- not. No address is required, and the address is held apart from the username (the
-  -- session library's SessionUserEmail migration, under the auth's prefix).
+  -- session library's auth set, under the auth's prefix).
   Email STRING(MAX),
   NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
   EmailVerifiedAt TIMESTAMP OPTIONS (allow_commit_timestamp = true),
@@ -130,6 +130,11 @@ CREATE INDEX CrewSessions_Expired_idx
 CREATE INDEX CrewSessionsByUserId ON CrewSessions(UserId);
 
 CREATE INDEX CrewSessionsByProviderSessionId ON CrewSessions(ProviderSessionId);
+
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX CrewSessionsByUpdatedAt ON CrewSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
 
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
@@ -258,7 +263,7 @@ CREATE TABLE MembersSessionUsers (
   -- relies on one requires the time. An operator may put an address on a user by hand,
   -- unverified, which reserves it: uniqueness holds among every address held, verified or
   -- not. No address is required, and the address is held apart from the username (the
-  -- session library's SessionUserEmail migration, under the auth's prefix).
+  -- session library's auth set, under the auth's prefix).
   Email STRING(MAX),
   NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
   EmailVerifiedAt TIMESTAMP OPTIONS (allow_commit_timestamp = true),
@@ -300,6 +305,11 @@ CREATE INDEX MembersSessions_Expired_idx
 CREATE INDEX MembersSessionsByUserId ON MembersSessions(UserId);
 
 CREATE INDEX MembersSessionsByProviderSessionId ON MembersSessions(ProviderSessionId);
+
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX MembersSessionsByUpdatedAt ON MembersSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
 
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
@@ -404,6 +414,23 @@ CREATE UNIQUE INDEX PilotsByUserId ON Pilots(UserId);
 -- A list that shows a pilot by name (a squadron's roster, the commendations desk) is
 -- filtered by that name through this index.
 CREATE INDEX PilotsByDisplayName ON Pilots(DisplayName);
+
+CREATE TABLE LogbookEntries (
+  Id STRING(36) NOT NULL,
+  UserId STRING(36) NOT NULL,
+  WrittenOn DATE NOT NULL,
+  Title STRING(200) NOT NULL,
+  -- ContinuesId is the earlier entry this one continues. It has no foreign key on
+  -- purpose: an entry can be deleted while a later one still names it, and the later
+  -- entry's change history keeps the earlier one's title.
+  ContinuesId STRING(36),
+  Entry STRING(MAX) NOT NULL,
+
+  CONSTRAINT CK_LogbookEntries_Id CHECK (REGEXP_CONTAINS(Id, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
+  CONSTRAINT FK_LogbookEntries_UserId FOREIGN KEY (UserId) REFERENCES CrewSessionUsers(Id)
+) PRIMARY KEY (Id);
+
+CREATE INDEX LogbookEntriesByUserIdWrittenOn ON LogbookEntries(UserId, WrittenOn DESC);
 
 CREATE TABLE ClientContacts (
   Id STRING(36) NOT NULL,
@@ -849,7 +876,7 @@ CREATE TABLE CrewUserRoles (
   CONSTRAINT CrewUserRolesKind CHECK (Kind IN ('global', 'domain', 'every')),
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, UserId);
 
-CREATE INDEX CrewUserRolesByUserId ON CrewUserRoles (UserId, Kind, Axis, DomainId);
+CREATE INDEX CrewUserRolesByUserId ON CrewUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewRoleGrants (
   Kind STRING(16) NOT NULL,
@@ -880,7 +907,7 @@ CREATE TABLE CrewGroups (
   CONSTRAINT CrewGroupsKind CHECK (Kind IN ('global', 'domain')),
 ) PRIMARY KEY (Id);
 
-CREATE UNIQUE INDEX CrewGroupsByName ON CrewGroups (Kind, Axis, DomainId, Name);
+CREATE UNIQUE INDEX CrewGroupsByName ON CrewGroups (Kind, Axis, DomainId, Name) STORING (Description);
 
 -- A hangar pass may name a group as its holder. The foreign key keeps a pass from naming
 -- a group that is gone.
@@ -895,7 +922,7 @@ CREATE TABLE CrewGroupMembers (
   CONSTRAINT CrewGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES CrewGroups (Id),
 ) PRIMARY KEY (GroupId, UserId);
 
-CREATE INDEX CrewGroupMembersByUserId ON CrewGroupMembers (UserId, GroupId);
+CREATE INDEX CrewGroupMembersByUserId ON CrewGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewGroupRoles (
   GroupId STRING(36) NOT NULL,
@@ -910,7 +937,7 @@ CREATE TABLE CrewGroupRoles (
   CONSTRAINT CrewGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES CrewGroups (Id),
 ) PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role);
 
-CREATE INDEX CrewGroupRolesByScope ON CrewGroupRoles (Kind, Axis, DomainId, Role);
+CREATE INDEX CrewGroupRolesByScope ON CrewGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewRecordUserRoles (
   Axis STRING(128) NOT NULL,
@@ -924,7 +951,7 @@ CREATE TABLE CrewRecordUserRoles (
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId);
 
-CREATE INDEX CrewRecordUserRolesByUserId ON CrewRecordUserRoles (UserId, Axis, DomainId);
+CREATE INDEX CrewRecordUserRolesByUserId ON CrewRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE CrewRecordGroupRoles (
   Axis STRING(128) NOT NULL,
@@ -940,6 +967,30 @@ CREATE TABLE CrewRecordGroupRoles (
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, GroupId);
 
 CREATE INDEX CrewRecordGroupRolesByGroupId ON CrewRecordGroupRoles (GroupId);
+
+CREATE TABLE CrewDomainUsers (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  UserId STRING(320) NOT NULL,
+  GroupId STRING(36) NOT NULL,
+  Role STRING(128) NOT NULL,
+  Resource STRING(128) NOT NULL,
+  RecordId STRING(MAX) NOT NULL,
+  StartsAt TIMESTAMP,
+  EndsAt TIMESTAMP,
+  CONSTRAINT CrewDomainUsersKind CHECK (Kind IN ('domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
+
+CREATE INDEX CrewDomainUsersByGroupId ON CrewDomainUsers (GroupId, UserId);
+
+CREATE TABLE CrewPolicyChanges (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+  CONSTRAINT CrewPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId);
 
 CREATE TABLE MembersRoles (
   Kind STRING(16) NOT NULL,
@@ -964,7 +1015,7 @@ CREATE TABLE MembersUserRoles (
   CONSTRAINT MembersUserRolesKind CHECK (Kind IN ('global', 'domain', 'every')),
 ) PRIMARY KEY (Kind, Axis, DomainId, Role, UserId);
 
-CREATE INDEX MembersUserRolesByUserId ON MembersUserRoles (UserId, Kind, Axis, DomainId);
+CREATE INDEX MembersUserRolesByUserId ON MembersUserRoles (UserId, Kind, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersRoleGrants (
   Kind STRING(16) NOT NULL,
@@ -993,7 +1044,7 @@ CREATE TABLE MembersGroups (
   CONSTRAINT MembersGroupsKind CHECK (Kind IN ('global', 'domain')),
 ) PRIMARY KEY (Id);
 
-CREATE UNIQUE INDEX MembersGroupsByName ON MembersGroups (Kind, Axis, DomainId, Name);
+CREATE UNIQUE INDEX MembersGroupsByName ON MembersGroups (Kind, Axis, DomainId, Name) STORING (Description);
 
 CREATE TABLE MembersGroupMembers (
   GroupId STRING(36) NOT NULL,
@@ -1004,7 +1055,7 @@ CREATE TABLE MembersGroupMembers (
   CONSTRAINT MembersGroupMembersGroup FOREIGN KEY (GroupId) REFERENCES MembersGroups (Id),
 ) PRIMARY KEY (GroupId, UserId);
 
-CREATE INDEX MembersGroupMembersByUserId ON MembersGroupMembers (UserId, GroupId);
+CREATE INDEX MembersGroupMembersByUserId ON MembersGroupMembers (UserId, GroupId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersGroupRoles (
   GroupId STRING(36) NOT NULL,
@@ -1019,7 +1070,7 @@ CREATE TABLE MembersGroupRoles (
   CONSTRAINT MembersGroupRolesGroup FOREIGN KEY (GroupId) REFERENCES MembersGroups (Id),
 ) PRIMARY KEY (GroupId, Kind, Axis, DomainId, Role);
 
-CREATE INDEX MembersGroupRolesByScope ON MembersGroupRoles (Kind, Axis, DomainId, Role);
+CREATE INDEX MembersGroupRolesByScope ON MembersGroupRoles (Kind, Axis, DomainId, Role) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersRecordUserRoles (
   Axis STRING(128) NOT NULL,
@@ -1033,7 +1084,7 @@ CREATE TABLE MembersRecordUserRoles (
   CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, UserId);
 
-CREATE INDEX MembersRecordUserRolesByUserId ON MembersRecordUserRoles (UserId, Axis, DomainId);
+CREATE INDEX MembersRecordUserRolesByUserId ON MembersRecordUserRoles (UserId, Axis, DomainId) STORING (StartsAt, EndsAt);
 
 CREATE TABLE MembersRecordGroupRoles (
   Axis STRING(128) NOT NULL,
@@ -1049,6 +1100,30 @@ CREATE TABLE MembersRecordGroupRoles (
 ) PRIMARY KEY (Axis, DomainId, Resource, RecordId, Role, GroupId);
 
 CREATE INDEX MembersRecordGroupRolesByGroupId ON MembersRecordGroupRoles (GroupId);
+
+CREATE TABLE MembersDomainUsers (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  UserId STRING(320) NOT NULL,
+  GroupId STRING(36) NOT NULL,
+  Role STRING(128) NOT NULL,
+  Resource STRING(128) NOT NULL,
+  RecordId STRING(MAX) NOT NULL,
+  StartsAt TIMESTAMP,
+  EndsAt TIMESTAMP,
+  CONSTRAINT MembersDomainUsersKind CHECK (Kind IN ('domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId, UserId, GroupId, Role, Resource, RecordId);
+
+CREATE INDEX MembersDomainUsersByGroupId ON MembersDomainUsers (GroupId, UserId);
+
+CREATE TABLE MembersPolicyChanges (
+  Kind STRING(16) NOT NULL,
+  Axis STRING(128) NOT NULL,
+  DomainId STRING(128) NOT NULL,
+  ChangedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+  CONSTRAINT MembersPolicyChangesKind CHECK (Kind IN ('global', 'domain', 'every')),
+) PRIMARY KEY (Kind, Axis, DomainId);
 
 -- The delete tokens: one row for each delete a person was asked about and may go ahead
 -- with, written when the question passes and deleted with the record. The statements are
@@ -1298,7 +1373,7 @@ ALTER TABLE MembersSessionPendingSignIns ADD ROW DELETION POLICY (OLDER_THAN(Exp
 
 -- The crew's sign-in attempts: the password method's attempt limiter counts the failed
 -- attempts on one name, known or not, within a window, and the lock those failures
--- earned (the session library's SessionSignInAttempts migration, under the auth's
+-- earned (the session library's auth set, under the auth's
 -- prefix). The row is keyed by the submitted name as the users table normalizes
 -- usernames, never by the user row, so an unknown name is counted exactly as a known
 -- one. Failures counts in the window ending at WindowEndsAt; LockedUntil is set once
@@ -1323,7 +1398,7 @@ ALTER TABLE CrewSessionSignInAttempts ADD ROW DELETION POLICY (OLDER_THAN(EndsAt
 
 -- The crew's sign-in methods: what an administrator chose, in the running application,
 -- for one sign-in method of the auth, keyed by the name the method is registered under
--- (the session library's SessionSignInMethods migration, under the auth's prefix).
+-- (the session library's auth set, under the auth's prefix).
 -- OpenSignUp says the method admits a person who holds no account and no invitation,
 -- and OpenedFor whom the method admitted when it was opened, as its registration spells
 -- its audience: the row opens the method for that audience alone, so a registration
@@ -1344,7 +1419,7 @@ CREATE TABLE CrewSessionSignInMethods (
 ) PRIMARY KEY (Name);
 
 -- The crew's sign-in settings: what an administrator chose, in the running application,
--- for the whole auth (the session library's SessionSignInSettings migration, under the
+-- for the whole auth (the session library's auth set, under the
 -- auth's prefix). The table holds at most one row, under the one name it takes ('auth').
 -- RequireSecondFactor says everyone is asked for a second factor when they sign in, and
 -- RememberBrowserDays for how many days a browser a person asked to be remembered skips
@@ -1360,7 +1435,7 @@ CREATE TABLE CrewSessionSignInSettings (
 ) PRIMARY KEY (Name);
 
 -- The crew's audit log: one row for each act that changes an account, who holds what, or
--- how people sign in (the session library's SessionAuditRecords migration, under the
+-- how people sign in (the session library's auth set, under the
 -- auth's prefix). A row holds parts and no sentence: when, the act by its fixed name, who
 -- acted, whom or what it was done to, the tenant it was done in, the role, the group, the
 -- old and new value and the period where the act has them, and the reason where there was
@@ -1414,12 +1489,13 @@ CREATE NULL_FILTERED INDEX CrewSessionAuditRecordsByTenant ON CrewSessionAuditRe
 CREATE UNIQUE NULL_FILTERED INDEX CrewSessionUsersByNormalizedEmail ON CrewSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX CrewSessionUsersByUsername ON CrewSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX CrewSessionUsersByUsername ON CrewSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);
 
 -- The crew's mail links: the single-use links the auth mails (the session library's
--- SessionMailLinks migration, under the auth's prefix). A row is one link: an invitation
+-- auth set, under the auth's prefix). A row is one link: an invitation
 -- to an address, carrying the roles its acceptance gives, the place they are held in
 -- (TenantId for one sector, EveryTenant for every sector, neither for the whole
 -- application: the acceptance gives each role there and nowhere else) and who sent it,
@@ -1480,7 +1556,7 @@ ALTER TABLE CrewSessionMailLinks ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, 
 
 -- The members' sign-in attempts: the password method's attempt limiter counts the failed
 -- attempts on one name, known or not, within a window, and the lock those failures
--- earned (the session library's SessionSignInAttempts migration, under the auth's
+-- earned (the session library's auth set, under the auth's
 -- prefix). The row is keyed by the submitted name as the users table normalizes
 -- usernames, never by the user row, so an unknown name is counted exactly as a known
 -- one. Failures counts in the window ending at WindowEndsAt; LockedUntil is set once
@@ -1505,7 +1581,7 @@ ALTER TABLE MembersSessionSignInAttempts ADD ROW DELETION POLICY (OLDER_THAN(End
 
 -- The members' sign-in methods: what an administrator chose, in the running application,
 -- for one sign-in method of the auth, keyed by the name the method is registered under
--- (the session library's SessionSignInMethods migration, under the auth's prefix).
+-- (the session library's auth set, under the auth's prefix).
 -- OpenSignUp says the method admits a person who holds no account and no invitation,
 -- and OpenedFor whom the method admitted when it was opened, as its registration spells
 -- its audience: the row opens the method for that audience alone, so a registration
@@ -1526,7 +1602,7 @@ CREATE TABLE MembersSessionSignInMethods (
 ) PRIMARY KEY (Name);
 
 -- The members' sign-in settings: what an administrator chose, in the running application,
--- for the whole auth (the session library's SessionSignInSettings migration, under the
+-- for the whole auth (the session library's auth set, under the
 -- auth's prefix). The table holds at most one row, under the one name it takes ('auth').
 -- RequireSecondFactor says everyone is asked for a second factor when they sign in, and
 -- RememberBrowserDays for how many days a browser a person asked to be remembered skips
@@ -1542,7 +1618,7 @@ CREATE TABLE MembersSessionSignInSettings (
 ) PRIMARY KEY (Name);
 
 -- The members's audit log: one row for each act that changes an account, who holds what,
--- or how people sign in (the session library's SessionAuditRecords migration, under the
+-- or how people sign in (the session library's auth set, under the
 -- auth's prefix). A row holds parts and no sentence: when, the act by its fixed name, who
 -- acted, whom or what it was done to, the tenant it was done in, the role, the group, the
 -- old and new value and the period where the act has them, and the reason where there was
@@ -1596,12 +1672,13 @@ CREATE NULL_FILTERED INDEX MembersSessionAuditRecordsByTenant ON MembersSessionA
 CREATE UNIQUE NULL_FILTERED INDEX MembersSessionUsersByNormalizedEmail ON MembersSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);
 
 -- The members' mail links: the single-use links the auth mails (the session library's
--- SessionMailLinks migration, under the auth's prefix). A row is one link: an invitation
+-- auth set, under the auth's prefix). A row is one link: an invitation
 -- to an address, carrying the roles its acceptance gives, the place they are held in
 -- (TenantId for one sector, EveryTenant for every sector, neither for the whole
 -- application: the acceptance gives each role there and nowhere else) and who sent it,
@@ -1661,7 +1738,7 @@ CREATE NULL_FILTERED INDEX MembersSessionMailLinksByTenantId ON MembersSessionMa
 ALTER TABLE MembersSessionMailLinks ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 30 DAY));
 
 -- The crew's tokens: the bearer credentials of the droids outlet (the session library's
--- SessionTokens migration, under the auth's prefix). A row is one credential: an
+-- auth set, under the auth's prefix). A row is one credential: an
 -- application token a crew member issued to a program of their own, the droid service
 -- account's configured key seeded as one, or the access or refresh token of a device
 -- grant a command-line client obtained with a crew member's approval; the client holds
@@ -1704,7 +1781,7 @@ CREATE INDEX CrewSessionTokensByFamilyId ON CrewSessionTokens(FamilyId, RevokedA
 ALTER TABLE CrewSessionTokens ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 30 DAY));
 
 -- The crew's device codes: the device authorizations command-line clients start for
--- the droids outlet (RFC 8628; the session library's SessionDeviceCodes migration,
+-- the droids outlet (RFC 8628; the session library's auth set,
 -- under the auth's prefix). The client holds the opaque device code and the row keeps
 -- its hash; the crew member is shown the user code, normalized here. A row is pending
 -- until a signed-in crew member approves it (ApprovedAt, UserId) or denies it
@@ -1737,7 +1814,7 @@ CREATE INDEX CrewSessionDeviceCodesByUserCode ON CrewSessionDeviceCodes(UserCode
 -- was approved, denied or never decided.
 ALTER TABLE CrewSessionDeviceCodes ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 1 DAY));
 
--- The crew's second factor (the session library's SessionFactors migration, under the
+-- The crew's second factor (the session library's auth set, under the
 -- auth's prefix): the sign-in codes and the trusted devices. A factor code is one code
 -- mailed for a pending sign-in (PendingId): the mail carries the code and the row keeps
 -- its hash; the row is live while it is not consumed and not expired, Attempts counts the
@@ -1786,10 +1863,10 @@ CREATE INDEX CrewSessionTrustedDevicesByUser ON CrewSessionTrustedDevices(UserId
 -- A trusted device's row is removed 30 days after it expired (ExpiresAt), revoked or not.
 ALTER TABLE CrewSessionTrustedDevices ADD ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 30 DAY));
 
--- The members' second factor (the session library's SessionFactors migration, under the
+-- The members' second factor (the session library's auth set, under the
 -- auth's prefix): the sign-in codes mailed for a pending sign-in and the browsers a
--- member asked to be remembered after one, shaped as the crew's
--- (000058_CrewSessionFactors). A member whose company directory attests for them is
+-- member asked to be remembered after one, shaped as the crew's.
+-- A member whose company directory attests for them is
 -- never mailed a code, so these tables fill only where the fleet does not administer
 -- the directory.
 CREATE TABLE MembersSessionFactorCodes (

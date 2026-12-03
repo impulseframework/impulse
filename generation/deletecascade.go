@@ -122,12 +122,15 @@ type deleteKind struct {
 	Deletes bool
 	Rule    bool
 	// Trusted marks a kind whose row's delete is not armed against the caller of the
-	// record's delete: each kind the tenant record's delete takes, and each kind of an
+	// record's delete: each kind the tenant record's delete takes, each kind of an
 	// auth's own declarations that a record of the same auth takes (a group's members
-	// and roles). The grant to delete a tenant answers for every row under it, which is
-	// what a tenant's delete means, and a person who may delete a tenant need hold no
-	// role in it; the method that deletes a group asks what removing each member and
-	// each role asks. The kind's delete rule is asked all the same.
+	// and roles), and a table whose rows each belong to one account that a record of
+	// the application's takes. The grant to delete a tenant answers for every row under
+	// it, which is what a tenant's delete means, and a person who may delete a tenant
+	// need hold no role in it; the method that deletes a group asks what removing each
+	// member and each role asks; no role gives a grant on another person's rows, so the
+	// grant to delete the record answers for them. The kind's delete rule is asked all
+	// the same.
 	Trusted bool
 	// AsCaller marks a kind of the application's in the description of a record of an
 	// auth's (resource.DeleteKind.AsCaller): the library deletes the record after its
@@ -139,6 +142,14 @@ type deleteKind struct {
 	// that deletes the account was let in by, with no grant asked on them, as far as that
 	// permission reaches.
 	WithinReach bool
+	// Own marks a kind of a table whose rows each belong to one account (@belongsToAccount)
+	// in the description of a record of an auth's (resource.DeleteKind.Own): an account
+	// it belongs to, a group it names, and a kind under such a table's rows by its
+	// @deleteCascade where every record it comes from is such a table. No role gives a
+	// grant on another person's rows, so the rows go on the permission to delete the
+	// record, never armed against a caller, with the kind's delete rule asked all the
+	// same. It is marked alone, never beside Trusted, AsCaller or WithinReach.
+	Own bool
 	// Package is the package that declares the kind's record where it is not the
 	// description's own: a kind of the application's that a record of an auth's takes.
 	// Its rows are deleted through the function that package declares for it
@@ -148,7 +159,7 @@ type deleteKind struct {
 	// (resourceInfo.SubjectGuarded): the delete of one of its rows also asks the
 	// record's questions as a removal (RefuseImpersonatorAs<Name>Subject), as the
 	// record's own write does. It is set once every record's subject columns are known
-	// (attachSubjectKinds), and never on a Trusted kind.
+	// (attachSubjectKinds), and never on a Trusted or an Own kind.
 	Subject bool
 }
 
@@ -508,7 +519,8 @@ func (c *client) resolveDeleteTrees(resources []*resourceInfo) error {
 // a record asks what the row's own removal asks. It runs once the run's last pass has
 // given every record the columns facts are read through (attachSubjectReadThroughs),
 // which is after the descriptions are built. A kind the tenant record's delete takes
-// (Trusted) is never marked.
+// (Trusted), and a kind of a table whose rows each belong to one account that a record of
+// an auth's takes (Own), is never marked.
 func (r *resourceGenerator) attachSubjectKinds() {
 	byName := make(map[string]*resourceInfo, len(r.resources))
 	for _, res := range r.resources {
@@ -519,7 +531,7 @@ func (r *resourceGenerator) attachSubjectKinds() {
 			continue
 		}
 		for _, kind := range res.DeleteTree.Taken {
-			if !kind.Deletes || kind.Trusted {
+			if !kind.Deletes || kind.Trusted || kind.Own {
 				continue
 			}
 			if record, ok := byName[kind.Name]; ok {
@@ -580,8 +592,10 @@ func (c *client) declaredDeleteTree(res *resourceInfo, byTable, byName map[strin
 		kind.Deletes, kind.Rule = true, byName[name].HasValidateDeleteType()
 		// A kind of an auth's own declarations that a record of the same auth takes is
 		// the library's to vouch for: the method that deletes the record asks the
-		// caller's grants, and the delete takes the rows trusted.
-		kind.Trusted = res.identity != nil && byName[name].identity == res.identity
+		// caller's grants, and the delete takes the rows trusted. So is a table whose
+		// rows each belong to one account: no role gives a grant on another person's
+		// rows, so the grant to delete the record answers for them.
+		kind.Trusted = (res.identity != nil && byName[name].identity == res.identity) || byName[name].AccountBinding != nil
 		if table == record {
 			own = kind
 
@@ -803,8 +817,8 @@ func (r *resourceInfo) DeclaresDeleteCascade() bool {
 // whose store asks its delete to take the application's rows that go with it whether or
 // not a record of the application's names it, or a record a role can be held on
 // (@holdsRoles), whose delete takes the roles held on it, handed to it the same way. Its
-// delete patch then carries WithEverythingUnder, Left and DeleteAlso, and its handlers
-// keep the rows a delete took where it left rows under its record.
+// delete patch then carries WithEverythingUnder, Left, DeleteAlso and Leaving, and its
+// handlers keep the rows a delete took where it left rows under its record.
 func (r *resourceInfo) TakesRowsUnder() bool {
 	return r.IsTenant || r.isAccountRecord() || r.holdsRoles || r.deleteCascade != nil && r.DeleteTree != nil && len(r.DeleteTree.Taken) > 0
 }
@@ -872,6 +886,9 @@ func writeDeleteKinds(b *strings.Builder, field string, kinds []*deleteKind) {
 		if kind.WithinReach {
 			b.WriteString("WithinReach: true,\n")
 		}
+		if kind.Own {
+			b.WriteString("Own: true,\n")
+		}
 		if kind.Deletes {
 			writeTakenRows(b, kind)
 		}
@@ -903,8 +920,8 @@ func linkLiteral(link deleteLink) string {
 // caller of the record's delete unless that call is trusted. An armed row of a record
 // that decides what a person may do is also asked that record's questions as a removal
 // (RefuseImpersonatorAs<Name>Subject), which the record's own write asks. A kind the
-// tenant record's delete takes (Trusted) is never armed: the closure takes no caller,
-// and only the kind's delete rule is asked of the row. A kind of another package's is
+// tenant record's delete takes (Trusted), and a kind marked Own, is never armed: the
+// closure takes no caller, and only the kind's delete rule is asked of the row. A kind of another package's is
 // deleted through the function that package declares for it (<Name>TakenRows), which
 // is written as this one would be written in the package's own description.
 func writeTakenRows(b *strings.Builder, kind *deleteKind) {
@@ -921,7 +938,7 @@ func writeTakenRows(b *strings.Builder, kind *deleteKind) {
 // writeTakenRowsValue writes the value writeTakenRows gives a kind (resource.NewTakenRows),
 // on lines of its own.
 func writeTakenRowsValue(b *strings.Builder, kind *deleteKind) {
-	if kind.Trusted {
+	if kind.Trusted || kind.Own {
 		if !kind.Rule {
 			fmt.Fprintf(b, "resource.NewTakenRows(func(*resource.PatchSet[%s], *resource.Caller) {})", kind.Name)
 

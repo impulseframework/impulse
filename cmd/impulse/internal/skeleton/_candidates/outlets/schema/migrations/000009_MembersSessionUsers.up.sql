@@ -52,6 +52,7 @@ CREATE UNIQUE INDEX MembersSessionUsersByNormalizedUsername ON MembersSessionUse
 CREATE UNIQUE NULL_FILTERED INDEX MembersSessionUsersByNormalizedEmail ON MembersSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX MembersSessionUsersByUsername ON MembersSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);

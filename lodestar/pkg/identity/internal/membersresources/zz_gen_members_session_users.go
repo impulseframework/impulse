@@ -29,9 +29,9 @@ func (MembersSessionUser) DefaultConfig() resource.Config {
 // enforce; membersSessionUserReadSets holds one Set per read operation.
 type membersSessionUserRead struct {
 	ID                     impulse.UUID `json:"id"                     perm:"-"`
-	Username               string       `json:"username"`
+	Username               string       `json:"username"               pii:"true"`
 	Name                   *string      `json:"name"`
-	Email                  *string      `json:"email"`
+	Email                  *string      `json:"email"                  pii:"true"`
 	EmailVerifiedAt        *time.Time   `json:"emailVerifiedAt"`
 	Disabled               bool         `json:"disabled"`
 	PasswordChangeRequired bool         `json:"passwordChangeRequired"`
@@ -896,6 +896,15 @@ func (p *MembersSessionUserDeletePatch) Left() *resource.DeleteLeft {
 // the description lists and before the MembersSessionUser.
 func (p *MembersSessionUserDeletePatch) DeleteAlso(kinds ...resource.TakenKind) *MembersSessionUserDeletePatch {
 	p.patchSet.DeleteAlso(kinds...)
+
+	return p
+}
+
+// Leaving says each remove of the delete leaves that many mutations unspent, for rows the
+// caller buffers beside the delete in the same transaction, which the delete cannot count
+// (resource.PatchSet.DeleteLeaving).
+func (p *MembersSessionUserDeletePatch) Leaving(mutations int) *MembersSessionUserDeletePatch {
+	p.patchSet.DeleteLeaving(mutations)
 
 	return p
 }

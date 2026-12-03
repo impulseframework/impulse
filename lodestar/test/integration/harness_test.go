@@ -1891,3 +1891,22 @@ func provesGrant(t *testing.T, roles access.RoleFile, role accesstypes.Role, per
 	}
 	t.Fatalf("no %s grant of the %s role on %s carries the condition %q (the role file's conditions there: %q); the case proves a grant the file no longer carries", permission, role, res, condition, conditions)
 }
+
+// crewPolicyChanged is the mutation that writes the changed row of a place of the crew's
+// permission store, with the commit's timestamp, as the store writes it beside every
+// permission row it writes: a test that writes a role, a group, a place in a group or a
+// role on a record past the store writes this row with it, in the same commit, so an
+// engine that holds the store's rows by place reads the place again.
+func crewPolicyChanged(kind, axis, domain string) *spanner.Mutation {
+	return spanner.InsertOrUpdateMap("CrewPolicyChanges", map[string]any{"Kind": kind, "Axis": axis, "DomainId": domain, "ChangedAt": spanner.CommitTimestamp})
+}
+
+// domainUser is the mutation that writes a row of the crew's table of each sector's people,
+// with its period, as the store writes it beside the row it follows: a test that writes a
+// role, a place or a role on a record past the store writes this row with it.
+func domainUser(row *access.DomainUser) *spanner.Mutation {
+	return spanner.InsertOrUpdateMap("CrewDomainUsers", map[string]any{
+		"Kind": row.Kind, "Axis": row.Axis, "DomainId": row.Domain, "UserId": string(row.User), "GroupId": string(row.Group), "Role": string(row.Role),
+		"Resource": row.Resource, "RecordId": row.Record, "StartsAt": row.Period.StartPtr(), "EndsAt": row.Period.EndPtr(),
+	})
+}

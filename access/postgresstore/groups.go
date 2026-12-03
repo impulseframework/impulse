@@ -53,19 +53,26 @@ type groupStatements struct {
 	readGroups     string
 	readMembers    string
 	readRoles      string
+
+	// readGroupsAt, readMembersAt and readRolesAt read the rows of one place
+	// (placeReads): the groups kept there, their members, and the roles groups hold there.
+	readGroupsAt  string
+	readMembersAt string
+	readRolesAt   string
 }
 
 func newGroupStatements(n *tableNames) groupStatements {
 	return groupStatements{
 		insertGroup:    fmt.Sprintf(`insert into %s ("Id", "Kind", "Axis", "DomainId", "Name", "Description") values ($1, $2, $3, $4, $5, $6)`, n.groups),
 		setDescription: fmt.Sprintf(`update %s set "Description" = $2, "UpdatedAt" = now() where "Id" = $1`, n.groups),
-		deleteGroup:    fmt.Sprintf(`delete from %s where "Id" = $1`, n.groups),
+		deleteGroup:    fmt.Sprintf(`delete from %s where "Id" = $1 returning "Kind", "Axis", "DomainId"`, n.groups),
 		lockGroup:      fmt.Sprintf(`select 1 from %s where "Id" = $1 for update`, n.groups),
 		shareGroup:     fmt.Sprintf(`select 1 from %s where "Id" = $1 for key share`, n.groups),
 		deleteHeld: []string{
 			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.groupMembers),
-			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.groupRoles),
-			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.recordGroupRoles),
+			fmt.Sprintf(`delete from %s where "GroupId" = $1 returning "Kind", "Axis", "DomainId"`, n.groupRoles),
+			fmt.Sprintf(`delete from %s where "GroupId" = $1 returning '%s'::text, "Axis", "DomainId"`, n.recordGroupRoles, policy.KindDomain),
+			fmt.Sprintf(`delete from %s where "GroupId" = $1`, n.domainUsers),
 		},
 		group:      fmt.Sprintf(`select "Id", "Kind", "Axis", "DomainId", "Name", "Description" from %s where "Id" = $1`, n.groups),
 		listGroups: fmt.Sprintf(`select "Id", "Kind", "Axis", "DomainId", "Name", "Description" from %s where "Kind" = $1 and "Axis" = $2 and "DomainId" = $3 order by "Name"`, n.groups),
@@ -100,10 +107,15 @@ where g."Kind" = $1 and g."Axis" = $2 and g."DomainId" = $3 and %s order by r."G
 			n.groups, n.groupRoles, ended),
 		// The group roles held in one domain that read a role's every-domain row.
 		heldInDomain:  fmt.Sprintf(`select u."DomainId" from %s u where %s and %s order by u."DomainId" limit 1`, n.groupRoles, readsEveryDomainRow(n.roles), standing("u.")),
-		endedInDomain: fmt.Sprintf(`delete from %s u where %s and u.%s`, n.groupRoles, readsEveryDomainRow(n.roles), ended),
+		endedInDomain: fmt.Sprintf(`delete from %s u where %s and u.%s returning u."Kind", u."Axis", u."DomainId"`, n.groupRoles, readsEveryDomainRow(n.roles), ended),
 		readGroups:    fmt.Sprintf(`select "Id", "Kind", "Axis", "DomainId" from %s`, n.groups),
 		readMembers:   fmt.Sprintf(`select "GroupId", "UserId", "StartsAt", "EndsAt" from %s`, n.groupMembers),
 		readRoles:     fmt.Sprintf(`select "GroupId", "Kind", "Axis", "DomainId", "Role", "StartsAt", "EndsAt" from %s`, n.groupRoles),
+
+		readGroupsAt: fmt.Sprintf(`select "Id", "Kind", "Axis", "DomainId" from %s %s`, n.groups, wherePlace),
+		readMembersAt: fmt.Sprintf(`select m."GroupId", m."UserId", m."StartsAt", m."EndsAt" from %s m join %s g on g."Id" = m."GroupId" where g."Kind" = $1 and g."Axis" = $2 and g."DomainId" = $3`,
+			n.groupMembers, n.groups),
+		readRolesAt: fmt.Sprintf(`select "GroupId", "Kind", "Axis", "DomainId", "Role", "StartsAt", "EndsAt" from %s %s`, n.groupRoles, wherePlace),
 	}
 }
 
@@ -155,9 +167,9 @@ func (s *Store) groupDDL() []string {
 }
 
 // readGroups reads the groups, their members and the roles they hold into the
-// records, inside the policy read's transaction.
-func (s *Store) readGroups(ctx context.Context, tx pgx.Tx, records *policy.Records) error {
-	groupRows, err := tx.Query(ctx, s.groups.readGroups)
+// records, inside the policy read's transaction, by the statements of reads.
+func (s *Store) readGroups(ctx context.Context, tx pgx.Tx, reads *policyReads, records *policy.Records) error {
+	groupRows, err := tx.Query(ctx, reads.groups.sql, reads.groups.args...)
 	if err != nil {
 		return errors.Wrap(err, "pgx.Tx.Query() groups")
 	}
@@ -177,7 +189,7 @@ func (s *Store) readGroups(ctx context.Context, tx pgx.Tx, records *policy.Recor
 		return errors.Wrap(err, "pgx.CollectRows() groups")
 	}
 
-	memberRows, err := tx.Query(ctx, s.groups.readMembers)
+	memberRows, err := tx.Query(ctx, reads.groupMembers.sql, reads.groupMembers.args...)
 	if err != nil {
 		return errors.Wrap(err, "pgx.Tx.Query() group members")
 	}
@@ -195,7 +207,7 @@ func (s *Store) readGroups(ctx context.Context, tx pgx.Tx, records *policy.Recor
 		return errors.Wrap(err, "pgx.CollectRows() group members")
 	}
 
-	roleRows, err := tx.Query(ctx, s.groups.readRoles)
+	roleRows, err := tx.Query(ctx, reads.groupRoles.sql, reads.groupRoles.args...)
 	if err != nil {
 		return errors.Wrap(err, "pgx.Tx.Query() group roles")
 	}
@@ -224,20 +236,22 @@ func (s *Store) readGroups(ctx context.Context, tx pgx.Tx, records *policy.Recor
 	return nil
 }
 
-// InsertGroup creates the group's row. An id already taken, or a name another
-// group kept in the same place holds, is reported as taken and writes nothing.
+// InsertGroup creates the group's row, with the changed row of where it is kept, in one
+// transaction. An id already taken, or a name another group kept in the same place
+// holds, is reported as taken and writes nothing.
 func (s *Store) InsertGroup(ctx context.Context, group *policy.GroupRow) (bool, error) {
 	kind, axis, domain, err := policy.GroupColumns(group.Scope)
 	if err != nil {
 		return false, errors.Wrap(err, "policy.GroupColumns()")
 	}
-	if _, err := s.pool.Exec(ctx, s.groups.insertGroup, group.ID, kind, axis, domain, group.Name, group.Description); err != nil {
+	insert := statement{sql: s.groups.insertGroup, args: []any{group.ID, kind, axis, domain, group.Name, group.Description}}
+	if err := s.inOneTransaction(ctx, "insert group", append([]statement{insert}, s.policyChangedStatements(group.Scope)...)...); err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
 			return true, nil
 		}
 
-		return false, errors.Wrap(err, "pgxpool.Pool.Exec() insert group")
+		return false, err
 	}
 
 	return false, nil
@@ -255,12 +269,14 @@ func (s *Store) SetGroupDescription(ctx context.Context, group accesstypes.Group
 }
 
 // DeleteGroup deletes the group with its members and the roles it holds, in a tenant and
-// on records, in one transaction, whatever their periods, and reports whether the group
-// was there. The
+// on records, and its rows of the table of each domain's users, in one transaction,
+// whatever their periods, and reports whether the group was there. The
 // transaction first locks the group's row, which a member's or a role's insert for the
 // group waits on and holds a lock against: of a delete and such an insert at the same
 // moment, the delete takes the member or the role with the group, or the insert finds
-// the group gone.
+// the group gone. It writes the changed row of every place it deletes a row of, last:
+// where the group was kept, each place it held a role in, and the domain of each record
+// it held a role on, as the deletes return them.
 func (s *Store) DeleteGroup(ctx context.Context, group accesstypes.Group) (bool, error) {
 	// Read committed whatever the database's default, as InsertRole: the deletes after
 	// the lock see what the insert that held the group's row before it committed.
@@ -276,20 +292,26 @@ func (s *Store) DeleteGroup(ctx context.Context, group accesstypes.Group) (bool,
 	if _, err := tx.Exec(ctx, s.groups.lockGroup, group); err != nil {
 		return false, errors.Wrap(err, "pgx.Tx.Exec() lock group")
 	}
+	var changed []accesstypes.PolicyScope
 	for _, sql := range s.groups.deleteHeld {
-		if _, err := tx.Exec(ctx, sql, group); err != nil {
-			return false, errors.Wrap(err, "pgx.Tx.Exec() the group's members and roles")
+		places, err := placesDeleted(ctx, tx, sql, group)
+		if err != nil {
+			return false, errors.Wrap(err, "the group's members and roles")
 		}
+		changed = append(changed, places...)
 	}
-	tag, err := tx.Exec(ctx, s.groups.deleteGroup, group)
+	kept, err := placesDeleted(ctx, tx, s.groups.deleteGroup, group)
 	if err != nil {
-		return false, errors.Wrap(err, "pgx.Tx.Exec() delete group")
+		return false, errors.Wrap(err, "delete group")
+	}
+	if err := execAll(ctx, tx, "delete group", s.policyChangedStatements(append(changed, kept...)...)); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, errors.Wrap(err, "pgx.Tx.Commit() delete group")
 	}
 
-	return tag.RowsAffected() > 0, nil
+	return len(kept) > 0, nil
 }
 
 // Group returns the group kept under the id; found is false where none is.
@@ -354,11 +376,15 @@ func (s *Store) queryGroups(ctx context.Context, sql string, args ...any) ([]pol
 
 // InsertGroupMember gives one person's place in a group its period: the person
 // is added where they are not in the group, and their place given the new
-// period where they are. It reads the group's row for key share before it
-// writes, as writeUnder says, and wraps policy.ErrNoGroup where the row is not
-// there.
+// period where they are. It reads the group's row for no key update before it
+// writes (changedGroup), as writeUnder says, and wraps policy.ErrNoGroup where the
+// row is not there. The place's rows of the table of each domain's users are
+// written with it, worked out from where the group is kept and, for an
+// application-wide group, the roles it holds, read after the group's row, and so is
+// the changed row of where the group is kept.
 func (s *Store) InsertGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User, period accesstypes.Period) error {
-	return s.writeUnder(ctx, "assign group member", s.groups.insertMember, []any{group, user, period.StartPtr(), period.EndPtr()}, nil, s.groupRow(group))
+	return s.writeUnder(ctx, "assign group member", s.groups.insertMember, []any{group, user, period.StartPtr(), period.EndPtr()},
+		s.placeDomainUsers(group, user, period), []statement{s.groupChanged(group)}, nil, s.changedGroup(group))
 }
 
 // groupRow is the parent of a group's member and of a group's role: the group's
@@ -373,14 +399,18 @@ func (s *Store) groupRow(group accesstypes.Group) parent {
 	}
 }
 
-// DeleteGroupMember removes one person from a group; removing one who is not
-// there is a no-op.
+// DeleteGroupMember removes one person from a group, with the place's rows of the table
+// of each domain's users and the changed row of where the group is kept, in one
+// transaction; removing one who is not there is a no-op.
+// It first locks the group's row, as the writes that work rows out for the group do, so a
+// removal and such a write at the same moment take turns: neither leaves a row for a
+// place or a role that is gone. A group that is gone locks nothing.
 func (s *Store) DeleteGroupMember(ctx context.Context, group accesstypes.Group, user accesstypes.User) error {
-	if _, err := s.pool.Exec(ctx, s.groups.deleteMember, group, user); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete group member")
-	}
-
-	return nil
+	return s.inOneTransaction(ctx, "delete group member",
+		statement{sql: s.domainUsers.changeGroup, args: []any{group}},
+		statement{sql: s.groups.deleteMember, args: []any{group, user}},
+		statement{sql: s.domainUsers.deletePlace, args: []any{group, user}},
+		s.groupChanged(group))
 }
 
 // ListGroupMembers returns the people in the group now, sorted.
@@ -399,37 +429,45 @@ func (s *Store) ListGroupMembers(ctx context.Context, group accesstypes.Group) (
 
 // InsertGroupRole gives one role a group holds in scope its period: the role is
 // added where the group does not hold it there, and given the new period where
-// it does. It reads the group's row for key share before it writes, as
-// writeUnder says, and wraps policy.ErrNoGroup where the row is not there. The
-// role is named by name alone.
+// it does. It reads the group's row for no key update before it writes
+// (changedGroup), as writeUnder says, and wraps policy.ErrNoGroup where the row is
+// not there. The role's rows of the table of each domain's users are written with
+// it, worked out from where the group is kept and, for an application-wide group,
+// its members, read after the group's row, and so is the changed row of scope. The role
+// is named by name alone.
 func (s *Store) InsertGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role, period accesstypes.Period) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
-	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()}, nil, s.groupRow(group))
+	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()},
+		s.groupRoleDomainUsers(group, scope, role, period), s.policyChangedStatements(scope), nil, s.changedGroup(group))
 }
 
 // InsertCustomGroupRole writes what InsertGroupRole writes, only while the roles
 // table holds a row of the custom role where the group's role reads it, as
 // InsertCustomUserRole reads it. It reads the role's rows for key share and then
-// the group's row, as writeUnder says: where the role's are not there it wraps
-// policy.ErrNoRole, whether or not the group is, and where the group's is not,
-// policy.ErrNoGroup.
+// the group's row for no key update, as writeUnder says: where the role's are not
+// there it wraps policy.ErrNoRole, whether or not the group is, and where the
+// group's is not, policy.ErrNoGroup.
 func (s *Store) InsertCustomGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role, period accesstypes.Period) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
 
-	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()}, nil, s.customRole(scope, role),
-		s.groupRow(group))
+	return s.writeUnder(ctx, "assign group role", s.groups.insertRole, []any{group, kind, axis, domain, role, period.StartPtr(), period.EndPtr()},
+		s.groupRoleDomainUsers(group, scope, role, period), s.policyChangedStatements(scope), nil, s.customRole(scope, role), s.changedGroup(group))
 }
 
-// DeleteGroupRole removes one role a group holds in scope; removing one it
-// does not hold there is a no-op.
+// DeleteGroupRole removes one role a group holds in scope, with the role's rows of the
+// table of each domain's users and the changed row of scope, in one transaction; removing
+// one it does not hold there is a no-op. It first locks the group's row, as the writes that work rows out for the
+// group do, so a removal and such a write at the same moment take turns: neither leaves a
+// row for a place or a role that is gone. A group that is gone locks nothing.
 func (s *Store) DeleteGroupRole(ctx context.Context, group accesstypes.Group, scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	kind, axis, domain := policy.ScopeColumns(scope)
-	if _, err := s.pool.Exec(ctx, s.groups.deleteRole, group, kind, axis, domain, role); err != nil {
-		return errors.Wrap(err, "pgxpool.Pool.Exec() delete group role")
-	}
 
-	return nil
+	return s.inOneTransaction(ctx, "delete group role", append([]statement{
+		{sql: s.domainUsers.changeGroup, args: []any{group}},
+		{sql: s.groups.deleteRole, args: []any{group, kind, axis, domain, role}},
+		{sql: s.domainUsers.deleteRole, args: []any{group, kind, axis, domain, role}},
+	}, s.policyChangedStatements(scope)...)...)
 }
 
 // ListGroupRoles returns the roles the group holds now, sorted by scope then

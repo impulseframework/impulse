@@ -1,6 +1,8 @@
 package live
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
@@ -87,6 +89,22 @@ func TestFanout(t *testing.T) {
 			domain:      "anvil",
 			touched:     map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1", Deleted: true}}},
 			want:        Changes{"dispatcher": {{Kind: RowChange, Resource: "Ships", Key: "s1", Deleted: true}}},
+			wantLookups: 2,
+		},
+		{
+			name:        "a row read in one tenant is told of a write published under another: the publisher finds a row by its key",
+			subs:        []Subscription{{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Key: "s1", Domain: "anvil"}},
+			domain:      "bastion",
+			touched:     map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}}},
+			want:        Changes{"dispatcher": {{Kind: RowChange, Resource: "Ships", Key: "s1"}}},
+			wantLookups: 2,
+		},
+		{
+			name:        "a row read in a tenant is told of a write published under the empty domain",
+			subs:        []Subscription{{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Key: "s1", Domain: "anvil"}},
+			domain:      "",
+			touched:     map[accesstypes.Resource][]resource.RowChange{"Ships": {{Key: "s1"}}},
+			want:        Changes{"dispatcher": {{Kind: RowChange, Resource: "Ships", Key: "s1"}}},
 			wantLookups: 2,
 		},
 		{
@@ -286,10 +304,23 @@ func TestFake_Publish_answersWhatItWrote(t *testing.T) {
 func TestSubscription_ID(t *testing.T) {
 	t.Parallel()
 
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	row := Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Key: "s1"}
-	rowInDomain := Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Key: "s1", Domain: "anvil"}
+	rowInAnvil := Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Key: "s1", Domain: "anvil", Expiry: now}
+	rowInAnvilLater := rowInAnvil
+	rowInAnvilLater.Expiry = now.Add(time.Hour)
+	rowInBastion := Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Key: "s1", Domain: "bastion"}
 	list := Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Ships", Domain: "anvil"}
 	otherTab := Subscription{Principal: "dispatcher", Tab: "t2", Resource: "Ships", Key: "s1"}
+
+	t.Run("a row's id names the tenant it was read in", func(t *testing.T) {
+		t.Parallel()
+
+		sum := sha256.Sum256([]byte("dispatcher|t1|Ships|s1|anvil"))
+		if got, want := rowInAnvil.ID(), hex.EncodeToString(sum[:])[:32]; got != want {
+			t.Errorf("ID() = %s, want %s, the first 32 hex characters of sha256(principal|tab|resource|key|domain)", got, want)
+		}
+	})
 
 	tests := []struct {
 		name string
@@ -297,7 +328,10 @@ func TestSubscription_ID(t *testing.T) {
 		same bool
 	}{
 		{name: "the same interest is the same document", a: row, b: row, same: true},
-		{name: "a row subscription's domain is not part of its identity", a: row, b: rowInDomain, same: true},
+		{name: "a row read in a tenant and the row read in none are different documents", a: rowInAnvil, b: row},
+		{name: "the same row read in two tenants is two documents", a: rowInAnvil, b: rowInBastion},
+		{name: "the same row in the same tenant with another expiry is the same document", a: rowInAnvil, b: rowInAnvilLater, same: true},
+		{name: "a row in a tenant and that tenant's list are different documents", a: rowInAnvil, b: list},
 		{name: "a row and the list are different documents", a: row, b: list},
 		{name: "another tab is another document", a: row, b: otherTab},
 	}

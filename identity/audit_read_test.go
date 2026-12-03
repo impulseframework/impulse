@@ -1,11 +1,14 @@
 package identity
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/eventsource"
+	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/resource"
 )
 
@@ -44,8 +48,8 @@ var auditSelect = "SELECT " + strings.Join(auditlog.Columns(), ", ") + " FROM "
 // TestAuditStatement pins the statement a list of the audit log reads the table with:
 // every column; each of the ten comparisons on a field and the two that find a row by
 // any of its roles; the order; a first page and a page after a boundary in each
-// direction, by the time and by the role, a NULL role among them; a tenant's rows; the
-// index named in each of the three cases; and every value bound as a parameter.
+// direction, by the time and by the role, a NULL role among them; a tenant's rows; no
+// index named in any; and every value bound as a parameter.
 func TestAuditStatement(t *testing.T) {
 	t.Parallel()
 
@@ -111,27 +115,27 @@ func TestAuditStatement(t *testing.T) {
 			wantSQL: auditSelect + auditTable + " WHERE RoleName NOT IN UNNEST(@f0) AND RoleName IS NOT NULL", wantParams: map[string]any{"f0": []string{"Editor"}},
 		},
 		{
-			name: "the order by time, through the index by time", query: AuditQuery{Order: byAt},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} ORDER BY CreatedAt DESC, Id DESC", wantParams: map[string]any{},
+			name: "the order by time", query: AuditQuery{Order: byAt},
+			wantSQL: auditSelect + auditTable + " ORDER BY CreatedAt DESC, Id DESC", wantParams: map[string]any{},
 		},
 		{
 			name: "a first page by time", query: AuditQuery{Order: byAt}, page: auditPage{paged: true, boundary: nil, fetch: 26},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(26)},
+			wantSQL: auditSelect + auditTable + " ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(26)},
 		},
 		{
 			name: "the next page by time", query: AuditQuery{Conditions: []resource.Condition{condition("Act", "eq", "roleGiven")}, Order: byAt}, page: auditPage{paged: true, boundary: []any{at, id}, fetch: 26},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} WHERE Act = @f0 AND ((CreatedAt < @c0) OR (CreatedAt = @c0 AND Id < @c1))" +
+			wantSQL: auditSelect + auditTable + " WHERE Act = @f0 AND ((CreatedAt < @c0) OR (CreatedAt = @c0 AND Id < @c1))" +
 				" ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch",
 			wantParams: map[string]any{"f0": "roleGiven", "c0": at, "c1": id, "fetch": int64(26)},
 		},
 		{
 			name: "the page before, by time", query: AuditQuery{Order: byAtBack}, page: auditPage{paged: true, boundary: []any{at, id}, fetch: 26},
-			wantSQL: auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} WHERE ((CreatedAt > @c0) OR (CreatedAt = @c0 AND Id > @c1))" +
+			wantSQL: auditSelect + auditTable + " WHERE ((CreatedAt > @c0) OR (CreatedAt = @c0 AND Id > @c1))" +
 				" ORDER BY CreatedAt ASC, Id ASC LIMIT @fetch",
 			wantParams: map[string]any{"c0": at, "c1": id, "fetch": int64(26)},
 		},
 		{
-			name: "a first page by role, with no hint", query: AuditQuery{Order: byRole}, page: auditPage{paged: true, boundary: nil, fetch: 2},
+			name: "a first page by role", query: AuditQuery{Order: byRole}, page: auditPage{paged: true, boundary: nil, fetch: 2},
 			wantSQL: auditSelect + auditTable + " ORDER BY RoleName ASC, Id ASC LIMIT @fetch", wantParams: map[string]any{"fetch": int64(2)},
 		},
 		{
@@ -155,10 +159,9 @@ func TestAuditStatement(t *testing.T) {
 			wantParams: map[string]any{"c1": id, "fetch": int64(26)},
 		},
 		{
-			name: "a tenant's rows, through the index by tenant, which the emulator is told to take", query: AuditQuery{Tenant: "anvil", Conditions: []resource.Condition{condition("Act", "eq", "roleGiven")}, Order: byAt},
-			page: auditPage{paged: true, boundary: nil, fetch: 26},
-			wantSQL: "@{spanner_emulator.disable_query_null_filtered_index_check=true} " + auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByTenant}" +
-				" WHERE TenantId = @tenant AND Act = @f0 ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch",
+			name: "a tenant's rows", query: AuditQuery{Tenant: "anvil", Conditions: []resource.Condition{condition("Act", "eq", "roleGiven")}, Order: byAt},
+			page:       auditPage{paged: true, boundary: nil, fetch: 26},
+			wantSQL:    auditSelect + auditTable + " WHERE TenantId = @tenant AND Act = @f0 ORDER BY CreatedAt DESC, Id DESC LIMIT @fetch",
 			wantParams: map[string]any{"tenant": "anvil", "f0": "roleGiven", "fetch": int64(26)},
 		},
 	}
@@ -175,6 +178,9 @@ func TestAuditStatement(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantParams, params); diff != "" {
 				t.Errorf("auditStatement() params mismatch (-want +got):\n%s", diff)
+			}
+			if strings.Contains(sql, "@{") {
+				t.Errorf("auditStatement() carries a hint: %s", sql)
 			}
 			for _, value := range []string{"roleGiven", "roleTaken", "alice", "bob", "Editor", "Viewer", "anvil", "2026"} {
 				if strings.Contains(sql, value) {
@@ -236,20 +242,21 @@ type auditListRow struct {
 func (auditListRow) Resource() accesstypes.Resource { return "CrewListedAuditRecords" }
 
 // auditListRequest is the list's request as the generated handler declares it: the
-// filterable fields, the text ones searched in memory as every computed list's are.
+// filterable fields, the text ones searched in memory as every computed list's are, and
+// who acted and whom or what an act was done to marked as personal data.
 type auditListRequest struct {
 	ID            impulse.UUID `json:"id"            perm:"-"`
 	At            time.Time    `json:"at"            allow_filter:"true"`
 	Act           string       `json:"act"           allow_filter:"true" search:"memory"`
 	Who           string       `json:"who"`
-	ActorUsername *string      `json:"actorUsername" allow_filter:"true" search:"memory"`
-	SubjectName   *string      `json:"subjectName"   allow_filter:"true" search:"memory"`
+	ActorUsername *string      `json:"actorUsername" allow_filter:"true" pii:"true"      search:"memory"`
+	SubjectName   *string      `json:"subjectName"   allow_filter:"true" pii:"true"      search:"memory"`
 	Role          *string      `json:"role"          allow_filter:"true" search:"memory"`
 }
 
-// auditListQuery is the list's query set for a request's query string, decoded as the
-// generated handler decodes one: newest first, 25 rows a page and at most 200.
-func auditListQuery(t *testing.T, query string) *resource.QuerySet[auditListRow] {
+// auditListDecoder is the list's query decoder as the generated handler makes it: newest
+// first, 25 rows a page and at most 200.
+func auditListDecoder(t *testing.T) *resource.QueryDecoder[auditListRow, auditListRequest] {
 	t.Helper()
 
 	set, err := resource.NewSet[auditListRow, auditListRequest](accesstypes.List)
@@ -260,13 +267,51 @@ func auditListQuery(t *testing.T, query string) *resource.QuerySet[auditListRow]
 	if err != nil {
 		t.Fatalf("resource.NewQueryDecoder() error = %v", err)
 	}
-	decoder = decoder.WithPaging(resource.Paging{Order: []resource.SortField{{Field: "At", Direction: resource.SortDescending}}, DefaultLimit: 25, MaxLimit: 200})
-	qSet, err := decoder.DecodeWithoutPermissions(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crew-listed-audit-records?"+query, http.NoBody))
+
+	return decoder.WithPaging(resource.Paging{Order: []resource.SortField{{Field: "At", Direction: resource.SortDescending}}, DefaultLimit: 25, MaxLimit: 200})
+}
+
+// auditListQuery is the list's query set for a request's query string, decoded as the
+// generated handler decodes one. A filter travels as the browser library sends one that
+// names personal data: in the body of a POST, with the other parameters in the URL.
+func auditListQuery(t *testing.T, query string) *resource.QuerySet[auditListRow] {
+	t.Helper()
+
+	params, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("url.ParseQuery(%q) error = %v", query, err)
+	}
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crew-listed-audit-records?"+query, http.NoBody)
+	if filter := params.Get("filter"); filter != "" {
+		params.Del("filter")
+		body, err := json.Marshal(map[string]string{"filter": filter})
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/crew-listed-audit-records?"+params.Encode(), bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+	}
+	qSet, err := auditListDecoder(t).DecodeWithoutPermissions(request)
 	if err != nil {
 		t.Fatalf("DecodeWithoutPermissions(%q) error = %v", query, err)
 	}
 
 	return qSet
+}
+
+// TestAuditList_actorUsernameInURL pins that who acted is personal data: a list's request
+// whose URL filters by it is refused, and the refusal says the filter belongs elsewhere.
+func TestAuditList_actorUsernameInURL(t *testing.T) {
+	t.Parallel()
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crew-listed-audit-records?filter=actorUsername:eq:grace", http.NoBody)
+	_, err := auditListDecoder(t).DecodeWithoutPermissions(request)
+	if !httpio.HasBadRequest(err) {
+		t.Fatalf("DecodeWithoutPermissions() error = %v, want a 400", err)
+	}
+	if got, want := httpio.Message(err), "cannot filter on sensitive field in URL: actorUsername"; got != want {
+		t.Errorf("the refusal says %q, want %q", got, want)
+	}
 }
 
 // TestTakeAuditQuery pins what a list of the audit log takes from its query: the
@@ -361,7 +406,7 @@ func TestAuditStatement_firstPageTaken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuditStatement() error = %v", err)
 	}
-	if want := auditSelect + auditTable + "@{FORCE_INDEX=" + auditTable + "ByCreatedAt} ORDER BY CreatedAt DESC, Id ASC LIMIT @fetch"; sql != want {
+	if want := auditSelect + auditTable + " ORDER BY CreatedAt DESC, Id ASC LIMIT @fetch"; sql != want {
 		t.Errorf("AuditStatement() sql =\n%s\nwant\n%s", sql, want)
 	}
 	if diff := cmp.Diff(map[string]any{"fetch": int64(11)}, params); diff != "" {

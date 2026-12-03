@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"time"
 
 	"github.com/impulseframework/impulse/access/internal/policy"
 	"github.com/impulseframework/impulse/accesstypes"
@@ -95,15 +96,42 @@ import (
 //     (DB-enforced foreign key), and DeleteGroup deletes the group with its
 //     members and the roles it holds. A member or a role written to a group
 //     with no row wraps policy.ErrNoGroup.
+//   - The table of each domain's users (Tables.DomainUsers) holds a row for
+//     each way a person belongs to a domain (DomainUser), with the period that
+//     way counts in, as DomainUserOf and its siblings work it out. Every write
+//     of a person's role, a place in a group, a group's role and a person's
+//     role on a record writes or removes its rows in the transaction of its
+//     own write; DeleteGroup and DeleteRecordRoles remove theirs, and
+//     DeleteRole the rows of the ended holdings it takes with the role.
+//   - The table of changes (Tables.PolicyChanges) holds a row for each place a
+//     permission row is held, with when a row of that place last changed. A
+//     transaction that inserts, changes or deletes a permission row writes the
+//     changed row of that row's place (policy.ByPlace says where a row
+//     belongs): a role, a grant, a person's role and a group's role belong to
+//     the scope their row names, a group to the scope it is kept in, a person's
+//     place in a group to that group's scope, and a role on a record to the
+//     record's tenant. A writer never works out who else the change reaches;
+//     the engine does. No write deletes a row of the table.
 type Store interface {
 	// ReadPolicy returns the store's complete policy content as normalized
 	// records for the snapshot compiler: the custom roles, their grants and
 	// the memberships.
 	ReadPolicy(ctx context.Context) (*policy.Records, error)
+	// ReadPolicyChanges answers which places changed since the values held,
+	// with their rows, in one consistent view, so the table of changes and the
+	// rows read observe the same store state. held is the value of each
+	// place's changed row the engine holds; nil asks for the whole store, and
+	// is an engine's first read. The answer holds every place whose changed row
+	// is not the one held (policy.Moved) with its rows, or says Whole and holds
+	// the rows of every place, where held is nil or more than
+	// policy.PlacesReadApart places moved.
+	ReadPolicyChanges(ctx context.Context, held map[accesstypes.PolicyScope]time.Time) (*policy.Changes, error)
 
 	// Membership. InsertUserRole gives the membership its period and its
 	// reason, replacing the period and the reason of one that is there; the
 	// three listings return the memberships that count now. Each of the three
+	// writes keeps the membership's row of the table of each domain's users,
+	// in its own transaction. Each of the three
 	// writes of a person's role is handed the record of its act, nil for none: a
 	// store that keeps an audit log writes a record in the write's own
 	// transaction, and none where the write fails or, for DeleteUserRole, where
@@ -180,7 +208,8 @@ type Store interface {
 	// insert: an id or a name already taken there is an error, reported by
 	// taken. SetGroupDescription and DeleteGroup report whether the group was
 	// there. DeleteGroup deletes the group with its members and the roles it
-	// holds, in one transaction. ListGroups returns the groups kept in scope,
+	// holds, and the group's rows of the table of each domain's users, in one
+	// transaction. ListGroups returns the groups kept in scope,
 	// sorted by name, and Group one by its id.
 	InsertGroup(ctx context.Context, group *policy.GroupRow) (taken bool, err error)
 	SetGroupDescription(ctx context.Context, group accesstypes.Group, description string) (bool, error)
@@ -190,7 +219,10 @@ type Store interface {
 
 	// A group's members. An insert gives the person's place its period, as a
 	// membership's does, and deletes of absent rows are no-ops; the group's row
-	// must exist for an insert. ListGroupMembers returns the people in the
+	// must exist for an insert. Both keep the place's rows of the table of each
+	// domain's users, in their own transaction: an insert works them out from
+	// where the group is kept and the roles it holds, read in that transaction.
+	// ListGroupMembers returns the people in the
 	// group now, sorted by user, and ListUserGroups the groups the user is in
 	// now, wherever each is kept, sorted by id, read through the index led by
 	// the user.
@@ -202,7 +234,10 @@ type Store interface {
 	// The roles a group holds, each held where its scope says, as a
 	// membership's is. An insert gives the role its period and deletes of
 	// absent rows are no-ops; the group's row must exist for an insert, and
-	// the role is named by name alone. ListGroupRoles returns the roles the
+	// the role is named by name alone. The inserts and the delete keep the
+	// role's rows of the table of each domain's users, in their own
+	// transaction: an insert works them out from where the group is kept and
+	// its members, read in that transaction. ListGroupRoles returns the roles the
 	// group holds now, sorted by scope then role. ListUserGroupRoles returns
 	// every role held now by a group the user is in now, each with its group
 	// and where the group is kept: what the person holds through groups, as
@@ -236,7 +271,10 @@ type Store interface {
 	// period of one that is there; a delete of an absent row is a no-op; the role is
 	// named by name alone. InsertRecordGroupRole requires the group's row, as
 	// InsertGroupRole does, and wraps policy.ErrNoGroup where it is not there; DeleteGroup
-	// takes the group's rows with its members and roles.
+	// takes the group's rows with its members and roles. A person's role on a record keeps
+	// its row of the table of each domain's users, in the transaction of its write; a
+	// group's writes none, since its members are the record's tenant's people by their
+	// places.
 	InsertRecordUserRole(ctx context.Context, at accesstypes.RecordScope, user accesstypes.User, role accesstypes.Role, period accesstypes.Period) error
 	DeleteRecordUserRole(ctx context.Context, at accesstypes.RecordScope, user accesstypes.User, role accesstypes.Role) error
 	InsertRecordGroupRole(ctx context.Context, group accesstypes.Group, at accesstypes.RecordScope, role accesstypes.Role, period accesstypes.Period) error
@@ -245,6 +283,7 @@ type Store interface {
 	// has not begun among them: the people's first, by user then role, then the groups', by
 	// group name, then id, then role.
 	ListRecordRoles(ctx context.Context, at accesstypes.RecordScope) ([]policy.RecordAssignment, error)
-	// DeleteRecordRoles removes every membership held on the record, a person's and a group's.
+	// DeleteRecordRoles removes every membership held on the record, a person's and a group's,
+	// with the people's rows of the table of each domain's users.
 	DeleteRecordRoles(ctx context.Context, at accesstypes.RecordScope) error
 }

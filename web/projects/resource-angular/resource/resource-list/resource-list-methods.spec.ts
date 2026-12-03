@@ -1,7 +1,8 @@
 import { ApplicationRef, Injector, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
-import { ActivatedRoute, Router } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   ApiDescriptor,
   ClientBase,
@@ -1019,12 +1020,12 @@ describe('ResourceListComponent row methods', () => {
       ? {
           label: `All of ${parent['username']}'s sessions`,
           route: 'sectors/:sectorID/sessions',
-          queryParams: { filter: [`username:eq:${parent['username']}`] },
+          fragment: `filter=username:eq:${parent['username']}`,
         }
       : undefined;
   const moreLinks = (): HTMLAnchorElement[] => Array.from(element().querySelectorAll('a.impulse-resource-list-more'));
 
-  it('draws under its rows the link the page names, asked with the row the list is under, to the route resolved as a row link is, with its query parameters', async () => {
+  it('draws under its rows the link the page names, asked with the row the list is under, to the route resolved as a row link is, with its fragment', async () => {
     const handed: (RecordData | undefined)[] = [];
     const more = (parent: RecordData | undefined): ListLink | undefined => {
       handed.push(parent);
@@ -1036,7 +1037,7 @@ describe('ResourceListComponent row methods', () => {
     const links = moreLinks();
     expect(links).toHaveLength(1);
     expect(links[0].textContent?.trim()).toBe("All of cy's sessions");
-    expect(links[0].getAttribute('href')).toBe('/sectors/anvil/sessions?filter=username:eq:cy');
+    expect(links[0].getAttribute('href')).toBe('/sectors/anvil/sessions#filter=username:eq:cy');
     expect(links[0].classList.contains('impulse-resource-list-indent')).toBe(true);
     // After the table, on a line of its own.
     const table = element().querySelector('.impulse-resource-list-resource-container') as Element;
@@ -1058,6 +1059,19 @@ describe('ResourceListComponent row methods', () => {
     fixture.detectChanges();
     expect(handed.at(-1)).toEqual({ id: 'u-8', username: 'di' });
     expect(moreLinks().map((link) => link.textContent?.trim())).toEqual(["All of di's sessions"]);
+  });
+
+  it('hands the navigation state the page names to its link, and puts it in no address', async () => {
+    const more = (): ListLink => ({
+      label: "All of cy's sessions",
+      route: 'sectors/:sectorID/sessions',
+      state: { impulseListFilters: ['username:eq:cy'] },
+    });
+    await create({ primaryResource: people, ...underPerson, more }, {}, person, false);
+
+    const anchor = fixture.debugElement.query(By.css('a.impulse-resource-list-more'));
+    expect(anchor.injector.get(RouterLink).state).toEqual({ impulseListFilters: ['username:eq:cy'] });
+    expect((anchor.nativeElement as HTMLAnchorElement).getAttribute('href')).toBe('/sectors/anvil/sessions');
   });
 
   it('draws the link under the one line of a list under a record that holds nothing', async () => {

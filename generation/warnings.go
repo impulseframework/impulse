@@ -551,19 +551,44 @@ func enumerationSizeWarning(typeName, table string, values []*enumData, fields [
 // are published from, differs from the tables the generator read off its query:
 // Undeclared are the tables the query names that the declaration leaves out, Unread the
 // declared tables the query does not name, either empty but not both. Declared is the
-// declaration as written.
+// declaration as written. Methods are the methods the resource's sort-filter queries are
+// read from beside Subquery, its whole second query's (SortFilterSubquery) or each of the
+// queries it declares for the library to join, none where it gives no sort-filter query:
+// with any, the reading is of all its queries together, so Undeclared are the tables any
+// query names, Unread the declared tables none names, and the line names every method.
 type ChangedByWarning struct {
 	Resource   string
 	Declared   []string
 	Undeclared []string
 	Unread     []string
+	Methods    []string
 }
 
 func (ChangedByWarning) warning() {}
 
-// String renders the one-line warning, names verbatim from the schema.
+// String renders the one-line warning, names verbatim from the schema. A resource that
+// gives sort-filter queries is read off all its queries together, and its line names
+// every method: Subquery and the one beside it, or Subquery and each of several, the last
+// after "and".
 func (w ChangedByWarning) String() string {
 	var findings []string
+	if len(w.Methods) > 0 {
+		if len(w.Undeclared) > 0 {
+			findings = append(findings, fmt.Sprintf("the queries name %s, which the declaration leaves out", strings.Join(w.Undeclared, ", ")))
+		}
+		if len(w.Unread) > 0 {
+			none := "neither query does"
+			if len(w.Methods) > 1 {
+				none = "none of the queries does"
+			}
+			findings = append(findings, fmt.Sprintf("the declaration names %s, which %s", strings.Join(w.Unread, ", "), none))
+		}
+		methods := append([]string{subqueryMethodName}, w.Methods...)
+		named := strings.Join(methods[:len(methods)-1], ", ") + " and " + methods[len(methods)-1]
+
+		return fmt.Sprintf("%s publishes its changes from @%s(%s), which differs from what the queries behind %s name between them: %s",
+			w.Resource, changedByKeyword, strings.Join(w.Declared, ", "), named, strings.Join(findings, "; "))
+	}
 	if len(w.Undeclared) > 0 {
 		findings = append(findings, fmt.Sprintf("the query names %s, which the declaration leaves out", strings.Join(w.Undeclared, ", ")))
 	}

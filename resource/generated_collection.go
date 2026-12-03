@@ -164,9 +164,13 @@ type CollectionData struct {
 	// the declaration is what makes it one the release has (List).
 	Permissions []accesstypes.Permission
 
-	// RecordRoleStores are where each auth keeps the roles held on records
-	// (CollectionResource.HoldsRoles), sorted by auth: an auth with no store has no role
-	// held on a record. Empty for an application that marks no record.
+	// RecordRoleStores are where each auth the site serves keeps its groups and the roles
+	// held on records (CollectionResource.HoldsRoles), sorted by auth. The generator lists
+	// every auth its program declares on an outlet, whether or not the site marks a record,
+	// so a subject set of the site and a grant's condition read the set of a person's
+	// groups from here where no struct of the site declares it (SubjectSet). An auth with
+	// no store has no role held on a record. Empty for a site whose program declares no
+	// auth.
 	RecordRoleStores []RecordRoleStoreData
 }
 
@@ -237,9 +241,12 @@ type CollectionResource struct {
 
 	// The resource's binding vocabulary (ABAC design plan §04), compiled from
 	// the field-level binding annotations: attributes conditions reference,
-	// the structural tenancy binding, and the subject-side vocabulary.
+	// the structural tenancy binding, the mark of a table whose rows each
+	// belong to one account (@belongsToAccount; nil for every other resource),
+	// and the subject-side vocabulary.
 	Attributes    []AttributeData
 	Domain        *DomainBindingData
+	Account       *AccountBindingData
 	SubjectSets   []SubjectBindingData
 	SubjectValues []SubjectBindingData
 
@@ -583,7 +590,15 @@ type queryKeys struct {
 
 // GeneratedCollection is a read-only permission collection constructed from generated
 // CollectionData. It is immutable after construction: nothing in its API mutates it once
-// built, so concurrent reads require no synchronization.
+// built, so concurrent reads require no synchronization. A generated router builds one
+// for the process and hands it to every caller (its Collection function). What a method
+// hands a caller is the caller's own: a plain value, or lists and pointers made for the
+// call. Bindings, SubjectSet, SubjectValue, ActionClasses, WriteClasses,
+// MethodsTargeting, TransitionsOnto and Data answer with a full copy of what the
+// collection holds, so a write into an answer changes nothing for another caller. The
+// code of this package that reads the collection's fields directly is handed no copy:
+// there the collection's lists and pointers are read and never written to, since a write
+// would change the collection for every caller.
 type GeneratedCollection struct {
 	tagStore        map[accesstypes.PermissionScope]tagStore
 	resourceStore   map[accesstypes.PermissionScope]resourceStore
@@ -681,7 +696,7 @@ func NewGeneratedCollection(data CollectionData) (*GeneratedCollection, error) {
 	if err := validateCollectionBindings(data.Resources); err != nil {
 		return nil, err
 	}
-	wheres, err := validateSubjectSetParts(data.Resources)
+	wheres, err := validateSubjectSetParts(data.Resources, data.RecordRoleStores)
 	if err != nil {
 		return nil, err
 	}
@@ -743,6 +758,7 @@ func NewGeneratedCollection(data CollectionData) (*GeneratedCollection, error) {
 		g.setResourceBindings(res.Scope, res.Name, &Bindings{
 			Attributes:    res.Attributes,
 			Domain:        res.Domain,
+			Account:       res.Account,
 			SubjectSets:   res.SubjectSets,
 			SubjectValues: res.SubjectValues,
 		})
@@ -1122,7 +1138,7 @@ func (g *GeneratedCollection) setWriteClasses(scope accesstypes.PermissionScope,
 // session asks beside an action's classes (Masked): a mask that refuses a class
 // refuses every write that carries it.
 func (g *GeneratedCollection) WriteClasses(scope accesstypes.PermissionScope, permission accesstypes.Permission, record accesstypes.Resource) []accesstypes.ActionClass {
-	return g.writeClasses[scope][record][permission]
+	return slices.Clone(g.writeClasses[scope][record][permission])
 }
 
 // WritesOfClass reports the writes of records that carry class, in either scope, as
@@ -1155,7 +1171,7 @@ func (g *GeneratedCollection) WritesOfClass(class accesstypes.ActionClass) []str
 // what the masked check of an impersonated session asks before it reads the policy
 // (Masked): a mask that refuses a class refuses every action that carries it.
 func (g *GeneratedCollection) ActionClasses(scope accesstypes.PermissionScope, action accesstypes.Resource) []accesstypes.ActionClass {
-	return g.classes[scope][action]
+	return slices.Clone(g.classes[scope][action])
 }
 
 // ClassesInUse reports every class some action or some record's write of the
@@ -1724,6 +1740,7 @@ func (g *GeneratedCollection) MethodsTargeting(target accesstypes.Resource) []Ta
 			}
 			tm := TargetedMethod{Method: method, Target: methodTarget}
 			if transition, ok := g.transitions[scope][method]; ok {
+				transition.From = slices.Clone(transition.From)
 				tm.Transition = &transition
 			}
 			if _, ok := g.callerEnters[scope][method]; ok {
@@ -1768,6 +1785,7 @@ func (g *GeneratedCollection) TransitionsOnto(target accesstypes.Resource) []Tra
 	for _, store := range g.transitions {
 		for method, transition := range store {
 			if transition.Target == target {
+				transition.From = slices.Clone(transition.From)
 				methods = append(methods, TransitionMethod{Method: method, Transition: transition})
 			}
 		}
@@ -2295,6 +2313,7 @@ func applyBindingData(res *CollectionResource, bindings *Bindings) {
 	sorted := bindings.sorted()
 	res.Attributes = sorted.Attributes
 	res.Domain = sorted.Domain
+	res.Account = sorted.Account
 	res.SubjectSets = sorted.SubjectSets
 	res.SubjectValues = sorted.SubjectValues
 }

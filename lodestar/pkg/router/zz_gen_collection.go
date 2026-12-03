@@ -4,6 +4,8 @@
 package router
 
 import (
+	"sync"
+
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -21,10 +23,9 @@ const (
 	ClassIrreversible accesstypes.ActionClass = "irreversible"
 )
 
-// Collection returns the application's permission collection, computed by the Resource
-// Generator from the resource definitions and generated routes, for deployment tooling
-// such as role migration and bootstrap.
-func Collection() *resource.GeneratedCollection {
+// generatedCollection builds the application's permission collection the first time it
+// is asked for and answers that same collection from then on.
+var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {
 	return resource.MustNewGeneratedCollection(resource.CollectionData{
 		Auths: []string{"crew", "members"},
 		Resources: []resource.CollectionResource{
@@ -379,6 +380,35 @@ func Collection() *resource.GeneratedCollection {
 				},
 			},
 			{
+				Name:        "CrewSectorSessions",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "authenticatedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "browser", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "domainId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldElsewhere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldGlobally", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByAnotherDirectory", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedHere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "signedInWith", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "updatedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "heldElsewhere", Column: "HeldElsewhere", Type: "bool"},
+					{Name: "heldGlobally", Column: "HeldGlobally", Type: "bool"},
+					{Name: "managedByAnotherDirectory", Column: "ManagedByAnotherDirectory", Type: "bool"},
+					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
+				},
+				Domain:    &resource.DomainBindingData{Column: "DomainId"},
+				Order:     []accesstypes.Tag{"updatedAt"},
+				QueryKeys: []accesstypes.Tag{"domainId", "userId", "live", "updatedAt", "heldElsewhere", "heldGlobally", "managedHere", "managedByAnotherDirectory"},
+			},
+			{
 				Name:        "CrewSectorSignInWays",
 				Scope:       accesstypes.DomainPermissionScope,
 				Computed:    true,
@@ -402,6 +432,37 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
 					{Name: "password", Column: "Password", Type: "bool"},
 				},
+			},
+			{
+				Name:        "CrewSectorTokens",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "clientId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "domainId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "expiresAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldElsewhere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldGlobally", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "kind", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "lastUsedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByAnotherDirectory", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedHere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "outlet", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "heldElsewhere", Column: "HeldElsewhere", Type: "bool"},
+					{Name: "heldGlobally", Column: "HeldGlobally", Type: "bool"},
+					{Name: "managedByAnotherDirectory", Column: "ManagedByAnotherDirectory", Type: "bool"},
+					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
+				},
+				Domain:    &resource.DomainBindingData{Column: "DomainId"},
+				Order:     []accesstypes.Tag{"createdAt"},
+				QueryKeys: []accesstypes.Tag{"domainId", "userId", "live", "createdAt", "heldElsewhere", "heldGlobally", "managedHere", "managedByAnotherDirectory"},
 			},
 			{
 				Name:        "CrewSectorUserGroupRoles",
@@ -614,10 +675,22 @@ func Collection() *resource.GeneratedCollection {
 				CallerEnters: true,
 			},
 			{
+				Name:        "EndCrewSectorSession",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "CrewSectorSessions",
+			},
+			{
 				Name:        "EndCrewSectorUserSessions",
 				Scope:       accesstypes.DomainPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
 				Target:      "CrewSectorUsers",
+			},
+			{
+				Name:        "EndMembersSectorSession",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "MembersSectorSessions",
 			},
 			{
 				Name:        "EndMembersSectorUserSessions",
@@ -895,6 +968,35 @@ func Collection() *resource.GeneratedCollection {
 				Domain:    &resource.DomainBindingData{Column: "DomainId"},
 				Order:     []accesstypes.Tag{"createdAt"},
 				QueryKeys: []accesstypes.Tag{"domainId", "email", "createdAt", "state", "pending"},
+			},
+			{
+				Name:        "MembersSectorSessions",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "authenticatedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "browser", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "domainId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldElsewhere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldGlobally", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByAnotherDirectory", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedHere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "signedInWith", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "updatedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "heldElsewhere", Column: "HeldElsewhere", Type: "bool"},
+					{Name: "heldGlobally", Column: "HeldGlobally", Type: "bool"},
+					{Name: "managedByAnotherDirectory", Column: "ManagedByAnotherDirectory", Type: "bool"},
+					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
+				},
+				Domain:    &resource.DomainBindingData{Column: "DomainId"},
+				Order:     []accesstypes.Tag{"updatedAt"},
+				QueryKeys: []accesstypes.Tag{"domainId", "userId", "live", "updatedAt", "heldElsewhere", "heldGlobally", "managedHere", "managedByAnotherDirectory"},
 			},
 			{
 				Name:        "MembersSectorUserRoles",
@@ -1223,6 +1325,18 @@ func Collection() *resource.GeneratedCollection {
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
 				Transition:  &resource.TransitionData{Target: "Missions", From: []string{"on_hold"}, To: "underway"},
 				Target:      "Missions",
+			},
+			{
+				Name:        "RevokeCrewSectorSessionToken",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "CrewSectorTokens",
+			},
+			{
+				Name:        "RevokeCrewSectorUserTokens",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "CrewSectorUsers",
 			},
 			{
 				Name:        "RevokeCrewSectorUserTrustedDevices",
@@ -1998,6 +2112,8 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "expired", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "id"},
 					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managingTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "signedInWith", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "state", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
@@ -2005,8 +2121,12 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
+				Attributes: []resource.AttributeData{
+					{Name: "managedByTenant", Column: "ManagedByTenant", Type: "bool"},
+					{Name: "managingTenant", Column: "ManagingTenant", Type: "string"},
+				},
 				Order:     []accesstypes.Tag{"updatedAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "username", "expired", "live", "state", "signedInWith", "updatedAt"},
+				QueryKeys: []accesstypes.Tag{"userId", "username", "expired", "live", "state", "signedInWith", "updatedAt", "managedByTenant", "managingTenant"},
 			},
 			{
 				Name:        "CrewListedSignInAttempts",
@@ -2028,6 +2148,31 @@ func Collection() *resource.GeneratedCollection {
 				},
 				Order:     []accesstypes.Tag{"locked", "updatedAt"},
 				QueryKeys: []accesstypes.Tag{"kind", "subject", "userId", "state", "locked", "updatedAt"},
+			},
+			{
+				Name:        "CrewListedTokens",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "clientId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "expiresAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "kind", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "lastUsedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managingTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "outlet", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "managedByTenant", Column: "ManagedByTenant", Type: "bool"},
+					{Name: "managingTenant", Column: "ManagingTenant", Type: "string"},
+				},
+				Order:     []accesstypes.Tag{"createdAt"},
+				QueryKeys: []accesstypes.Tag{"userId", "live", "createdAt", "managedByTenant", "managingTenant"},
 			},
 			{
 				Name:        "CrewListedUsers",
@@ -2240,7 +2385,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "CrewSignInMethods",
@@ -2518,6 +2663,26 @@ func Collection() *resource.GeneratedCollection {
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
 			},
 			{
+				Name:        "LogbookEntries",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.Delete, accesstypes.List, accesstypes.Read, accesstypes.Update},
+				Tags: []resource.TagData{
+					{Name: "continuesId", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+					{Name: "entry", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+					{Name: "id"},
+					{Name: "title", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "writtenOn", Permissions: []accesstypes.Permission{accesstypes.Create, accesstypes.List, accesstypes.Read, accesstypes.Update}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "held_account", Column: "UserId", Type: "string"},
+				},
+				Account:      &resource.AccountBindingData{Column: "UserId", Auth: "crew"},
+				Order:        []accesstypes.Tag{"writtenOn"},
+				QueryKeys:    []accesstypes.Tag{"userId"},
+				RequiredTags: []accesstypes.Tag{"entry", "title", "writtenOn"},
+			},
+			{
 				Name:        "MakeCrewInviteOnly",
 				Scope:       accesstypes.GlobalPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
@@ -2649,6 +2814,8 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "expired", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "id"},
 					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managingTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "signedInWith", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "state", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
@@ -2656,8 +2823,12 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
+				Attributes: []resource.AttributeData{
+					{Name: "managedByTenant", Column: "ManagedByTenant", Type: "bool"},
+					{Name: "managingTenant", Column: "ManagingTenant", Type: "string"},
+				},
 				Order:     []accesstypes.Tag{"updatedAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "username", "expired", "live", "state", "signedInWith", "updatedAt"},
+				QueryKeys: []accesstypes.Tag{"userId", "username", "expired", "live", "state", "signedInWith", "updatedAt", "managedByTenant", "managingTenant"},
 			},
 			{
 				Name:        "MembersListedSignInAttempts",
@@ -2846,7 +3017,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "MembersSignInMethods",
@@ -3030,7 +3201,13 @@ func Collection() *resource.GeneratedCollection {
 				Name:        "RevokeCrewSessionToken",
 				Scope:       accesstypes.GlobalPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
-				Target:      "CrewSessionTokens",
+				Target:      "CrewListedTokens",
+			},
+			{
+				Name:        "RevokeCrewUserTokens",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "CrewListedUsers",
 			},
 			{
 				Name:        "RevokeCrewUserTrustedDevices",
@@ -3242,4 +3419,14 @@ func Collection() *resource.GeneratedCollection {
 			{Auth: "members", UserRoles: "MembersRecordUserRoles"},
 		},
 	})
+})
+
+// Collection returns the application's permission collection, computed by the Resource
+// Generator from the resource definitions and generated routes. It is built once, at the
+// first call, and every caller in the process is handed the same collection: the decoder
+// of each generated handler, the permission engine, and deployment tooling such as role
+// migration and bootstrap. Nothing changes the collection once it is built, and what it
+// hands a caller is read and never written to: a write would reach every other caller.
+func Collection() *resource.GeneratedCollection {
+	return generatedCollection()
 }

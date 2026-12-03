@@ -477,7 +477,7 @@ func TestAcrossTenants_searchBox(t *testing.T) {
 			"UNION DISTINCT " +
 			"SELECT `CrateTags`.`CrateId` AS zzSearchKey FROM `CrateTags` WHERE (`CrateTags`.`Yard` IN UNNEST(@domains)) " +
 			"AND ((`CrateTags`.`Yard` IN UNNEST(@_c1) AND " + spannerTagCrews + ") OR `CrateTags`.`Yard` IN UNNEST(@_c2)) AND SEARCH_SUBSTRING(`Name_Search`, @_p2)" +
-			") AS zzSearchKey1 JOIN@{JOIN_METHOD=APPLY_JOIN} Crates ON `Crates`.`Id` = zzSearchKey1.zzSearchKey " +
+			") AS zzSearchKey1 JOIN Crates ON `Crates`.`Id` = zzSearchKey1.zzSearchKey " +
 			"WHERE (`Crates`.`Yard` IN UNNEST(@domains)) ORDER BY `Weight` ASC, `Id` ASC LIMIT 4",
 		PostgresDBType: `SELECT "Id", "Weight", "Crates"."Yard" AS "zzTenant" FROM Crates WHERE (` +
 			`(("Crates"."Yard" = ANY(@_c1) OR "Crates"."Yard" = ANY(@_c2)) AND "Label" ILIKE @_p1) ` +

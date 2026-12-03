@@ -145,13 +145,15 @@ func TestGeneratedIdentitySectorAccountMethods(t *testing.T) {
 	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RequireCrewSectorPasswordChange", "managedHere = true")
 	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorUserTrustedDevices", "managedHere = true")
 	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndCrewSectorUserSessions", "managedHere = true")
+	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorUserTokens", "managedHere = true")
 
 	// mara is a Marshal of Anvil with an account, for the rule on a person's own account.
 	w.seat(ctx, t, "mara", "SectorMarshal", anvil)
 
 	accountMethods := []string{
 		"DeleteCrewSectorUser", "DisableCrewSectorUser", "EnableCrewSectorUser", "EndCrewSectorUserSessions", "RenameCrewSectorUser",
-		"RequireCrewSectorPasswordChange", "RevokeCrewSectorUserTrustedDevices", "SetCrewSectorUserEmail", "SetCrewSectorUserName",
+		"RequireCrewSectorPasswordChange", "RevokeCrewSectorUserTokens", "RevokeCrewSectorUserTrustedDevices", "SetCrewSectorUserEmail",
+		"SetCrewSectorUserName",
 	}
 	// The row's Execute answer: the account methods on a person whose account the sector
 	// manages, none of them on a person it does not manage, and the method that gives a
@@ -187,6 +189,7 @@ func TestGeneratedIdentitySectorAccountMethods(t *testing.T) {
 		"delete-crew-sector-user":                 userBody,
 		"end-crew-sector-user-sessions":           userBody,
 		"revoke-crew-sector-user-trusted-devices": userBody,
+		"revoke-crew-sector-user-tokens":          userBody,
 		"require-crew-sector-password-change":     userBody,
 		"rename-crew-sector-user":                 func(name string) string { return fmt.Sprintf(`{"userId":%q,"username":"renamed"}`, w.ids[name]) },
 		"set-crew-sector-user-email":              func(name string) string { return fmt.Sprintf(`{"userId":%q,"email":"new@example.com"}`, w.ids[name]) },
@@ -1046,6 +1049,8 @@ func provesFieldGrant(t *testing.T, roles access.RoleFile, role, permission, fie
 // holds on the resource, for a suite that proves what holds without it. It fails where
 // the role holds no such grant under a condition, so it never hands back the file
 // unchanged.
+//
+//nolint:unparam // The suites take conditions off the Sector Marshal's grants alone today; a suite of another role names its own.
 func withoutCondition(t *testing.T, roles access.RoleFile, role, permission, res string) access.RoleFile {
 	t.Helper()
 

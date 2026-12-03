@@ -4,6 +4,8 @@
 package router
 
 import (
+	"sync"
+
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -19,10 +21,9 @@ const (
 	ClassCredential accesstypes.ActionClass = "credential"
 )
 
-// Collection returns the application's permission collection, computed by the Resource
-// Generator from the resource definitions and generated routes, for deployment tooling
-// such as role migration and bootstrap.
-func Collection() *resource.GeneratedCollection {
+// generatedCollection builds the application's permission collection the first time it
+// is asked for and answers that same collection from then on.
+var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {
 	return resource.MustNewGeneratedCollection(resource.CollectionData{
 		Auths: []string{"staff"},
 		Resources: []resource.CollectionResource{
@@ -190,7 +191,13 @@ func Collection() *resource.GeneratedCollection {
 				Name:        "RevokeStaffSessionToken",
 				Scope:       accesstypes.GlobalPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
-				Target:      "StaffSessionTokens",
+				Target:      "StaffListedTokens",
+			},
+			{
+				Name:        "RevokeStaffUserTokens",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "StaffListedUsers",
 			},
 			{
 				Name:        "RevokeStaffUserTrustedDevices",
@@ -506,6 +513,25 @@ func Collection() *resource.GeneratedCollection {
 				QueryKeys: []accesstypes.Tag{"kind", "subject", "userId", "state", "locked", "updatedAt"},
 			},
 			{
+				Name:        "StaffListedTokens",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "clientId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "expiresAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "kind", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "lastUsedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "outlet", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Order:     []accesstypes.Tag{"createdAt"},
+				QueryKeys: []accesstypes.Tag{"userId", "live", "createdAt"},
+			},
+			{
 				Name:        "StaffListedUsers",
 				Scope:       accesstypes.GlobalPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
@@ -686,7 +712,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "StaffSignInMethods",
@@ -870,5 +896,18 @@ func Collection() *resource.GeneratedCollection {
 				Target:      "StaffListedMailLinks",
 			},
 		},
+		RecordRoleStores: []resource.RecordRoleStoreData{
+			{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "staffGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"},
+		},
 	})
+})
+
+// Collection returns the application's permission collection, computed by the Resource
+// Generator from the resource definitions and generated routes. It is built once, at the
+// first call, and every caller in the process is handed the same collection: the decoder
+// of each generated handler, the permission engine, and deployment tooling such as role
+// migration and bootstrap. Nothing changes the collection once it is built, and what it
+// hands a caller is read and never written to: a write would reach every other caller.
+func Collection() *resource.GeneratedCollection {
+	return generatedCollection()
 }

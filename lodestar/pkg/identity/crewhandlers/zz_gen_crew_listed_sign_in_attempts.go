@@ -21,7 +21,7 @@ func (h *Handlers) CrewListedSignInAttempts() http.HandlerFunc {
 	type crewListedSignInAttempt struct {
 		Name         string        `json:"name"         index:"true" perm:"-"`
 		Kind         string        `json:"kind"         index:"true"`
-		Subject      string        `json:"subject"      index:"true"`
+		Subject      string        `json:"subject"      index:"true" pii:"true"`
 		UserID       *impulse.UUID `json:"userId"       index:"true"`
 		Account      *string       `json:"account"`
 		Failures     int64         `json:"failures"`

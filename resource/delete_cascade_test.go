@@ -889,3 +889,52 @@ type nilEncoder struct{}
 func (nilEncoder) EncodeSpanner() (any, error) {
 	return nil, nil
 }
+
+// TestDeleteRemoveSize holds the most mutations one remove takes to Spanner's limit of a
+// commit less one in a hundred: the margin kept for a write the count missed.
+func TestDeleteRemoveSize(t *testing.T) {
+	t.Parallel()
+
+	if DeleteRemoveSize != 79_200 {
+		t.Errorf("DeleteRemoveSize = %d, want 79200", DeleteRemoveSize)
+	}
+	if margin := DeleteMutationLimit - DeleteRemoveSize; margin != DeleteMutationLimit/100 {
+		t.Errorf("DeleteMutationLimit - DeleteRemoveSize = %d, want a hundredth of DeleteMutationLimit, %d", margin, DeleteMutationLimit/100)
+	}
+}
+
+// TestPatchSet_removeSize holds the one place a remove's size is worked out: the size a test
+// set, used as set, or DeleteRemoveSize where none was set, less the token's write where
+// the delete goes on a token, and less the room the delete was told to leave
+// (DeleteLeaving), none where that is below one.
+func TestPatchSet_removeSize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		size    int
+		onToken bool
+		room    int
+		want    int
+	}{
+		{name: "no size set, no token", size: 0, onToken: false, want: DeleteRemoveSize},
+		{name: "no size set, on a token", size: 0, onToken: true, want: DeleteRemoveSize - tokenWriteMutations},
+		{name: "a size set, no token", size: 50, onToken: false, want: 50},
+		{name: "a size set, on a token", size: 50, onToken: true, want: 50 - tokenWriteMutations},
+		{name: "no size set, no token, room left", size: 0, onToken: false, room: 12, want: DeleteRemoveSize - 12},
+		{name: "no size set, on a token, room left", size: 0, onToken: true, room: 12, want: DeleteRemoveSize - tokenWriteMutations - 12},
+		{name: "a size set, on a token, room left", size: 50, onToken: true, room: 12, want: 50 - tokenWriteMutations - 12},
+		{name: "a room below one leaves nothing", size: 0, onToken: false, room: -3, want: DeleteRemoveSize},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := NewPatchSet(NewMetadata[forkRow]()).SetPatchType(DeletePatchType).DeleteLeaving(tt.room)
+			p.deleteRemoveSize = tt.size
+			if got := p.removeSize(tt.onToken); got != tt.want {
+				t.Errorf("removeSize(%t) with %d left = %d, want %d", tt.onToken, tt.room, got, tt.want)
+			}
+		})
+	}
+}

@@ -4,6 +4,8 @@
 package router
 
 import (
+	"sync"
+
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -19,10 +21,9 @@ const (
 	ClassCredential accesstypes.ActionClass = "credential"
 )
 
-// Collection returns the application's permission collection, computed by the Resource
-// Generator from the resource definitions and generated routes, for deployment tooling
-// such as role migration and bootstrap.
-func Collection() *resource.GeneratedCollection {
+// generatedCollection builds the application's permission collection the first time it
+// is asked for and answers that same collection from then on.
+var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {
 	return resource.MustNewGeneratedCollection(resource.CollectionData{
 		Auths: []string{"staff"},
 		Resources: []resource.CollectionResource{
@@ -99,6 +100,12 @@ func Collection() *resource.GeneratedCollection {
 				Permissions:  []accesstypes.Permission{accesstypes.Execute},
 				Target:       "StaffTenantUsers",
 				CallerEnters: true,
+			},
+			{
+				Name:        "EndStaffTenantSession",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "StaffTenantSessions",
 			},
 			{
 				Name:        "EndStaffTenantUserSessions",
@@ -203,6 +210,18 @@ func Collection() *resource.GeneratedCollection {
 				NoRole:      true,
 				Target:      "StaffTenantInvitations",
 				JudgedBy:    "InviteStaffTenantUser",
+			},
+			{
+				Name:        "RevokeStaffTenantSessionToken",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "StaffTenantTokens",
+			},
+			{
+				Name:        "RevokeStaffTenantUserTokens",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "StaffTenantUsers",
 			},
 			{
 				Name:        "RevokeStaffTenantUserTrustedDevices",
@@ -428,6 +447,35 @@ func Collection() *resource.GeneratedCollection {
 				},
 			},
 			{
+				Name:        "StaffTenantSessions",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "authenticatedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "browser", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "domainId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldElsewhere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldGlobally", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByAnotherDirectory", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedHere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "signedInWith", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "updatedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "heldElsewhere", Column: "HeldElsewhere", Type: "bool"},
+					{Name: "heldGlobally", Column: "HeldGlobally", Type: "bool"},
+					{Name: "managedByAnotherDirectory", Column: "ManagedByAnotherDirectory", Type: "bool"},
+					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
+				},
+				Domain:    &resource.DomainBindingData{Column: "DomainId"},
+				Order:     []accesstypes.Tag{"updatedAt"},
+				QueryKeys: []accesstypes.Tag{"domainId", "userId", "live", "updatedAt", "heldElsewhere", "heldGlobally", "managedHere", "managedByAnotherDirectory"},
+			},
+			{
 				Name:        "StaffTenantSignInWays",
 				Scope:       accesstypes.DomainPermissionScope,
 				Computed:    true,
@@ -451,6 +499,37 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
 					{Name: "password", Column: "Password", Type: "bool"},
 				},
+			},
+			{
+				Name:        "StaffTenantTokens",
+				Scope:       accesstypes.DomainPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "clientId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "domainId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "expiresAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldElsewhere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "heldGlobally", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "kind", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "lastUsedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByAnotherDirectory", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedHere", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "outlet", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "heldElsewhere", Column: "HeldElsewhere", Type: "bool"},
+					{Name: "heldGlobally", Column: "HeldGlobally", Type: "bool"},
+					{Name: "managedByAnotherDirectory", Column: "ManagedByAnotherDirectory", Type: "bool"},
+					{Name: "managedHere", Column: "ManagedHere", Type: "bool"},
+				},
+				Domain:    &resource.DomainBindingData{Column: "DomainId"},
+				Order:     []accesstypes.Tag{"createdAt"},
+				QueryKeys: []accesstypes.Tag{"domainId", "userId", "live", "createdAt", "heldElsewhere", "heldGlobally", "managedHere", "managedByAnotherDirectory"},
 			},
 			{
 				Name:        "StaffTenantUserGroupRoles",
@@ -785,7 +864,13 @@ func Collection() *resource.GeneratedCollection {
 				Name:        "RevokeStaffSessionToken",
 				Scope:       accesstypes.GlobalPermissionScope,
 				Permissions: []accesstypes.Permission{accesstypes.Execute},
-				Target:      "StaffSessionTokens",
+				Target:      "StaffListedTokens",
+			},
+			{
+				Name:        "RevokeStaffUserTokens",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.Execute},
+				Target:      "StaffListedUsers",
 			},
 			{
 				Name:        "RevokeStaffUserTrustedDevices",
@@ -1127,6 +1212,8 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "expired", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "id"},
 					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managingTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "signedInWith", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "state", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
@@ -1134,8 +1221,12 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
+				Attributes: []resource.AttributeData{
+					{Name: "managedByTenant", Column: "ManagedByTenant", Type: "bool"},
+					{Name: "managingTenant", Column: "ManagingTenant", Type: "string"},
+				},
 				Order:     []accesstypes.Tag{"updatedAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "username", "expired", "live", "state", "signedInWith", "updatedAt"},
+				QueryKeys: []accesstypes.Tag{"userId", "username", "expired", "live", "state", "signedInWith", "updatedAt", "managedByTenant", "managingTenant"},
 			},
 			{
 				Name:        "StaffListedSignInAttempts",
@@ -1174,6 +1265,31 @@ func Collection() *resource.GeneratedCollection {
 				},
 				Order:     []accesstypes.Tag{"name"},
 				QueryKeys: []accesstypes.Tag{"name"},
+			},
+			{
+				Name:        "StaffListedTokens",
+				Scope:       accesstypes.GlobalPermissionScope,
+				Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read},
+				Tags: []resource.TagData{
+					{Name: "clientId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "createdAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "expiresAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "id"},
+					{Name: "kind", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "lastUsedAt", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "live", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managedByTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "managingTenant", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "name", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "outlet", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+					{Name: "userId", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
+				},
+				Attributes: []resource.AttributeData{
+					{Name: "managedByTenant", Column: "ManagedByTenant", Type: "bool"},
+					{Name: "managingTenant", Column: "ManagingTenant", Type: "string"},
+				},
+				Order:     []accesstypes.Tag{"createdAt"},
+				QueryKeys: []accesstypes.Tag{"userId", "live", "createdAt", "managedByTenant", "managingTenant"},
 			},
 			{
 				Name:        "StaffListedUsers",
@@ -1362,7 +1478,7 @@ func Collection() *resource.GeneratedCollection {
 					{Name: "username", Permissions: []accesstypes.Permission{accesstypes.List, accesstypes.Read}},
 				},
 				Order:     []accesstypes.Tag{"createdAt"},
-				QueryKeys: []accesstypes.Tag{"userId", "expired"},
+				QueryKeys: []accesstypes.Tag{"userId", "expired", "updatedAt"},
 			},
 			{
 				Name:        "StaffSignInMethods",
@@ -1559,5 +1675,18 @@ func Collection() *resource.GeneratedCollection {
 				Classes:     []accesstypes.ActionClass{ClassAccess},
 			},
 		},
+		RecordRoleStores: []resource.RecordRoleStoreData{
+			{Auth: "staff", UserRoles: "StaffRecordUserRoles", GroupRoles: "StaffRecordGroupRoles", GroupSet: "staffGroups", GroupMembers: "StaffGroupMembers", Groups: "StaffGroups"},
+		},
 	})
+})
+
+// Collection returns the application's permission collection, computed by the Resource
+// Generator from the resource definitions and generated routes. It is built once, at the
+// first call, and every caller in the process is handed the same collection: the decoder
+// of each generated handler, the permission engine, and deployment tooling such as role
+// migration and bootstrap. Nothing changes the collection once it is built, and what it
+// hands a caller is read and never written to: a write would reach every other caller.
+func Collection() *resource.GeneratedCollection {
+	return generatedCollection()
 }

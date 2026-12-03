@@ -38,6 +38,11 @@ func TestSessionStorageDriver_SignInConflict(t *testing.T) {
 			want: dbtype.UsernameConflict,
 		},
 		{
+			name: "the exact username index refusing a provisioned user's name",
+			err:  &pgconn.PgError{Code: pgerrcode.UniqueViolation, ConstraintName: "SessionUsers_Username_idx"},
+			want: dbtype.UsernameConflict,
+		},
+		{
 			name: "the address index refusing an address another user holds",
 			err:  &pgconn.PgError{Code: pgerrcode.UniqueViolation, TableName: "SessionUsers", ConstraintName: "SessionUsers_NormalizedEmail_idx"},
 			want: dbtype.EmailConflict,

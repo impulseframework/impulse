@@ -1,3 +1,10 @@
+-- The driver writes StartedAt and EndedAt with the database's commit time
+-- (spanner.CommitTimestamp in a mutation, PENDING_COMMIT_TIMESTAMP() in DML), never with
+-- the application's clock, so a host clock that runs ahead of Spanner's cannot be refused
+-- as a timestamp in the future. Such a write needs allow_commit_timestamp on the column:
+-- without it the driver's writes fail. ExpiresAt is the caller's deadline, written as
+-- given, and stays a plain TIMESTAMP.
+
 CREATE TABLE SessionImpersonations (
     SessionId        STRING(36) NOT NULL,
     ActorUsername    STRING(MAX) NOT NULL,
@@ -10,9 +17,9 @@ CREATE TABLE SessionImpersonations (
     PrincipalRole    STRING(MAX),
     Mask             STRING(MAX),
     Reason           STRING(MAX),
-    StartedAt        TIMESTAMP NOT NULL,
+    StartedAt        TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
     ExpiresAt        TIMESTAMP NOT NULL,
-    EndedAt          TIMESTAMP,
+    EndedAt          TIMESTAMP OPTIONS (allow_commit_timestamp = true),
     EndReason        STRING(16),
     CONSTRAINT CK_SessionImpersonationsSessionId CHECK (REGEXP_CONTAINS(SessionId, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
     CONSTRAINT CK_SessionImpersonationsPrincipalKind CHECK (PrincipalKind IN ('User', 'Role')),

@@ -22,18 +22,30 @@ func (CrewListedIdentity) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
+// SortFilterQueries names the view's sort-filter queries (@sortFilterQuery): for each, the
+// method that gives it, the fields whose columns it is joined on, and the fields it works
+// out for every row at once (@usesSortFilterQuery). A list that has to know one of those
+// fields for every row joins the query to the view's own. Each method is taken from the
+// view's value: a build that fails on one of these lines has the method written with a
+// pointer receiver or with another signature, so correct the method.
+func (CrewListedIdentity) SortFilterQueries() []resource.SortFilterQuery {
+	return []resource.SortFilterQuery{
+		{Name: "ManagingTenantsQuery", Query: CrewListedIdentity{}.ManagingTenantsQuery, On: []accesstypes.Field{"UserID"}, Fields: []accesstypes.Field{"ManagedByTenant", "ManagingTenant"}},
+	}
+}
+
 // crewListedIdentityRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes
 // enforce; crewListedIdentityReadSets holds one Set per read operation.
 type crewListedIdentityRead struct {
 	ID              impulse.UUID `json:"id"              perm:"-"`
 	UserID          impulse.UUID `json:"userId"`
-	Username        string       `json:"username"`
+	Username        string       `json:"username"        pii:"true"`
 	Method          string       `json:"method"`
 	Connection      string       `json:"connection"`
 	Subject         string       `json:"subject"`
 	Tenant          *string      `json:"tenant"`
-	EmailAtLink     *string      `json:"emailAtLink"`
+	EmailAtLink     *string      `json:"emailAtLink"     pii:"true"`
 	CreatedAt       time.Time    `json:"createdAt"`
 	LastUsedAt      time.Time    `json:"lastUsedAt"`
 	ManagedByTenant bool         `json:"managedByTenant"`

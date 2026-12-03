@@ -86,6 +86,15 @@ export interface EnableMembersUser {
 /** The statuses EnableMembersUser declares; the method chooses one per response. */
 export type EnableMembersUserStatus = 204;
 
+export interface EndMembersSectorSessionConfig {
+  sessionId: string | FieldPointer;
+}
+export interface EndMembersSectorSession {
+  sessionId: string;
+}
+/** The statuses EndMembersSectorSession declares; the method chooses one per response. */
+export type EndMembersSectorSessionStatus = 204;
+
 export interface EndMembersSectorUserSessionsConfig {
   userId: string | FieldPointer;
 }
@@ -432,6 +441,16 @@ const methodMap: MethodMap = {
     dryRun: true,
     fields: [
       { fieldName: 'userId', displayType: 'uuid' },
+    ],
+  },
+  [Methods.EndMembersSectorSession]: {
+    route: 'end-members-sector-session',
+    target: { resource: Resources.MembersSectorSessions, key: { sessionId: 'id' } },
+    statuses: [204],
+    dryRun: true,
+    warning: {},
+    fields: [
+      { fieldName: 'sessionId', displayType: 'uuid' },
     ],
   },
   [Methods.EndMembersSectorUserSessions]: {

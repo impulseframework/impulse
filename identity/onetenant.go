@@ -189,7 +189,7 @@ func (m *Manager) refuseLeavingSeveralTenants(held []access.MembershipKey, remov
 // the tenants, so the last one is not taken from a person who holds roles in more than
 // one tenant.
 func (m *Manager) refuseSeveralTenantsLeft(removed *access.MembershipKey, left []access.MembershipKey) error {
-	if m.oneTenant == nil || inOneTenant(removed) {
+	if !m.severalTenantsAsked(removed) {
 		return nil
 	}
 	if !outsideTenants(left) && tenantCount(left) > 1 {
@@ -200,6 +200,13 @@ func (m *Manager) refuseSeveralTenantsLeft(removed *access.MembershipKey, left [
 	}
 
 	return nil
+}
+
+// severalTenantsAsked reports whether the rule of one tenant per person asks anything of
+// what goes (refuseSeveralTenantsLeft): the application declared the rule, and removed is
+// held outside the tenants. Where it asks nothing, what the person holds is not read.
+func (m *Manager) severalTenantsAsked(removed *access.MembershipKey) bool {
+	return m.oneTenant != nil && !inOneTenant(removed)
 }
 
 // inOneTenant reports whether a membership is held in one tenant. The other two places

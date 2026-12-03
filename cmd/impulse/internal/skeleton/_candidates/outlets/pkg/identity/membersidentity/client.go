@@ -160,11 +160,15 @@ func (c *Client) HoldsTenant(ctx context.Context, txn resource.ReadWriteTransact
 }
 
 // TenantKinds answers what the Members auth holds for a tenant as kinds of the
-// tenant's delete (identity.Manager.TenantKinds): the accounts that are the tenant's
-// alone, the roles held in it, its groups, its custom roles and its invitations that
-// still stand. The generated delete of the tenant record hands them to the delete
-// (resource.PatchSet.DeleteAlso), which counts them in its question and takes them in
-// its rounds; an application that deletes a tenant in code of its own hands them to its
+// tenant's delete (identity.Manager.TenantKinds): the rows of the tables whose rows each
+// belong to one account that the accounts that are the tenant's alone hold, by kind, then
+// those accounts, the roles held in it, its groups, its custom roles and its invitations
+// that still stand. The accounts that belong to it alone take their rows of the tables
+// whose rows each belong to one account with them: the question counts those rows by
+// kind, and they go after the application's rows under the tenant and before the
+// accounts. The generated delete of the tenant record hands the kinds to the delete
+// (resource.PatchSet.DeleteAlso), which counts them in its question and takes them in its
+// rounds; an application that deletes a tenant in code of its own hands them to its
 // delete there.
 func (c *Client) TenantKinds(domain accesstypes.Domain) []resource.TakenKind {
 	return c.manager.TenantKinds(domain)
@@ -316,8 +320,8 @@ func (c *Client) RecordTenantSignIn(ctx context.Context, txn resource.ReadWriteT
 // tenants they hold something in, with the roles held in each, and takes them out of one
 // at their own word (identity.Manager.OwnTenants), each in a transaction of the hook's
 // own on db, the application's database. A tenant's last administrator does not leave
-// it, and an account left holding nothing stays. The auth's package sets it where it sets
-// the after-sign-in hook.
+// it, unless everything that makes them one ends by itself, and an account left holding
+// nothing stays. The auth's package sets it where it sets the after-sign-in hook.
 func (c *Client) OwnTenants(db resource.Client) session.OwnTenantsHook {
 	return c.manager.OwnTenants("Members", db)
 }

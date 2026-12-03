@@ -7,21 +7,27 @@
 // generated list and read handlers register the subscription (who, which tab, which
 // resource, which key or domain, until when) before they run the query, so a commit
 // that lands during the query is not missed; a refused request registers nothing. A
-// mutation publishes, after its commit and before its answer, one change document
-// per subscriber into that user's change set, which the browser listens to and
-// answers with a refetch carrying the change's timestamp as the version parameter
-// (_v); a list or read response to such a request carries Cache-Control so a remount
-// inside the window is the browser's own. Every document a write publishes carries
-// the write's id, and the write's answer names the id and the documents that went
-// into the caller's own change set (ChangesHeader), so the tab that wrote fetches at
-// once and knows its own change when the change set reports it. Subscriptions expire
-// unless the tab renews them through the renew route, where the server re-checks each
-// against the user's grants; a tab unsubscribes when it leaves, and a logout
+// read that does not answer the row, because the row is not there for the caller (no
+// such row exists, or the caller may not see it) or because the read was refused or
+// failed, takes the row's registration back (Registration), so a tab is not told of a
+// row it was never shown. A mutation publishes, after its commit and
+// before its answer, one change document per subscriber into that user's change set,
+// which the browser listens to and answers with a refetch carrying the change's
+// timestamp as the version parameter (_v); a list or read response to such a request
+// carries Cache-Control so a remount inside the window is the browser's own. Every
+// document a write publishes carries the write's id, and the write's answer names the
+// id and the documents that went into the caller's own change set (ChangesHeader), so
+// the tab that wrote fetches at once and knows its own change when the change set
+// reports it. Subscriptions expire unless the tab renews them through the renew
+// route, where the server re-checks each against the user's grants and extends a row's
+// only where the record still holds it under the tenant the renewal names, which is
+// the one the row was read in; a tab unsubscribes when it leaves, and a logout
 // unsubscribes everything and revokes the browser's identity.
 //
 // A subscription and a change set belong to a principal id (PrincipalID): the name of the
-// auth the request came through, the separator "|", and the session principal's user name
-// or its role marked "role:" (crew|alice, members|alice@example.com, crew|role:Auditor).
+// auth the request came through, the separator "|", and the person, by the id of their
+// account, or the session principal's role marked "role:" (staff|0b5e…, members|7c21…,
+// staff|role:Auditor).
 // The auth's name is what the outlet's generated routes bind (Subscribing), so two auths
 // over one database never share a change set when a password user name equals a
 // directory's email; the id is the Firebase uid the browser signs in as, so one longer
@@ -32,7 +38,8 @@
 // order, the order the generated routes take them. The subscription record's key
 // field, a renewal's key, and a change document's key all carry exactly that form, so
 // the browser that addressed the row by its route and the publisher that saw the patch
-// spell it identically.
+// spell it identically. The record holds a row's subscription under the tenant the row
+// was read in (Subscription.ID); a change document names a row by its key alone.
 //
 // The service also carries the application's signals between its instances
 // (Signaler, Subscriber): one signals document per application with a field per kind
@@ -42,8 +49,9 @@
 // The package holds the seams (SubscriptionRecord, ChangePublisher, Identity, Signaler,
 // Subscriber, bundled as Service), the fan-out that every publisher implementation
 // shares (Fanout), an in-memory Fake for tests, the handler-side glue the generated
-// code calls (Subscribing, Refusing, Subscribe, SetCacheControl, Publish), and the
-// three route handlers (RenewHandler, UnsubscribeHandler, TokenHandler). Every
+// code calls (Subscribing, Refusing, Subscribe and the Registration it answers,
+// SetCacheControl, Publish), and the three route handlers (RenewHandler,
+// UnsubscribeHandler, TokenHandler). Every
 // application wires a Service; the Firestore implementation is the firestore
 // subpackage.
 package live
@@ -156,12 +164,16 @@ func ValidTab(tab string) bool {
 	return tabPattern.MatchString(tab)
 }
 
-// Subscription is one live interest of one tab: a row (Key set, Domain empty) or a
-// list (Key empty, Domain the tenant domain of a domain-scoped resource, empty for a
-// global one). Key is the row's key as the read route spells it: a single key's string
-// form, a compound key's parts joined with "/" in route order (resource.RowKey). Domain
-// is never a permission concept in the record: it says which list a list subscription
-// is of, and nothing else.
+// Subscription is one live interest of one tab: a row (Key set, Domain the tenant the
+// row was read in, empty for a global resource's row) or a list (Key empty, Domain the
+// tenant domain of a domain-scoped resource, empty for a global one). Key is the row's
+// key as the read route spells it: a single key's string form, a compound key's parts
+// joined with "/" in route order (resource.RowKey). Domain says which list a list
+// subscription is of, and which tenant a row was read in. The record checks no
+// permission by it: the renewal re-checks the grant in the domain it names
+// (RenewHandler), and because a row's document is named by its domain (ID), a renewal
+// that names another domain finds no subscription to extend. The publisher finds a row
+// by its key alone, whatever tenant it was read in (Tenants).
 //
 // A list is held over a set of tenants. One tenant's list is the set of that one tenant,
 // its Domain. A list across tenants (Across) is one subscription over the set the
@@ -192,9 +204,11 @@ type TenantSet struct {
 	Domains  []accesstypes.Domain
 }
 
-// RowSubscription is the subscription a read registers: the row by resource and key.
-func RowSubscription(res accesstypes.Resource, key string) *Subscription {
-	return &Subscription{Resource: res, Key: key}
+// RowSubscription is the subscription a read registers: the row by resource and key, in
+// the domain the read is made in, which is empty for a global resource. The record keeps
+// the row under that domain (ID), so every read handler hands it.
+func RowSubscription(res accesstypes.Resource, domain accesstypes.Domain, key string) *Subscription {
+	return &Subscription{Resource: res, Key: key, Domain: domain}
 }
 
 // ListSubscription is the subscription a list registers: the resource in the request's
@@ -215,14 +229,11 @@ func (s *Subscription) IsRow() bool {
 	return s.Key != ""
 }
 
-// Normalized returns the subscription as the record keeps it: a row subscription
-// carries no domain, and only a list across tenants carries a set of its own, sorted,
-// each tenant once, under no one domain.
+// Normalized returns the subscription as the record keeps it: a row carries the domain
+// it was read in and no set, and only a list across tenants carries a set of its own,
+// sorted, each tenant once, under no one domain.
 func (s *Subscription) Normalized() Subscription {
 	normalized := *s
-	if normalized.IsRow() {
-		normalized.Domain = ""
-	}
 	if normalized.IsRow() || normalized.Across == nil {
 		normalized.Across = nil
 
@@ -249,11 +260,15 @@ func sortedSet(domains []accesstypes.Domain) []accesstypes.Domain {
 	return slices.Compact(set)
 }
 
-// Tenants is the set of tenants the record keeps the subscription under: the set of a
-// list across tenants, the one tenant of a tenant's list, and the empty domain alone
-// for a global resource's list and for a row.
+// Tenants is the set of tenants the publisher finds the subscription under: the set of a
+// list across tenants, the one tenant of a tenant's list, and the empty domain alone for
+// a global resource's list and for a row, which the publisher finds by its key whatever
+// tenant it was read in.
 func (s *Subscription) Tenants() []accesstypes.Domain {
 	normalized := s.Normalized()
+	if normalized.IsRow() {
+		return []accesstypes.Domain{""}
+	}
 	if normalized.Across != nil {
 		return normalized.Across.Domains
 	}
@@ -261,10 +276,11 @@ func (s *Subscription) Tenants() []accesstypes.Domain {
 	return []accesstypes.Domain{normalized.Domain}
 }
 
-// InTenant returns the subscription as the publisher is answered for one tenant: a row
-// or one tenant's list as the record keeps it, and a list across tenants as that
-// tenant's list, which is what a change in the tenant names. ok is false when the
-// tenant is not in the subscription's set.
+// InTenant returns the subscription as the publisher is answered for one tenant: one
+// tenant's list as the record keeps it, a list across tenants as that tenant's list,
+// which is what a change in the tenant names, and a row, which is found under the empty
+// domain alone, with no domain. ok is false when the tenant is not in the subscription's
+// set (Tenants).
 func (s *Subscription) InTenant(domain accesstypes.Domain) (sub Subscription, ok bool) {
 	normalized := s.Normalized()
 	if !slices.Contains(normalized.Tenants(), domain) {
@@ -304,9 +320,15 @@ const (
 
 // ID is the subscription's document id: the first 32 hex characters of
 // sha256("principal|tab|resource|key|domain"), so the same interest of the same tab is
-// one document however often it is written. A list across tenants is named by its
-// resource and the page's filter on the tenant, never by the set the server worked out,
-// so a renewal that comes to another set writes the same document.
+// one document however often it is written. A row's domain is the tenant it was read
+// in: the same row read in two tenants is two documents, and a renewal finds a row's
+// document only under the tenant the row was read in. The parts are joined as they are,
+// with nothing escaped. A row's key may hold a "|" and a tenant's key never does (it is
+// an id the framework generates), so the domain is always the text after the last "|",
+// and a row read in one tenant never spells the name of another row read in another. A
+// list across tenants is named by its resource and the page's filter on the tenant,
+// never by the set the server worked out, so a renewal that comes to another set writes
+// the same document.
 func (s *Subscription) ID() string {
 	normalized := s.Normalized()
 	name := normalized.Principal + "|" + normalized.Tab + "|" + string(normalized.Resource) + "|" + normalized.Key + "|" + string(normalized.Domain)

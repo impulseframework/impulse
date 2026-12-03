@@ -66,7 +66,9 @@ type QuerySet[Resource Resourcer] struct {
 	// filterFields names the fields the decoded filter expression touches. With
 	// sortFields it is the set a caller must hold an unconditional grant on:
 	// ordering or filtering by a field the caller cannot read on every row is
-	// an inference channel. Empty on a hand-built QuerySet.
+	// an inference channel. Empty on a hand-built QuerySet. The fields of a filter
+	// built in Go are read in one place, to choose a view's sort-filter query
+	// (goFilterFields); no grant is asked for them.
 	filterFields []accesstypes.Field
 	// searchBox says the decoded filter carries the search box, and searchFields
 	// names the resource's own fields it searches, in declaration order. Unlike a
@@ -211,19 +213,40 @@ func (q *QuerySet[Resource]) Resource() accesstypes.Resource {
 	return r.Resource()
 }
 
-func (q *QuerySet[Resource]) query() (withClause, query string, params map[string]any) {
+// query returns the FROM item the statement reads, the WITH clause that leads the
+// statement, and the parameters the FROM item binds under their own names: the
+// resource's table; for a view that gives sort-filter queries the library joins, its own
+// query with the queries the statement joins (joinedFromItem), whose parameters are bound
+// in the registry; or a view's query (viewFromItem), its whole second query where the
+// statement reads it (readsSortFilterQuery, sortFilterQueryFromItem). counting says the
+// statement is a count, which has no order; filterAst is the statement's filter, whose
+// search columns a statement that joins selects from the view's own query.
+func (q *QuerySet[Resource]) query(dbType DBType, registry *paramRegistry, counting bool, filterAst ExpressionNode) (withClause, query string, params map[string]any, err error) {
 	var r Resource
 
 	switch t := any(r).(type) {
 	case View:
-		withClause, query, params, err := viewFromItem(r.Resource(), t)
+		if querier, ok := t.(sortFilterQuerier); ok {
+			if queries := querier.SortFilterQueries(); len(queries) != 0 {
+				return q.joinedFromItem(dbType, registry, counting, t, queries, filterAst)
+			}
+		}
+		sortFilterQuery, err := q.readsSortFilterQuery(dbType, counting)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if sortFilter, ok := t.(SortFilterSubqueryer); ok && sortFilterQuery {
+			withClause, query, params, err = sortFilterQueryFromItem(r.Resource(), sortFilter)
+		} else {
+			withClause, query, params, err = viewFromItem(r.Resource(), t)
+		}
 		if err != nil {
 			panic(err.Error())
 		}
 
-		return withClause, query, params
+		return withClause, query, params, nil
 	default:
-		return "", string(r.Resource()), nil
+		return "", string(r.Resource()), nil, nil
 	}
 }
 
@@ -1416,7 +1439,10 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "QuerySet.cursorPredicate()")
 	}
 
-	withClause, query, subqueryParams := q.query()
+	withClause, query, subqueryParams, err := q.query(dbType, registry, false, filterAst)
+	if err != nil {
+		return nil, err
+	}
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, cursorPredicate, registry, query)
 	if err != nil {
@@ -1456,13 +1482,17 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "failed to substitute SQL params for resolvedWhereClause")
 	}
 
-	stmt := &Statement{resolvedWhereClause: resolvedSQL, SQL: sql, Params: where.Params}
+	stmt := &Statement{
+		resolvedWhereClause: resolvedSQL,
+		SQL:                 sql,
+		Params:              where.Params,
+		capabilityPlan:      capPlan,
+		cursorColumns:       cursorColumns,
+		optimizerVersion:    q.optimizerVersion(dbType, filterAst),
+	}
 	if rendered != nil && rendered.maskColumn != "" {
 		stmt.maskedNamesColumn = maskedNamesColumnName
 	}
-	stmt.capabilityPlan = capPlan
-	stmt.cursorColumns = cursorColumns
-	stmt.optimizerVersion = q.optimizerVersion(dbType, filterAst)
 	q.stampTenant(stmt)
 
 	return stmt, nil
@@ -1629,7 +1659,10 @@ func (q *QuerySet[Resource]) countStmt(dbType DBType) (*Statement, error) {
 		return nil, err
 	}
 
-	withClause, query, subqueryParams := q.query()
+	withClause, query, subqueryParams, err := q.query(dbType, registry, true, filterAst)
+	if err != nil {
+		return nil, err
+	}
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, "", registry, query)
 	if err != nil {

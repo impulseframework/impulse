@@ -350,11 +350,13 @@ export interface ResourceMeta {
   /**
    * Whether a commit's changes to this resource are published to live pages. True on a
    * table-backed resource: the generated handlers publish its touched rows after every
-   * commit, so a page on it is live unless its config says `live: false`. False on a view
-   * or a computed resource, which no publish reaches yet: a page on it stays plain, and
-   * one that says `live: true` is announced once and asks plainly, since its subscription
-   * would never hear a change. Absent on metadata from a generator that predates the
-   * field: no page is live by itself, and a page's own `live: true` is honored as before.
+   * commit, so a page on it is live unless its config says `live: false`; the page of a
+   * table whose rows each belong to one account (`belongsToAccount`) is live only when
+   * its config says `live: true`. False on a view or a computed resource, which no
+   * publish reaches yet: a page on it stays plain, and one that says `live: true` is
+   * announced once and asks plainly, since its subscription would never hear a change.
+   * Absent on metadata from a generator that predates the field: no page is live by
+   * itself, and a page's own `live: true` is honored as before.
    * See pageIsLive. Emitted by the impulse TypeScript generator.
    */
   live?: boolean;
@@ -426,6 +428,16 @@ export interface ResourceMeta {
    * ResourceDescriptor.feature.
    */
   feature?: string;
+  /**
+   * Set on a table whose rows each belong to one account (`@belongsToAccount`): the person
+   * reaches their own rows in every tenant and outside every tenant, so the resource's page
+   * is one every place has. The generated routes read it: they declare the page under
+   * `here`, and a link to the page or to one of its rows stays in the place the person is
+   * in. The page rule reads it too: the resource's page is live only when its config says
+   * `live: true` (pageIsLive). Absent on every other resource. Emitted by the impulse
+   * TypeScript generator.
+   */
+  belongsToAccount?: true;
 }
 
 /**

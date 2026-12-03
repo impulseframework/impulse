@@ -28,10 +28,10 @@ func (StaffTenantUser) DefaultConfig() resource.Config {
 type staffTenantUserRead struct {
 	ID                        impulse.UUID `json:"id"                        perm:"-"`
 	DomainID                  string       `json:"domainId"`
-	Username                  string       `json:"username"`
+	Username                  string       `json:"username"                  pii:"true"`
 	Name                      *string      `json:"name"`
-	DisplayName               string       `json:"displayName"`
-	Email                     *string      `json:"email"`
+	DisplayName               string       `json:"displayName"               pii:"true"`
+	Email                     *string      `json:"email"                     pii:"true"`
 	EmailVerifiedAt           *time.Time   `json:"emailVerifiedAt"`
 	Disabled                  bool         `json:"disabled"`
 	PasswordChangeRequired    bool         `json:"passwordChangeRequired"`

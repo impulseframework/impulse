@@ -66,6 +66,14 @@ type AttributeData struct {
 	List   bool
 }
 
+// clone returns a copy of the attribute that shares no list with it.
+func (a *AttributeData) clone() AttributeData {
+	copied := *a
+	copied.Path = slices.Clone(a.Path)
+
+	return copied
+}
+
 // DomainBindingData is the structural tenancy binding: how every row of a
 // domain-scoped resource resolves to its tenant. Column is the tenant-key
 // column itself when Path is empty, or the foreign key the path to it leaves
@@ -75,6 +83,53 @@ type DomainBindingData struct {
 	Column string
 	Path   []BindingHop
 }
+
+// clone returns a copy of the binding that shares no list with it; nil for nil.
+func (d *DomainBindingData) clone() *DomainBindingData {
+	if d == nil {
+		return nil
+	}
+	copied := *d
+	copied.Path = slices.Clone(d.Path)
+
+	return &copied
+}
+
+// AccountBindingData marks a table whose rows each belong to one account: a table of
+// the whole application, with no tenant, whose every account holds its own rows with no
+// role (access answers them through AccountRecords). Column is the table's column that
+// names the account a row belongs to, which a create fills from the caller and no
+// request sets. Auth is the auth whose accounts they are, as the auth's package names it
+// (the same spelling CollectionData.Auths lists). The resource's attributes carry
+// AccountAttribute over Column, the attribute the condition of every such grant reads
+// (AccountCondition).
+type AccountBindingData struct {
+	Column string
+	Auth   string
+}
+
+// clone returns a copy of the binding; nil for nil.
+func (d *AccountBindingData) clone() *AccountBindingData {
+	if d == nil {
+		return nil
+	}
+	copied := *d
+
+	return &copied
+}
+
+// AccountAttribute is the attribute the collection makes on a table whose rows each
+// belong to one account: the column that names the account a row belongs to
+// (AccountBindingData.Column), with no path.
+const AccountAttribute = ReservedBindingPrefix + "account"
+
+// AccountCondition is the condition under which every account holds its own rows of a
+// table whose rows each belong to one account: the row's account is the person asking.
+// The permission engine gives each such grant this condition, and a record's history
+// looks for it in the reader's grant before it answers the kept name of a row to the
+// person whose row it was. The text is the condition language's own rendering of the
+// comparison, so a condition is compared with it by its text.
+const AccountCondition = AccountAttribute + " = subject"
 
 // SubjectBindingData is one entry of the subject-side vocabulary
 // (subject.<name>), anchored on the declaring resource's user-id column.
@@ -131,6 +186,28 @@ type SubjectBindingData struct {
 	Auth       string
 }
 
+// clone returns a copy of the entry that shares no list and no pointer with it.
+func (s *SubjectBindingData) clone() SubjectBindingData {
+	copied := *s
+	copied.Path = slices.Clone(s.Path)
+	copied.Who = slices.Clone(s.Who)
+	copied.Where = s.Where.clone()
+	copied.Domain = s.Domain.clone()
+
+	return copied
+}
+
+// cloneSubjectBindings returns a copy of the entries that shares no list and no pointer
+// with them; nil for nil.
+func cloneSubjectBindings(entries []SubjectBindingData) []SubjectBindingData {
+	copied := slices.Clone(entries)
+	for i := range copied {
+		copied[i] = copied[i].clone()
+	}
+
+	return copied
+}
+
 // SubjectWhoData is one test of a subject set's who: part. Column is the
 // column of the set's row the test reads. With Set empty the test is the
 // column equal to the requester; with Set named it is the column's membership
@@ -151,6 +228,17 @@ type SubjectWhereData struct {
 	Columns   []SubjectColumnData
 }
 
+// clone returns a copy of the part that shares no list with it; nil for nil.
+func (w *SubjectWhereData) clone() *SubjectWhereData {
+	if w == nil {
+		return nil
+	}
+	copied := *w
+	copied.Columns = slices.Clone(w.Columns)
+
+	return &copied
+}
+
 // SubjectColumnData is one column a subject set's where: part reads: the name
 // the condition writes for it, the column, and the column's comparison type.
 type SubjectColumnData struct {
@@ -169,21 +257,43 @@ func (w *SubjectWhereData) attributes() []AttributeData {
 	return attributes
 }
 
-// Bindings is one resource's complete binding vocabulary.
+// Bindings is one resource's complete binding vocabulary. Account marks a table whose
+// rows each belong to one account; nil for every other resource.
 type Bindings struct {
 	Attributes    []AttributeData
 	Domain        *DomainBindingData
+	Account       *AccountBindingData
 	SubjectSets   []SubjectBindingData
 	SubjectValues []SubjectBindingData
 }
 
 // isZero reports whether no vocabulary is declared.
 func (r *Bindings) isZero() bool {
-	return len(r.Attributes) == 0 && r.Domain == nil && len(r.SubjectSets) == 0 && len(r.SubjectValues) == 0
+	return len(r.Attributes) == 0 && r.Domain == nil && r.Account == nil && len(r.SubjectSets) == 0 && len(r.SubjectValues) == 0
 }
 
-// sorted returns the canonical form: attributes and subject vocabulary sorted
-// by name (path order inside each entry is meaningful and preserved).
+// clone returns a full copy of the vocabulary: every list and pointer in it is new,
+// down to strings and plain values, so a write into the copy never reaches the original.
+// It and the copies of its parts are what the collection hands a caller (Bindings,
+// SubjectSet, SubjectValue, Data). A list or a pointer added to one of these types is
+// copied here, or it is handed out shared.
+func (r *Bindings) clone() Bindings {
+	copied := *r
+	copied.Attributes = slices.Clone(r.Attributes)
+	for i := range copied.Attributes {
+		copied.Attributes[i] = copied.Attributes[i].clone()
+	}
+	copied.Domain = r.Domain.clone()
+	copied.Account = r.Account.clone()
+	copied.SubjectSets = cloneSubjectBindings(r.SubjectSets)
+	copied.SubjectValues = cloneSubjectBindings(r.SubjectValues)
+
+	return copied
+}
+
+// sorted returns the canonical form as a full copy, which shares no list and no pointer
+// with the vocabulary it is taken from: attributes and subject vocabulary sorted by name
+// (path order inside each entry is meaningful and preserved).
 func (r *Bindings) sorted() Bindings {
 	byName := func(a, b string) int {
 		switch {
@@ -195,12 +305,9 @@ func (r *Bindings) sorted() Bindings {
 			return 0
 		}
 	}
-	out := *r
-	out.Attributes = slices.Clone(r.Attributes)
+	out := r.clone()
 	slices.SortFunc(out.Attributes, func(a, b AttributeData) int { return byName(a.Name, b.Name) })
-	out.SubjectSets = slices.Clone(r.SubjectSets)
 	slices.SortFunc(out.SubjectSets, func(a, b SubjectBindingData) int { return byName(a.Name, b.Name) })
-	out.SubjectValues = slices.Clone(r.SubjectValues)
 	slices.SortFunc(out.SubjectValues, func(a, b SubjectBindingData) int { return byName(a.Name, b.Name) })
 
 	return out
@@ -227,8 +334,30 @@ func (g *GeneratedCollection) setResourceBindings(scope accesstypes.PermissionSc
 // resource declares none.
 func (g *GeneratedCollection) Bindings(scope accesstypes.PermissionScope, res accesstypes.Resource) (Bindings, bool) {
 	bindings, ok := g.bindings[scope][res]
+	if !ok {
+		return Bindings{}, false
+	}
 
-	return bindings, ok
+	return bindings.clone(), true
+}
+
+// AccountRecords returns, sorted, the tables of the whole application whose rows each
+// belong to one account of auth (Bindings.Account): the resources every account of that
+// auth holds its own rows of, with no role. An empty auth returns every such table.
+func (g *GeneratedCollection) AccountRecords(auth string) []accesstypes.Resource {
+	var records []accesstypes.Resource
+	for res, bindings := range g.bindings[accesstypes.GlobalPermissionScope] {
+		if bindings.Account == nil {
+			continue
+		}
+		if auth != "" && bindings.Account.Auth != auth {
+			continue
+		}
+		records = append(records, res)
+	}
+	slices.Sort(records)
+
+	return records
 }
 
 // The flat vocabulary accessors below answer with basic types only, so
@@ -435,7 +564,8 @@ func (g *GeneratedCollection) attributeData(scope accesstypes.PermissionScope, r
 // on a tenant's resource it would take the place of the filter every other
 // query of the resource is kept to its tenant by. The generator refuses the
 // same with the struct named; reaching it here means the collection was
-// written by hand.
+// written by hand. A table whose rows each belong to one account is held to
+// what validateAccountBinding says.
 func validateCollectionBindings(resources []CollectionResource) error {
 	type subjectClaim struct {
 		resource accesstypes.Resource
@@ -478,6 +608,9 @@ func validateCollectionBindings(resources []CollectionResource) error {
 				return errors.Newf("resource %q subject value %q writes a domain:, which is a part of a subject set alone — remove the value's domain", res.Name, value.Name)
 			}
 		}
+		if err := validateAccountBinding(res); err != nil {
+			return err
+		}
 		subjects := slices.Concat(res.SubjectSets, res.SubjectValues)
 		for i := range subjects {
 			subject := &subjects[i]
@@ -497,16 +630,46 @@ func validateCollectionBindings(resources []CollectionResource) error {
 	return nil
 }
 
+// validateAccountBinding holds a table whose rows each belong to one account
+// (CollectionResource.Account) to what the generator makes of one: a table of the whole
+// application, with no tenant column, whose account column is named and carries
+// AccountAttribute with no path, the attribute every such grant's condition reads. The
+// generator refuses a wrong declaration with the struct named; reaching one here means
+// the collection was written by hand.
+func validateAccountBinding(res *CollectionResource) error {
+	if res.Account == nil {
+		return nil
+	}
+	if res.Scope == accesstypes.DomainPermissionScope {
+		return errors.Newf("resource %q marks an account column and is registered for a tenant: a table whose rows belong to accounts is a table of the whole application — regenerate the collection", res.Name)
+	}
+	if res.Domain != nil {
+		return errors.Newf("resource %q marks an account column and a tenant column: a row belongs to an account or to a tenant, not both — regenerate the collection", res.Name)
+	}
+	if res.Account.Column == "" {
+		return errors.Newf("resource %q marks an account column with no name — regenerate the collection", res.Name)
+	}
+	for _, attr := range res.Attributes {
+		if attr.Name == AccountAttribute && attr.Column == res.Account.Column && len(attr.Path) == 0 {
+			return nil
+		}
+	}
+
+	return errors.Newf("resource %q marks the account column %s and carries no %s attribute over it — regenerate the collection", res.Name, res.Account.Column, AccountAttribute)
+}
+
 // validateSubjectSetParts enforces what the runtime can check of the two parts
 // a subject set may write, and compiles each where: once. A who: test names a
-// column and, when it tests another set, a set the collection declares; sets
-// never build on each other in a loop, which no statement could render; a
-// where: is a condition condition.ParseWhere admits that reads only the
-// columns it resolves, each of a comparison type in the vocabulary; and a
-// subject value writes neither part. The generator refuses the same mistakes
-// with the struct and the field named; reaching one here means the generated
-// collection is stale or was written by hand.
-func validateSubjectSetParts(resources []CollectionResource) (map[string]condition.Expr, error) {
+// column and, when it tests another set, a set the collection declares or the
+// set of a person's groups of an auth whose store names its group tables, which
+// the collection reads from the store where no struct declares it
+// (storeGroupSet); sets never build on each other in a loop, which no statement
+// could render; a where: is a condition condition.ParseWhere admits that reads
+// only the columns it resolves, each of a comparison type in the vocabulary;
+// and a subject value writes neither part. The generator refuses the same
+// mistakes with the struct and the field named; reaching one here means the
+// generated collection is stale or was written by hand.
+func validateSubjectSetParts(resources []CollectionResource, stores []RecordRoleStoreData) (map[string]condition.Expr, error) {
 	wheres := make(map[string]condition.Expr)
 	sets := make(map[string]*SubjectBindingData)
 	var names []string
@@ -543,7 +706,7 @@ func validateSubjectSetParts(resources []CollectionResource) (map[string]conditi
 			if test.Set == "" {
 				continue
 			}
-			if _, declared := sets[test.Set]; !declared {
+			if _, declared := sets[test.Set]; !declared && !storesGiveGroupSet(stores, test.Set) {
 				return nil, errors.Newf("subject set %q tests %s against subject.%s, which is not a declared subject set — regenerate the collection", name, test.Column, test.Set)
 			}
 		}
@@ -631,17 +794,33 @@ type SubjectAnchor struct {
 	Domain   *DomainBindingData
 }
 
+// clone returns a full copy of the anchor. Where the entry has its own way to a tenant,
+// the anchor's Domain is that same binding (subjectAnchor), and in the copy both names
+// hold the one copy of it.
+func (a *SubjectAnchor) clone() SubjectAnchor {
+	copied := *a
+	copied.Binding = a.Binding.clone()
+	if a.Binding.Domain != nil {
+		copied.Domain = copied.Binding.Domain
+	} else {
+		copied.Domain = a.Domain.clone()
+	}
+
+	return copied
+}
+
 // SubjectSet resolves a @subjectSet name across the collection —
 // subject.<name> is one application-wide namespace, validated unique at
 // construction. A name no set declares may be one of the sets of the records a
 // person holds a role on, which the collection reads from the name
 // (recordSet), or the set of a person's groups of an auth whose store the
-// collection holds, read from the store (storeGroupSet): a declared set wins, so
-// the site whose program generates the auth's management answers its own
-// declaration.
+// collection holds, read from the store (storeGroupSet), which a grant's
+// condition and a who: of the site's own sets may both name: a declared set
+// wins, so the site whose program generates the auth's management answers its
+// own declaration.
 func (g *GeneratedCollection) SubjectSet(name string) (SubjectAnchor, bool) {
 	if anchor, ok := g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectSets }); ok {
-		return anchor, true
+		return anchor.clone(), true
 	}
 	if anchor, ok := g.recordSet(name); ok {
 		return anchor, true
@@ -652,7 +831,12 @@ func (g *GeneratedCollection) SubjectSet(name string) (SubjectAnchor, bool) {
 
 // SubjectValue resolves a @subjectValue name across the collection.
 func (g *GeneratedCollection) SubjectValue(name string) (SubjectAnchor, bool) {
-	return g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectValues })
+	anchor, ok := g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectValues })
+	if !ok {
+		return SubjectAnchor{}, false
+	}
+
+	return anchor.clone(), true
 }
 
 func (g *GeneratedCollection) subjectAnchor(name string, entries func(Bindings) []SubjectBindingData) (SubjectAnchor, bool) {

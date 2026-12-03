@@ -203,7 +203,7 @@ import (
 type {{ .InvitedTenant }} struct {
 	// @primarykey
 	ID    impulse.UUID ` + "`spanner:\"Id\"`" + `
-	Email string       ` + "`spanner:\"Email\"`" + `
+	Email string       ` + "`spanner:\"Email\" conditions:\"pii\"`" + `
 	// Name is the name the sender gave the person.
 	Name *string ` + "`spanner:\"Name\"`" + `
 	{{- range $field := .TenantFields }}

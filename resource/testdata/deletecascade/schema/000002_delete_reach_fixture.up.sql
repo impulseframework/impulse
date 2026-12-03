@@ -2,8 +2,9 @@
 -- record, as far as it reaches: an account; the assignments that go with it, each a
 -- tenant's by a column of its own, which may also name a task; the notes that go with
 -- it, each a tenant's through the board it is on; the filters that go with it, which are
--- no tenant's; and the companies, the tenants, each with its name. There are no foreign
--- keys, as in the first fixture. Names are the fixture's own.
+-- no tenant's, and the columns of each filter; and the companies, the tenants, each with
+-- its name. There are no foreign keys, as in the first fixture. Names are the fixture's
+-- own.
 
 CREATE TABLE CascadeAccounts (
   Id STRING(36) NOT NULL,
@@ -30,6 +31,11 @@ CREATE TABLE CascadeNotes (
 CREATE TABLE CascadeFilters (
   Id STRING(36) NOT NULL,
   AccountId STRING(36),
+) PRIMARY KEY (Id);
+
+CREATE TABLE CascadeFilterColumns (
+  Id STRING(36) NOT NULL,
+  FilterId STRING(36),
 ) PRIMARY KEY (Id);
 
 CREATE TABLE CascadeCompanies (

@@ -34,6 +34,7 @@ export const Resources = {
   MembersListedRoleGrants: 'MembersListedRoleGrants' as Resource,
   MembersListedSessions: 'MembersListedSessions' as Resource,
   MembersListedSignInAttempts: 'MembersListedSignInAttempts' as Resource,
+  MembersListedTokens: 'MembersListedTokens' as Resource,
   MembersListedUsers: 'MembersListedUsers' as Resource,
   MembersRememberLengths: 'MembersRememberLengths' as Resource,
   MembersRoles: 'MembersRoles' as Resource,
@@ -58,6 +59,8 @@ export const Resources = {
   MembersTenantIdentities: 'MembersTenantIdentities' as Resource,
   MembersTenantInvitations: 'MembersTenantInvitations' as Resource,
   MembersTenantRoles: 'MembersTenantRoles' as Resource,
+  MembersTenantSessions: 'MembersTenantSessions' as Resource,
+  MembersTenantTokens: 'MembersTenantTokens' as Resource,
   MembersTenantUserGroupRoles: 'MembersTenantUserGroupRoles' as Resource,
   MembersTenantUserRoles: 'MembersTenantUserRoles' as Resource,
   MembersTenantUsers: 'MembersTenantUsers' as Resource,
@@ -83,6 +86,7 @@ export const Methods = {
   EnableMembersTenantUser: 'EnableMembersTenantUser' as Method,
   EnableMembersUser: 'EnableMembersUser' as Method,
   EndMembersSession: 'EndMembersSession' as Method,
+  EndMembersTenantSession: 'EndMembersTenantSession' as Method,
   EndMembersTenantUserSessions: 'EndMembersTenantUserSessions' as Method,
   EndMembersUserSessions: 'EndMembersUserSessions' as Method,
   GiveMembersGroupRole: 'GiveMembersGroupRole' as Method,
@@ -100,7 +104,10 @@ export const Methods = {
   ResendMembersInvitation: 'ResendMembersInvitation' as Method,
   ResendMembersTenantInvitation: 'ResendMembersTenantInvitation' as Method,
   RevokeMembersSessionToken: 'RevokeMembersSessionToken' as Method,
+  RevokeMembersTenantSessionToken: 'RevokeMembersTenantSessionToken' as Method,
+  RevokeMembersTenantUserTokens: 'RevokeMembersTenantUserTokens' as Method,
   RevokeMembersTenantUserTrustedDevices: 'RevokeMembersTenantUserTrustedDevices' as Method,
+  RevokeMembersUserTokens: 'RevokeMembersUserTokens' as Method,
   RevokeMembersUserTrustedDevices: 'RevokeMembersUserTrustedDevices' as Method,
   SetMembersRememberedBrowsers: 'SetMembersRememberedBrowsers' as Method,
   SetMembersTenantUserEmail: 'SetMembersTenantUserEmail' as Method,
@@ -222,6 +229,8 @@ export namespace MembersGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -270,6 +279,8 @@ export namespace MembersHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -291,19 +302,21 @@ export namespace MembersHeldRoles {
 export namespace MembersListedAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
     reason: 'reason' as FieldName,
     role: 'role' as FieldName,
     subjectKind: 'subjectKind' as FieldName,
-    subjectName: 'subjectName' as FieldName,
     tenantId: 'tenantId' as FieldName,
     tenantName: 'tenantName' as FieldName,
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    subjectName: 'subjectName' as FieldName,
   };
   export const resourceName = {
     act: 'MembersListedAuditRecords.act' as Resource,
@@ -377,7 +390,6 @@ export namespace MembersListedIdentities {
   export const fieldName = {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     id: 'id' as FieldName,
     lastUsedAt: 'lastUsedAt' as FieldName,
     managedByTenant: 'managedByTenant' as FieldName,
@@ -386,6 +398,9 @@ export namespace MembersListedIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -408,7 +423,6 @@ export namespace MembersListedMailLinks {
   export const fieldName = {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    email: 'email' as FieldName,
     everyTenant: 'everyTenant' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
@@ -423,6 +437,9 @@ export namespace MembersListedMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'MembersListedMailLinks.consumedAt' as Resource,
@@ -480,11 +497,15 @@ export namespace MembersListedSessions {
     expired: 'expired' as FieldName,
     id: 'id' as FieldName,
     live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
     name: 'name' as FieldName,
     signedInWith: 'signedInWith' as FieldName,
     state: 'state' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -494,6 +515,8 @@ export namespace MembersListedSessions {
     expired: 'MembersListedSessions.expired' as Resource,
     id: 'MembersListedSessions.id' as Resource,
     live: 'MembersListedSessions.live' as Resource,
+    managedByTenant: 'MembersListedSessions.managedByTenant' as Resource,
+    managingTenant: 'MembersListedSessions.managingTenant' as Resource,
     name: 'MembersListedSessions.name' as Resource,
     signedInWith: 'MembersListedSessions.signedInWith' as Resource,
     state: 'MembersListedSessions.state' as Resource,
@@ -513,10 +536,12 @@ export namespace MembersListedSignInAttempts {
     lockedUntil: 'lockedUntil' as FieldName,
     name: 'name' as FieldName,
     state: 'state' as FieldName,
-    subject: 'subject' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
     windowEndsAt: 'windowEndsAt' as FieldName,
+  };
+  export const piiFieldName = {
+    subject: 'subject' as FieldName,
   };
   export const resourceName = {
     account: 'MembersListedSignInAttempts.account' as Resource,
@@ -534,11 +559,41 @@ export namespace MembersListedSignInAttempts {
   };
 }
 
+export namespace MembersListedTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByTenant: 'managedByTenant' as FieldName,
+    managingTenant: 'managingTenant' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'MembersListedTokens.clientId' as Resource,
+    createdAt: 'MembersListedTokens.createdAt' as Resource,
+    expiresAt: 'MembersListedTokens.expiresAt' as Resource,
+    id: 'MembersListedTokens.id' as Resource,
+    kind: 'MembersListedTokens.kind' as Resource,
+    lastUsedAt: 'MembersListedTokens.lastUsedAt' as Resource,
+    live: 'MembersListedTokens.live' as Resource,
+    managedByTenant: 'MembersListedTokens.managedByTenant' as Resource,
+    managingTenant: 'MembersListedTokens.managingTenant' as Resource,
+    name: 'MembersListedTokens.name' as Resource,
+    outlet: 'MembersListedTokens.outlet' as Resource,
+    userId: 'MembersListedTokens.userId' as Resource,
+  };
+}
+
 export namespace MembersListedUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     id: 'id' as FieldName,
     lastSignInAt: 'lastSignInAt' as FieldName,
@@ -549,6 +604,9 @@ export namespace MembersListedUsers {
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
     trustedDevices: 'trustedDevices' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -622,13 +680,15 @@ export namespace MembersSessionIdentities {
   export const fieldName = {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     id: 'id' as FieldName,
     lastUsedAt: 'lastUsedAt' as FieldName,
     method: 'method' as FieldName,
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -648,7 +708,6 @@ export namespace MembersSessionMailLinks {
   export const fieldName = {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
-    email: 'email' as FieldName,
     everyTenant: 'everyTenant' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
@@ -660,6 +719,9 @@ export namespace MembersSessionMailLinks {
     tenantId: 'tenantId' as FieldName,
     userId: 'userId' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -711,6 +773,8 @@ export namespace MembersSessionTokens {
     revokedAt: 'revokedAt' as FieldName,
     revokedReason: 'revokedReason' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -737,6 +801,8 @@ export namespace MembersSessionTrustedDevices {
     lastUsedAt: 'lastUsedAt' as FieldName,
     revokedAt: 'revokedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     userName: 'userName' as FieldName,
   };
   export const resourceName = {
@@ -753,12 +819,14 @@ export namespace MembersSessionUsers {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     id: 'id' as FieldName,
     lastSignInAt: 'lastSignInAt' as FieldName,
     name: 'name' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -782,6 +850,8 @@ export namespace MembersSessions {
     id: 'id' as FieldName,
     updatedAt: 'updatedAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -871,6 +941,8 @@ export namespace MembersTakenRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -891,17 +963,19 @@ export namespace MembersTakenRoles {
 export namespace MembersTenantAuditRecords {
   export const fieldName = {
     act: 'act' as FieldName,
-    actorUsername: 'actorUsername' as FieldName,
     at: 'at' as FieldName,
     doneTo: 'doneTo' as FieldName,
     id: 'id' as FieldName,
     reason: 'reason' as FieldName,
     role: 'role' as FieldName,
     subjectKind: 'subjectKind' as FieldName,
-    subjectName: 'subjectName' as FieldName,
     userId: 'userId' as FieldName,
     what: 'what' as FieldName,
     who: 'who' as FieldName,
+  };
+  export const piiFieldName = {
+    actorUsername: 'actorUsername' as FieldName,
+    subjectName: 'subjectName' as FieldName,
   };
   export const resourceName = {
     act: 'MembersTenantAuditRecords.act' as Resource,
@@ -952,6 +1026,8 @@ export namespace MembersTenantGroupUsers {
     name: 'name' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1002,8 +1078,10 @@ export namespace MembersTenantHeldRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
-    username: 'username' as FieldName,
     groupPageName: 'groupPageName' as FieldName,
+  };
+  export const piiFieldName = {
+    username: 'username' as FieldName,
   };
   export const resourceName = {
     createdAt: 'MembersTenantHeldRoles.createdAt' as Resource,
@@ -1027,7 +1105,6 @@ export namespace MembersTenantIdentities {
     connection: 'connection' as FieldName,
     createdAt: 'createdAt' as FieldName,
     domainId: 'domainId' as FieldName,
-    emailAtLink: 'emailAtLink' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
     heldGlobally: 'heldGlobally' as FieldName,
     id: 'id' as FieldName,
@@ -1038,6 +1115,9 @@ export namespace MembersTenantIdentities {
     subject: 'subject' as FieldName,
     tenant: 'tenant' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
+    emailAtLink: 'emailAtLink' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1064,7 +1144,6 @@ export namespace MembersTenantInvitations {
     consumedAt: 'consumedAt' as FieldName,
     createdAt: 'createdAt' as FieldName,
     domainId: 'domainId' as FieldName,
-    email: 'email' as FieldName,
     expiresAt: 'expiresAt' as FieldName,
     id: 'id' as FieldName,
     invitedByUserId: 'invitedByUserId' as FieldName,
@@ -1074,6 +1153,9 @@ export namespace MembersTenantInvitations {
     sentBy: 'sentBy' as FieldName,
     state: 'state' as FieldName,
     withdrawnAt: 'withdrawnAt' as FieldName,
+  };
+  export const piiFieldName = {
+    email: 'email' as FieldName,
   };
   export const resourceName = {
     consumedAt: 'MembersTenantInvitations.consumedAt' as Resource,
@@ -1105,6 +1187,76 @@ export namespace MembersTenantRoles {
   };
 }
 
+export namespace MembersTenantSessions {
+  export const fieldName = {
+    authenticatedAt: 'authenticatedAt' as FieldName,
+    browser: 'browser' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    signedInWith: 'signedInWith' as FieldName,
+    updatedAt: 'updatedAt' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    authenticatedAt: 'MembersTenantSessions.authenticatedAt' as Resource,
+    browser: 'MembersTenantSessions.browser' as Resource,
+    createdAt: 'MembersTenantSessions.createdAt' as Resource,
+    domainId: 'MembersTenantSessions.domainId' as Resource,
+    heldElsewhere: 'MembersTenantSessions.heldElsewhere' as Resource,
+    heldGlobally: 'MembersTenantSessions.heldGlobally' as Resource,
+    id: 'MembersTenantSessions.id' as Resource,
+    live: 'MembersTenantSessions.live' as Resource,
+    managedByAnotherDirectory: 'MembersTenantSessions.managedByAnotherDirectory' as Resource,
+    managedHere: 'MembersTenantSessions.managedHere' as Resource,
+    signedInWith: 'MembersTenantSessions.signedInWith' as Resource,
+    updatedAt: 'MembersTenantSessions.updatedAt' as Resource,
+    userId: 'MembersTenantSessions.userId' as Resource,
+  };
+}
+
+export namespace MembersTenantTokens {
+  export const fieldName = {
+    clientId: 'clientId' as FieldName,
+    createdAt: 'createdAt' as FieldName,
+    domainId: 'domainId' as FieldName,
+    expiresAt: 'expiresAt' as FieldName,
+    heldElsewhere: 'heldElsewhere' as FieldName,
+    heldGlobally: 'heldGlobally' as FieldName,
+    id: 'id' as FieldName,
+    kind: 'kind' as FieldName,
+    lastUsedAt: 'lastUsedAt' as FieldName,
+    live: 'live' as FieldName,
+    managedByAnotherDirectory: 'managedByAnotherDirectory' as FieldName,
+    managedHere: 'managedHere' as FieldName,
+    name: 'name' as FieldName,
+    outlet: 'outlet' as FieldName,
+    userId: 'userId' as FieldName,
+  };
+  export const resourceName = {
+    clientId: 'MembersTenantTokens.clientId' as Resource,
+    createdAt: 'MembersTenantTokens.createdAt' as Resource,
+    domainId: 'MembersTenantTokens.domainId' as Resource,
+    expiresAt: 'MembersTenantTokens.expiresAt' as Resource,
+    heldElsewhere: 'MembersTenantTokens.heldElsewhere' as Resource,
+    heldGlobally: 'MembersTenantTokens.heldGlobally' as Resource,
+    id: 'MembersTenantTokens.id' as Resource,
+    kind: 'MembersTenantTokens.kind' as Resource,
+    lastUsedAt: 'MembersTenantTokens.lastUsedAt' as Resource,
+    live: 'MembersTenantTokens.live' as Resource,
+    managedByAnotherDirectory: 'MembersTenantTokens.managedByAnotherDirectory' as Resource,
+    managedHere: 'MembersTenantTokens.managedHere' as Resource,
+    name: 'MembersTenantTokens.name' as Resource,
+    outlet: 'MembersTenantTokens.outlet' as Resource,
+    userId: 'MembersTenantTokens.userId' as Resource,
+  };
+}
+
 export namespace MembersTenantUserGroupRoles {
   export const fieldName = {
     createdAt: 'createdAt' as FieldName,
@@ -1117,6 +1269,8 @@ export namespace MembersTenantUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1144,6 +1298,8 @@ export namespace MembersTenantUserRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1164,9 +1320,7 @@ export namespace MembersTenantUsers {
     cannotEnter: 'cannotEnter' as FieldName,
     createdAt: 'createdAt' as FieldName,
     disabled: 'disabled' as FieldName,
-    displayName: 'displayName' as FieldName,
     domainId: 'domainId' as FieldName,
-    email: 'email' as FieldName,
     emailVerifiedAt: 'emailVerifiedAt' as FieldName,
     heldElsewhere: 'heldElsewhere' as FieldName,
     heldGlobally: 'heldGlobally' as FieldName,
@@ -1181,6 +1335,10 @@ export namespace MembersTenantUsers {
     outsideDirectory: 'outsideDirectory' as FieldName,
     passwordChangeRequired: 'passwordChangeRequired' as FieldName,
     roles: 'roles' as FieldName,
+  };
+  export const piiFieldName = {
+    displayName: 'displayName' as FieldName,
+    email: 'email' as FieldName,
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1220,6 +1378,8 @@ export namespace MembersUserGroupRoles {
     role: 'role' as FieldName,
     startsAt: 'startsAt' as FieldName,
     userId: 'userId' as FieldName,
+  };
+  export const piiFieldName = {
     username: 'username' as FieldName,
   };
   export const resourceName = {
@@ -1393,6 +1553,12 @@ export namespace EndMembersSession {
   };
 }
 
+export namespace EndMembersTenantSession {
+  export const fieldName = {
+    sessionId: 'sessionId' as FieldName,
+  };
+}
+
 export namespace EndMembersTenantUserSessions {
   export const fieldName = {
     userId: 'userId' as FieldName,
@@ -1516,7 +1682,25 @@ export namespace RevokeMembersSessionToken {
   };
 }
 
+export namespace RevokeMembersTenantSessionToken {
+  export const fieldName = {
+    tokenId: 'tokenId' as FieldName,
+  };
+}
+
+export namespace RevokeMembersTenantUserTokens {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
+  };
+}
+
 export namespace RevokeMembersTenantUserTrustedDevices {
+  export const fieldName = {
+    userId: 'userId' as FieldName,
+  };
+}
+
+export namespace RevokeMembersUserTokens {
   export const fieldName = {
     userId: 'userId' as FieldName,
   };

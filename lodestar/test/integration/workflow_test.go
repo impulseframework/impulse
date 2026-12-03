@@ -26,10 +26,10 @@ func workflowGrants() grants {
 		// HoldMission and CompleteMission write the notes AS THE CALLER (an armed
 		// body), so the walk needs the Update grant the routes would need.
 		accesstypes.Update: withFields(missionsResource, "notes", "settlement"),
-		// A mission names its client, picked from the sector's roster, and a claim and a
-		// launch name a squadron and a ship, each picked from its list, so the walk lists
-		// all three.
-		accesstypes.List: append(withFields("Sorties", "missionId", "shipId", "pilotUserId", "returnedAt"), "ClientRosters", "Squadrons", "Ships"),
+		// A mission names its client, picked from the sector's roster, a claim names a
+		// squadron, and a launch names a ship and a pilot, each picked from its list (the
+		// pilot from the sector's people), so the walk lists all four.
+		accesstypes.List: append(withFields("Sorties", "missionId", "shipId", "pilotUserId", "returnedAt"), "ClientRosters", "Squadrons", "Ships", "CrewSectorUsers"),
 		accesstypes.Execute: {
 			"ClaimMission", "LaunchMission", "HoldMission", "ResumeMission", "CompleteMission", "FailMission", "StandDownMission",
 			"InspectShip", "BeginRefit", "StartFlightTest", "PassFlightTest", "FailFlightTest", "ScrapShip",
@@ -46,6 +46,14 @@ func TestMissionWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A launch's pilot is picked from Anvil's people (CrewSectorUsers), so the lead is made
+	// one of them, as the bootstrap makes them: their account, and the FlightLead's role in
+	// Anvil.
+	if err := seedCastAccounts(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	pilot := account(t, "lead")
+	seatInSector(ctx, t, db, pilot, "FlightLead", anvil)
 	h := newTestApp(db, workflowGrants())
 
 	// Deliberately not a table: the walk mutates one mission through its lifecycle,
@@ -84,7 +92,7 @@ func TestMissionWorkflow(t *testing.T) {
 	// Illegal edge: an open mission cannot launch. The declared transition answers
 	// one uniform Forbidden that says the record in a person's words.
 	status, body = doRequest(t, h, http.MethodPost, sectorPath(anvil, "launch-mission"),
-		fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":"lead"}`, missionID, shipKingfisherID))
+		fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":%q}`, missionID, shipKingfisherID, pilot))
 	if status != http.StatusForbidden {
 		t.Fatalf("launch an open mission: status = %d, want 403: %s", status, body)
 	}
@@ -101,15 +109,15 @@ func TestMissionWorkflow(t *testing.T) {
 	}
 
 	status, body = doRequest(t, h, http.MethodPost, sectorPath(anvil, "launch-mission"),
-		fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":"lead"}`, missionID, shipKingfisherID))
+		fmt.Sprintf(`{"missionId":%q,"shipId":%q,"pilotUserId":%q}`, missionID, shipKingfisherID, pilot))
 	assertStatus(t, status, http.StatusOK, body)
 
 	// Launching created the first sortie in the same transaction.
 	status, body = doRequest(t, h, http.MethodGet, sectorPath(anvil, "sorties?filter=missionId:eq:"+missionID), "")
 	assertStatus(t, status, http.StatusOK, body)
 	sorties := decodeRows(t, body)
-	if len(sorties) != 1 || sorties[0]["pilotUserId"] != "lead" {
-		t.Fatalf("sorties after launch = %v, want one flown by lead", sorties)
+	if len(sorties) != 1 || sorties[0]["pilotUserId"] != string(pilot) {
+		t.Fatalf("sorties after launch = %v, want one flown by the lead's account %s", sorties, pilot)
 	}
 
 	status, body = doRequest(t, h, http.MethodPost, sectorPath(anvil, "hold-mission"),

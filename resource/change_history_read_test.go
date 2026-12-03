@@ -298,7 +298,7 @@ func TestChangeHistoryPage(t *testing.T) {
 		{EventTime: newest.Add(-time.Minute), Sequence: 0, Operation: "create", eventSourceColumns: sync, ChangeSet: changeSet(`{"Code":{"Old":null,"New":null,"Secret":true},"Title":{"New":"a"}}`)},
 		{EventTime: newest.Add(-2 * time.Minute), Sequence: 0, Operation: "delete", eventSourceColumns: sync},
 	}
-	page, err := changeHistoryPage(rows, visible, nil, jsonName, secret)
+	page, err := changeHistoryPage(rows, visible, nil, "", jsonName, secret)
 	if err != nil {
 		t.Fatalf("changeHistoryPage() error = %v", err)
 	}
@@ -339,7 +339,7 @@ func TestChangeHistoryPage(t *testing.T) {
 		for i := range many {
 			many[i] = changeRecordRow{EventTime: newest.Add(-time.Duration(i) * time.Second), Sequence: int64(i % 2)}
 		}
-		page, err := changeHistoryPage(many, visible, nil, jsonName, secret)
+		page, err := changeHistoryPage(many, visible, nil, "", jsonName, secret)
 		if err != nil {
 			t.Fatalf("changeHistoryPage() error = %v", err)
 		}
@@ -351,7 +351,7 @@ func TestChangeHistoryPage(t *testing.T) {
 			t.Errorf("next = %q, want %q", page.Next, want)
 		}
 
-		whole, err := changeHistoryPage(many[:ChangeHistoryPageSize], visible, nil, jsonName, secret)
+		whole, err := changeHistoryPage(many[:ChangeHistoryPageSize], visible, nil, "", jsonName, secret)
 		if err != nil {
 			t.Fatalf("changeHistoryPage() error = %v", err)
 		}
@@ -364,7 +364,7 @@ func TestChangeHistoryPage(t *testing.T) {
 
 		// A record written before the field was declared a secret: both values, no mark.
 		before := []changeRecordRow{{EventTime: newest, Sequence: 0, Operation: "update", eventSourceColumns: userB, ChangeSet: changeSet(`{"Key":{"Old":"old key","New":"new key"},"Title":{"Old":"a","New":"b"}}`)}}
-		page, err := changeHistoryPage(before, []accesstypes.Field{"Key", "Title"}, nil, jsonName, secret)
+		page, err := changeHistoryPage(before, []accesstypes.Field{"Key", "Title"}, nil, "", jsonName, secret)
 		if err != nil {
 			t.Fatalf("changeHistoryPage() error = %v", err)
 		}
@@ -385,8 +385,8 @@ func TestChangeHistoryPage(t *testing.T) {
 				`"Count":{"Old":null,"New":"r3","NewName":"Three"},` +
 				`"Hidden":{"Old":"r1","New":"r4"},` +
 				`"Key":{"Old":null,"New":null,"OldName":"One","NewName":"Two","Secret":true}}`)}}
-		named := map[accesstypes.Field]bool{"Code": true, "Count": true, "Hidden": true, "Key": true}
-		page, err := changeHistoryPage(pointing, []accesstypes.Field{"Code", "Title", "Count", "Hidden", "Key"}, named, jsonName, secret)
+		named := map[accesstypes.Field]keptNames{"Code": everyKeptName, "Count": everyKeptName, "Hidden": everyKeptName, "Key": everyKeptName}
+		page, err := changeHistoryPage(pointing, []accesstypes.Field{"Code", "Title", "Count", "Hidden", "Key"}, named, "", jsonName, secret)
 		if err != nil {
 			t.Fatalf("changeHistoryPage() error = %v", err)
 		}
@@ -419,7 +419,7 @@ func TestChangeHistoryPage(t *testing.T) {
 		// The record's time in another zone, to nanoseconds: the value is answered in UTC.
 		at := time.Date(2026, 11, 23, 11, 0, 0, 123456789, time.FixedZone("MST", -7*60*60))
 		stamped := []changeRecordRow{{EventTime: at, Sequence: 0, Operation: "update", eventSourceColumns: userB, ChangeSet: changeSet(`{"Code":{"Old":"2026-11-20T10:00:00Z","New":null,"CommitTime":true},"Key":{"Old":null,"New":null,"CommitTime":true},"Title":{"Old":"a","New":"b"}}`)}}
-		page, err := changeHistoryPage(stamped, []accesstypes.Field{"Code", "Key", "Title"}, nil, jsonName, secret)
+		page, err := changeHistoryPage(stamped, []accesstypes.Field{"Code", "Key", "Title"}, nil, "", jsonName, secret)
 		if err != nil {
 			t.Fatalf("changeHistoryPage() error = %v", err)
 		}
@@ -451,5 +451,51 @@ func TestChangeHistoryRead_spannerOnly(t *testing.T) {
 	history := &ChangeHistoryQuery[trackedForkRow]{querySet: NewQuerySet(NewMetadata[trackedForkRow]())}
 	if _, err := history.Read(t.Context(), postgresClient{}); !errors.Is(err, errChangeHistoryUnsupportedDatabase) {
 		t.Errorf("Read() error = %v, want %v", err, errChangeHistoryUnsupportedDatabase)
+	}
+}
+
+// TestChangedFields_ownKeptNames pins, with no database, the names a reader is answered of
+// a field whose own names they read (ownKeptNames): each side alone, the name whose kept
+// account is the reader; an empty kept account is nobody's, a reader with no user's
+// among them; and a reader whose text differs from the kept account only by the case of
+// a letter is not that account.
+func TestChangedFields_ownKeptNames(t *testing.T) {
+	t.Parallel()
+
+	changeSet := spanner.NullString{Valid: true, StringVal: `{"ChartID":{"Old":"c1","New":"c2","OldName":"North chart","NewName":"South chart","OldNameAccount":"sailor-a","NewNameAccount":"sailor-b"},` +
+		`"ShipID":{"Old":"s1","New":"s2","OldName":"Endeavor","NewName":"Resolution"}}`}
+	visible := []accesstypes.Field{"ChartID", "ShipID"}
+	jsonName := func(field accesstypes.Field) string {
+		return map[accesstypes.Field]string{"ChartID": "chartId", "ShipID": "shipId"}[field]
+	}
+	secret := func(accesstypes.Field) bool { return false }
+	named := map[accesstypes.Field]keptNames{"ChartID": ownKeptNames, "ShipID": ownKeptNames}
+
+	tests := []struct {
+		name   string
+		reader string
+		want   []string
+	}{
+		{name: "the old side's sailor reads the old name", reader: "sailor-a", want: []string{"North chart/", "/"}},
+		{name: "the new side's sailor reads the new name", reader: "sailor-b", want: []string{"/South chart", "/"}},
+		{name: "a reader with no user reads none, the entry that kept no account among them", reader: "", want: []string{"/", "/"}},
+		{name: "a reader whose text differs by the case of a letter reads none", reader: "Sailor-A", want: []string{"/", "/"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fields, err := changedFields(changeSet, time.Now(), visible, named, tt.reader, jsonName, secret)
+			if err != nil {
+				t.Fatalf("changedFields() error = %v", err)
+			}
+			var got []string
+			for _, field := range fields {
+				got = append(got, field.OldName+"/"+field.NewName)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("names answered (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

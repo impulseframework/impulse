@@ -70,12 +70,15 @@ type Ship struct { ... }
 | `@validateCreateType` | `@resource` struct | type name | The generated create path calls `Validate()` on the named type to validate the incoming resource. |
 | `@validateUpdateType` | `@resource` struct | type name | As above, for updates. |
 | `@validateDeleteType` | `@resource` struct | type name | A delete rule no grant gets around. Before a row of the resource is deleted, the generated delete calls `Validate()` on the named type with the delete patch, inside the delete's transaction, once the caller's grants and their conditions have passed and before anything is buffered. An error it returns refuses the delete and nothing is deleted: `httpio.NewBadRequestMessage` answers 400 with the rule's own sentence, which is what the person reads. Who may delete which rows stays in grant conditions; the rule is for what no role may do, such as a retention period, which a condition cannot hold because conditions add up across a person's grants. A caller the grants refuse hears their Forbidden and never the rule's sentence. A read-only enumeration table refuses the annotation. Example: [SortieExpenseDeleteRule](../lodestar/pkg/resources/sortie_expenses.go). |
-| `@deleteCascade` | `@resource` struct | kinds, then `refusedBy:` kinds | Declares what a delete of the record takes with it and what refuses it. `@deleteCascade(Project, Task, TaskComment, refusedBy: Invoice)` on `Client` lists the kinds of row that go with a client, in any order, and after `refusedBy:` the kinds that keep a client from being deleted while it has one. The generator reads what is under the record from the schema, the foreign keys and interleaves that lead up to it, and holds the list to it: every kind under the record is named in one list or the other, or generation fails naming the kind, the record and the way between them. A kind that is under the record only through a refusing kind needs no place, since it has no row there without a row of the kind that refuses. A name that is no resource, a kind that is not under the record, a kind named twice, and a read-only table among the kinds taken fail generation the same way, each in a sentence that says what to change. For the record the generator writes `DeleteTree()` on the resource (`resource.DeleteTree`): the kinds taken in the order their rows are deleted, deepest first, each kind's ways up to the record, and what the delete of one row costs in mutations (`resource.DeleteCost`: the delete, an entry in each index of its table, the change record where changes are tracked, and the release of each stored file). `DeleteTree.Mutations` is the one count of a whole delete, held against the 80,000 mutations Spanner takes in a commit (`resource.DeleteMutationLimit`). A delete of a record with a row of a kind listed under `refusedBy` is refused before the commit in a sentence that counts what refuses it. A delete of a record with rows of the kinds it takes asks first: it deletes nothing and is answered 428 with a question that names what will be deleted, and the same delete saying it takes them (`"everythingUnder": true` and the question's `"token"` as the remove operation's value) deletes those rows in code, each as its own delete would delete it, and the record last. A record that declares nothing is refused while it has rows under it that the database does not remove with it (section 10). The tenant record takes no `@deleteCascade`: the library declares its description, every kind of the application's rows that carry the tenant's key or lead to a row that does, with nothing listed to refuse it. A record lists its own kind where its table has a foreign key to itself (an answer names the message it answers): `@deleteCascade(DistressRelay)` on `DistressRelay` takes the answers under a relay, however deep, and a table with such a key is a kind under its own record like any other, to be named in one list or the other. A kind taken with another record carries its link to itself in the description (`DeleteKind.Within`), so that record's delete takes the rows under its rows too. A foreign key to columns that are not the other table's key (a case number) is a way up like any other: the description holds the columns each step references (`DeleteLink.References`), and the rows are found by them. Example: [Mission](../lodestar/pkg/resources/missions.go), [Client](../lodestar/pkg/resources/clients.go), and [DistressCall](../lodestar/pkg/resources/distress_calls.go) with [DistressRelay](../lodestar/pkg/resources/distress_relays.go). |
+| `@deleteCascade` | `@resource` struct | kinds, then `refusedBy:` kinds | Declares what a delete of the record takes with it and what refuses it. `@deleteCascade(Project, Task, TaskComment, refusedBy: Invoice)` on `Client` lists the kinds of row that go with a client, in any order, and after `refusedBy:` the kinds that keep a client from being deleted while it has one. The generator reads what is under the record from the schema, the foreign keys and interleaves that lead up to it, and holds the list to it: every kind under the record is named in one list or the other, or generation fails naming the kind, the record and the way between them. A kind that is under the record only through a refusing kind needs no place, since it has no row there without a row of the kind that refuses. A name that is no resource, a kind that is not under the record, a kind named twice, and a read-only table among the kinds taken fail generation the same way, each in a sentence that says what to change. For the record the generator writes `DeleteTree()` on the resource (`resource.DeleteTree`): the kinds taken in the order their rows are deleted, deepest first, each kind's ways up to the record, and what the delete of one row costs in mutations (`resource.DeleteCost`: the delete, an entry in each index of its table, the change record where changes are tracked, and the release of each stored file). `DeleteTree.Mutations` is the one count of a whole delete, held against the 79,200 mutations one remove takes (`resource.DeleteRemoveSize`): the 80,000 Spanner takes in a commit (`resource.DeleteMutationLimit`) less one in a hundred. A delete of a record with a row of a kind listed under `refusedBy` is refused before the commit in a sentence that counts what refuses it. A delete of a record with rows of the kinds it takes asks first: it deletes nothing and is answered 428 with a question that names what will be deleted, and the same delete saying it takes them (`"everythingUnder": true` and the question's `"token"` as the remove operation's value) deletes those rows in code, each as its own delete would delete it, and the record last. A record that declares nothing is refused while it has rows under it that the database does not remove with it (section 10). The tenant record takes no `@deleteCascade`: the library declares its description, every kind of the application's rows that carry the tenant's key or lead to a row that does, with nothing listed to refuse it. A record lists its own kind where its table has a foreign key to itself (an answer names the message it answers): `@deleteCascade(DistressRelay)` on `DistressRelay` takes the answers under a relay, however deep, and a table with such a key is a kind under its own record like any other, to be named in one list or the other. A kind taken with another record carries its link to itself in the description (`DeleteKind.Within`), so that record's delete takes the rows under its rows too. A foreign key to columns that are not the other table's key (a case number) is a way up like any other: the description holds the columns each step references (`DeleteLink.References`), and the rows are found by them. Example: [Mission](../lodestar/pkg/resources/missions.go), [Client](../lodestar/pkg/resources/clients.go), and [DistressCall](../lodestar/pkg/resources/distress_calls.go) with [DistressRelay](../lodestar/pkg/resources/distress_relays.go). |
 | `@deletedWith` | field of a `@resource` struct | none | Says a row of the record goes with the group or the account of the library's that the column names, when that group or account is deleted: the delete's question counts the rows, and each goes through its own delete. Whoever deletes a group needs what deleting each row needs. An account's rows go on the permission to delete the account, in the tenants that permission reaches, and a row anywhere else refuses the delete. The column is one the schema holds, alone, by a foreign key to the key of an auth's groups table or users table; on a column the schema holds to a record of the application's, on any other column, on a read-only enumeration table and on the tenant record, generation fails and says what to write. A record that names a group or an account and says nothing keeps it from being deleted while the row is there. See "A record that names a group or an account of the library's". Example: [HangarPass](../lodestar/pkg/resources/hangar_passes.go). |
+| `@belongsToAccount` | field of a `@resource` struct with no tenant | none | Says each row of the table belongs to the account the column names: the person reaches their own rows in every tenant and outside every tenant with no role, nobody else does unless a role of the whole application names the table, and the rows go when the account is deleted. The server fills the column from whoever creates the row; no request sends it. The column is one the schema holds, alone, by a foreign key to the key of an auth's users table. See *A table whose rows each belong to one account*. |
 | `@holdsRoles` | `@resource` struct with `@permissionScope(domain)` | none | Marks a tenant's record as one a role can be held on. A role whose `heldOn` in the role file names the resource can then be given to a person, or to a group of the tenant, on one row: its grants count on that row, on the rows under it by foreign key, and on the rows it names, and nowhere else. The table is keyed by one text column. See *A role held on one record*. |
 | `@primarykey` | field of a `@computed` or `@virtual` struct | none | Marks the field as (part of) the resource's primary key; multiple annotated fields form a compound key in declaration order. Primary-key fields are exempt from field-level permission enforcement (their readability follows the resource-level grant). The key is what gives a row identity: the read route (`/{key}`), the cursor's tie-break (the key fields end every order, so a keyset cursor walks a total order), and the browser's row identity (`keyOf`). Without a key the resource is a whole read-only list, with no read route and no paging: served in one response, sorted when asked or declared, refusing a numeric `limit` or a `cursor` with a 400 that names `@primarykey` as the way to page, and refusing `@page` at generation. Rejected on table-backed `@resource` structs, whose keys come from the schema. Compound example: [SectorHazardBoard](../lodestar/pkg/computedresources/sector_hazard_boards.go); key-less example: [StandingOrder](../lodestar/pkg/computedresources/standing_orders.go). |
 | `@rowsOf` | `@virtual` or `@computed` struct | table resource name | The view declares its backing table, a create goes into the table, and the new row shows up in the view on the next list because the view's SQL reads that table. The declaration states row identity, not columns: every row of the view is one row of the named table under the same key, and the view's other columns are its own — joined from other tables, aggregated, or computed in the projection; the generator compares none of them to the table. It checks, each refusal naming the fix: the named resource exists and is a table-backed `@resource` (a `@virtual` or `@computed` target is refused, since a view cannot back a view, and an `@enumerate` table — with or without a struct over it — is refused as a contradiction, since its rows are the program's constants and a create button for them would be policy about nothing); the view declares `@primarykey` fields matching the table's key in count, order, Go field name, and Go type, nullability included, and on a `@virtual` the `spanner` columns as well, the message naming the first mismatch and the table's key; the two share a `@permissionScope`; the table is served on every outlet the view is served on (fail loud, never a silent degrade); and the view does not name itself. Refused on `@resource` and `@rpc` structs. Several views may name one table. The view's TypeScript metadata carries `rowsOf: Resources.X`, so a page listing the view sends its create, edit, and delete to the table and opens a row on the table's page; a view without the declaration is what it is today, a read-only list. One backing table only: two tables sharing one key (a table and its one-to-one extension) is the door left open and not built, and a parent joined to its children is never one to one with anything and stays a read-only list or an RPC. Examples: [MissionBoard](../lodestar/pkg/virtualresources/mission_boards.go), a same-row view over Missions; [SquadronRoster](../lodestar/pkg/virtualresources/squadron_rosters.go) and [PilotAssignment](../lodestar/pkg/virtualresources/pilot_assignments.go), two association views over SquadronMemberships whose compound key is edited and deleted from the list. [OpenMissionsBySquadron](../lodestar/pkg/virtualresources/open_missions_by_squadrons.go) and [FeeByKind](../lodestar/pkg/virtualresources/fee_by_kinds.go) declare nothing and stay read-only lists. |
 | `@changedBy` | `@virtual` or `@computed` struct | table names | The tables whose changes change the resource, so a commit on them reaches the resource's live pages. On a virtual resource the declaration replaces what the generator reads off the query (the text behind its `Subquery` method, an embedded file, a string literal or a concatenation of constants, walked with memefish's lexer for the names in table positions, section 14), so it can drop a table the walk misread as well as add one the query does not show; the generator still reads the query, and a declaration that differs from the reading is a warning naming both sides, never a refusal. It is the way out when the reading refuses (a name in a table position that is neither a table nor a CTE in scope, a recursive `WITH`, a text the lexer refuses) and required for a query built at run time. A computed resource is Go, so the declaration is its only source: without one its changes are not published, its pages stay plain, and nothing refuses. The `@rowsOf` root must be in the set, read or declared, and a name the schema lacks is refused; refused on `@resource` and `@rpc` structs. The sets are recorded next to the resources, as each package's generated `LiveDerivations`, and assembled in the handler package's `zz_gen_live_derivations.go` (section 14), so what the generator concluded shows in the diff, and the resource's TypeScript metadata says `live: true`. A table of an Auth's generated management (section 22) is read or declared like any other and recorded by its name, since the type over it is internal to the management's tree. Examples: [MissionBoard](../lodestar/pkg/virtualresources/mission_boards.go), read off its query; [SectorHazardBoard](../lodestar/pkg/computedresources/sector_hazard_boards.go), declared. |
+| `@sortFilterQuery` | `@virtual` struct | the view's method that gives the query, then `on:` and one or more of the view's fields | Declares a sort-filter query of the view that the library joins: a short query that works out, for every row at once, columns the view's own query works out one row at a time (a count, a latest date, a fact read from other tables), which is costly where a list has to know them for every row. `@sortFilterQuery(HoursQuery, on: ID)` names the view's method `HoursQuery() (query string, params map[string]any)` and the fields whose columns the query is joined on; each field the query works out is marked `@usesSortFilterQuery(HoursQuery)`. A view declares one for each costly column, or for each group of them that comes from the same work. The query gives the columns it is joined on and the columns of its marked fields, each under the view's own column name, and at most one row for each value of the joined columns: where it gives two, the view's row is listed twice, and nothing checks that but the application's tests. It is one query with no `WITH`. The library writes the join. Where a list or a count has to know a marked column for every row, it reads the view's own query joined to the queries of those columns alone, with every row of the view kept (a `LEFT JOIN`), and takes each such column from its query for the order, the filter and the cells alike; every other column, and a marked column the statement only shows, comes from the view's own query. A row the query gives nothing for reads the column's empty value: false, 0 or an empty text where the field is a yes-or-no, a number or a text, and no value where the field is a pointer or a list. A fact of something several rows share is joined on the column that names that thing: a list of comments that shows a fact of each comment's task declares the task's query `on: TaskID`, and the query is read once whatever the number of comments. Where the view belongs to a tenant and the query is joined on the tenant's column, the library writes the tenant's test into the query, so a tenant's list works the columns out for that tenant's rows alone; a query joined on other columns is read for every tenant, and one whose columns differ from tenant to tenant gives the tenant's column and is joined on it too. Where the view's own query and a sort-filter query start from the same rows, as a tenant's list of comments and the hours of that tenant's tasks both start from the tenant's tasks, the statement reads those rows twice, and a filter on a marked column is applied after the join, so it never narrows what the view's own query reads. A list of that kind can give one whole second query in place of joined ones, in which its author writes the order of the work (`@usesSortFilterQuery` with no argument, the next row); a view gives its costly columns one way or the other. The parameters a sort-filter query binds are bound under names of the statement's own, so it and the view's query may each bind a parameter of one name. Its method returns every parameter its text names: one the text names and the method does not return would read the view's value of that name, so the library refuses the query when the application starts, in a sentence that names the parameter (a name the statement binds itself, such as the tenant's, is not held to this). Spanner refuses a statement of more than twenty joins and counts every join written, read or not: a statement that joins a sort-filter query holds the joins of the view's own query, those of each query it joins, and one more for each. The view's own text for a marked column and the sort-filter query must answer the same, and no tool can check that: hold them to each other with a test that reads the list both ways. The generator refuses a declaration on a struct that is not `@virtual`, one declared twice, one whose `on:` names no field of the view, one whose method is missing or is named as a field, one no field is marked for, and one on a view that also marks a field with no query named or has a `SortFilterSubquery` method. It reads the tables of the view's query and of each sort-filter query for the view's live pages (`@changedBy` replaces the readings), and writes the declarations as the view's generated `SortFilterQueries()`, which takes each method from the view's value, so a method written with a pointer receiver or with another signature fails `go build` with Go's own message, which names the method. |
+| `@usesSortFilterQuery` | field of a `@virtual` struct | the method of one of the struct's `@sortFilterQuery` declarations, or none | Marks a column the view's query works out one row at a time (a count, a latest date, a fact read from other tables) that is costly to know for every row that way, and that a sort-filter query of the view works out for every row at once. A view gives its sort-filter queries one of two ways, and the generator refuses a view that mixes them. The usual way is a short query for each such column, which the library joins: the struct declares it (`@sortFilterQuery`, the row above) and the field names it, `@usesSortFilterQuery(HoursQuery)`. The other way is one whole second query: each such field carries the annotation with no argument, and the view gives `SortFilterSubquery() (query string, params map[string]any)` beside `Subquery`: the same rows and the same columns, with the marked columns worked out for every row at once, the other tables read once, grouped and joined. Choose the whole query for a list of several rows for one parent that is sorted or filtered by a fact of the parent, as a person's facts are of each of their sessions: joined, such a list reads its parents twice, and every row of its own before the filter narrows them, and in a whole query the author writes the order of the work, the parents once, the fact, the filter, then the rows of the parents that pass. Its price is a second copy of the view's query, which the author keeps equal by hand. Either way, a list or a count reads the sort-filter query, the joined ones of the columns it names or the whole one, where its statement has to know a marked column for every row: the request sorts or filters by the field (a name field beside it counts as the field), the declared order names it, or a grant holds the list's rows, or a field the request sorts or filters by, to a condition that reads the field's attribute, which is a filter the grant adds to every read. A sort the application sets in Go (`SetSortFields`) counts as the request's sort does, and a filter it builds in Go (the generated query builder's `Where`, `SetWhereClause`, `SetFilterAst`) chooses the sort-filter query where one of its conditions names a marked field's column. The search box does not choose it: a field the box searches does not count as filtered by, and neither does a condition a grant holds that field to. Every other read keeps `Subquery` alone: a page in another order, a row read by its key, the check a method makes of the row it names, a name read from the view, and a column that is only shown. Within one answer a column's order, its filter and its cells come from the one text. The view's own text for a marked column and its sort-filter query must answer the same, and no tool can check that: hold them to each other with a test that reads the list both ways. A request that names a marked field and is already narrow (a filter that leaves three rows) still reads the sort-filter query, and pays for every row. The generator refuses the annotation on a field of the key (every list's order ends with the key) and on a struct that is not `@virtual`. With a query named, it refuses a name the struct does not declare, and a field whose type has no empty value and takes no NULL, such as a time that is not a pointer. With none, it refuses a view with no `SortFilterSubquery` method, and the method on a view that marks no field; it reads the tables of both queries for the view's live pages (`@changedBy` replaces both readings), and writes the marked fields as the view's generated `SortFilterQueryFields()`. The same generated file holds the view to `resource.SortFilterSubqueryer` with a line the compiler checks, so a `SortFilterSubquery` the library could not call, one written with a pointer receiver or with another signature, fails `go build` with Go's own message, which names the method. |
 | `@rowWord` | `@resource`, `@virtual` or `@computed` struct | the word for one row, and optionally `plural: <word>`: `@rowWord(pass)`, `@rowWord(person, plural: people)` | The word a person calls one row of the resource by. A generated list speaks of a row in three places, the button that adds one ("Add a hangar pass"), the question before one is deleted ("Delete this hangar pass?") and the message after ("Hangar pass deleted."), and takes the word from the generated metadata (`rowWords: { one, many }`). A resource that states nothing goes by its name split into words (`HangarPass` is "hangar pass", and several are "hangar passes", the plural the generator names the collection by), the tenant record by the label it declares (`@tenant(label: ...)`), and a view that declares its table (`@rowsOf`) by the table's word. A name that ends in an acronym keeps the acronym's letters where there are several (`PilotID` is "pilot id", and several are "pilot IDs"). State the word where the name is not what people call a row, and the plural where the plural rule misses it. Write the word alone, in the case it has inside a sentence: the screen puts "a", "an" or "this" before it and capitalizes it where it opens a sentence, so a word that opens with an article is refused. Refused on an `@rpc` struct, which lists no rows. |
 | `@typescript` | the declaration of a type used as a field: a struct, or a named type over another type (`type Position json.RawMessage`) | `Name`, or `Name, from: "module"` | Declares the TypeScript type of a Go type whose shape lives outside Go, once, on the type's declaration, and every generated file that carries the type imports `Name` from `module`, spelled verbatim. A table column, a computed field, or an RPC field typed by it is `Name` in its interface, with display type `object` in the metadata. Without `from:`, `Name` must be a TypeScript built-in (`string`, `number`, `boolean`, `unknown`). A plain struct needs no declaration: its interface is derived from its fields (section 12). A type that writes its own JSON (`MarshalJSON` or `UnmarshalJSON`) must declare, since its fields say nothing about the wire, and is refused without it. A type declared over `json.RawMessage`, or over any type with JSON methods, needs no hand-written methods: the generator writes its JSON pair (section 12), so the type is its declaration and this annotation and nothing else; `json.RawMessage` itself is `unknown` without any declaration. A declaration promising anything but `string` on a plain byte slice (`type Token []byte` with no JSON methods) is refused, since the wire carries base64 there. A slice comes from the field (`[]Position` is `Position[]`), never from the declaration; the declaration is read wherever the type is declared, in the application or in a dependency. Two declarations importing one `Name` from different modules are refused, as is `from:` on a built-in and a non-built-in without it. Not valid on a `@resource`, `@virtual`, `@computed`, or `@rpc` struct, which are typed field by field. Example: [Position](../lodestar/pkg/resources/distress_calls.go). |
 | `@attribute` | field of a `@resource` struct (bare form also on a `@virtual` struct and on a field of an `@rpc` or `@computed` struct) | `name[, via: Remote.Segments]` | Declares an attribute binding: the vocabulary name grant conditions reference for this row attribute (ABAC). Bare, the annotated column itself carries the attribute; with `via:`, the binding is a join path leaving through the annotated foreign key — `via:` carries only the remote segments, Go field names on each successive struct, dotted for multi-hop (`via: StationId.Sector`), and every hop must resolve many-to-one through a real foreign key or generation fails. On a virtual resource only the bare form is valid, naming a column the view's projection carries: a fact about the row is a column the view's query selects, whatever join computes it, and a `via:` there is refused with that as the way to the same fact. A view's attribute is a table's from there on: the collection carries it, `access.ValidateRoles` validates a condition's names and literals against it, a grant on the view (the resource's or a field's) may carry a condition that reads it, and so may the Execute grant of a method whose `@target` is the view. Example on a view: [SectorPilot](../lodestar/pkg/virtualresources/sector_pilots.go). On a field of a `@computed` struct the bare form names the row's own Go field: the row comes from the resource's function, so there is no schema for a `via:` path (a fact from elsewhere is a field the function fills), the type is one the library compares in Go (a string, an id, an integer, a float, a bool, a `time.Time` or a `civil.Date`, a pointer to one, or a list of one), and the library judges each row the function yields by reading the field (the `@computed` row). On a list column (an ARRAY: a slice field, never a byte slice) the bare form declares a list attribute, typed by one item: a condition that reads it is judged once for each item of the row's list, the whole condition each time with the item as the attribute's value, and holds only when it holds for every item. So `role != 'Administrator'` over the roles an invitation gives says none of them is Administrator, and `role IN ('Staff', 'Viewer')` that every one is Staff or Viewer. A list with no item, and no list at all, is judged once with no value: no value never permits, and `role IS NULL OR role != 'Administrator'` admits it. The database judges it in one statement (no item fails the condition), on Spanner and on PostgreSQL alike, and it is the rule a request's list field follows. A condition reads one list, on the left of a comparison, as the row holds it: a second list, a list on the right side, the list an update proposes (`new.`) and any list in a Create grant's condition are refused when the roles are deployed, and a list at the end of a `via:` path at generation. Example: the roles of a tenant's invitation (section 22). Every attribute is drawn in the package's generated `zz_gen_bindings.dot`: a `via:` path hop by hop, a bare attribute as a line in its resource's box, pointing at its table when the column is a foreign key (see `@domain`). On a field of an `@rpc` struct the bare form declares a request field a grant's condition may read: the method's Execute grant reads it as `new.<name>`, the word a Create grant uses for the row being written, so a role file can limit what its holder asks for (`new.role != 'Administrator'` on a method that gives a role). The field is a string, an id (`impulse.UUID`), an integer, a float, a bool, a `time.Time` or a `civil.Date`, a pointer to one, or a list of one; a decimal, a database wrapper (`spanner.NullString`) and a struct are refused at generation, since the value is compared as it was decoded. The condition is settled the moment the request is decoded, before any row is looked for: on a method with no `@target` the call is then allowed or refused, in the words a caller with no grant hears, and on a method with a `@target` the part that reads the row goes on to the gate, so one condition may hold both (`fliesElsewhere = false AND new.clearance <= 3`). A request field compares against literals alone: a comparison against `subject`, a subject value or set, `now` or an attribute of the row is refused when the roles are deployed, as is a `new.<name>` the method does not declare. A field left out of the request is its type's empty value, which the condition judges; a nil pointer is no value, and no value never permits. A list is judged once per element and every element has to pass; a list with no element is no value. A method declares one list field this way, and a second is refused at generation. The row's `capabilities=Execute` answer counts a `new.` term as possibly true, since no value is proposed yet, and the permission digest says `conditional`; a dry run of the method (`X-Dry-Run`) answers for a value. Examples: [SetSectorPilotClearance](../lodestar/pkg/rpc/set_sector_pilot_clearance.go), a request field beside a fact of the target row; the generated management's methods that give a role (section 22). Names follow the condition language's identifier rules (`[A-Za-z_][A-Za-z0-9_]*`); `subject`, `now`, and `new` are reserved; a name is declared once per resource, or once per method. |
@@ -92,7 +95,7 @@ type Ship struct { ... }
 | `@deleteToken` | field of an `@rpc` struct | none | Marks the field, named `Token`, that carries the token a delete's question gave. The method's handler asks the question with no read-write transaction open while the field is empty, and hands the token to the method's delete (`resource.DeleteTokenFrom`) once it is not. Called with the token, the method's whole transaction is opened at repeatable read (section 10, "A delete that takes what is under the record"): keep out of such a method a write that decides by reading first. |
 | `@schedule` | `@rpc` struct | the cron expression in quotes, `zone: "<IANA zone>"` (UTC when absent), and `log: onEvent`: `@schedule("30 3 * * *", zone: "America/Denver")` | Declares the method a scheduled route: Cloud Scheduler calls it on the schedule, read in the zone. The expression is five fields separated by single spaces (minute, hour, day of the month, month, day of the week), each a comma list of `*`, a value, or a range, the `*` and the range optionally stepped (`*/15`, `1-5/2`), months and days of the week also by name (`JAN`, `MON`); an expression outside that, a zone the time zone database does not know, and `Local` are generation errors. A scheduled method takes no input: no field, no `@upload`, no `@permissionScope` (a domain scope is a path parameter, and a scheduled method checks no permission), no `@target` or `@transition`, no `@outlet`, `@feature`, `@formerly` or `@suppress`, each refused naming the struct, and it needs `GenerateRouter`. It is served at `POST /_scheduled/<method in kebab case>` behind the scheduler's token check alone, never on an outlet, never in the permission collection or a TypeScript client. `log:` is the method's own request log word (`always`, `onEvent`, `sampled` with `fraction:`, `never`), set ahead of its handler as a route's is (section 8, request logs and traces); a scheduled method's spans follow the front end, so `trace:` is refused here and on its `@rpc`. Section 19. Example: [PruneDroidReports](../lodestar/pkg/rpc/prune_droid_reports.go). |
 | `@file` | field of a `@resource`, `@virtual`, or keyed `@computed` struct (the column holding the store key); or a keyed `@computed` struct | none, `segment`, on a field `name: Field`, `type: Field`, and `log: onEvent`, `trace: off` | A row says which stored object is its file, and the generator serves that file under the row's read route: `GET <read route>/content` answers the bytes with their type, name, size, time, and validator, gated by `Read` on the resource and a `Read` grant on `content`, the route's own field, which the Collection registers with no column behind it (`columns=content` on a read stays a 400; a grant naming it is accepted by `access.ValidateRoles`). On a field, the annotation marks the column holding the store key: `@file` bare serves under `content`, `@file(thumbnail)` under its own segment, and `name:` and `type:` name sibling columns carrying the file's name and media type (a struct may carry several, one per segment). The column's type says which store holds the file: `string` or `*string` is the default store, `resource.Key[S]` or `*resource.Key[S]` the named store `S`, a type the application declares by embedding `resource.Store` (section 13); both are `STRING` columns, and the generated `FileKeys()` names each column with its store. The key column goes off the wire in both directions: never returned on read or list, never accepted on create or update, absent from the TypeScript interface and metadata; a `NOT NULL` key means a row is added by the `@upload` method that stores its file, so `Create` is not registered and the patch handlers refuse a create op naming that way in, while a nullable key leaves `Create` ordinary. On a keyed `@computed` struct, `@file` or `@file(segment)` declares a rendered file: the computed package declares `<Name><Segment>(ctx, key…, qSet *resource.QuerySet[Name], client resource.Client, computedClient *Client) (*resource.Content, error)` beside `Read<Name>`, checked at generation as `Read<Name>`'s callers are, and a nil content is 404. Deleting a row that carries a key, or pointing it at another object, releases the old object: the patch machinery records the key on the transaction and the executor deletes it from the column's store, wired on the resource client (`resource.WithFileStore`, `resource.WithNamedFileStore[S]`), once the commit lands, from every transaction the application runs; one row owns one object, and a row the database deletes by cascade releases nothing (section 13). Under a suppressed read route the declaration serves nothing and still names the key column, so the release and the orphaned-file cleanup see its keys. `log:` and `trace:` are the file route's own request log word and trace setting, as on `@rpc` (section 8, request logs and traces), refused under a suppressed read route, where no route carries them. Refused at generation, naming the struct: a key-less struct, an unknown sibling, two declarations on one segment, a name or type field that is not a `string` or `*string`, a key field that is none of `string`, `*string`, `resource.Key[S]` and `*resource.Key[S]`, a `resource.Key[S]` column without the declaration, the struct-scope form on a table or view, a rendered file under a suppressed read route, and a content function that is missing or has another signature. Examples: [MissionDocument.StoreKey](../lodestar/pkg/resources/mission_documents.go), a stored file; [ExpenseManifest](../lodestar/pkg/computedresources/expense_manifests.go), a rendered one. |
-| `@subjectSet` | user-id field of a `@resource` struct; with a `who:` written, one of the fields the `who:` names | `name, value: Field`, the two optional parts `who: <tests>` and `where: <condition>`, on a global-scoped anchor `domain: Field` or `domain: Field.Path`, and in an application with several auths `auth: <the auth's name>` | Declares subject-side set vocabulary: `subject.<name>` in grant conditions is the set of `value:` values on this table's rows whose annotated column matches the requesting user (`crew IN subject.crews`). The annotation designates the user-id column — no separate marker — and is repeatable per anchor; `value:` names the sibling Go field the set yields, dotted to continue through foreign-key hops with the same many-to-one validation as `via:`; every set is drawn in the package's `zz_gen_bindings.dot`: the requester enters the anchor once naming its sets, a bare set is listed in the anchor's box and points at its table when the column is a foreign key, and a dotted value continues as edges (see `@domain`). **Tenancy:** the rendered subject subquery is tenant-filtered by the anchor resource's own `@domain` binding, so a domain-scoped anchor must declare one — generation rejects it otherwise, because without it `subject.<name>` matches the user's rows from every tenant (a membership held at tenant B would satisfy conditions evaluated at tenant A). A global-scoped anchor is the deliberately shared pattern — a certification earned once applies everywhere — and stays unfiltered. Where a global table's rows still belong to tenants, the set says where a row's tenant is found, `domain:`. Where the row carries its tenant's key itself, `domain:` names that column (`domain: TenantID`), and `zz_gen_bindings.dot` lists it under the set in the anchor's box (`subject.keys domain: TenantId`). Where a row belongs to a tenant through a parent (a person's place in a group, the group being kept in one tenant or in none), it names a foreign key of the row and then the path to the column that holds the tenant's key (`domain: GroupID.DomainID`), validated many-to-one as `via:` is, and drawn in `zz_gen_bindings.dot` as an `@domain` path is, dotted, under the set's name (`crewGroups domain: GroupId ⇒ DomainId`). In a request that has a tenant the set then holds that tenant's rows alone, and a row that names another tenant, or none, is left out; in a request that has no tenant it holds every row. Generation refuses a `domain:` on a domain-scoped anchor (its own `@domain` is the filter), on a `@subjectValue`, on a path that does not start at a foreign key of the row, and on a column or a path's end that is not text. Text is all a column's type says, so where generation knows which column of the table a `domain:` ends on holds its tenant, the end must be that column, and the refusal names it: on a domain-scoped table, the column its bare `@domain` sits on (a table that finds its tenant through `@domain(via: ...)` holds no tenant's key, so the path goes on through that foreign key); on the `@tenant` record, its key; on an auth's groups table, the store's `DomainId`. A global table that is none of these tells generation nothing of a tenant, so there the end is held to text alone, and that the column holds a tenant's key is the author's word. `NewGeneratedCollection` refuses a collection built by hand that gives a set a domain on a domain-scoped resource, or gives one to a subject value, so nothing takes the place of a resource's own tenant filter. Note the anchor's own binding is what counts: tenancy never arrives transitively from a domain-scoped parent table (see `@domain`). **Whose people:** a set describes the people of one auth: its user column holds that auth's people and the set is looked up by their ids, so an engine opened for another auth takes no grant that reads it: one in its role file is refused when the file is loaded (`access.WithDefaultRoles`, `access.ValidateRoles`), one written to a custom role is refused, and one found in the store is left out and reported. An application with one auth need not say, and every set is that auth's. An application with several says which on every set it writes, `auth: crew`, the auth's name as its package names it (`@subjectSet(squadrons, value: SquadronID, auth: crew)`), since nothing in a schema says whose ids a user column holds: a table one auth's staff keep about another auth's people is served to the first and names the second. Generation refuses a set that says none where the application has several auths, naming them, and a name that is no auth of the application; a `@subjectValue` takes none, and the set of a person's groups that the generator declares for an auth names that auth itself, in an application with one auth too. A set follows a person through sets of its own auth alone: generation refuses a `who:` that tests a set labeled for another auth, the set of another auth's groups included, since through that test the set would hold rows for people it does not describe. The generated collection carries the name (`SubjectBindingData.Auth`) and the names of the auths its run knew (`CollectionData.Auths`), which the permission engine holds the name a role file is handed over under to, and the role-file check of an auth looks at that auth's sets and at no other auth's (`access.UnreadSetWarning`; `GeneratedCollection.SubjectSets(auth)`). **Type:** the set's comparison type is derived from the `value:` column (the terminal of a dotted value) exactly as `@attribute`'s is, and a grant may test only an attribute of the same type for membership in it; `access.ValidateRoles` refuses the mismatch at deploy. **The two parts:** a set's definition may say two more things, each in the language grant conditions are written in ([`accesstypes/condition`](../accesstypes/condition), whose package documentation states the grammar of both) over the fields of the same struct, named as Go fields. Both are optional, and a set that writes neither is the set described above and generates as it always has. `who:` says which rows are the requester's: one test or several joined by `OR`, each tying a column of the row to the requester, `Field = subject` or `Field IN subject.<another set>`. Left out, it is the annotated column equal to the requester. `where:` says which of those rows count: a condition over the row's own columns compared to literals and to `now`, with the comparisons, `IN (…)`, `IS NULL`, `AND`, `OR` and `NOT`, judged as every condition is, so a row counts only where it is TRUE. One table then yields a set for each level it records, an expired row drops out at its hour, and a set follows a person through any table that declares a set of its own: `@subjectSet(hangarsRun, value: HangarID, who: UserID = subject OR SquadronID IN subject.squadrons, where: LevelID = 'run' AND (ExpiresAt IS NULL OR ExpiresAt > now))`, written on one line or continued over the comment's next lines. A role file does not change: a grant names the set (`hangar IN subject.hangarsRun`) and nothing of the table behind it. Sets build on sets to any depth, and each keeps its own tenant filter: a set on a tenant-scoped table reads the request's tenant, a set on a global table reads every row unless it writes a `domain:`, whichever of the two names the other, so a table kept outside every tenant answers the same in each. Both parts render inside the one `EXISTS` the set already is, the set a `who:` follows as that set's own `EXISTS` with the row's column where an attribute would stand. With a `who:` written the annotation sits on one of the fields the `who:` names, as every annotation that ties a row to the requester or the tenant sits on the column it reads. **Refused at generation**, naming the struct, the field and the set: a `who:` test that does not tie the row to the requester (a comparison to a literal, `!=`, a negated test, tests joined by `AND`), since a set of everyone's rows is one mistake away without it; a `who:` naming a field the struct does not have or one no condition can compare, comparing a column that is not a string to the requester, or writing one test twice; a `who:` naming a set no `@subjectSet` declares (the message lists the sets declared), a `@subjectValue`, or a set whose value type differs from the tested column's; a `who:` naming a set that describes another auth's people where both sets say whose they are, the generated set of another auth's groups included (the message names both auths and where each is said); sets that build on each other in a loop, a set on itself included, with the loop spelled out; the annotation on a field its `who:` does not name, with the fields it may sit on; a `where:` naming something that is not a field of the struct, or a field no condition can compare; a `where:` literal that does not fit the column it is compared to (a string against a number, a timestamp that is not RFC 3339, a date that is not `YYYY-MM-DD`, `now` against anything but a timestamp); a `where:` value that an enumerated column does not hold (a foreign key into an `@enumerate` table, or a field-scope `@enumerate` naming one), with the values it does hold; and a `where:` that names the requester (`subject`, `subject.<name>`) or a proposed value (`new.`), since the test that ties a row to the requester is the `who:` and a set's rows are read as the database holds them. **Index warning:** generation warns, and never refuses, when no index of the set's table serves the set's lookup, one warning for each column the `who:` names (the annotated column for a set that writes none), each naming the `CREATE INDEX` it wants: the tenant column first where the row carries one, then the column, then the value (section 9). **Strings:** a string literal in a `where:` is written in single quotes and holds any character, a comma or a parenthesis among them; a quote inside it is written twice (`Code = ':)'`, `Note != 'it''s'`). A string that is never closed is refused as an unclosed single quote, at the annotation. Examples: [SquadronMembership](../lodestar/pkg/resources/squadron_memberships.go), a set that writes neither part; [HangarPass](../lodestar/pkg/resources/hangar_passes.go), two sets on one table, each with both. **Impersonation:** the record decides what a person may do, so its generated write refuses the real person behind an impersonated session a row that names them, by the annotated column or a column a `who:` compares to the requester, before the write and after it (section 21, "The rules on who is asking"). |
+| `@subjectSet` | user-id field of a `@resource` struct; with a `who:` written, one of the fields the `who:` names | `name, value: Field`, the two optional parts `who: <tests>` and `where: <condition>`, on a global-scoped anchor `domain: Field` or `domain: Field.Path`, and in an application with several auths `auth: <the auth's name>` | Declares subject-side set vocabulary: `subject.<name>` in grant conditions is the set of `value:` values on this table's rows whose annotated column matches the requesting user (`crew IN subject.crews`). The annotation designates the user-id column — no separate marker — and is repeatable per anchor; `value:` names the sibling Go field the set yields, dotted to continue through foreign-key hops with the same many-to-one validation as `via:`; every set is drawn in the package's `zz_gen_bindings.dot`: the requester enters the anchor once naming its sets, a bare set is listed in the anchor's box and points at its table when the column is a foreign key, and a dotted value continues as edges (see `@domain`). **Tenancy:** the rendered subject subquery is tenant-filtered by the anchor resource's own `@domain` binding, so a domain-scoped anchor must declare one — generation rejects it otherwise, because without it `subject.<name>` matches the user's rows from every tenant (a membership held at tenant B would satisfy conditions evaluated at tenant A). A global-scoped anchor is the deliberately shared pattern — a certification earned once applies everywhere — and stays unfiltered. Where a global table's rows still belong to tenants, the set says where a row's tenant is found, `domain:`. Where the row carries its tenant's key itself, `domain:` names that column (`domain: TenantID`), and `zz_gen_bindings.dot` lists it under the set in the anchor's box (`subject.keys domain: TenantId`). Where a row belongs to a tenant through a parent (a person's place in a group, the group being kept in one tenant or in none), it names a foreign key of the row and then the path to the column that holds the tenant's key (`domain: GroupID.DomainID`), validated many-to-one as `via:` is, and drawn in `zz_gen_bindings.dot` as an `@domain` path is, dotted, under the set's name (`crewGroups domain: GroupId ⇒ DomainId`). In a request that has a tenant the set then holds that tenant's rows alone, and a row that names another tenant, or none, is left out; in a request that has no tenant it holds every row. Generation refuses a `domain:` on a domain-scoped anchor (its own `@domain` is the filter), on a `@subjectValue`, on a path that does not start at a foreign key of the row, and on a column or a path's end that is not text. Text is all a column's type says, so where generation knows which column of the table a `domain:` ends on holds its tenant, the end must be that column, and the refusal names it: on a domain-scoped table, the column its bare `@domain` sits on (a table that finds its tenant through `@domain(via: ...)` holds no tenant's key, so the path goes on through that foreign key); on the `@tenant` record, its key; on an auth's groups table, the store's `DomainId`. A global table that is none of these tells generation nothing of a tenant, so there the end is held to text alone, and that the column holds a tenant's key is the author's word. `NewGeneratedCollection` refuses a collection built by hand that gives a set a domain on a domain-scoped resource, or gives one to a subject value, so nothing takes the place of a resource's own tenant filter. Note the anchor's own binding is what counts: tenancy never arrives transitively from a domain-scoped parent table (see `@domain`). **Whose people:** a set describes the people of one auth: its user column holds that auth's people and the set is looked up by their ids, so an engine opened for another auth takes no grant that reads it: one in its role file is refused when the file is loaded (`access.WithDefaultRoles`, `access.ValidateRoles`), one written to a custom role is refused, and one found in the store is left out and reported. An application with one auth need not say, and every set is that auth's. An application with several says which on every set it writes, `auth: crew`, the auth's name as its package names it (`@subjectSet(squadrons, value: SquadronID, auth: crew)`), since nothing in a schema says whose ids a user column holds: a table one auth's staff keep about another auth's people is served to the first and names the second. Generation refuses a set that says none where the application has several auths, naming them, and a name that is no auth of the application; a `@subjectValue` takes none, and the set of a person's groups that the generator declares for an auth names that auth itself, in an application with one auth too. A set follows a person through sets of its own auth alone: generation refuses a `who:` that tests a set labeled for another auth, the set of another auth's groups included, since through that test the set would hold rows for people it does not describe. The generated collection carries the name (`SubjectBindingData.Auth`) and the names of the auths its run knew (`CollectionData.Auths`), which the permission engine holds the name a role file is handed over under to, and the role-file check of an auth looks at that auth's sets and at no other auth's (`access.UnreadSetWarning`; `GeneratedCollection.SubjectSets(auth)`). **Type:** the set's comparison type is derived from the `value:` column (the terminal of a dotted value) exactly as `@attribute`'s is, and a grant may test only an attribute of the same type for membership in it; `access.ValidateRoles` refuses the mismatch at deploy. **The two parts:** a set's definition may say two more things, each in the language grant conditions are written in ([`accesstypes/condition`](../accesstypes/condition), whose package documentation states the grammar of both) over the fields of the same struct, named as Go fields. Both are optional, and a set that writes neither is the set described above and generates as it always has. `who:` says which rows are the requester's: one test or several joined by `OR`, each tying a column of the row to the requester, `Field = subject` or `Field IN subject.<another set>`. Left out, it is the annotated column equal to the requester. `where:` says which of those rows count: a condition over the row's own columns compared to literals and to `now`, with the comparisons, `IN (…)`, `IS NULL`, `AND`, `OR` and `NOT`, judged as every condition is, so a row counts only where it is TRUE. One table then yields a set for each level it records, an expired row drops out at its hour, and a set follows a person through any table that declares a set of its own: `@subjectSet(hangarsRun, value: HangarID, who: UserID = subject OR SquadronID IN subject.squadrons, where: LevelID = 'run' AND (ExpiresAt IS NULL OR ExpiresAt > now))`, written on one line or continued over the comment's next lines. A role file does not change: a grant names the set (`hangar IN subject.hangarsRun`) and nothing of the table behind it. Sets build on sets to any depth, and each keeps its own tenant filter: a set on a tenant-scoped table reads the request's tenant, a set on a global table reads every row unless it writes a `domain:`, whichever of the two names the other, so a table kept outside every tenant answers the same in each. Both parts render inside the one `EXISTS` the set already is, the set a `who:` follows as that set's own `EXISTS` with the row's column where an attribute would stand. With a `who:` written the annotation sits on one of the fields the `who:` names, as every annotation that ties a row to the requester or the tenant sits on the column it reads. **Refused at generation**, naming the struct, the field and the set: a `who:` test that does not tie the row to the requester (a comparison to a literal, `!=`, a negated test, tests joined by `AND`), since a set of everyone's rows is one mistake away without it; a `who:` naming a field the struct does not have or one no condition can compare, comparing a column that is not a string to the requester, or writing one test twice; a `who:` naming a set no `@subjectSet` declares (the message lists the sets declared, the set of a person's groups of each auth the program declares among them), a `@subjectValue`, or a set whose value type differs from the tested column's; a `who:` naming a set that describes another auth's people where both sets say whose they are, the generated set of another auth's groups included (the message names both auths and where each is said); sets that build on each other in a loop, a set on itself included, with the loop spelled out; the annotation on a field its `who:` does not name, with the fields it may sit on; a `where:` naming something that is not a field of the struct, or a field no condition can compare; a `where:` literal that does not fit the column it is compared to (a string against a number, a timestamp that is not RFC 3339, a date that is not `YYYY-MM-DD`, `now` against anything but a timestamp); a `where:` value that an enumerated column does not hold (a foreign key into an `@enumerate` table, or a field-scope `@enumerate` naming one), with the values it does hold; and a `where:` that names the requester (`subject`, `subject.<name>`) or a proposed value (`new.`), since the test that ties a row to the requester is the `who:` and a set's rows are read as the database holds them. **Index warning:** generation warns, and never refuses, when no index of the set's table serves the set's lookup, one warning for each column the `who:` names (the annotated column for a set that writes none), each naming the `CREATE INDEX` it wants: the tenant column first where the row carries one, then the column, then the value (section 9). **Strings:** a string literal in a `where:` is written in single quotes and holds any character, a comma or a parenthesis among them; a quote inside it is written twice (`Code = ':)'`, `Note != 'it''s'`). A string that is never closed is refused as an unclosed single quote, at the annotation. Examples: [SquadronMembership](../lodestar/pkg/resources/squadron_memberships.go), a set that writes neither part; [HangarPass](../lodestar/pkg/resources/hangar_passes.go), two sets on one table, each with both. **Impersonation:** the record decides what a person may do, so its generated write refuses the real person behind an impersonated session a row that names them, by the annotated column or a column a `who:` compares to the requester, before the write and after it (section 21, "The rules on who is asking"). |
 | `@subjectValue` | user-id field of a `@resource` struct | `name, value: Field` | Declares subject-side scalar vocabulary for threshold comparisons (`amount <= subject.approvalLimit`). Same grammar — and the same tenancy rule, and the same place in `zz_gen_bindings.dot` — as `@subjectSet`, valid only where the annotated user-id column is the whole key of a unique index, the single-column primary key included, so the database enforces exactly one row per user; a column of a composite key or composite unique index does not qualify. It takes neither `who:` nor `where:`, the parts of a `@subjectSet`: its one row is the requester's by the unique column, and generation refuses either on it. **Type:** the value's comparison type is derived from the `value:` column as `@attribute`'s is, and a grant may compare it only against an attribute of the same type (`now` only against a timestamp-typed value); `access.ValidateRoles` refuses the mismatch at deploy. **Impersonation:** as for a `@subjectSet`, the record's generated write refuses the real person behind an impersonated session the row that names them (section 21, "The rules on who is asking"). |
 | `@manualAddResource` | `accesstypes.Resource` constant of the resources package | `permission[, scope]` | Registers the permission on the resource in the generated Collection for a hand-written route with no generated handler. Repeatable. Scope is `global` or `domain`; omitted means the global default. An `@outlet` annotation on the same constant names the outlets the hand-written route is mounted under, so an outlet-filtered TypeScript target (`ForOutlet`) carries the registration only when it names that outlet; omitted means the default outlet. The constant's value is the resource name and must not contain `:` (reserved for access-defined markers like `accesstypes.GlobalResource`); generation rejects it. The registration reaches the TypeScript constants like a generated one: an `Execute` registration joins `Methods`, any other permission joins `Resources`. A name is registered in one scope: generation refuses a name registered for the whole application and for a tenant, and `resource.NewGeneratedCollection` refuses the same in collection data built by hand. The name holds no dot, which separates a resource from one of its fields: a registration under a name with a dot is refused. The annotation is read from the comment of the constant it stands above: one in the comment above a `const ( ... )` group is refused, with where to write it. The constant's type is `accesstypes.Resource` or an alias of it (`type Name = accesstypes.Resource`): generation refuses the annotation on a constant of any other type, a type declared over `accesstypes.Resource` (`type Name accesstypes.Resource`) and an untyped string among them, with the type to give it. The annotation stands directly above its constant: generation refuses it in a comment that is no constant's (one a blank line parts from the constant below it). On a constant declared in another package, or in a comment there that is no declaration's, it is read by nothing, and `impulse check` reports it (`constant-annotations`). |
 | `@class` | `@rpc` struct; `accesstypes.Resource` constant carrying `@manualAddResource(Execute)` | comma list of class names, `credential`, `access` | Marks the action with the classes it carries, which a permission mask refers to: the mask of an impersonated session that refuses a class (`accesstypes.RefuseClass`) refuses every action that carries it, the ones declared after the mask was written among them, so nobody keeps a list of actions in step with the application (section 6). Repeatable, and a list and repeated annotations mean the same. A class is named by a lowercase letter, then lowercase letters, digits and underscores (`money_movement`); the library names two, which its generated identity methods carry (section 21): `credential` (`accesstypes.ClassCredential`), on the methods that change how a person signs in (a new password required, a password removed, a reset link sent, a sign-in identity unlinked, a username or an address changed), and `access` (`accesstypes.ClassAccess`), on the methods that give or take away what someone may do (a role given or removed, a group and who is in it and what it holds, an invitation, and what a sign-in method or a tenant's directory gives everyone who arrives through it; an account disabled, enabled or deleted carries neither class, section 21). An application marks its own actions with either or with a class it names. The generated Collection carries each action's classes (`CollectionResource.Classes`, read back with `ActionClasses`), which is where the masked check reads them, and the collection file declares a constant for each class in use (`ClassCredential`, `ClassAccess`, `ClassMoneyMovement`), so a mask is written against a name the compiler knows and one that names a class no action carries any more does not compile. A registration declared with `WithManualResources` carries its classes in `ManualRegistration.Classes`. A class is an action's alone, a name that registers Execute and nothing else. **Refused at generation:** a name no class may carry, a class named twice on one action, the annotation on a `@resource`, `@virtual` or `@computed` struct (the annotation marks an action; a record's writes are given the class `access` by the generator alone, where the record decides what a person may do, and a mask holds a session off any other record by naming it, `accesstypes.RefuseWrites`), the annotation on a constant that registers nothing, the annotation beside a registration of a permission other than Execute, on a constant or in `ManualRegistration.Classes` (`constant "LedgerRows": @class(sensitive) marks an action, and the registration is of List, which is no action's permission: a class is carried by a registration of Execute alone. …`), a name that carries a class and registers another permission beside Execute (`"ResetLogin" carries the class credential and registers Update beside Execute: …`; the collection refuses the same when the application starts, so a collection file written before the rule is not served), the annotation on a method that registers no action (its handler suppressed with `@suppress`, or a generation that writes no routes: the class rides the registration, so it goes on the constant that registers the action by hand, and is never dropped without a word), and two classes whose constants would share a name. A name registered twice, by a method and by hand, carries the classes of both. Example: [ScrapShip](../lodestar/pkg/rpc/scrap_ship.go). |
@@ -103,7 +106,7 @@ type Ship struct { ... }
 | `@directoryOnly` | field of the `@tenant` record, a `bool` column | none | The tenant's people enter through its directory only: a tenant whose flag is true admits a sign-in through its own directory and nothing else, so a password, a personal account and a sign-in through another organization's directory do not reach it. Two people are not held to it: a super administrator, and an administrator of the tenant itself, who enters with a password and a second factor so that a tenant whose directory is broken can be mended from inside (section 16, "Directory only"). The flag restricts that tenant's own door alone: a tenant whose flag is false admits everyone it seats, however they signed in, and a person the flag keeps out of one tenant still enters every other tenant that seats them. The flag is half of what the tenant record declares about who may enter a tenant (section 16); the other half is the directories record (`@tenantDirectory`), which the flag needs, since a tenant whose people enter through its directory only needs a directory to enter through, and the directory of such a tenant is not removed until the flag is turned off. The switch is the tenant's own: the generator writes two methods in the tenant's scope, `Make<Record>DirectoryOnly` and `End<Record>DirectoryOnly`, which the tenant's administrator runs under an Execute grant on each; turning the flag on is held to three rules (the tenant has its directory, the caller is signed in through it, and the caller has a password where their auth has passwords; section 16, "Directory only"). The record's own write paths, which are global, show the flag and never write it: the field is output only on the wire, at create and at update, and the record's change events are the audit. The generated create-your-tenant route leaves it out of its body: a new tenant declares nothing, and takes its creator's directory only where the application holds a person to one tenant. Refused on a resource that is not the tenant record, on a column that is not a `bool`, and on a second column. Example: [Sector](../lodestar/pkg/resources/sectors.go). |
 | `@tenantDisabled` | field of the `@tenant` record, a `bool` column | none | The tenant is disabled: its people are shut out while its records stay. No session enters a tenant whose column is true but a super administrator's: its own administrators, a person who came through its directory and a holder of a role in every tenant hold nothing in it from their next request, and a person whose every tenant is disabled is answered at sign-in as a member of no tenant is. The field is an ordinary field of the record, so the role file says who disables a tenant and who enables it, and enabling gives everyone back what they held. Every tenant record carries the column (generation fails without it); the generated roster and the sign-in's reader read it, and the record's generated delete refuses a tenant that is not disabled. Section 16, "A disabled tenant". |
 | `@tenantName` | field of the `@tenant` record, a `string` or `*string` column | none | The tenant's name as its people know it. The generated `New<Record>Roster` reads the column beside the key (`resource.WithTenantNames`), and the generated `UserDomains` handler names each tenant of the session's tenant list from the roster (`resource.WithDomainNames`), so a tenant's own people see its name in the place switcher without holding Read on the record, a global resource; without it the list names each tenant by its key. The generated browser metadata names the column on the record (`nameField`), so a picker over the tenant record lists tenants by name. The generated lists of an Auth's management point the key of the tenant a role or an invitation is in, and of the tenant that manages an account, to the record, so the people pages show, sort and filter by the tenant's name, where every outlet that serves the Auth's management (its own, and each that declares `Manages` on it) serves the tenant record; where one does not, the lists carry no name and the pages name a tenant from the reader's own list of tenants. Refused on a resource that is not the tenant record, on a column that is not a string, and on a second column. Example: [Sector](../lodestar/pkg/resources/sectors.go). |
-| `@name` | field of a `@resource` or `@virtual` struct, a `string` or `*string` | none | The field the resource's rows are known by. Beside every id field that points to one of its rows, by a foreign key or a field-scope `@enumerate`, the generator adds a name field for the name of that row, spelled as the id field with a trailing `Id` dropped, then `Name` (`SquadronID` gives `SquadronName`, `squadronName` on the wire): read-only and stored nowhere, with no column and no schema change. It is declared on the list's and the row's request types marked `nameof:"<the id field>"`, in the resource's generated `NameFields()` with the table and columns the name is looked up in, on the TypeScript row type and its field-name constants (among the PII names where the pointed-to name is `pii`), and in the metadata's `nameFields`. A name field is no column of the resource: the statement looks it up by the id, in one scalar subquery held to the request's tenant where the pointed-to row belongs to one (by its tenant column, or by the way it reaches its tenant through other tables), so a row of another tenant gives no name, and neither does a row whose id is masked. Reading a name takes two grants: the request's own grant on the id field, and the List grant on the pointed-to resource's name field, asked in the request's tenant where the pointed-to resource belongs to a tenant and globally where it does not. An enumeration table's names take the first alone. Where the second is held under a condition, a row gives the name only where the condition holds for the row it points to. A request may name a name field in `columns`, and a request that names no columns is given the name beside every id it returns, less the names the person may not read; a row carries the name under its wire name and leaves it out where there is none. A person without the second grant who names the field in `columns` or `sort` is refused in the words of any field they may not read ("You may not sort or filter hangar passes by the squadron name here."), and a declared `@order` by a name they may not read orders their list as if no row had that name. So does a row whose id they may not read: under a declared `@order` by the name it sorts as a row with no name. `sort` and `@order` may name one, which orders the list by the names, the key breaking ties, and pages by them; no index serves such an order. `@order` naming a name the generator adds no field for is refused, saying to declare the pointed-to resource's `@name`. A list's `filter` may name a name field where the id beside it is filterable and the name is filterable where it lives (the pointed-to name field is indexed, `allow_filter` or carries a search fact; an enumeration table's `Description` always): `squadronName:contains:red` is written `SquadronId IN (SELECT Id FROM Squadrons WHERE …)`, held to the request's tenant and to the condition the name's grant is held under, so the pointed-to table's own index or search index answers it. The name counts as the filter's indexed field only where the id and the pointed-to name are both indexed, and it answers the text matches only where the id is indexed and the pointed-to name carries a search fact. A filter by a name tests the name the row shows: a row that shows no name (no id, a masked id, a row of another tenant, a row the name's grant does not cover) matches `isnull` and nothing else. It takes the same two grants as showing the name, and a person without the second is refused as for `sort`. A name is filtered by in the request's body where the pointed-to name is `pii`, and never joins the search box. The row's own request type carries no filter tag for it; a name field with none is refused as not filterable. The entry in the metadata's `nameFields` states the same with a field's `filterable` and `search`. A name whose pointed-to resource, or whose name field there, stands behind a feature flag that is off is unknown to a request, as a name beside a hidden id is. A column or field that begins with `zzName`, the prefix a statement selects the names under, is refused, saying to rename it. A resource that marks no name is not refused: a field pointing to it gets no name field and stays an ordinary field showing its stored value. The tenant record is known by its `@tenantName` and an enumeration table by its `Description` column; neither needs `@name`. No name field is added for the name of a tenant's row on a list asked outside one tenant (a global resource's, and both lists of a resource declared `@listAcrossTenants`), where the pointed-to resource is a `@computed` resource, or beside a field called `Id` alone. A resource written by hand whose `NameFields()` describes the name of a tenant's row is refused when its list across tenants is decoded, saying to take the name out. Refused on a field that is not a string, on a second field, on a field the resource never returns (a `conditions:"secret"` or `conditions:"input_only"` field, or a `@file` store key: a row's name is shown to everyone who may read the resource's names), on the tenant record (write `@tenantName`), on an enumeration table's struct and on a `@computed` resource; and a name field that would take the name of a field the struct declares, or of another name field, is refused, naming the field to remove or rename. Where the pointed-to resource is a view, the name is read from the view's query, written into the statement where a table's name would be, with the view's parameters; the generated handlers hand every view that declares a name to their decoders (`WithNameViews`). A view may give its names through a lighter query than the one its rows are read from, a `NameSubquery()` method beside `Subquery()` whose query gives the view's key, its name and, where it belongs to a tenant, its tenant column, under the view's own column names, one row for each row of the view; the statement reads the name from it, except where the person holds the name's grant under a condition, which reads the view's own fields and so the view's whole query. The library's list of a tenant's people gives its names so. A statement writes the query a name is read from once to read the name (a name the list is ordered by is one column of the statement's FROM, which its select list, its order and its cursor name) and once more for each condition of the filter on the name; Spanner refuses a statement of more than twenty joins, the queries written into it counted. Such a view's query opens with no WITH clause. A name read from a view answers the text matches where the view's name field carries a search fact (`search:"Table.Column"`, the view projecting that column's token column), as a name read from a table does. A view a name is read from gives one row for each key, in one tenant where it belongs to a tenant, as a table's key does: the name of a key it gives twice cannot be read. The metadata names the field (`nameField`), and a form's picker over the resource shows and lists its rows by it. Example: [the fixture](../generation/testdata/namefixture/fixture.go). |
+| `@name` | field of a `@resource` or `@virtual` struct, a `string` or `*string` | none | The field the resource's rows are known by. Beside every id field that points to one of its rows, by a foreign key or a field-scope `@enumerate`, the generator adds a name field for the name of that row, spelled as the id field with a trailing `Id` dropped, then `Name` (`SquadronID` gives `SquadronName`, `squadronName` on the wire): read-only and stored nowhere, with no column and no schema change. It is declared on the list's and the row's request types marked `nameof:"<the id field>"`, in the resource's generated `NameFields()` with the table and columns the name is looked up in, on the TypeScript row type and its field-name constants (among the PII names where the pointed-to name is `pii`), and in the metadata's `nameFields`. A name field is no column of the resource: the statement looks it up by the id, in one scalar subquery held to the request's tenant where the pointed-to row belongs to one (by its tenant column, or by the way it reaches its tenant through other tables), so a row of another tenant gives no name, and neither does a row whose id is masked. Reading a name takes two grants: the request's own grant on the id field, and the List grant on the pointed-to resource's name field, asked in the request's tenant where the pointed-to resource belongs to a tenant and globally where it does not. An enumeration table's names take the first alone. Where the second is held under a condition, a row gives the name only where the condition holds for the row it points to. A request may name a name field in `columns`, and a request that names no columns is given the name beside every id it returns, less the names the person may not read; a row carries the name under its wire name and leaves it out where there is none. A person without the second grant who names the field in `columns` or `sort` is refused in the words of any field they may not read ("You may not sort or filter hangar passes by the squadron name here."), and a declared `@order` by a name they may not read orders their list as if no row had that name. So does a row whose id they may not read: under a declared `@order` by the name it sorts as a row with no name. `sort` and `@order` may name one, which orders the list by the names, the key breaking ties, and pages by them; no index serves such an order. `@order` naming a name the generator adds no field for is refused, saying to declare the pointed-to resource's `@name`. A list's `filter` may name a name field where the id beside it is filterable and the name is filterable where it lives (the pointed-to name field is indexed, `allow_filter` or carries a search fact; an enumeration table's `Description` always): `squadronName:contains:red` is written `SquadronId IN (SELECT Id FROM Squadrons WHERE …)`, held to the request's tenant and to the condition the name's grant is held under, so the pointed-to table's own index or search index answers it. The name counts as the filter's indexed field only where the id and the pointed-to name are both indexed, and it answers the text matches only where the id is indexed and the pointed-to name carries a search fact. A filter by a name tests the name the row shows: a row that shows no name (no id, a masked id, a row of another tenant, a row the name's grant does not cover) matches `isnull` and nothing else. It takes the same two grants as showing the name, and a person without the second is refused as for `sort`. A name is filtered by in the request's body where the pointed-to name is `pii`, and never joins the search box. The row's own request type carries no filter tag for it; a name field with none is refused as not filterable. The entry in the metadata's `nameFields` states the same with a field's `filterable` and `search`. A name whose pointed-to resource, or whose name field there, stands behind a feature flag that is off is unknown to a request, as a name beside a hidden id is. A column or field that begins with `zzName`, the prefix a statement selects the names under, is refused, saying to rename it. A resource that marks no name is not refused: a field pointing to it gets no name field and stays an ordinary field showing its stored value. The tenant record is known by its `@tenantName` and an enumeration table by its `Description` column; neither needs `@name`. No name field is added for the name of a tenant's row on a list asked outside one tenant (a global resource's, and both lists of a resource declared `@listAcrossTenants`), where the pointed-to resource is a `@computed` resource, or beside a field called `Id` alone. A resource written by hand whose `NameFields()` describes the name of a tenant's row is refused when its list across tenants is decoded, saying to take the name out. Refused on a field that is not a string, on a second field, on a field the resource never returns (a `conditions:"secret"` or `conditions:"input_only"` field, or a `@file` store key: a row's name is shown to everyone who may read the resource's names), on the tenant record (write `@tenantName`), on an enumeration table's struct and on a `@computed` resource; and a name field that would take the name of a field the struct declares, or of another name field, is refused, naming the field to remove or rename. Where the pointed-to resource is a view, the name is read from the view's query, written into the statement where a table's name would be, with the view's parameters; the generated handlers hand every view that declares a name to their decoders (`WithNameViews`). A view may give its names through a lighter query than the one its rows are read from, a `NameSubquery()` method beside `Subquery()` whose query gives the view's key, its name and, where it belongs to a tenant, its tenant column, under the view's own column names, one row for each row of the view; the statement reads the name from it, except where the person holds the name's grant under a condition, which reads the view's own fields and so the view's whole query. The library's list of a tenant's people gives its names so. A list may show, sort by and filter on as many people's names as it has room for: each costs one join. A statement writes the query a name is read from once to read the name (a name the list is ordered by is one column of the statement's FROM, which its select list, its order and its cursor name) and once more for each condition of the filter on the name; Spanner refuses a statement of more than twenty joins, the queries written into it counted. Such a view's query opens with no WITH clause. A name read from a view answers the text matches where the view's name field carries a search fact (`search:"Table.Column"`, the view projecting that column's token column), as a name read from a table does. A view a name is read from gives one row for each key, in one tenant where it belongs to a tenant, as a table's key does: the name of a key it gives twice cannot be read. The metadata names the field (`nameField`), and a form's picker over the resource shows and lists its rows by it. Example: [the fixture](../generation/testdata/namefixture/fixture.go). |
 | `@roleOf` | field of a `@resource`, `@virtual` or `@computed` struct, a `string`, a `*string` or a `[]string` | the auth whose roles the field holds, by its name: `@roleOf(Staff)` | The field holds the name of a role of that auth. The generated metadata lists the roles the field may hold (`roles`): the roles the auth's role file defines, a tenant's roles alone on a tenant-scoped resource, and on every other resource the Super Administrator role too. A list writes the field in words, "Night shift lead" for `NightShiftLead`, as the server's sentences name a role; the column's filter offers those roles to pick, in words, and sends the stored name. A picker over a list whose field carries it writes that field in words. A role made at run time (`access.UserManager.AddRole`) is written in words too, and the filter offers it where a row of the list holds it: the table asks the list which roles it holds beyond these. On a list field each item is a role's name; where a line of text follows the name after a space (where the role is held), the name is written in words and the rest as it is. The role file is thereby one of the generator's inputs: after a role is added to the file, renamed or removed, `go generate ./...` writes the lists again, and `impulse check`'s `regen` refuses generated files that are behind the file. |
 | `@tenantDirectory` | `@resource` struct, `@permissionScope(domain)` | none | The struct is the directories record: the tenant-scoped table that holds each tenant's directory, the organization its people sign in through, as the sign-in method (`@directoryMethod`) and the connection (`@directoryConnection`). A tenant has one directory and a directory belongs to one tenant: the generator refuses a record whose table has no unique index on the tenant column alone, or none on the method and the connection together, naming the index to add, and the generated write paths refuse first, each with a sentence the person can act on (`resource.TenantDirectoryRules`, section 16). Nobody types a directory in: the method and the connection are output-only, the tenant's generated method `Take<Record>Directory` sets both from the directory the caller is signed in through, after a statement that the caller is authorized to act for the organization, and refuses a session that came by password or with a personal account (any Google account, a Microsoft personal account); the record's own generated create is refused, naming that method, and its generated delete is refused while the tenant is directory only. The record's key is an id its create generates. Its tenant is the bare `@domain` column, the tenant's key on the row itself, so a tenant's administrator takes its own directory under an Execute grant on `Take<Record>Directory` and removes it under the record's Delete grant, and the record's change events are the audit. With it the generated `New<Record>Roster` reads what each tenant declares beside its key (`resource.WithTenantDeclarations`), `New<Record>DeclarationReader` reads one tenant's declaration in the sign-in's transaction for `signin.TenantPolicy` (a package that declares no directories record and makes the tenant record's rows itself is given the reader too, one that answers nothing for every tenant: "No directories", section 16), the record's write paths reload the roster after their commit and signal the tenants kind as the tenant record's do, and the generator emits `Set<Record>Directory`, the one step that sets a tenant's directory from a sign-in, which the create-your-tenant route calls with the directory its creator came through where the application holds a person to one tenant. Refused on a global resource, on the tenant record itself, on a second struct, with a join-path `@domain`, without either column, with a key that is not a generated id, and without either unique index. Example: [SectorDirectory](../lodestar/pkg/resources/sector_directories.go). |
 | `@directoryMethod` | field of the `@tenantDirectory` record, a `string` column | none | The column holds the sign-in method a directory is reached through, as `sessioninfo.AuthMethod` spells it: `google`, `azure`, `workos` or `oidc` (an organization's own OpenID Connect provider, named by its registration's connection). The column is output-only: the generated create sets it from the caller's session, and no request writes it. Refused off the directories record, on a column that is not a string, and on a second column. Example: [SectorDirectory](../lodestar/pkg/resources/sector_directories.go). |
@@ -139,14 +142,14 @@ the key a change record is filed under. A view's key is in the order its struct 
 
 | Tag | Where | Effect |
 | --- | --- | --- |
-| `spanner:"ColumnName"` | every field of `@resource`/`@virtual` structs | Maps the field to its Spanner column. Required — a missing tag or unknown column is a generation error, and field nullability must match the column's: a pointer or a Null wrapper on a nullable column, a plain value on a NOT NULL one. A slice-typed field follows the column's nullability, since a Go slice has one form: the Spanner client reads NULL into a nil slice and writes nil as NULL, so `[]byte` types a nullable `BYTES` column and a NOT NULL one alike, as `[]T` does an `ARRAY<T>` (section 12, nullable slices). A pointer to a slice is refused. |
+| `spanner:"ColumnName"` | every field of `@resource`/`@virtual` structs | Maps the field to its Spanner column. Required — a missing tag or unknown column is a generation error, and field nullability must match the column's: a pointer or a Null wrapper on a nullable column, a plain value on a NOT NULL one. A slice-typed field follows the column's nullability, since a Go slice has one form: the Spanner client reads NULL into a nil slice and writes nil as NULL, so `[]byte` types a nullable `BYTES` column and a NOT NULL one alike, as `[]T` does an `ARRAY<T>` (section 12, nullable slices). A pointer to a slice is refused, and so is a type the Spanner client cannot read: an integer type other than `int64`, and a pointer to a named type (section 12, types the client cannot read). |
 | `conditions:"…"` | resource fields | Comma-separated list of field conditions, see below. Values match exactly (no spaces); a value the generator does not recognize is refused, with the nearest recognized one suggested. |
 | `default_create_fn:"pkg.Func"` | resource fields | The generated create path calls the referenced function to populate the field when the request doesn't supply it. A field with a default function is not treated as required. |
 | `output_only_update_fn:"pkg.Func"` | resource fields | The generated update path sets the field by calling the referenced function on **every** update; implies output-only. This is the *mechanical enforcement stamp* — a field whose meaning is "this row was updated", like `UpdatedAt`. A timestamp with domain meaning (a "last serviced" written by one business transition) is not an update function: it is an explicit update in the code that owns the business event — see [Ship.LastRefitAt](../lodestar/pkg/resources/ships.go). Declaring an update function on any field also gives the resource a generated `New<Resource>Touch(keys…)`: an update carried entirely by the update functions, running the full update pipeline (permission check, stamps, write conditions, change events) with no caller-set fields — the only way to express "bump the row" (an update patch with no fields set is a silent no-op). Example: [Ship.UpdatedAt](../lodestar/pkg/resources/ships.go) using `resource.CommitTimestampPtr`. |
 | `allow_filter:"true"` | resource fields | Permits `filter` expressions on a field that isn't indexed (indexed fields are filterable automatically). Copied through to the generated request structs. On a table or view the filter must also touch an indexed field, which the database parse enforces: once one index has narrowed the rows a second is rarely used, and indexes are a scarce commodity on Spanner, so `allow_filter` conserves them. On a resource with a bare `@domain` column the tenant predicate is not that indexed field: it is the baseline every unfiltered page pays, and the rule asks the filter to narrow below it. The TypeScript field metadata says so: `filterable: 'withIndexed'` on a table or view field, `'always'` on a computed resource's, whose List function filters in memory. Refused on a list field (a slice, an array, or a named type over one; a byte slice is one value) on every kind of struct, since Spanner has no array equality and a computed resource's evaluator compares single values: `Ship.CargoBays: allow_filter on a list field; a filter compares single values`. |
 | `index:"true"` | `@virtual` struct fields only | Declares the field indexed (filterable/sortable). Rejected on table-backed resources, which get index information from the schema. Refused on a list field: no index serves an `ARRAY` column. |
 | `uniqueindex:"true"` | `@virtual` struct fields only | As `index`, and marks the index unique. Refused on a list field, as `index` is. |
-| `search:"Table.Column"` | `@virtual` struct fields only | Names the table column whose search fact the field carries (section 4): the view's SQL projects that column's token column under its own name, and the field answers the matches and joins the box as the table's field does. The generator cannot read a view's projection, so the author states it, as `index` is stated; the fact itself is read off the schema, and a value that is not `Table.Column`, a table or column the schema does not have, or a column with no search fact is refused naming it. On a table-backed struct the tag is refused: the schema states the facts. Example: [ClientRoster.Name](../lodestar/pkg/virtualresources/client_rosters.go). |
+| `search:"Table.Column"` | `@virtual` struct fields only | Names the table column whose search fact the field carries (section 4): the view's SQL projects that column's token column, and its stored lowercased column where it has one (the prefix fact), each under its own name, and the field answers the matches and joins the box as the table's field does. The generator cannot read a view's projection, so the author states it, as `index` is stated; the fact itself is read off the schema, and a value that is not `Table.Column`, a table or column the schema does not have, or a column with no search fact is refused naming it. On a table-backed struct the tag is refused: the schema states the facts. Example: [ClientRoster.Name](../lodestar/pkg/virtualresources/client_rosters.go). |
 | `masking:"positional"` | `@resource` and `@virtual` struct fields | The field's masked cells stay hidden on the wire, but a list orders and filters on the real column, so the page comes off the index and a reader can tell where the hidden values fall. Every untagged field conceals: a sort or filter on it runs over `CASE WHEN <condition> THEN column END` (section 4), which hides where the masked values fall and which no index serves, so a page sorted or filtered by it sorts the tenant's whole partition. Declare `positional` on a field whose rank is not sensitive (a deadline; a fee's rank is) and that a list pays for: named in `@order`, indexed, or `allow_filter`. `masking:"concealing"` is accepted and says the default; another value is refused with the nearest one suggested. Refused as a contradiction on a primary key (keys are exempt from masking), on a field no query sorts or filters by with an index behind it (neither indexed, nor `allow_filter`, nor named in `@order`: there is no index to restore and the rank would be disclosed for nothing), and on `@computed` and `@rpc` structs (a computed list sorts and filters only by fields granted unconditionally or under the list's own condition, so no masked cell meets a sort or a filter there, and a method is never listed). Copied through to the generated list and read request structs and surfaced in the TypeScript field metadata as `masking: 'positional'`. Role validation (`access.ValidateRoles`, and `access.Client.CheckPolicy` at a deploy) warns where a role's conditional grant lands on a concealing field the resource orders by or admits as a sort or filter key and the role's other grants leave the `CASE` standing; the warning names the field, the cost, and the three ways out (grant the field unconditionally, tag it positional, accept the cost for a table that never pages at volume). Example: [Mission.Deadline](../lodestar/pkg/resources/missions.go). |
 
 Values recognized in a `conditions` tag:
@@ -346,7 +349,8 @@ sits directly after the tenant column in one on a bare-`@domain` resource, gives
 field a case-folded `startswith` (`STARTS_WITH(col_lower, @term)`, the term lowercased by
 the server) and nothing else; it never joins the box, so a table serves its box from one
 index. A view's author names the table column a field carries with `search:"Table.Column"`
-(section 2) and projects the token column under its own name; a computed resource's
+(section 2) and projects the token column, and the lowercased column where the column has
+the prefix fact, each under its own name; a computed resource's
 `allow_filter` text fields answer all three matches and the box in memory. A field with
 a search fact is filterable through its matches without `index` or `allow_filter`, and a
 match through the search index, or through the index the lowercased column leads, is the
@@ -383,7 +387,7 @@ list's own rows, as its sort and filter fields do. On Spanner a box whose fields
 search index renders inline; a box whose fields span several search indexes (a view
 projecting two tables' token columns) or whose resource declares `@searchAlso` branches
 reads the resource through one key set per term, a `UNION DISTINCT` of the matching keys
-from each index and each child, joined on the key and apply-joined into the resource,
+from each index and each child, joined on the key and joined to the resource by its key,
 since the service refuses an `OR` touching two search indexes in one query block; such a
 box joins the rest of the filter with `,` alone (a box under `|` is a 400 naming the
 rule), and the statement names the query optimizer version the search functions need in
@@ -1943,14 +1947,27 @@ with nothing gone where it cannot be made whole:
   a row is deleted before the row it is under. A row that two levels find, with a level
   between them that does not find it, is counted at both, and the question's count comes
   out high by it.
-- A remove is filled to Spanner's 80,000 mutations by what each row costs as the service
-  counts it: one for the delete and one for each index of the row's table; for a kind that
-  keeps a change history, one more for each column its change record sets (eleven for a
-  person in a session); for an update the library makes in a delete (an invitation
-  withdrawn, a session ended), one for each column of the key, one for each column written,
-  and for each index that holds a written column two where the column is in its key and one
-  and its stored columns otherwise. A row with an empty optional column costs less than its
-  count, never more.
+- A remove is filled to 79,200 mutations (`resource.DeleteRemoveSize`) by what each row
+  costs as the service counts it: one for the delete and one for each index of the row's
+  table; for a kind that keeps a change history, one more for each column its change record
+  sets (eleven for a person in a session); for an update the library makes in a delete (an
+  invitation withdrawn, a session ended), one for each column of the key, one for each
+  column written, and for each index that holds a written column two where the column is
+  in its key and one and its stored columns otherwise. A row with an empty optional column
+  costs less than its count, never more. Spanner takes 80,000 mutations in a commit
+  (`resource.DeleteMutationLimit`), and a remove stops one in a hundred short of that: the
+  count is exact for every write the library knows of, and the 800 kept back are a margin,
+  so that a remove still commits where the count missed a write.
+- `DeleteLeaving(n)` leaves n mutations of every remove unspent, for rows your code buffers
+  beside the delete in the same transaction (`Leaving(n)` on a generated delete patch). A
+  delete counts only what it buffers itself: without the room those rows come out of the
+  margin, and where they cost more than its 800 mutations a remove the delete filled goes
+  over Spanner's limit, and the commit fails the same way each time it is tried.
+  The library's deletes of a group and of an account leave room this way: a group's for
+  the rows that say its places changed and for its row of the audit log; an account's for
+  the roles, the places in groups, the identity links and the ended sessions its last
+  remove takes with the account, for what the database removes with the account's row,
+  and for its row of the audit log.
 - A row is under a record of a tenant only where it is that tenant's. For a kind whose
   rows are a tenant's (`@domain`), each statement reads the rows of the record's own tenant
   alone: the tenant the record's key holds (the tenant record, or a record keyed by its
@@ -2003,11 +2020,12 @@ with nothing gone where it cannot be made whole:
   tenant").
 - A delete larger than one remove runs in rounds: each request deletes what fits one remove,
   deepest rows first, and answers 202 with the rows it deleted; the record goes last. A
-  remove ends at Spanner's 80,000 mutations or at its time limit, whichever comes first, and
-  always takes at least one row. Where a remove's time has passed before it reaches its
-  first row, it takes the whole of the first page of rows it reads (the rows of one kind
-  at one level, as many as the commit has room for), so that it does not take one row a
-  request; that remove runs past its limit by its reads and that page. The limit is
+  remove ends at 79,200 mutations (`resource.DeleteRemoveSize`) or at its time limit,
+  whichever comes first, and always takes at least one row. Where a remove's time has
+  passed before it reaches its first row, it takes the whole of the first page of rows it
+  reads (the rows of one kind at one level, as many as the commit has room for), so that it
+  does not take one row a request; that remove runs past its limit by its reads and that
+  page. The limit is
   the client's (`resource.WithDeleteRemoveTime`; `resource.DefaultDeleteRemoveTime` without
   it, none where it is set below zero): keep it under the time the deployment gives a
   request. The 202 does not say how many rows are left: the question's answer (the 428)
@@ -2170,7 +2188,7 @@ says what to write.
   undone." Each row goes through its own kind's delete, as the part before says of every
   taken row. The generated methods that delete a group and a person ask the same way:
   sent without `everythingUnder` for one that rows go with, each answers 428 with the
-  question and its token, and the Groups page and the People page show it and send the
+  question and its token, and the Groups page and the Accounts page show it and send the
   delete again with `everythingUnder` and the token.
 - **A group's rows are checked as the person who asked,** though the library's own delete
   of the group is not armed (`DeleteKind.AsCaller`): whoever deletes the group needs what
@@ -2188,9 +2206,11 @@ says what to write.
   removed there before the account can be deleted." It says "in another company" where
   the tenant record marks no name. A row of a table that belongs to no tenant is the
   whole application's, and so is a row whose way to its tenant ends empty: "This account
-  still has 3 saved filters that are not part of any company. Only someone who manages
-  accounts for the whole application can delete it." Removing a person from a tenant
-  takes none of these rows.
+  still has 3 review assignments that are not part of any company. Only someone who
+  manages accounts for the whole application can delete it." A row of a table whose rows
+  each belong to one account is not held to this: it goes with whatever it is declared to
+  go with, whoever deletes that (section 27). Removing a person from a tenant takes none
+  of these rows.
 - **Without it,** the delete is refused while a row names the group or the account, in
   the counted sentence: "This group has 5 tasks. Move or delete them first.", or "Delete
   them first." where the column may not be empty. For an account the count is of every
@@ -2229,7 +2249,8 @@ says what to write.
   of a table no resource declares; a row that names another row of the auth's (a place in
   a group, a role a group holds) and not the group or the account itself; and, in a
   tenant's delete, a row outside the tenant that names a group or an account the delete
-  takes.
+  takes, unless it is a row of a table whose rows each belong to one account and names an
+  account the delete takes (section 27).
 - **Spanner, through the generated management.** The delete in code is Spanner's write
   path. The session library's own delete of a user (`DeleteSessionUser`), which an
   application without the generated management calls, takes no row of the application's
@@ -2252,6 +2273,9 @@ holds for a group, by `@enumerate(<Auth>Groups)`. A copy keeps personal data aft
 account is gone, so an application that must erase a person cleans up its own copies.
 Disable is the usual way to remove a person who has history; delete is for when the
 account itself must go, and a design that names people these three ways keeps it possible.
+Where the rows are the person's own (their saved filters, their settings, their drafts),
+declare the table as one whose rows each belong to one account (section 27): the person
+reaches them in every tenant with no role, and they go with the account.
 
 Example: [HangarPass](../lodestar/pkg/resources/hangar_passes.go), and
 [the served suite](../lodestar/test/integration/group_share_test.go).
@@ -2559,6 +2583,29 @@ Element nullability is not carried: an `ARRAY<INT64>` row holding a NULL element
 read into a `[]int64`. Example: [Squadron.Callsigns](../lodestar/pkg/resources/squadrons.go),
 an `ARRAY<STRING(16)>` column that is NULL until the marshal files the squadron's callsigns
 and `[]` for a squadron that flies silent.
+
+**Types the Spanner client cannot read.** A table or view column is read by the Spanner
+client straight into its field, and the client reads fewer Go types than Go has. It reads
+an integer as `int64` alone, so a field typed `int`, a sized or unsigned integer (`int32`,
+`uint8`), a pointer to one, a slice of one, or a named type declared over one
+(`type Level int`) fails generation, naming `int64`. A named integer type the client reads
+through the type's own methods is left alone: one that declares `DecodeSpanner`, and a
+protocol buffer enum, plain or in a slice. Behind a pointer it reads the plain types
+(`*string`, `*bool`, `*int64`, `*float64`, `*float32`), the date and time types, and a
+type that declares `DecodeSpanner`, and not a type named over a plain one: `*Status`,
+where `type Status string`, fails generation, naming `impulse.NullEnum[Status]`, which
+reads NULL as not valid. The refusal is printed beside the field when the struct is read,
+for every table and view, and on a table it quotes the client's own words for the
+column's type (a view has no schema type, so there the quote is left out):
+
+- `int cannot be read by the Spanner client (type *int cannot be used for decoding INT64); the
+  client reads an integer as int64 alone: use int64 in place of int`
+- `*resources.Status cannot be read by the Spanner client (type **resources.Status cannot be used
+  for decoding STRING); the client reads NULL through a pointer to a plain type alone, not to a
+  named one: type the column impulse.NullEnum[resources.Status], which reads NULL as not valid`
+
+A computed resource's rows come from a Go function and a method's fields from JSON, so neither is
+held to this rule.
 
 **The display-type vocabulary.** Beside its interface type, every field carries a display
 type in the generated metadata (`FieldMeta.displayType`, `RPCFieldMeta.displayType`): the
@@ -2958,12 +3005,25 @@ scaling to zero.
 client-minted tab id of 1 to 64 characters of `[A-Za-z0-9_-]`; the client library sends
 it only on a live page's requests (list pages and record pages, live by default on a
 table-backed resource, whose generated metadata says its changes are published, unless
-the page says `live: false`), never from a picker, an edit form or an export. On a permitted list or read the generated handler
+the page says `live: false`; the pages of a table whose rows each belong to one account
+are live only when they say `live: true`, below), never from a picker, an edit form or an
+export. On a permitted list or read the generated handler
 registers the subscription — who, which tab, which resource, which key or which tenant
 domain, until when — *before* it runs the query, so a commit that lands during the
-query is not missed; a refused request registers nothing. A row is named by its key as
+query is not missed; a refused request registers nothing. A read that does not answer
+the row, because the row is not there (no such row exists or the person may not see it:
+the two are one answer), or because the read was refused or failed, takes the row's
+subscription back as it answers: one delete in the record, which leaves the tab's other
+subscriptions alone. So a tab is not told when a row it was never shown is saved or
+deleted. The one exception is a take-back the record fails: the failure is logged, the
+subscription stays, and a client written by hand can renew it under the tenant its read
+named for as long as the person may read the resource there, and is told when the row is
+saved or deleted, never what changed. A row is named by its key as
 the read route spells it: a single key's string form, a compound key's parts joined with
-`/` in route order (`resource.RowKey`). A list is named by its resource and the request's
+`/` in route order (`resource.RowKey`). The record keeps a row's subscription under the
+tenant the row was read in, the request's domain, which is none for a global resource:
+the same row read through two tenants' routes is two subscriptions, and the answer to one
+never takes the other back. A list is named by its resource and the request's
 domain, empty for a global resource; filter, sort and cursor are not part of a
 subscription, so any change to the resource in that domain refetches the page. A
 mutation (a patch, the consolidated patch, an RPC method) publishes after its commit and
@@ -3054,10 +3114,11 @@ write to it, a rename or another field. A name read from the request's own list 
 crew that shows each one's lead) adds nothing. The answer names what was registered in the
 response header `X-Names` (`live.Names`), as JSON, percent-encoded as `X-Changes` is: the
 request's own subscription as the record keeps it (`of`: a list by resource and domain, a
-row by resource and key, a list across tenants by resource, `acrossTenants` and the
-`domains` it was narrowed to), and the lists registered beside it, each with the
-pointed-to resource's name field as the grants name it (`nameField`, absent where the name
-is the resource's key); decoded, for a list of ships in the tenant `anvil` that shows each
+row by resource, key and the domain it was read in, a list across tenants by resource,
+`acrossTenants` and the `domains` it was narrowed to), and the lists registered beside
+it, each with the pointed-to resource's name field as the grants name it (`nameField`,
+absent where the name is the resource's key); decoded, for a list of ships in the tenant
+`anvil` that shows each
 ship's squadron by name:
 
 ```
@@ -3076,6 +3137,21 @@ beside its own subscription, and none when the record did not take them. Reading
 is best effort: where it fails, the request's own subscription is registered alone and the
 failure is logged.
 
+**A table whose rows each belong to one account** (section 27) is published like any
+other table: a save on it tells every page that asked to be live on it, and the write's
+answer names what it put into the caller's own change set. What differs is the default
+of its pages. Its metadata says `live: true` beside `belongsToAccount: true`, and for
+such a table the library's list page and record page ask plainly and hold no
+subscription unless their config says `live: true`. Every account can open the table's
+page and reads only its own rows there, so a page that listened would be told of every
+person's save and would read its own unchanged rows again each time. With no page
+asking, a save tells nobody: the page reads again after its own save, as any plain page
+does, and another tab shows the save when it is reloaded. A page for the people whose
+role lists the whole table says `live: true` on its config and stays current as people
+save, and an application's own live request on the table is told like any other.
+`live: true` on the page every account opens brings the cost back: each person's save
+tells everyone who has the page open.
+
 **Derived resources.** A virtual or computed resource has no rows of its own, so a commit
 reaches it through the tables it reads, which the generator records next to the resource:
 each package holding published virtual or computed resources gets a generated
@@ -3086,16 +3162,20 @@ it, so a renamed or dropped table fails to compile there; the handler package's
 `zz_gen_live_derivations.go` is the assembly, `liveDerivations`, which imports those
 packages and merges their values (`live.Merge`) into the one value every publish expands
 its writes with (`live.Publish`, `Derivations.Expand`). A virtual resource's set is read
-off the embedded query behind its `Subquery` method with memefish's lexer, never its
-parser, so a Spanner feature the parser has not learned does not stop generation: the
+off the embedded query behind its `Subquery` method, and off the one behind
+`SortFilterSubquery` as well where the resource gives a whole second query, or behind each
+of its declared sort-filter queries (`@sortFilterQuery`) where it gives those, with
+memefish's lexer, never its parser, so a Spanner feature the parser has not learned does
+not stop generation: the
 names in table positions, after `FROM`, `JOIN` and the commas of a `FROM` list, with a
 `WITH` name in scope from the end of its own body, so a CTE named like a table shadows the
 table after its body and not inside it, and functions, subqueries, hints and aliases
 passed over. A name in a table position that is neither a table nor a CTE in scope, a
 recursive `WITH`, and a text the lexer refuses each refuse generation, naming the place;
 `@changedBy` on the resource replaces the reading and is the way out, and a declaration
-that differs from what the query names is a warning naming both sides, not a refusal. A
-computed resource's set is its declaration alone (section 1). A table whose rows the
+that differs from what the query names, or from what its queries name between them where
+it has more than one, is a warning naming both sides, not a refusal. A computed resource's
+set is its declaration alone (section 1). A table whose rows the
 resource carries one to one under the same key (`@rowsOf`, the root) reaches it exactly as
 the table itself is reached: a row document under the same key to the row's subscribers
 and a list document to the list's subscribers in the write's domain. Any other table it
@@ -3161,11 +3241,25 @@ global scope when none is sent) — writes the kept ones with a fresh expiry in 
 and echoes, in the order sent, which were kept and which dropped; a resource the grants
 do not know is dropped, never refused, while a subscription whose `resource` holds a dot
 is refused with 400: a resource's own name holds none. A row subscription of a
-domain-scoped resource
-sends the domain the row was read in, or its re-check runs in the global scope, where a
-domain-scoped resource holds no grant, and the subscription is dropped. Revocation
-therefore ends a subscription at the next renewal, and the refetch is refused meanwhile;
-the publisher never checks permission. A page sends `unsubscribe {tab}` best effort as it
+domain-scoped resource sends the domain the row was read in. That domain is where its
+re-check runs and where the record looks for the subscription: the record keeps a row
+under the domain it was read in, so a renewal that names another domain, or none, finds
+no subscription and the row is dropped, whatever the person may read there. A person who
+has lost a row's tenant therefore cannot keep its subscription by naming a tenant they
+still hold. A renewal extends a row's subscription and never makes one: a row the record
+does not hold under the domain the renewal names (its read was answered that the row is
+not there, its tab left, it ran out and was deleted, or it was read in another tenant) is
+dropped, and only a read that answers the row registers it again. A list is written
+whether or not the record held it. Revocation
+therefore stops a subscription being extended at the next renewal, and it runs out at most
+300 seconds after the last renewal that kept it; the refetch is refused meanwhile, and
+the publisher never checks permission. The renewal checks the grant on the resource and
+never reads the row: a person who may still read the resource in the row's tenant, and
+may no longer see that one row, keeps its subscription for as long as it is renewed, and
+is told when the row is saved or deleted, never what changed. The library's client reads
+the row again at its next change, and that read, which does not answer the row, takes
+the subscription back; a client written by hand that never reads again keeps being told.
+A page sends `unsubscribe {tab}` best effort as it
 leaves; a logout sends `{tab, all: true}`, which deletes every subscription of the
 principal and revokes the browser's identity. An unsubscribe that has reached its
 handler is finished whatever becomes of the connection: its deletes run under the
@@ -3175,7 +3269,11 @@ that refuses the delete, or does not answer within the five seconds, is logged a
 failure is. An unsubscribe that never reaches the handler leaves the tab's subscriptions
 to their expiry: they are not renewed, the publisher's lookups pass them over five
 minutes after their last renewal at the latest, and the time-to-live policy deletes the
-documents (`live/firestore/README.md`). The token route answers the session
+documents (`live/firestore/README.md`). Until the policy deletes it, an expired
+subscription is extended by a renewal that names it like any other, and what was
+published while it was expired reached nobody. A client that renews more than 300
+seconds after its last renewal therefore reads again every row and list it holds live,
+as the library's client does. The token route answers the session
 principal's id (below), how to reach the change set, and the identity: in production a
 Firebase custom token the browser signs in with, against the emulator an empty token and
 the emulator host, which the browser connects to with the SDK's mock user token. A
@@ -3186,8 +3284,8 @@ log line (`AddRequestAttribute`).
 
 **The principal id.** Every subscription, change set and browser identity belongs to a
 principal id (`live.PrincipalID`): the name of the auth the request came through, `|`,
-and the session's user name, or `role:<role>` for a session established as a role, so
-`crew|alice`, `members|alice@example.com` and `crew|role:Auditor`. The auth's name is the
+and the person, by the id of their account, or `role:<role>` for a session established as
+a role, so `staff|0b5e…`, `members|7c21…` and `staff|role:Auditor`. The auth's name is the
 one the outlet's routes bind (section 8), so two auths over one database never share an
 id: a password user name equal to a directory user's email is two ids and two change
 sets, and a logout through one auth ends that person's subscriptions and identity alone.
@@ -3203,8 +3301,9 @@ sets no length on a user name (its username columns are `STRING(MAX)`), so nothi
 checked when the server starts.
 
 **The seams** are in `resource/live`: `SubscriptionRecord` (register and renew in one
-batch, unsubscribe a tab or a principal, the subscribers of a row, of a list in a domain,
-of a resource), `ChangePublisher` (`Publish(ctx, domain, writes)`, which answers the
+batch, take one subscription back, unsubscribe a tab or a principal, the subscribers of a
+row, of a list in a domain, of a resource), `ChangePublisher`
+(`Publish(ctx, domain, writes)`, which answers the
 documents it wrote, per principal), `Identity` (the
 token payload and the revocation), `Signaler` and `Subscriber` (the signals below),
 bundled as `Service`; `Fanout` is the fan-out every publisher implementation writes, and
@@ -3966,7 +4065,7 @@ The read also says what a page of the tenant's sign-in settings shows
 `Passwords`, whether the caller's auth has a password method; `SignedIn`, a sentence
 that says how the caller signed in; `SessionDirectory`, the organization's directory the
 caller is signed in through; `People`, how many people the tenant's list holds
-(`Seated`: who holds a role in the tenant, and who signs in through its directory) and
+(`Seated`: who holds something in the tenant, and who signs in through its directory) and
 how many of them the switch keeps out (`Outside`), counted as the warning counts them,
 with each auth's share of both (`Shares`: what a page calls the auth's people, the
 tenant's list of them, and its two numbers), so a page that links the count to one
@@ -3981,7 +4080,7 @@ holds (`SeatedCount`), whom the switch keeps out (`DirectoryOutsiders`) and who 
 the administrators' way in, and the lists that decide whether a caller is told names.
 The read and the warning that turns the switch on read the same entries.
 
-The tenant's own list of its people (section 21) holds everyone who holds a role in the
+The tenant's own list of its people (section 21) holds everyone who holds something in the
 tenant, whether or not they can sign in, so a person the flag keeps out stays in it with
 their roles; it holds everyone who signs in through the tenant's directory too, whatever
 they hold. Where the record declares the flag the list carries one more field,
@@ -3998,7 +4097,7 @@ whether the person has a password and not whether a session of theirs carries th
 second factor, which is asked at the sign-in. The sentence speaks of the tenant's
 directory and does not name it: the list is a query, which reads the directory's
 connection and not what the sign-in registrations call it, and a connection is never
-said to a person. The library's People page shows it as a column
+said to a person. A tenant's Accounts page shows it as a column
 ("Cannot enter") to a role that is granted the field, so the tenant's administrator sees
 who the flag keeps out for as long as it is on.
 
@@ -4308,12 +4407,15 @@ the door and reads and writes a disabled tenant's records as any other's.
 **Deleting a tenant.** A tenant is disabled before it is deleted; a delete of a tenant that
 is not is refused. The delete asks first, with a count of every kind of the application's
 rows under the tenant and of what each auth holds for it: the accounts that belong to it
-alone, the roles held in it, its groups, its custom roles and its invitations. It asks one
-permission, to delete a tenant: no grant is asked row by row, and each row's delete rule
-still runs. It then runs in rounds like any delete, the application's rows first, deepest
-first, then the auths' rows, and the tenant's own row last. An account is the tenant's
-alone where everything it holds is in the tenant, or the tenant's directory manages it and
-it holds nothing elsewhere; a person who holds anything elsewhere, or whom another tenant's
+alone, the roles held in it, its groups, its custom roles and its invitations. The accounts
+that belong to it alone take their rows of the tables whose rows each belong to one account
+(section 27) with them: the question counts those rows by kind, and they go after the
+application's rows under the tenant and before the accounts. It asks one permission, to
+delete a tenant: no grant is asked row by row, and each row's delete rule still runs. It
+then runs in rounds like any delete, the application's rows first, deepest first, then the
+auths' rows, and the tenant's own row last. An account is the tenant's alone where
+everything it holds is in the tenant, or the tenant's directory manages it and it holds
+nothing elsewhere; a person who holds anything elsewhere, or whom another tenant's
 directory manages, keeps their account.
 
 The refusal of a tenant that is not disabled comes after the caller's grant and before the
@@ -4665,6 +4767,7 @@ GET  <prefix>/crew-session-identities, …/{id}              List, Read on CrewS
 GET  <prefix>/crew-listed-identities, …/{id}               List, Read on CrewListedIdentities (the sign-in identities with who manages each account, where the application has a tenant record)
 GET  <prefix>/crew-sign-in-ways?filter=userId:eq:{id}      List on CrewSignInWays (how one person signs in: the password, then the identities that count)
 GET  <prefix>/crew-session-tokens, …/{id}                  List, Read on CrewSessionTokens
+GET  <prefix>/crew-listed-tokens, …/{id}                   List, Read on CrewListedTokens (every token with whether it is live, newest first)
 GET  <prefix>/crew-listed-mail-links, …/{id}               List, Read on CrewListedMailLinks (the mailed links with what became of each and who sent it, newest first)
 GET  <prefix>/crew-session-mail-links, …/{id}              List, Read on CrewSessionMailLinks
 GET  <prefix>/crew-session-impersonations, …/{sessionId}   List, Read on CrewSessionImpersonations (newest first; `mask` is each session's mask in words)
@@ -4695,6 +4798,8 @@ GET  <prefix>/sectors/{sectorID}/crew-sector-user-roles, …/{id}    List, Read 
 GET  <prefix>/sectors/{sectorID}/crew-sector-held-roles            List on CrewSectorHeldRoles (the roles held in the sector, their own and through a group)
 GET  <prefix>/sectors/{sectorID}/crew-sector-invitations, …/{id}   List, Read on CrewSectorInvitations (newest first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-identities, …/{id}    List, Read on CrewSectorIdentities (newest first)
+GET  <prefix>/sectors/{sectorID}/crew-sector-tokens, …/{id}        List, Read on CrewSectorTokens (newest first)
+GET  <prefix>/sectors/{sectorID}/crew-sector-sessions, …/{id}      List, Read on CrewSectorSessions (most recently used first)
 GET  <prefix>/sectors/{sectorID}/crew-sector-sign-in-ways?filter=userId:eq:{id}   List on CrewSectorSignInWays (how one of the sector's people signs in)
 GET  <prefix>/sectors/{sectorID}/crew-sector-groups, …/{id}             List, Read on CrewSectorGroups (the sector's own groups)
 GET  <prefix>/sectors/{sectorID}/crew-sector-group-users, …/{id}        List, Read on CrewSectorGroupUsers
@@ -4720,7 +4825,8 @@ POST <prefix>/end-crew-session                {"sessionId"}                    E
 POST <prefix>/end-crew-session-impersonation  {"sessionId"}                    Execute on EndCrewSessionImpersonation, targeting CrewSessionImpersonations
 POST <prefix>/unlink-crew-session-identity    {"identityId"}                   Execute on UnlinkCrewSessionIdentity, targeting CrewListedIdentities
 POST <prefix>/remove-crew-password            {"userId"}                       Execute on RemoveCrewPassword, targeting CrewListedUsers
-POST <prefix>/revoke-crew-session-token       {"tokenId"}                      Execute on RevokeCrewSessionToken, targeting CrewSessionTokens
+POST <prefix>/revoke-crew-session-token       {"tokenId"}                      Execute on RevokeCrewSessionToken, targeting CrewListedTokens
+POST <prefix>/revoke-crew-user-tokens         {"userId"}                       Execute on RevokeCrewUserTokens, targeting CrewListedUsers
 POST <prefix>/assign-crew-role                {"userId","role","domain","everyDomain","startsAt","endsAt","reason"}   Execute on AssignCrewRole
 POST <prefix>/take-crew-role                  {"domain","role","length","reason"}        Execute on TakeCrewRole (the caller takes the role themselves)
 POST <prefix>/remove-crew-role                {"userId","role","domain","everyDomain"}   Execute on RemoveCrewRole (declares a warning)
@@ -4740,6 +4846,9 @@ POST <prefix>/sectors/{sectorID}/resend-crew-sector-invitation   {"invitationId"
 POST <prefix>/sectors/{sectorID}/assign-crew-sector-role   {"userId","role","startsAt","endsAt","reason"}   Execute on AssignCrewSectorRole, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-role   {"userId","role"}            Execute on RemoveCrewSectorRole, targeting CrewSectorHeldRoles (declares a warning)
 POST <prefix>/sectors/{sectorID}/unlink-crew-sector-session-identity   {"identityId"}   Execute on UnlinkCrewSectorSessionIdentity, targeting CrewSectorIdentities
+POST <prefix>/sectors/{sectorID}/revoke-crew-sector-session-token      {"tokenId"}      Execute on RevokeCrewSectorSessionToken, targeting CrewSectorTokens
+POST <prefix>/sectors/{sectorID}/end-crew-sector-session               {"sessionId"}    Execute on EndCrewSectorSession, targeting CrewSectorSessions
+POST <prefix>/sectors/{sectorID}/revoke-crew-sector-user-tokens        {"userId"}       Execute on RevokeCrewSectorUserTokens, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/remove-crew-sector-password           {"userId"}       Execute on RemoveCrewSectorPassword, targeting CrewSectorUsers
 POST <prefix>/sectors/{sectorID}/create-crew-sector-group          {"name","description"} → {"id"}   Execute on CreateCrewSectorGroup
 POST <prefix>/sectors/{sectorID}/describe-crew-sector-group        {"groupId","description"}   Execute on DescribeCrewSectorGroup, targeting CrewSectorGroups
@@ -4763,7 +4872,13 @@ application that say where (`invite-crew-user`, `assign-crew-role`, `remove-crew
 nor `everyDomain`: every role is held and every group kept for the whole application, and
 a request that names either field is refused as any field the method does not have (400).
 Every resource over a table is global, none has a write route, and none
-carries a password hash or a token hash: no declaration has such a field. A method that
+carries a password hash or a token hash: no declaration has such a field. A person's
+username is personal data wherever one of these resources carries it (`conditions:"pii"`
+on `username`, and on `actorUsername` and `principalUsername` where a record names who
+acted or whom a session is held as), and so is an email address (`email`,
+`emailAtLink`), the Failed sign-ins list's `subject` and the audit log's `subjectName`,
+which hold a username or an address: a filter by it is sent in the request's body and
+refused in a URL (section 4), so no address and no request log holds one. A method that
 targets a resource is listed in that resource's rows' Execute answer
 (`capabilities=Execute`), so a page draws its buttons from the row. While a tenant is
 directory only, the methods that change how one of its administrators signs in or
@@ -4870,10 +4985,22 @@ tenant's list is named for what it holds, with the Auth's name and the applicati
 tenant record's before it. A tenant record whose name would give a list one of those
 names (a record named `Session`, `User` or `Listed`) is refused at generation:
 
-- `CrewSectorUsers`, the tenant's people: one row per person who holds a role in the
-  tenant or in every tenant, and, where the tenant has a directory, per person who signs
-  in through it, keyed by the account's id, with the columns of `CrewSessionUsers`. A
-  person who holds a role in two tenants is a row in each. Six facts: `heldElsewhere`
+- `CrewSectorUsers`, the tenant's people: one row per person who holds something in the
+  tenant, and, where the tenant has a directory, per person who signs in through it,
+  keyed by the account's id, with the columns of `CrewSessionUsers`. A person holds
+  something in a tenant by a role there or in every tenant, a place in one of its groups,
+  a place in a group of the whole application that holds a role there or in every tenant,
+  or a role on one of its records, each inside its period. The list reads who they are
+  from the table of each tenant's people (`CrewDomainUsers`), which every write of a
+  role, a place in a group, a group's role and a role on a record keeps in the same
+  transaction, so a person's name costs a list one join. Putting a person in an
+  application-wide group and giving that group a role in a tenant are two saves. Made in
+  one transaction, neither sees the other, and the person is not shown as one of that
+  tenant's people until the place or the role is taken away and given again, or given a
+  different period. While a group too large for one remove is being deleted, the people
+  already taken out of it stay on this list until the delete is finished. A person who
+  holds a role in two tenants
+  is a row in each. Six facts: `heldElsewhere`
   (the person also holds a role outside this tenant's own: in another tenant, or in
   every tenant), `heldGlobally` (the person holds a role for the whole application),
   `heldHere` (the person holds something in this tenant itself), `heldInEveryTenant`
@@ -4904,16 +5031,34 @@ names (a record named `Session`, `User` or `Listed`) is refused at generation:
   `heldElsewhere`, `heldGlobally`, `managedHere` and `managedByAnotherDirectory`. The
   identity of a person who holds a role in two tenants is a row in each. A person's page
   lists their identities by `userId`.
+- `CrewSectorTokens` is the tokens of a sector's people, a row for each token of a person
+  of `CrewSectorUsers`, with the four facts of the person's row (`heldElsewhere`,
+  `heldGlobally`, `managedHere`, `managedByAnotherDirectory`): a token is the account's, so
+  what a sector may see and do of one is what it may of the account. The four facts are
+  marked `@usesSortFilterQuery`, and the list gives a sort-filter query, as
+  `CrewSectorSessions` does.
+- `CrewSectorSessions` is the sessions of a sector's people, a row for each session of a
+  person of `CrewSectorUsers`, with whether it is live as `CrewListedSessions` says it and
+  the four facts of the person's row: a session is the account's, so what a sector may see
+  and do of one is what it may of the account. The four facts are marked
+  `@usesSortFilterQuery`, and the list gives a sort-filter query: sorted or filtered by
+  one, or read under a grant whose condition reads one, it works them out once for each
+  person of the sector and not once for each session.
 
 The whole application reads who manages each account off two of its own lists, where the
 application has a tenant record: `CrewListedUsers`, the accounts, and
 `CrewListedIdentities`, their sign-in identities. Each carries `managedByTenant` (a tenant
-manages the account) and `managingTenant` (that tenant's key, empty where none does), read
-as each tenant's list reads `managedHere`, so a role file gives the application's own
-administrators the accounts no tenant manages (`"condition": "managedByTenant = false"`).
+manages the account) and `managingTenant` (that tenant's key, empty where none does),
+answering what each tenant's list answers as `managedHere`, so a role file gives the
+application's own administrators the accounts no tenant manages
+(`"condition": "managedByTenant = false"`).
 
 One party manages each account, and the lists say which. The tenant whose directory a
-person signs in through manages their account. A person who signs in through no tenant's
+person signs in through manages their account. A directory is matched by its sign-in
+method and connection, whichever Auth the identity belongs to: where two Auths'
+registrations give their identities the same connection, as an application whose staff
+and customers sign in through one organization does, the tenant that holds it as its
+directory manages the accounts of both. A person who signs in through no tenant's
 directory, and holds something in one tenant and nothing anywhere else, is managed by
 that tenant. Every other account is the application's own administrators' to manage.
 `managedHere` is true on the row of the tenant that manages the account. No sign-in
@@ -4922,7 +5067,11 @@ the same (its links stood before either tenant took its directory, or the applic
 wrote one itself with the store's `LinkIdentity`) is managed by both, and `managedHere`
 is true on both rows. On the whole application's side `managedByTenant` says a tenant
 manages the account and `managingTenant` which, and Lodestar's Headquarters holds each
-of the crew's account methods under `managedByTenant = false`.
+of the crew's account methods, revoke one token, revoke all of a person's tokens and end
+one session among them, under `managedByTenant = false`, and each account method of the
+members, whose management its console serves too, under the same condition. Its Sector
+Marshal holds the sector's method for each, the crew's and the members', under
+`managedHere = true`.
 
 Each fact is a column of the view under a bare `@attribute`, so a grant's condition reads
 it by name, and the role file says what a tenant's administrator sees of a person whose
@@ -4967,9 +5116,11 @@ identities list. The lists are published like any view
 (section 14): a role given, a person created or disabled, or an invitation written
 through the generated methods reaches the pages that have a tenant's list open.
 
-What a request of these lists reads. The people's list, the roles held and the identities
-read the tenant's memberships and then the account of each person: one row of the users
-table, found by its key, since a membership names its person by the id of their account.
+What a request of these lists reads. The people's list and the identities find who holds
+something in the tenant in the table of each tenant's people (`CrewDomainUsers`), the
+roles held read the tenant's memberships, and each then reads the account of each person:
+one row of the users table, found by its key, since a row of either table names its
+person by the id of their account.
 The identities and the invitations are read from two indexes of the Auth's schema that
 carry the columns the lists show (the identities by user, the mail links by tenant, newest
 first). The database joins before it cuts the page, so the cost follows the size of the
@@ -4979,33 +5130,108 @@ The lists were measured on Cloud Spanner over 1.07 million users in 2,200 tenant
 2026-11-15, on the smallest instance (100 processing units). A first page of people took
 12 ms for a tenant of 100, 18 ms for 500, 89 ms for 5,000 and 0.75 s for 50,000, and a
 count about the same; the roles held 10 ms, 34 ms, 0.1 s and 0.8 s; the identities 0.17 s
-for a tenant of 100 and 2 s for 50,000. Each reads the tenant's memberships and one
-account row per person: no request reads the users table whole, and the rows read are
+for a tenant of 100 and 2 s for 50,000. Each read the tenant's memberships and one
+account row per person: no request read the users table whole, and the rows read were
 those of the tenant, at any size of the application. (Read through an index by username,
 when a membership named its person by username, the people took 0.45 s at 50,000 and the
 roles and identities longer.) The invitations read their own page from the index (26 rows
-at any size).
+at any size). The lists were measured again on 2026-11-30, as they stood before the
+library kept the table of each tenant's people, each row saying what the person holds
+and who manages the account, on an instance of the same
+size: 12,000 accounts, 32,000 memberships, 23,000 places in 442 groups and 20,500 roles
+held on records, read for a tenant of 2,020 people. A first page of the tenant's people
+read 14,291 rows and answered in 0.1 s, its identities 8,675 rows in 0.8 s and the roles
+held 4,061 rows in under 0.1 s; a first page of the whole application's accounts read
+72,191 rows in 2.6 s (59,124 of them every group's role and its group, read once for each
+account of the page; the page has since read, for each account, the roles of that
+person's own groups alone). Each time is the median of five requests, timed in the application
+running in the cloud beside the database; the slowest of the five, where the database
+planned the statement afresh, took up to six seconds.
 Three costs are worth knowing. A filter on one of the person's facts (`heldElsewhere`,
 `heldGlobally`, `managedHere`, `managedByAnotherDirectory`), or a grant on the list
 whose condition reads one and so holds every row to it, costs index reads for each
 person of the tenant (the person's own memberships, places in groups and roles on
-records, each through the permission store's index by user, which the list's statement
-names, and the person's identities besides for who manages them; seconds at 50,000 people
-on 2026-11-15, when the facts were two such reads; a condition on a field costs them for
-the page's rows alone). The whole application's two lists pay the same for each account:
-sorted or filtered by `managedByTenant`, `managingTenant` or `managingTenantName`, or read
-under a grant whose condition reads one of them, they make those index reads for every
-account of the application. A reader who lists a tenant's own people reads the accounts
-that tenant manages at the cost of that tenant alone: the tenant's list, filtered by
-`managedHere`. A row of the roles held is keyed by the
+records, each a lookup by the user, which the permission store's index by user answers
+together with the period the check tests, and the person's identities besides for who
+manages them; seconds at 50,000 people on 2026-11-15, when the facts were two such
+reads, and 0.8 s and 39,079 rows for the tenant of 2,020 on 2026-11-30, filtered by
+`managedHere`; a condition on a field costs them for the page's rows alone). The
+sessions and the tokens of a tenant's people are several rows for one person, and each
+list's own query makes those reads again for each row: on 2026-12-02 a first page of the
+sessions of the tenant of 2,020 people, 12,184 sessions, read under a grant held to
+`managedHere`, made about a dozen index reads for each session, 180,669 rows in all, and
+answered in 8.8 s, and in 135 s with the rows on two servers, which made 139,888 calls
+between them. So those two lists mark the four facts `@usesSortFilterQuery` and give a
+sort-filter query, which works the facts out once for each person of the tenant, from
+one read of each kind of row the person holds, and joins them to the person's sessions or
+tokens. Filtered or sorted by a fact, or read under such a grant, a list reads it. The
+sort-filter query names no tenant, as the list's own query names none: it selects every
+tenant's people, grouped by the tenant and the person, and the list's statement tests the
+tenant's column. Where the database carries that test through the grouping to the select
+of the tenant's people, the facts are worked out for the people of the one tenant alone,
+once for each person, whatever the number of the person's sessions or tokens and whatever
+the size of the application; the statement still reads every session or token of those
+people, once each. These two lists give a whole second query and not joined ones, since
+each is several rows for one person: joined, the statement would read the tenant's people
+twice (50,093 rows against 42,542 for the first page of a tenant of 2,020 people on
+2026-12-02, each read from a statement run by hand). Read under a grant with no condition
+on a fact, a page that is neither filtered nor sorted by one keeps the list's own query.
+The whole
+application's lists that say who manages an account (the accounts, their sign-in
+identities, their sessions and their tokens) work it out from one read of each kind of
+row the person holds: their memberships, their places in groups, their roles on records
+and their identities, each found by the user. A page that is neither sorted nor filtered
+by it needs those reads for the accounts of the page alone: measured the same way on the
+same accounts on 2026-12-01, with the users' index by username as it then stood (see
+below), the first page of the accounts read 12,477 rows and
+answered in 72 ms, 12,057 of the rows the accounts themselves, read whole to put the
+page in order by username. On the Spanner emulator a page pays those reads for every row
+that passes the list's filter, not for the page's rows alone as on Cloud Spanner, so on
+a developer's machine the Sessions page slows with the sessions in the local database
+(on the emulator on 2026-12-01 the time followed the rows that passed, 900 sessions and
+1,200, and not the pages of 25 and 200). Sorted or filtered by `managedByTenant`,
+`managingTenant` or `managingTenantName`, or read under a grant whose condition reads
+one of them, a list has to know the fact for every account of the application, and joins
+its sort-filter query to its own (`@sortFilterQuery`): the same reads without the user,
+each table once, grouped by the user, and joined to the list's rows on the account (on
+the same 12,057 accounts on 2026-12-03, each the median of five requests: the accounts
+sorted by `managingTenant` answered in 895 ms; the accounts filtered to those no tenant
+manages in 943 ms; their sessions filtered so in 1.69 s). (Worked out one account at a
+time, as the lists stood until then, the accounts sorted by `managingTenant` read
+111,146 rows over the 12,000 accounts and answered in 3.2 s on 2026-12-01, and in 36 s
+with the rows on two servers, which made 59,236 calls between them; the same page from a
+statement written by hand, with the fact worked out for every account at once, took
+0.7 s, and 0.6 to 1.7 s and 10 calls on the two servers.) (On 2026-11-30, when the fact
+was asked of each tenant a person belonged to, eleven checks a tenant, the same sort
+took 12.6 s and read 347,527 rows.) A request that names one of the three and is already
+narrow, one person's sessions filtered to those no tenant manages, joins the sort-filter
+query too, and pays for every account. A reader who lists a tenant's own people reads
+the accounts that tenant manages at the cost of that tenant alone: the tenant's list,
+filtered by `managedHere`. A row of the roles held is keyed by the
 user's id and the role, two columns the database looks up, so a read of one row, and the
 check a method makes of the role it names, reads the one person's memberships (2 to 4 ms
 and three rows at 50,000 people; a key that joined the two in one value could not be
 looked up, and the same read joined the tenant's memberships, about a second there). And
 a schema applied by hand without those two indexes serves the identities and the
-invitations by reading their tables whole; one applied without the permission store's
-three indexes by user is refused by the database when one of these lists is read, since
-the lists' statements name them.
+invitations by reading their tables whole. One applied without the permission store's
+three indexes by user, or with them as they stood before they stored the period
+(`StartsAt`, `EndsAt`), is refused nothing, since no statement names an index, and may
+pay for it on these lists: on a database just loaded, with the indexes as they stood
+before, the second page of the people of the tenant of 2,020 read 1,390,806 rows, where
+it read 14,729 with the indexes `DDL()` renders (2026-11-30). One whose index of the
+users by username is as it stood before it stored `NormalizedUsername`, the column a
+list reads a person's sign-in lock by, is refused nothing either, and pays for it on the
+whole application's accounts: a first page reads and sorts every account, where with the
+index as the Auth's schema declares it the page reads its own rows of the index and
+stops (on the same 12,057 accounts on 2026-12-02, 446 rows in place of the 12,477; on one
+server the time hardly moved at that size, and with the rows on two servers the page
+answered in 431 ms, the median of five requests, and made about 285 calls between the
+servers in place of about 480). After a bulk load, run
+`ANALYZE` (section 9): on the same database, loaded
+and not yet analyzed, the audit log filtered by one act read all 102,040 rows of its
+table for one page (0.7 s, against 318 rows and 4 ms afterwards), and the roles one
+person holds read the tenant's 2,020 memberships (0.25 s against 7 ms); every answer was
+right.
 
 **The roles a tenant picks from.** Where a tenant gives roles by hand, the generated
 management declares one more list per Auth, `CrewSectorRoles`: the roles that
@@ -5162,10 +5388,15 @@ name after the Auth's: `DisableCrewSectorUser` beside `DisableCrewUser`.
   whole application, does not stand in for the tenant's last one, since a tenant that
   admits its people through its directory only keeps that person out with everyone
   else. A holding counts while it is in force: one whose period is over, or has not
-  begun, makes nobody an administrator, and a person removes their own freely. A
-  holder whose account is disabled is not counted either: the account keeps its roles
-  and administers nothing until it is enabled again, so the person beside it is the
-  tenant's last administrator and keeps the role. A
+  begun, makes nobody an administrator, and a person removes their own freely. Nor does
+  the rule keep a holding that ends by itself: a role held with an end, or held through
+  a group where the person's place or the group's role has an end, goes at that end
+  whatever anyone does, so the person gives it up sooner though nobody else administers
+  the tenant, and leaves the tenant where everything that makes them its administrator
+  ends by itself. That is how a role taken for a set time is ended
+  early by the person who took it. A holder whose account is disabled is not counted
+  either: the account keeps its roles and administers nothing until it is enabled again,
+  so the person beside it is the tenant's last administrator and keeps the role. A
   refusal that speaks of a tenant says the application's word for one, the tenant
   record's label or its name in words ("You are the last administrator of this
   sector."): the generated client hands it to the rules (`identity.WithTenantWord`).
@@ -5406,7 +5637,8 @@ holding some of them is refused at generation.
   asks: the caller's grant of `RemoveCrewGroupMember` and of `TakeCrewGroupRole` (403,
   "This group has members, and you can't remove people from a group, so it can't be
   deleted." and the same of roles), and the rules of the removal, so nobody deletes a
-  group that gives them the last administrator's role of a tenant. A member or a role
+  group that gives them the last administrator's role of a tenant, unless everything
+  that role gives through the group ends by itself. A member or a role
   whose period has ended is asked nothing: the question counts it and it goes with the
   rest. A group with more under it than one remove
   holds answers 202 with the rows it deleted, and the same delete, sent again, goes on. The
@@ -5452,6 +5684,17 @@ holding some of them is refused at generation.
   its own is outside it. An application with several Auths that keep groups has one set
   for each, named for its Auth (`subject.crewGroups`, `subject.staffGroups`), since
   `subject.<name>` is one namespace for the application.
+- In an application of several sites the set is known in every site whose generate program
+  declares the auth on an outlet (`Auth`), whichever site generates the auth's management. Each
+  such site's collection carries where the auth keeps its groups
+  (`CollectionData.RecordRoleStores`) and reads the set from there where no struct of the site
+  declares it, as the generated declaration defines it: a place inside its period, in a group
+  the request's tenant keeps. So a site that does not generate the management writes the same
+  `who:` on a table of its own (`who: GroupID IN subject.staffGroups`), a grant on one of its
+  tables tests `subject.staffGroups`, and its writes hold a tenant's row that names a group to
+  the row's own tenant with the same refusal. An auth that keeps no groups has no such set in
+  any site, and neither has an auth the site's program does not declare: generation refuses a
+  `who:` that names it as it refuses any set nothing declares.
 
 The lists: `CrewGroups` (the groups, with where each is kept), `CrewGroupUsers` (the
 people of the groups, with their names), `CrewGroupRoles` (the roles the groups hold)
@@ -5504,16 +5747,25 @@ grants each like any resource.
   tenant's name beside the key, `managingTenantName`: a name field as `@name` describes
   them, shown to a reader who holds List on the record's name field, which the list sorts
   by and, where a filter may name it, filters by. An account no tenant manages carries
-  neither. The Accounts page lists it, it filters by `username`, `name`, `email` and the
-  two facts, and the whole application's methods on a person name their person by its
-  row. `CrewSessionUsers`, the users table's own list, stays: a picker of a person reads
+  neither. The two facts are marked `@usesSortFilterQuery`, and the list declares a
+  sort-filter query for them, joined on the account (`@sortFilterQuery`): sorted or
+  filtered by either, it works them out for every account together, as the identities',
+  the sessions' and the tokens' lists do. The Accounts
+  page lists it, it filters by `username`, `name`, `email` and the two facts, and the
+  whole application's methods on a person name their person by its row.
+  `CrewSessionUsers`, the users table's own list, stays: a picker of a person reads
   it. It says what its rows are known by (`@name` on `username`), so a field of another
   resource that holds an account's id, by a foreign key to the users table or by
   `@enumerate(CrewSessionUsers)`, gets a name field read from it (`userId` gives
   `userName`), shown to a reader who holds List on `username` there, asked for the whole
-  application. A tenant's roles hold nothing for the whole application, so a tenant's
-  record that should show a person to the tenant's own people picks from the tenant's
-  list (`@enumerate(CrewSectorUsers)`), whose name is granted in the tenant.
+  application. The username is personal data, so that name field is too: a filter by
+  `userName` travels in the request's body, and a list page keeps it in its history
+  entry, never in its address. The name a tenant's list shows a person by
+  (`displayName`) is the username of a person with no name, so it and the name fields
+  read from it are personal data too. A tenant's roles hold nothing for the whole
+  application, so a tenant's record that should show a person to the tenant's own people
+  picks from the tenant's list (`@enumerate(CrewSectorUsers)`), whose name is granted in
+  the tenant.
   `CrewListedUsers` declares no name: a field that should show the username points at
   `CrewSessionUsers`.
 - `CrewListedIdentities` is the sign-in identities with who manages each account,
@@ -5531,11 +5783,29 @@ grants each like any resource.
   or gone, and disabling or deleting an account ends its sessions. The Sessions page and
   the list of live sessions under an account list it, it filters by `id`, `userId`,
   `username`, `expired`, `live`, `state`, `signedInWith` and `updatedAt`, and the method
-  that ends a session names its session by its row. `CrewSessions`, the sessions table's
-  own list, stays. A session's `userId` points at the list of the accounts
+  that ends a session names its session by its row. It lists the most recently used
+  first, and a page is read through the index of the sessions by their last activity
+  (`CrewSessionsByUpdatedAt`, which the session library's schema declares and which holds
+  every column the list reads from the sessions table), not by reading every session.
+  `CrewSessions`, the sessions table's own list, stays. A session's `userId` points at
+  the list of the accounts
   (`CrewListedUsers`), which is what opens the account from a session's row. Where the
   schema holds no memberships table the accounts' list is `CrewSessionUsers` itself, the
-  session's `userId` points at nothing, and its row opens nothing.
+  session's `userId` points at nothing, and its row opens nothing. Where the application
+  has a tenant record a row also says who manages the session's account
+  (`managedByTenant`, `managingTenant`), as the accounts' list does; a session that names
+  no account is managed by no tenant.
+- `CrewListedTokens` is the tokens as a page lists them: what the token is, the outlet it
+  opens, its name or its client, when it was issued, when it expires, when it was last
+  used, and whether it is live. `live` says the token is neither revoked nor expired; it
+  judges the token alone, and a request is also refused where the token's account is
+  disabled or gone. The list of API keys under an account lists it, it filters by `id`,
+  `userId`, `live` and `createdAt`, and the method that revokes a token names its token by
+  its row. `CrewSessionTokens`, the tokens table's own list, stays. Neither carries the
+  token or its hash. Where the application has a tenant record a row also says who
+  manages the token's account (`managedByTenant`, `managingTenant`), as the accounts' list
+  does, so a role file can keep the whole application's revoke to the accounts no tenant
+  manages.
 - `CrewListedMailLinks` is the mailed links as a page lists them: the link's columns, its state
   (open, accepted, withdrawn, expired, not mailed), the sender's name, and whether the invitation
   makes a tenant.
@@ -5564,10 +5834,12 @@ the acts done in one tenant. Both are computed resources: the rows come from the
 and the three texts a person reads (`who`, `what`, `doneTo`) are written by the library as
 each row is read. A role file grants each as it grants any list, and the Audit log page
 draws it, newest first. A list filters by the time, the act, the username of the person
-who acted, the name of whom or what it was done to, and the role. A filter that matches
-part of a text (starts with, ends with, contains) is applied to the rows in memory, so on
-a long log it reads every row the other filters admit. It is not filtered or sorted by the
-three texts, which no column holds, and it shows no total. Both lists are read only.
+who acted, the name of whom or what it was done to, and the role. The username of the
+person who acted and the name of whom or what it was done to are personal data: a filter
+by either travels in the request's body. A filter that matches part of a text (starts
+with, ends with, contains) is applied to the rows in memory, so on a long log it reads
+every row the other filters admit. It is not filtered or sorted by the three texts, which
+no column holds, and it shows no total. Both lists are read only.
 
 **The custom roles' grants.** `CrewListedRoleGrants` is the custom roles' grants as the
 store holds them, each with `skipped`: empty for a grant its role holds, and for one the
@@ -5602,11 +5874,12 @@ An Auth whose roles a directory writes gives none by hand and so gives no period
   sooner while it has not begun, and the same for a role of a group the caller is in.
   It holds for a period that has ended too, while its row stands. Someone else who may
   give the role gives it its new period. The caller shortens their own, with one
-  exception: the last administrator of a tenant's own does not cut the role short
-  there. A period that takes it away from now on, or from a sooner end, is refused
-  (403) in the words that refuse them the role's removal, on their own role, on their
-  place in the group that gives it and on that group's role, until another person
-  administers the tenant.
+  exception: the last administrator of a tenant's own does not put an end on a holding
+  that has none there. A period that takes such a holding away, from now on or from an
+  end, is refused (403) in the words that refuse them the role's removal, on their own
+  role, on their place in the group that gives it and on that group's role, until
+  another person administers the tenant. A holding that has an end already is the
+  caller's to cut shorter, as it is theirs to remove.
 - The Super Administrator role takes no period (400): there is always a super
   administrator, and a period could leave none.
 - The permission engine applies the period at the instant a check is made with, the
@@ -5680,12 +5953,14 @@ every policy store's schema holds it).
   so a page offers what the caller may do. The one rule taking sets aside is that
   nobody lengthens their own holding: taking a role the caller holds there already
   writes the new time and the new reason over the old ones. The last administrator of a
-  tenant's own is refused the taking of the role they hold there where its time ends
-  sooner than their holding (403), since the tenant would have no administrator once the
-  time is over. A session that views as someone else takes nothing (403), and neither
-  does a caller who is not a person of the Auth.
+  tenant's own is refused the taking of the role they hold there with no end (403), since
+  the tenant would have no administrator once the time is over. A role they hold there
+  with an end is taken again for any of the lengths. A session that views as someone
+  else takes nothing (403), and neither does a caller who is not a person of the Auth.
 - Ending a taken role early is taking it away, by whoever may: a tenant's administrators
   by the role file's grant on `RemoveCrewSectorRole`, headquarters by `RemoveCrewRole`.
+  The person who took it ends it too, also in a tenant that has no administrator of its
+  own: the rule on a tenant's last administrator keeps no role that ends by itself.
   Nothing here is permission code of its own.
 - `CrewTakenRoles` lists the roles held for a set time with a reason, whoever gave them:
   a role a person took, and a role given the ordinary way with an end and a reason,
@@ -5789,6 +6064,8 @@ every policy store's schema holds it).
   order, the password first.
 - A token is revoked with the rest of its device authorization; a token that is expired
   or already revoked is not found (404).
+- Revoking all of a person's tokens revokes each that is not revoked already, the expired
+  among them, and writes one audit record; for a person who holds none it does nothing.
 - A role is assigned in the global scope, in one domain, or in every domain, and must
   exist there: a default role of the role file, or a custom role, which is read in the
   caller's transaction. A membership committed by a method reaches the permission engine
@@ -6302,8 +6579,9 @@ own, outside any request, has no caller and is the application's act):
   role there administers the tenant and is counted, and a person who takes themselves
   out of the group that gives them the role, or takes the role from a group they are
   in, is judged as one who removes it from themselves. Each holding counts inside its
-  period alone. Without the
-  option a person removes no role from themselves in a tenant. A role held in the global
+  period alone. A holding that ends by itself is not kept: the person gives it up
+  sooner, though nobody else administers the tenant. Without the option a person
+  removes no role from themselves in a tenant. A role held in the global
   partition goes freely, since a super administrator gives it back.
 - The Super Administrator role (`accesstypes.SuperAdministrator`) is the framework's, in
   every auth and in no role file, held in the global partition alone. Only a holder makes
@@ -6470,11 +6748,12 @@ description (`zz_gen_api.ts`) carries an `identity` block beside its resources a
 methods: for each Auth whose management the outlet serves, the Auth's name and label,
 the tenant record's name where the application has one, and a side for each scope
 (`global`, the whole application's; `domain`, a tenant's) that names the lists by what
-each holds (`users`, `roles`, `rolesToGive` (the list a role is picked from by the methods that give one), `identities`, `signInWays`, `invitations`, and for the whole application
+each holds (`users`, `roles`, `rolesToGive` (the list a role is picked from by the methods that give one), `identities`, `signInWays`, `invitations`, `tokens` (named where a machine outlet takes the auth's tokens (`Tokens`)), and for the whole application
 `sessions`, `signInAttempts`, `signInMethods`, `signUpRoles` and, for the Auth a tenant is made through, `invitedTenants`) and the methods by what each does (`invite`,
 `withdrawInvitation`, `resendInvitation`, `assignRole`, `removeRole`, `disable`, `enable`, `delete`,
 `rename`, `setEmail`, `sendPasswordResetLink`, `requirePasswordChange`,
-`endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`, `removePassword`, and for
+`endUserSessions`, `revokeTrustedDevices`, `unlinkIdentity`, `removePassword`, `revokeToken` and
+`revokeUserTokens` (named where a machine outlet takes the auth's tokens (`Tokens`)), and for
 the whole application `endSession`, `unlockSignIn`, `openSignUp`, `makeInviteOnly`, `setSelfServiceReset`, `inviteTenant` and `withdrawInvitedTenant`). The names differ in every application
 (`CrewSectorUsers`, `DisableCrewSectorUser`); the keys do not. A side names only
 what the outlet serves, so a method the Auth's shape leaves out, or a list the schema has
@@ -6947,7 +7226,12 @@ write's own transaction: a write that changes such a field makes one more read, 
 write that changes none makes none. A row that belongs to a tenant is looked up in the
 tenant of the row being written, so a pointer into another tenant keeps no name. Where the
 pointed-to resource declares no name, or no one row is found, the record keeps the id
-alone. A delete's record keeps the name of every row the deleted row pointed at.
+alone. A delete's record keeps the name of every row the deleted row pointed at. Where the
+row pointed at is a row of a table whose rows each belong to one account (section 27), the
+record keeps the account the row belonged to beside its name (`OldNameAccount` and
+`NewNameAccount`), read by the same statement as the name. A record's history never
+answers the account: it is how the history knows whose row a name was. A record that
+points at no such row keeps neither.
 
 **A field that picks from a view.** A view's name is worked out by the view's query, which
 a write does not run. So where a field's picker lists a view (`@enumerate` of a `@virtual`
@@ -7038,18 +7322,24 @@ record's change records, newest first: `{"changes": [{"at", "sequence", "operati
 who made it, as the sentence above. `oldName` and `newName` are the names the record kept
 for a field that points at another row (above), each left out where there is none. They
 are answered to a caller who may list the pointed-to resource's names, as a list would
-show them: the `List` grant on its name field, with no condition. Anyone else is answered
-the ids alone. For a field that picks from a view, the grant is on what was kept. A
-person's username is answered to a caller granted `List` on the `username` of the tenant's
-list of its people, and a group's name to a caller granted `List` on the `name` of the
-tenant's list of its groups, each in the request's tenant and with no condition; a grant
-on the people list's `displayName` shows no username. A name read from a foreign key's
-table is answered to a caller who may list that table's name, whoever may read the view.
-A page holds 50 records; `next` is there when older ones exist, and
-`?after=<next>` reads the page after it. `?field=<name>` keeps only the records that
-changed that field, so "when was this account's email last changed" is the first record
-of `?field=email`. The generator writes the route for every table-backed resource that
-has a read route, and it answers 404 for a resource that does not track its changes.
+show them: the `List` grant on its name field, with no condition. One caller more is
+answered a name: the person a row of a table whose rows each belong to one account
+(section 27) belonged to when the change was made, by the account the record kept beside
+the name. That person reads the name of their own row with no grant but the one every
+account holds on its own rows, in a session of their own or in one that acts as them and
+is not refused the table's list, while the row is there and after it is deleted. Where a
+change points from one person's row to another's, each reads the name on their own side.
+Anyone else is answered the ids alone. For a field that picks from a view, the grant is on
+what was kept. A person's username is answered to a caller granted `List` on the
+`username` of the tenant's list of its people, and a group's name to a caller granted
+`List` on the `name` of the tenant's list of its groups, each in the request's tenant and
+with no condition; a grant on the people list's `displayName` shows no username. A name
+read from a foreign key's table is answered to a caller who may list that table's name,
+whoever may read the view. A page holds 50 records; `next` is there when older ones exist,
+and `?after=<next>` reads the page after it. `?field=<name>` keeps only the records that
+changed that field, so "when was this account's email last changed" is the first record of
+`?field=email`. The generator writes the route for every table-backed resource that has a
+read route, and it answers 404 for a resource that does not track its changes.
 
 The route asks no grant of its own: whoever may read the record may read its history,
 and sees in it the fields they can see on the record as it stands now. A field the
@@ -7213,7 +7503,7 @@ record (Staff and Project here):
 | `TakeStaffRoleOnProject` | takes it away |
 | `GiveStaffGroupRoleOnProject` | gives a group kept in the tenant a role on one project (where the auth keeps groups) |
 | `TakeStaffGroupRoleOnProject` | takes it away |
-| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address |
+| `StaffProjectHolders` | who holds what on a project: one row for each person's role and each group's, with the holder's name and the period, under the tenant's address. The name is personal data, a person's being their username where they have no name: a filter by it travels in the request's body |
 | `StaffProjectRoles` | the roles the give dialogs pick from: the roles held on projects that the caller could give with the method, on the project, asked as `recordId:eq:<key>,method:eq:GiveStaffRoleOnProject` |
 
 Each method names the project by `@target`, so a caller who cannot reach the project
@@ -7316,8 +7606,9 @@ more of it is extended for PostgreSQL by this.
 **An application of several sites.** A role held on a record counts in every site. Each site
 that serves the record, anything under it or a row it names declares the record's struct with
 `@holdsRoles` and the tables on the way down to what it serves, as the site that shares the
-record does; its collection then carries where the auth keeps its roles on records, whichever
-site generates the auth's management. The Sharing list and its methods are served by the site
+record does. Every site's collection carries where each auth its program declares keeps its
+roles on records, whichever site generates the auth's management, so each site lowers the
+role's condition itself. The Sharing list and its methods are served by the site
 that generates the management. Where two sites declare one table, they place it under the
 record the same way, through the same columns: `access.UnionCollection` refuses two that
 differ, and a site that declares the table and leaves the record's mark out, naming the table
@@ -7385,3 +7676,115 @@ from a tenant's list, or from the tenant record: the tenant such a method names 
 it acts in, as a tenant's method takes its tenant from its address, and what the caller may
 do there is for the method's own grant and its body to say; and the column that holds the
 row's own tenant key.
+
+## 27. A table whose rows each belong to one account
+
+Some data is a person's and no tenant's: the filters they saved, their settings, their
+drafts. It should be there in every tenant the person works in, and nobody should have
+to give them a role for it. A tenant's table does not do this: its rows stay in the
+tenant. A table of the whole application does not either: only a role of the whole
+application opens it, and only the people who manage the whole application give one.
+
+Declare the table as one whose rows each belong to one account: put
+`// @belongsToAccount` on the column that names the account.
+
+```go
+// @resource
+SavedFilter struct {
+	ID impulse.UUID `spanner:"Id"`
+	// @belongsToAccount
+	UserID impulse.UUID `spanner:"UserId"`
+	Name   string       `spanner:"Name"`
+	Filter string       `spanner:"Filter"`
+}
+```
+
+The table carries no tenant column and no `@permissionScope(domain)`, and its key does
+not hold the account. The schema holds the column, alone, by a foreign key to the key
+of the auth's users table, and the auth's management is generated (section 21). On
+anything else generation fails and says what to write.
+
+| A table of | Declared by | Opened by | Its rows go with |
+| --- | --- | --- | --- |
+| a tenant | a tenant column (`@domain`) | a role of the tenant | the tenant |
+| the whole application | no tenant column | a role of the whole application | nothing |
+| an account | `@belongsToAccount` on the column that names it | the person, with no role | the account |
+
+**What the person can do.** Everything the table's generated routes offer (list, read,
+create, update, delete), on every field, on their own rows, with no role. The role
+file does not name the table for them, and nobody gives or takes this. The routes
+carry no tenant in their address (`/saved-filters`) and answer the same rows whichever
+tenant the person is working in, and for a person who holds no role anywhere. Take an
+action away by not generating it (`@suppress`), and add a rule with the table's
+validation types.
+
+**The account column is the server's.** A create fills it from whoever makes the
+request. No request sends it and no update changes it, so a row is made for the person
+who makes it and stays theirs.
+
+**Nobody else reaches a row** unless a role of the whole application names the table in
+the role file: its holders reach every person's rows the grant covers, as on any
+table. A super administrator holds nothing on it unless a role says so, and a tenant's
+role cannot name it. Another person who asks for a row by its id is answered as for a
+row that is not there.
+
+**Sessions that act as someone.** A session that views or acts as a person reaches that
+person's rows as far as its kind lets it: a kind that only reads lists them, and a
+kind that may write changes them. To keep such sessions out of a table, have the
+kind's mask refuse the table by name (`accesstypes.RefusePermission` for List and for
+Read, `accesstypes.RefuseWrites` for its writes). A session that runs as a role
+reaches no person's rows. An API key or a token of the person's acts as the person.
+
+**In the browser** the page of such a table is a page every place has, like Your
+account: it opens under the open tenant's address inside a tenant and at its own
+address outside every tenant, and shows the same rows in each. Mount
+`resourceRoutes(config, resourceMeta)` in the children of the place outside every
+tenant and of the tenant segment, and place `resourcePage(config, resourceMeta)` in
+the menu file, in the person's menu or in any other.
+
+**Live only when asked.** The pages of such a table do not update on their own unless
+their config says `live: true` (section 14). A save on the table is published like any
+other and tells the pages that asked to be live on it. The person's own page does not
+ask, so it reads again after their own save, and a second tab of theirs shows the save
+when it is reloaded. A page for the people whose role lists the whole table can say
+`live: true` and stay current as people save. A live page of another table that shows a
+name read from such a table is told when a row of the table is saved, as for any name
+(section 14).
+
+**Deletes.** The rows go when the account is deleted, and the question counts them:
+"Delete this account and everything under it: 3 saved filters. This can't be undone." No
+role gives Delete on another person's rows, so wherever a row of such a table goes with
+something, it goes on the permission to delete that thing: with its account, whoever may
+delete the account, a tenant's administrator among them; with a group or another account
+it names in a column that says `@deletedWith`; and with a record that lists the table in
+its `@deleteCascade`. Each row's delete rule is asked all the same. A tenant's delete
+takes the accounts that were the tenant's alone (section 16), and their rows of these
+tables with them, counted by kind in the tenant's question. Removing a person from a
+tenant takes none of their rows.
+
+**Designing such a table.**
+
+- **Index the account column.** Every list of a person's rows filters by it.
+- **A table under such a table** (the columns of a saved filter) carries the account
+  column and `@belongsToAccount` itself where people open it by routes of its own.
+  Listed in the parent's `@deleteCascade`, its rows go with the parent's.
+- **A row that names a tenant's record** (a bookmark of an invoice). The request is
+  made in no tenant, so the write is not held to records the person can list
+  (section 26): a person can name any record whose id they know, and reads nothing of
+  it by doing so. With a foreign key to the record, list the table in the record's
+  `@deleteCascade`, so the record's delete takes the rows; without that, the record's
+  delete is refused while a person's row names it, by rows the person deleting cannot
+  see. With no foreign key the row can outlive the record, and the application shows
+  what the person can still open.
+- **A name kept in a change history** (section 24). Where a record's history keeps
+  the name of a row of such a table, the name is shown to those who may list the whole
+  table, and to the person the row belonged to when the change was made, who still
+  reads it after the row is deleted: the change record keeps the row's account beside
+  the name. Anyone else who reads that history sees the id.
+- **A column that may be empty.** A row with no account is reached only through a role.
+- **In a tenant's delete,** a row of another table that names a person's row, and is
+  not declared to go with it, refuses the save in the database's own sentence
+  (section 10, "Left to the database").
+
+Example: [LogbookEntry](../lodestar/pkg/resources/logbook_entries.go), and
+[the served suite](../lodestar/test/integration/logbook_test.go).

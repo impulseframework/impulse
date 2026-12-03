@@ -209,11 +209,13 @@ func Test_identityGroupTemplates_administeredTenants(t *testing.T) {
 			},
 		},
 		{
+			// The accounts' sort-filter query is a method of their own: with no switch
+			// declared they import no resource package.
 			name:     "the listed accounts, with no switch declared",
 			template: "identityListedUsersTemplate", source: identityListedUsersTemplate,
 			data:            data(nil, false),
-			wantContains:    []string{"CrewListedUser struct {"},
-			wantNotContains: none,
+			wantContains:    []string{"CrewListedUser struct {", "func (CrewListedUser) ManagingTenantsQuery() (query string, params map[string]any) {"},
+			wantNotContains: []string{"AdministeredTenants", "enteringAdministratorRoles", "TenantsToEnter", "impulse/resource"},
 		},
 	}
 	for _, tt := range tests {
@@ -390,6 +392,10 @@ func Test_identityRoleTemplates_administeredTenants(t *testing.T) {
 // struct answers TenantsToEnter; the tenant's two carry nothing of it. Written for a
 // record that declares no switch, the tree says nothing of it.
 func Test_prepareIdentity_callerEnters(t *testing.T) {
+	if !ownProcess(t) {
+		return
+	}
+
 	// As Test_prepareIdentity: the working directory is the process's, no t.Parallel.
 	t.Chdir(t.TempDir())
 
@@ -403,14 +409,23 @@ func Test_prepareIdentity_callerEnters(t *testing.T) {
 		t.Fatalf("prepareIdentity() error = %v", err)
 	}
 	// read answers a written source with each line's indentation taken off: a method
-	// declared in a type block carries its comment one level in.
+	// declared in a type block carries its comment one level in. Each file is read and
+	// parsed once and its answer kept: the checks below go through the whole tree once
+	// for every method they hold to a row, and nothing writes the tree again while read
+	// is in use.
+	readSources := make(map[string]string)
 	read := func(file string) string {
+		if source, ok := readSources[file]; ok {
+			return source
+		}
 		lines := strings.Split(identitySource(t, file), "\n")
 		for i := range lines {
 			lines[i] = strings.TrimLeft(lines[i], " ")
 		}
+		source := strings.Join(lines, "\n")
+		readSources[file] = source
 
-		return strings.Join(lines, "\n")
+		return source
 	}
 
 	// Each of the eight, on the whole application's side and the tenant's.

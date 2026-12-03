@@ -22,11 +22,12 @@ const guidCheck = `r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // Spanner, in the order they apply: the users first, since the sessions reference them,
 // then the sessions with the identities, auth events, pending sign-ins, sign-in attempts,
 // sign-in methods, mail links, tokens, device codes, sign-in codes and trusted devices in
-// one migration, since a session set is one thing. The DDL is the session library's base and auth schema sets (schema/spanner/migrations,
-// schema/spanner/auth/migrations) with the commit-timestamp options written inline. who
-// names the population for the comments. usernameIsEmail renders the users of a password
-// auth whose sign-in name is the address: the normalized address derives from the
-// username rather than from an address column of its own.
+// one migration, since a session set is one thing. The DDL is that of the session
+// library's base and auth schema sets (schema/spanner/migrations,
+// schema/spanner/auth/migrations), each table whole in its own statement. who names the
+// population for the comments. usernameIsEmail renders the users of a password auth whose
+// sign-in name is the address: the normalized address derives from the username rather
+// than from an address column of its own.
 func Migrations(prefix, who string, usernameIsEmail bool) []Migration {
 	return []Migration{
 		{Stem: prefix + "SessionUsers", Up: usersUp(prefix, who, usernameIsEmail), Down: usersDown(prefix)},
@@ -77,17 +78,18 @@ CREATE UNIQUE INDEX %[1]sSessionUsersByNormalizedUsername ON %[1]sSessionUsers(N
 CREATE UNIQUE NULL_FILTERED INDEX %[1]sSessionUsersByNormalizedEmail ON %[1]sSessionUsers(NormalizedEmail);
 
 -- The username as written is unique. The index is in the order a list of people is read
--- in, by username, and carries the columns such a list shows, so a page of people can be
--- read from it alone.
-CREATE UNIQUE INDEX %[1]sSessionUsersByUsername ON %[1]sSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt);
+-- in, by username, and carries the columns such a list shows and the normalized
+-- username, by which the list reads until when a person's sign-in is locked, so a page
+-- of people can be read from it alone.
+CREATE UNIQUE INDEX %[1]sSessionUsersByUsername ON %[1]sSessionUsers(Username) STORING (Name, Email, EmailVerifiedAt, Disabled, PasswordChangeRequired, CreatedAt, LastSignInAt, NormalizedUsername);
 `, p, who, guidCheck, emailColumns(usernameIsEmail))
 }
 
-// emailColumns are the users table's address columns: the address in two states (the
-// session library's SessionUserEmail migration), both derived from the username by the
+// emailColumns are the users table's address columns: the address in two states (as the
+// session library's auth set declares them), both derived from the username by the
 // database where the sign-in name is the address (the session library's "one value"
-// shape). The session library and the generated management read Email in either shape
-// and write it in neither where it is derived, so the column is there in both.
+// shape). The session library and the generated management read Email in either shape and
+// write it in neither where it is derived, so the column is there in both.
 func emailColumns(usernameIsEmail bool) string {
 	if usernameIsEmail {
 		return `  -- The person's email address is their sign-in name (session.UsernameIsEmail), so the
@@ -156,6 +158,11 @@ CREATE INDEX %[1]sSessions_Expired_idx ON %[1]sSessions (Expired DESC);
 CREATE INDEX %[1]sSessionsByUserId ON %[1]sSessions(UserId);
 
 CREATE INDEX %[1]sSessionsByProviderSessionId ON %[1]sSessions(ProviderSessionId);
+
+-- The sessions in the order a list of them is read in, the most recently used first,
+-- with the columns such a list shows, so a page of the sessions is read from the index
+-- alone and stops at the page. The activity update writes it.
+CREATE INDEX %[1]sSessionsByUpdatedAt ON %[1]sSessions(UpdatedAt DESC) STORING (Username, Expired, UserId, AuthenticatedAt, Browser, CreatedAt);
 
 -- A session's row is removed 30 days after its last activity (UpdatedAt): Spanner deletes
 -- it in the background, with its auth events. A session in use is never removed.
@@ -565,6 +572,7 @@ func sessionsDown(p string) string {
 		"DROP INDEX %[1]sSessionIdentitiesByUserId;",
 		"DROP INDEX %[1]sSessionIdentitiesByKey;",
 		"DROP TABLE %[1]sSessionIdentities;",
+		"DROP INDEX %[1]sSessionsByUpdatedAt;",
 		"DROP INDEX %[1]sSessionsByProviderSessionId;",
 		"DROP INDEX %[1]sSessionsByUserId;",
 		"DROP INDEX %[1]sSessions_Expired_idx;",

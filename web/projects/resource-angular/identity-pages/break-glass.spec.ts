@@ -146,7 +146,7 @@ describe('the reason a role was given for', () => {
   it("is shown beside when the role ends, wherever a person's roles are listed", () => {
     const lists = [
       under(page(global, 'Accounts'), 'Roles held'),
-      under(page(domain, 'People'), 'Roles held here'),
+      under(page(domain, 'Accounts'), 'Roles held here'),
       under(page(withoutTenants, 'Accounts'), 'Roles held'),
     ];
     for (const roles of lists) {

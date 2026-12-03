@@ -13,6 +13,7 @@ import (
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
+	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -303,6 +304,97 @@ func TestManager_DeleteUser(t *testing.T) {
 			}
 			if engine.changed != tt.wantChanged {
 				t.Errorf("the engine was told %d times, want %d", engine.changed, tt.wantChanged)
+			}
+		})
+	}
+}
+
+// TestManager_DeleteUser_leavesRoom pins the room an account's delete hands the store:
+// everything the remove that takes the row writes beside its delete, by what each costs
+// (DeleteCosts): the roles the person holds, those on records, the places in groups, with
+// a row of each domain's users for each role past the first a group kept for the whole
+// application holds, the identity links, the sessions and impersonation records ended,
+// what the database removes with the row, and the row of the audit log. It is the same
+// whether the delete is not told to take what is under the account, is told and leaves
+// rows, or is told and finishes; and the row recorded is the row it counted. A person who
+// holds nothing is handed the row of the audit log alone.
+func TestManager_DeleteUser_leavesRoom(t *testing.T) {
+	t.Parallel()
+
+	costs := TenantDeleteCosts{Membership: 11, RecordMembership: 13, GroupMember: 17, DomainUser: 5, Identity: 7, SessionEnd: 3, ImpersonationEnd: 2}
+	// row is the row of the account's delete the rule records for a call outside any
+	// request, and cost what the test counts it at.
+	row := func(id impulse.UUID, username string) auditlog.Record {
+		return auditlog.Record{
+			Act: auditlog.ActAccountDeleted, Source: eventsource.ProcessEvent(auditlog.ProcessApplication),
+			SubjectKind: auditlog.SubjectAccount, SubjectID: id.String(), SubjectName: username,
+		}
+	}
+	cost := func(t *testing.T, r auditlog.Record) int {
+		t.Helper()
+
+		mutations, err := auditRecordMutations(&r)
+		if err != nil {
+			t.Fatalf("auditRecordMutations() error = %v", err)
+		}
+
+		return mutations
+	}
+	onRecord := access.NewRecordMembershipKey(accesstypes.NewRecordScope("alpha", projects, "apollo"), User(userID), "ProjectEditor")
+	holds := 2*11 + 13 + 17 + (17 + 2*5) + 7 + (3 + 2) + 19
+
+	tests := []struct {
+		name            string
+		user            impulse.UUID
+		everythingUnder bool
+		left            *resource.DeleteLeft
+		want            int
+		wantRecorded    bool
+	}{
+		{name: "not told to take what is under the account", user: userID, want: holds, wantRecorded: true},
+		{name: "told, and a remove that leaves rows", user: userID, everythingUnder: true, left: &resource.DeleteLeft{Deleted: 3}, want: holds},
+		{name: "told, and the remove that finishes", user: userID, everythingUnder: true, want: holds, wantRecorded: true},
+		{name: "a person who holds nothing", user: otherUser, everythingUnder: true, wantRecorded: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := groupStore()
+			store.costs = costs
+			store.memberships[access.NewMembershipKey(globalScope, dana, "Steward")] = true
+			store.memberships[access.NewMembershipKey(alphaScope, dana, "Reader")] = true
+			store.recordRoles = map[access.RecordMembershipKey]accesstypes.Period{onRecord: {}}
+			store.groupMembers[memberKey(nightID, userID)] = true
+			store.groupMembers[memberKey(staffID, userID)] = true
+			for _, role := range []accesstypes.Role{"Reader", "Warden", "Clerk"} {
+				store.groupRoles[access.NewGroupRoleKey(GroupID(staffID), alphaScope, role)] = true
+			}
+			store.identities = map[impulse.UUID]impulse.UUID{identityA: userID}
+			store.sessions = map[impulse.UUID][]impulse.UUID{userID: {sessionA}}
+			store.records = map[impulse.UUID]bool{sessionA: true}
+			store.withUser = map[impulse.UUID]int{userID: 19}
+			store.userLeft = tt.left
+			m, _ := newManager(t, store, engineRoles)
+
+			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				_, err := m.DeleteUser(ctx, txn, tt.user, tt.everythingUnder)
+
+				return err
+			})
+			if err != nil {
+				t.Fatalf("DeleteUser() error = %v", err)
+			}
+			recorded := row(tt.user, store.usernames[tt.user])
+			if diff := cmp.Diff([]int{tt.want + cost(t, recorded)}, store.userRoom); diff != "" {
+				t.Errorf("the room handed to the store's delete (-want +got):\n%s", diff)
+			}
+			var want []auditlog.Record
+			if tt.wantRecorded {
+				want = []auditlog.Record{recorded}
+			}
+			if diff := cmp.Diff(want, store.audit, cmp.AllowUnexported(eventsource.EventSource{})); diff != "" {
+				t.Errorf("audit rows (-want +got), want the row the room counted:\n%s", diff)
 			}
 		})
 	}

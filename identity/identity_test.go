@@ -143,6 +143,8 @@ type fakeStore struct {
 	// everything.
 	userAsks bool
 	userLeft *resource.DeleteLeft
+	// userRoom is the room each call of DeleteUser was handed (leaving), in order.
+	userRoom []int
 	tokens   map[impulse.UUID]*Token
 	families map[impulse.UUID][]impulse.UUID
 	// methodRows are the rows of the sign-in methods table, by the method's name, and
@@ -165,6 +167,14 @@ type fakeStore struct {
 	fakeRecordTables
 	// failOn names a call that fails.
 	failOn string
+	// asked are the calls of the store counted by name, where a test set the map; nil
+	// counts nothing.
+	asked map[string]int
+	// ownRows is what AccountOwnRows answers for the keys it is handed, nil answering
+	// nothing, as the generated store does where no table belongs to accounts; and
+	// holdingsRead counts the calls of TenantHoldings.
+	ownRows      func(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind
+	holdingsRead int
 
 	writes []string
 	// reads are the reads of the roles table.
@@ -174,6 +184,9 @@ type fakeStore struct {
 var errStore = errors.New("the store fails")
 
 func (f *fakeStore) fail(call string) error {
+	if f.asked != nil {
+		f.asked[call]++
+	}
 	if f.failOn == call {
 		return errStore
 	}
@@ -288,6 +301,23 @@ func (f *fakeStore) FamilyTokens(_ context.Context, _ resource.ReadWriteTransact
 	return f.families[family], nil
 }
 
+// UserTokens answers the tokens of tokens that are the person's and not revoked, the
+// expired among them, by id.
+func (f *fakeStore) UserTokens(_ context.Context, _ resource.ReadWriteTransaction, userID impulse.UUID) ([]impulse.UUID, error) {
+	if err := f.fail("UserTokens"); err != nil {
+		return nil, err
+	}
+	var ids []impulse.UUID
+	for id, token := range f.tokens {
+		if token.UserID == userID && !token.Revoked {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b impulse.UUID) int { return strings.Compare(a.String(), b.String()) })
+
+	return ids, nil
+}
+
 func (f *fakeStore) RevokeToken(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, reason string) error {
 	if err := f.fail("RevokeToken"); err != nil {
 		return err
@@ -358,11 +388,13 @@ const fakeUserQuestion = "Delete this account and everything under it: 7 task as
 // DeleteUser buffers the user row's delete as the generated store does: told
 // everythingUnder, the delete takes the application's rows that go with the account, and
 // not told, an account with such rows (userAsks) is asked about (428) and nothing is
-// written. What one remove told everythingUnder left is f.userLeft.
-func (f *fakeStore) DeleteUser(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool) (*resource.DeleteLeft, error) {
+// written. What one remove told everythingUnder left is f.userLeft. It notes the room it
+// is handed (userRoom).
+func (f *fakeStore) DeleteUser(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID, everythingUnder bool, leaving int) (*resource.DeleteLeft, error) {
 	if err := f.fail("DeleteUser"); err != nil {
 		return nil, err
 	}
+	f.userRoom = append(f.userRoom, leaving)
 	if everythingUnder {
 		f.writes = append(f.writes, "delete user "+id.String()+" with everything under it")
 
@@ -386,6 +418,15 @@ func (f *fakeStore) DeleteUserWithTenant(_ context.Context, _ resource.ReadWrite
 	f.writes = append(f.writes, "delete user "+id.String()+" with its tenant")
 
 	return nil
+}
+
+// AccountOwnRows answers what ownRows answers for the keys, nothing where it is nil.
+func (f *fakeStore) AccountOwnRows(keys func(ctx context.Context, txn resource.ReadWriteTransaction) ([]string, error)) []resource.TakenKind {
+	if f.ownRows == nil {
+		return nil
+	}
+
+	return f.ownRows(keys)
 }
 
 func (f *fakeStore) RowsWithUser(_ context.Context, _ resource.ReadWriteTransaction, userID impulse.UUID) (int, error) {
@@ -699,6 +740,7 @@ func (f *fakeStore) TenantMemberships(_ context.Context, _ resource.ReadWriteTra
 // those reads shows the delete asks it of nobody; DirectoryTenants are what managing holds
 // for a person with an identity link.
 func (f *fakeStore) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransaction, domain accesstypes.Domain) ([]PersonHoldings, error) {
+	f.holdingsRead++
 	if err := f.fail("TenantHoldings"); err != nil {
 		return nil, err
 	}

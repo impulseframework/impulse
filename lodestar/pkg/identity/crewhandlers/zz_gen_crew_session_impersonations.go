@@ -21,13 +21,13 @@ import (
 func (h *Handlers) CrewSessionImpersonations() http.HandlerFunc {
 	type crewSessionImpersonation struct {
 		SessionID         impulse.UUID              `json:"sessionId"         index:"true" perm:"-"`
-		ActorUsername     string                    `json:"actorUsername"     index:"true"`
+		ActorUsername     string                    `json:"actorUsername"     index:"true" pii:"true"`
 		ActorUserID       *impulse.UUID             `json:"actorUserId"`
 		ActorRealm        *string                   `json:"actorRealm"`
 		SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 		PrincipalKind     string                    `json:"principalKind"`
 		PrincipalUserID   *string                   `json:"principalUserId"   index:"true"`
-		PrincipalUsername *string                   `json:"principalUsername" index:"true"`
+		PrincipalUsername *string                   `json:"principalUsername" index:"true" pii:"true"`
 		PrincipalRole     *string                   `json:"principalRole"`
 		Mask              accesstypes.NullMaskWords `json:"mask"`
 		Reason            *string                   `json:"reason"`
@@ -161,13 +161,13 @@ func (h *Handlers) CrewSessionImpersonations() http.HandlerFunc {
 func (h *Handlers) CrewSessionImpersonation() http.HandlerFunc {
 	type response struct {
 		SessionID         impulse.UUID              `json:"sessionId"         index:"true" perm:"-"`
-		ActorUsername     string                    `json:"actorUsername"`
+		ActorUsername     string                    `json:"actorUsername"     pii:"true"`
 		ActorUserID       *impulse.UUID             `json:"actorUserId"`
 		ActorRealm        *string                   `json:"actorRealm"`
 		SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 		PrincipalKind     string                    `json:"principalKind"`
 		PrincipalUserID   *string                   `json:"principalUserId"`
-		PrincipalUsername *string                   `json:"principalUsername"`
+		PrincipalUsername *string                   `json:"principalUsername" pii:"true"`
 		PrincipalRole     *string                   `json:"principalRole"`
 		Mask              accesstypes.NullMaskWords `json:"mask"`
 		Reason            *string                   `json:"reason"`
@@ -191,14 +191,19 @@ func (h *Handlers) CrewSessionImpersonation() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(id)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), "", resource.RowKey(id)))
 
 		res := crewresources.NewCrewSessionImpersonationQueryFromQuerySet(querySet).SetSessionID(id)
 
 		row, err := res.Read(ctx, h.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := (*response)(&row.Data)
@@ -280,13 +285,13 @@ func (h *Handlers) CrewSessionImpersonation() http.HandlerFunc {
 func (h *Handlers) CrewSessionImpersonationChangeHistory() http.HandlerFunc {
 	type response struct {
 		SessionID         impulse.UUID              `json:"sessionId"         index:"true" perm:"-"`
-		ActorUsername     string                    `json:"actorUsername"`
+		ActorUsername     string                    `json:"actorUsername"     pii:"true"`
 		ActorUserID       *impulse.UUID             `json:"actorUserId"`
 		ActorRealm        *string                   `json:"actorRealm"`
 		SourceSessionID   *impulse.UUID             `json:"sourceSessionId"`
 		PrincipalKind     string                    `json:"principalKind"`
 		PrincipalUserID   *string                   `json:"principalUserId"`
-		PrincipalUsername *string                   `json:"principalUsername"`
+		PrincipalUsername *string                   `json:"principalUsername" pii:"true"`
 		PrincipalRole     *string                   `json:"principalRole"`
 		Mask              accesstypes.NullMaskWords `json:"mask"`
 		Reason            *string                   `json:"reason"`
