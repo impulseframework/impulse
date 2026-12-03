@@ -591,11 +591,14 @@ type queryKeys struct {
 // GeneratedCollection is a read-only permission collection constructed from generated
 // CollectionData. It is immutable after construction: nothing in its API mutates it once
 // built, so concurrent reads require no synchronization. A generated router builds one
-// for the process and hands it to every caller (its Collection function), so what the
-// collection hands out is read and never written to. Bindings, SubjectSet, SubjectValue,
-// ActionClasses, WriteClasses, MethodsTargeting, TransitionsOnto and Data answer with
-// lists and pointers that are the collection's own, and a write to one would change it
-// for every caller.
+// for the process and hands it to every caller (its Collection function). What a method
+// hands a caller is the caller's own: a plain value, or lists and pointers made for the
+// call. Bindings, SubjectSet, SubjectValue, ActionClasses, WriteClasses,
+// MethodsTargeting, TransitionsOnto and Data answer with a full copy of what the
+// collection holds, so a write into an answer changes nothing for another caller. The
+// code of this package that reads the collection's fields directly is handed no copy:
+// there the collection's lists and pointers are read and never written to, since a write
+// would change the collection for every caller.
 type GeneratedCollection struct {
 	tagStore        map[accesstypes.PermissionScope]tagStore
 	resourceStore   map[accesstypes.PermissionScope]resourceStore
@@ -1135,7 +1138,7 @@ func (g *GeneratedCollection) setWriteClasses(scope accesstypes.PermissionScope,
 // session asks beside an action's classes (Masked): a mask that refuses a class
 // refuses every write that carries it.
 func (g *GeneratedCollection) WriteClasses(scope accesstypes.PermissionScope, permission accesstypes.Permission, record accesstypes.Resource) []accesstypes.ActionClass {
-	return g.writeClasses[scope][record][permission]
+	return slices.Clone(g.writeClasses[scope][record][permission])
 }
 
 // WritesOfClass reports the writes of records that carry class, in either scope, as
@@ -1168,7 +1171,7 @@ func (g *GeneratedCollection) WritesOfClass(class accesstypes.ActionClass) []str
 // what the masked check of an impersonated session asks before it reads the policy
 // (Masked): a mask that refuses a class refuses every action that carries it.
 func (g *GeneratedCollection) ActionClasses(scope accesstypes.PermissionScope, action accesstypes.Resource) []accesstypes.ActionClass {
-	return g.classes[scope][action]
+	return slices.Clone(g.classes[scope][action])
 }
 
 // ClassesInUse reports every class some action or some record's write of the
@@ -1737,6 +1740,7 @@ func (g *GeneratedCollection) MethodsTargeting(target accesstypes.Resource) []Ta
 			}
 			tm := TargetedMethod{Method: method, Target: methodTarget}
 			if transition, ok := g.transitions[scope][method]; ok {
+				transition.From = slices.Clone(transition.From)
 				tm.Transition = &transition
 			}
 			if _, ok := g.callerEnters[scope][method]; ok {
@@ -1781,6 +1785,7 @@ func (g *GeneratedCollection) TransitionsOnto(target accesstypes.Resource) []Tra
 	for _, store := range g.transitions {
 		for method, transition := range store {
 			if transition.Target == target {
+				transition.From = slices.Clone(transition.From)
 				methods = append(methods, TransitionMethod{Method: method, Transition: transition})
 			}
 		}

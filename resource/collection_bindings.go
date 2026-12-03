@@ -66,6 +66,14 @@ type AttributeData struct {
 	List   bool
 }
 
+// clone returns a copy of the attribute that shares no list with it.
+func (a *AttributeData) clone() AttributeData {
+	copied := *a
+	copied.Path = slices.Clone(a.Path)
+
+	return copied
+}
+
 // DomainBindingData is the structural tenancy binding: how every row of a
 // domain-scoped resource resolves to its tenant. Column is the tenant-key
 // column itself when Path is empty, or the foreign key the path to it leaves
@@ -74,6 +82,17 @@ type AttributeData struct {
 type DomainBindingData struct {
 	Column string
 	Path   []BindingHop
+}
+
+// clone returns a copy of the binding that shares no list with it; nil for nil.
+func (d *DomainBindingData) clone() *DomainBindingData {
+	if d == nil {
+		return nil
+	}
+	copied := *d
+	copied.Path = slices.Clone(d.Path)
+
+	return &copied
 }
 
 // AccountBindingData marks a table whose rows each belong to one account: a table of
@@ -87,6 +106,16 @@ type DomainBindingData struct {
 type AccountBindingData struct {
 	Column string
 	Auth   string
+}
+
+// clone returns a copy of the binding; nil for nil.
+func (d *AccountBindingData) clone() *AccountBindingData {
+	if d == nil {
+		return nil
+	}
+	copied := *d
+
+	return &copied
 }
 
 // AccountAttribute is the attribute the collection makes on a table whose rows each
@@ -157,6 +186,28 @@ type SubjectBindingData struct {
 	Auth       string
 }
 
+// clone returns a copy of the entry that shares no list and no pointer with it.
+func (s *SubjectBindingData) clone() SubjectBindingData {
+	copied := *s
+	copied.Path = slices.Clone(s.Path)
+	copied.Who = slices.Clone(s.Who)
+	copied.Where = s.Where.clone()
+	copied.Domain = s.Domain.clone()
+
+	return copied
+}
+
+// cloneSubjectBindings returns a copy of the entries that shares no list and no pointer
+// with them; nil for nil.
+func cloneSubjectBindings(entries []SubjectBindingData) []SubjectBindingData {
+	copied := slices.Clone(entries)
+	for i := range copied {
+		copied[i] = copied[i].clone()
+	}
+
+	return copied
+}
+
 // SubjectWhoData is one test of a subject set's who: part. Column is the
 // column of the set's row the test reads. With Set empty the test is the
 // column equal to the requester; with Set named it is the column's membership
@@ -175,6 +226,17 @@ type SubjectWhoData struct {
 type SubjectWhereData struct {
 	Condition string
 	Columns   []SubjectColumnData
+}
+
+// clone returns a copy of the part that shares no list with it; nil for nil.
+func (w *SubjectWhereData) clone() *SubjectWhereData {
+	if w == nil {
+		return nil
+	}
+	copied := *w
+	copied.Columns = slices.Clone(w.Columns)
+
+	return &copied
 }
 
 // SubjectColumnData is one column a subject set's where: part reads: the name
@@ -210,8 +272,28 @@ func (r *Bindings) isZero() bool {
 	return len(r.Attributes) == 0 && r.Domain == nil && r.Account == nil && len(r.SubjectSets) == 0 && len(r.SubjectValues) == 0
 }
 
-// sorted returns the canonical form: attributes and subject vocabulary sorted
-// by name (path order inside each entry is meaningful and preserved).
+// clone returns a full copy of the vocabulary: every list and pointer in it is new,
+// down to strings and plain values, so a write into the copy never reaches the original.
+// It and the copies of its parts are what the collection hands a caller (Bindings,
+// SubjectSet, SubjectValue, Data). A list or a pointer added to one of these types is
+// copied here, or it is handed out shared.
+func (r *Bindings) clone() Bindings {
+	copied := *r
+	copied.Attributes = slices.Clone(r.Attributes)
+	for i := range copied.Attributes {
+		copied.Attributes[i] = copied.Attributes[i].clone()
+	}
+	copied.Domain = r.Domain.clone()
+	copied.Account = r.Account.clone()
+	copied.SubjectSets = cloneSubjectBindings(r.SubjectSets)
+	copied.SubjectValues = cloneSubjectBindings(r.SubjectValues)
+
+	return copied
+}
+
+// sorted returns the canonical form as a full copy, which shares no list and no pointer
+// with the vocabulary it is taken from: attributes and subject vocabulary sorted by name
+// (path order inside each entry is meaningful and preserved).
 func (r *Bindings) sorted() Bindings {
 	byName := func(a, b string) int {
 		switch {
@@ -223,12 +305,9 @@ func (r *Bindings) sorted() Bindings {
 			return 0
 		}
 	}
-	out := *r
-	out.Attributes = slices.Clone(r.Attributes)
+	out := r.clone()
 	slices.SortFunc(out.Attributes, func(a, b AttributeData) int { return byName(a.Name, b.Name) })
-	out.SubjectSets = slices.Clone(r.SubjectSets)
 	slices.SortFunc(out.SubjectSets, func(a, b SubjectBindingData) int { return byName(a.Name, b.Name) })
-	out.SubjectValues = slices.Clone(r.SubjectValues)
 	slices.SortFunc(out.SubjectValues, func(a, b SubjectBindingData) int { return byName(a.Name, b.Name) })
 
 	return out
@@ -255,8 +334,11 @@ func (g *GeneratedCollection) setResourceBindings(scope accesstypes.PermissionSc
 // resource declares none.
 func (g *GeneratedCollection) Bindings(scope accesstypes.PermissionScope, res accesstypes.Resource) (Bindings, bool) {
 	bindings, ok := g.bindings[scope][res]
+	if !ok {
+		return Bindings{}, false
+	}
 
-	return bindings, ok
+	return bindings.clone(), true
 }
 
 // AccountRecords returns, sorted, the tables of the whole application whose rows each
@@ -712,6 +794,21 @@ type SubjectAnchor struct {
 	Domain   *DomainBindingData
 }
 
+// clone returns a full copy of the anchor. Where the entry has its own way to a tenant,
+// the anchor's Domain is that same binding (subjectAnchor), and in the copy both names
+// hold the one copy of it.
+func (a *SubjectAnchor) clone() SubjectAnchor {
+	copied := *a
+	copied.Binding = a.Binding.clone()
+	if a.Binding.Domain != nil {
+		copied.Domain = copied.Binding.Domain
+	} else {
+		copied.Domain = a.Domain.clone()
+	}
+
+	return copied
+}
+
 // SubjectSet resolves a @subjectSet name across the collection —
 // subject.<name> is one application-wide namespace, validated unique at
 // construction. A name no set declares may be one of the sets of the records a
@@ -723,7 +820,7 @@ type SubjectAnchor struct {
 // own declaration.
 func (g *GeneratedCollection) SubjectSet(name string) (SubjectAnchor, bool) {
 	if anchor, ok := g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectSets }); ok {
-		return anchor, true
+		return anchor.clone(), true
 	}
 	if anchor, ok := g.recordSet(name); ok {
 		return anchor, true
@@ -734,7 +831,12 @@ func (g *GeneratedCollection) SubjectSet(name string) (SubjectAnchor, bool) {
 
 // SubjectValue resolves a @subjectValue name across the collection.
 func (g *GeneratedCollection) SubjectValue(name string) (SubjectAnchor, bool) {
-	return g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectValues })
+	anchor, ok := g.subjectAnchor(name, func(b Bindings) []SubjectBindingData { return b.SubjectValues })
+	if !ok {
+		return SubjectAnchor{}, false
+	}
+
+	return anchor.clone(), true
 }
 
 func (g *GeneratedCollection) subjectAnchor(name string, entries func(Bindings) []SubjectBindingData) (SubjectAnchor, bool) {
