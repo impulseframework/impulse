@@ -43,14 +43,15 @@ type (
 	// accounts no sector manages (managedByTenant = false).
 	//
 	// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read
-	// under a grant whose condition reads one, works them out for every account together
-	// (membersListedUserSortFilterQuery); every other read works them out for the
-	// accounts it reads.
+	// under a grant whose condition reads one, joins ManagingTenantsQuery, which works them
+	// out for every account together; every other read works them out for the accounts it
+	// reads.
 	//
 	// The list filters by the username, the name and the email address, and by the two
 	// facts of who manages the account.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: ID)
 	// @outlet(portal, default)
 	// @order(Username asc)
 	// @page(default: 25, max: 200)
@@ -71,10 +72,10 @@ type (
 		LockedUntil    *time.Time `spanner:"LockedUntil"`
 		TrustedDevices int64      `spanner:"TrustedDevices"`
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -139,45 +140,14 @@ FROM MembersSessionUsers u
 ) p
 `
 
-// membersListedUserSortFilterQuery is membersListedUserQuery with who manages each account
-// worked out for every account together: the same reads without the user, each table
-// once, grouped by the user and joined to the account. A list reads it where it has to
-// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const membersListedUserSortFilterQuery = `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
+// membersListedUserManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key (Id),
+// worked out from the reads of membersListedUserQuery's column without the user, each table
+// once, grouped by the user. The two answer the same, and a served test holds them to
+// each other.
+const membersListedUserManagingTenantsQuery = `
+SELECT mt.UserId AS Id, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
 FROM (
-SELECT
-  u.Id AS Id,
-  u.Username AS Username,
-  u.Name AS Name,
-  u.Email AS Email,
-  u.EmailVerifiedAt AS EmailVerifiedAt,
-  u.Disabled AS Disabled,
-  u.PasswordChangeRequired AS PasswordChangeRequired,
-  u.CreatedAt AS CreatedAt,
-  u.LastSignInAt AS LastSignInAt,
-  ARRAY(
-    SELECT DISTINCT hr.Line AS Line
-    FROM (
-      SELECT CASE WHEN o.Kind = 'every' THEN CONCAT(o.Role, ' in every sector') WHEN o.Kind = 'domain' THEN CONCAT(o.Role, ' in sector ', COALESCE((SELECT CAST(pt.Name AS STRING) FROM Sectors pt WHERE pt.Id = o.DomainId), o.DomainId)) ELSE o.Role END AS Line
-      FROM MembersUserRoles o
-      WHERE o.UserId = u.Id AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-    ) hr
-    ORDER BY Line
-  ) AS Roles,
-  (SELECT MAX(la.LockedUntil) FROM MembersSessionSignInAttempts la
-   WHERE la.Name IN (u.NormalizedUsername, CONCAT('FIRST-PASSWORD:', u.Id), CONCAT('CODE-GUESS:', u.Id))
-     AND la.LockedUntil > CURRENT_TIMESTAMP()) AS LockedUntil,
-  (SELECT COUNT(*) FROM MembersSessionTrustedDevices td
-   WHERE td.UserId = u.Id AND td.RevokedAt IS NULL
-     AND td.ExpiresAt > CURRENT_TIMESTAMP()
-     AND td.CreatedAt > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL IFNULL((SELECT ss.RememberBrowserDays FROM MembersSessionSignInSettings ss), 30) DAY)) AS TrustedDevices,
-  mt.ManagingTenant AS ManagingTenant
-FROM MembersSessionUsers u
-LEFT JOIN (
 SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
 FROM (
     SELECT
@@ -201,8 +171,7 @@ FROM (
     )) AS md
 ) mh
 GROUP BY mh.UserId
-) mt ON mt.UserId = u.Id
-) p
+) mt
 `
 
 // Subquery is the query the rows are read from.
@@ -210,13 +179,13 @@ func (MembersListedUser) Subquery() (query string, params map[string]any) {
 	return membersListedUserQuery, nil
 }
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it.
-func (MembersListedUser) SortFilterSubquery() (query string, params map[string]any) {
-	return membersListedUserSortFilterQuery, nil
+// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.
+func (MembersListedUser) ManagingTenantsQuery() (query string, params map[string]any) {
+	return membersListedUserManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = MembersListedUser{}
 
 // TenantsToEnter names the sectors the person administers: a caller whose session
 // does not enter one of them is not offered the methods that change how the person signs

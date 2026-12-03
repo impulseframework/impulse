@@ -210,8 +210,9 @@ const (
 	// belongs to, those facts cost up to eleven checks a tenant for every account (measured
 	// on Spanner, 2026-11-30: twelve seconds to sort 12,000 accounts by the column), so the
 	// column is written from the person's rows instead, and a served test holds the two to
-	// each other. Where a list has to know it for every account it reads
-	// identityManagingTenants in the column's place (identityManagingTenantsJoin).
+	// each other. Where a list has to know it for every account it joins
+	// identityManagingTenants in the column's place, as the list's sort-filter query
+	// (identityManagingTenantsOnID).
 	identityManagingTenant = `  (SELECT ` + identityManagedBy + `
    FROM (
     SELECT` + identityHeldMemberships + `
@@ -239,11 +240,12 @@ const (
 	// nothing. It is identityManagingTenant's reads with the user taken out of each test
 	// and selected first, grouped by the user, so each table is read once whatever the
 	// number of accounts, and identityManagedBy decides from the rows of one user as it
-	// does there. A list reads it joined to the accounts where it has to know the fact for
-	// every account, to sort or to filter by it: worked out one account at a time, 12,000
-	// accounts took 4.2 s and, with the rows on two servers, 59,236 calls between them; in
-	// this form 0.7 s and 10 calls (measured on Spanner, 2026-12-01). The two are one
-	// text: a change to a read changes both.
+	// does there. It is the list's sort-filter query (identityManagingTenantsOnID), which
+	// the list joins to its rows where it has to know the fact for every account, to sort
+	// or to filter by it: worked out one account at a time, 12,000 accounts took 4.2 s
+	// and, with the rows on two servers, 59,236 calls between them; in this form 0.7 s and
+	// 10 calls (measured on Spanner, 2026-12-01). The two are one text: a change to a read
+	// changes both.
 	identityManagingTenants = `SELECT mh.UserId AS UserId, ` + identityManagedBy + ` AS ManagingTenant
 FROM (
     SELECT
@@ -269,18 +271,32 @@ FROM (
 ) mh
 GROUP BY mh.UserId`
 
-	// identityManagingTenantOfAll is the column of who manages an account in a list's
-	// sort-filter query: ManagingTenant read off identityManagingTenantsJoin, NULL for an
-	// account it holds no row of.
-	identityManagingTenantOfAll = `  mt.ManagingTenant AS ManagingTenant`
-
-	// identityManagingTenantsJoin joins who manages every account (identityManagingTenants)
-	// to the account read under u, after the account's own FROM or JOIN line: an account
-	// it holds no row of, and a row that names no account, join nothing, and no tenant
-	// manages them.
-	identityManagingTenantsJoin = `LEFT JOIN (
+	// identityManagingTenantsOnID is the sort-filter query of the list of the accounts:
+	// who manages every account (identityManagingTenants) under the account's key, Id, with
+	// ManagedByTenant read off ManagingTenant, the two facts under the names the list's
+	// query gives them. The library joins it to the list's rows on the key: an account it
+	// holds no row of joins nothing, and no tenant manages it.
+	identityManagingTenantsOnID = `SELECT mt.UserId AS Id, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
 ` + identityManagingTenants + `
-) mt ON mt.UserId = u.Id`
+) mt`
+
+	// identityManagingTenantsQueryDoc is the comment of the method that gives the
+	// sort-filter query of each of the whole application's lists that say who manages each
+	// account (identityManagingTenantsOnID, identityManagingTenantsOnUserID).
+	identityManagingTenantsQueryDoc = `// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.`
+
+	// identityManagingTenantsOnUserID is identityManagingTenantsOnID under the column that
+	// names the account in the lists of what an account has, UserId: the sort-filter query
+	// of the lists of the sign-in identities, the sessions and the tokens. A row that names
+	// no account joins nothing, and no tenant manages it.
+	identityManagingTenantsOnUserID = `SELECT mt.UserId AS UserId, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
+FROM (
+` + identityManagingTenants + `
+) mt`
 
 	// identityManagedByTenantOver is the head of a list's query that says who manages
 	// each account: every column of the select it opens, and ManagedByTenant read off

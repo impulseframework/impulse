@@ -22,21 +22,17 @@ func (CrewListedSession) DefaultConfig() resource.Config {
 	return resource.Config{}
 }
 
-// SortFilterQueryFields names the fields the view marks @usesSortFilterQuery (ManagedByTenant, ManagingTenant):
-// a list that has to know one of them for every row reads the view's sort-filter query
-// (SortFilterSubquery).
-func (CrewListedSession) SortFilterQueryFields() []accesstypes.Field {
-	return []accesstypes.Field{
-		"ManagedByTenant",
-		"ManagingTenant",
+// SortFilterQueries names the view's sort-filter queries (@sortFilterQuery): for each, the
+// method that gives it, the fields whose columns it is joined on, and the fields it works
+// out for every row at once (@usesSortFilterQuery). A list that has to know one of those
+// fields for every row joins the query to the view's own. Each method is taken from the
+// view's value: a build that fails on one of these lines has the method written with a
+// pointer receiver or with another signature, so correct the method.
+func (CrewListedSession) SortFilterQueries() []resource.SortFilterQuery {
+	return []resource.SortFilterQuery{
+		{Name: "ManagingTenantsQuery", Query: CrewListedSession{}.ManagingTenantsQuery, On: []accesstypes.Field{"UserID"}, Fields: []accesstypes.Field{"ManagedByTenant", "ManagingTenant"}},
 	}
 }
-
-// The view gives its sort-filter query the way the library reads it: SortFilterSubquery
-// on the view's value, with the signature of resource.SortFilterSubqueryer. A build that
-// fails on this line has the method written another way, with a pointer receiver or
-// another signature: correct the method.
-var _ resource.SortFilterSubqueryer = CrewListedSession{}
 
 // crewListedSessionRead mirrors the wire shape the resource routes list
 // and read, so a query armed with Enforce meets the field permissions the routes

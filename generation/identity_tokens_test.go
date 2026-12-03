@@ -65,8 +65,11 @@ func TestIdentityTokens_listed(t *testing.T) {
 	t.Parallel()
 
 	sector := &identityTenant{name: "Sector", table: "Sectors", key: "Id"}
+	// The head of the struct after its outlet: where the list says who manages the
+	// account, its declaration of the sort-filter query stands between @virtual and the
+	// outlet (assertManagingTenantsQueryMethod).
 	common := []string{
-		"// @virtual\n// @outlet(default)\n// @order(CreatedAt desc)\n// @page(default: 25, max: 200)\n// @rowWord(token)\nCrewListedToken struct {",
+		"// @outlet(default)\n// @order(CreatedAt desc)\n// @page(default: 25, max: 200)\n// @rowWord(token)\nCrewListedToken struct {",
 		"// @primarykey\nID impulse.UUID `spanner:\"Id\" index:\"true\"`",
 		"UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`",
 		"Kind string `spanner:\"Kind\"`",
@@ -84,18 +87,15 @@ func TestIdentityTokens_listed(t *testing.T) {
 		"func (CrewListedToken) Subquery() (query string, params map[string]any) {\n\treturn crewListedTokenQuery, nil\n}",
 	}
 	facts := []string{
-		"// @attribute(managedByTenant)\n// @usesSortFilterQuery\nManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
-		"// @attribute(managingTenant)\n// @usesSortFilterQuery\nManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n}",
+		"// @attribute(managedByTenant)\n// @usesSortFilterQuery(ManagingTenantsQuery)\nManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
+		"// @attribute(managingTenant)\n// @usesSortFilterQuery(ManagingTenantsQuery)\nManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n}",
 		"const crewListedTokenQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n",
 		"  k.LastUsedAt AS LastUsedAt,\n  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n",
 		"FROM CrewSessionTokens k\nJOIN CrewSessionUsers u ON u.Id = k.UserId\n) p\n`",
 		"// ManagedByTenant and ManagingTenant are the two facts of the person's row in\n// CrewListedUser, under the same names (managedByTenant, managingTenant): a token is\n// the account's, so who may revoke one is who may manage the account.",
-		"\"github.com/impulseframework/impulse/resource\"",
-		"// crewListedTokenSortFilterQuery is crewListedTokenQuery with who manages each account\n// worked out for every account together: the same reads without the user, each table\n// once, grouped by the user and joined to the account. A list reads it where it has to\n// know the fact for every account (resource.SortFilterSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
-		"// SortFilterSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (CrewListedToken) SortFilterSubquery() (query string, params map[string]any) {\n\treturn crewListedTokenSortFilterQuery, nil\n}",
-		"var _ resource.SortFilterSubqueryer = CrewListedToken{}",
+		"// crewListedTokenManagingTenantsQuery is the list's sort-filter query\n// (ManagingTenantsQuery): who manages every account, under the account's key as the list\n// names it (UserId), worked out from the reads of crewListedTokenQuery's column without\n// the user, each table once, grouped by the user. The two answer the same, and a served\n// test holds them to each other.",
 	}
-	// Who manages every account, joined to the token's account.
+	// Who manages every account, the list's sort-filter query.
 	ofAll := membershipsManagingTenants()
 	tests := []struct {
 		name            string
@@ -107,22 +107,25 @@ func TestIdentityTokens_listed(t *testing.T) {
 		sortFilterQuery bool
 	}{
 		{
+			// The sort-filter query is a method of the list's own: the list imports no
+			// resource package.
 			name:            "an application with a tenant record says who manages each token's account",
 			data:            tokensData(sector, identityUsers, identityMemberships, identityTokens),
 			wantContains:    slices.Concat(common, facts),
+			wantNotContains: []string{"impulse/resource"},
 			wantOnce:        []string{"  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n", ") mh) AS ManagingTenant"},
 			sortFilterQuery: true,
 		},
 		{
 			name:            "an application with no tenant record names neither fact and reads no account",
 			data:            tokensData(nil, identityUsers, identityMemberships, identityTokens),
-			wantContains:    slices.Concat(common, []string{"const crewListedTokenQuery = `\nSELECT\n  k.Id AS Id,", "  k.LastUsedAt AS LastUsedAt\nFROM CrewSessionTokens k\n`"}),
+			wantContains:    slices.Concat(common, []string{"// @virtual\n// @outlet(default)\n", "const crewListedTokenQuery = `\nSELECT\n  k.Id AS Id,", "  k.LastUsedAt AS LastUsedAt\nFROM CrewSessionTokens k\n`"}),
 			wantNotContains: []string{"ManagedByTenant", "ManagingTenant", "CrewSessionUsers", "JOIN", "CrewListedUser", "SortFilter", "impulse/resource"},
 		},
 		{
 			name:            "a schema with no memberships names neither fact and reads no account",
 			data:            tokensData(sector, identityUsers, identityTokens),
-			wantContains:    common,
+			wantContains:    append(slices.Clone(common), "// @virtual\n// @outlet(default)\n"),
 			wantNotContains: []string{"ManagedByTenant", "ManagingTenant", "CrewSessionUsers", "JOIN", "SortFilter", "impulse/resource"},
 		},
 	}
@@ -152,20 +155,19 @@ func TestIdentityTokens_listed(t *testing.T) {
 				}
 			}
 			// The token itself is not read: neither its hash, its family nor how it was
-			// revoked, and when it was revoked only where Live reads it, once in each of the
-			// list's queries.
+			// revoked, and when it was revoked only where Live reads it, once: the
+			// sort-filter query reads no token.
 			for _, unread := range []string{"TokenHash", "FamilyId", "RevokedReason"} {
 				if strings.Contains(got, unread) {
 					t.Errorf("the list names %s", unread)
 				}
 			}
-			queries := 1
 			if tt.sortFilterQuery {
-				queries = 2
-				assertSortFilterQuery(t, "crew_listed_tokens.go", got, "crewListedToken", ofAll)
+				assertManagingTenantsQuery(t, "crew_listed_tokens.go", got, "crewListedToken", "UserId", ofAll)
+				assertManagingTenantsQueryMethod(t, "crew_listed_tokens.go", got, "CrewListedToken", "crewListedToken", "UserID")
 			}
-			if n := strings.Count(got, "RevokedAt"); n != queries {
-				t.Errorf("the list names RevokedAt %d times, want %d (the Live line of each query)", n, queries)
+			if n := strings.Count(got, "RevokedAt"); n != 1 {
+				t.Errorf("the list names RevokedAt %d times, want once (the Live line of its query)", n)
 			}
 		})
 	}

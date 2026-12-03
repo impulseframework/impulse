@@ -1441,6 +1441,7 @@ type resourceInfo struct {
 	rowsOfDecl
 	rowWordsDecl
 	publishDecl
+	sortFilterDecl
 	Fields []*resourceField
 	// ColumnShapes are the structs the resource's columns hold, leaves first, each
 	// once: the interfaces the resource's TypeScript namespace declares.
@@ -2007,10 +2008,14 @@ type resourceField struct {
 	// account of an auth's it names (@deletedWith), held to the schema once the run's
 	// resources are all known (resolveLibraryDeleteTrees).
 	deletedWith bool
-	// sortFilterQuery marks a view's field whose column the view's sort-filter query works
-	// out for every row at once (@usesSortFilterQuery); the view's generated
-	// SortFilterQueryFields names it.
+	// sortFilterQuery marks a view's field whose column the view's whole second query works
+	// out for every row at once (@usesSortFilterQuery with no query named); the view's
+	// generated SortFilterQueryFields names it.
 	sortFilterQuery bool
+	// sortFilterQueryName is the method of the sort-filter query the library joins that
+	// works out the field's column for every row at once, as its mark names it
+	// (@usesSortFilterQuery(HoursQuery)); "" where the mark names none.
+	sortFilterQueryName string
 
 	// IsAccountKey marks the column that names the account each row of the table belongs
 	// to (@belongsToAccount): it decodes output-only, on create and on update, since the
@@ -2715,7 +2720,8 @@ const (
 	warningKeyword               string = "warning"               // Declares an RPC method that warns before it runs: @warning, or @warning(typed: open) where a person types a word first; its Warning method writes the consequence of a call, and the dialog holds its confirm button until the server has answered and the word, where there is one, is typed
 	rowsOfKeyword                string = "rowsOf"                // Declares the table resource whose rows a virtual or computed view carries, one to one under the same key: @rowsOf(Missions)
 	changedByKeyword             string = "changedBy"             // Declares the tables whose changes change a virtual or computed resource, in place of what the generator reads off a virtual resource's query: @changedBy(Ships, DroidReports)
-	usesSortFilterQueryKeyword   string = "usesSortFilterQuery"   // Marks a field of a virtual resource whose column its sort-filter query (SortFilterSubquery) works out for every row at once: a list that has to know the field for every row reads that query
+	usesSortFilterQueryKeyword   string = "usesSortFilterQuery"   // Marks a field of a virtual resource whose column a sort-filter query of the view works out for every row at once: with a query named, @usesSortFilterQuery(HoursQuery), one the struct declares (@sortFilterQuery) and the library joins; with none, the view's whole second query (SortFilterSubquery)
+	sortFilterQueryKeyword       string = "sortFilterQuery"       // Declares a sort-filter query of a virtual resource, a query the library joins to the view's own where a list has to know one of its columns for every row: @sortFilterQuery(HoursQuery, on: ID) names the view's method that gives it and the fields it is joined on
 	typescriptKeyword            string = "typescript"            // Declares the TypeScript type of a type used as a field, on the type's declaration: @typescript(Name, from: "module")
 	fileKeyword                  string = "file"                  // Declares a file served under the resource's read route: on the store-key field, @file[(segment[, name: Field, type: Field, log: word, trace: setting])]; on a keyed @computed struct, @file[(segment[, log: word, trace: setting])] rendered by <Name><Segment>
 	featureKeyword               string = "feature"               // Gates a resource, a field or an RPC method behind a feature flag, by the flag's constant: @feature(Debriefs)
@@ -2781,7 +2787,8 @@ func resourceKeywords() map[string]genlang.KeywordOpts {
 		deleteTokenKeyword:           {genlang.ScanField: genlang.Exclusive},
 		rowsOfKeyword:                {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
 		changedByKeyword:             {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
-		usesSortFilterQueryKeyword:   {genlang.ScanField: genlang.NoArgs | genlang.Exclusive},
+		usesSortFilterQueryKeyword:   {genlang.ScanField: genlang.Exclusive},
+		sortFilterQueryKeyword:       {genlang.ScanStruct: genlang.ArgsRequired},
 		typescriptKeyword:            {genlang.ScanNamedType: genlang.ArgsRequired | genlang.Exclusive, genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive},
 		fileKeyword:                  {genlang.ScanField: genlang.Exclusive, genlang.ScanStruct: genlang.Exclusive},
 		featureKeyword:               {genlang.ScanStruct: genlang.ArgsRequired | genlang.Exclusive, genlang.ScanField: genlang.ArgsRequired | genlang.Exclusive},

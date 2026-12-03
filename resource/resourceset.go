@@ -110,7 +110,14 @@ type NameSubqueryer interface {
 // the view to this interface with a line the compiler checks, so a SortFilterSubquery
 // the library could not call, one written with a pointer receiver or with another
 // signature, fails to compile. The two queries must answer the same; nothing checks it
-// but the application's own tests.
+// but the application's own tests. A view gives its costly columns this way, as one
+// whole second query, or as sort-filter queries the library joins (SortFilterQuery),
+// never both. The joined queries are the usual way: the view's query is written once,
+// and a request pays for the columns it names. The whole query is for a list of several
+// rows for one parent that is sorted or filtered by a fact of the parent: joined, such a
+// list reads its parents twice, and every row of its own before the filter narrows them.
+// In a whole query its author writes the order of the work, and keeps the two queries
+// equal by hand.
 type SortFilterSubqueryer interface {
 	View
 	SortFilterSubquery() (query string, params map[string]any)
@@ -121,6 +128,86 @@ type SortFilterSubqueryer interface {
 // sort-filter query works out for every row at once.
 type sortFilterQueryFielder interface {
 	SortFilterQueryFields() []accesstypes.Field
+}
+
+// SortFilterQuery is one sort-filter query of a view that gives its costly columns as
+// queries the library joins, the usual way; a view may give one whole second query in
+// their place (SortFilterSubqueryer), never both. The view declares each such query on
+// its struct (@sortFilterQuery), with the fields it is joined on, and marks each field
+// the query works out with the query's name (@usesSortFilterQuery); its generated
+// SortFilterQueries names them, in the order the struct declares them.
+//
+// The query gives the columns of the fields it is joined on (On) and of the fields it
+// works out (Fields), each under the view's own column name and of the type the view's
+// own query gives it; no statement reads any other column it gives. It gives at most
+// one row for each value of the columns it is joined on: with two, the view's row is
+// listed twice, and nothing checks it. It need not give a row for every row of the
+// view. It is one query with no WITH, it binds no parameter whose name starts with an
+// underscore, and it names no tenant: where its columns differ from tenant to tenant,
+// it gives the tenant's column too and is joined on it.
+//
+// A list or a count joins the query where its statement has to know one of the
+// query's fields for every row, by the rule a whole second query is read by: where it
+// orders or filters by the field, a name beside the field counting as the field, where
+// a filter built in Go names the field's column, or where a condition the statement's
+// WHERE or ORDER BY carries reads the attribute bound to the field's column. A request
+// joins only the queries whose fields it names that way, so a request by one column
+// pays for that column's query alone. A statement that holds a key joins none, and
+// neither does one that only returns a field, masks its cell, or searches it through
+// the search box: those read the view's own query alone, as every statement over a view
+// that joins nothing does. Where a statement joins one or more, it reads the view's own
+// query under the alias v, and each joined query, in the order the view gives them,
+// LEFT JOINed under sfq0, sfq1 and so on on the equality of each column of On; it
+// selects each field of the view from the joined query that works it out, and every
+// other field from v, with each search column the statement's filter reads that no field
+// of the view names (a token column, a lowercased column). The view's own text for a
+// joined field stays in v unread.
+//
+// A row of the view the joined query gives no row for stays in the list, and the
+// query's fields read the empty value of their Go types: FALSE for a bool, 0 for a
+// number, an empty string for a string. A field that is a pointer, a slice or a
+// struct reads NULL.
+//
+// The statement holds the list to its tenant by the view's tenant column, which comes
+// from the view's own query, whatever a joined query gives. Where one of the columns a
+// query is joined on is the view's tenant column, the library also holds the query's
+// own rows to the request's tenant, or to the tenants a list across tenants reads; a
+// query not joined on it is read for every tenant. A request of the whole application
+// holds neither to any tenant.
+//
+// Each parameter the query binds is written into the statement as a placeholder of the
+// statement's own, bound under the view, the query's name and the parameter's name: the
+// view's own query and a joined query may each bind a parameter of one name with its own
+// value.
+//
+// Spanner refuses a statement of more than twenty joins, and counts every join written,
+// read or not: those of the view's own query, its unread text for the joined fields
+// included, those of each joined query, and one more for each query joined. Nothing
+// counts them before Spanner does.
+//
+// The view's own query and the query must answer the same for each field the query
+// works out; nothing checks it but the application's own tests.
+type SortFilterQuery struct {
+	// Name is the name of the view's method that gives the query. A refusal names the
+	// query by it, and the statement binds the query's parameters under it.
+	Name string
+
+	// Query is that method: it gives the query's text and the parameters it binds.
+	Query func() (query string, params map[string]any)
+
+	// On names the view's fields whose columns the query is joined on, one or more.
+	On []accesstypes.Field
+
+	// Fields names the fields the view marks for the query, whose columns it works out,
+	// one or more.
+	Fields []accesstypes.Field
+}
+
+// sortFilterQuerier is the generated half of a view that gives sort-filter queries the
+// library joins: each query, with the fields it is joined on and the fields it works out
+// (SortFilterQueries).
+type sortFilterQuerier interface {
+	SortFilterQueries() []SortFilterQuery
 }
 
 // Set holds metadata about a resource, including its permissions and field-to-tag mappings.

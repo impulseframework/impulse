@@ -33,19 +33,19 @@ func NewGenerator(ctx context.Context) (generation.Generator, error) {
 		// the tenant record the application's own lists of accounts, sign-in identities,
 		// sessions and tokens also say which sector manages each account, a fact worked
 		// out from what the person holds and the directory they sign in through. Each of
-		// those views marks the fact @usesSortFilterQuery and gives a sort-filter query
-		// beside its own (CrewListedUser in
-		// pkg/identity/internal/crewresources/crew_listed_users.go, and its neighbors):
-		// sorted or filtered by who manages an account, a list reads the sort-filter
-		// query, which works the fact out for every account at once, and every other
-		// read keeps the view's own query. A sector's lists of its people's sessions and
-		// tokens mark the four facts of the person's row the same way (CrewSectorSession
-		// and CrewSectorToken, in the same package): read under the Sector Marshal's
-		// grant, which holds each list to the accounts the sector manages, a list reads
-		// its sort-filter query, which works the facts out once for each person of the
-		// sector.
+		// those views marks the fact @usesSortFilterQuery and declares the sort-filter
+		// query that works it out for every account at once (@sortFilterQuery on
+		// CrewListedUser in pkg/identity/internal/crewresources/crew_listed_users.go, and
+		// its neighbors): sorted or filtered by who manages an account, a list reads its
+		// own query joined to that one, and every other read keeps the view's own query
+		// alone. A sector's lists of its people's sessions and tokens mark the four facts
+		// of the person's row with no query named, and give one whole second query
+		// (CrewSectorSession and CrewSectorToken, in the same package): read under the
+		// Sector Marshal's grant, which holds each list to the accounts the sector
+		// manages, a list reads its sort-filter query, which works the facts out once for
+		// each person of the sector.
 		//
-		// Demonstrates: auth.generated-identity, auth.tenant-lists, auth.tenant-methods, auth.tenant-role-picker, auth.role-picker, condition.list-attribute, computed.row-condition, virtual.sort-filter-query.
+		// Demonstrates: auth.generated-identity, auth.tenant-lists, auth.tenant-methods, auth.tenant-role-picker, auth.role-picker, condition.list-attribute, computed.row-condition, virtual.sort-filter-query, virtual.joined-sort-filter-query.
 		generation.GenerateIdentity("pkg/identity"),
 		// The router is generated: the default outlet is the console, the crew auth's
 		// sessions under /console/api, opened with a password or through the fleet's

@@ -213,15 +213,28 @@ func (q *QuerySet[Resource]) Resource() accesstypes.Resource {
 	return r.Resource()
 }
 
-// query returns the FROM item the statement reads: the resource's table, or a view's
-// query (viewFromItem), its sort-filter query where sortFilterQuery says the statement
-// reads it (readsSortFilterQuery, sortFilterQueryFromItem).
-func (q *QuerySet[Resource]) query(sortFilterQuery bool) (withClause, query string, params map[string]any) {
+// query returns the FROM item the statement reads, the WITH clause that leads the
+// statement, and the parameters the FROM item binds under their own names: the
+// resource's table; for a view that gives sort-filter queries the library joins, its own
+// query with the queries the statement joins (joinedFromItem), whose parameters are bound
+// in the registry; or a view's query (viewFromItem), its whole second query where the
+// statement reads it (readsSortFilterQuery, sortFilterQueryFromItem). counting says the
+// statement is a count, which has no order; filterAst is the statement's filter, whose
+// search columns a statement that joins selects from the view's own query.
+func (q *QuerySet[Resource]) query(dbType DBType, registry *paramRegistry, counting bool, filterAst ExpressionNode) (withClause, query string, params map[string]any, err error) {
 	var r Resource
 
 	switch t := any(r).(type) {
 	case View:
-		var err error
+		if querier, ok := t.(sortFilterQuerier); ok {
+			if queries := querier.SortFilterQueries(); len(queries) != 0 {
+				return q.joinedFromItem(dbType, registry, counting, t, queries, filterAst)
+			}
+		}
+		sortFilterQuery, err := q.readsSortFilterQuery(dbType, counting)
+		if err != nil {
+			return "", "", nil, err
+		}
 		if sortFilter, ok := t.(SortFilterSubqueryer); ok && sortFilterQuery {
 			withClause, query, params, err = sortFilterQueryFromItem(r.Resource(), sortFilter)
 		} else {
@@ -231,9 +244,9 @@ func (q *QuerySet[Resource]) query(sortFilterQuery bool) (withClause, query stri
 			panic(err.Error())
 		}
 
-		return withClause, query, params
+		return withClause, query, params, nil
 	default:
-		return "", string(r.Resource()), nil
+		return "", string(r.Resource()), nil, nil
 	}
 }
 
@@ -1426,11 +1439,10 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "QuerySet.cursorPredicate()")
 	}
 
-	sortFilterQuery, err := q.readsSortFilterQuery(dbType, false)
+	withClause, query, subqueryParams, err := q.query(dbType, registry, false, filterAst)
 	if err != nil {
 		return nil, err
 	}
-	withClause, query, subqueryParams := q.query(sortFilterQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, cursorPredicate, registry, query)
 	if err != nil {
@@ -1647,11 +1659,10 @@ func (q *QuerySet[Resource]) countStmt(dbType DBType) (*Statement, error) {
 		return nil, err
 	}
 
-	sortFilterQuery, err := q.readsSortFilterQuery(dbType, true)
+	withClause, query, subqueryParams, err := q.query(dbType, registry, true, filterAst)
 	if err != nil {
 		return nil, err
 	}
-	withClause, query, subqueryParams := q.query(sortFilterQuery)
 
 	where, from, err := q.whereWithPredicates(dbType, filterAst, tenancy, rendered, "", registry, query)
 	if err != nil {

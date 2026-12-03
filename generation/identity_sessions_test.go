@@ -358,12 +358,13 @@ func (CrewListedSession) Subquery() (query string, params map[string]any) {
 // person's row in the list of the accounts, read over the account the session names as
 // that list reads them, once, and the query stands inside the select that says
 // ManagedByTenant, as the accounts' own does; a session that names no account has no
-// account to read, and neither fact says a tenant manages it. Both facts are marked
-// @usesSortFilterQuery, and the list gives a sort-filter query, with the session timeout
-// its own reads: its own query with who manages every account joined to the session's
-// account in place of the column worked out for each. Where the application has no
-// tenant record the list is written as it was, byte for byte, and where the schema holds
-// no memberships it names neither fact, marks nothing and gives no sort-filter query.
+// account to read, and neither fact says a tenant manages it. The list declares the
+// sort-filter query ManagingTenantsQuery, on the account the session names, marks both
+// facts for it, and gives it with no parameter: who manages every account, a row for
+// each, which a list joins in place of the column worked out for each account. Where the
+// application has no tenant record the list is written as it was, byte for byte, and
+// where the schema holds no memberships it names neither fact, marks nothing and gives no
+// sort-filter query.
 func TestIdentityListedSessions_whoManages(t *testing.T) {
 	t.Parallel()
 
@@ -375,17 +376,14 @@ func TestIdentityListedSessions_whoManages(t *testing.T) {
 		return d
 	}
 	facts := []string{
-		"UpdatedAt time.Time `spanner:\"UpdatedAt\" index:\"true\"`\n\t\t// @attribute(managedByTenant)\n\t\t// @usesSortFilterQuery\n\t\tManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
-		"// @attribute(managingTenant)\n\t\t// @usesSortFilterQuery\n\t\tManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n\t}",
+		"UpdatedAt time.Time `spanner:\"UpdatedAt\" index:\"true\"`\n\t\t// @attribute(managedByTenant)\n\t\t// @usesSortFilterQuery(ManagingTenantsQuery)\n\t\tManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`",
+		"// @attribute(managingTenant)\n\t\t// @usesSortFilterQuery(ManagingTenantsQuery)\n\t\tManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n\t}",
 		"// written in the inner query, its state, which writes the same rule again over the\n// session's columns, and who manages the session's account as CrewListedUser reads it,\n// over the account the session names.",
 		"const crewListedSessionQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  ls.Id AS Id,",
 		"  ls.UpdatedAt AS UpdatedAt,\n  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n",
 		"  FROM CrewSessions s\n) ls\nLEFT JOIN CrewSessionUsers u ON u.Id = ls.UserId\n) p\n`",
 		"// ManagedByTenant and ManagingTenant are the two facts of the person's row in\n\t// CrewListedUser, under the same names (managedByTenant, managingTenant), and say no\n\t// sector manages a session that names no account: a session is the account's, so who\n\t// may end one is who may manage the account.",
-		"\"github.com/impulseframework/impulse/resource\"",
-		"// crewListedSessionSortFilterQuery is crewListedSessionQuery with who manages each\n// account worked out for every account together: the same reads without the user, each\n// table once, grouped by the user and joined to the account. A list reads it where it has\n// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
-		"// SortFilterSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it, with the session\n// timeout it reads.\nfunc (CrewListedSession) SortFilterSubquery() (query string, params map[string]any) {\n\treturn crewListedSessionSortFilterQuery, map[string]any{\"sessionTimeoutMilliseconds\": crewListedSessionTimeout.Load()}\n}",
-		"var _ resource.SortFilterSubqueryer = CrewListedSession{}",
+		"// crewListedSessionManagingTenantsQuery is the list's sort-filter query\n// (ManagingTenantsQuery): who manages every account, under the account's key as the list\n// names it (UserId), worked out from the reads of crewListedSessionQuery's column\n// without the user, each table once, grouped by the user. The two answer the same, and a\n// served test holds them to each other.",
 	}
 	tests := []struct {
 		name            string
@@ -398,10 +396,13 @@ func TestIdentityListedSessions_whoManages(t *testing.T) {
 		sortFilterQuery bool
 	}{
 		{
+			// The sort-filter query is a method of the list's own: the list imports no
+			// resource package, and the query binds no session timeout.
 			name:            "an application with a tenant record says who manages each session's account",
 			data:            data(sector, identitySessions, identityUsers, identityMemberships),
 			wantContains:    facts,
-			wantOnce:        []string{"  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n", ") mh) AS ManagingTenant"},
+			wantNotContains: []string{"impulse/resource"},
+			wantOnce:        []string{"  (SELECT IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)\n", ") mh) AS ManagingTenant", "crewListedSessionTimeout.Load()"},
 			sortFilterQuery: true,
 		},
 		{
@@ -447,7 +448,8 @@ func TestIdentityListedSessions_whoManages(t *testing.T) {
 				}
 			}
 			if tt.sortFilterQuery {
-				assertSortFilterQuery(t, "crew_listed_sessions.go", got, "crewListedSession", membershipsManagingTenants())
+				assertManagingTenantsQuery(t, "crew_listed_sessions.go", got, "crewListedSession", "UserId", membershipsManagingTenants())
+				assertManagingTenantsQueryMethod(t, "crew_listed_sessions.go", got, "CrewListedSession", "crewListedSession", "UserID")
 			}
 		})
 	}
@@ -517,14 +519,15 @@ func TestIdentitySessions_tenant(t *testing.T) {
 	// else, which reads the tables the own query reads.
 	sessionTables := tableNames("CrewSessions", "CrewSessionUsers", "CrewSessionAuthEvents", "CrewSessionImpersonations", "CrewUserRoles", "CrewDomainUsers", "Sectors")
 	assertTenantSortFilterQuery(t, "crew_sector_sessions.go", got, "crewSectorSession", "  ls.UpdatedAt AS UpdatedAt,", data, sessionTables)
-	// Each list writes it once in each of its two queries, its own and its sort-filter
-	// query.
+	// The tenant's list writes it once in each of its two queries, its own and its whole
+	// second query; the whole application's list in its own query alone, since its
+	// sort-filter query reads no session.
 	whole := render("identityListedSessionsTemplate", identityListedSessionsTemplate)
 	for _, list := range []struct {
 		name  string
 		text  string
 		times int
-	}{{"the tenant's list", got, 2}, {"the whole application's list", whole, 2}} {
+	}{{"the tenant's list", got, 2}, {"the whole application's list", whole, 1}} {
 		if n := strings.Count(list.text, live); n != list.times {
 			t.Errorf("%s holds the select of the live sessions %d times, want %d", list.name, n, list.times)
 		}

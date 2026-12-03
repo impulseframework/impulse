@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -41,6 +40,7 @@ type (
 	// may end one is who may manage the account.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
 	// @outlet(default)
 	// @order(UpdatedAt desc)
 	// @page(default: 25, max: 200)
@@ -64,10 +64,10 @@ type (
 		CreatedAt       time.Time     `spanner:"CreatedAt"`
 		UpdatedAt       time.Time     `spanner:"UpdatedAt"       index:"true"`
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -172,65 +172,14 @@ LEFT JOIN CrewSessionUsers u ON u.Id = ls.UserId
 ) p
 `
 
-// crewListedSessionSortFilterQuery is crewListedSessionQuery with who manages each
-// account worked out for every account together: the same reads without the user, each
-// table once, grouped by the user and joined to the account. A list reads it where it has
-// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const crewListedSessionSortFilterQuery = `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
+// crewListedSessionManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of crewListedSessionQuery's column
+// without the user, each table once, grouped by the user. The two answer the same, and a
+// served test holds them to each other.
+const crewListedSessionManagingTenantsQuery = `
+SELECT mt.UserId AS UserId, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
 FROM (
-SELECT
-  ls.Id AS Id,
-  ls.UserId AS UserId,
-  COALESCE(u.Username, ls.Username) AS Username,
-  NULLIF(u.Name, '') AS Name,
-  ls.Expired AS Expired,
-  ls.Live AS Live,
-  CASE WHEN (NOT ls.Expired
-      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)
-      AND NOT EXISTS (
-        SELECT 1 FROM CrewSessionImpersonations i
-        WHERE i.SessionId = ls.Id AND (i.EndedAt IS NOT NULL OR i.ExpiresAt <= CURRENT_TIMESTAMP()))) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
-  (SELECT CASE e.Method
-      WHEN 'password' THEN 'Password'
-      WHEN 'google' THEN 'Lodestar or Google'
-      WHEN 'oidc' THEN 'Persona'
-      WHEN 'impersonation' THEN 'Viewing as someone else'
-      WHEN 'azure' THEN e.Method
-      WHEN 'workos' THEN e.Method
-      ELSE 'Started by the application'
-    END
-    FROM CrewSessionAuthEvents e
-    WHERE e.SessionId = ls.Id
-    ORDER BY e.Seq
-    LIMIT 1) AS SignedInWith,
-  ls.Browser AS Browser,
-  ls.AuthenticatedAt AS AuthenticatedAt,
-  ls.CreatedAt AS CreatedAt,
-  ls.UpdatedAt AS UpdatedAt,
-  mt.ManagingTenant AS ManagingTenant
-FROM (
-  SELECT
-    s.Id AS Id,
-    s.UserId AS UserId,
-    s.Username AS Username,
-    s.Expired AS Expired,
-    (NOT s.Expired
-      AND s.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)
-      AND NOT EXISTS (
-        SELECT 1 FROM CrewSessionImpersonations i
-        WHERE i.SessionId = s.Id AND (i.EndedAt IS NOT NULL OR i.ExpiresAt <= CURRENT_TIMESTAMP()))) AS Live,
-    s.Browser AS Browser,
-    s.AuthenticatedAt AS AuthenticatedAt,
-    s.CreatedAt AS CreatedAt,
-    s.UpdatedAt AS UpdatedAt
-  FROM CrewSessions s
-) ls
-LEFT JOIN CrewSessionUsers u ON u.Id = ls.UserId
-LEFT JOIN (
 SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
 FROM (
     SELECT
@@ -275,8 +224,7 @@ FROM (
     )) AS md
 ) mh
 GROUP BY mh.UserId
-) mt ON mt.UserId = u.Id
-) p
+) mt
 `
 
 // crewListedSessionTimeout is how long a session of the Crew auth may sit
@@ -298,11 +246,10 @@ func (CrewListedSession) Subquery() (query string, params map[string]any) {
 	return crewListedSessionQuery, map[string]any{"sessionTimeoutMilliseconds": crewListedSessionTimeout.Load()}
 }
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it, with the session
-// timeout it reads.
-func (CrewListedSession) SortFilterSubquery() (query string, params map[string]any) {
-	return crewListedSessionSortFilterQuery, map[string]any{"sessionTimeoutMilliseconds": crewListedSessionTimeout.Load()}
+// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.
+func (CrewListedSession) ManagingTenantsQuery() (query string, params map[string]any) {
+	return crewListedSessionManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = CrewListedSession{}

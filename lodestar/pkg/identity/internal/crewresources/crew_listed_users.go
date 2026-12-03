@@ -47,14 +47,15 @@ type (
 	// the record.
 	//
 	// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read
-	// under a grant whose condition reads one, works them out for every account together
-	// (crewListedUserSortFilterQuery); every other read works them out for the
-	// accounts it reads.
+	// under a grant whose condition reads one, joins ManagingTenantsQuery, which works them
+	// out for every account together; every other read works them out for the accounts it
+	// reads.
 	//
 	// The list filters by the username, the name and the email address, and by the two
 	// facts of who manages the account.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: ID)
 	// @outlet(default)
 	// @order(Username asc)
 	// @page(default: 25, max: 200)
@@ -75,11 +76,11 @@ type (
 		LockedUntil    *time.Time `spanner:"LockedUntil"`
 		TrustedDevices int64      `spanner:"TrustedDevices"`
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
 		// @enumerate(Sectors)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -181,60 +182,14 @@ FROM CrewSessionUsers u
 ) p
 `
 
-// crewListedUserSortFilterQuery is crewListedUserQuery with who manages each account
-// worked out for every account together: the same reads without the user, each table
-// once, grouped by the user and joined to the account. A list reads it where it has to
-// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const crewListedUserSortFilterQuery = `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
+// crewListedUserManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key (Id),
+// worked out from the reads of crewListedUserQuery's column without the user, each table
+// once, grouped by the user. The two answer the same, and a served test holds them to
+// each other.
+const crewListedUserManagingTenantsQuery = `
+SELECT mt.UserId AS Id, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
 FROM (
-SELECT
-  u.Id AS Id,
-  u.Username AS Username,
-  u.Name AS Name,
-  u.Email AS Email,
-  u.EmailVerifiedAt AS EmailVerifiedAt,
-  u.Disabled AS Disabled,
-  u.PasswordChangeRequired AS PasswordChangeRequired,
-  u.CreatedAt AS CreatedAt,
-  u.LastSignInAt AS LastSignInAt,
-  ARRAY(
-    SELECT DISTINCT hr.Line AS Line
-    FROM (
-      SELECT CASE WHEN o.Kind = 'every' THEN CONCAT(o.Role, ' in every sector') WHEN o.Kind = 'domain' THEN CONCAT(o.Role, ' in sector ', COALESCE((SELECT CAST(pt.Name AS STRING) FROM Sectors pt WHERE pt.Id = o.DomainId), o.DomainId)) ELSE o.Role END AS Line
-      FROM CrewUserRoles o
-      WHERE o.UserId = u.Id AND (o.EndsAt IS NULL OR o.EndsAt > CURRENT_TIMESTAMP())
-      UNION ALL
-      SELECT gl AS Line
-      FROM CrewGroupMembers gm, UNNEST(ARRAY(
-        SELECT CASE WHEN r.Kind = 'every' THEN CONCAT(r.Role, ' in every sector') WHEN r.Kind = 'domain' THEN CONCAT(r.Role, ' in sector ', COALESCE((SELECT CAST(pt.Name AS STRING) FROM Sectors pt WHERE pt.Id = r.DomainId), r.DomainId)) ELSE r.Role END FROM CrewGroupRoles r
-        WHERE r.GroupId = gm.GroupId
-          AND (r.EndsAt IS NULL OR r.EndsAt > CURRENT_TIMESTAMP())
-          AND EXISTS (
-            SELECT 1 FROM CrewGroups hg
-            WHERE hg.Id = gm.GroupId AND r.Role != 'SuperAdministrator' AND (hg.Kind = 'global' OR (r.Kind = hg.Kind AND r.Axis = hg.Axis AND r.DomainId = hg.DomainId))
-          )
-  AND (gm.EndsAt IS NULL OR gm.EndsAt > CURRENT_TIMESTAMP())
-  AND (r.EndsAt IS NULL OR gm.StartsAt IS NULL OR gm.StartsAt < r.EndsAt)
-  AND (gm.EndsAt IS NULL OR r.StartsAt IS NULL OR r.StartsAt < gm.EndsAt)
-      )) AS gl
-      WHERE gm.UserId = u.Id
-    ) hr
-    ORDER BY Line
-  ) AS Roles,
-  (SELECT MAX(la.LockedUntil) FROM CrewSessionSignInAttempts la
-   WHERE la.Name IN (u.NormalizedUsername, CONCAT('FIRST-PASSWORD:', u.Id), CONCAT('CODE-GUESS:', u.Id))
-     AND la.LockedUntil > CURRENT_TIMESTAMP()) AS LockedUntil,
-  (SELECT COUNT(*) FROM CrewSessionTrustedDevices td
-   WHERE td.UserId = u.Id AND td.RevokedAt IS NULL
-     AND td.ExpiresAt > CURRENT_TIMESTAMP()
-     AND td.CreatedAt > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL IFNULL((SELECT ss.RememberBrowserDays FROM CrewSessionSignInSettings ss), 30) DAY)) AS TrustedDevices,
-  mt.ManagingTenant AS ManagingTenant
-FROM CrewSessionUsers u
-LEFT JOIN (
 SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
 FROM (
     SELECT
@@ -279,8 +234,7 @@ FROM (
     )) AS md
 ) mh
 GROUP BY mh.UserId
-) mt ON mt.UserId = u.Id
-) p
+) mt
 `
 
 // Subquery is the query the rows are read from.
@@ -288,13 +242,13 @@ func (CrewListedUser) Subquery() (query string, params map[string]any) {
 	return crewListedUserQuery, nil
 }
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it.
-func (CrewListedUser) SortFilterSubquery() (query string, params map[string]any) {
-	return crewListedUserSortFilterQuery, nil
+// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.
+func (CrewListedUser) ManagingTenantsQuery() (query string, params map[string]any) {
+	return crewListedUserManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = CrewListedUser{}
 
 // TenantsToEnter names the sectors the person administers: a caller whose session
 // does not enter one of them is not offered the methods that change how the person signs

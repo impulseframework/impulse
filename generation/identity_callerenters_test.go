@@ -209,13 +209,13 @@ func Test_identityGroupTemplates_administeredTenants(t *testing.T) {
 			},
 		},
 		{
-			// The accounts still import the resource package, for the assertion beside
-			// their sort-filter query (resource.SortFilterSubqueryer).
+			// The accounts' sort-filter query is a method of their own: with no switch
+			// declared they import no resource package.
 			name:     "the listed accounts, with no switch declared",
 			template: "identityListedUsersTemplate", source: identityListedUsersTemplate,
 			data:            data(nil, false),
-			wantContains:    []string{"CrewListedUser struct {", "var _ resource.SortFilterSubqueryer = CrewListedUser{}"},
-			wantNotContains: []string{"AdministeredTenants", "enteringAdministratorRoles", "TenantsToEnter"},
+			wantContains:    []string{"CrewListedUser struct {", "func (CrewListedUser) ManagingTenantsQuery() (query string, params map[string]any) {"},
+			wantNotContains: []string{"AdministeredTenants", "enteringAdministratorRoles", "TenantsToEnter", "impulse/resource"},
 		},
 	}
 	for _, tt := range tests {

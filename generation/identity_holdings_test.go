@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -428,9 +429,10 @@ func Test_prepareIdentity_holdings_tenant(t *testing.T) {
 // answering TenantsToEnter where the record declares the directory-only switch. The
 // accounts' ManagingTenant points to the tenant record where every outlet of the auth's
 // management serves it, so the list carries the tenant's name; the identities' points to
-// nothing. Both lists mark the two facts @usesSortFilterQuery and give a sort-filter
-// query: the list's own query with who manages every account joined to the account in
-// place of the column worked out for each.
+// nothing. Both lists declare the sort-filter query ManagingTenantsQuery, on the
+// account's key, mark the two facts for it, and give it: who manages every account, a row
+// for each, which a list joins in place of the column worked out for each account. The
+// list's own query keeps the column.
 func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparallel // ownProcess: the subtests run one after another, in the one working directory of the test's own process
 	if !ownProcess(t) {
 		return
@@ -438,8 +440,8 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 
 	facts := "LockedUntil *time.Time `spanner:\"LockedUntil\"`\n" +
 		" TrustedDevices int64 `spanner:\"TrustedDevices\"`\n" +
-		" // @attribute(managedByTenant)\n // @usesSortFilterQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
-		" // @attribute(managingTenant)\n // @enumerate(Ships)\n // @usesSortFilterQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }\n)"
+		" // @attribute(managedByTenant)\n // @usesSortFilterQuery(ManagingTenantsQuery)\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n" +
+		" // @attribute(managingTenant)\n // @enumerate(Ships)\n // @usesSortFilterQuery(ManagingTenantsQuery)\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }\n)"
 	wrapped := "const crewListedUserQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  u.Id AS Id,\n"
 	// The one tenant the person holds something in, nothing in a second and nothing wider,
 	// once something they hold there has begun.
@@ -492,9 +494,9 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 	// The facts of a tenant's list, asked of each tenant, are not the whole application's.
 	asked := []string{"HeldElsewhere", "HeldGlobally", "ThroughHere", "mt.ManagedHere", "MIN(mt.DomainId)", " JOIN CrewGroups"}
 	identities := []string{
-		"// @virtual\n // @outlet(default)\n // @order(CreatedAt desc)\n // @page(default: 25, max: 200)\n // @rowWord(sign-in identity)\n CrewListedIdentity struct {",
+		"// @virtual\n // @sortFilterQuery(ManagingTenantsQuery, on: UserID)\n // @outlet(default)\n // @order(CreatedAt desc)\n // @page(default: 25, max: 200)\n // @rowWord(sign-in identity)\n CrewListedIdentity struct {",
 		"// @primarykey\n ID impulse.UUID `spanner:\"Id\" index:\"true\"`\n UserID impulse.UUID `spanner:\"UserId\" index:\"true\"`\n Username string `spanner:\"Username\" index:\"true\" conditions:\"pii\"`\n Method string `spanner:\"Method\" index:\"true\"`\n",
-		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n // @usesSortFilterQuery\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n // @usesSortFilterQuery\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
+		"LastUsedAt time.Time `spanner:\"LastUsedAt\"`\n // @attribute(managedByTenant)\n // @usesSortFilterQuery(ManagingTenantsQuery)\n ManagedByTenant bool `spanner:\"ManagedByTenant\" index:\"true\"`\n // @attribute(managingTenant)\n // @usesSortFilterQuery(ManagingTenantsQuery)\n ManagingTenant *string `spanner:\"ManagingTenant\" index:\"true\"`\n }",
 		"func (CrewListedIdentity) Subquery() (query string, params map[string]any) {\n return crewListedIdentityQuery, nil\n}",
 	}
 	identitiesQuery := "const crewListedIdentityQuery = `\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\nSELECT\n  i.Id AS Id,\n  u.Id AS UserId,\n  u.Username AS Username,\n"
@@ -549,19 +551,19 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 		assertContains(t, "members_listed_users.go", managingTenantColumn(t, readTreeFile(t, "internal/membersresources/members_listed_users.go")),
 			[]string{"    FROM MembersUserRoles mm\n    WHERE mm.UserId = u.Id AND " + standingSQL("mm") + "\n  ) mh) AS ManagingTenant"}, []string{"GroupMembers", "UNNEST"})
 
-		// A list sorted or filtered by who manages the account reads the same reads for
-		// every account at once, joined to the account.
+		// A list sorted or filtered by who manages the account joins the same reads for
+		// every account at once, each table read once.
 		ofAll := "SELECT mh.UserId AS UserId, " + heldInOne + " AS ManagingTenant\nFROM (\n" + heldOfAll("") + groupedOfAll
-		assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
-		assertSortFilterQueryMethod(t, "crew_listed_users.go", listed, "CrewListedUser", "crewListedUser")
+		assertManagingTenantsQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "Id", ofAll)
+		assertManagingTenantsQueryMethod(t, "crew_listed_users.go", listed, "CrewListedUser", "crewListedUser", "ID")
 		assertContains(t, "crew_listed_users.go", listed, []string{
-			"// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read\n // under a grant whose condition reads one, works them out for every account together\n // (crewListedUserSortFilterQuery); every other read works them out for the\n // accounts it reads.",
-			"// crewListedUserSortFilterQuery is crewListedUserQuery with who manages each account\n// worked out for every account together: the same reads without the user, each table\n// once, grouped by the user and joined to the account. A list reads it where it has to\n// know the fact for every account (resource.SortFilterSubqueryer). The two answer the\n// same, and a served test holds them to each other.",
+			"// Both are marked @usesSortFilterQuery: a list sorted or filtered by either, or read\n // under a grant whose condition reads one, joins ManagingTenantsQuery, which works them\n // out for every account together; every other read works them out for the accounts it\n // reads.",
+			"// crewListedUserManagingTenantsQuery is the list's sort-filter query\n// (ManagingTenantsQuery): who manages every account, under the account's key (Id),\n// worked out from the reads of crewListedUserQuery's column without the user, each table\n// once, grouped by the user. The two answer the same, and a served test holds them to\n// each other.",
 		}, nil)
-		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
-		assertSortFilterQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
-		// The members keep no groups: the join reads their memberships alone.
-		assertSortFilterQuery(t, "members_listed_users.go", readTreeFile(t, "internal/membersresources/members_listed_users.go"), "membersListedUser",
+		assertManagingTenantsQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", "UserId", ofAll)
+		assertManagingTenantsQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity", "UserID")
+		// The members keep no groups: the query reads their memberships alone.
+		assertManagingTenantsQuery(t, "members_listed_users.go", readTreeFile(t, "internal/membersresources/members_listed_users.go"), "membersListedUser", "Id",
 			"SELECT mh.UserId AS UserId, "+heldInOne+" AS ManagingTenant\nFROM (\n"+
 				"    SELECT\n"+
 				"      mm.UserId AS UserId,\n"+
@@ -570,7 +572,7 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 				"      (mm.Kind = 'global' OR (mm.Kind = 'every' AND mm.Axis = '')) AS Wider\n"+
 				"    FROM MembersUserRoles mm\n"+
 				"    WHERE "+standingSQL("mm")+"\n"+groupedOfAll)
-		assertSortFilterQueryMethod(t, "members_listed_users.go", members, "MembersListedUser", "membersListedUser")
+		assertManagingTenantsQueryMethod(t, "members_listed_users.go", members, "MembersListedUser", "membersListedUser", "ID")
 	})
 
 	t.Run("a tenant record with a directory", func(t *testing.T) {
@@ -628,10 +630,10 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 			"      SELECT d.CitadelId FROM CitadelDirectories d\n" +
 			"      WHERE d.Method = mi.Method AND d.Connection = mi.Connection\n" +
 			"    )) AS md\n" + groupedOfAll
-		assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", ofAll)
-		assertSortFilterQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
-		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", ofAll)
-		assertSortFilterQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity")
+		assertManagingTenantsQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "Id", ofAll)
+		assertManagingTenantsQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser", "ID")
+		assertManagingTenantsQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", "UserId", ofAll)
+		assertManagingTenantsQueryMethod(t, "crew_listed_identities.go", identitySource(t, "internal/crewresources/crew_listed_identities.go"), "CrewListedIdentity", "crewListedIdentity", "UserID")
 	})
 
 	t.Run("a tenant record whose people hold roles on records", func(t *testing.T) {
@@ -652,13 +654,13 @@ func Test_prepareIdentity_whoManagesEachAccount(t *testing.T) { //nolint:tparall
 		}, asked)
 
 		// For every account at once, the same read with the user selected first.
-		join := assertSortFilterQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "")
+		join := assertManagingTenantsQuery(t, "crew_listed_users.go", readTreeFile(t, "internal/crewresources/crew_listed_users.go"), "crewListedUser", "Id", "")
 		assertContains(t, "crew_listed_users.go", join, []string{
 			"    UNION ALL\n    SELECT\n      mr.UserId AS UserId,\n      mr.DomainId AS Held,\n      IF(" + countingSQL("mr") + ", mr.DomainId, NULL) AS HeldNow,\n      FALSE AS Wider\n",
 			"    FROM CrewRecordUserRoles mr\n    WHERE mr.Axis = '' AND " + standingSQL("mr") + "\n",
 		}, asked)
-		assertSortFilterQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser")
-		assertSortFilterQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", join)
+		assertManagingTenantsQueryMethod(t, "crew_listed_users.go", identitySource(t, "internal/crewresources/crew_listed_users.go"), "CrewListedUser", "crewListedUser", "ID")
+		assertManagingTenantsQuery(t, "crew_listed_identities.go", readTreeFile(t, "internal/crewresources/crew_listed_identities.go"), "crewListedIdentity", "UserId", join)
 	})
 }
 
@@ -694,57 +696,87 @@ func queryConstant(t *testing.T, source, name string) string {
 	return body[:end]
 }
 
-// sortFilterQueryOf is a list's own query as its sort-filter query writes it, over the
-// text of who manages every account given: the column of who manages the account read
-// off the join, and the join after the last FROM or JOIN line of the inner select,
-// before ") p".
-func sortFilterQueryOf(t *testing.T, own, managingTenants string) string {
-	t.Helper()
-
-	sortFilter := strings.Replace(own, managingTenantColumn(t, own), "\n  mt.ManagingTenant AS ManagingTenant", 1)
-	end := strings.LastIndex(sortFilter, "\n) p\n")
-	if end < 0 {
-		t.Fatalf("the query does not close its inner select with ) p:\n%s", own)
-	}
-
-	return sortFilter[:end] + "\nLEFT JOIN (\n" + managingTenants + "\n) mt ON mt.UserId = u.Id" + sortFilter[end:]
+// managingTenantsQueryOf is a list's sort-filter query of who manages every account as
+// its constant writes it, over the text of who manages every account given: the shared
+// select under a head that names the account's id as the list does (key: Id on the
+// accounts, UserId on the lists joined on the account), and nothing else.
+func managingTenantsQueryOf(key, managingTenants string) string {
+	return "\nSELECT mt.UserId AS " + key + ", mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\n" +
+		managingTenants + "\n) mt\n"
 }
 
-// assertSortFilterQuery holds a list's sort-filter query, out of the written source, to
-// the list's own query with two changes and no other (sortFilterQueryOf), and to who
-// manages every account worked out in the join alone: no column of it asks the account,
-// and no read of it tests the account. Where managingTenants is not empty the join
-// holds that text, which is who manages every account in the application. It answers
-// the join's text.
-func assertSortFilterQuery(t *testing.T, file, source, list, managingTenants string) string {
+// assertManagingTenantsQuery holds a list's sort-filter query, out of the written source,
+// to who manages every account under the head that names key and nothing else
+// (managingTenantsQueryOf); to no read of it that tests the account, and no column of it
+// asked of each row; and to no table the column of who manages the account in the list's
+// own query does not read. The own query keeps that column, inside the select that says
+// ManagedByTenant. Where managingTenants is not empty the query holds that text, which is
+// who manages every account in the application. It answers the query's text of who
+// manages every account.
+func assertManagingTenantsQuery(t *testing.T, file, source, list, key, managingTenants string) string {
 	t.Helper()
 
 	own := queryConstant(t, source, list+"Query")
-	sortFilter := queryConstant(t, source, list+"SortFilterQuery")
-	_, joined, found := strings.Cut(sortFilter, "\nLEFT JOIN (\n")
-	join, _, closed := strings.Cut(joined, "\n) mt ON mt.UserId = u.Id\n")
+	query := queryConstant(t, source, list+"ManagingTenantsQuery")
+	head, _, _ := strings.Cut(managingTenantsQueryOf(key, ""), "\n) mt\n")
+	joined, found := strings.CutPrefix(query, head)
+	join, closed := strings.CutSuffix(joined, "\n) mt\n")
 	if !found || !closed {
-		t.Fatalf("%s: the sort-filter query joins no one select of who manages every account:\n%s", file, sortFilter)
+		t.Fatalf("%s: the sort-filter query is not one select of who manages every account under %q:\n%s", file, head, query)
 	}
 	if managingTenants != "" {
 		if diff := cmp.Diff(managingTenants, join); diff != "" {
 			t.Errorf("%s: who manages every account in the sort-filter query (-want +got):\n%s", file, diff)
 		}
 	}
-	if diff := cmp.Diff(sortFilterQueryOf(t, own, join), sortFilter); diff != "" {
-		t.Errorf("%s: the sort-filter query is not the list's own query with the column and the join changed (-want +got):\n%s", file, diff)
+	if diff := cmp.Diff(managingTenantsQueryOf(key, join), query); diff != "" {
+		t.Errorf("%s: the sort-filter query (-want +got):\n%s", file, diff)
 	}
-	_, fact, _ := strings.Cut(sortFilter, "  mt.ManagingTenant AS ManagingTenant")
-	for _, unwanted := range []string{"(SELECT COALESCE(", "(SELECT IF("} {
-		if strings.Contains(sortFilter, unwanted) {
-			t.Errorf("%s: the sort-filter query asks %q for each row:\n%s", file, unwanted, sortFilter)
+	for _, unwanted := range []string{"(SELECT COALESCE(", "(SELECT IF(", "u.Id"} {
+		if strings.Contains(query, unwanted) {
+			t.Errorf("%s: the sort-filter query asks %q of the account read:\n%s", file, unwanted, query)
 		}
 	}
-	if strings.Contains(fact, "u.Id AND") || strings.Contains(join, "u.Id") {
-		t.Errorf("%s: the sort-filter query works who manages an account out for the account read:\n%s", file, sortFilter)
+	column := managingTenantColumn(t, own)
+	if !strings.HasPrefix(own, "\nSELECT\n  *,\n  ManagingTenant IS NOT NULL AS ManagedByTenant\nFROM (\n") || !strings.HasSuffix(own, "\n) p\n") ||
+		!strings.Contains(column, "UserId = u.Id") {
+		t.Errorf("%s: the list's own query does not work who manages the account out for the account read:\n%s", file, own)
+	}
+	ownTables, read := tablesRead(t, file, column), tablesRead(t, file, query)
+	if len(read) == 0 {
+		t.Errorf("%s: the sort-filter query reads no table:\n%s", file, query)
+	}
+	for _, table := range read {
+		if !slices.Contains(ownTables, table) {
+			t.Errorf("%s: the sort-filter query reads %s, which the own query's column of who manages the account (%v) does not", file, table, ownTables)
+		}
 	}
 
 	return join
+}
+
+// tablesRead is the tables a text of a query reads, each name it holds in a table
+// position taken for a table (queryTables, over a schema that grows by each name it
+// refuses).
+func tablesRead(t *testing.T, file, query string) []string {
+	t.Helper()
+
+	tables := map[string]string{}
+	for range 64 {
+		read, err := queryTables(query, tables)
+		var unknown tablePositionError
+		if !errors.As(err, &unknown) {
+			if err != nil {
+				t.Fatalf("%s: queryTables() error = %v", file, err)
+			}
+
+			return read
+		}
+		tables[strings.ToLower(unknown.Name)] = unknown.Name
+	}
+	t.Fatalf("%s: the query names more than 64 tables:\n%s", file, query)
+
+	return nil
 }
 
 // tenantSortFilterQueryOf is a tenant's list's own query as its sort-filter query writes
@@ -822,16 +854,19 @@ func assertTenantSortFilterQuery(t *testing.T, file, source, list, lastColumn st
 	}
 }
 
-// assertSortFilterQueryMethod holds a written source to the list's SortFilterSubquery
-// and the assertion that the list gives a sort-filter query.
-func assertSortFilterQueryMethod(t *testing.T, file, source, listType, list string) {
+// assertManagingTenantsQueryMethod holds a written source to the list's declaration of
+// its sort-filter query, on the field that holds the account's id (on: ID on the
+// accounts, UserID on the lists joined on the account), the two facts' marks, and the
+// method that gives the query; and to no whole second query.
+func assertManagingTenantsQueryMethod(t *testing.T, file, source, listType, list, on string) {
 	t.Helper()
 
-	assertContains(t, file, source, []string{
-		"// SortFilterSubquery is the query the list reads where it has to know who manages every\n// account: sorted or filtered by it, or held to a condition on it.\nfunc (" + listType + ") SortFilterSubquery() (query string, params map[string]any) {\n return " + list + "SortFilterQuery, nil\n}",
-		"var _ resource.SortFilterSubqueryer = " + listType + "{}",
-		"\"github.com/impulseframework/impulse/resource\"",
-	}, nil)
+	assertContains(t, file, squashSpace(source), squashEach([]string{
+		"// @virtual\n // @sortFilterQuery(ManagingTenantsQuery, on: " + on + ")\n // @outlet(",
+		"// @usesSortFilterQuery(ManagingTenantsQuery)\n ManagedByTenant bool",
+		"// @usesSortFilterQuery(ManagingTenantsQuery)\n ManagingTenant *string",
+		"// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row\n// for each account that holds anything or signs in through a directory. The list joins it\n// where it has to know the fact for every account; an account it gives no row for is\n// managed by no tenant.\nfunc (" + listType + ") ManagingTenantsQuery() (query string, params map[string]any) {\n return " + list + "ManagingTenantsQuery, nil\n}",
+	}), []string{"SortFilterSubquery", "SortFilterSubqueryer", list + "SortFilterQuery", "@usesSortFilterQuery\n"})
 }
 
 // TestIdentityManagingTenants pins who manages every account as one select: each read of

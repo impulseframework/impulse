@@ -1,4 +1,4 @@
-// Demonstrates: auth.tenant-lists, auth.generated-identity, @attribute.view, virtual.keyed-read, virtual.sort-filter-query.
+// Demonstrates: auth.tenant-lists, auth.generated-identity, @attribute.view, virtual.keyed-read, virtual.sort-filter-query, virtual.joined-sort-filter-query.
 package integration
 
 // generated_identity_lists_test: the lists a sector keeps of the crew, which the
@@ -648,7 +648,10 @@ func TestGeneratedIdentitySectorPeople(t *testing.T) {
 // sector's list of its people's sessions, and its list of their tokens, as the Marshal's
 // grants hold each, answers the rows of the people the sector manages, each with what the
 // person's row of the sector's people says, and a row read by its key under the sector
-// the same.
+// the same. An account that holds nothing and signs in through no directory, of which no
+// read of who manages an account gives a row, is no sector's, filtered and sorted. A
+// person in two sectors, one of which manages the account, has each session and token on
+// the managing sector's lists once and on the other's not at all.
 func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -664,6 +667,8 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 		t.Fatalf("writing mo's role to begin later: %v", err)
 	}
 	w.moreManagedPeople(ctx, t)
+	// nell holds nothing and signs in through no directory.
+	w.ids["nell"] = string(makeCrewAccount(ctx, t, w.db, "nell"))
 
 	// The sectors whose list says it manages each person's account, by username.
 	managedAt := make(map[string][]string)
@@ -686,8 +691,8 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 	// the fleet's own administrators' to manage: a person of two sectors (bo, w3, and w6 and
 	// w10, whose role or place at Bastion has not begun), a role in every sector or for the
 	// whole fleet beside a sector's, a place in the fleet's group beside one (w2, and w11,
-	// whose place has not begun), a role that has ended (lu) and a role or a place that has
-	// not begun, with nothing else (mo, w4).
+	// whose place has not begun), a role that has ended (lu), a role or a place that has
+	// not begun, with nothing else (mo, w4), and nothing at all (nell).
 	want := map[string]string{
 		"ada": anvil, "kit": anvil, "gil": cinder, "hal": cinder, "ivy": cinder, "jo": cinder,
 		"w1": anvil, "w5": anvil, "w7": bastion, "w8": anvil, "w9": cinder, "w12": bastion,
@@ -796,6 +801,92 @@ func TestGeneratedIdentityWhoManagesEachAccount(t *testing.T) {
 		for name := range w.ids {
 			if _, answered := unmanaged[name]; answered != (want[name] == "") {
 				t.Errorf("%s: answered by managedByTenant:eq:false = %v, want %v", name, answered, want[name] == "")
+			}
+		}
+	})
+
+	t.Run("an account that holds nothing and signs in through no directory is no sector's, filtered and sorted", func(t *testing.T) {
+		t.Parallel()
+
+		if len(listedIn["nell"]) != 0 {
+			t.Fatalf("nell, who holds nothing, is listed by %v, want by no sector", listedIn["nell"])
+		}
+		unmanaged := func(t *testing.T, how string, row map[string]any) {
+			t.Helper()
+
+			if row == nil {
+				t.Errorf("%s: nell's account is not answered", how)
+
+				return
+			}
+			if managing := row["managingTenant"]; cell[bool](t, row, "managedByTenant") || managing != nil {
+				t.Errorf("%s: nell's account says managedByTenant = %v, managingTenant = %v; want false and none", how, row["managedByTenant"], managing)
+			}
+		}
+		unmanaged(t, "filtered by managedByTenant:eq:false", listedAccounts(t, w.h, "governor", "managedByTenant:eq:false")["nell"])
+
+		for _, direction := range []string{"asc", "desc"} {
+			by := "managingTenant:" + direction
+			var nells []map[string]any
+			usernames := func(t *testing.T, body []byte) []string {
+				t.Helper()
+
+				var names []string
+				for _, row := range decodeRows(t, body) {
+					name := cell[string](t, row, "username")
+					if name == "nell" {
+						nells = append(nells, row)
+					}
+					names = append(names, name)
+				}
+
+				return names
+			}
+			forward, backward, _ := walkBothWays(t, w.h, "governor", consoleAPI+"/"+crewListedAccountsPath+"?sort="+by+"&limit=5", usernames)
+			if n := len(nells); n != 2 || slices.Index(forward, "nell") < 0 || slices.Index(backward, "nell") < 0 {
+				t.Errorf("sorted by %s, nell's account is answered %d times in the walks forward and back, want once in each", by, n)
+			}
+			for _, row := range nells {
+				unmanaged(t, "sorted by "+by, row)
+			}
+		}
+	})
+
+	t.Run("a person in two sectors is on the lists of the sector that manages the account alone, once", func(t *testing.T) {
+		t.Parallel()
+
+		// hal holds a role at Anvil and at Cinder and signs in through Cinder's directory:
+		// both sectors list hal, and Cinder manages the account.
+		if !slices.Equal(listedIn["hal"], []string{anvil, cinder}) || !slices.Equal(managedAt["hal"], []string{cinder}) {
+			t.Fatalf("hal is listed by %v and managed at %v, want listed by Anvil and Cinder and managed at Cinder", listedIn["hal"], managedAt["hal"])
+		}
+		for _, list := range []struct {
+			path, word string
+			of         map[string]string
+		}{{crewSectorSessionsPath, "session", sessionOf}, {crewSectorKeysPath, "token", tokenOf}} {
+			var hals []string
+			for id, name := range list.of {
+				if name == "hal" {
+					hals = append(hals, id)
+				}
+			}
+			if len(hals) == 0 {
+				t.Fatalf("the test wrote hal no %s: the check would hold nothing", list.word)
+			}
+			// The governor holds the Marshal's role in every sector, whose grants on the
+			// list hold it to managedHere = true.
+			for sector, times := range map[string]int{anvil: 0, cinder: 1} {
+				status, body := doRequestAs(t, w.h, "governor", http.MethodGet, sectorPath(sector, list.path+"?limit=200"), "")
+				assertStatus(t, status, http.StatusOK, body)
+				answered := make(map[string]int)
+				for _, row := range decodeRows(t, body) {
+					answered[cell[string](t, row, "id")]++
+				}
+				for _, id := range hals {
+					if answered[id] != times {
+						t.Errorf("%s's list of its people's %ss holds hal's %s %s %d times, want %d", sectorNames[sector], list.word, list.word, id, answered[id], times)
+					}
+				}
 			}
 		}
 	})
