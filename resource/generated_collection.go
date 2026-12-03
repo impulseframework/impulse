@@ -590,7 +590,12 @@ type queryKeys struct {
 
 // GeneratedCollection is a read-only permission collection constructed from generated
 // CollectionData. It is immutable after construction: nothing in its API mutates it once
-// built, so concurrent reads require no synchronization.
+// built, so concurrent reads require no synchronization. A generated router builds one
+// for the process and hands it to every caller (its Collection function), so what the
+// collection hands out is read and never written to. Bindings, SubjectSet, SubjectValue,
+// ActionClasses, WriteClasses, MethodsTargeting, TransitionsOnto and Data answer with
+// lists and pointers that are the collection's own, and a write to one would change it
+// for every caller.
 type GeneratedCollection struct {
 	tagStore        map[accesstypes.PermissionScope]tagStore
 	resourceStore   map[accesstypes.PermissionScope]resourceStore
