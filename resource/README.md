@@ -5194,11 +5194,9 @@ a developer's machine the Sessions page slows with the sessions in the local dat
 one of them, a list has to know the fact for every account of the application, and joins
 its sort-filter query to its own (`@sortFilterQuery`): the same reads without the user,
 each table once, grouped by the user, and joined to the list's rows on the account (on
-the same 12,057 accounts
-on 2026-12-02, each the median of five requests: the accounts sorted by `managingTenant`
-answered in 859 ms, and in 1.15 s with the rows on two servers, which made 373 calls
-between them; the accounts filtered to those no tenant manages in 1.15 s; their sessions
-filtered so in 2.07 s). (Worked out one account at a
+the same 12,057 accounts on 2026-12-03, each the median of five requests: the accounts
+sorted by `managingTenant` answered in 895 ms; the accounts filtered to those no tenant
+manages in 943 ms; their sessions filtered so in 1.69 s). (Worked out one account at a
 time, as the lists stood until then, the accounts sorted by `managingTenant` read
 111,146 rows over the 12,000 accounts and answered in 3.2 s on 2026-12-01, and in 36 s
 with the rows on two servers, which made 59,236 calls between them; the same page from a
