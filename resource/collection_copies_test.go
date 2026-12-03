@@ -116,10 +116,10 @@ type copiesWriter struct {
 
 // writeAnswer writes into every part of one answer: a pointer met twice in it is written
 // into once.
-func (w *copiesWriter) writeAnswer(t *testing.T, name string, answer any) {
-	t.Helper()
+func (w *copiesWriter) writeAnswer(name string, answer any) {
+	w.t.Helper()
 
-	w.t, w.seen = t, make(map[uintptr]bool)
+	w.seen = make(map[uintptr]bool)
 	value := reflect.New(reflect.TypeOf(answer)).Elem()
 	value.Set(reflect.ValueOf(answer))
 	w.write(value, name)
@@ -224,27 +224,25 @@ func TestGeneratedCollection_handsOutCopies(t *testing.T) {
 		subjectSet("staffGroups"),
 	)
 
-	w := &copiesWriter{held: make(map[string]bool)}
+	w := &copiesWriter{t: t, held: make(map[string]bool)}
 	for _, q := range questions {
-		t.Run(q.name, func(t *testing.T) {
-			// Each question is asked of a collection of its own, so what one shows does not
-			// depend on the questions before it.
-			written := copiesCollection(t)
-			answer, ok := q.ask(written)
-			if !ok {
-				t.Fatalf("%s answers nothing: the test's data must declare what it asks", q.name)
-			}
-			w.writeAnswer(t, q.name, answer)
+		// Each question is asked of a collection of its own, so what one shows does not
+		// depend on the questions before it.
+		written := copiesCollection(t)
+		answer, ok := q.ask(written)
+		if !ok {
+			t.Fatalf("%s answers nothing: the test's data must declare what it asks", q.name)
+		}
+		w.writeAnswer(q.name, answer)
 
-			untouched, _ := q.ask(twin)
-			again, _ := q.ask(written)
-			if diff := cmp.Diff(untouched, again); diff != "" {
-				t.Errorf("%s answers differently after a write into what it handed out (-untouched +asked again):\n%s", q.name, diff)
-			}
-			if diff := cmp.Diff(twin.Data(), written.Data()); diff != "" {
-				t.Errorf("a write into what %s handed out changed the collection (-untouched +written):\n%s", q.name, diff)
-			}
-		})
+		untouched, _ := q.ask(twin)
+		again, _ := q.ask(written)
+		if diff := cmp.Diff(untouched, again); diff != "" {
+			t.Errorf("%s answers differently after a write into what it handed out (-untouched +asked again):\n%s", q.name, diff)
+		}
+		if diff := cmp.Diff(twin.Data(), written.Data()); diff != "" {
+			t.Errorf("a write into what %s handed out changed the collection (-untouched +written):\n%s", q.name, diff)
+		}
 	}
 
 	for _, field := range slices.Sorted(maps.Keys(w.held)) {
