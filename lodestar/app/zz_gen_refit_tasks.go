@@ -135,14 +135,17 @@ func (a *App) RefitTask() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(refitID, taskNumber)))
+		// read is not missed; a refused request registers nothing, and a read that
+		// answers that the row is not there takes the registration back. With it the
+		// request registers the lists the names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, a.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(refitID, taskNumber)))
 
 		res := resources.NewRefitTaskQueryFromQuerySet(querySet).SetRefitID(refitID).SetTaskNumber(taskNumber)
 
 		row, err := res.Read(ctx, a.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := (*response)(&row.Data)

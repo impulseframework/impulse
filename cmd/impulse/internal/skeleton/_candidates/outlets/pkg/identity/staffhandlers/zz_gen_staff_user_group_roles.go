@@ -179,14 +179,17 @@ func (h *Handlers) StaffUserGroupRole() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing. With it the request
-		// registers the lists the names it shows are read from.
-		live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(userID, groupID, kind, axis, domainID, role)))
+		// read is not missed; a refused request registers nothing, and a read that
+		// answers that the row is not there takes the registration back. With it the
+		// request registers the lists the names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(userID, groupID, kind, axis, domainID, role)))
 
 		res := staffresources.NewStaffUserGroupRoleQueryFromQuerySet(querySet).SetUserID(userID).SetGroupID(groupID).SetKind(kind).SetAxis(axis).SetDomainID(domainID).SetRole(role)
 
 		row, err := res.Read(ctx, h.ResourceClient())
 		if err != nil {
+			liveRow.ReadFailed(ctx, w, err)
+
 			return httpio.NewEncoder(w).ClientMessage(ctx, err)
 		}
 		rec := &row.Data

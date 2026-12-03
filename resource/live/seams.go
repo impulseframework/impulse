@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -15,6 +16,11 @@ type Refusal struct {
 	Err          error
 }
 
+// ErrNotRegistered is the record's reason for not renewing a row's subscription: it holds
+// none for that tab and row. A renewal extends a row's subscription and never makes one;
+// only a read that answers the row registers it.
+var ErrNotRegistered = errors.New("the record holds no subscription to renew")
+
 // SubscriptionRecord is the server-owned record of who is subscribed to what: one
 // flat collection no client reads, with a time-to-live on the expiry.
 type SubscriptionRecord interface {
@@ -24,14 +30,22 @@ type SubscriptionRecord interface {
 	// Renew writes the subscriptions a renewal kept with their fresh expiry in one
 	// batch, each on its own: a subscription the record does not take is answered in
 	// refused with the record's reason and stops none of the others, which are written.
-	// err is a failure of the write as a whole, the record out of reach, say, when
-	// nothing is known of any of them. The permission re-check is the caller's
-	// (RenewHandler); the record writes what it is handed.
+	// A row's subscription is written only where the record already holds it: a renewal
+	// extends a row's subscription and never makes one, so one the record does not hold
+	// is answered in refused with ErrNotRegistered and written nowhere. A list is written
+	// whether or not the record held it. err is a failure of the write as a whole, the
+	// record out of reach, say, when nothing is known of any of them. The permission
+	// re-check is the caller's (RenewHandler); the record writes what it is handed.
 	Renew(ctx context.Context, subs []Subscription) (refused []Refusal, err error)
 	// Unsubscribe deletes every subscription of the tab.
 	Unsubscribe(ctx context.Context, principal, tab string) error
 	// UnsubscribeAll deletes every subscription of the principal: the logout path.
 	UnsubscribeAll(ctx context.Context, principal string) error
+	// Unregister deletes the one subscription, the document Register wrote for it (its
+	// ID), and leaves every other subscription as it is, the same tab's among them. A
+	// subscription the record does not hold is no failure. A read that does not answer
+	// the row takes its registration back through it (Registration).
+	Unregister(ctx context.Context, sub *Subscription) error
 	// SubscribersOfRow lists the live (unexpired) subscriptions to the row.
 	SubscribersOfRow(ctx context.Context, res accesstypes.Resource, key string) ([]Subscription, error)
 	// SubscribersOfList lists the live subscriptions to the resource's list in the

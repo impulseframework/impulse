@@ -161,27 +161,33 @@ type nameSourcer interface {
 // fails, the request's own subscription is registered alone and the failure is logged.
 // A record that fails to take the subscriptions is logged and the request is still
 // answered, with no header: the live layer is best effort end to end, and a data
-// request never fails over it.
-func Subscribe(ctx context.Context, w http.ResponseWriter, r *http.Request, svc Service, query Query, sub *Subscription) {
+// request never fails over it. It answers the request's own registration, which a read
+// handler takes back when its read does not answer the row (Registration.ReadFailed,
+// Registration.NotThere); a request that registered nothing answers the zero
+// Registration. A request whose write the record answered as failed answers its
+// registration all the same: the record may hold the row's subscription even so (a
+// write cut off as it landed, or one refused for the sake of a list sent beside the
+// row), and the handler takes it back the same way.
+func Subscribe(ctx context.Context, w http.ResponseWriter, r *http.Request, svc Service, query Query, sub *Subscription) Registration {
 	tab, err := Tab(r)
 	if err != nil || tab == "" {
 		// A malformed tab was refused by the outlet's middleware before the handler ran.
-		return
+		return Registration{}
 	}
 	permitted, err := query.Permitted(ctx)
 	if err != nil {
 		logger.FromCtx(ctx).Errorf("live: the gate check for the %s subscription of tab %s failed; the subscription is not registered: %v", sub.Resource, tab, err)
 
-		return
+		return Registration{}
 	}
 	if !permitted {
-		return
+		return Registration{}
 	}
 	principal, err := PrincipalID(ctx)
 	if err != nil {
 		logger.FromCtx(ctx).Errorf("live: the %s subscription of tab %s is not registered; the page is served without it: %v", sub.Resource, tab, err)
 
-		return
+		return Registration{}
 	}
 	registered := sub.Normalized()
 	stamp(&registered, principal, tab, time.Now().Add(SubscriptionTTL))
@@ -191,9 +197,14 @@ func Subscribe(ctx context.Context, w http.ResponseWriter, r *http.Request, svc 
 	if err := svc.Register(ctx, withNamed(&registered, names)); err != nil {
 		logger.FromCtx(ctx).Errorf("live: registering the %s subscription of tab %s failed; the page is served without it: %v", sub.Resource, tab, err)
 
-		return
+		// The record may hold the row's subscription all the same (a write cut off as it
+		// landed, or refused for the sake of a list sent beside the row): the handler
+		// takes it back where its read does not answer the row.
+		return Registration{svc: svc, registered: &registered}
 	}
 	setNamesHeader(ctx, w, &registered, names)
+
+	return Registration{svc: svc, registered: &registered}
 }
 
 // stamp sets on the subscription what one request registers it with: the principal

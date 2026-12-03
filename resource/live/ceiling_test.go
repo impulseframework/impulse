@@ -179,6 +179,10 @@ func TestRenewHandler_ceiling(t *testing.T) {
 			t.Parallel()
 
 			fake := NewFake()
+			// The tab's read of the row registered it; the renewal extends it.
+			if err := fake.Register(t.Context(), []Subscription{{Principal: "crew|liaison", Tab: "tab-1", Resource: "Ships", Key: "s1", Expiry: time.Now().Add(time.Minute)}}); err != nil {
+				t.Fatalf("Register() error = %v", err)
+			}
 			status, resp, raw := renewAs(t, fake, &reachingMany{reach: tenantKeys(tt.tenants)}, body)
 			if status != http.StatusOK {
 				t.Fatalf("status = %d: %s", status, raw)

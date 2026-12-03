@@ -1300,11 +1300,27 @@ function createResourceHandle<Row extends object, Key extends unknown[]>(
     }) as Listable<Row>['every'],
     read: (async (key: Key, options?: ReadOptions<Row>) => {
       const wanted = options?.live ? liveSubscription(descriptor, scopeDomain, key) : undefined;
-      return client.request<Row>(
-        'GET',
-        `${route}${keySegments(key)}`,
-        liveRequest(client.live, wanted, readSearchParams(options)),
-      );
+      const request = liveRequest(client.live, wanted, readSearchParams(options));
+      if (!wanted || request.headers === undefined) {
+        return client.request<Row>('GET', `${route}${keySegments(key)}`, request);
+      }
+      // The read went out live: the server registered the row's subscription with it, and
+      // took it back where it answered that the row is not there (a 404, or no row).
+      let row: Row;
+      try {
+        row = await client.request<Row>('GET', `${route}${keySegments(key)}`, request);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          client.live.notThere(wanted);
+        }
+        throw error;
+      }
+      if (row === null || row === undefined) {
+        client.live.notThere(wanted);
+      } else {
+        client.live.answered(wanted);
+      }
+      return row;
     }) as Readable<Row, Key>['read'],
     changes: async (key, query) => {
       const params = new URLSearchParams();
