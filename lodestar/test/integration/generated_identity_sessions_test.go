@@ -242,7 +242,10 @@ func TestGeneratedIdentitySessionsSayWhichAreLive(t *testing.T) {
 // manages, says managedByTenant = true and names Bastion, its row offers headquarters no
 // EndCrewSession, and the call is refused and leaves the session live; a session of the
 // pilot, whom no sector manages, and a session that names no account say
-// managedByTenant = false and name no sector, and headquarters ends both.
+// managedByTenant = false and name no sector, and headquarters ends both. Sorted by who
+// manages the account, the session that names no account says the same; and the sessions
+// filtered by their state are the same rows read plainly and sorted by who manages the
+// account.
 func TestGeneratedIdentityListedSessionsSayWhoManages(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -292,6 +295,34 @@ func TestGeneratedIdentityListedSessionsSayWhoManages(t *testing.T) {
 		assertStatus(t, status, http.StatusNoContent, body)
 		if !ended(id) {
 			t.Errorf("%s session is not ended after end-crew-session", name)
+		}
+	}
+
+	// sorted reads the list sorted by who manages the account, filtered by the filter
+	// where one is given, posted as listedSessions posts it.
+	sorted := func(filter string) []map[string]any {
+		t.Helper()
+
+		method, sent := http.MethodGet, []byte(nil)
+		if filter != "" {
+			method, sent = http.MethodPost, []byte(postedFilter(t, filter))
+		}
+		status, body := hq.do(ctx, method, consoleAPI+"/"+crewListedSessionsPath+"?limit=200&sort=managingTenant:asc", sent)
+		assertStatus(t, status, http.StatusOK, body)
+
+		return decodeRows(t, body)
+	}
+	if row := rowsByID(t, sorted(""), "id")[nobodys]; row == nil || row["managedByTenant"] != false || row["managingTenant"] != nil {
+		t.Errorf("sorted by managingTenant, the session that names no account = %v, want managedByTenant = false and no managingTenant", row)
+	}
+	for _, state := range []string{"live", "ended", "timedOut"} {
+		filter := "state:eq:" + state
+		plain, bySort := idsOf(t, listedSessions(ctx, t, hq, filter)), idsOf(t, sorted(filter))
+		if !slices.Equal(plain, bySort) {
+			t.Errorf("%s: read plainly %v, sorted by managingTenant %v; want the same rows", filter, plain, bySort)
+		}
+		if state == "ended" && (!slices.Contains(plain, pilots) || !slices.Contains(plain, nobodys)) {
+			t.Errorf("%s answered %v, want the two sessions ended above among them", filter, plain)
 		}
 	}
 }
