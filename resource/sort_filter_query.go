@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cloudspannerecosystem/memefish"
+	"github.com/cloudspannerecosystem/memefish/token"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/accesstypes/condition"
@@ -301,6 +303,8 @@ const (
 	sortFilterQueryUnreadable = "%s, a sort-filter query of %s, cannot be read to its end (%v). Correct the query."
 	// sortFilterQueryUsesWithTable names the query, the resource, the WITH table.
 	sortFilterQueryUsesWithTable = "%s, a sort-filter query of %s, uses the name %s, which is also a WITH table of the view's own query. Rename the WITH table."
+	// sortFilterQueryUnreturnedParam names the query, the resource, the parameter, the parameter.
+	sortFilterQueryUnreturnedParam = "%s, a sort-filter query of %s, uses @%s but does not pass it. Return %s with the query."
 )
 
 // The aliases of a statement that joins sort-filter queries: the view's own query, a
@@ -340,7 +344,9 @@ func sortFilterQueriesFault(res accesstypes.Resource, view View, queries []SortF
 // several, the one whose name sorts first. A text that binds a parameter and cannot be
 // read to its end, since the statement writes each parameter it binds under a name of
 // its own (bindJoinedParams). A name of a WITH table the view's own query opens with
-// (withTables), which leads the statement and would be read there.
+// (withTables), which leads the statement and would be read there. A parameter the text
+// names that its method does not return (firstUnreturnedParam): joined, it would read the
+// value the view's own query binds under that name.
 func sortFilterQueryFault(res accesstypes.Resource, query *SortFilterQuery, withTables []string, columns []map[accesstypes.Field]dbFieldMetadata) error {
 	if len(query.On) == 0 {
 		return errors.Newf(sortFilterQueryJoinsOnNothing, query.Name, res)
@@ -372,6 +378,9 @@ func sortFilterQueryFault(res accesstypes.Resource, query *SortFilterQuery, with
 	if withTable, used := firstWithTableUsed(text, withTables); used {
 		return errors.Newf(sortFilterQueryUsesWithTable, query.Name, res, withTable)
 	}
+	if param, unreturned := firstUnreturnedParam(text, params); unreturned {
+		return errors.Newf(sortFilterQueryUnreturnedParam, query.Name, res, param, param)
+	}
 
 	return nil
 }
@@ -388,6 +397,35 @@ func fieldOfNoColumn(fields []accesstypes.Field, columns []map[accesstypes.Field
 	}
 
 	return "", false
+}
+
+// firstUnreturnedParam returns the first parameter a joined query's text names that its
+// method does not return, compared exactly as the statement binds them (viewParamTokens):
+// the text is read in order, to its end or to the lexer's first error. The names the
+// statement gives a value itself are passed by: subject, now, domain and domains, and
+// every name that starts with an underscore.
+func firstUnreturnedParam(text string, params map[string]any) (string, bool) {
+	lex := &memefish.Lexer{
+		File: &token.File{Buffer: text},
+	}
+	for {
+		if err := lex.NextToken(); err != nil || lex.Token.Kind == token.TokenEOF {
+			return "", false
+		}
+		if lex.Token.Kind != token.TokenParam {
+			continue
+		}
+		name := lex.Token.AsString
+		if _, returned := params[name]; returned {
+			continue
+		}
+		switch {
+		case name == subjectParamName, name == nowParamName, name == domainParamName, name == domainsParamName:
+		case strings.HasPrefix(name, "_"):
+		default:
+			return name, true
+		}
+	}
 }
 
 // refuseSortFilterQueries refuses, where a list's decoder is built, a view whose

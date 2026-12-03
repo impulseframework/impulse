@@ -1664,6 +1664,9 @@ type (
 	// visitsWithTable opens the view's own query with a WITH table whose name the
 	// visits' query reads.
 	visitsWithTable struct{ twoJoined }
+	// unreturnedVisits writes a parameter in the visits' query, of the name the view's own
+	// query binds, and returns none.
+	unreturnedVisits struct{ twoJoined }
 )
 
 // visitsQueryWith returns twoJoined's queries with the visits' query changed by edit.
@@ -1714,6 +1717,14 @@ func (unreadableVisits) queries() []SortFilterQuery {
 	return visitsQueryWith(func(q *SortFilterQuery) {
 		q.Query = func() (string, map[string]any) {
 			return unreadableVisitsQuery, map[string]any{"leftOut": "east"}
+		}
+	})
+}
+
+func (unreturnedVisits) queries() []SortFilterQuery {
+	return visitsQueryWith(func(q *SortFilterQuery) {
+		q.Query = func() (string, map[string]any) {
+			return tallyVisitsQuery, nil
 		}
 	})
 }
@@ -1858,6 +1869,11 @@ func TestSortFilterQueries_refused(t *testing.T) {
 			refusal: joinedTallyRefusal[visitsWithTable],
 			want:    "VisitsQuery, a sort-filter query of PassTallies, uses the name TallyVisits, which is also a WITH table of the view's own query. Rename the WITH table.",
 		},
+		{
+			name:    "using a parameter its method does not return",
+			refusal: joinedTallyRefusal[unreturnedVisits],
+			want:    "VisitsQuery, a sort-filter query of PassTallies, uses @leftOut but does not pass it. Return leftOut with the query.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1887,4 +1903,81 @@ func TestSortFilterQueries_refused(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestFirstUnreturnedParam pins the parameter a joined query's text names that its method
+// does not return: compared exactly, the first in the text, read to the lexer's first
+// error; the names the statement gives a value itself, a hint, a text in quotes and a
+// comment are none.
+func TestFirstUnreturnedParam(t *testing.T) {
+	t.Parallel()
+
+	since := map[string]any{"since": "2026-01-01"}
+	tests := []struct {
+		name     string
+		text     string
+		params   map[string]any
+		want     string
+		wantSome bool
+	}{
+		{
+			name:     "a parameter the method does not return",
+			text:     "SELECT PassId AS Id FROM TallyVisits WHERE Gate != @since",
+			want:     "since",
+			wantSome: true,
+		},
+		{
+			name:   "a parameter the method returns",
+			text:   "SELECT PassId AS Id FROM TallyVisits WHERE Gate != @since",
+			params: since,
+		},
+		{
+			name:     "a parameter of another case than the one the method returns",
+			text:     "SELECT PassId AS Id FROM TallyVisits WHERE Gate != @Since",
+			params:   since,
+			want:     "Since",
+			wantSome: true,
+		},
+		{
+			name:     "one parameter returned and one not",
+			text:     "SELECT PassId AS Id FROM TallyVisits WHERE Gate != @since AND Day < @until",
+			params:   since,
+			want:     "until",
+			wantSome: true,
+		},
+		{
+			name:     "two parameters not returned, the first in the text named",
+			text:     "SELECT PassId AS Id FROM TallyVisits WHERE Day < @until AND Gate != @since",
+			want:     "until",
+			wantSome: true,
+		},
+		{
+			name: "the names the statement gives a value itself",
+			text: "SELECT PassId AS Id FROM TallyVisits WHERE SectorId = @domain AND SectorId IN UNNEST(@domains) AND UserId = @subject AND Day < @now AND Gate != @_c1",
+		},
+		{
+			name: "a hint, a text in quotes and a comment",
+			text: "SELECT PassId AS Id FROM TallyVisits@{FORCE_INDEX=VisitsByPass} WHERE Gate != '@since' -- @since\n/* @since */ GROUP BY PassId",
+		},
+		{
+			name:     "a parameter met before the lexer's error",
+			text:     "SELECT PassId AS Id FROM TallyVisits WHERE Gate != @since AND Gate != 'west",
+			want:     "since",
+			wantSome: true,
+		},
+		{
+			name: "a parameter after the lexer's error",
+			text: "SELECT PassId AS Id FROM TallyVisits WHERE Gate != 'west AND Day < @until",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, some := firstUnreturnedParam(tt.text, tt.params)
+			if got != tt.want || some != tt.wantSome {
+				t.Errorf("firstUnreturnedParam() = %q, %v, want %q, %v", got, some, tt.want, tt.wantSome)
+			}
+		})
+	}
 }
