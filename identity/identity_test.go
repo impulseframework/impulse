@@ -167,6 +167,9 @@ type fakeStore struct {
 	fakeRecordTables
 	// failOn names a call that fails.
 	failOn string
+	// asked are the calls of the store counted by name, where a test set the map; nil
+	// counts nothing.
+	asked map[string]int
 	// ownRows is what AccountOwnRows answers for the keys it is handed, nil answering
 	// nothing, as the generated store does where no table belongs to accounts; and
 	// holdingsRead counts the calls of TenantHoldings.
@@ -181,6 +184,9 @@ type fakeStore struct {
 var errStore = errors.New("the store fails")
 
 func (f *fakeStore) fail(call string) error {
+	if f.asked != nil {
+		f.asked[call]++
+	}
 	if f.failOn == call {
 		return errStore
 	}
