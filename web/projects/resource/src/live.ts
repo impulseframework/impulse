@@ -723,7 +723,9 @@ export class LiveSession {
    * clock: when the last renewal the server answered was sent, when a renewal last had
    * nothing to send, or when everything the tab holds live was last fetched again by a fresh
    * seed (the feed's start among them), whichever came last. A renewal answered more than
-   * liveSubscriptionTtl after it is late (renew). Undefined while no feed runs.
+   * liveSubscriptionTtl after it is late (renew). Undefined while no feed runs. The page-leave
+   * unsubscribe sets it to the earliest time there is, since it deleted the tab's
+   * subscriptions: the next renewal the server answers is late.
    */
   private renewedAt: number | undefined;
   /**
@@ -1176,7 +1178,9 @@ export class LiveSession {
   /**
    * The page-leave unsubscribe: deletes this tab's subscriptions with a keepalive fetch,
    * which outlives the page where the transport would not. Best effort, sent only while a
-   * feed runs; a page restored from the back-forward cache renews at once instead.
+   * feed runs; a page restored from the back-forward cache renews at once, and since this
+   * deleted the tab's subscriptions that renewal is late: the restored page fetches again
+   * every row and list it holds live (renew).
    */
   leave(): void {
     if (!this.feed || !this.routes || !this.keepaliveFetch) {
@@ -1200,6 +1204,7 @@ export class LiveSession {
       credentials: 'same-origin',
       keepalive: true,
     }).catch(() => undefined);
+    this.renewedAt = -Infinity;
   }
 
   /** The subscribe header every live-route request carries, so each shows the tab on its request log line. */

@@ -571,8 +571,10 @@ the next renewal for as long as the server's record still holds it, with nothing
 what was published in between: so the tab reads again every row and list it holds live, each
 once. A renewal that failed does not count as the one before; the session's start and a
 refetch of everything on another of these occasions do, so everything is read once and not
-twice. In a hidden tab each of these waits for the tab to be shown, like any other fetch.
-A quiet stretch is not one of
+twice. A page the browser restores from its back-forward cache is read again the same way
+whatever the time: the tab deleted its subscriptions as the page left, so its first renewal
+counts as late. In a hidden tab each of these waits for the tab to be shown, like any other
+fetch. A quiet stretch is not one of
 them: the listener keeps its connection and resumes after a drop, so nothing is missed while
 it runs. `LiveOptions` on `createApi` (`live: { changeWait, refetchInterval, renewInterval,
 page, visibility, clock, fetch, xsrf }`) are the knobs: the two times are an application's
