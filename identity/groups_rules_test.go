@@ -154,6 +154,50 @@ func TestManager_RemoveGroupMember_severalTenants(t *testing.T) {
 	}
 }
 
+// TestManager_RemoveGroupMember_readsHoldingsWhereTheRuleAsks pins that a person's
+// removal from a group reads what the person holds only where the rule of one tenant per
+// person asks it: the application declared the rule and the group is kept outside the
+// tenants. The removal is written in every case.
+func TestManager_RemoveGroupMember_readsHoldingsWhereTheRuleAsks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		group           impulse.UUID
+		opts            []Option
+		wantMemberships int
+	}{
+		{name: "a group kept in a tenant, where a person belongs to one tenant", group: nightID, opts: []Option{WithOneTenantPerPerson()}},
+		{name: "a group kept for the whole application, where a person may hold roles in several tenants", group: staffID},
+		{
+			name:  "a group kept for the whole application, where a person belongs to one tenant",
+			group: staffID, opts: []Option{WithOneTenantPerPerson()}, wantMemberships: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := groupStore()
+			store.asked = map[string]int{}
+			store.groupMembers[memberKey(tt.group, userID)] = true
+			m, _ := newManager(t, store, engineRoles, tt.opts...)
+
+			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				return m.RemoveGroupMember(ctx, txn, tt.group, userID)
+			})
+			if err != nil {
+				t.Fatalf("RemoveGroupMember() error = %v", err)
+			}
+			if diff := cmp.Diff([]string{"delete group member " + tt.group.String() + " " + userID.String()}, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+			if store.asked["Memberships"] != tt.wantMemberships {
+				t.Errorf("the store's Memberships was asked %d time(s), want %d", store.asked["Memberships"], tt.wantMemberships)
+			}
+		})
+	}
+}
+
 // TestManager_lastAdministrator_groups pins the rule on a tenant's last administrator
 // where groups are in play, in both directions. A person who holds the administrator
 // role through a group kept in the tenant is a holder: they keep the tenant

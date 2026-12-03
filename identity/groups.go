@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse"
@@ -208,9 +209,12 @@ func (m *Manager) DescribeGroup(ctx context.Context, txn resource.ReadWriteTrans
 // everything again (resource.PatchSet.DeleteEverythingUnder). Each member and each role
 // held in a scope is asked what its own removal asks (RemoveGroupMember, TakeGroupRole),
 // so nobody deletes a group that gives them the last administrator's role of a tenant; a
-// role held on a record administers no tenant and is asked nothing. A member or a role
-// whose period has ended gives nobody anything and is asked nothing: the delete takes it
-// with the rest, and counts it in the question. It answers the rows one remove deleted
+// role held on a record administers no tenant and is asked nothing. The group, its roles,
+// its members and their periods are read once and judged at one instant: each role and
+// each member is asked of that one reading, and what a member holds besides is read only
+// where the rule of one tenant per person asks it (severalTenantsAsked). A member or a
+// role whose period has ended gives nobody anything and is asked nothing: the delete takes
+// it with the rest, and counts it in the question. It answers the rows one remove deleted
 // where the group had more under it than one remove holds (nil once the group is gone). The
 // remove that deletes the group's own row writes the row of its removal, done to the group
 // by its name, in the tenant it is kept in; a remove that leaves the group standing writes
@@ -224,35 +228,21 @@ func (m *Manager) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransac
 	if err != nil {
 		return nil, err
 	}
-	periods, err := m.store.GroupPeriods(ctx, txn, groupID)
-	if err != nil {
-		return nil, errors.Wrap(err, "identity.Store.GroupPeriods()")
-	}
 	now := m.now()
-	roles, err := m.store.GroupRoles(ctx, txn, groupID)
+	holding, err := m.groupHolding(ctx, txn, groupID, now)
 	if err != nil {
-		return nil, errors.Wrap(err, "identity.Store.GroupRoles()")
+		return nil, err
 	}
-	for i := range roles {
-		if periods.Roles[roles[i]].Ended(now) {
-			continue
-		}
-		scope, err := roles[i].Scope()
+	for i := range holding.roles {
+		scope, err := holding.roles[i].Scope()
 		if err != nil {
 			return nil, errors.Wrap(err, "access.GroupRoleKey.Scope()")
 		}
-		if err := m.refuseTakingGroupRole(ctx, txn, groupID, scope, &roles[i]); err != nil {
+		if err := m.refuseGroupRoleTaken(ctx, txn, groupID, group, holding, now, scope, &holding.roles[i]); err != nil {
 			return nil, err
 		}
 	}
-	members, err := m.store.GroupMembers(ctx, txn, groupID)
-	if err != nil {
-		return nil, errors.Wrap(err, "identity.Store.GroupMembers()")
-	}
-	for _, member := range members {
-		if periods.Members[member].Ended(now) {
-			continue
-		}
+	for _, member := range holding.members {
 		userID, ok := UserID(member)
 		if !ok {
 			return nil, errors.Newf("the group %s has a member %q that is no account's id", groupID, member)
@@ -260,7 +250,10 @@ func (m *Manager) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransac
 		if err := m.refuseImpersonatorAsSubject(ctx, userID, "take yourself out of a group"); err != nil {
 			return nil, err
 		}
-		if err := m.refuseTakingPlace(ctx, txn, groupID, userID); err != nil {
+		held := func() (*heldRows, error) {
+			return m.readHeld(ctx, txn, userID)
+		}
+		if err := m.refusePlaceTaken(ctx, txn, groupID, group, holding, now, userID, held); err != nil {
 			return nil, err
 		}
 	}
@@ -526,7 +519,9 @@ func (m *Manager) groupRoleGone(caller accesstypes.User, groupID impulse.UUID, k
 }
 
 // refuseTakingPlace applies the rules of a role's removal to a person's removal from a
-// group, which takes each role the group holds from them (RemoveGroupMember).
+// group, which takes each role the group holds from them (RemoveGroupMember). It reads
+// the group and what it gives, and asks refusePlaceTaken of that reading, which reads
+// what the person holds only where the rule of one tenant per person asks it.
 func (m *Manager) refuseTakingPlace(ctx context.Context, txn resource.ReadWriteTransaction, groupID, userID impulse.UUID) error {
 	group, err := m.requireGroup(ctx, txn, groupID)
 	if err != nil {
@@ -537,6 +532,21 @@ func (m *Manager) refuseTakingPlace(ctx context.Context, txn resource.ReadWriteT
 	if err != nil {
 		return err
 	}
+	held := func() (*heldRows, error) {
+		return m.readHeld(ctx, txn, userID)
+	}
+
+	return m.refusePlaceTaken(ctx, txn, groupID, group, holding, now, userID, held)
+}
+
+// refusePlaceTaken is refuseTakingPlace of a group already read: group is the group and
+// holding what it gives, read at now, which a group's delete reads once for all its
+// members. held reads what the person holds, and is called only where the rule of one
+// tenant per person asks it of the place (severalTenantsAsked).
+func (m *Manager) refusePlaceTaken(
+	ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, group *Group, holding *groupHolding, now time.Time,
+	userID impulse.UUID, held func() (*heldRows, error),
+) error {
 	user := User(userID)
 	if !holding.periods.Members[user].Ended(now) {
 		if err := m.judgeTakingPlace(ctx, txn, group, holding.roles, user); err != nil {
@@ -548,19 +558,23 @@ func (m *Manager) refuseTakingPlace(ctx context.Context, txn resource.ReadWriteT
 			}
 		}
 	}
+	removed := access.MembershipKey{Kind: group.Kind, Axis: group.Axis, Domain: group.Domain, Role: "", User: user}
+	if !m.severalTenantsAsked(&removed) {
+		return nil
+	}
 	// One tenant per person reads where the person belongs from what has not ended.
-	held, places, err := m.standing(ctx, txn, userID)
+	rows, err := held()
 	if err != nil {
 		return err
 	}
-	removed := access.MembershipKey{Kind: group.Kind, Axis: group.Axis, Domain: group.Domain, Role: "", User: user}
+	own, places := rows.standingAt(now)
 	for _, place := range places {
 		if place.ID != groupID {
-			held = append(held, access.MembershipKey{Kind: place.Kind, Axis: place.Axis, Domain: place.Domain, Role: "", User: user})
+			own = append(own, access.MembershipKey{Kind: place.Kind, Axis: place.Axis, Domain: place.Domain, Role: "", User: user})
 		}
 	}
 
-	return m.refuseSeveralTenantsLeft(&removed, held)
+	return m.refuseSeveralTenantsLeft(&removed, own)
 }
 
 // GiveGroupRoleFor buffers the role a group holds in the scope, in the caller's
@@ -704,7 +718,8 @@ func (m *Manager) TakeGroupRole(ctx context.Context, txn resource.ReadWriteTrans
 }
 
 // refuseTakingGroupRole applies the rules of a role's removal to a role taken from a
-// group, which takes it from everyone in the group (TakeGroupRole).
+// group, which takes it from everyone in the group (TakeGroupRole). It reads the group
+// and what it gives, and asks refuseGroupRoleTaken of that reading.
 func (m *Manager) refuseTakingGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, scope accesstypes.PolicyScope, key *access.GroupRoleKey) error {
 	group, err := m.requireGroup(ctx, txn, groupID)
 	if err != nil {
@@ -715,6 +730,17 @@ func (m *Manager) refuseTakingGroupRole(ctx context.Context, txn resource.ReadWr
 	if err != nil {
 		return err
 	}
+
+	return m.refuseGroupRoleTaken(ctx, txn, groupID, group, holding, now, scope, key)
+}
+
+// refuseGroupRoleTaken is refuseTakingGroupRole of a group already read: group is the
+// group and holding what it gives, read at now, which a group's delete reads once for
+// all its roles.
+func (m *Manager) refuseGroupRoleTaken(
+	ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, group *Group, holding *groupHolding, now time.Time,
+	scope accesstypes.PolicyScope, key *access.GroupRoleKey,
+) error {
 	if holding.periods.Roles[*key].Ended(now) {
 		return nil
 	}

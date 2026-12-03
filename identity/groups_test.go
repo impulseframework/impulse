@@ -526,6 +526,92 @@ func TestManager_DeleteGroup(t *testing.T) {
 	}
 }
 
+// TestManager_DeleteGroup_readsTheGroupOnce pins what a group's delete reads, made by a
+// request of a caller who is not in the group: the group, its roles, its members and
+// their periods once for the whole call, however many members and roles it has, and
+// nothing a person holds where the rule of one tenant per person asks nothing of the
+// group. The delete answers what it answers where the group is read again for each.
+func TestManager_DeleteGroup_readsTheGroupOnce(t *testing.T) {
+	t.Parallel()
+
+	reader := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")
+	warden := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Warden")
+	clerk := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Clerk")
+	// people are the members of the cases: dana's account and accounts made for the test,
+	// never erin's, who asks.
+	people := []impulse.UUID{
+		userID,
+		mustUUID("0190d000-0000-7000-8000-000000000001"),
+		mustUUID("0190d000-0000-7000-8000-000000000002"),
+		mustUUID("0190d000-0000-7000-8000-000000000003"),
+		mustUUID("0190d000-0000-7000-8000-000000000004"),
+		mustUUID("0190d000-0000-7000-8000-000000000005"),
+	}
+	tests := []struct {
+		name            string
+		group           impulse.UUID
+		members         []impulse.UUID
+		roles           []access.GroupRoleKey
+		opts            []Option
+		everythingUnder bool
+	}{
+		{name: "three members and two roles, asked first", group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}},
+		{name: "six members and three roles, asked first", group: nightID, members: people, roles: []access.GroupRoleKey{reader, warden, clerk}},
+		{
+			name:  "three members and two roles, taken with everything under the group",
+			group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}, everythingUnder: true,
+		},
+		{
+			name:  "a group kept in a tenant, where a person belongs to one tenant",
+			group: nightID, members: people[:3], roles: []access.GroupRoleKey{reader, warden}, opts: []Option{WithOneTenantPerPerson()},
+		},
+		{name: "a group kept for the whole application, where a person may hold roles in several tenants", group: staffID, members: people[:3]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := groupStore()
+			store.asked = map[string]int{}
+			for _, member := range tt.members {
+				store.groupMembers[memberKey(tt.group, member)] = true
+			}
+			for _, role := range tt.roles {
+				store.groupRoles[role] = true
+			}
+			opts := append([]Option{WithRoleGrants(&fakeGrants{})}, tt.opts...)
+			m, _ := newManager(t, store, engineRoles, opts...)
+
+			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+				_, err := m.DeleteGroup(asCallerThrough(ctx, managedAuth, erin), txn, tt.group, tt.everythingUnder)
+
+				return err
+			})
+			var wantWrites []string
+			if tt.everythingUnder {
+				if err != nil {
+					t.Fatalf("DeleteGroup() error = %v", err)
+				}
+				wantWrites = []string{"delete group " + tt.group.String() + " with everything under it"}
+			} else if err == nil || !httpio.HasPreconditionRequired(err) || !strings.Contains(err.Error(), fakeGroupQuestion) {
+				t.Fatalf("DeleteGroup() error = %v, want the store's question", err)
+			}
+			if diff := cmp.Diff(wantWrites, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+			for _, call := range []string{"Group", "GroupRoles", "GroupMembers", "GroupPeriods"} {
+				if store.asked[call] != 1 {
+					t.Errorf("the store's %s was asked %d time(s), want once", call, store.asked[call])
+				}
+			}
+			for _, call := range []string{"Memberships", "UserGroups", "UserPeriods", "RecordMemberships"} {
+				if store.asked[call] != 0 {
+					t.Errorf("the store's %s was asked %d time(s), want never", call, store.asked[call])
+				}
+			}
+		})
+	}
+}
+
 // TestManager_DeleteGroup_leavesRoom pins the room a group's delete hands the store: what
 // the row of the group's removal costs as the rule records it (auditRecordMutations), the
 // same in a remove that leaves rows and in the one that takes the group, and the row
