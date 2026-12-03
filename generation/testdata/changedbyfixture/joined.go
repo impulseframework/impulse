@@ -196,6 +196,29 @@ type (
 		Visits int64 `spanner:"Visits"`
 	}
 
+	// BareWithDeclaration declares the visits' query and marks its one field with no
+	// query named: refused for mixing the two kinds.
+	//
+	// @virtual
+	// @sortFilterQuery(VisitsQuery, on: ID)
+	BareWithDeclaration struct {
+		// @primarykey
+		ID impulse.UUID `spanner:"Id" index:"true"`
+		// @usesSortFilterQuery
+		Visits int64 `spanner:"Visits"`
+	}
+
+	// NamedWithNoDeclaration marks its visits with the name of a query and declares none:
+	// refused for the query it does not declare.
+	//
+	// @virtual
+	NamedWithNoDeclaration struct {
+		// @primarykey
+		ID impulse.UUID `spanner:"Id" index:"true"`
+		// @usesSortFilterQuery(VisitsQuery)
+		Visits int64 `spanner:"Visits"`
+	}
+
 	// JoinedWithWhole declares the visits' query and has a SortFilterSubquery method:
 	// refused for mixing the two kinds once its package is loaded.
 	//

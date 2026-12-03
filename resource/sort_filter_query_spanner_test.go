@@ -16,29 +16,32 @@ import (
 )
 
 // sealedCrateRowsQuery is the sealed crates' view's own query: each crate's seals
-// counted, and its top mark, a row at a time, and the label's token column, which the
-// search box reads and no field of the view names.
+// counted, as a number and as a FLOAT32 load, and its top mark, a row at a time, and the
+// label's token column, which the search box reads and no field of the view names.
 const sealedCrateRowsQuery = "SELECT c.Id, c.Yard, c.Label, c.Label_Search, c.Weight, " +
 	"(SELECT COUNT(*) FROM Seals s WHERE s.CrateId = c.Id) AS Seals, " +
+	"CAST((SELECT COUNT(*) FROM Seals s WHERE s.CrateId = c.Id) AS FLOAT32) AS Load, " +
 	"(SELECT MAX(s.Mark) FROM Seals s WHERE s.CrateId = c.Id) AS TopMark " +
 	"FROM Crates c"
 
 // sealsQuery is the view's sort-filter query of the seals, joined on the key: every
-// sealed crate's seals counted at once.
-const sealsQuery = "SELECT s.CrateId AS Id, COUNT(*) AS Seals FROM Seals s GROUP BY s.CrateId"
+// sealed crate's seals counted at once, as a number and as a FLOAT32 load.
+const sealsQuery = "SELECT s.CrateId AS Id, COUNT(*) AS Seals, CAST(COUNT(*) AS FLOAT32) AS Load FROM Seals s GROUP BY s.CrateId"
 
 // topMarkQuery is the view's sort-filter query of the top mark, joined on the tenant's
 // column and the key: every sealed crate's top mark at once.
 const topMarkQuery = "SELECT c.Yard AS Yard, s.CrateId AS Id, MAX(s.Mark) AS TopMark FROM Seals s JOIN Crates c ON c.Id = s.CrateId GROUP BY c.Yard, s.CrateId"
 
-// sealedCrate is a view over the fixture's crates with two costly columns, each given by
-// a sort-filter query the library joins.
+// sealedCrate is a view over the fixture's crates with three costly columns, given by two
+// sort-filter queries the library joins: the seals' query works out the seals and their
+// FLOAT32 load, the top mark's the top mark.
 type sealedCrate struct {
 	ID      string  `spanner:"Id"`
 	Yard    string  `spanner:"Yard"`
 	Label   string  `spanner:"Label"`
 	Weight  int64   `spanner:"Weight"`
 	Seals   int64   `spanner:"Seals"`
+	Load    float32 `spanner:"Load"`
 	TopMark *string `spanner:"TopMark"`
 }
 
@@ -66,7 +69,7 @@ func (sealedCrate) SortFilterQueries() []SortFilterQuery {
 				return sealsQuery, nil
 			},
 			On:     []accesstypes.Field{"ID"},
-			Fields: []accesstypes.Field{"Seals"},
+			Fields: []accesstypes.Field{"Seals", "Load"},
 		},
 		{
 			Name: "TopMarkQuery",
@@ -87,6 +90,7 @@ type sealedCrateRequest struct {
 	Label   string  `json:"label"   index:"true" search:"token=Label_Search;index=CratesSearch;role=text;contains"`
 	Weight  int64   `json:"weight"  index:"true"`
 	Seals   int64   `json:"seals"   index:"true"`
+	Load    float32 `json:"load"    index:"true"`
 	TopMark *string `json:"topMark" index:"true"`
 }
 
@@ -131,11 +135,12 @@ var sealedCrateExtraSeals = []acrossSeal{
 	{ID: "x8", CrateID: "s2", Mark: "glue"},
 }
 
-// sealedCrateCells is what a page shows of a sealed crate's two costly columns.
+// sealedCrateCells is what a page shows of a sealed crate's costly columns.
 type sealedCrateCells struct {
 	ID      string
 	Seals   int64
-	TopMark string // "" where the crate has no mark
+	Load    float32 // the seals as a FLOAT32 column, 0 where the crate has none
+	TopMark string  // "" where the crate has no mark
 }
 
 // sealedCrateFacts works the sealed crates out in Go from the rows: each crate of the
@@ -154,6 +159,7 @@ func sealedCrateFacts(yards ...string) []sealedCrateCells {
 			cells.Seals++
 			cells.TopMark = max(cells.TopMark, seal.Mark)
 		}
+		cells.Load = float32(cells.Seals)
 		facts = append(facts, cells)
 	}
 
@@ -167,10 +173,11 @@ func bySealsDown(a, b sealedCrateCells) int {
 
 // TestSortFilterQueries_onSpanner runs lists of a view that gives two sort-filter
 // queries the library joins on the Spanner emulator, in one tenant and across two: each
-// page's ids in order, its count and the two costly columns' cells, held to what the
-// rows say, and from the statement's text the queries it joins, so that no case passes
-// by reading the view's own query. A list searched through the box and ordered by a
-// joined column reads the label's token column from the view's own query.
+// page's ids in order, its count and the costly columns' cells, held to what the rows
+// say, and from the statement's text the queries it joins, so that no case passes by
+// reading the view's own query. A list searched through the box and ordered by a joined
+// column reads the label's token column from the view's own query. A FLOAT32 column the
+// seals' query works out reads its seals as a float32, and 0 for a crate with none.
 func TestSortFilterQueries_onSpanner(t *testing.T) {
 	t.Parallel()
 
@@ -233,14 +240,14 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 		{
 			name:      "one tenant, ordered by the seals, most first",
 			yard:      "north",
-			target:    "/?columns=id,seals,topMark&sort=seals:desc",
+			target:    "/?columns=id,seals,topMark,load&sort=seals:desc",
 			want:      sortedDown(sealedCrateFacts("north")),
 			wantJoins: []string{"SealsQuery"},
 		},
 		{
 			name:       "one tenant, filtered to one top mark",
 			yard:       "south",
-			target:     "/?columns=id,seals,topMark&filter=topMark:eq:wax&sort=id",
+			target:     "/?columns=id,seals,topMark,load&filter=topMark:eq:wax&sort=id",
 			want:       markedWax(sealedCrateFacts("south")),
 			wantJoins:  []string{"TopMarkQuery"},
 			tenantTest: "`sq`.`Yard` = @domain",
@@ -248,7 +255,7 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 		{
 			name:       "one tenant, filtered to the crates with no mark",
 			yard:       "south",
-			target:     "/?columns=id,seals,topMark&filter=topMark:isnull&sort=id",
+			target:     "/?columns=id,seals,topMark,load&filter=topMark:isnull&sort=id",
 			want:       unmarked(sealedCrateFacts("south")),
 			wantJoins:  []string{"TopMarkQuery"},
 			tenantTest: "`sq`.`Yard` = @domain",
@@ -256,14 +263,14 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 		{
 			name:       "one tenant, ordered by the seals and filtered by the top mark",
 			yard:       "south",
-			target:     "/?columns=id,seals,topMark&filter=topMark:isnotnull&sort=seals:desc",
+			target:     "/?columns=id,seals,topMark,load&filter=topMark:isnotnull&sort=seals:desc",
 			want:       sortedDown(marked(sealedCrateFacts("south"))),
 			wantJoins:  []string{"SealsQuery", "TopMarkQuery"},
 			tenantTest: "`sq`.`Yard` = @domain",
 		},
 		{
 			name:       "across two tenants, ordered by the seals and filtered by the top mark",
-			target:     "/?columns=id,seals,topMark&filter=topMark:isnotnull&sort=seals:desc",
+			target:     "/?columns=id,seals,topMark,load&filter=topMark:isnotnull&sort=seals:desc",
 			want:       sortedDown(marked(sealedCrateFacts("north", "south"))),
 			wantJoins:  []string{"SealsQuery", "TopMarkQuery"},
 			tenantTest: "`sq`.`Yard` IN UNNEST(@domains)",
@@ -271,19 +278,19 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 		{
 			name:   "one tenant, searched and ordered by the label, which joins nothing",
 			yard:   "north",
-			target: "/?columns=id,seals,topMark&" + box + "&sort=label",
+			target: "/?columns=id,seals,topMark,load&" + box + "&sort=label",
 			want:   byLabel(labeled(sealedCrateFacts("north"))),
 		},
 		{
 			name:      "one tenant, searched and ordered by the seals, most first",
 			yard:      "north",
-			target:    "/?columns=id,seals,topMark&" + box + "&sort=seals:desc",
+			target:    "/?columns=id,seals,topMark,load&" + box + "&sort=seals:desc",
 			want:      sortedDown(labeled(sealedCrateFacts("north"))),
 			wantJoins: []string{"SealsQuery"},
 		},
 		{
 			name:      "across two tenants, searched and ordered by the seals, most first",
-			target:    "/?columns=id,seals,topMark&" + box + "&sort=seals:desc",
+			target:    "/?columns=id,seals,topMark,load&" + box + "&sort=seals:desc",
 			want:      sortedDown(labeled(sealedCrateFacts("north", "south"))),
 			wantJoins: []string{"SealsQuery"},
 		},
@@ -328,7 +335,7 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 	// A plain page ordered by the label joins nothing, and shows what the joined pages
 	// showed of the same crates.
 	{
-		const target = "/?columns=id,seals,topMark&sort=label"
+		const target = "/?columns=id,seals,topMark,load&sort=label"
 		ids, cells, total := sealedCratesOnSpanner(t, client, "south", target, perms())
 		want := byLabel(sealedCrateFacts("south"))
 		wantIDs := make([]string, 0, len(want))
@@ -386,7 +393,7 @@ func sealedCratesOnSpanner(t *testing.T, client *SpannerClient, yard accesstypes
 		if err != nil {
 			t.Fatalf("QuerySet.List(%s) error = %v", target, err)
 		}
-		c := sealedCrateCells{ID: row.Data.ID, Seals: row.Data.Seals}
+		c := sealedCrateCells{ID: row.Data.ID, Seals: row.Data.Seals, Load: row.Data.Load}
 		if row.Data.TopMark != nil {
 			c.TopMark = *row.Data.TopMark
 		}

@@ -477,6 +477,18 @@ func TestSortFilterQueries_refusedWhenRead(t *testing.T) {
 			alone:      true,
 		},
 		{
+			name:       "a view that declares a query and marks its field with no query named",
+			structName: "BareWithDeclaration",
+			want:       []string{"BareWithDeclaration mixes the two kinds of sort-filter query, which cannot be mixed. Use one kind or the other."},
+			alone:      true,
+		},
+		{
+			name:       "a view that marks its field with a query's name and declares none",
+			structName: "NamedWithNoDeclaration",
+			want:       []string{"NamedWithNoDeclaration does not declare the sort-filter query VisitsQuery, which its field Visits names. Declare it with @sortFilterQuery, or correct the name."},
+			alone:      true,
+		},
+		{
 			name:       "a query declared twice",
 			structName: "DeclaredTwice",
 			want:       []string{"DeclaredTwice declares the sort-filter query VisitsQuery twice. Declare it once."},
