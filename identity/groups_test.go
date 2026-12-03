@@ -210,6 +210,48 @@ func (f *fakeStore) UserGroups(_ context.Context, _ resource.ReadWriteTransactio
 	return places, nil
 }
 
+// GroupMembersHoldings answers, for each person in the group, what the fake's
+// Memberships, UserGroups and UserPeriods hold for them, with no reasons, read off the
+// maps in one call.
+func (f *fakeStore) GroupMembersHoldings(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) (map[accesstypes.User]*MemberHoldings, error) {
+	if err := f.fail("GroupMembersHoldings"); err != nil {
+		return nil, err
+	}
+	holdings := map[accesstypes.User]*MemberHoldings{}
+	for member, in := range f.groupMembers {
+		if !in || member.Group != GroupID(id) {
+			continue
+		}
+		held := &MemberHoldings{
+			Memberships: nil,
+			Places:      nil,
+			Periods: &UserPeriods{
+				Memberships: map[access.MembershipKey]accesstypes.Period{},
+				Places:      map[access.GroupMemberKey]accesstypes.Period{},
+				Reasons:     nil,
+			},
+		}
+		for key, own := range f.memberships {
+			if own && key.User == member.User {
+				held.Memberships = append(held.Memberships, key)
+				held.Periods.Memberships[key] = f.membershipPeriods[key]
+			}
+		}
+		for groupID, group := range f.groups {
+			place := access.GroupMemberKey{Group: GroupID(groupID), User: member.User}
+			if f.groupMembers[place] {
+				held.Places = append(held.Places, GroupPlace{ID: groupID, Kind: group.Kind, Axis: group.Axis, Domain: group.Domain})
+				held.Periods.Places[place] = f.placePeriods[place]
+			}
+		}
+		slices.SortFunc(held.Memberships, func(a, b access.MembershipKey) int { return strings.Compare(membershipText(&a), membershipText(&b)) })
+		slices.SortFunc(held.Places, func(a, b GroupPlace) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+		holdings[member.User] = held
+	}
+
+	return holdings, nil
+}
+
 func (f *fakeStore) GroupRoles(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) ([]access.GroupRoleKey, error) {
 	if err := f.fail("GroupRoles"); err != nil {
 		return nil, err

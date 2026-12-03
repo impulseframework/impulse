@@ -1378,6 +1378,10 @@ func (store) UserGroups(context.Context, resource.ReadWriteTransaction, impulse.
 	return nil, nil
 }
 
+func (store) GroupMembersHoldings(context.Context, resource.ReadWriteTransaction, impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {
+	return nil, nil
+}
+
 func (store) GroupRoles(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]access.GroupRoleKey, error) {
 	return nil, nil
 }

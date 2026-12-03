@@ -186,6 +186,13 @@ func Test_prepareIdentity_groups(t *testing.T) {
 			"crewresources.NewCrewGroupMemberCreatePatch(id, string(key.User)).\n\t\tSetCreatedAt(spanner.CommitTimestamp).\n\t\tOrSkip()",
 			"crewresources.NewCrewGroupRoleDeletePatch(id, key.Kind, key.Axis, key.Domain, string(key.Role))",
 			"SetKind(at.Kind).SetAxis(at.Axis).SetDomainID(at.Domain)",
+			// What everyone in a group holds is read in two statements, whatever the size of
+			// the group: their own memberships, and each place of theirs with where its group
+			// is kept.
+			"func (store) GroupMembersHoldings(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {",
+			"\"SELECT r.Kind, r.Axis, r.DomainId, r.Role, r.UserId, r.StartsAt, r.EndsAt \" +\n\t\t\t\"FROM CrewGroupMembers m JOIN CrewUserRoles r ON r.UserId = m.UserId \" +\n\t\t\t\"WHERE m.GroupId = @group\"",
+			"\"SELECT p.UserId, p.GroupId, g.Kind, g.Axis, g.DomainId, p.StartsAt, p.EndsAt \" +\n\t\t\t\"FROM CrewGroupMembers m JOIN CrewGroupMembers p ON p.UserId = m.UserId JOIN CrewGroups g ON g.Id = p.GroupId \" +\n\t\t\t\"WHERE m.GroupId = @group\"",
+			`Params: map[string]any{"group": id.String()},`,
 		},
 		// The directory's own groups do the job for an auth whose roles it writes: the
 		// store stands for identity.Store and answers that nobody is in a group, which
@@ -195,6 +202,7 @@ func Test_prepareIdentity_groups(t *testing.T) {
 			"a directory writes the Members auth's roles at every",
 			`var errNoGroups = errors.New("the Members auth keeps no groups of people: its groups are not managed here")`,
 			"func (store) UserGroups(context.Context, resource.ReadWriteTransaction, impulse.UUID) ([]identity.GroupPlace, error) {\n\treturn nil, nil\n}",
+			"func (store) GroupMembersHoldings(context.Context, resource.ReadWriteTransaction, impulse.UUID) (map[accesstypes.User]*identity.MemberHoldings, error) {\n\treturn nil, nil\n}",
 			"func (store) InsertGroupMember(context.Context, resource.ReadWriteTransaction, *access.GroupMemberKey) (bool, error) {\n\treturn false, errNoGroups\n}",
 			"func (store) DeleteGroupWithTenant(context.Context, resource.ReadWriteTransaction, impulse.UUID) (*resource.DeleteLeft, error) {\n\treturn nil, errNoGroups\n}",
 		},
