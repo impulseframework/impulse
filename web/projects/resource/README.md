@@ -477,9 +477,8 @@ name changes, by the same means. The server registers, beside the request's own
 subscription, the list of each resource its names are read from, in the tenant they are
 read in, and its answer says which in the `X-Names` header, which the client hands the
 session as it does `X-Changes` (`parseNamesHeader`, `LiveSession.named`). The header names
-the request's own subscription, a row with the domain it was read in, and the session keeps
-the lists under that one subscription. The session keeps
-those lists under the subscription while a watcher holds it, joined over its answers. A
+the request's own subscription, a row with the domain it was read in. The session keeps
+those lists under that one subscription while a watcher holds it, joined over its answers. A
 change to one of them, or to its whole resource, fetches the page as a change to its own
 list does: at once for the tab's own write, after the wait for somebody else's. A change to
 one of their rows alone does not, since every write to them reaches their list too. The

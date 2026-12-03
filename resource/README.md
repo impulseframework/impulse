@@ -3245,7 +3245,8 @@ does not hold under the domain the renewal names (its read was answered that the
 not there, its tab left, it ran out and was deleted, or it was read in another tenant) is
 dropped, and only a read that answers the row registers it again. A list is written
 whether or not the record held it. Revocation
-therefore ends a subscription at the next renewal, and the refetch is refused meanwhile;
+therefore stops a subscription being extended at the next renewal, and it runs out at most
+300 seconds after the last renewal that kept it; the refetch is refused meanwhile, and
 the publisher never checks permission. The renewal checks the grant on the resource and
 never reads the row: a person who may still read the resource in the row's tenant, and
 may no longer see that one row, keeps its subscription for as long as it is renewed, and
@@ -3273,8 +3274,8 @@ log line (`AddRequestAttribute`).
 
 **The principal id.** Every subscription, change set and browser identity belongs to a
 principal id (`live.PrincipalID`): the name of the auth the request came through, `|`,
-and the session's user name, or `role:<role>` for a session established as a role, so
-`crew|alice`, `members|alice@example.com` and `crew|role:Auditor`. The auth's name is the
+and the person, by the id of their account, or `role:<role>` for a session established as
+a role, so `staff|0b5e…`, `members|7c21…` and `staff|role:Auditor`. The auth's name is the
 one the outlet's routes bind (section 8), so two auths over one database never share an
 id: a password user name equal to a directory user's email is two ids and two change
 sets, and a logout through one auth ends that person's subscriptions and identity alone.

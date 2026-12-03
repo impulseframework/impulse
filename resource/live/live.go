@@ -25,8 +25,9 @@
 // unsubscribes everything and revokes the browser's identity.
 //
 // A subscription and a change set belong to a principal id (PrincipalID): the name of the
-// auth the request came through, the separator "|", and the session principal's user name
-// or its role marked "role:" (crew|alice, members|alice@example.com, crew|role:Auditor).
+// auth the request came through, the separator "|", and the person, by the id of their
+// account, or the session principal's role marked "role:" (staff|0b5e…, members|7c21…,
+// staff|role:Auditor).
 // The auth's name is what the outlet's generated routes bind (Subscribing), so two auths
 // over one database never share a change set when a password user name equals a
 // directory's email; the id is the Firebase uid the browser signs in as, so one longer
@@ -321,9 +322,13 @@ const (
 // sha256("principal|tab|resource|key|domain"), so the same interest of the same tab is
 // one document however often it is written. A row's domain is the tenant it was read
 // in: the same row read in two tenants is two documents, and a renewal finds a row's
-// document only under the tenant the row was read in. A list across tenants is named by
-// its resource and the page's filter on the tenant, never by the set the server worked
-// out, so a renewal that comes to another set writes the same document.
+// document only under the tenant the row was read in. The parts are joined as they are,
+// with nothing escaped. A row's key may hold a "|" and a tenant's key never does (it is
+// an id the framework generates), so the domain is always the text after the last "|",
+// and a row read in one tenant never spells the name of another row read in another. A
+// list across tenants is named by its resource and the page's filter on the tenant,
+// never by the set the server worked out, so a renewal that comes to another set writes
+// the same document.
 func (s *Subscription) ID() string {
 	normalized := s.Normalized()
 	name := normalized.Principal + "|" + normalized.Tab + "|" + string(normalized.Resource) + "|" + normalized.Key + "|" + string(normalized.Domain)

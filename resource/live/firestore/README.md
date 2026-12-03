@@ -60,8 +60,8 @@ in updates nothing and drops the row: a row's subscription cannot be kept alive 
 a tenant it was not read in.
 
 `users/{uid}/changes/{id}` is a user's change set; `uid` is the principal id
-(`live.PrincipalID`), the auth's name and the user name joined by `|`, such as
-`crew|alice`. The id is
+(`live.PrincipalID`), the auth's name and the id of the person's account joined by `|`,
+such as `staff|0b5e…`. The id is
 `row|<resource>|<key>|<unix second>`, `list|<resource>|<domain>|<unix second>` or
 `resource|<resource>|<unix second>` (a compound key's `/` is written `%2F`), set with
 merge, so writes to one target within one second coalesce into one document. Fields:

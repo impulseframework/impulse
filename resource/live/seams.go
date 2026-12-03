@@ -17,8 +17,8 @@ type Refusal struct {
 }
 
 // ErrNotRegistered is the record's reason for not renewing a row's subscription: it holds
-// none for that tab and row. A renewal extends a row's subscription and never makes one;
-// only a read that answers the row registers it.
+// none for that tab and row under the domain the renewal names. A renewal extends a row's
+// subscription and never makes one; only a read that answers the row registers it.
 var ErrNotRegistered = errors.New("the record holds no subscription to renew")
 
 // SubscriptionRecord is the server-owned record of who is subscribed to what: one
