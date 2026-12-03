@@ -8,8 +8,9 @@
     "url": "git+https://github.com/impulseframework/impulse.git",
     "directory": "web/projects/resource"
   },
-  "dependencies": {
-    "tslib": "^2.3.0"
-  },
-  "sideEffects": false
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.ts",
+    "./testing": "./testing/index.ts"
+  }
 }
