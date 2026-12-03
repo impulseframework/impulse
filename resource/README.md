@@ -3249,7 +3249,11 @@ that refuses the delete, or does not answer within the five seconds, is logged a
 failure is. An unsubscribe that never reaches the handler leaves the tab's subscriptions
 to their expiry: they are not renewed, the publisher's lookups pass them over five
 minutes after their last renewal at the latest, and the time-to-live policy deletes the
-documents (`live/firestore/README.md`). The token route answers the session
+documents (`live/firestore/README.md`). Until the policy deletes it, an expired
+subscription is extended by a renewal that names it like any other, and what was
+published while it was expired reached nobody. A client that renews more than 300
+seconds after its last renewal therefore reads again every row and list it holds live,
+as the library's client does. The token route answers the session
 principal's id (below), how to reach the change set, and the identity: in production a
 Firebase custom token the browser signs in with, against the emulator an empty token and
 the emulator host, which the browser connects to with the SDK's mock user token. A

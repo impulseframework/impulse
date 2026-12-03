@@ -492,9 +492,10 @@ What it costs. One feed listener per tab. One renewal request every two minutes 
 live row or list is held. For a watched row or list: one request for each write the tab
 made to it, one for a burst of other people's changes and at most one every five seconds
 while they keep coming, none while the tab is hidden and one when it is shown again if
-something changed; the whole page again for a list. One unsubscribe when the page leaves (a
-keepalive request) and one at logout. The server holds no connection and keeps scaling to
-zero.
+something changed; the whole page again for a list. When a renewal comes late (a laptop
+that slept), one request for each row and list held, once, and nothing for it otherwise. One
+unsubscribe when the page leaves (a keepalive request) and one at logout. The server holds
+no connection and keeps scaling to zero.
 
 What it never does. It caches nothing without the version parameter, so a plain request is
 never served stale. It never serves one user another's cache: the seed is minted when the
@@ -558,12 +559,21 @@ releaseRow();
 await api.live.stop(); // at logout, before the session is logged out
 ```
 
-Everything is refetched by a fresh seed on four occasions and no other: when the live
+Everything is refetched by a fresh seed on five occasions and no other: when the live
 session starts; when the feed's listener recovers after an error; when the page becomes
 visible again after being hidden longer than the change document's ten-minute life, since a
-browser throttles or drops a background page's connection; and when the answer to a write
-the tab made says the write changed more of what the person holds live than its header
-names (`all`). In a hidden tab each of these waits for the tab to be shown, like any other
+browser throttles or drops a background page's connection; when the answer to a write the
+tab made says the write changed more of what the person holds live than its header names
+(`all`); and when a renewal is answered more than five minutes after the one before
+(`liveSubscriptionTtl`), as after a laptop slept or while the server could not be reached. A
+subscription lives five minutes from its last renewal, and one that ran out is extended by
+the next renewal for as long as the server's record still holds it, with nothing said of
+what was published in between: so the tab reads again every row and list it holds live, each
+once. A renewal that failed does not count as the one before; the session's start and a
+refetch of everything on another of these occasions do, so everything is read once and not
+twice. A page the browser restores from its back-forward cache is read again the same way
+whatever the time: the tab deleted its subscriptions as the page left, so its first renewal
+counts as late. In a hidden tab each of these waits for the tab to be shown, like any other
 fetch. A quiet stretch is not one of
 them: the listener keeps its connection and resumes after a drop, so nothing is missed while
 it runs. `LiveOptions` on `createApi` (`live: { changeWait, refetchInterval, renewInterval,

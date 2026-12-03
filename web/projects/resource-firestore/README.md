@@ -75,7 +75,8 @@ resync. And when the page becomes visible again (`visibilitychange` to visible, 
 from the back-forward cache) after having been hidden longer than the change documents live,
 since browsers throttle or drop a background page's connection, the feed emits a resync. The
 live session refetches every live row and list by a fresh seed either way, and does the same
-itself when it starts.
+itself when it starts and when one of its renewals comes late (the client's README, "Live
+pages").
 
 `stop()` releases the listener, signs the identity out, and deletes the app it initialized.
 Nothing is remembered across a stop: a later start listens from the beginning again.
