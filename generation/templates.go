@@ -184,6 +184,22 @@ func ({{ .Resource.Name }}) SortFilterQueryFields() []accesstypes.Field {
 // another signature: correct the method.
 var _ resource.SortFilterSubqueryer = {{ .Resource.Name }}{}
 {{- end }}
+{{- if .Resource.SortFilterQueries }}
+
+// SortFilterQueries names the view's sort-filter queries (@sortFilterQuery): for each, the
+// method that gives it, the fields whose columns it is joined on, and the fields it works
+// out for every row at once (@usesSortFilterQuery). A list that has to know one of those
+// fields for every row joins the query to the view's own. Each method is taken from the
+// view's value: a build that fails on one of these lines has the method written with a
+// pointer receiver or with another signature, so correct the method.
+func ({{ .Resource.Name }}) SortFilterQueries() []resource.SortFilterQuery {
+	return []resource.SortFilterQuery{
+	{{- range $query := .Resource.SortFilterQueries }}
+		{Name: "{{ $query.Method }}", Query: {{ $.Resource.Name }}{}.{{ $query.Method }}, On: []accesstypes.Field{ {{- range $i, $on := $query.On }}{{ if $i }}, {{ end }}"{{ $on }}"{{ end -}} }, Fields: []accesstypes.Field{ {{- range $i, $field := $query.Fields }}{{ if $i }}, {{ end }}"{{ $field.Name }}"{{ end -}} }},
+	{{- end }}
+	}
+}
+{{- end }}
 {{- if .Resource.RecordedNames }}
 
 // RecordedNames names the rows a change record of the resource keeps the name of:

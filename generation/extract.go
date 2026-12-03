@@ -569,7 +569,7 @@ func (c *client) structsToVirtualResources(structs []*parser.Struct, validators 
 
 		// A view declares the pickers its fields list and its order and page sizes as a
 		// table does, and its list handler and descriptor carry them the same way.
-		if err := errors.Join(declareFieldEnumerations(pStruct, fields, annotations), declareRoleOf(pStruct, fields, annotations), declareSortFilterQuery(pStruct, fields, annotations), resolveResourcePaging(resource, annotations)); err != nil {
+		if err := errors.Join(declareFieldEnumerations(pStruct, fields, annotations), declareRoleOf(pStruct, fields, annotations), declareSortFilterQueries(pStruct, resource, annotations), resolveResourcePaging(resource, annotations)); err != nil {
 			errs = append(errs, err)
 
 			continue
@@ -1369,7 +1369,7 @@ func checkOpaqueInner(path string, shape *wireShape, seen map[*wireShape]bool) e
 // generatedSetMethods are the methods the generated set may declare on a resource's
 // struct (resourceFileTemplate), which no field of it may be named.
 func generatedSetMethods() []string {
-	return []string{"Resource", "DefaultConfig", "FileKeys", "GroupColumns", "NamedRows", "TenantBinding", "DeleteTree", "SearchBranches", "NameFields", "SortFilterQueryFields", "RecordedNames", "SecretContext"}
+	return []string{"Resource", "DefaultConfig", "FileKeys", "GroupColumns", "NamedRows", "TenantBinding", "DeleteTree", "SearchBranches", "NameFields", "SortFilterQueryFields", "SortFilterQueries", "RecordedNames", "SecretContext"}
 }
 
 // reservedRowName reports whether a column or field name collides with one of
