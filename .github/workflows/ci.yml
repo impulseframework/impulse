@@ -984,10 +984,15 @@ jobs:
     # the other jobs in parts do, and where the solo head leg has nothing to do (a pull
     # request that touches nothing of the framework or the command line, or a draft) every
     # step is skipped.
+    #
+    # They are the longest jobs of a run on the standard runner (five to fourteen minutes
+    # each), so where they have work they run on the larger runner CI_LARGE_RUNNER names, as
+    # golang-ci's test jobs and Lodestar's Go jobs do, and on the standard runner while the
+    # variable is unset or the job skips every step. The condition is the steps' own (RUN).
     name: "impulse solo (head): the author's path (${{ matrix.application }})"
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ (needs.changes.result != 'success' || (needs.changes.outputs.draft != 'true' && needs.changes.outputs.impulse == 'true')) && vars.CI_LARGE_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
