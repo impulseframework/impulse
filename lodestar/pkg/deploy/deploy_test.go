@@ -118,7 +118,7 @@ func TestCollection_secondSiteReadsTheGroupSetFromTheStore(t *testing.T) {
 	removed := false
 	for i := range data.Resources {
 		before := len(data.Resources[i].SubjectSets)
-		data.Resources[i].SubjectSets = slices.DeleteFunc(slices.Clone(data.Resources[i].SubjectSets), func(set resource.SubjectBindingData) bool {
+		data.Resources[i].SubjectSets = slices.DeleteFunc(data.Resources[i].SubjectSets, func(set resource.SubjectBindingData) bool {
 			return set.Name == "crewGroups"
 		})
 		removed = removed || len(data.Resources[i].SubjectSets) < before
