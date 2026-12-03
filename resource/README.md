@@ -3014,9 +3014,15 @@ the row, because the row is not there (no such row exists or the person may not 
 the two are one answer), or because the read was refused or failed, takes the row's
 subscription back as it answers: one delete in the record, which leaves the tab's other
 subscriptions alone. So a tab is not told when a row it was never shown is saved or
-deleted. A row is named by its key as
+deleted. The one exception is a take-back the record fails: the failure is logged, the
+subscription stays, and a client written by hand can renew it under the tenant its read
+named for as long as the person may read the resource there, and is told when the row is
+saved or deleted, never what changed. A row is named by its key as
 the read route spells it: a single key's string form, a compound key's parts joined with
-`/` in route order (`resource.RowKey`). A list is named by its resource and the request's
+`/` in route order (`resource.RowKey`). The record keeps a row's subscription under the
+tenant the row was read in, the request's domain, which is none for a global resource:
+the same row read through two tenants' routes is two subscriptions, and the answer to one
+never takes the other back. A list is named by its resource and the request's
 domain, empty for a global resource; filter, sort and cursor are not part of a
 subscription, so any change to the resource in that domain refetches the page. A
 mutation (a patch, the consolidated patch, an RPC method) publishes after its commit and
@@ -3107,10 +3113,11 @@ write to it, a rename or another field. A name read from the request's own list 
 crew that shows each one's lead) adds nothing. The answer names what was registered in the
 response header `X-Names` (`live.Names`), as JSON, percent-encoded as `X-Changes` is: the
 request's own subscription as the record keeps it (`of`: a list by resource and domain, a
-row by resource and key, a list across tenants by resource, `acrossTenants` and the
-`domains` it was narrowed to), and the lists registered beside it, each with the
-pointed-to resource's name field as the grants name it (`nameField`, absent where the name
-is the resource's key); decoded, for a list of ships in the tenant `anvil` that shows each
+row by resource, key and the domain it was read in, a list across tenants by resource,
+`acrossTenants` and the `domains` it was narrowed to), and the lists registered beside
+it, each with the pointed-to resource's name field as the grants name it (`nameField`,
+absent where the name is the resource's key); decoded, for a list of ships in the tenant
+`anvil` that shows each
 ship's squadron by name:
 
 ```
@@ -3232,15 +3239,25 @@ global scope when none is sent) — writes the kept ones with a fresh expiry in 
 and echoes, in the order sent, which were kept and which dropped; a resource the grants
 do not know is dropped, never refused, while a subscription whose `resource` holds a dot
 is refused with 400: a resource's own name holds none. A row subscription of a
-domain-scoped resource
-sends the domain the row was read in, or its re-check runs in the global scope, where a
-domain-scoped resource holds no grant, and the subscription is dropped. A renewal extends
-a row's subscription and never makes one: a row the record does not hold (its read was
-answered that the row is not there, its tab left, or it ran out and was deleted) is
+domain-scoped resource sends the domain the row was read in. That domain is where its
+re-check runs and where the record looks for the subscription: the record keeps a row
+under the domain it was read in, so a renewal that names another domain, or none, finds
+no subscription and the row is dropped, whatever the person may read there. A person who
+has lost a row's tenant therefore cannot keep its subscription by naming a tenant they
+still hold. A renewal extends a row's subscription and never makes one: a row the record
+does not hold under the domain the renewal names (its read was answered that the row is
+not there, its tab left, it ran out and was deleted, or it was read in another tenant) is
 dropped, and only a read that answers the row registers it again. A list is written
 whether or not the record held it. Revocation
-therefore ends a subscription at the next renewal, and the refetch is refused meanwhile;
-the publisher never checks permission. A page sends `unsubscribe {tab}` best effort as it
+therefore stops a subscription being extended at the next renewal, and it runs out at most
+300 seconds after the last renewal that kept it; the refetch is refused meanwhile, and
+the publisher never checks permission. The renewal checks the grant on the resource and
+never reads the row: a person who may still read the resource in the row's tenant, and
+may no longer see that one row, keeps its subscription for as long as it is renewed, and
+is told when the row is saved or deleted, never what changed. The library's client reads
+the row again at its next change, and that read, which does not answer the row, takes
+the subscription back; a client written by hand that never reads again keeps being told.
+A page sends `unsubscribe {tab}` best effort as it
 leaves; a logout sends `{tab, all: true}`, which deletes every subscription of the
 principal and revokes the browser's identity. An unsubscribe that has reached its
 handler is finished whatever becomes of the connection: its deletes run under the
@@ -3250,7 +3267,11 @@ that refuses the delete, or does not answer within the five seconds, is logged a
 failure is. An unsubscribe that never reaches the handler leaves the tab's subscriptions
 to their expiry: they are not renewed, the publisher's lookups pass them over five
 minutes after their last renewal at the latest, and the time-to-live policy deletes the
-documents (`live/firestore/README.md`). The token route answers the session
+documents (`live/firestore/README.md`). Until the policy deletes it, an expired
+subscription is extended by a renewal that names it like any other, and what was
+published while it was expired reached nobody. A client that renews more than 300
+seconds after its last renewal therefore reads again every row and list it holds live,
+as the library's client does. The token route answers the session
 principal's id (below), how to reach the change set, and the identity: in production a
 Firebase custom token the browser signs in with, against the emulator an empty token and
 the emulator host, which the browser connects to with the SDK's mock user token. A
@@ -3261,8 +3282,8 @@ log line (`AddRequestAttribute`).
 
 **The principal id.** Every subscription, change set and browser identity belongs to a
 principal id (`live.PrincipalID`): the name of the auth the request came through, `|`,
-and the session's user name, or `role:<role>` for a session established as a role, so
-`crew|alice`, `members|alice@example.com` and `crew|role:Auditor`. The auth's name is the
+and the person, by the id of their account, or `role:<role>` for a session established as
+a role, so `staff|0b5e…`, `members|7c21…` and `staff|role:Auditor`. The auth's name is the
 one the outlet's routes bind (section 8), so two auths over one database never share an
 id: a password user name equal to a directory user's email is two ids and two change
 sets, and a logout through one auth ends that person's subscriptions and identity alone.

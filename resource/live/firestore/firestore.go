@@ -235,7 +235,9 @@ func (emulatorCredentials) RequireTransportSecurity() bool {
 // tenants it is held over (live.Subscription.Tenants): the one tenant of a tenant's
 // list, the tenants of a list across tenants, and the empty domain alone for a global
 // resource's list and for a row. The publisher's lookup of a list in a tenant is the
-// documents whose set holds the tenant.
+// documents whose set holds the tenant. A row's own domain, the tenant it was read in, is
+// in the document's id alone (live.Subscription.ID): the publisher finds a row by its
+// key, and a renewal finds its document only under the domain the row was read in.
 type subscriptionDoc struct {
 	Principal string    `firestore:"principal"`
 	Tab       string    `firestore:"tab"`
@@ -333,6 +335,8 @@ func (s *Service) Renew(ctx context.Context, subs []live.Subscription) ([]live.R
 // it; the same row handed twice is updated once, as write writes it. The store refuses the
 // update of a document that is not there (codes.NotFound): that row is answered in refused
 // with live.ErrNotRegistered and written nowhere, and stops none of the others. A row
+// the record holds under another domain than the renewal names is answered the same
+// way: the domain is part of the document's id, so the update finds no document. A row
 // that failed for any other reason is the error of the whole renewal.
 func (s *Service) extend(ctx context.Context, rows []live.Subscription) ([]live.Refusal, error) {
 	if len(rows) == 0 {

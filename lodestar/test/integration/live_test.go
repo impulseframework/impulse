@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
@@ -160,7 +161,7 @@ func TestLivePages_subscribeRefitPublish(t *testing.T) {
 	}
 
 	wantSubscriptions := []string{
-		fmt.Sprintf("%s|%s|Ships|%s|", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID),
+		fmt.Sprintf("%s|%s|Ships|%s|%s", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID, anvil),
 		fmt.Sprintf("%s|%s|Ships||%s", principalID(liveHarbormaster), liveTabAnvil, anvil),
 		fmt.Sprintf("%s|%s|Ships||%s", principalID(liveBastionPilot), liveTabBastion, bastion),
 	}
@@ -314,9 +315,9 @@ func TestLivePages_renewRechecksGrants(t *testing.T) {
 		t.Error("expiresAt is unset")
 	}
 
-	// The record keeps the two, the row without its domain.
+	// The record keeps the two, the row under the sector it was read in.
 	want := []string{
-		fmt.Sprintf("%s|%s|Ships|%s|", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID),
+		fmt.Sprintf("%s|%s|Ships|%s|%s", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID, anvil),
 		fmt.Sprintf("%s|%s|Ships||%s", principalID(liveHarbormaster), liveTabAnvil, anvil),
 	}
 	slices.Sort(want)
@@ -563,7 +564,7 @@ func TestLivePages_derivedResources(t *testing.T) {
 	}
 	wantSubscriptions := []string{
 		fmt.Sprintf("%s|%s|MissionBoards||%s", principalID(liveDispatcher), liveTabBoards, anvil),
-		fmt.Sprintf("%s|%s|MissionBoards|%s|", principalID(liveDispatcher), liveTabBoards, missionHaulerID),
+		fmt.Sprintf("%s|%s|MissionBoards|%s|%s", principalID(liveDispatcher), liveTabBoards, missionHaulerID, anvil),
 		fmt.Sprintf("%s|%s|ClientRosters||%s", principalID(liveDispatcher), liveTabBoards, anvil),
 		fmt.Sprintf("%s|%s|MissionBoards||%s", principalID(liveBastionPilot), liveTabBastion, bastion),
 		fmt.Sprintf("%s|%s|ClientRosters||%s", principalID(liveBastionPilot), liveTabBastion, bastion),
@@ -677,7 +678,7 @@ func TestLivePages_rowNotThere(t *testing.T) {
 		return rr
 	}
 	board := fmt.Sprintf("%s|%s|Ships||%s", principalID(liveHarbormaster), liveTabAnvil, anvil)
-	heron := fmt.Sprintf("%s|%s|Ships|%s|", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID)
+	heron := fmt.Sprintf("%s|%s|Ships|%s|%s", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID, anvil)
 	holds := func(when string, want ...string) {
 		t.Helper()
 
@@ -737,6 +738,115 @@ func TestLivePages_rowNotThere(t *testing.T) {
 		t.Errorf("the Heron through Anvil's route: Cache-Control = %q, want %q", got, live.CacheControl)
 	}
 	holds("after the Heron through Anvil's route", board, heron)
+}
+
+// TestLivePages_rowUnderAnotherTenant pins that a row's subscription is kept under the
+// sector the row was read in. The harbormaster's tab reads the Patient Heron live through
+// Anvil's route. A renewal that names the Heron in Bastion, or in no sector, is dropped and
+// extends nothing. Asked for through Bastion's route, where she is not, the Heron is
+// answered 404 and the subscription Anvil's read made stays. A renewal that names her in
+// Anvil is kept and extends it, and the refit that then writes her row still tells the tab.
+func TestLivePages_rowUnderAnotherTenant(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db, err := prepareDatabase(ctx, t, migrationsSource, demoSeedSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := live.NewFake()
+	// The grant table is blind to the sector: the harbormaster may read Ships in Anvil and
+	// in Bastion, so a renewal that names the Heron in Bastion passes the grants, and it is
+	// the record that holds no subscription there.
+	h := newTestAppWithLive(db, grants{
+		accesstypes.List:    {"Ships"},
+		accesstypes.Read:    {"Ships"},
+		accesstypes.Execute: {"StartFlightTest", "PassFlightTest"},
+	}, fake)
+
+	heron := fmt.Sprintf("%s|%s|Ships|%s|%s", principalID(liveHarbormaster), liveTabAnvil, shipPatientHeronID, anvil)
+	// heldUntil answers when the record's one subscription, the Heron under Anvil, expires;
+	// the zero time when the record holds no one subscription.
+	heldUntil := func(when string) time.Time {
+		t.Helper()
+
+		subs := fake.Subscriptions()
+		if got := subscriptionNames(subs); !slices.Equal(got, []string{heron}) {
+			t.Errorf("%s: the record holds %v, want the Heron under Anvil alone, %v", when, got, heron)
+		}
+		if len(subs) != 1 {
+			return time.Time{}
+		}
+
+		return subs[0].Expiry
+	}
+	renew := func(sub string) live.RenewResponse {
+		t.Helper()
+
+		body := fmt.Sprintf(`{"tab":%q,"subscriptions":[%s]}`, liveTabAnvil, sub)
+		rr := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodPost, consoleAPI+"/"+live.RenewRoute, body, liveHeaders(liveTabAnvil))
+		assertStatus(t, rr.Code, http.StatusOK, rr.Body.Bytes())
+		var renewed live.RenewResponse
+		if err := decodeJSON(rr.Body.Bytes(), &renewed); err != nil {
+			t.Fatal(err)
+		}
+
+		return renewed
+	}
+
+	read := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodGet, versioned(sectorPath(anvil, "ships/"+shipPatientHeronID), liveSeed), "", liveHeaders(liveTabAnvil))
+	assertStatus(t, read.Code, http.StatusOK, read.Body.Bytes())
+	readUntil := heldUntil("after the Heron through Anvil's route")
+
+	for _, tt := range []struct {
+		name string
+		sub  string
+		want live.SubscriptionRequest
+	}{
+		{
+			name: "a renewal naming the Heron in Bastion",
+			sub:  fmt.Sprintf(`{"resource":"Ships","key":%q,"domain":%q}`, shipPatientHeronID, bastion),
+			want: live.SubscriptionRequest{Resource: "Ships", Key: shipPatientHeronID, Domain: bastion},
+		},
+		{
+			name: "a renewal naming the Heron in no sector",
+			sub:  fmt.Sprintf(`{"resource":"Ships","key":%q}`, shipPatientHeronID),
+			want: live.SubscriptionRequest{Resource: "Ships", Key: shipPatientHeronID},
+		},
+	} {
+		renewed := renew(tt.sub)
+		if len(renewed.Kept) != 0 || !slices.Equal(renewed.Dropped, []live.SubscriptionRequest{tt.want}) {
+			t.Errorf("%s: kept %v and dropped %v, want nothing kept and %v dropped", tt.name, renewed.Kept, renewed.Dropped, tt.want)
+		}
+		if got := heldUntil("after " + tt.name); !got.Equal(readUntil) {
+			t.Errorf("%s: the Heron's subscription expires at %v, want %v, as the read left it", tt.name, got, readUntil)
+		}
+	}
+
+	notThere := doRequestRecordedWithHeaders(t, h, liveHarbormaster, http.MethodGet, versioned(sectorPath(bastion, "ships/"+shipPatientHeronID), liveSeed), "", liveHeaders(liveTabAnvil))
+	assertStatus(t, notThere.Code, http.StatusNotFound, notThere.Body.Bytes())
+	if got := notThere.Header().Get(live.NamesHeader); got != "" {
+		t.Errorf("the Heron through Bastion's route: %s = %q, want none", live.NamesHeader, got)
+	}
+	if got := heldUntil("after the Heron through Bastion's route"); !got.Equal(readUntil) {
+		t.Errorf("after the Heron through Bastion's route: the Heron's subscription expires at %v, want %v, as Anvil's read left it", got, readUntil)
+	}
+
+	renewed := renew(fmt.Sprintf(`{"resource":"Ships","key":%q,"domain":%q}`, shipPatientHeronID, anvil))
+	if want := []live.SubscriptionRequest{{Resource: "Ships", Key: shipPatientHeronID, Domain: anvil}}; !slices.Equal(renewed.Kept, want) || len(renewed.Dropped) != 0 {
+		t.Errorf("a renewal naming the Heron in Anvil: kept %v and dropped %v, want %v kept and nothing dropped", renewed.Kept, renewed.Dropped, want)
+	}
+	if got := heldUntil("after a renewal naming the Heron in Anvil"); !got.After(readUntil) {
+		t.Errorf("a renewal naming the Heron in Anvil: the Heron's subscription expires at %v, want later than %v", got, readUntil)
+	}
+
+	for _, transition := range []string{"start-flight-test", "pass-flight-test"} {
+		status, body := doRequestAs(t, h, liveEngineer, http.MethodPost, sectorPath(anvil, transition), fmt.Sprintf(`{"refitId":%q}`, refitHeronID))
+		assertStatus(t, status, http.StatusOK, body)
+	}
+	if got, want := changeNames(fake.Changes(principalID(liveHarbormaster))), []string{"row|Ships|" + shipPatientHeronID + "||false"}; !slices.Equal(got, want) {
+		t.Errorf("the harbormaster's change set after the refit = %v, want %v", got, want)
+	}
 }
 
 // TestLivePages_rowOfAnotherAccount pins the same for a row the person may not see: a crew

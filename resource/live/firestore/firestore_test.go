@@ -69,7 +69,8 @@ func TestService_lookups(t *testing.T) {
 			},
 			want: []live.Subscription{
 				{Principal: "p1", Tab: "t1", Key: "k1"},
-				// A row subscription carries no domain in the record.
+				// The publisher is answered a row with no domain: a row's tenant names its
+				// document and nothing else.
 				{Principal: "p5", Tab: "t5", Key: "k1"},
 			},
 		},
@@ -298,6 +299,64 @@ func TestService_renewRow(t *testing.T) {
 	}
 }
 
+// TestService_renewRow_otherTenant pins that the store names a row's document by the
+// tenant the row was read in: a renewal of the row under another tenant, or under none,
+// is answered as one refusal with live.ErrNotRegistered, no error, and leaves the row's
+// one document as it was; a renewal under the tenant it was read in extends it.
+func TestService_renewRow_otherTenant(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	renewed := now.Add(live.SubscriptionTTL)
+	svc := newService(t, fixedClock(now))
+	res := resourceFor(t)
+	who := principalFor(t, "p1")
+	held := live.Subscription{Principal: who, Tab: "t1", Resource: res, Key: "k1", Domain: "anvil", Expiry: now.Add(time.Minute)}
+	register(t, svc, now, held)
+
+	steps := []struct {
+		name        string
+		domain      accesstypes.Domain
+		wantRefused bool
+		wantExpiry  time.Time
+	}{
+		{name: "under bastion", domain: "bastion", wantRefused: true, wantExpiry: held.Expiry},
+		{name: "under no domain", domain: "", wantRefused: true, wantExpiry: held.Expiry},
+		{name: "under anvil, where it was read", domain: "anvil", wantExpiry: renewed},
+	}
+	for _, step := range steps {
+		renewal := held
+		renewal.Domain = step.domain
+		renewal.Expiry = renewed
+
+		refused, err := svc.Renew(t.Context(), []live.Subscription{renewal})
+		if err != nil {
+			t.Fatalf("Renew() %s error = %v, want the refusal answered on its own", step.name, err)
+		}
+		switch {
+		case !step.wantRefused && len(refused) != 0:
+			t.Errorf("Renew() %s refused %+v, want none", step.name, refused)
+		case step.wantRefused && (len(refused) != 1 || !errors.Is(refused[0].Err, live.ErrNotRegistered)):
+			t.Errorf("Renew() %s refused %+v, want one refusal with live.ErrNotRegistered", step.name, refused)
+		}
+
+		got, err := svc.SubscribersOfRow(t.Context(), res, "k1")
+		if err != nil {
+			t.Fatalf("SubscribersOfRow() error = %v", err)
+		}
+		if len(got) != 1 || !got[0].Expiry.Equal(step.wantExpiry) {
+			t.Errorf("SubscribersOfRow() after the renewal %s = %+v, want one subscription expiring at %v", step.name, got, step.wantExpiry)
+		}
+		stored, err := livefirestore.StoredSubscriptions(t.Context(), svc, who)
+		if err != nil {
+			t.Fatalf("StoredSubscriptions() error = %v", err)
+		}
+		if stored != 1 {
+			t.Errorf("the record holds %d documents after the renewal %s, want 1", stored, step.name)
+		}
+	}
+}
+
 func TestService_unsubscribe(t *testing.T) {
 	t.Parallel()
 
@@ -373,9 +432,9 @@ func TestService_unsubscribe(t *testing.T) {
 }
 
 // TestService_unregister pins that taking back one subscription deletes its one document,
-// found by its id whatever domain and expiry it is handed with, and leaves the others, the
-// same tab's and the same row's in another tab among them; and that taking back one the
-// record never held is no failure.
+// found by its id whatever expiry it is handed with, and leaves the others, the same
+// tab's, the same row's in another tab, and the same row of the same tab read in another
+// domain among them; and that taking back one the record never held is no failure.
 func TestService_unregister(t *testing.T) {
 	t.Parallel()
 
@@ -383,19 +442,19 @@ func TestService_unregister(t *testing.T) {
 	svc := newService(t, fixedClock(now))
 	res := resourceFor(t)
 	dispatcher, bosun := principalFor(t, "dispatcher"), principalFor(t, "bosun")
-	first := live.Subscription{Principal: dispatcher, Tab: "tab-1", Resource: res, Key: "s1"}
+	first := live.Subscription{Principal: dispatcher, Tab: "tab-1", Resource: res, Key: "s1", Domain: "anvil"}
+	inBastion := live.Subscription{Principal: dispatcher, Tab: "tab-1", Resource: res, Key: "s1", Domain: "bastion"}
 	others := []live.Subscription{
 		{Principal: dispatcher, Tab: "tab-1", Resource: res, Key: "s2"},
 		{Principal: dispatcher, Tab: "tab-1", Resource: res, Domain: "anvil"},
 		{Principal: dispatcher, Tab: "tab-2", Resource: res, Key: "s1"},
 		{Principal: bosun, Tab: "tab-1", Resource: res, Key: "s1"},
 	}
-	register(t, svc, now, append([]live.Subscription{first}, others...)...)
+	register(t, svc, now, append([]live.Subscription{first, inBastion}, others...)...)
 
-	// handed is the first subscription as a read hands it back: with the request's domain
-	// and another expiry, neither of which is part of its id.
+	// handed is the first subscription as a read hands it back: with another expiry,
+	// which is not part of its id. Its domain is: the row read in bastion stays.
 	handed := first
-	handed.Domain = "anvil"
 	handed.Expiry = now.Add(time.Hour)
 	if err := svc.Unregister(t.Context(), &handed); err != nil {
 		t.Fatalf("Unregister() error = %v", err)
@@ -405,15 +464,29 @@ func TestService_unregister(t *testing.T) {
 		t.Fatalf("Unregister() of a subscription the record never held error = %v, want nil", err)
 	}
 
+	byName := cmpopts.SortSlices(func(a, b live.Subscription) bool {
+		return a.Principal+"|"+a.Tab+"|"+a.Key+"|"+string(a.Domain) < b.Principal+"|"+b.Tab+"|"+b.Key+"|"+string(b.Domain)
+	})
+	// The lookups answer a row with no domain: the row read in bastion is tab-1's row s1.
+	stillInBastion := inBastion
+	stillInBastion.Domain = ""
 	got, err := svc.SubscribersOfResource(t.Context(), res)
 	if err != nil {
 		t.Fatalf("SubscribersOfResource() error = %v", err)
 	}
-	byName := cmpopts.SortSlices(func(a, b live.Subscription) bool {
-		return a.Principal+"|"+a.Tab+"|"+a.Key+"|"+string(a.Domain) < b.Principal+"|"+b.Tab+"|"+b.Key+"|"+string(b.Domain)
-	})
+	if diff := cmp.Diff(append([]live.Subscription{stillInBastion}, others...), got, ignoreExpiry, byName); diff != "" {
+		t.Errorf("subscriptions left after the row read in anvil was taken back mismatch (-want +got):\n%s", diff)
+	}
+
+	if err := svc.Unregister(t.Context(), &inBastion); err != nil {
+		t.Fatalf("Unregister() error = %v", err)
+	}
+	got, err = svc.SubscribersOfResource(t.Context(), res)
+	if err != nil {
+		t.Fatalf("SubscribersOfResource() error = %v", err)
+	}
 	if diff := cmp.Diff(others, got, ignoreExpiry, byName); diff != "" {
-		t.Errorf("subscriptions left mismatch (-want +got):\n%s", diff)
+		t.Errorf("subscriptions left after the row read in bastion was taken back too mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -799,7 +872,7 @@ func TestService_twoAuthsOneName(t *testing.T) {
 		{
 			name:    "the directory user watching one row",
 			auth:    "members",
-			watches: live.RowSubscription(res, "k2"),
+			watches: live.RowSubscription(res, "", "k2"),
 			wantUID: "members|" + shared,
 			want:    []live.ChangeDocument{{Kind: live.RowChange, Resource: res, Key: "k2"}},
 		},

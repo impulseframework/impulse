@@ -115,6 +115,9 @@ func TestSubscription_acrossTenants(t *testing.T) {
 		wantTenants []accesstypes.Domain
 		// wantIn is what the publisher is answered in anvil: nil when anvil is not in the set.
 		wantIn *Subscription
+		// wantNormalized is what the record keeps of a row (Normalized): nil where the
+		// case does not ask.
+		wantNormalized *Subscription
 	}{
 		{
 			name:        "one tenant's list is the set of that tenant",
@@ -128,9 +131,10 @@ func TestSubscription_acrossTenants(t *testing.T) {
 			wantTenants: []accesstypes.Domain{""},
 		},
 		{
-			name:        "a row is the empty domain alone, whatever domain it was read in",
-			sub:         Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Hangars", Key: "h1", Domain: "anvil"},
-			wantTenants: []accesstypes.Domain{""},
+			name:           "the publisher finds a row under the empty domain alone, whatever domain it was read in",
+			sub:            Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Hangars", Key: "h1", Domain: "anvil"},
+			wantTenants:    []accesstypes.Domain{""},
+			wantNormalized: &Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Hangars", Key: "h1", Domain: "anvil"},
 		},
 		{
 			name:        "a list across tenants is its set, sorted, each tenant once, answered as each tenant's list",
@@ -149,7 +153,8 @@ func TestSubscription_acrossTenants(t *testing.T) {
 				Principal: "dispatcher", Tab: "t1", Resource: "Hangars", Key: "h1",
 				Across: &TenantSet{Domains: []accesstypes.Domain{"bastion"}},
 			},
-			wantTenants: []accesstypes.Domain{""},
+			wantTenants:    []accesstypes.Domain{""},
+			wantNormalized: &Subscription{Principal: "dispatcher", Tab: "t1", Resource: "Hangars", Key: "h1"},
 		},
 	}
 	for _, tt := range sets {
@@ -170,6 +175,11 @@ func TestSubscription_acrossTenants(t *testing.T) {
 			}
 			if got, want := len(tt.sub.PerTenant()), len(tt.wantTenants); got != want {
 				t.Errorf("len(PerTenant()) = %d, want %d, one for each tenant of the set", got, want)
+			}
+			if tt.wantNormalized != nil {
+				if diff := cmp.Diff(*tt.wantNormalized, tt.sub.Normalized()); diff != "" {
+					t.Errorf("Normalized() mismatch (-want +got), want the row's domain kept and no set:\n%s", diff)
+				}
 			}
 		})
 	}

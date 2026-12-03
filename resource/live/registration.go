@@ -22,12 +22,12 @@ type Registration struct {
 // NotThere takes a row's registration back: the read answered that the row is not there
 // for the caller. The row's subscription is deleted from the record
 // (SubscriptionRecord.Unregister), one delete that leaves the tab's other subscriptions
-// as they are, and NamesHeader is taken off the answer, which the handler has not
-// written yet. The lists registered beside the row stay until they expire: the tab may
-// hold them for another page. The delete is bounded by RecordTimeout and does not end
-// with the request, so a tab that hangs up as it is answered keeps nothing; a failure is
-// logged and the request is answered either way. A request that registered nothing, and
-// a list's registration, are left alone.
+// as they are, the same row read in another domain among them, and NamesHeader is taken
+// off the answer, which the handler has not written yet. The lists registered beside the
+// row stay until they expire: the tab may hold them for another page. The delete is
+// bounded by RecordTimeout and does not end with the request, so a tab that hangs up as
+// it is answered keeps nothing; a failure is logged and the request is answered either
+// way. A request that registered nothing, and a list's registration, are left alone.
 func (g Registration) NotThere(ctx context.Context, w http.ResponseWriter) {
 	if g.registered == nil || !g.registered.IsRow() {
 		return

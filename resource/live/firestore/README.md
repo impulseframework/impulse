@@ -11,13 +11,16 @@ sets read by the browser.
 `subscriptions/{id}` is the record. One document per subscription; the id is the
 first 32 hex characters of `sha256("principal|tab|resource|key|domain")`, so the same
 interest of the same tab is one document however often it is registered or renewed.
-Fields: `principal`, `tab`, `resource`, `key` (empty for a list), `domains` (an array,
+A row's `domain` is the tenant it was read in, empty for a global resource: the same
+row read in two tenants is two documents. Fields: `principal`, `tab`, `resource`, `key` (empty for a list), `domains` (an array,
 the set of tenants the subscription is held over), `expiry` (timestamp). No client
 reads it; the rules deny everything outside the change sets.
 
 A list is held over a set of tenants, and `domains` is the set. One tenant's list is
 the set of that one tenant, `["<tenant>"]`; a global resource's list and a row are
-the empty domain alone, `[""]`. A list across tenants (`@listAcrossTenants`, when its
+the empty domain alone, `[""]`. A row's tenant is in its id alone: the publisher finds
+a row by `resource` and `key` whatever tenant it was read in, and a row's document is
+never among the ones a list's lookup in a tenant reads. A list across tenants (`@listAcrossTenants`, when its
 page asks for live) is one document whose `domains` holds every tenant the server
 worked out for the person: the tenants the session reaches in which the person may
 list the resource, narrowed by the page's filter on the tenant. Its id names the
@@ -51,11 +54,14 @@ as a whole, and the tab renews again.
 A renewal sets a list's document, there or not, and updates a row's: the `expiry` field
 alone, which the store refuses for a document that is not there. The renewal drops that
 row (`live.ErrNotRegistered`). So only a read that answered the row writes a row's
-document, and a renewal keeps it alive.
+document, and a renewal keeps it alive. The update goes to the document named by the
+tenant the renewal names, so a renewal that names another tenant than the row was read
+in updates nothing and drops the row: a row's subscription cannot be kept alive through
+a tenant it was not read in.
 
 `users/{uid}/changes/{id}` is a user's change set; `uid` is the principal id
-(`live.PrincipalID`), the auth's name and the user name joined by `|`, such as
-`crew|alice`. The id is
+(`live.PrincipalID`), the auth's name and the id of the person's account joined by `|`,
+such as `staff|0b5e…`. The id is
 `row|<resource>|<key>|<unix second>`, `list|<resource>|<domain>|<unix second>` or
 `resource|<resource>|<unix second>` (a compound key's `/` is written `%2F`), set with
 merge, so writes to one target within one second coalesce into one document. Fields:
@@ -110,7 +116,11 @@ Two, named in `firestore.indexes.json` as `fieldOverrides` with `ttl: true`:
 
 - `subscriptions.expiry`: a subscription that was not renewed is deleted after it
   expires. Every lookup also filters `expiry > now`, since a policy deletes within a
-  day, not at the instant.
+  day, not at the instant. Until it is deleted an expired document is still there for
+  a renewal to extend, a row's by its update and a list's by its set, so a renewal
+  does not tell a subscription that ran out from one that did not. The client knows
+  how long it has been since it last renewed, and reads again what it holds when that
+  is longer than a subscription lives.
 - `changes.expires` (the `changes` collection group): a change document is deleted
   ten minutes after it was written. The browser only reads what is newer than what it
   saw, so an expired document was already consumed or never needed.
