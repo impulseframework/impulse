@@ -253,10 +253,12 @@ func (h *Handlers) CrewSectorUser() http.HandlerFunc {
 		}
 
 		// A live row registers before the read runs, so a commit that lands during the
-		// read is not missed; a refused request registers nothing, and a read that
-		// answers that the row is not there takes the registration back. With it the
-		// request registers the lists the names it shows are read from.
-		liveRow := live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey(id)))
+		// read is not missed; a refused request registers nothing, and a read that does
+		// not answer the row takes the registration back. The registration names the
+		// tenant the row is read in, where the resource has one, so a renewal that names
+		// another tenant extends nothing. With it the request registers the lists the
+		// names it shows are read from.
+		liveRow := live.Subscribe(ctx, w, r, h.LiveService(), querySet, live.RowSubscription(querySet.Resource(), domain, resource.RowKey(id)))
 
 		res := crewresources.NewCrewSectorUserQueryFromQuerySet(querySet).SetID(id)
 

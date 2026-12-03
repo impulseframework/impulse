@@ -1900,7 +1900,7 @@ describe('a live read answered not there', () => {
     const pages: Record<string, ScriptedPage> = {
       '/api/sectors/anvil/ships/s1': {
         rows: { id: 's1' },
-        headers: namesAnswer({ of: { resource: 'Ships', key: 's1' }, names: [squadronNames] }),
+        headers: namesAnswer({ of: { resource: 'Ships', key: 's1', domain: 'anvil' }, names: [squadronNames] }),
       },
     };
     const h = harness(pages);
@@ -2452,8 +2452,14 @@ describe('parseNamesHeader', () => {
   });
 
   it('reads a row and a list across tenants as the server names them', () => {
-    const row = namesAnswer({ of: { resource: 'Ships', key: 's1' }, names: [squadronNames] });
-    expect(parseNamesHeader(row[namesHeader.toLowerCase()])?.of).toEqual({ resource: 'Ships', key: 's1' });
+    const row = namesAnswer({ of: { resource: 'Ships', key: 's1', domain: 'anvil' }, names: [squadronNames] });
+    expect(parseNamesHeader(row[namesHeader.toLowerCase()])?.of).toEqual({
+      resource: 'Ships',
+      key: 's1',
+      domain: 'anvil',
+    });
+    const globalRow = namesAnswer({ of: { resource: 'Makers', key: 'm1' }, names: [squadronNames] });
+    expect(parseNamesHeader(globalRow[namesHeader.toLowerCase()])?.of).toEqual({ resource: 'Makers', key: 'm1' });
     const across = namesAnswer({
       of: { resource: 'Ships', acrossTenants: true, domains: 'anvil,cinder' },
       names: [{ resource: 'ShipClasses', nameField: 'name' }],
@@ -2571,7 +2577,7 @@ describe('the lists the names of a page are read from', () => {
     await live.start(h.feed);
     live.named(shipsNamed);
     live.named({
-      of: { resource: 'Ships', key: 's1' },
+      of: { resource: 'Ships', key: 's1', domain: 'anvil' },
       names: [
         squadronNames,
         { resource: 'ShipClasses', nameField: 'name' },
@@ -2613,7 +2619,7 @@ describe('the lists the names of a page are read from', () => {
     r.client.live.watch(r.client.domain(anvil).ships.subscription(['s1']), () => undefined);
     r.client.live.named(shipsNamed);
     r.client.live.named({
-      of: { resource: 'Ships', key: 's1' },
+      of: { resource: 'Ships', key: 's1', domain: 'anvil' },
       names: [{ resource: 'Pilots', domain: 'anvil', nameField: 'callsign' }],
     });
     await r.client.live.renew();
@@ -2711,7 +2717,7 @@ describe('the lists the names of a page are read from', () => {
     expect(live.subscriptions()).toEqual([{ resource: 'Ships', domain: 'anvil' }]);
   });
 
-  it('a row is found by an of that names no domain, in every domain it is watched in; a list across tenants by its tenants; an of nothing watches keeps nothing', async () => {
+  it('a row is found by an of that names its domain, and under no other; a list across tenants by its tenants; an of nothing watches keeps nothing', async () => {
     const h = harness({});
     const live = h.client.live;
     const fetches: Fetch[] = [];
@@ -2719,10 +2725,18 @@ describe('the lists the names of a page are read from', () => {
     watching(h, fetches, 'bastion s1', h.client.domain('bastion' as Domain).ships.subscription(['s1']));
     watching(h, fetches, 'anvil s2', h.client.domain(anvil).ships.subscription(['s2']));
     watching(h, fetches, 'across', { resource: 'Ships', acrossTenants: true, domains: 'anvil,cinder' });
+    watching(h, fetches, 'maker m1', { resource: 'Makers', key: 'm1' });
     await live.start(h.feed);
     fetches.length = 0;
 
-    live.named({ of: { resource: 'Ships', key: 's1' }, names: [squadronNames] });
+    live.named({ of: { resource: 'Ships', key: 's1', domain: 'anvil' }, names: [squadronNames] });
+    // A row of a tenant's resource is named with its domain: an of that names none is no row the tab watches.
+    live.named({
+      of: { resource: 'Ships', key: 's2' },
+      names: [{ resource: 'Pilots', domain: 'anvil', nameField: 'callsign' }],
+    });
+    // A row of a global resource is watched, and named, with no domain.
+    live.named({ of: { resource: 'Makers', key: 'm1' }, names: [{ resource: 'Yards', nameField: 'name' }] });
     live.named({
       of: { resource: 'Ships', acrossTenants: true, domains: 'anvil,cinder' },
       names: [{ resource: 'ShipClasses', nameField: 'name' }],
@@ -2736,11 +2750,13 @@ describe('the lists the names of a page are read from', () => {
 
     h.feed.emit({ kind: 'list', resource: 'Squadrons', domain: 'anvil', at: '1700000000000341' });
     h.feed.emit({ kind: 'list', resource: 'ShipClasses', at: '1700000000000342' });
+    h.feed.emit({ kind: 'list', resource: 'Pilots', domain: 'anvil', at: '1700000000000343' });
+    h.feed.emit({ kind: 'list', resource: 'Yards', at: '1700000000000344' });
     h.elapse();
     expect(fetches.map((f) => [f.who, f.version]).sort()).toEqual([
       ['across', '1700000000000342'],
       ['anvil s1', '1700000000000341'],
-      ['bastion s1', '1700000000000341'],
+      ['maker m1', '1700000000000344'],
     ]);
 
     h.client.live.watch(h.client.domain('bastion' as Domain).ships.subscription(), () => undefined);
@@ -2748,6 +2764,7 @@ describe('the lists the names of a page are read from', () => {
     expect(live.subscriptions().filter((s) => s.nameField !== undefined)).toEqual([
       squadronNames,
       { resource: 'ShipClasses', nameField: 'name' },
+      { resource: 'Yards', nameField: 'name' },
     ]);
     await live.stop();
   });

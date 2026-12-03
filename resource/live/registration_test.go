@@ -15,29 +15,31 @@ import (
 	perrors "github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/resource"
 )
 
 // TestFake_Unregister pins that the fake takes back one subscription, found by its id
-// whatever domain and expiry it is handed with, and leaves every other one, the same
-// tab's and the same row's in another tab among them; that taking back one the fake
-// does not hold is no failure; and that Err is the answer and deletes nothing.
+// whatever expiry it is handed with, and leaves every other one, the same tab's, the
+// same row's in another tab, and the same row of the same tab read in another domain
+// among them; that taking back one the fake does not hold is no failure; and that Err
+// is the answer and deletes nothing.
 func TestFake_Unregister(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	first := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Expiry: at}
+	first := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil", Expiry: at}
 	others := []Subscription{
 		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s2", Expiry: at},
 		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil", Expiry: at},
 		{Principal: "crew|dispatcher", Tab: "tab-2", Resource: "Ships", Key: "s1", Expiry: at},
 		{Principal: "crew|bosun", Tab: "tab-1", Resource: "Ships", Key: "s1", Expiry: at},
+		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "bastion", Expiry: at},
 	}
-	// handed is the first subscription as a read hands it back: with the request's
-	// domain and another expiry, neither of which is part of its id.
+	// handed is the first subscription as a read hands it back: with another expiry,
+	// which is not part of its id. Its domain is: the row read in bastion stays.
 	handed := first
-	handed.Domain = "anvil"
 	handed.Expiry = at.Add(time.Hour)
 
 	tests := []struct {
@@ -48,7 +50,7 @@ func TestFake_Unregister(t *testing.T) {
 		want    []Subscription
 	}{
 		{
-			name:  "the one subscription goes and the other four stay",
+			name:  "the one subscription goes and the other five stay, the row read in bastion among them",
 			times: 1,
 			want:  others,
 		},
@@ -224,7 +226,7 @@ func TestSubscribe_registration(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 
-			registration := Subscribe(ctx, w, req, svc, namedQuery{gate: tt.gate, sources: []resource.NameSource{squadrons}}, RowSubscription("Ships", "s1"))
+			registration := Subscribe(ctx, w, req, svc, namedQuery{gate: tt.gate, sources: []resource.NameSource{squadrons}}, RowSubscription("Ships", "anvil", "s1"))
 			if !tt.wantTaken && !tt.wantAsked {
 				// A header the answer carries, to show a registration of nothing leaves it.
 				w.Header().Set(NamesHeader, "left alone")
@@ -254,7 +256,7 @@ func TestSubscribe_registration(t *testing.T) {
 				t.Fatalf("%s was not on the answer before NotThere, want the names the read registered", NamesHeader)
 			}
 			ignoreExpiry := cmpopts.IgnoreFields(Subscription{}, "Expiry")
-			row := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1"}
+			row := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil"}
 			if diff := cmp.Diff([]Subscription{row}, svc.calls(), ignoreExpiry); diff != "" {
 				t.Errorf("Unregister() calls mismatch (-want +got):\n%s", diff)
 			}
@@ -284,19 +286,19 @@ func TestRegistration_NotThere(t *testing.T) {
 	squadrons := resource.NameSource{Resource: "Squadrons", Field: "name", Domain: "anvil"}
 
 	liveRequest(t, dispatcher, fake, "tab-1", ListSubscription("Ships", "anvil"))
-	first, firstAnswer := liveRequest(t, dispatcher, fake, "tab-1", RowSubscription("Ships", "s1"), squadrons)
-	_, otherTabAnswer := liveRequest(t, dispatcher, fake, "tab-2", RowSubscription("Ships", "s1"), squadrons)
-	_, bosunAnswer := liveRequest(t, bosun, fake, "tab-1", RowSubscription("Ships", "s1"), squadrons)
+	first, firstAnswer := liveRequest(t, dispatcher, fake, "tab-1", RowSubscription("Ships", "anvil", "s1"), squadrons)
+	_, otherTabAnswer := liveRequest(t, dispatcher, fake, "tab-2", RowSubscription("Ships", "anvil", "s1"), squadrons)
+	_, bosunAnswer := liveRequest(t, bosun, fake, "tab-1", RowSubscription("Ships", "anvil", "s1"), squadrons)
 
 	first.NotThere(dispatcher, firstAnswer)
 
 	ignoreExpiry := cmpopts.IgnoreFields(Subscription{}, "Expiry")
 	want := []Subscription{
-		{Principal: "crew|bosun", Tab: "tab-1", Resource: "Ships", Key: "s1"},
+		{Principal: "crew|bosun", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil"},
 		{Principal: "crew|bosun", Tab: "tab-1", Resource: "Squadrons", Domain: "anvil"},
 		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Domain: "anvil"},
 		{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Squadrons", Domain: "anvil"},
-		{Principal: "crew|dispatcher", Tab: "tab-2", Resource: "Ships", Key: "s1"},
+		{Principal: "crew|dispatcher", Tab: "tab-2", Resource: "Ships", Key: "s1", Domain: "anvil"},
 		{Principal: "crew|dispatcher", Tab: "tab-2", Resource: "Squadrons", Domain: "anvil"},
 	}
 	sortSubscriptions(want)
@@ -321,13 +323,61 @@ func TestRegistration_NotThere(t *testing.T) {
 		t.Errorf("the first read's %s = %+v, want none", NamesHeader, names)
 	}
 	wantNames := &Names{
-		Of:    SubscriptionRequest{Resource: "Ships", Key: "s1"},
+		Of:    SubscriptionRequest{Resource: "Ships", Key: "s1", Domain: "anvil"},
 		Names: []SubscriptionRequest{{Resource: "Squadrons", Domain: "anvil", NameField: "name"}},
 	}
 	for who, answer := range map[string]*httptest.ResponseRecorder{"the other tab's": otherTabAnswer, "the bosun's": bosunAnswer} {
 		if diff := cmp.Diff(wantNames, namesOn(t, answer.Header())); diff != "" {
 			t.Errorf("%s answer's %s mismatch (-want +got):\n%s", who, NamesHeader, diff)
 		}
+	}
+}
+
+// TestRegistration_NotThere_otherTenant pins that taking back a read's registration
+// deletes the row read in that tenant alone: one tab reads the same row through anvil's
+// route and through bastion's, and the read that did not answer it takes back its own
+// tenant's subscription and leaves the other's, so the record still counts the tab among
+// the row's subscribers.
+func TestRegistration_NotThere_otherTenant(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		taken accesstypes.Domain
+		kept  accesstypes.Domain
+	}{
+		{name: "bastion's is taken back: the row read in anvil stays", taken: "bastion", kept: "anvil"},
+		{name: "anvil's is taken back: the row read in bastion stays", taken: "anvil", kept: "bastion"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := NewFake()
+			ctx := withSession(t.Context(), crewAuth, "dispatcher")
+			reads := map[accesstypes.Domain]Registration{}
+			answers := map[accesstypes.Domain]*httptest.ResponseRecorder{}
+			for _, domain := range []accesstypes.Domain{"anvil", "bastion"} {
+				reads[domain], answers[domain] = liveRequest(t, ctx, fake, "tab-1", RowSubscription("Ships", domain, "s1"))
+			}
+
+			reads[tt.taken].NotThere(ctx, answers[tt.taken])
+
+			ignoreExpiry := cmpopts.IgnoreFields(Subscription{}, "Expiry")
+			want := []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: tt.kept}}
+			if diff := cmp.Diff(want, fake.Subscriptions(), ignoreExpiry); diff != "" {
+				t.Errorf("Subscriptions() mismatch (-want +got):\n%s", diff)
+			}
+			told, err := fake.SubscribersOfRow(t.Context(), "Ships", "s1")
+			if err != nil {
+				t.Fatalf("SubscribersOfRow() error = %v", err)
+			}
+			wantTold := []Subscription{{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1"}}
+			if diff := cmp.Diff(wantTold, told, ignoreExpiry); diff != "" {
+				t.Errorf("SubscribersOfRow() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
@@ -362,7 +412,7 @@ func TestRegistration_NotThere_requestEnded(t *testing.T) {
 
 	svc := &unregisterRecorded{Fake: NewFake()}
 	request, endRequest := context.WithCancel(withSession(t.Context(), crewAuth, "dispatcher"))
-	registration, answer := liveRequest(t, request, svc, "tab-1", RowSubscription("Ships", "s1"))
+	registration, answer := liveRequest(t, request, svc, "tab-1", RowSubscription("Ships", "anvil", "s1"))
 	endRequest()
 
 	asked := time.Now()
@@ -388,7 +438,7 @@ func TestRegistration_NotThere_failureIsLogged(t *testing.T) { //nolint:parallel
 	logged := takeStandardLog(t)
 	fake := NewFake()
 	ctx := withSession(t.Context(), crewAuth, "dispatcher")
-	registration, answer := liveRequest(t, ctx, fake, "tab-failed", RowSubscription("Ships", "s1"))
+	registration, answer := liveRequest(t, ctx, fake, "tab-failed", RowSubscription("Ships", "anvil", "s1"))
 	fake.Err = errors.New("record down")
 
 	registration.NotThere(ctx, answer)
@@ -442,7 +492,7 @@ func TestRegistration_ReadFailed(t *testing.T) {
 
 			svc := &unregisterRecorded{Fake: NewFake()}
 			ctx := withSession(t.Context(), crewAuth, "dispatcher")
-			registration, answer := liveRequest(t, ctx, svc, "tab-1", RowSubscription("Ships", "s1"))
+			registration, answer := liveRequest(t, ctx, svc, "tab-1", RowSubscription("Ships", "anvil", "s1"))
 
 			registration.ReadFailed(ctx, answer, tt.err)
 
@@ -502,6 +552,56 @@ func TestFake_Renew_rows(t *testing.T) {
 	sortSubscriptions(want)
 	if diff := cmp.Diff(want, fake.Subscriptions()); diff != "" {
 		t.Errorf("Subscriptions() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestFake_Renew_rowUnderAnotherTenant pins that the fake extends a row only under the
+// domain it was read in: a renewal of the row under another domain, or under none, is
+// refused with ErrNotRegistered and leaves the row as it was, and a renewal under the
+// domain it was read in extends it.
+func TestFake_Renew_rowUnderAnotherTenant(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	renewed := at.Add(SubscriptionTTL)
+	held := Subscription{Principal: "crew|dispatcher", Tab: "tab-1", Resource: "Ships", Key: "s1", Domain: "anvil", Expiry: at}
+
+	fake := NewFake()
+	if err := fake.Register(t.Context(), []Subscription{held}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+
+	steps := []struct {
+		name        string
+		domain      accesstypes.Domain
+		wantRefused bool
+		wantExpiry  time.Time
+	}{
+		{name: "under bastion", domain: "bastion", wantRefused: true, wantExpiry: at},
+		{name: "under no domain", domain: "", wantRefused: true, wantExpiry: at},
+		{name: "under anvil, where it was read", domain: "anvil", wantExpiry: renewed},
+	}
+	for _, step := range steps {
+		renewal := held
+		renewal.Domain = step.domain
+		renewal.Expiry = renewed
+
+		refused, err := fake.Renew(t.Context(), []Subscription{renewal})
+		if err != nil {
+			t.Fatalf("Renew() %s error = %v", step.name, err)
+		}
+		var wantRefused []Refusal
+		if step.wantRefused {
+			wantRefused = []Refusal{{Subscription: renewal, Err: ErrNotRegistered}}
+		}
+		if diff := cmp.Diff(wantRefused, refused, cmpopts.EquateErrors()); diff != "" {
+			t.Errorf("Renew() %s refused mismatch (-want +got):\n%s", step.name, diff)
+		}
+		want := held
+		want.Expiry = step.wantExpiry
+		if diff := cmp.Diff([]Subscription{want}, fake.Subscriptions()); diff != "" {
+			t.Errorf("Subscriptions() after the renewal %s mismatch (-want +got):\n%s", step.name, diff)
+		}
 	}
 }
 

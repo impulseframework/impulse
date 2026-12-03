@@ -1010,7 +1010,7 @@ func Test_handlerTemplates_live(t *testing.T) {
 			name:     "read",
 			template: readTemplate,
 			want: []string{
-				"liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey({{ .Resource.KeyParamList }})))",
+				"liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), {{ if .Resource.IsDomainScoped }}domain{{ else }}\"\"{{ end }}, resource.RowKey({{ .Resource.KeyParamList }})))",
 				"liveRow.ReadFailed(ctx, w, err)",
 				"live.SetCacheControl(w, r)",
 			},
@@ -1020,7 +1020,7 @@ func Test_handlerTemplates_live(t *testing.T) {
 			template: computedResourceHandlerTemplate,
 			want: []string{
 				"live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.ListSubscription(querySet.Resource(),",
-				"liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), resource.RowKey({{ .Resource.KeyParamList }})))",
+				"liveRow := live.Subscribe(ctx, w, r, {{ .ReceiverName }}.LiveService(), querySet, live.RowSubscription(querySet.Resource(), {{ if .Resource.IsDomainScoped }}domain{{ else }}\"\"{{ end }}, resource.RowKey({{ .Resource.KeyParamList }})))",
 				"liveRow.ReadFailed(ctx, w, err)",
 				"fields, shown, err := querySet.Admit(row)\n\t\tif err != nil {\n\t\t\tliveRow.ReadFailed(ctx, w, err)",
 				"liveRow.NotThere(ctx, w)",
