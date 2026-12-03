@@ -20,7 +20,8 @@ import (
 // nothing and answers the question a person is asked first, with their counts; asked with
 // it and the question's token, it takes them. Each member and each role whose period has
 // not ended is asked what its own removal asks, so nobody deletes a group that gives them
-// the last administrator's role of a tenant.
+// the last administrator's role of a tenant, unless everything that role gives through
+// the group ends by itself.
 //
 // It is a tenant's method: served under the address of one Tenant, it names a
 // row of MembersTenantGroup, the tenant's own list of its groups. A group kept in

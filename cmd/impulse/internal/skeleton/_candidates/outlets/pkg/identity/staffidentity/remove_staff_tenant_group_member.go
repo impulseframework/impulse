@@ -18,7 +18,8 @@ import (
 //
 // Where the place is the last thing the person holds, the account stays, holding nothing.
 // A person who takes themselves out keeps a place that makes them the last administrator
-// of a tenant, as they keep the role itself.
+// of a tenant, as they keep the role itself, unless what the place gives them ends by
+// itself.
 //
 // A group gives nobody a power that giving the role directly would not: beside the
 // grant of this method, the change needs what the same roles given or taken away

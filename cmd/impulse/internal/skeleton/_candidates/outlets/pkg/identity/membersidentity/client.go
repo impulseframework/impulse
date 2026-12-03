@@ -320,8 +320,8 @@ func (c *Client) RecordTenantSignIn(ctx context.Context, txn resource.ReadWriteT
 // tenants they hold something in, with the roles held in each, and takes them out of one
 // at their own word (identity.Manager.OwnTenants), each in a transaction of the hook's
 // own on db, the application's database. A tenant's last administrator does not leave
-// it, and an account left holding nothing stays. The auth's package sets it where it sets
-// the after-sign-in hook.
+// it, unless everything that makes them one ends by itself, and an account left holding
+// nothing stays. The auth's package sets it where it sets the after-sign-in hook.
 func (c *Client) OwnTenants(db resource.Client) session.OwnTenantsHook {
 	return c.manager.OwnTenants("Members", db)
 }
