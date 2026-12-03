@@ -113,9 +113,10 @@ func (l TakeLength) Duration() (lasts time.Duration, ok bool) {
 //     new reason take the old ones' place. The rule that nobody lengthens their own
 //     holding does not hold a taking, whose length is the caller's own to choose and
 //     capped by the lengths offered. The rule on a tenant's last administrator does: the
-//     last administrator of a tenant's own does not take the role they hold there for a
-//     time that ends sooner than their holding, which would leave the tenant with no
-//     administrator once the time is over (refuseLastAdministrator).
+//     last administrator of a tenant's own does not take the role they hold there with
+//     no end, which would leave the tenant with no administrator once the time is over
+//     (refuseLastAdministrator). A role they hold there with an end, one taken before
+//     among them, is taken again for a shorter time.
 //
 // The Super Administrator role is not taken: it takes no period (access.ValidatePeriod).
 func (m *Manager) TakeRole(ctx context.Context, txn resource.ReadWriteTransaction, scope accesstypes.PolicyScope, role accesstypes.Role, length TakeLength, reason string) error {

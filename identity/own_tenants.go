@@ -21,15 +21,16 @@ import (
 
 // A person's own tenants. A signed-in person reads the tenants they hold something in,
 // with the roles they hold in each, and leaves one at their own word: everything they
-// hold in the tenant goes, and the tenant's last administrator stays. Where that was the
-// last thing the person held, the account stays, holding nothing.
+// hold in the tenant goes, and the tenant's last administrator stays, unless everything
+// that makes them one ends by itself. Where that was the last thing the person held, the
+// account stays, holding nothing.
 
 // The sentences a person is told about leaving a tenant themselves. Each %s is the
 // application's word for a tenant (WithTenantWord); none names the tenant's key or who
 // administers it.
 const (
-	// lastAdministratorLeavingMessage is said to a person who administers the tenant
-	// when nobody else who can sign in does.
+	// lastAdministratorLeavingMessage is said to a person who administers the tenant by a
+	// holding with no end when nobody else who can sign in does.
 	lastAdministratorLeavingMessage = "You are the last administrator of this %s. Give another person the role before you leave."
 
 	// leavingUnnamedMessage is said where the application named no administrator roles
@@ -133,8 +134,10 @@ func (m *Manager) PersonTenants(ctx context.Context, txn resource.ReadWriteTrans
 //   - the request names no tenant (Bad Request);
 //   - they hold nothing in the tenant now, which is also the answer for a tenant that
 //     does not exist (Not Found);
-//   - they administer the tenant and nobody else who can sign in does, judged for the
-//     whole leaving, or the application named no administrator roles (Forbidden).
+//   - they administer the tenant by a holding with no end and nobody else who can sign
+//     in does, judged for the whole leaving, or the application named no administrator
+//     roles (Forbidden). A person all of whose holdings that administer the tenant end by
+//     themselves leaves.
 //
 // Where the leaving takes the last thing the person holds, the account stays, holding
 // nothing, and no session of theirs ends. The rule that keeps a directory-only tenant's
@@ -382,12 +385,13 @@ func (m *Manager) judgeLeaving(ctx context.Context, txn resource.ReadWriteTransa
 // The rule is the one that keeps a tenant's last administrator (refuseLastAdministrator),
 // judged for the whole leaving: a person who administers the tenant now
 // (administratorHoldings), by a membership of their own or through a group of the
-// tenant, leaves only where somebody else who can sign in does too. Every holding of the
-// person's in the tenant goes with them, so none of theirs stands in for another. A
-// person who holds an administrator role in every tenant, or through a group kept for
-// the whole application, is nobody the tenant counts. Without the administrator roles
-// (WithAdministratorRoles) nobody leaves a tenant themselves, as nobody removes their own
-// role in one.
+// tenant, leaves only where somebody else who can sign in does too, or where every
+// holding of theirs that administers the tenant ends by itself: the rule keeps no
+// holding that ends by itself. Every holding of the person's in the tenant goes with
+// them, so none of theirs stands in for another. A person who holds an administrator
+// role in every tenant, or through a group kept for the whole application, is nobody the
+// tenant counts. Without the administrator roles (WithAdministratorRoles) nobody leaves a
+// tenant themselves, as nobody removes their own role in one.
 //
 // Who administers the tenant is read only for a person who may be one of them
 // (mayAdminister); anyone else leaves it with nothing more read.
@@ -404,6 +408,9 @@ func (m *Manager) leavingRefusal(ctx context.Context, txn resource.ReadWriteTran
 	}
 	person := User(holds.rows.userID)
 	if !slices.ContainsFunc(holdings, func(h administratorHolding) bool { return h.user == person }) {
+		return "", nil
+	}
+	if !slices.ContainsFunc(holdings, func(h administratorHolding) bool { return h.user == person && !h.ends }) {
 		return "", nil
 	}
 	if slices.ContainsFunc(holdings, func(h administratorHolding) bool { return h.user != person }) {

@@ -371,14 +371,22 @@ func TestManager_LeaveTenant_rows(t *testing.T) {
 // tenant, is refused while nobody else who can sign in does; another administrator of the
 // tenant's own lets them go; one whose account is disabled, one who holds the role in
 // every tenant only and one who holds it through a group kept for the whole application
-// do not.
+// do not. A person all of whose holdings that administer the tenant end by themselves
+// leaves though nobody else administers it: a membership with an end, a group's role
+// with an end, or a place with an end in a group whose role has none. One who also
+// holds the role with no end is refused.
 func TestManager_LeaveTenant_lastAdministrator(t *testing.T) {
 	t.Parallel()
 
+	_, _, current := periodFixtures()
 	byMembership := func(store *fakeStore) { store.memberships[danaAlphaWarden] = true }
 	throughGroup := func(store *fakeStore) {
 		store.groupMembers[memberKey(nightID, userID)] = true
 		store.groupRoles[nightWarden] = true
+	}
+	byMembershipWithEnd := func(store *fakeStore) {
+		byMembership(store)
+		store.membershipPeriods[danaAlphaWarden] = current
 	}
 	for name, tt := range map[string]struct {
 		held     func(store *fakeStore)
@@ -414,6 +422,26 @@ func TestManager_LeaveTenant_lastAdministrator(t *testing.T) {
 				store.groupRoles[staffAlphaWard] = true
 			},
 			wantSays: lastAdministratorSays,
+		},
+		"the only administrator, by a membership with an end: the person leaves": {
+			held: byMembershipWithEnd, other: func(*fakeStore) {},
+		},
+		"the only administrator, through a group whose role has an end: the person leaves": {
+			held: func(store *fakeStore) {
+				throughGroup(store)
+				store.rolePeriods[nightWarden] = current
+			},
+			other: func(*fakeStore) {},
+		},
+		"the only administrator, by a place with an end in a group whose role has none: the person leaves": {
+			held: func(store *fakeStore) {
+				throughGroup(store)
+				store.placePeriods[memberKey(nightID, userID)] = current
+			},
+			other: func(*fakeStore) {},
+		},
+		"a membership with an end, and the role through a group with no end anywhere: refused": {
+			held: func(store *fakeStore) { byMembershipWithEnd(store); throughGroup(store) }, other: func(*fakeStore) {}, wantSays: lastAdministratorSays,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

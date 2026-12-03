@@ -18,7 +18,7 @@ import (
 // tenant's own list of its groups' roles, by the row's two key columns (the group's id
 // and the role), so a condition on its grant reads the row (role). A person in the
 // group does not take from it the role that makes them the last administrator of the
-// tenant.
+// tenant, unless everything the role gives through the group ends by itself.
 //
 // A group gives nobody a power that giving the role directly would not: beside the
 // grant of this method, the change needs what the same roles given or taken away

@@ -1338,7 +1338,8 @@ Some rules hold whatever the role file says. Among them:
   another Super Administrator signs in. The role is never taken from the last holder who
   can sign in.
 - A person does not give up their administrator's role in a tenant where that would
-  leave the tenant with no administrator.
+  leave the tenant with no administrator. A role that ends by itself at a time already
+  set is the exception: the person who holds it gives it up sooner.
 - The administrators of a tenant that is directory only are changed only by someone that
   tenant admits, or by a Super Administrator.
 
@@ -1350,7 +1351,9 @@ every tenant, and how long: 1 hour, 4 hours, 8 hours or 1 day. They say why in o
 The role goes to that person and nobody else, and ends by itself when the time is over.
 The reason is kept with the role and shown wherever the person's roles are listed. With
 the skeletons' role file, the tenant's administrator reads it beside the role and can
-take the role away before its time is over. Taking a role this way gives nobody a power
+take the role away before its time is over. The person who took it ends it early too
+(End now on the same page), also in a tenant that has no administrator of its own.
+Taking a role this way gives nobody a power
 they did not have: beside the grant of the page, the person needs whatever giving
 themselves that role in that tenant needs, which a Super Administrator always has. The
 skeletons grant the page to the `Administrator` role and to no role held in a tenant: a
