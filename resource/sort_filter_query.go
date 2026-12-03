@@ -582,6 +582,9 @@ func (q *QuerySet[Resource]) joinedTenantTest(dbType DBType, registry *paramRegi
 // integer or a float, an empty string for a string. A field of any other kind, a
 // pointer, a slice or a struct, has none and reads NULL.
 func emptyValue(fieldType reflect.Type) (string, bool) {
+	// sqlEmptyText is the SQL literal of an empty string.
+	const sqlEmptyText = "''"
+
 	if fieldType == nil {
 		return "", false
 	}
@@ -593,7 +596,7 @@ func emptyValue(fieldType reflect.Type) (string, bool) {
 		reflect.Float32, reflect.Float64:
 		return "0", true
 	case reflect.String:
-		return "''", true
+		return sqlEmptyText, true
 	default:
 		return "", false
 	}

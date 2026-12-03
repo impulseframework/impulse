@@ -718,8 +718,7 @@ func assertManagingTenantsQuery(t *testing.T, file, source, list, key, managingT
 
 	own := queryConstant(t, source, list+"Query")
 	query := queryConstant(t, source, list+"ManagingTenantsQuery")
-	head := managingTenantsQueryOf(key, "")
-	head = head[:strings.Index(head, "\n) mt\n")]
+	head, _, _ := strings.Cut(managingTenantsQueryOf(key, ""), "\n) mt\n")
 	joined, found := strings.CutPrefix(query, head)
 	join, closed := strings.CutSuffix(joined, "\n) mt\n")
 	if !found || !closed {
