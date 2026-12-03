@@ -20,8 +20,7 @@
   },
   "dependencies": {
     "date-fns": "^4.1.0",
-    "date-fns-tz": "^3.2.0",
-    "tslib": "^2.3.0"
+    "date-fns-tz": "^3.2.0"
   },
   "sideEffects": false,
   "impulseframework": {
@@ -50,6 +49,45 @@
       "sass": "./styles/_fonts.scss",
       "style": "./styles/_fonts.scss",
       "default": "./styles/_fonts.scss"
-    }
+    },
+    ".": "./index.ts",
+    "./auth-authentication-guard": "./auth-authentication-guard/index.ts",
+    "./auth-authorization-guard": "./auth-authorization-guard/index.ts",
+    "./auth-email-address": "./auth-email-address/index.ts",
+    "./auth-feature": "./auth-feature/index.ts",
+    "./auth-forms": "./auth-forms/index.ts",
+    "./auth-frame": "./auth-frame/index.ts",
+    "./auth-has-permission": "./auth-has-permission/index.ts",
+    "./auth-idle-service": "./auth-idle-service/index.ts",
+    "./auth-login-methods": "./auth-login-methods/index.ts",
+    "./auth-new-password": "./auth-new-password/index.ts",
+    "./auth-service": "./auth-service/index.ts",
+    "./auth-sign-out": "./auth-sign-out/index.ts",
+    "./camel-case-to-title": "./camel-case-to-title/index.ts",
+    "./change-history": "./change-history/index.ts",
+    "./dialogs": "./dialogs/index.ts",
+    "./feature-flag-history": "./feature-flag-history/index.ts",
+    "./feature-flags": "./feature-flags/index.ts",
+    "./forms": "./forms/index.ts",
+    "./grid": "./grid/index.ts",
+    "./guards": "./guards/index.ts",
+    "./identity-pages": "./identity-pages/index.ts",
+    "./resource": "./resource/index.ts",
+    "./resource-client": "./resource-client/index.ts",
+    "./resource-modals": "./resource-modals/index.ts",
+    "./resource-nav": "./resource-nav/index.ts",
+    "./resource-route-generator": "./resource-route-generator/index.ts",
+    "./resource-services": "./resource-services/index.ts",
+    "./resource-utils": "./resource-utils/index.ts",
+    "./testing": "./testing/index.ts",
+    "./tokens": "./tokens/index.ts",
+    "./types": "./types/index.ts",
+    "./ui-alert": "./ui-alert/index.ts",
+    "./ui-app-update": "./ui-app-update/index.ts",
+    "./ui-core-service": "./ui-core-service/index.ts",
+    "./ui-notification-service": "./ui-notification-service/index.ts",
+    "./ui-permissions-card": "./ui-permissions-card/index.ts",
+    "./ui-release": "./ui-release/index.ts",
+    "./ui-theme": "./ui-theme/index.ts"
   }
 }

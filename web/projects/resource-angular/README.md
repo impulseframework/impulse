@@ -856,6 +856,12 @@ To build the library locally, copy the fonts it ships (from the two font package
 bun run fonts && ng build resource-angular
 ```
 
+The build writes one bundle and its types for each entry point listed under `exports` in
+`projects/resource-angular/package.json`: the line `"./ui-alert": "./ui-alert/index.ts"` is the
+entry point `@impulseframework/resource-angular/ui-alert`. A new entry point is a folder with an
+`index.ts` and its line there. A folder without the line is left out of the built package, and an
+application that imports it fails to build.
+
 ### Running Tests
 
 ```bash

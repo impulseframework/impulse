@@ -9,16 +9,17 @@
       "sourceRoot": "projects/resource",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "options": {
-            "project": "projects/resource/ng-package.json"
+            "tsConfig": "projects/resource/tsconfig.lib.json",
+            "outputPath": "dist/resource"
           },
           "configurations": {
             "production": {
               "tsConfig": "projects/resource/tsconfig.lib.prod.json"
             },
             "development": {
-              "tsConfig": "projects/resource/tsconfig.lib.json"
+              "compilationMode": "full"
             }
           },
           "defaultConfiguration": "production"
@@ -40,16 +41,28 @@
       "sourceRoot": "projects/resource-angular",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "options": {
-            "project": "projects/resource-angular/ng-package.json"
+            "tsConfig": "projects/resource-angular/tsconfig.lib.json",
+            "outputPath": "dist/resource-angular",
+            "assets": [
+              {
+                "glob": "styles/**/*.scss",
+                "input": "projects/resource-angular"
+              },
+              {
+                "glob": "fonts/**/*",
+                "input": "projects/resource-angular"
+              }
+            ],
+            "allowedNonPeerDependencies": ["date-fns", "date-fns-tz"]
           },
           "configurations": {
             "production": {
               "tsConfig": "projects/resource-angular/tsconfig.lib.prod.json"
             },
             "development": {
-              "tsConfig": "projects/resource-angular/tsconfig.lib.json"
+              "compilationMode": "full"
             }
           },
           "defaultConfiguration": "production"
@@ -85,16 +98,17 @@
       "sourceRoot": "projects/resource-firestore",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "options": {
-            "project": "projects/resource-firestore/ng-package.json"
+            "tsConfig": "projects/resource-firestore/tsconfig.lib.json",
+            "outputPath": "dist/resource-firestore"
           },
           "configurations": {
             "production": {
               "tsConfig": "projects/resource-firestore/tsconfig.lib.prod.json"
             },
             "development": {
-              "tsConfig": "projects/resource-firestore/tsconfig.lib.json"
+              "compilationMode": "full"
             }
           },
           "defaultConfiguration": "production"
