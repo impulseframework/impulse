@@ -407,10 +407,10 @@ type administratorHolding struct {
 // removal that takes a holding with no end is judged in full, whatever else goes with
 // it: a period that puts an end on a holding that had none, a group left that gives the
 // person a second administrator role with no end, and a role taken from a group in which
-// another person's place has no end. The role goes unless it is an administrator role of
-// the tenant and nobody else would hold one there after: nobody leaves a tenant without
-// an administrator of its own by giving up their own role, and a person who gives a role
-// up otherwise is given it back by one who remains.
+// another person's place counts today and has no end. The role goes unless it is an
+// administrator role of the tenant and nobody else would hold one there after: nobody
+// leaves a tenant without an administrator of its own by giving up their own role, and a
+// person who gives a role up otherwise is given it back by one who remains.
 // The rule judges a person's own act and nobody else's: someone whose role lets them
 // take a role from another person takes the last administrator's too. The holders counted are the
 // tenant's own, the ones the permission engine counts (access.AdministersTenant): the

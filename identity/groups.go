@@ -224,8 +224,9 @@ func (m *Manager) DescribeGroup(ctx context.Context, txn resource.ReadWriteTrans
 // that declares no @deleteToken, it takes them on code's word, every remove asking
 // everything again (resource.PatchSet.DeleteEverythingUnder). Each member and each role
 // held in a scope is asked what its own removal asks (RemoveGroupMember, TakeGroupRole),
-// so nobody deletes a group that gives them the last administrator's role of a tenant; a
-// role held on a record administers no tenant and is asked nothing. The group, its roles,
+// so nobody deletes a group that gives them the last administrator's role of a tenant,
+// unless everything that role gives through the group ends by itself; a role held on a
+// record administers no tenant and is asked nothing. The group, its roles,
 // its members and their periods are read once and judged at one instant: each role and
 // each member is asked of that one reading, and what a member holds besides is read only
 // where the rule of one tenant per person asks it (severalTenantsAsked), for everyone in
@@ -326,8 +327,8 @@ func (m *Manager) DeleteGroup(ctx context.Context, txn resource.ReadWriteTransac
 // lengthens their own holding: the caller does not give their own place a period that
 // lasts longer than the one it has (refuseLongerForOneself). A period that cuts the
 // caller's own place short is held to what leaving the group is held to: the last
-// administrator of a tenant's own keeps the place that makes them so
-// (refuseLeavingAsLastAdministrator).
+// administrator of a tenant's own keeps the place that makes them so, unless what the
+// place gives them ends by itself (refuseLeavingAsLastAdministrator).
 func (m *Manager) AddGroupMemberFor(ctx context.Context, txn resource.ReadWriteTransaction, groupID, userID impulse.UUID, period accesstypes.Period) error {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -631,7 +632,8 @@ func (m *Manager) refusePlaceTaken(
 // period that lasts longer than the one it has (refuseLongerForOneself). A period that
 // cuts the role short is held to what taking it from the group is held to: a caller in
 // the group whom the role makes the last administrator of a tenant's own does not give
-// it one (refuseLastAdministrator).
+// it one, unless everything the role gives through the group ends by itself
+// (refuseLastAdministrator).
 func (m *Manager) GiveGroupRoleFor(
 	ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, scope accesstypes.PolicyScope, role accesstypes.Role, period accesstypes.Period,
 ) error {

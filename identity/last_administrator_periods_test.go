@@ -34,6 +34,10 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 	var none accesstypes.Period
 	sooner := accesstypes.Period{End: current.End.Add(-30 * time.Minute)}
 	laterStart := accesstypes.Period{Start: upcoming.Start.Add(30 * time.Minute), End: upcoming.End}
+	// notBegun starts when upcoming does and has no end: a holding the rule would keep
+	// once it counts, so a case that holds it fails if a holding that has not begun were
+	// counted.
+	notBegun := accesstypes.Period{Start: upcoming.Start}
 	// startsLater has not begun and ends when current does: nothing is lengthened.
 	startsLater := accesstypes.Period{Start: now.Add(30 * time.Minute), End: current.End}
 	// longer is a role held from an hour ago until three hours from now, and tookHour the
@@ -168,7 +172,7 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 		},
 		{
 			name:    "their place in a group whose role has not begun gives them nothing today",
-			through: true, groupHeld: upcoming, ctx: asDana, act: inGroup(sooner), wantWrite: placePeriod(sooner),
+			through: true, groupHeld: notBegun, ctx: asDana, act: inGroup(sooner), wantWrite: placePeriod(sooner),
 		},
 		{
 			name:    "the last administrator's place that has an end, given one that comes sooner",
@@ -262,6 +266,9 @@ func TestManager_RemoveRole_holdingNotInForce(t *testing.T) {
 	t.Parallel()
 
 	ended, upcoming, _ := periodFixtures()
+	// notBegun starts when upcoming does and has no end: the rule would keep it once it
+	// counts, so the case fails if a holding that has not begun were counted.
+	notBegun := accesstypes.Period{Start: upcoming.Start}
 	own := access.NewMembershipKey(alphaScope, dana, "Reader")
 	steward := access.NewMembershipKey(globalScope, dana, "Steward")
 	named := WithAdministratorRoles([]accesstypes.Role{"Reader"})
@@ -271,7 +278,7 @@ func TestManager_RemoveRole_holdingNotInForce(t *testing.T) {
 		had  accesstypes.Period
 	}{
 		"an administrator role of their own that has ended":                          {opts: []Option{named}, had: ended},
-		"an administrator role of their own that has not begun":                      {opts: []Option{named}, had: upcoming},
+		"an administrator role of their own that has not begun":                      {opts: []Option{named}, had: notBegun},
 		"a role of their own that has ended, where no administrator roles are named": {had: ended},
 	} {
 		t.Run(name, func(t *testing.T) {

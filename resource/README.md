@@ -5630,7 +5630,8 @@ holding some of them is refused at generation.
   asks: the caller's grant of `RemoveCrewGroupMember` and of `TakeCrewGroupRole` (403,
   "This group has members, and you can't remove people from a group, so it can't be
   deleted." and the same of roles), and the rules of the removal, so nobody deletes a
-  group that gives them the last administrator's role of a tenant. A member or a role
+  group that gives them the last administrator's role of a tenant, unless everything
+  that role gives through the group ends by itself. A member or a role
   whose period has ended is asked nothing: the question counts it and it goes with the
   rest. A group with more under it than one remove
   holds answers 202 with the rows it deleted, and the same delete, sent again, goes on. The
