@@ -521,14 +521,18 @@ func searchColumnItems(gen *sqlGenerator, dbType DBType, filterAst ExpressionNod
 	return items
 }
 
-// searchColumnsRead returns the search columns a statement's filter reads, in the order
-// its conditions meet them, each once: of each text match's spec (a startswith, endswith
-// or contains condition on a searched field) and of the spec of each field the search box
-// searches, the lowercased column, and on Spanner the token column. On PostgreSQL a match
-// and the box read the field's own column and never a token column. A view's own query
-// gives those columns under their own names, and no field of its struct names them, so a
-// statement that joins a sort-filter query selects them from the view's own query for its
-// WHERE to read (joinedFromItem). A nil tree reads none.
+// searchColumnsRead returns the search columns of a view's own query that a statement's
+// filter reads, in the order its conditions meet them, each once, as the renderer reads
+// them (matchSQL, boxMatchSQL). Of a text match (a startswith, endswith or contains
+// condition on a searched field): the lowercased column where the match is a startswith
+// and the field has one, otherwise on Spanner the token column. Of the search box: on
+// Spanner the token column of each field it searches. On PostgreSQL every other match and
+// the box read the field's own column and never a token column. A match on a name field
+// reads none of them: its search columns are the pointed-to table's, read in the
+// condition's own subquery over that table (generateNameConditionSQL). A view's own query
+// gives its search columns under their own names, and no field of its struct names them,
+// so a statement that joins a sort-filter query selects them from the view's own query
+// for its WHERE to read (joinedFromItem). A nil tree reads none.
 func searchColumnsRead(dbType DBType, filterAst ExpressionNode) []string {
 	var columns []string
 	seen := make(map[string]bool)
@@ -539,21 +543,24 @@ func searchColumnsRead(dbType DBType, filterAst ExpressionNode) []string {
 		seen[column] = true
 		columns = append(columns, column)
 	}
-	addSpec := func(spec *SearchSpec) {
-		add(spec.Lower)
-		if dbType == SpannerDBType {
-			add(spec.Token)
-		}
-	}
 	for _, leaf := range leaves(filterAst) {
 		cond := &leaf.Condition
+		if cond.name != "" {
+			continue
+		}
 		switch {
 		case cond.match != nil && cond.match.spec != nil:
-			addSpec(cond.match.spec)
-		case cond.search != nil:
+			spec := cond.match.spec
+			switch {
+			case cond.Operator == startswithStr && spec.Lower != "":
+				add(spec.Lower)
+			case dbType == SpannerDBType:
+				add(spec.Token)
+			}
+		case cond.search != nil && dbType == SpannerDBType:
 			for _, field := range cond.search.fields {
 				if field.spec != nil {
-					addSpec(field.spec)
+					add(field.spec.Token)
 				}
 			}
 		}

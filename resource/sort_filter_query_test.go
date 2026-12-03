@@ -1350,6 +1350,47 @@ func TestSortFilterQueries_searched(t *testing.T) {
 	}
 }
 
+// TestSearchColumnsRead pins the search columns a filter reads of a view's own query, as
+// the renderer reads them: of a field with a token column and a lowercased column, a
+// prefix reads the lowercased column alone, and a contains and the search box the token
+// column alone, which PostgreSQL never reads; and a match on a name field reads none,
+// since its search columns are the pointed-to table's.
+func TestSearchColumnsRead(t *testing.T) {
+	t.Parallel()
+
+	both := &SearchSpec{Token: "Name_Search", Index: "RowsSearch", Role: SearchRoleText, Contains: true, Lower: "Name_Lower"}
+	match := func(name accesstypes.Field, operator string, spec *SearchSpec) *ConditionNode {
+		return &ConditionNode{Condition: Condition{Field: "Name", Operator: operator, Value: "van", name: name, match: &searchField{name: "Name", column: "Name", spec: spec}}}
+	}
+	box := &ConditionNode{Condition: Condition{Field: searchBoxField, Operator: searchStr, search: &searchCondition{terms: []string{"van"}, fields: []searchField{{name: "Name", column: "Name", spec: both}}}}}
+	tests := []struct {
+		name       string
+		tree       ExpressionNode
+		onSpanner  string
+		onPostgres string
+	}{
+		{name: "a prefix on a field with both columns", tree: match("", startswithStr, both), onSpanner: "Name_Lower", onPostgres: "Name_Lower"},
+		{name: "a contains on a field with both columns", tree: match("", containsStr, both), onSpanner: "Name_Search"},
+		{name: "the search box over a field with both columns", tree: box, onSpanner: "Name_Search"},
+		{
+			name: "a contains and a prefix, each on a name field",
+			tree: &LogicalOpNode{Left: match("OwnerName", containsStr, searchTitleSpec), Operator: OperatorAnd, Right: match("OwnerName", startswithStr, searchCodeSpec)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := strings.Join(searchColumnsRead(SpannerDBType, tt.tree), ","); got != tt.onSpanner {
+				t.Errorf("searchColumnsRead() on Spanner = %q, want %q", got, tt.onSpanner)
+			}
+			if got := strings.Join(searchColumnsRead(PostgresDBType, tt.tree), ","); got != tt.onPostgres {
+				t.Errorf("searchColumnsRead() on PostgreSQL = %q, want %q", got, tt.onPostgres)
+			}
+		})
+	}
+}
+
 // TestSortFilterQueries_acrossTenants pins what a list over several tenants joins: the
 // visits' query where, in one of its tenants, the list's rows are held to a condition
 // on the visits; and the squadron's, held to the tenants the list reads, where it is
