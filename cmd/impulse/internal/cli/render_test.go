@@ -44,7 +44,7 @@ Next steps
      "Starting Server", then sign in against the API as admin with the password "open-the-console-first".
   4. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
-     which the workflows install from (bun ci, with bun 1.4.0). Commit bun.lock: impulse check fails
+     which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
   5. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
@@ -114,7 +114,7 @@ Next steps
      "Starting Server", then sign in against the API as admin with the password "open-the-console-first".
   4. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
-     which the workflows install from (bun ci, with bun 1.4.0). Commit bun.lock: impulse check fails
+     which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
   5. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
@@ -142,7 +142,7 @@ Next steps
   2. cp .envrc.template .envrc && direnv allow
   3. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
-     which the workflows install from (bun ci, with bun 1.4.0). Commit bun.lock: impulse check fails
+     which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
   4. overmind start
      The first run compiles and bootstraps before it listens. Wait for "Starting Server",
@@ -206,7 +206,7 @@ Next steps
      A development run answers that sign-in as the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there.
   4. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
-     which the workflows install from (bun ci, with bun 1.4.0). Commit bun.lock: impulse check fails
+     which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
   5. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which

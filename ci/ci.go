@@ -79,17 +79,17 @@ const (
 	// GolangciLint is the golangci-lint release the skeleton's .golangci.yml is written for.
 	GolangciLint = "v2.14.0"
 	// Bun is the Bun that wrote the skeleton's bun.lock, so CI installs with the same one.
-	Bun = "1.4.0"
+	Bun = "1.4.4"
 	// Govulncheck is the govulncheck release run over the module.
 	Govulncheck = "v1.8.0"
 	// Semgrep is the Semgrep release, and SemgrepDigest the digest of the semgrep/semgrep
 	// image at that tag (the manifest list, so the runner's platform resolves), since an
 	// image tag can move and a digest cannot.
-	Semgrep       = "1.179.0"
-	SemgrepDigest = "sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144e4a1f6325d96e01b"
+	Semgrep       = "1.184.0"
+	SemgrepDigest = "sha256:cc1b68266f267878b39739373ea9985b9a78e5d64497dd875c8de100b22695ed"
 	// TruffleHog is the TruffleHog release: the action is pinned at it, and the action's
 	// version input runs the scanner at it too, since the action alone would run latest.
-	TruffleHog = "3.95.7"
+	TruffleHog = "3.100.1"
 )
 
 // BedrockModule is the Go module the migrations job runs bedrock from, at the version the
