@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/impulseframework/impulse/access"
@@ -142,6 +143,29 @@ func TestCollection_secondSiteReadsTheGroupSetFromTheStore(t *testing.T) {
 	}
 	if got, want := second.SubjectSetDefinition("crewGroups"), collection.SubjectSetDefinition("crewGroups"); !reflect.DeepEqual(got, want) {
 		t.Errorf("SubjectSetDefinition(crewGroups) read from the store = %q, want the generated declaration's %q", got, want)
+	}
+}
+
+// TestCollection_isBuiltOnce pins that the generated router builds the permission
+// collection once for the process: asked once, then from sixteen goroutines at once,
+// router.Collection() answers the same collection every time, so the decoder of each
+// generated handler points at one collection, not at a copy of its own.
+func TestCollection_isBuiltOnce(t *testing.T) {
+	t.Parallel()
+
+	first := router.Collection()
+	answers := make([]*resource.GeneratedCollection, 16)
+	var wg sync.WaitGroup
+	for i := range answers {
+		wg.Go(func() {
+			answers[i] = router.Collection()
+		})
+	}
+	wg.Wait()
+	for i, got := range answers {
+		if got != first {
+			t.Errorf("router.Collection() call %d returned another collection: the generated router builds one for the process and hands it to every caller", i+2)
+		}
 	}
 }
 

@@ -54,13 +54,15 @@ func TestRolesFileAccepted(t *testing.T) {
 package router
 
 import (
+	"sync"
+
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
 
 const ClassAccess accesstypes.ActionClass = "access"
 
-func Collection() *resource.GeneratedCollection {
+var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {
 	return resource.MustNewGeneratedCollection(resource.CollectionData{
 		Resources: []resource.CollectionResource{
 			{
@@ -77,6 +79,10 @@ func Collection() *resource.GeneratedCollection {
 			},
 		},
 	})
+})
+
+func Collection() *resource.GeneratedCollection {
+	return generatedCollection()
 }
 `
 		founder   = `{"auth": "staff", "roles": {"global": [{"name": "Founder", "description": "Opens a harbor.", "permissions": {"Execute": [{"resource": "Launch"}, {"resource": "CreateHarbor"}]}}], "domain": [{"name": "Pilot", "description": "Brings ships in.", "permissions": {"Read": [{"resource": "CreateHarbor"}]}}]}}`

@@ -4,6 +4,8 @@
 package router
 
 import (
+	"sync"
+
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -21,10 +23,9 @@ const (
 	ClassIrreversible accesstypes.ActionClass = "irreversible"
 )
 
-// Collection returns the application's permission collection, computed by the Resource
-// Generator from the resource definitions and generated routes, for deployment tooling
-// such as role migration and bootstrap.
-func Collection() *resource.GeneratedCollection {
+// generatedCollection builds the application's permission collection the first time it
+// is asked for and answers that same collection from then on.
+var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {
 	return resource.MustNewGeneratedCollection(resource.CollectionData{
 		Auths: []string{"crew", "members"},
 		Resources: []resource.CollectionResource{
@@ -3418,4 +3419,14 @@ func Collection() *resource.GeneratedCollection {
 			{Auth: "members", UserRoles: "MembersRecordUserRoles"},
 		},
 	})
+})
+
+// Collection returns the application's permission collection, computed by the Resource
+// Generator from the resource definitions and generated routes. It is built once, at the
+// first call, and every caller in the process is handed the same collection: the decoder
+// of each generated handler, the permission engine, and deployment tooling such as role
+// migration and bootstrap. Nothing changes the collection once it is built, and what it
+// hands a caller is read and never written to: a write would reach every other caller.
+func Collection() *resource.GeneratedCollection {
+	return generatedCollection()
 }

@@ -584,6 +584,9 @@ func Test_collectionTemplate(t *testing.T) {
 	normalized := strings.Join(strings.Fields(string(formatted)), " ")
 	for _, want := range []string{
 		"package router",
+		`"sync"`,
+		"var generatedCollection = sync.OnceValue(func() *resource.GeneratedCollection {",
+		"func Collection() *resource.GeneratedCollection { return generatedCollection() }",
 		"func Collection() *resource.GeneratedCollection {",
 		"resource.MustNewGeneratedCollection(resource.CollectionData{",
 		`Name: "Widgets",`,
