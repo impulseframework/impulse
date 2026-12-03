@@ -19,10 +19,11 @@ import (
 // person's next request is served without it.
 //
 // A person who removes a role from themselves in a domain keeps an administrator role
-// nobody else would hold there (identity.WithAdministratorRoles names them). The Super
-// Administrator role is taken away by a super administrator alone, and never from the
-// last one who can sign in. Where the role is the last thing the person holds, the
-// account stays, holding nothing.
+// nobody else would hold there (identity.WithAdministratorRoles names them). A role
+// held with an end is not kept: the person gives it up sooner, though nobody else holds
+// it there. The Super Administrator role is taken away by a super administrator alone,
+// and never from the last one who can sign in. Where the role is the last thing the
+// person holds, the account stays, holding nothing.
 //
 // It names no row: a page runs it from a row of the roles people hold, filling the
 // request from the row. Where the role is one of a sector's administrator roles held

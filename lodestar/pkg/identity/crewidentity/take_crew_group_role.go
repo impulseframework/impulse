@@ -19,7 +19,8 @@ import (
 // unless they hold it some other way. A role the group does not hold there is no error.
 // It names no row: a page runs it from a row of CrewListedGroupRole, the roles the groups
 // hold, filling the request from the row. A person in the group does not take from it
-// the role that makes them the last administrator of a tenant.
+// the role that makes them the last administrator of a tenant, unless everything the
+// role gives through the group ends by itself.
 //
 // A group gives nobody a power that giving the role directly would not: beside the
 // grant of this method, the change needs what the same roles given or taken away

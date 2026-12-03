@@ -1036,8 +1036,8 @@ func (c *Client) RecordTenantSignIn(ctx context.Context, txn resource.ReadWriteT
 // tenants they hold something in, with the roles held in each, and takes them out of one
 // at their own word (identity.Manager.OwnTenants), each in a transaction of the hook's
 // own on db, the application's database. A tenant's last administrator does not leave
-// it, and an account left holding nothing stays. The auth's package sets it where it sets
-// the after-sign-in hook.
+// it, unless everything that makes them one ends by itself, and an account left holding
+// nothing stays. The auth's package sets it where it sets the after-sign-in hook.
 func (c *Client) OwnTenants(db resource.Client) session.OwnTenantsHook {
 	return c.manager.OwnTenants("{{ .Auth }}", db)
 }
@@ -2723,10 +2723,11 @@ import (
 {{- end }}
 //
 // A person who removes a role from themselves in a domain keeps an administrator role
-// nobody else would hold there (identity.WithAdministratorRoles names them). The Super
-// Administrator role is taken away by a super administrator alone, and never from the
-// last one who can sign in. Where the role is the last thing the person holds, the
-// account stays, holding nothing.` + identityRoleRemovalEntersNote + `
+// nobody else would hold there (identity.WithAdministratorRoles names them). A role
+// held with an end is not kept: the person gives it up sooner, though nobody else holds
+// it there. The Super Administrator role is taken away by a super administrator alone,
+// and never from the last one who can sign in. Where the role is the last thing the
+// person holds, the account stays, holding nothing.` + identityRoleRemovalEntersNote + `
 //
 // The method declares a warning with no word to type: asked first, the server says whose
 // role goes and where it is held.

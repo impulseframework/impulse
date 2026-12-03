@@ -330,11 +330,16 @@ func TestManager_RemoveGroupMember_readsHoldingsWhereTheRuleAsks(t *testing.T) {
 // outside its period administers nothing. And a group kept for the whole application
 // gives the tenant no administrator of its own, where the permission engine counts none
 // (access.AdministersTenant): its people do not keep the tenant administered, and they
-// leave it, or take the role from it, whoever else the tenant has.
+// leave it, or take the role from it, whoever else the tenant has. A holding through a
+// group that ends by itself, where the person's place or the group's role has an end, is
+// not kept: the person leaves, or takes the role from a group whose every holding of it
+// ends by itself, though nobody else administers the tenant. A group left that gives
+// them a second administrator role with no end, and a role taken from a group in which
+// another person's place has no end, are judged as before.
 func TestManager_lastAdministrator_groups(t *testing.T) {
 	t.Parallel()
 
-	ended, upcoming, _ := periodFixtures()
+	ended, upcoming, current := periodFixtures()
 	// eveningID is a second group kept in the tenant, beside the night shift.
 	eveningID := mustUUID("0190b000-0000-7000-8000-000000000004")
 	nightWarden := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Warden")
@@ -343,8 +348,14 @@ func TestManager_lastAdministrator_groups(t *testing.T) {
 	danaWarden := access.NewMembershipKey(alphaScope, dana, "Warden")
 	erinWarden := access.NewMembershipKey(alphaScope, erin, "Warden")
 	danaSteward := access.NewMembershipKey(globalScope, dana, "Steward")
+	nightReader := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")
 	leave := func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
 		return m.RemoveGroupMember(ctx, txn, nightID, userID)
+	}
+	askLeaving := func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
+		_, err := m.GroupMemberRemovalWarning(ctx, txn, nightID, userID)
+
+		return err
 	}
 	takeFromGroup := func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
 		return m.TakeGroupRole(ctx, txn, nightID, alphaScope, "Warden")
@@ -375,6 +386,8 @@ func TestManager_lastAdministrator_groups(t *testing.T) {
 		places   map[access.GroupMemberKey]accesstypes.Period
 		act      func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error
 		wantSays string
+		// wantDone is the one write of a removal made, empty for a warning answered,
+		// which writes nothing.
 		wantDone string
 	}{
 		{
@@ -511,6 +524,62 @@ func TestManager_lastAdministrator_groups(t *testing.T) {
 			act:    removeOwn, wantDone: removed,
 		},
 		{
+			name: "the last administrator leaves the group by a place that has an end",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: {}},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): current},
+			act:    leave, wantDone: left,
+		},
+		{
+			name: "the warning before the last administrator leaves the group by a place that has an end is answered",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: {}},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): current},
+			act:    askLeaving,
+		},
+		{
+			name: "the last administrator leaves a group whose role has an end",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: current},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}},
+			act:    leave, wantDone: left,
+		},
+		{
+			name: "the last administrator does not leave a group that gives them a second administrator role with no end",
+			opts: []Option{WithAdministratorRoles([]accesstypes.Role{"Warden", "Reader"})}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: current, nightReader: {}},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}},
+			act:    leave, wantSays: "You are the last administrator of this tenant. Give another person the role before you leave the group that gives you yours.",
+		},
+		{
+			name: "a person in the group takes from it the role that has an end, though another person in it has a place with no end",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: current},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}, memberKey(nightID, otherUser): {}},
+			act:    takeFromGroup, wantDone: taken,
+		},
+		{
+			name: "a person alone in the group by a place that has an end takes the role from it",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: {}},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): current},
+			act:    takeFromGroup, wantDone: taken,
+		},
+		{
+			name: "a person takes the role from the group where every place in it has an end",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: {}},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): current, memberKey(nightID, otherUser): current},
+			act:    takeFromGroup, wantDone: taken,
+		},
+		{
+			name: "a person whose place has an end does not take the role from the group while another person's place in it has none",
+			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward},
+			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: {}},
+			places: map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): current, memberKey(nightID, otherUser): {}},
+			act:    takeFromGroup, wantSays: "You are the last administrator of this tenant. Give another person the role before you take it from the group that gives you yours.",
+		},
+		{
 			name: "a group whose role has ended makes nobody an administrator",
 			opts: []Option{administrators}, caller: dana, held: []access.MembershipKey{danaSteward, danaWarden},
 			roles:  map[access.GroupRoleKey]accesstypes.Period{nightWarden: ended},
@@ -554,7 +623,11 @@ func TestManager_lastAdministrator_groups(t *testing.T) {
 			if err != nil {
 				t.Fatalf("error = %v, want the removal made", err)
 			}
-			if diff := cmp.Diff([]string{tt.wantDone}, store.writes); diff != "" {
+			var want []string
+			if tt.wantDone != "" {
+				want = []string{tt.wantDone}
+			}
+			if diff := cmp.Diff(want, store.writes); diff != "" {
 				t.Errorf("buffered writes (-want +got):\n%s", diff)
 			}
 		})

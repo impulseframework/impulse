@@ -52,12 +52,14 @@ func roleRemovalManager(t *testing.T, store Store, tenantNames map[accesstypes.D
 // one button and no note, the last role the person holds among them. A role the person
 // no longer holds,
 // an account that is not there, and a removal the rules refuse are answered as refusals.
-// Each warning is one a dialog can draw (resource.CheckWarning), and reading it writes
+// The last administrator of a tenant who asks about their own role there is answered the
+// warning where the role has an end, and the removal's refusal where it has none. Each
+// warning is one a dialog can draw (resource.CheckWarning), and reading it writes
 // nothing.
 func TestManager_RoleRemovalWarning(t *testing.T) {
 	t.Parallel()
 
-	ended, _, _ := periodFixtures()
+	ended, _, current := periodFixtures()
 	named := map[accesstypes.Domain]string{"alpha": "North Yard"}
 	tests := []struct {
 		name string
@@ -120,6 +122,17 @@ func TestManager_RoleRemovalWarning(t *testing.T) {
 			name: "an account that is not there is not found",
 			held: []access.MembershipKey{danaSteward}, caller: erin, person: frankID, scope: globalScope, role: "Steward",
 			wantErr: httpio.HasNotFound, wantSays: accountNotFoundMessage,
+		},
+		{
+			name: "the last administrator of a tenant asks about their own role there, which has an end",
+			held: []access.MembershipKey{danaAlphaWarden}, caller: dana, scope: alphaScope, role: "Warden",
+			store: func(store *fakeStore) { store.membershipPeriods[danaAlphaWarden] = current },
+			want:  &resource.Warning{Consequence: "dana loses the role Warden in this sector.", Names: nil, Confirm: roleGoesConfirmSays, Also: nil},
+		},
+		{
+			name: "the last administrator of a tenant asks about their own role there, which has no end: the removal's own refusal",
+			held: []access.MembershipKey{danaAlphaWarden}, caller: dana, scope: alphaScope, role: "Warden",
+			wantErr: httpio.HasForbidden, wantSays: "You are the last administrator of this sector. Give another person the role before you remove your own.",
 		},
 		{
 			name: "the last super administrator who can sign in: the removal's own refusal",

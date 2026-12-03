@@ -5390,10 +5390,15 @@ name after the Auth's: `DisableCrewSectorUser` beside `DisableCrewUser`.
   whole application, does not stand in for the tenant's last one, since a tenant that
   admits its people through its directory only keeps that person out with everyone
   else. A holding counts while it is in force: one whose period is over, or has not
-  begun, makes nobody an administrator, and a person removes their own freely. A
-  holder whose account is disabled is not counted either: the account keeps its roles
-  and administers nothing until it is enabled again, so the person beside it is the
-  tenant's last administrator and keeps the role. A
+  begun, makes nobody an administrator, and a person removes their own freely. Nor does
+  the rule keep a holding that ends by itself: a role held with an end, or held through
+  a group where the person's place or the group's role has an end, goes at that end
+  whatever anyone does, so the person gives it up sooner though nobody else administers
+  the tenant, and leaves the tenant where everything that makes them its administrator
+  ends by itself. That is how a role taken for a set time is ended
+  early by the person who took it. A holder whose account is disabled is not counted
+  either: the account keeps its roles and administers nothing until it is enabled again,
+  so the person beside it is the tenant's last administrator and keeps the role. A
   refusal that speaks of a tenant says the application's word for one, the tenant
   record's label or its name in words ("You are the last administrator of this
   sector."): the generated client hands it to the rules (`identity.WithTenantWord`).
@@ -5634,7 +5639,8 @@ holding some of them is refused at generation.
   asks: the caller's grant of `RemoveCrewGroupMember` and of `TakeCrewGroupRole` (403,
   "This group has members, and you can't remove people from a group, so it can't be
   deleted." and the same of roles), and the rules of the removal, so nobody deletes a
-  group that gives them the last administrator's role of a tenant. A member or a role
+  group that gives them the last administrator's role of a tenant, unless everything
+  that role gives through the group ends by itself. A member or a role
   whose period has ended is asked nothing: the question counts it and it goes with the
   rest. A group with more under it than one remove
   holds answers 202 with the rows it deleted, and the same delete, sent again, goes on. The
@@ -5870,11 +5876,12 @@ An Auth whose roles a directory writes gives none by hand and so gives no period
   sooner while it has not begun, and the same for a role of a group the caller is in.
   It holds for a period that has ended too, while its row stands. Someone else who may
   give the role gives it its new period. The caller shortens their own, with one
-  exception: the last administrator of a tenant's own does not cut the role short
-  there. A period that takes it away from now on, or from a sooner end, is refused
-  (403) in the words that refuse them the role's removal, on their own role, on their
-  place in the group that gives it and on that group's role, until another person
-  administers the tenant.
+  exception: the last administrator of a tenant's own does not put an end on a holding
+  that has none there. A period that takes such a holding away, from now on or from an
+  end, is refused (403) in the words that refuse them the role's removal, on their own
+  role, on their place in the group that gives it and on that group's role, until
+  another person administers the tenant. A holding that has an end already is the
+  caller's to cut shorter, as it is theirs to remove.
 - The Super Administrator role takes no period (400): there is always a super
   administrator, and a period could leave none.
 - The permission engine applies the period at the instant a check is made with, the
@@ -5948,12 +5955,14 @@ every policy store's schema holds it).
   so a page offers what the caller may do. The one rule taking sets aside is that
   nobody lengthens their own holding: taking a role the caller holds there already
   writes the new time and the new reason over the old ones. The last administrator of a
-  tenant's own is refused the taking of the role they hold there where its time ends
-  sooner than their holding (403), since the tenant would have no administrator once the
-  time is over. A session that views as someone else takes nothing (403), and neither
-  does a caller who is not a person of the Auth.
+  tenant's own is refused the taking of the role they hold there with no end (403), since
+  the tenant would have no administrator once the time is over. A role they hold there
+  with an end is taken again for any of the lengths. A session that views as someone
+  else takes nothing (403), and neither does a caller who is not a person of the Auth.
 - Ending a taken role early is taking it away, by whoever may: a tenant's administrators
   by the role file's grant on `RemoveCrewSectorRole`, headquarters by `RemoveCrewRole`.
+  The person who took it ends it too, also in a tenant that has no administrator of its
+  own: the rule on a tenant's last administrator keeps no role that ends by itself.
   Nothing here is permission code of its own.
 - `CrewTakenRoles` lists the roles held for a set time with a reason, whoever gave them:
   a role a person took, and a role given the ordinary way with an end and a reason,
@@ -6572,8 +6581,9 @@ own, outside any request, has no caller and is the application's act):
   role there administers the tenant and is counted, and a person who takes themselves
   out of the group that gives them the role, or takes the role from a group they are
   in, is judged as one who removes it from themselves. Each holding counts inside its
-  period alone. Without the
-  option a person removes no role from themselves in a tenant. A role held in the global
+  period alone. A holding that ends by itself is not kept: the person gives it up
+  sooner, though nobody else administers the tenant. Without the option a person
+  removes no role from themselves in a tenant. A role held in the global
   partition goes freely, since a super administrator gives it back.
 - The Super Administrator role (`accesstypes.SuperAdministrator`) is the framework's, in
   every auth and in no role file, held in the global partition alone. Only a holder makes

@@ -1540,7 +1540,8 @@ import (
 // nothing and answers the question a person is asked first, with their counts; asked with
 // it and the question's token, it takes them. Each member and each role whose period has
 // not ended is asked what its own removal asks, so nobody deletes a group that gives them
-// the last administrator's role of a tenant.` + identityTenantGroupNote + `
+// the last administrator's role of a tenant, unless everything that role gives through
+// the group ends by itself.` + identityTenantGroupNote + `
 //
 // @rpc` + identityTenantScope + `
 // @outlet({{ .Outlets }})
@@ -2133,7 +2134,8 @@ import (
 //
 // Where the place is the last thing the person holds, the account stays, holding nothing.
 // A person who takes themselves out keeps a place that makes them the last administrator
-// of a tenant, as they keep the role itself.` + identityJudgedNote + identityGroupCallerEntersNote + `
+// of a tenant, as they keep the role itself, unless what the place gives them ends by
+// itself.` + identityJudgedNote + identityGroupCallerEntersNote + `
 //
 // The method declares a warning with no word to type: asked first, the server says who
 // leaves which group.
@@ -2328,7 +2330,7 @@ import (
 // tenant's own list of its groups' roles, by the row's two key columns (the group's id
 // and the role), so a condition on its grant reads the row (role). A person in the
 // group does not take from it the role that makes them the last administrator of the
-// tenant.` + identityJudgedNote + `
+// tenant, unless everything the role gives through the group ends by itself.` + identityJudgedNote + `
 //
 // @rpc
 // @permissionScope(domain)
@@ -2348,7 +2350,8 @@ type Take{{ .Subject }}GroupRole struct {
 // unless they hold it some other way. A role the group does not hold there is no error.
 // It names no row: a page runs it from a row of {{ .ListedGroupRole }}, the roles the groups
 // hold, filling the request from the row. A person in the group does not take from it
-// the role that makes them the last administrator of a tenant.` + identityJudgedNote + identityGroupRoleRemovalEntersNote + `
+// the role that makes them the last administrator of a tenant, unless everything the
+// role gives through the group ends by itself.` + identityJudgedNote + identityGroupRoleRemovalEntersNote + `
 {{- else -}}
 // Take{{ .Subject }}GroupRole takes away a role a group of the {{ .Auth }} auth holds. The
 // application has no tenants, so the role is the one held for the whole application and
