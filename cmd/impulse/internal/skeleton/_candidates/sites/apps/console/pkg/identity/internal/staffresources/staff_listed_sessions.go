@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -39,6 +38,7 @@ type (
 	// may end one is who may manage the account.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
 	// @outlet(default)
 	// @order(UpdatedAt desc)
 	// @page(default: 25, max: 200)
@@ -62,10 +62,10 @@ type (
 		CreatedAt       time.Time     `spanner:"CreatedAt"`
 		UpdatedAt       time.Time     `spanner:"UpdatedAt"       index:"true"`
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -156,59 +156,14 @@ LEFT JOIN StaffSessionUsers u ON u.Id = ls.UserId
 ) p
 `
 
-// staffListedSessionSortFilterQuery is staffListedSessionQuery with who manages each
-// account worked out for every account together: the same reads without the user, each
-// table once, grouped by the user and joined to the account. A list reads it where it has
-// to know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const staffListedSessionSortFilterQuery = `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
+// staffListedSessionManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of staffListedSessionQuery's column
+// without the user, each table once, grouped by the user. The two answer the same, and a
+// served test holds them to each other.
+const staffListedSessionManagingTenantsQuery = `
+SELECT mt.UserId AS UserId, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
 FROM (
-SELECT
-  ls.Id AS Id,
-  ls.UserId AS UserId,
-  COALESCE(u.Username, ls.Username) AS Username,
-  NULLIF(u.Name, '') AS Name,
-  ls.Expired AS Expired,
-  ls.Live AS Live,
-  CASE WHEN (NOT ls.Expired
-      AND ls.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) THEN 'live' WHEN ls.Expired THEN 'ended' ELSE 'timedOut' END AS State,
-  (SELECT CASE e.Method
-      WHEN 'password' THEN 'Password'
-      WHEN 'impersonation' THEN 'Viewing as someone else'
-      WHEN 'google' THEN e.Method
-      WHEN 'azure' THEN e.Method
-      WHEN 'workos' THEN e.Method
-      WHEN 'oidc' THEN e.Method
-      ELSE 'Started by the application'
-    END
-    FROM StaffSessionAuthEvents e
-    WHERE e.SessionId = ls.Id
-    ORDER BY e.Seq
-    LIMIT 1) AS SignedInWith,
-  ls.Browser AS Browser,
-  ls.AuthenticatedAt AS AuthenticatedAt,
-  ls.CreatedAt AS CreatedAt,
-  ls.UpdatedAt AS UpdatedAt,
-  mt.ManagingTenant AS ManagingTenant
-FROM (
-  SELECT
-    s.Id AS Id,
-    s.UserId AS UserId,
-    s.Username AS Username,
-    s.Expired AS Expired,
-    (NOT s.Expired
-      AND s.UpdatedAt >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @sessionTimeoutMilliseconds MILLISECOND)) AS Live,
-    s.Browser AS Browser,
-    s.AuthenticatedAt AS AuthenticatedAt,
-    s.CreatedAt AS CreatedAt,
-    s.UpdatedAt AS UpdatedAt
-  FROM StaffSessions s
-) ls
-LEFT JOIN StaffSessionUsers u ON u.Id = ls.UserId
-LEFT JOIN (
 SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
 FROM (
     SELECT
@@ -244,8 +199,7 @@ FROM (
     )) AS md
 ) mh
 GROUP BY mh.UserId
-) mt ON mt.UserId = u.Id
-) p
+) mt
 `
 
 // staffListedSessionTimeout is how long a session of the Staff auth may sit
@@ -267,11 +221,10 @@ func (StaffListedSession) Subquery() (query string, params map[string]any) {
 	return staffListedSessionQuery, map[string]any{"sessionTimeoutMilliseconds": staffListedSessionTimeout.Load()}
 }
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it, with the session
-// timeout it reads.
-func (StaffListedSession) SortFilterSubquery() (query string, params map[string]any) {
-	return staffListedSessionSortFilterQuery, map[string]any{"sessionTimeoutMilliseconds": staffListedSessionTimeout.Load()}
+// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.
+func (StaffListedSession) ManagingTenantsQuery() (query string, params map[string]any) {
+	return staffListedSessionManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = StaffListedSession{}

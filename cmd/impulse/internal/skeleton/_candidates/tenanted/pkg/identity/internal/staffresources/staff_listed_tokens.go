@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse"
-	"github.com/impulseframework/impulse/resource"
 )
 
 type (
@@ -26,6 +25,7 @@ type (
 	// the account's, so who may revoke one is who may manage the account.
 	//
 	// @virtual
+	// @sortFilterQuery(ManagingTenantsQuery, on: UserID)
 	// @outlet(default)
 	// @order(CreatedAt desc)
 	// @page(default: 25, max: 200)
@@ -43,10 +43,10 @@ type (
 		ExpiresAt  time.Time    `spanner:"ExpiresAt"`
 		LastUsedAt *time.Time   `spanner:"LastUsedAt"`
 		// @attribute(managedByTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagedByTenant bool `spanner:"ManagedByTenant" index:"true"`
 		// @attribute(managingTenant)
-		// @usesSortFilterQuery
+		// @usesSortFilterQuery(ManagingTenantsQuery)
 		ManagingTenant *string `spanner:"ManagingTenant" index:"true"`
 	}
 )
@@ -107,31 +107,14 @@ JOIN StaffSessionUsers u ON u.Id = k.UserId
 ) p
 `
 
-// staffListedTokenSortFilterQuery is staffListedTokenQuery with who manages each account
-// worked out for every account together: the same reads without the user, each table
-// once, grouped by the user and joined to the account. A list reads it where it has to
-// know the fact for every account (resource.SortFilterSubqueryer). The two answer the
-// same, and a served test holds them to each other.
-const staffListedTokenSortFilterQuery = `
-SELECT
-  *,
-  ManagingTenant IS NOT NULL AS ManagedByTenant
+// staffListedTokenManagingTenantsQuery is the list's sort-filter query
+// (ManagingTenantsQuery): who manages every account, under the account's key as the list
+// names it (UserId), worked out from the reads of staffListedTokenQuery's column without
+// the user, each table once, grouped by the user. The two answer the same, and a served
+// test holds them to each other.
+const staffListedTokenManagingTenantsQuery = `
+SELECT mt.UserId AS UserId, mt.ManagingTenant AS ManagingTenant, mt.ManagingTenant IS NOT NULL AS ManagedByTenant
 FROM (
-SELECT
-  k.Id AS Id,
-  k.UserId AS UserId,
-  k.Kind AS Kind,
-  k.Outlet AS Outlet,
-  k.Name AS Name,
-  k.ClientId AS ClientId,
-  (k.RevokedAt IS NULL AND k.ExpiresAt > CURRENT_TIMESTAMP()) AS Live,
-  k.CreatedAt AS CreatedAt,
-  k.ExpiresAt AS ExpiresAt,
-  k.LastUsedAt AS LastUsedAt,
-  mt.ManagingTenant AS ManagingTenant
-FROM StaffSessionTokens k
-JOIN StaffSessionUsers u ON u.Id = k.UserId
-LEFT JOIN (
 SELECT mh.UserId AS UserId, COALESCE(MIN(mh.Directory), IF(COUNT(DISTINCT mh.Held) = 1 AND COUNTIF(mh.Wider) = 0, MIN(mh.HeldNow), NULL)) AS ManagingTenant
 FROM (
     SELECT
@@ -167,8 +150,7 @@ FROM (
     )) AS md
 ) mh
 GROUP BY mh.UserId
-) mt ON mt.UserId = u.Id
-) p
+) mt
 `
 
 // Subquery is the query the rows are read from.
@@ -176,10 +158,10 @@ func (StaffListedToken) Subquery() (query string, params map[string]any) {
 	return staffListedTokenQuery, nil
 }
 
-// SortFilterSubquery is the query the list reads where it has to know who manages every
-// account: sorted or filtered by it, or held to a condition on it.
-func (StaffListedToken) SortFilterSubquery() (query string, params map[string]any) {
-	return staffListedTokenSortFilterQuery, nil
+// ManagingTenantsQuery is the list's sort-filter query: who manages every account, a row
+// for each account that holds anything or signs in through a directory. The list joins it
+// where it has to know the fact for every account; an account it gives no row for is
+// managed by no tenant.
+func (StaffListedToken) ManagingTenantsQuery() (query string, params map[string]any) {
+	return staffListedTokenManagingTenantsQuery, nil
 }
-
-var _ resource.SortFilterSubqueryer = StaffListedToken{}
