@@ -20,14 +20,26 @@ import (
 // their place in the group that gives them the role, and on the role of a group they
 // are in. The change goes through once another person administers the tenant, for a
 // role that is no administrator's, for a holding that does not count today, and where
-// somebody else makes it.
+// somebody else makes it. A holding that has an end already goes at that end whatever
+// anyone does, so the person who holds it brings the end nearer, or removes it, though
+// nobody else administers the tenant; one that has none is refused an end, and a role
+// taken from a group in which another person's place has no end is refused it too.
 func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 	t.Parallel()
 
 	_, upcoming, current := periodFixtures()
+	// now is the instant the fixtures are made around, where the manager's clock is held,
+	// so a role taken is pinned at the period it is written with.
+	now := current.Start.Add(time.Hour)
 	var none accesstypes.Period
 	sooner := accesstypes.Period{End: current.End.Add(-30 * time.Minute)}
 	laterStart := accesstypes.Period{Start: upcoming.Start.Add(30 * time.Minute), End: upcoming.End}
+	// startsLater has not begun and ends when current does: nothing is lengthened.
+	startsLater := accesstypes.Period{Start: now.Add(30 * time.Minute), End: current.End}
+	// longer is a role held from an hour ago until three hours from now, and tookHour the
+	// hour a role taken now is written with.
+	longer := accesstypes.Period{Start: now.Add(-time.Hour), End: now.Add(3 * time.Hour)}
+	tookHour := accesstypes.Period{Start: now, End: now.Add(time.Hour)}
 	const (
 		removing = "You are the last administrator of this tenant. Give another person the role before you remove your own."
 		leaving  = "You are the last administrator of this tenant. Give another person the role before you leave the group that gives you yours."
@@ -48,6 +60,9 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 	taken := func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
 		return m.TakeRole(ctx, txn, alphaScope, "Reader", TakeOneHour, "the night's incident")
 	}
+	removed := func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
+		return m.RemoveRole(ctx, txn, alphaScope, userID, "Reader")
+	}
 	inGroup := func(period accesstypes.Period) func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
 		return func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error {
 			return m.AddGroupMemberFor(ctx, txn, nightID, userID, period)
@@ -61,6 +76,7 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 	periodOf := func(key *access.MembershipKey, period accesstypes.Period) string {
 		return "period of membership " + membershipText(key) + ": " + periodText(period)
 	}
+	deleted := "delete membership " + membershipText(&own)
 	placePeriod := func(period accesstypes.Period) string {
 		return "period of group member " + string(place.Group) + " " + string(place.User) + ": " + periodText(period)
 	}
@@ -73,11 +89,12 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 		// held are the memberships that stand, each with the period it has; through says
 		// dana holds the administrator role through the night shift and by no membership
 		// of her own, with placed the period of her place there and groupHeld the period
-		// of the group's role.
+		// of the group's role; erinIn seats erin in the night shift too, with no end.
 		held      map[access.MembershipKey]accesstypes.Period
 		through   bool
 		placed    accesstypes.Period
 		groupHeld accesstypes.Period
+		erinIn    bool
 		ctx       func(context.Context) context.Context
 		act       func(ctx context.Context, txn resource.ReadWriteTransaction, m *Manager) error
 		wantSays  string
@@ -93,12 +110,28 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 			held: map[access.MembershipKey]accesstypes.Period{own: none}, ctx: asDana, act: role("Reader", sooner), wantSays: removing,
 		},
 		{
-			name: "the last administrator's own role, with an end that comes sooner",
-			held: map[access.MembershipKey]accesstypes.Period{own: current}, ctx: asDana, act: role("Reader", sooner), wantSays: removing,
+			name: "the last administrator's own role that has an end, given one that comes sooner",
+			held: map[access.MembershipKey]accesstypes.Period{own: current}, ctx: asDana, act: role("Reader", sooner), wantWrite: periodOf(&own, sooner),
+		},
+		{
+			name: "the last administrator's own role that has an end, given a start that has not come and the same end",
+			held: map[access.MembershipKey]accesstypes.Period{own: current}, ctx: asDana, act: role("Reader", startsLater), wantWrite: periodOf(&own, startsLater),
 		},
 		{
 			name: "the last administrator's own role, taken for an hour over the one that had no end",
 			held: map[access.MembershipKey]accesstypes.Period{own: none}, ctx: asDana, act: taken, wantSays: removing,
+		},
+		{
+			name: "the last administrator's own role that has an end, taken again for a shorter time",
+			held: map[access.MembershipKey]accesstypes.Period{own: longer}, ctx: asDana, act: taken, wantWrite: periodOf(&own, tookHour) + " because the night's incident",
+		},
+		{
+			name: "their own role that has an end, removed while another person administers the tenant by a role with no end",
+			held: map[access.MembershipKey]accesstypes.Period{own: current, others: none}, ctx: asDana, act: removed, wantWrite: deleted,
+		},
+		{
+			name: "their own role with no end, removed while another person administers the tenant by a role that has an end",
+			held: map[access.MembershipKey]accesstypes.Period{own: none, others: current}, ctx: asDana, act: removed, wantWrite: deleted,
 		},
 		{
 			name: "an administrator's own role, with an end, once another person administers the tenant",
@@ -137,6 +170,14 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 			name:    "their place in a group whose role has not begun gives them nothing today",
 			through: true, groupHeld: upcoming, ctx: asDana, act: inGroup(sooner), wantWrite: placePeriod(sooner),
 		},
+		{
+			name:    "the last administrator's place that has an end, given one that comes sooner",
+			through: true, placed: current, ctx: asDana, act: inGroup(sooner), wantWrite: placePeriod(sooner),
+		},
+		{
+			name:    "the last administrator's place with no end in a group whose role has an end, given an end",
+			through: true, groupHeld: current, ctx: asDana, act: inGroup(sooner), wantWrite: placePeriod(sooner),
+		},
 
 		{
 			name:    "the role of the group that makes them the last administrator, with a start that has not come",
@@ -154,6 +195,18 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 			name:    "somebody who is not in the group gives its role an end",
 			through: true, ctx: asErin, act: ofGroup(sooner), wantWrite: groupRolePeriod(sooner),
 		},
+		{
+			name:    "the role of the group that makes them the last administrator, which has an end, given one that comes sooner",
+			through: true, groupHeld: current, ctx: asDana, act: ofGroup(sooner), wantWrite: groupRolePeriod(sooner),
+		},
+		{
+			name:    "the role of the group they are alone in, by a place that has an end, given an end",
+			through: true, placed: current, ctx: asDana, act: ofGroup(sooner), wantWrite: groupRolePeriod(sooner),
+		},
+		{
+			name:    "the role of the group, given an end, where their place has one and another person's in it has none",
+			through: true, placed: current, erinIn: true, ctx: asDana, act: ofGroup(sooner), wantSays: taking,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -170,7 +223,11 @@ func TestManager_ownPeriod_lastAdministrator(t *testing.T) {
 				store.groupRoles[groupRole] = true
 				store.rolePeriods = map[access.GroupRoleKey]accesstypes.Period{groupRole: tt.groupHeld}
 			}
+			if tt.erinIn {
+				store.groupMembers[memberKey(nightID, otherUser)] = true
+			}
 			m, _ := newManager(t, store, tenantRoles, WithAdministratorRoles([]accesstypes.Role{"Reader"}), WithRoleGrants(&fakeGrants{}))
+			m.now = func() time.Time { return now }
 
 			err := inTransaction(t, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
 				return tt.act(tt.ctx(ctx), txn, m)

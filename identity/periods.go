@@ -211,7 +211,9 @@ func (m *Manager) GiveGroupRole(ctx context.Context, txn resource.ReadWriteTrans
 // now, and the period takes it away from now on or from an instant sooner than the one
 // it had (shortens). An application that names no administrator roles
 // (WithAdministratorRoles) has no administrator for the rule to keep, and a person
-// there gives their own holding a sooner end as they always could.
+// there gives their own holding a sooner end as they always could. Whether the rule
+// then refuses is the rule's to say: it keeps no holding that had an end already
+// (refuseLastAdministrator).
 func (m *Manager) cutsShort(own bool, had, next accesstypes.Period) bool {
 	return own && m.administrators != nil && shortens(had, next, m.now())
 }
@@ -224,7 +226,8 @@ func (m *Manager) cutsShort(own bool, had, next accesstypes.Period) bool {
 // the role (refuseLongerForOneself), and who does not cut short the role that makes
 // them the last administrator of the tenant scope names: a period that takes the role
 // away from now on, or from an instant sooner than the one it had, is held to what the
-// role's removal is held to, and refused in its words (refuseLastAdministrator).
+// role's removal is held to, and refused in its words (refuseLastAdministrator). A role
+// that had an end already is not kept by that rule, and takes the shorter period.
 func (m *Manager) settleMembershipPeriod(
 	ctx context.Context, txn resource.ReadWriteTransaction, scope accesstypes.PolicyScope, userID impulse.UUID, key *access.MembershipKey, given *given, inserted, own bool,
 ) (bool, error) {
@@ -405,22 +408,32 @@ func (m *Manager) standing(ctx context.Context, txn resource.ReadWriteTransactio
 	return own, places, nil
 }
 
+// countedHolder is a person who counts as a role's holder now, as the rule on a
+// tenant's last administrator reads them: ends says the holding ends by itself, at an
+// end its period has already.
+type countedHolder struct {
+	user accesstypes.User
+	ends bool
+}
+
 // countingHolders lists who holds the role where the key says it is held and counts as
 // its holder now: the holders the store lists, less the ones whose membership is outside
 // its period and the ones whose account cannot sign in. The rule on a tenant's last
 // administrator reads it: an administrator whose role has ended, or has not begun,
-// administers nothing, and neither does one whose account is disabled (signsIn).
-func (m *Manager) countingHolders(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RoleKey) ([]accesstypes.User, error) {
+// administers nothing, and neither does one whose account is disabled (signsIn). Each
+// holder is answered with whether their membership has an end; one the store names by
+// something that is no account's id has none.
+func (m *Manager) countingHolders(ctx context.Context, txn resource.ReadWriteTransaction, key *access.RoleKey) ([]countedHolder, error) {
 	holders, err := m.store.RoleHolders(ctx, txn, key)
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.RoleHolders()")
 	}
 	now := m.now()
-	counting := make([]accesstypes.User, 0, len(holders))
+	counting := make([]countedHolder, 0, len(holders))
 	for _, holder := range holders {
 		id, ok := UserID(holder)
 		if !ok {
-			counting = append(counting, holder)
+			counting = append(counting, countedHolder{user: holder, ends: false})
 
 			continue
 		}
@@ -429,7 +442,8 @@ func (m *Manager) countingHolders(ctx context.Context, txn resource.ReadWriteTra
 			return nil, errors.Wrap(err, "identity.Store.UserPeriods()")
 		}
 		held := access.MembershipKey{Kind: key.Kind, Axis: key.Axis, Domain: key.Domain, Role: key.Role, User: holder}
-		if !periods.Memberships[held].Contains(now) {
+		period := periods.Memberships[held]
+		if !period.Contains(now) {
 			continue
 		}
 		signsIn, err := m.signsIn(ctx, txn, id)
@@ -437,7 +451,7 @@ func (m *Manager) countingHolders(ctx context.Context, txn resource.ReadWriteTra
 			return nil, err
 		}
 		if signsIn {
-			counting = append(counting, holder)
+			counting = append(counting, countedHolder{user: holder, ends: !period.End.IsZero()})
 		}
 	}
 

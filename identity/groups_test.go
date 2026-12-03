@@ -460,11 +460,12 @@ func TestManager_CreateGroup(t *testing.T) {
 // told once the transaction has committed. Each role and each member whose period has
 // not ended is asked what its own removal asks before the store is called, so a delete
 // that would take a tenant's last administrator is refused in the words of a role taken
-// from a group. What one remove deleted is answered, and nobody is mailed.
+// from a group, and one whose role there has an end goes. What one remove deleted is
+// answered, and nobody is mailed.
 func TestManager_DeleteGroup(t *testing.T) {
 	t.Parallel()
 
-	ended, upcoming, _ := periodFixtures()
+	ended, upcoming, current := periodFixtures()
 	reader := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Reader")
 	warden := access.NewGroupRoleKey(GroupID(nightID), alphaScope, "Warden")
 	danaSteward := access.NewMembershipKey(globalScope, dana, "Steward")
@@ -509,6 +510,13 @@ func TestManager_DeleteGroup(t *testing.T) {
 			places:  map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}, memberKey(nightID, otherUser): {}},
 			roles:   map[access.GroupRoleKey]accesstypes.Period{warden: {}},
 			wantErr: httpio.HasForbidden, wantSays: "You are the last administrator of this tenant. Give another person the role before you take it from the group that gives you yours.",
+		},
+		{
+			name:  "a delete by the tenant's last administrator goes where the group's role there has an end",
+			group: nightID, everythingUnder: true, caller: dana, held: []access.MembershipKey{danaSteward},
+			places:     map[access.GroupMemberKey]accesstypes.Period{memberKey(nightID, userID): {}, memberKey(nightID, otherUser): {}},
+			roles:      map[access.GroupRoleKey]accesstypes.Period{warden: current},
+			wantWrites: []string{"delete group " + nightID.String() + " with everything under it"}, wantChanged: 1,
 		},
 		{name: "a group that does not exist", group: newGroupID, everythingUnder: true, wantErr: httpio.HasNotFound},
 	}

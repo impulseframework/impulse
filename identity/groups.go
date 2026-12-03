@@ -410,11 +410,11 @@ func (m *Manager) AddGroupMemberFor(ctx context.Context, txn resource.ReadWriteT
 // Taking a person out of a group takes each of the group's roles from them, so the
 // removal is held to what a role's removal is: a request needs what taking each role
 // from the person directly needs (refuseTakingThrough); a person who takes themselves
-// out keeps a place that makes them the last administrator of a tenant
-// (refuseLastAdministrator); and where a person belongs to one tenant, the last thing
-// they hold outside the tenants stays while they hold roles in more than one
-// (refuseSeveralTenantsLeft). A place whose period has ended gives the person nothing,
-// and goes whoever asks.
+// out keeps a place that makes them the last administrator of a tenant, unless what the
+// place gives them ends by itself (refuseLastAdministrator); and where a person belongs
+// to one tenant, the last thing they hold outside the tenants stays while they hold
+// roles in more than one (refuseSeveralTenantsLeft). A place whose period has ended
+// gives the person nothing, and goes whoever asks.
 //
 // GroupMemberRemovalWarning answers what a call would do, from the same judgment, and
 // writes nothing.
@@ -721,9 +721,9 @@ func groupRoleRecord(act auditlog.Act, groupID impulse.UUID, group *Group, scope
 // Taking a role from a group takes it from everyone in the group, so the removal is held
 // to what a role's removal is: a request needs what taking the role from each of them
 // directly needs (refuseTakingThrough), and a caller who is in the group does not take
-// away the role that makes them the last administrator of a tenant
-// (refuseLastAdministrator). A role whose period has ended gives nobody anything, and
-// goes whoever asks.
+// away the role that makes them the last administrator of a tenant, unless everything
+// the role gives through the group ends by itself (refuseLastAdministrator). A role
+// whose period has ended gives nobody anything, and goes whoever asks.
 func (m *Manager) TakeGroupRole(ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, scope accesstypes.PolicyScope, role accesstypes.Role) error {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()

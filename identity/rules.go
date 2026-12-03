@@ -384,6 +384,10 @@ type administratorHolding struct {
 	user  accesstypes.User
 	role  accesstypes.Role
 	group accesstypes.Group
+	// ends says the holding ends by itself: its membership has an end, or, for one held
+	// through a group, the person's place in the group or the group's role in the tenant
+	// has one.
+	ends bool
 }
 
 // refuseLastAdministrator judges a person's removal of a role from themselves in a
@@ -393,10 +397,20 @@ type administratorHolding struct {
 // start moved ahead takes the role away now, and a sooner end takes it away then. The
 // rule counts the holdings in force today and nothing else, so what a person loses with
 // a holding whose period is over, or has not begun, is not the rule's to keep, though
-// nobody else administers the tenant. The role goes unless
-// it is an administrator role of the tenant and nobody else would hold one there after:
-// nobody leaves a tenant without an administrator of its own by giving up their own
-// role, and a person who gives a role up otherwise is given it back by one who remains.
+// nobody else administers the tenant. Nor does the rule keep a holding that ends by
+// itself: a membership whose period has an end, and a holding through a group where the
+// person's place in the group or the group's role in the tenant has one. It goes at that
+// end whatever anyone does, so a removal that takes only holdings that end by themselves
+// leaves the tenant no worse than their periods already will, and goes through though
+// nobody else administers the tenant: a role taken for a set time is ended early by the
+// person who took it, and a period of the person's own giving brings an end nearer. A
+// removal that takes a holding with no end is judged in full, whatever else goes with
+// it: a period that puts an end on a holding that had none, a group left that gives the
+// person a second administrator role with no end, and a role taken from a group in which
+// another person's place has no end. The role goes unless it is an administrator role of
+// the tenant and nobody else would hold one there after: nobody leaves a tenant without
+// an administrator of its own by giving up their own role, and a person who gives a role
+// up otherwise is given it back by one who remains.
 // The rule judges a person's own act and nobody else's: someone whose role lets them
 // take a role from another person takes the last administrator's too. The holders counted are the
 // tenant's own, the ones the permission engine counts (access.AdministersTenant): the
@@ -443,6 +457,11 @@ func (m *Manager) refuseLastAdministrator(ctx context.Context, txn resource.Read
 	if !slices.ContainsFunc(holdings, func(h administratorHolding) bool { return gone.takes(&h) }) {
 		return nil
 	}
+	// A holding that ends by itself goes at its end whatever anyone does: a removal that
+	// takes nothing else leaves the tenant no worse than the periods already will.
+	if !slices.ContainsFunc(holdings, func(h administratorHolding) bool { return gone.takes(&h) && !h.ends }) {
+		return nil
+	}
 	for i := range holdings {
 		if gone.takes(&holdings[i]) {
 			continue
@@ -465,8 +484,9 @@ func (m *Manager) refuseLastAdministrator(ctx context.Context, txn resource.Read
 // a membership of their own that counts (countingHolders), and the people in a group
 // kept in the tenant that holds it there, where the group's role and the person's place
 // both count (countingMembers). Nobody whose account cannot sign in is listed: a
-// disabled account holds its roles and administers nothing. A role held in every tenant
-// is not read: its holder is no administrator of the tenant's own
+// disabled account holds its roles and administers nothing. Each is listed with whether
+// it ends by itself (ends), read from the periods that say it counts. A role held in
+// every tenant is not read: its holder is no administrator of the tenant's own
 // (access.AdministersTenant).
 func (m *Manager) administratorHoldings(ctx context.Context, txn resource.ReadWriteTransaction, scope accesstypes.PolicyScope) ([]administratorHolding, error) {
 	now := m.now()
@@ -478,8 +498,8 @@ func (m *Manager) administratorHoldings(ctx context.Context, txn resource.ReadWr
 		if err != nil {
 			return nil, err
 		}
-		for _, user := range own {
-			holdings = append(holdings, administratorHolding{user: user, role: role, group: ""})
+		for _, holder := range own {
+			holdings = append(holdings, administratorHolding{user: holder.user, role: role, group: "", ends: holder.ends})
 		}
 		groups, err := m.store.GroupsHolding(ctx, txn, &key)
 		if err != nil {
@@ -490,8 +510,8 @@ func (m *Manager) administratorHoldings(ctx context.Context, txn resource.ReadWr
 			if err != nil {
 				return nil, err
 			}
-			for _, user := range members {
-				holdings = append(holdings, administratorHolding{user: user, role: role, group: GroupID(groupID)})
+			for _, member := range members {
+				holdings = append(holdings, administratorHolding{user: member.user, role: role, group: GroupID(groupID), ends: member.ends})
 			}
 		}
 	}
@@ -505,10 +525,12 @@ func (m *Manager) administratorHoldings(ctx context.Context, txn resource.ReadWr
 // A group kept anywhere else makes nobody an
 // administrator of the tenant's own, whatever it holds there: one kept for the whole
 // application seats the application's own people, and a row of another tenant's group,
-// written past the rules, gives nothing here (access.AdministersTenant).
+// written past the rules, gives nothing here (access.AdministersTenant). Each member is
+// answered with whether the holding ends by itself: the group's role there or their
+// place has an end.
 func (m *Manager) countingMembers(
 	ctx context.Context, txn resource.ReadWriteTransaction, groupID impulse.UUID, scope accesstypes.PolicyScope, role accesstypes.Role, now time.Time,
-) ([]accesstypes.User, error) {
+) ([]countedHolder, error) {
 	group, found, err := m.store.Group(ctx, txn, groupID)
 	if err != nil {
 		return nil, errors.Wrap(err, "identity.Store.Group()")
@@ -527,12 +549,14 @@ func (m *Manager) countingMembers(
 	if err != nil {
 		return nil, err
 	}
-	if !holding.periods.Roles[access.NewGroupRoleKey(GroupID(groupID), scope, role)].Contains(now) {
+	held := holding.periods.Roles[access.NewGroupRoleKey(GroupID(groupID), scope, role)]
+	if !held.Contains(now) {
 		return nil, nil
 	}
-	members := make([]accesstypes.User, 0, len(holding.members))
+	members := make([]countedHolder, 0, len(holding.members))
 	for _, user := range holding.members {
-		if !holding.periods.Members[user].Contains(now) {
+		place := holding.periods.Members[user]
+		if !place.Contains(now) {
 			continue
 		}
 		signsIn, err := m.holderSignsIn(ctx, txn, user)
@@ -540,7 +564,7 @@ func (m *Manager) countingMembers(
 			return nil, err
 		}
 		if signsIn {
-			members = append(members, user)
+			members = append(members, countedHolder{user: user, ends: !held.End.IsZero() || !place.End.IsZero()})
 		}
 	}
 

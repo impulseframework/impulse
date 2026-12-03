@@ -11,6 +11,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/eventsource"
+	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 )
@@ -147,6 +148,66 @@ func TestRoleActsRecorded(t *testing.T) {
 			}
 			if stored.Reason != tt.want[0].Reason {
 				t.Errorf("the row keeps the reason %q, want %q", stored.Reason, tt.want[0].Reason)
+			}
+		})
+	}
+}
+
+// TestRoleActsRecorded_ownRoleWithAnEnd pins the row of a role its holder ends early:
+// dana, the only administrator of alpha by a membership with an end, removes it herself,
+// and the one row is the role taken from her in alpha, done by her. The same membership
+// with no end is refused and records nothing.
+func TestRoleActsRecorded_ownRoleWithAnEnd(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	fourHours := accesstypes.Period{Start: start, End: start.Add(4 * time.Hour)}
+	var none accesstypes.Period
+	for name, tt := range map[string]struct {
+		held     accesstypes.Period
+		wantGone bool
+	}{
+		"a role with an end is removed by the person who holds it":         {held: fourHours, wantGone: true},
+		"a role with no end is refused to the tenant's last administrator": {held: none},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := groupStore()
+			store.memberships[danaAlphaReader] = true
+			store.membershipPeriods = map[access.MembershipKey]accesstypes.Period{danaAlphaReader: tt.held}
+			sessions := fakeSessions{tenantNames: map[accesstypes.Domain]string{"alpha": "Alpha Sector"}}
+			m, err := New(managedAuth, store, &fakeEngine{roles: engineRoles}, sessions, WithTenantWord("sector"), WithAdministratorRoles([]accesstypes.Role{"Reader"}))
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			// The clock is held inside the period, an hour after its start.
+			m.now = func() time.Time { return start.Add(time.Hour) }
+			ctx := danaCaller(accesstypes.DomainScope("alpha"))
+			err = inTransaction(t, func(_ context.Context, txn resource.ReadWriteTransaction) error {
+				return m.RemoveRole(ctx, txn, alphaScope, userID, "Reader")
+			})
+			if !tt.wantGone {
+				const says = "You are the last administrator of this sector. Give another person the role before you remove your own."
+				if err == nil || !httpio.HasForbidden(err) || httpio.Message(err) != says {
+					t.Fatalf("RemoveRole() error = %v, want Forbidden saying %q", err, says)
+				}
+				if len(store.writes) != 0 || len(store.audit) != 0 {
+					t.Errorf("buffered writes = %v and audit rows %v, want none", store.writes, store.audit)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("RemoveRole() error = %v, want the role removed", err)
+			}
+			if diff := cmp.Diff([]string{"delete membership " + membershipText(&danaAlphaReader)}, store.writes); diff != "" {
+				t.Errorf("buffered writes (-want +got):\n%s", diff)
+			}
+			want := readerRecord(auditlog.ActRoleTaken)
+			want.Source = eventsource.UserEvent(ctx)
+			if diff := cmp.Diff([]auditlog.Record{want}, store.audit, cmp.AllowUnexported(eventsource.EventSource{})); diff != "" {
+				t.Errorf("audit rows (-want +got):\n%s", diff)
 			}
 		})
 	}
