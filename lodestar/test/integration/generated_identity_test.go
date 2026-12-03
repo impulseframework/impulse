@@ -615,8 +615,9 @@ func TestGeneratedIdentityMembershipInTransaction(t *testing.T) {
 // administrator keeps the role; a person who removes a role from themselves in a sector
 // keeps an administrator role nobody else would hold there (the marshal's, which a
 // marshal of every sector does not stand in for: they are no marshal of the sector's
-// own); and the removal of a person's last role anywhere leaves the account standing,
-// holding nothing.
+// own); a role held with an end is given up early by the person who holds it, though
+// nobody else holds it there; and the removal of a person's last role anywhere leaves
+// the account standing, holding nothing.
 func TestGeneratedIdentityRules(t *testing.T) {
 	t.Parallel()
 	w := newIdentityWorld(t)
@@ -673,6 +674,16 @@ func TestGeneratedIdentityRules(t *testing.T) {
 	}
 	membership := access.NewMembershipKey(accesstypes.DomainPolicyScope(accesstypes.Domain(sector)), hanaUser, "SectorMarshal")
 	heldKey := spanner.Key{membership.Kind, membership.Axis, membership.Domain, string(membership.Role), string(membership.User)}
+	// A marshal's role held with an end goes at that end whatever anyone does, so hana
+	// gives it up early herself while the sector has no other marshal of its own.
+	withEnd := periodBody(t, map[string]any{"userId": string(hanaUser), "role": "SectorMarshal", "domain": sector}, time.Time{}, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
+	status, body = doRequestAs(t, h, "governor", http.MethodPost, consoleAPI+"/assign-crew-role", withEnd)
+	assertStatus(t, status, http.StatusNoContent, body)
+	status, body = doRequestAs(t, h, hana, http.MethodPost, consoleAPI+"/remove-crew-role", marshal(hanaUser))
+	assertStatus(t, status, http.StatusNoContent, body)
+	if _, err := w.db.Single().ReadRow(ctx, "CrewUserRoles", heldKey, []string{"UserId"}); spanner.ErrCode(err) != codes.NotFound {
+		t.Errorf("hana's marshal membership held with an end, after she gave it up: err = %v, want not found", err)
+	}
 	status, body = doRequestAs(t, h, "governor", http.MethodPost, consoleAPI+"/assign-crew-role", marshal(hanaUser))
 	assertStatus(t, status, http.StatusNoContent, body)
 	status, body = doRequestAs(t, h, hana, http.MethodPost, consoleAPI+"/remove-crew-role", marshal(hanaUser))
