@@ -166,8 +166,8 @@ export function parseChangesHeader(value: string | undefined): WriteChanges | un
 /**
  * What a live request's answer tells the tab in the names header. `of` is the request's own
  * subscription as the server keeps it: a list by its resource and domain; a row by its
- * resource and key, with no domain, since the server's record of a row names none; a list
- * across tenants by its resource, `acrossTenants`, and the tenants it was narrowed to.
+ * resource and key, and the domain it was read in where its resource belongs to a tenant; a
+ * list across tenants by its resource, `acrossTenants`, and the tenants it was narrowed to.
  * `names` are the lists the server registered beside it, the ones the names the answer
  * shows are read from: each a resource, its domain where the resource belongs to a tenant,
  * and its `nameField` unless the name is the resource's key.
@@ -282,10 +282,10 @@ export interface ChangeFeed {
  * What a live request subscribes to, and what a tab renews. A list is its resource and
  * domain, with no domain for a global resource. A row is its resource and key, and, for a
  * domain-scoped resource, the domain it was read in: the server re-checks Read in that
- * domain at each renewal (a domain-scoped resource holds no grant in the global scope), while
- * its own record of the row ignores the domain, so two tabs reading one row in two domains
- * share it. A row of a global resource carries no domain. Filter, sort, and cursor are not
- * part of a subscription: any change to the resource in the domain refetches the page.
+ * domain at each renewal (a domain-scoped resource holds no grant in the global scope) and
+ * keeps its record of the row under that domain, so a renewal that names another domain
+ * keeps nothing. A row of a global resource carries no domain. Filter, sort, and cursor are
+ * not part of a subscription: any change to the resource in the domain refetches the page.
  *
  * A list across tenants (`acrossTenants`) is one subscription over a set of tenants the
  * server works out, when the list is asked for and again at each renewal: the tenants the
@@ -489,8 +489,7 @@ function covers(subscription: LiveSubscription, domain: string): boolean {
 
 /**
  * The row or list a version belongs to. A row's version is the row's whatever domain it was
- * read in (a row event names no domain, and the server keeps one record per row); a list's
- * is the resource's in its domain.
+ * read in (a row event names no domain); a list's is the resource's in its domain.
  */
 function versionKey(subscription: LiveSubscription): string {
   return subscription.key === undefined
@@ -885,29 +884,30 @@ export class LiveSession {
   /**
    * Takes a live request's names header: the lists the server registered beside the
    * request's own subscription, the ones the names its answer shows are read from. They
-   * are kept under each watched subscription the header's `of` names, joined with the ones
-   * kept already, each once: a list by its resource and domain, a list across tenants by
-   * its resource and the tenants it was narrowed to, and a row by its resource and key in
-   * every domain the tab watches it in, since the server's record of a row names no
-   * domain. From then on a change to one of those lists, or to its whole resource, reaches
-   * the subscription's watchers as a change to their own list does; the subscription's
-   * version is the latest among its own and theirs; and each renewal carries them. An `of`
-   * nothing watches keeps nothing, and nothing happens while no feed runs: the pages are
-   * plain then.
+   * are kept under the watched subscription the header's `of` names, joined with the ones
+   * kept already, each once: a list by its resource and domain, a row by its resource, its
+   * key and the domain it was read in, and a list across tenants by its resource and the
+   * tenants it was narrowed to. From then on a change to one of those lists, or to its
+   * whole resource, reaches the subscription's watchers as a change to their own list
+   * does; the subscription's version is the latest among its own and theirs; and each
+   * renewal carries them. An `of` nothing watches keeps nothing, and nothing happens while
+   * no feed runs: the pages are plain then.
    */
   named(names: LiveNames): void {
     if (!this.feed || names.names.length === 0) {
       return;
     }
-    for (const holder of this.holders(names.of)) {
-      let kept = this.names.get(holder);
-      if (!kept) {
-        kept = new Map();
-        this.names.set(holder, kept);
-      }
-      for (const list of names.names) {
-        kept.set(namesKey(list), namesList(list));
-      }
+    const holder = this.holder(names.of);
+    if (holder === undefined) {
+      return;
+    }
+    let kept = this.names.get(holder);
+    if (!kept) {
+      kept = new Map();
+      this.names.set(holder, kept);
+    }
+    for (const list of names.names) {
+      kept.set(namesKey(list), namesList(list));
     }
   }
 
@@ -1240,30 +1240,10 @@ export class LiveSession {
     return reached;
   }
 
-  /**
-   * The watched subscriptions a names header's `of` names: a list, or a list across
-   * tenants, by its own key; a row by its resource and key in every domain it is watched
-   * in.
-   */
-  private holders(of: LiveSubscription): string[] {
-    if (of.key === undefined || of.acrossTenants) {
-      const key = subscriptionKey(of);
-      return this.watchers.has(key) ? [key] : [];
-    }
-    const holders: string[] = [];
-    for (const [key, held] of this.watchers) {
-      const [first] = held;
-      const subscription = first?.subscription;
-      if (
-        subscription &&
-        !subscription.acrossTenants &&
-        subscription.resource === of.resource &&
-        subscription.key === of.key
-      ) {
-        holders.push(key);
-      }
-    }
-    return holders;
+  /** The watched subscription a names header's `of` names, by its resource, key and domain: one, or none when nothing watches it. */
+  private holder(of: LiveSubscription): string | undefined {
+    const key = subscriptionKey(of);
+    return this.watchers.has(key) ? key : undefined;
   }
 
   /** Forgets a list the names of a subscription are read from, from every subscription that kept it. */

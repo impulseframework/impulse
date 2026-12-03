@@ -423,10 +423,12 @@ pages ask; pickers, edit forms, exports, reports, and one-off lookups do not, an
 that did not ask is handled exactly as before.
 
 What a live request opts into. The tab subscribes to changes of that row (the resource and
-key, and for a domain-scoped resource the domain it was read in, where the server re-checks
-Read; the row itself is one whatever domain it was read in) or that list (the resource in the
-handle's domain; filter, sort, and cursor are not part of it, so any change to the resource in
-the domain refetches the page). The server registers the subscription before it runs the
+key, and for a domain-scoped resource the domain it was read in, which is where the server
+re-checks Read and where it keeps the subscription, so a renewal that names another domain
+keeps nothing; a change to the row reaches it whatever domain it is watched in) or that list
+(the resource in the handle's domain; filter, sort, and cursor are not part of it, so any
+change to the resource in the domain refetches the page). The server registers the
+subscription before it runs the
 query, and only when the request is permitted; a refused request subscribes nothing. A read
 answered that the row is not there, because it does not exist or the person may not see it,
 subscribes nothing either: the server takes the row's subscription back as it answers. The tab
@@ -474,7 +476,9 @@ resource (a list of work orders that shows each one's station by name) is told w
 name changes, by the same means. The server registers, beside the request's own
 subscription, the list of each resource its names are read from, in the tenant they are
 read in, and its answer says which in the `X-Names` header, which the client hands the
-session as it does `X-Changes` (`parseNamesHeader`, `LiveSession.named`). The session keeps
+session as it does `X-Changes` (`parseNamesHeader`, `LiveSession.named`). The header names
+the request's own subscription, a row with the domain it was read in, and the session keeps
+the lists under that one subscription. The session keeps
 those lists under the subscription while a watcher holds it, joined over its answers. A
 change to one of them, or to its whole resource, fetches the page as a change to its own
 list does: at once for the tab's own write, after the wait for somebody else's. A change to
