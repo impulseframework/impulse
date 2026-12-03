@@ -489,6 +489,18 @@ func TestSortFilterQueries_refusedWhenRead(t *testing.T) {
 			alone:      true,
 		},
 		{
+			name:       "a declaration whose arguments cannot be read",
+			structName: "DeclarationWithoutOn",
+			want:       []string{`DeclarationWithoutOn has a @sortFilterQuery annotation that cannot be read (missing required argument "on" in "VisitsQuery"). Write it as @sortFilterQuery(Method, on: Field).`},
+			alone:      true,
+		},
+		{
+			name:       "a mark whose arguments cannot be read",
+			structName: "MarkNamesTwo",
+			want:       []string{`MarkNamesTwo has a @usesSortFilterQuery annotation on its field Visits that cannot be read (expected at most 1 positional argument(s), found 2 in "VisitsQuery, BerthsQuery"). Name one query, or none.`},
+			alone:      true,
+		},
+		{
 			name:       "a query declared twice",
 			structName: "DeclaredTwice",
 			want:       []string{"DeclaredTwice declares the sort-filter query VisitsQuery twice. Declare it once."},

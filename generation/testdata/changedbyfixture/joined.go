@@ -219,6 +219,30 @@ type (
 		Visits int64 `spanner:"Visits"`
 	}
 
+	// DeclarationWithoutOn declares the visits' query with no on: refused for an annotation
+	// whose arguments cannot be read.
+	//
+	// @virtual
+	// @sortFilterQuery(VisitsQuery)
+	DeclarationWithoutOn struct {
+		// @primarykey
+		ID impulse.UUID `spanner:"Id" index:"true"`
+		// @usesSortFilterQuery(VisitsQuery)
+		Visits int64 `spanner:"Visits"`
+	}
+
+	// MarkNamesTwo marks its visits with the names of two queries: refused for an
+	// annotation whose arguments cannot be read.
+	//
+	// @virtual
+	// @sortFilterQuery(VisitsQuery, on: ID)
+	MarkNamesTwo struct {
+		// @primarykey
+		ID impulse.UUID `spanner:"Id" index:"true"`
+		// @usesSortFilterQuery(VisitsQuery, BerthsQuery)
+		Visits int64 `spanner:"Visits"`
+	}
+
 	// JoinedWithWhole declares the visits' query and has a SortFilterSubquery method:
 	// refused for mixing the two kinds once its package is loaded.
 	//

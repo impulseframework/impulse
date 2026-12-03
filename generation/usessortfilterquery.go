@@ -103,6 +103,10 @@ const (
 	wholeSortFilterQueryMethodless = "%s marks %s @" + usesSortFilterQueryKeyword + " with no query named and has no " + sortFilterSubqueryMethodName + " method. Name a query in the annotation, or write the method."
 	// wholeSortFilterQueryUnmarked names the struct.
 	wholeSortFilterQueryUnmarked = "%s has a " + sortFilterSubqueryMethodName + " method and marks no field @" + usesSortFilterQueryKeyword + ". Mark the fields its query works out, or remove the method."
+	// unreadableSortFilterDeclaration names the struct and the argument reader's error.
+	unreadableSortFilterDeclaration = "%s has a @" + sortFilterQueryKeyword + " annotation that cannot be read (%v). Write it as @" + sortFilterQueryKeyword + "(Method, on: Field)."
+	// unreadableSortFilterMark names the struct, the field, the argument reader's error.
+	unreadableSortFilterMark = "%s has a @" + usesSortFilterQueryKeyword + " annotation on its field %s that cannot be read (%v). Name one query, or none."
 )
 
 // sortFilterSubqueryMethodName is the method a view's sort-filter query is read from.
@@ -161,7 +165,7 @@ func sortFilterMarks(pStruct *parser.Struct, annotations genlang.StructAnnotatio
 		if arg := annotations.Fields[i].Get(usesSortFilterQueryKeyword); arg != "" {
 			invocations, err := arg.ParseInvocations(usesSortFilterQueryArgSpec())
 			if err != nil {
-				return nil, errors.Wrapf(err, "struct %s field %s: @%s", pStruct.Name(), field.Name(), usesSortFilterQueryKeyword)
+				return nil, errors.Newf(unreadableSortFilterMark, pStruct.Name(), field.Name(), errors.Cause(err))
 			}
 			if len(invocations) > 0 && len(invocations[0].Positional) > 0 {
 				mark.method = strings.TrimSpace(invocations[0].Positional[0])
@@ -181,7 +185,7 @@ func sortFilterDeclarations(pStruct *parser.Struct, annotations genlang.StructAn
 	}
 	invocations, err := annotations.Struct.Get(sortFilterQueryKeyword).ParseInvocations(sortFilterQueryArgSpec())
 	if err != nil {
-		return nil, errors.Wrapf(err, "struct %s: @%s", pStruct.Name(), sortFilterQueryKeyword)
+		return nil, errors.Newf(unreadableSortFilterDeclaration, pStruct.Name(), errors.Cause(err))
 	}
 	decls := make([]*sortFilterQueryDecl, 0, len(invocations))
 	for _, invocation := range invocations {
