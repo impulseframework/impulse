@@ -444,20 +444,26 @@ func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
 		}
 
 		// A place in another group of the whole fleet that has ended keeps nobody outside
-		// the sectors. It is written past the method, which gives no place that has ended.
+		// the sectors, and neither does a role of the sailor's own for the whole fleet that
+		// has ended. Both are written straight to the tables: the method gives no place that
+		// has ended, and the role's row holds an end and no start.
 		now := time.Now()
 		global := access.NewMembershipKey(accesstypes.GlobalPolicyScope(), "", "")
 		if _, err := s.db.Apply(ctx, []*spanner.Mutation{
 			spanner.InsertMap("CrewGroupMembers", map[string]any{
 				"GroupId": oldID.String(), "UserId": sailorID.String(), "StartsAt": now.Add(-2 * time.Hour), "EndsAt": now.Add(-time.Hour), "CreatedAt": spanner.CommitTimestamp,
 			}),
+			spanner.InsertMap("CrewUserRoles", map[string]any{
+				"Kind": global.Kind, "Axis": global.Axis, "DomainId": global.Domain, "Role": "ClientBrowser", "UserId": sailorID.String(),
+				"EndsAt": now.Add(-time.Hour), "CreatedAt": spanner.CommitTimestamp,
+			}),
 			crewPolicyChanged(global.Kind, global.Axis, global.Domain),
 		}); err != nil {
-			t.Fatalf("a place that has ended in a group of the whole fleet: %v", err)
+			t.Fatalf("a place in a group of the whole fleet and a role for the whole fleet that have ended: %v", err)
 		}
 		_, err = deleteDeck()
 		if !httpio.HasConflict(err) || httpio.Message(err) != severalSectors {
-			t.Fatalf("deleting the group beside a place that has ended in another: error = %v, want a Conflict that says so", err)
+			t.Fatalf("deleting the group beside a place in another and a role for the whole fleet that have ended: error = %v, want a Conflict that says so", err)
 		}
 
 		// A place in another group of the whole fleet that counts keeps the sailor outside
@@ -473,7 +479,8 @@ func TestGeneratedIdentityOneTenantPerPerson(t *testing.T) {
 		if n := count("SELECT COUNT(*) FROM CrewGroupMembers WHERE GroupId = @group", inDeck); n != 0 {
 			t.Errorf("after the delete the group has %d places, want none", n)
 		}
-		want := []string{"domain/" + anvil + " Cadet", "domain/" + bastion + " Cadet"}
+		// The role that has ended is a row still: nothing here removes it.
+		want := []string{"domain/" + anvil + " Cadet", "domain/" + bastion + " Cadet", "global/ ClientBrowser"}
 		slices.Sort(want)
 		if held := crewHolds(t, s.db, sailor); !slices.Equal(held, want) {
 			t.Errorf("after the delete the sailor holds %v, want %v", held, want)

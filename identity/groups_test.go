@@ -645,7 +645,7 @@ func TestManager_DeleteGroup_readsTheGroupOnce(t *testing.T) {
 					t.Errorf("the store's %s was asked %d time(s), want once", call, store.asked[call])
 				}
 			}
-			for _, call := range []string{"Memberships", "UserGroups", "UserPeriods", "RecordMemberships"} {
+			for _, call := range []string{"Memberships", "UserGroups", "UserPeriods", "RecordMemberships", "GroupMembersHoldings"} {
 				if store.asked[call] != 0 {
 					t.Errorf("the store's %s was asked %d time(s), want never", call, store.asked[call])
 				}
