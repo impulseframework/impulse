@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -15,8 +16,9 @@ import (
 )
 
 // sealedCrateRowsQuery is the sealed crates' view's own query: each crate's seals
-// counted, and its top mark, a row at a time.
-const sealedCrateRowsQuery = "SELECT c.Id, c.Yard, c.Label, c.Weight, " +
+// counted, and its top mark, a row at a time, and the label's token column, which the
+// search box reads and no field of the view names.
+const sealedCrateRowsQuery = "SELECT c.Id, c.Yard, c.Label, c.Label_Search, c.Weight, " +
 	"(SELECT COUNT(*) FROM Seals s WHERE s.CrateId = c.Id) AS Seals, " +
 	"(SELECT MAX(s.Mark) FROM Seals s WHERE s.CrateId = c.Id) AS TopMark " +
 	"FROM Crates c"
@@ -77,11 +79,12 @@ func (sealedCrate) SortFilterQueries() []SortFilterQuery {
 	}
 }
 
-// sealedCrateRequest is the sealed crates' list request type.
+// sealedCrateRequest is the sealed crates' list request type, the label searched by the
+// box.
 type sealedCrateRequest struct {
 	ID      string  `json:"id"      index:"true" perm:"-"`
 	Yard    string  `json:"-"`
-	Label   string  `json:"label"   index:"true"`
+	Label   string  `json:"label"   index:"true" search:"token=Label_Search;index=CratesSearch;role=text;contains"`
 	Weight  int64   `json:"weight"  index:"true"`
 	Seals   int64   `json:"seals"   index:"true"`
 	TopMark *string `json:"topMark" index:"true"`
@@ -166,7 +169,8 @@ func bySealsDown(a, b sealedCrateCells) int {
 // queries the library joins on the Spanner emulator, in one tenant and across two: each
 // page's ids in order, its count and the two costly columns' cells, held to what the
 // rows say, and from the statement's text the queries it joins, so that no case passes
-// by reading the view's own query.
+// by reading the view's own query. A list searched through the box and ordered by a
+// joined column reads the label's token column from the view's own query.
 func TestSortFilterQueries_onSpanner(t *testing.T) {
 	t.Parallel()
 
@@ -198,6 +202,21 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 
 		return facts
 	}
+	labels := make(map[string]string)
+	for _, crate := range acrossCrateRows {
+		labels[crate.ID] = crate.Label
+	}
+	// labeled keeps the crates whose label holds the text the box searches for.
+	const searched = "a"
+	labeled := func(facts []sealedCrateCells) []sealedCrateCells {
+		return slices.DeleteFunc(facts, func(c sealedCrateCells) bool { return !strings.Contains(labels[c.ID], searched) })
+	}
+	byLabel := func(facts []sealedCrateCells) []sealedCrateCells {
+		slices.SortFunc(facts, func(a, b sealedCrateCells) int { return cmp.Compare(labels[a.ID], labels[b.ID]) })
+
+		return facts
+	}
+	box := "filter=" + url.QueryEscape(`*:search:"`+searched+`"`)
 
 	// seen holds the cells each joined page gave, by crate, for the plain page.
 	seen := make(map[string]sealedCrateCells)
@@ -249,6 +268,25 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 			wantJoins:  []string{"SealsQuery", "TopMarkQuery"},
 			tenantTest: "`sq`.`Yard` IN UNNEST(@domains)",
 		},
+		{
+			name:   "one tenant, searched and ordered by the label, which joins nothing",
+			yard:   "north",
+			target: "/?columns=id,seals,topMark&" + box + "&sort=label",
+			want:   byLabel(labeled(sealedCrateFacts("north"))),
+		},
+		{
+			name:      "one tenant, searched and ordered by the seals, most first",
+			yard:      "north",
+			target:    "/?columns=id,seals,topMark&" + box + "&sort=seals:desc",
+			want:      sortedDown(labeled(sealedCrateFacts("north"))),
+			wantJoins: []string{"SealsQuery"},
+		},
+		{
+			name:      "across two tenants, searched and ordered by the seals, most first",
+			target:    "/?columns=id,seals,topMark&" + box + "&sort=seals:desc",
+			want:      sortedDown(labeled(sealedCrateFacts("north", "south"))),
+			wantJoins: []string{"SealsQuery"},
+		},
 	}
 	for _, tt := range tests {
 		ids, cells, total := sealedCratesOnSpanner(t, client, tt.yard, tt.target, perms())
@@ -292,12 +330,7 @@ func TestSortFilterQueries_onSpanner(t *testing.T) {
 	{
 		const target = "/?columns=id,seals,topMark&sort=label"
 		ids, cells, total := sealedCratesOnSpanner(t, client, "south", target, perms())
-		want := sealedCrateFacts("south")
-		labels := make(map[string]string)
-		for _, crate := range acrossCrateRows {
-			labels[crate.ID] = crate.Label
-		}
-		slices.SortFunc(want, func(a, b sealedCrateCells) int { return cmp.Compare(labels[a.ID], labels[b.ID]) })
+		want := byLabel(sealedCrateFacts("south"))
 		wantIDs := make([]string, 0, len(want))
 		for _, c := range want {
 			wantIDs = append(wantIDs, c.ID)

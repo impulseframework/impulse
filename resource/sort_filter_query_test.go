@@ -1218,6 +1218,138 @@ func TestSortFilterQueries_statement(t *testing.T) {
 	})
 }
 
+// TestSortFilterQueries_searched pins the search columns a statement that joins a
+// sort-filter query selects from the view's own query: each token column (on Spanner) and
+// lowercased column the statement's filter reads, through the search box or a text match,
+// after the fields' items, in the order met and once each; none that a field's own item
+// gives, no token column on PostgreSQL, where a match reads the field's own column, and
+// none where the statement joins nothing.
+func TestSortFilterQueries_searched(t *testing.T) {
+	t.Parallel()
+
+	visits := func() QueryClause {
+		return NewIdent[int64]("Visits", NewPartialQueryClause(), true).GreaterThan(3)
+	}
+	box := func(t *testing.T, px PartialQueryClause) QueryClause {
+		t.Helper()
+
+		clause, err := px.Search("red", "Id", []SearchColumn{{Column: "Note", Tag: searchNameSpec.Tag()}}, nil)
+		if err != nil {
+			t.Fatalf("Search() error = %v", err)
+		}
+
+		return clause
+	}
+	// noteLower answers a prefix through the field's own column, as a lowercased column.
+	noteLower := &SearchSpec{Lower: "Note", Role: SearchRoleText}
+	visitsAndBox := func(t *testing.T) QueryClause {
+		t.Helper()
+
+		return box(t, visits().And())
+	}
+	visitsAndPrefix := func(*testing.T) QueryClause {
+		return NewTextIdent("Note", visits().And(), true, searchCodeSpec.Tag()).StartsWith("gr")
+	}
+	tests := []struct {
+		name     string
+		clause   func(t *testing.T) QueryClause
+		dbType   DBType
+		counting bool
+		joins    string
+		want     []string
+		// once are texts the statement holds once each.
+		once []string
+		// notWant are texts the statement does not hold.
+		notWant []string
+	}{
+		{
+			name: "the visits and the search box, on Spanner", clause: visitsAndBox, dbType: SpannerDBType, joins: "VisitsQuery",
+			want: []string{"v.`Note` AS `Note`, v.`Name_Search` AS `Name_Search` FROM ( ", "SEARCH_SUBSTRING(`Name_Search`, "},
+		},
+		{
+			name: "the visits and the search box, counted on Spanner", clause: visitsAndBox, dbType: SpannerDBType, counting: true, joins: "VisitsQuery",
+			want: []string{"v.`Note` AS `Note`, v.`Name_Search` AS `Name_Search` FROM ( ", "SEARCH_SUBSTRING(`Name_Search`, "},
+		},
+		{
+			name: "the visits and a prefix through the lowercased column, on Spanner", clause: visitsAndPrefix, dbType: SpannerDBType, joins: "VisitsQuery",
+			want: []string{"v.`Note` AS `Note`, v.`Code_Lower` AS `Code_Lower` FROM ( "},
+		},
+		{
+			name: "the visits, the search box and a match through the same token column, on Spanner", dbType: SpannerDBType, joins: "VisitsQuery",
+			clause: func(t *testing.T) QueryClause {
+				t.Helper()
+
+				return NewTextIdent("Note", visitsAndBox(t).And(), true, searchNameSpec.Tag()).Contains("ed")
+			},
+			once: []string{"v.`Name_Search` AS `Name_Search`"},
+		},
+		{
+			name: "the visits and a prefix through the field's own column, on Spanner", dbType: SpannerDBType, joins: "VisitsQuery",
+			clause: func(*testing.T) QueryClause {
+				return NewTextIdent("Note", visits().And(), true, noteLower.Tag()).StartsWith("gr")
+			},
+			want: []string{"v.`Note` AS `Note` FROM ( "},
+			once: []string{"v.`Note` AS `Note`"},
+		},
+		{
+			name: "the visits and the search box, on PostgreSQL", clause: visitsAndBox, dbType: PostgresDBType, joins: "VisitsQuery",
+			want:    []string{`v."Note" AS "Note" FROM (`},
+			notWant: []string{"Name_Search"},
+		},
+		{
+			name: "the visits and a prefix through the lowercased column, on PostgreSQL", clause: visitsAndPrefix, dbType: PostgresDBType, joins: "VisitsQuery",
+			want: []string{`v."Note" AS "Note", v."Code_Lower" AS "Code_Lower" FROM (`},
+		},
+		{
+			name: "the search box alone, which joins nothing, on Spanner", dbType: SpannerDBType, joins: "none",
+			clause: func(t *testing.T) QueryClause {
+				t.Helper()
+
+				return box(t, NewPartialQueryClause())
+			},
+			want:    []string{"SEARCH_SUBSTRING(`Name_Search`, "},
+			notWant: []string{"AS `Name_Search`"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			qSet := NewQuerySet(NewMetadata[joinedTallies]())
+			qSet.AddField("ID")
+			qSet.AddField("Note")
+			qSet.SetWhereClause(tt.clause(t))
+			statement := qSet.stmt
+			if tt.counting {
+				statement = qSet.countStmt
+			}
+			stmt, err := statement(tt.dbType)
+			if err != nil {
+				t.Fatalf("statement error = %v", err)
+			}
+			sql := oneLine(stmt.SQL)
+			if got := whatTallyStatementJoins(t, sql); got != tt.joins {
+				t.Errorf("statement joins %s, want %s:\n%s", got, tt.joins, sql)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(sql, want) {
+					t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, want)
+				}
+			}
+			for _, once := range tt.once {
+				if n := strings.Count(sql, once); n != 1 {
+					t.Errorf("statement holds %q %d times, want once:\n%s", once, n, sql)
+				}
+			}
+			for _, unwanted := range tt.notWant {
+				if strings.Contains(sql, unwanted) {
+					t.Errorf("statement =\n%s\nwant it not to contain %q", sql, unwanted)
+				}
+			}
+		})
+	}
+}
+
 // TestSortFilterQueries_acrossTenants pins what a list over several tenants joins: the
 // visits' query where, in one of its tenants, the list's rows are held to a condition
 // on the visits; and the squadron's, held to the tenants the list reads, where it is

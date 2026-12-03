@@ -219,15 +219,16 @@ func (q *QuerySet[Resource]) Resource() accesstypes.Resource {
 // query with the queries the statement joins (joinedFromItem), whose parameters are bound
 // in the registry; or a view's query (viewFromItem), its whole second query where the
 // statement reads it (readsSortFilterQuery, sortFilterQueryFromItem). counting says the
-// statement is a count, which has no order.
-func (q *QuerySet[Resource]) query(dbType DBType, registry *paramRegistry, counting bool) (withClause, query string, params map[string]any, err error) {
+// statement is a count, which has no order; filterAst is the statement's filter, whose
+// search columns a statement that joins selects from the view's own query.
+func (q *QuerySet[Resource]) query(dbType DBType, registry *paramRegistry, counting bool, filterAst ExpressionNode) (withClause, query string, params map[string]any, err error) {
 	var r Resource
 
 	switch t := any(r).(type) {
 	case View:
 		if querier, ok := t.(sortFilterQuerier); ok {
 			if queries := querier.SortFilterQueries(); len(queries) != 0 {
-				return q.joinedFromItem(dbType, registry, counting, t, queries)
+				return q.joinedFromItem(dbType, registry, counting, t, queries, filterAst)
 			}
 		}
 		sortFilterQuery, err := q.readsSortFilterQuery(dbType, counting)
@@ -1438,7 +1439,7 @@ func (q *QuerySet[Resource]) stmt(dbType DBType) (*Statement, error) {
 		return nil, errors.Wrap(err, "QuerySet.cursorPredicate()")
 	}
 
-	withClause, query, subqueryParams, err := q.query(dbType, registry, false)
+	withClause, query, subqueryParams, err := q.query(dbType, registry, false, filterAst)
 	if err != nil {
 		return nil, err
 	}
@@ -1658,7 +1659,7 @@ func (q *QuerySet[Resource]) countStmt(dbType DBType) (*Statement, error) {
 		return nil, err
 	}
 
-	withClause, query, subqueryParams, err := q.query(dbType, registry, true)
+	withClause, query, subqueryParams, err := q.query(dbType, registry, true, filterAst)
 	if err != nil {
 		return nil, err
 	}

@@ -422,14 +422,16 @@ func refuseSortFilterQueries[Resource Resourcer](rMeta *Metadata[Resource]) erro
 // Otherwise it is a select, in parentheses under the resource's name, of each field of
 // the view in the struct's order: from the joined query that works it out, under its
 // empty value where the query gives no row for the view's row (emptyValue), and every
-// other field from the view's own query; FROM the view's own query under the alias v,
-// its WITH clause lifted out to lead the statement as viewFromItem lifts it; LEFT JOIN
-// each joined query, in the view's order, under sfq0, sfq1 and so on, on the equality
-// of each column it is joined on (joinedQueryText). The parameters returned are the
-// view's own query's; a joined query's are bound in the registry. A line break stands
+// other field from the view's own query, with each search column the statement's filter
+// reads that no field of the view names (a token column, a lowercased column) from the
+// view's own query after them (searchColumnsRead); FROM the view's own query under the
+// alias v, its WITH clause lifted out to lead the statement as viewFromItem lifts it;
+// LEFT JOIN each joined query, in the view's order, under sfq0, sfq1 and so on, on the
+// equality of each column it is joined on (joinedQueryText). The parameters returned are
+// the view's own query's; a joined query's are bound in the registry. A line break stands
 // before every closing parenthesis written after a query's text, which may end in a
 // comment.
-func (q *QuerySet[Resource]) joinedFromItem(dbType DBType, registry *paramRegistry, counting bool, view View, queries []SortFilterQuery) (withClause, item string, params map[string]any, err error) {
+func (q *QuerySet[Resource]) joinedFromItem(dbType DBType, registry *paramRegistry, counting bool, view View, queries []SortFilterQuery, filterAst ExpressionNode) (withClause, item string, params map[string]any, err error) {
 	res := q.Resource()
 	dbFields := q.rMeta.dbFieldMap(dbType)
 	if err := sortFilterQueriesFault(res, view, queries, dbFields); err != nil {
@@ -474,6 +476,17 @@ func (q *QuerySet[Resource]) joinedFromItem(dbType DBType, registry *paramRegist
 		}
 		items = append(items, cell+" AS "+column)
 	}
+	fieldColumns := make(map[string]bool, len(dbFields))
+	for _, field := range dbFields {
+		fieldColumns[strings.ToLower(field.ColumnName)] = true
+	}
+	for _, searched := range searchColumnsRead(dbType, filterAst) {
+		if fieldColumns[strings.ToLower(searched)] {
+			continue
+		}
+		column := gen.quoteIdentifier(searched)
+		items = append(items, fmt.Sprintf("%s.%s AS %s", ownQueryAlias, column, column))
+	}
 
 	own, _ := view.Subquery()
 	_, own = extractWithClause(own)
@@ -495,6 +508,47 @@ func (q *QuerySet[Resource]) joinedFromItem(dbType DBType, registry *paramRegist
 	fmt.Fprintf(&b, "\n) AS %s", res)
 
 	return withClause, b.String(), params, nil
+}
+
+// searchColumnsRead returns the search columns a statement's filter reads, in the order
+// its conditions meet them, each once: of each text match's spec (a startswith, endswith
+// or contains condition on a searched field) and of the spec of each field the search box
+// searches, the lowercased column, and on Spanner the token column. On PostgreSQL a match
+// and the box read the field's own column and never a token column. A view's own query
+// gives those columns under their own names, and no field of its struct names them, so a
+// statement that joins a sort-filter query selects them from the view's own query for its
+// WHERE to read (joinedFromItem). A nil tree reads none.
+func searchColumnsRead(dbType DBType, filterAst ExpressionNode) []string {
+	var columns []string
+	seen := make(map[string]bool)
+	add := func(column string) {
+		if column == "" || seen[column] {
+			return
+		}
+		seen[column] = true
+		columns = append(columns, column)
+	}
+	addSpec := func(spec *SearchSpec) {
+		add(spec.Lower)
+		if dbType == SpannerDBType {
+			add(spec.Token)
+		}
+	}
+	for _, leaf := range leaves(filterAst) {
+		condition := &leaf.Condition
+		switch {
+		case condition.match != nil && condition.match.spec != nil:
+			addSpec(condition.match.spec)
+		case condition.search != nil:
+			for _, field := range condition.search.fields {
+				if field.spec != nil {
+					addSpec(field.spec)
+				}
+			}
+		}
+	}
+
+	return columns
 }
 
 // joinedQueryText returns the text a joined query stands in the statement as. Each

@@ -159,7 +159,9 @@ type sortFilterQueryFielder interface {
 // query under the alias v, and each joined query, in the order the view gives them,
 // LEFT JOINed under sfq0, sfq1 and so on on the equality of each column of On; it
 // selects each field of the view from the joined query that works it out, and every
-// other field from v. The view's own text for a joined field stays in v unread.
+// other field from v, with each search column the statement's filter reads that no field
+// of the view names (a token column, a lowercased column). The view's own text for a
+// joined field stays in v unread.
 //
 // A row of the view the joined query gives no row for stays in the list, and the
 // query's fields read the empty value of their Go types: FALSE for a bool, 0 for a
