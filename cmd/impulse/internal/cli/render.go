@@ -222,14 +222,7 @@ type webProject struct {
 }
 
 func (r *renderReport) write(w io.Writer) {
-	bold := func(s string) string {
-		if !r.styled {
-			return s
-		}
-
-		return "\x1b[1m" + s + "\x1b[0m"
-	}
-
+	list := &stepList{w: w, styled: r.styled}
 	if r.headline != "" {
 		fmt.Fprintln(w, r.headline)
 	} else {
@@ -253,18 +246,10 @@ func (r *renderReport) write(w io.Writer) {
 	if r.rendered.Replace != "" {
 		fmt.Fprintf(w, "go.mod replaces the framework module with the checkout at %s, so the application builds against it; that line is not for committing.\n", r.rendered.Replace)
 	}
-	r.writePorts(w, bold)
+	r.writePorts(w, list.bold)
 
-	fmt.Fprintf(w, "\n%s\n", bold("Next steps"))
-	step := 0
-	next := func(format string, args ...any) {
-		step++
-		fmt.Fprintf(w, "  %s %s\n", bold(fmt.Sprintf("%d.", step)), fmt.Sprintf(format, args...))
-	}
-	note := func(format string, args ...any) {
-		fmt.Fprintf(w, "     %s\n", fmt.Sprintf(format, args...))
-	}
-
+	list.heading()
+	next, note := list.next, list.note
 	next("cd %s", r.dir)
 	next("cp .envrc.template .envrc && direnv allow")
 	if len(r.web) > 0 && len(r.installed) == 0 {
@@ -391,6 +376,40 @@ func (r *renderReport) optionsStep(next, note func(format string, args ...any)) 
 	next("impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>")
 	note("Options are added one at a time from a clean tree; each ends in a handoff brief for the")
 	note("wiring the tool cannot do and a check that says when it is done.")
+}
+
+// stepList writes a numbered list of next steps: the heading, each step numbered from 1,
+// and the notes under a step, indented to its text. The heading and the step numbers are
+// bold where the output is a terminal (styled).
+type stepList struct {
+	w      io.Writer
+	styled bool
+	step   int
+}
+
+// bold wraps s in ANSI bold where the list is styled.
+func (l *stepList) bold(s string) string {
+	if !l.styled {
+		return s
+	}
+
+	return "\x1b[1m" + s + "\x1b[0m"
+}
+
+// heading writes the empty line and the "Next steps" heading the list opens with.
+func (l *stepList) heading() {
+	fmt.Fprintf(l.w, "\n%s\n", l.bold("Next steps"))
+}
+
+// next writes the next step, numbered.
+func (l *stepList) next(format string, args ...any) {
+	l.step++
+	fmt.Fprintf(l.w, "  %s %s\n", l.bold(fmt.Sprintf("%d.", l.step)), fmt.Sprintf(format, args...))
+}
+
+// note writes a line under the step before it.
+func (l *stepList) note(format string, args ...any) {
+	fmt.Fprintf(l.w, "     %s\n", fmt.Sprintf(format, args...))
 }
 
 // webWorkspaces lists the rendered tree's Angular workspaces with each project's
