@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
@@ -821,6 +822,162 @@ func TestSiteApplyAddsToSites(t *testing.T) {
 	sites := siteNames(p)
 	if len(p.Sites) != 3 || !strings.Contains(sites, "kiosk") {
 		t.Errorf("profile sites = %s", sites)
+	}
+}
+
+// secretDeploy is the base's deploy package, minimal: the retirement of a secret version
+// handed the first site's resources package's holders, as the base writes the call.
+const secretDeploy = `package deploy
+
+import (
+	"context"
+
+	"example.com/acme/beacon/pkg/resources"
+	"github.com/impulseframework/impulse/resource"
+)
+
+func RetireSecret(ctx context.Context, client resource.Client, variable string) error {
+	_, err := resource.RetireSecretVersion(ctx, client, variable, resources.SecretHolders()...)
+
+	return err
+}
+`
+
+// secretSite is the flat site whose deploy package retires a secret version.
+func secretSite(t *testing.T) *app.App {
+	t.Helper()
+
+	files := flatSiteFiles(t)
+	files["pkg/deploy/deploy.go"] = secretDeploy
+
+	return beacon(t, files)
+}
+
+// secretHoldersDid is the line add site writes for each package it hands the retirement.
+func secretHoldersDid(dir, name string) string {
+	return "pkg/deploy/deploy.go: the retirement of a secret version reads the " + dir + " package too (" + name + ".SecretHolders() joins the call), so a secret a resource of that package comes to store is written again when a version is retired"
+}
+
+// retirementPackages answers the packages the application's one retirement call is
+// handed, as impulse check reads them, failing on holders it cannot read.
+func retirementPackages(t *testing.T, a *app.App) []string {
+	t.Helper()
+
+	retirements := mustDiscover(t, a.Root).SecretRetirements
+	if len(retirements) != 1 {
+		t.Fatalf("SecretRetirements = %+v, want the one call", retirements)
+	}
+	if retirements[0].Unread {
+		t.Errorf("the retirement at %s:%d takes holders the check cannot read", retirements[0].File, retirements[0].Line)
+	}
+
+	return retirements[0].Packages
+}
+
+// TestSiteApplyHandsSecretHolders: the promotion hands the retirement of a secret version
+// the shared package and the new site's resources package, and a site added later appends
+// its own, so the made application passes secret-holders.
+func TestSiteApplyHandsSecretHolders(t *testing.T) {
+	t.Parallel()
+
+	a := secretSite(t)
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	for _, want := range []string{secretHoldersDid("pkg/sharedresources", "sharedresources"), secretHoldersDid("apps/portal/pkg/resources", "portalresources")} {
+		if !slices.Contains(ch.Did, want) {
+			t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+		}
+	}
+	if len(ch.Skipped) != 2 {
+		t.Errorf("Skipped = %q, want the integration suite and the deployment notes only", ch.Skipped)
+	}
+	deploy := read(t, a, "pkg/deploy/deploy.go")
+	for _, want := range []string{
+		"resource.RetireSecretVersion(ctx, client, variable, slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), portalresources.SecretHolders())...)",
+		"\t\"slices\"\n",
+		"\t\"example.com/acme/beacon/pkg/sharedresources\"\n",
+		"\tportalresources \"example.com/acme/beacon/apps/portal/pkg/resources\"\n",
+		"\t\"example.com/acme/beacon/apps/console/pkg/resources\"\n",
+	} {
+		if !strings.Contains(deploy, want) {
+			t.Errorf("pkg/deploy/deploy.go lacks %q:\n%s", want, deploy)
+		}
+	}
+	assertFormatted(t, a, "pkg/deploy/deploy.go")
+	if diff := cmp.Diff([]string{
+		"example.com/acme/beacon/apps/console/pkg/resources",
+		"example.com/acme/beacon/apps/portal/pkg/resources",
+		"example.com/acme/beacon/pkg/sharedresources",
+	}, retirementPackages(t, a)); diff != "" {
+		t.Errorf("the retirement's packages mismatch (-want +got):\n%s", diff)
+	}
+
+	// A site added to the sites appends its own package, once.
+	ch, err = Site{Name: "kiosk"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() of kiosk error = %v", err)
+	}
+	if want := secretHoldersDid("apps/kiosk/pkg/resources", "kioskresources"); !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+	deploy = read(t, a, "pkg/deploy/deploy.go")
+	if want := "slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), portalresources.SecretHolders(), kioskresources.SecretHolders())...)"; !strings.Contains(deploy, want) {
+		t.Errorf("pkg/deploy/deploy.go lacks %q:\n%s", want, deploy)
+	}
+	if !strings.Contains(deploy, "\tkioskresources \"example.com/acme/beacon/apps/kiosk/pkg/resources\"\n") {
+		t.Errorf("pkg/deploy/deploy.go does not import the kiosk site's resources:\n%s", deploy)
+	}
+	assertFormatted(t, a, "pkg/deploy/deploy.go")
+	if got := retirementPackages(t, a); len(got) != 4 {
+		t.Errorf("the retirement's packages = %q, want the three sites' and the shared one", got)
+	}
+}
+
+// TestSiteApplyLeavesSecretHoldersInAnotherShape: a retirement handed its holders in a
+// shape the base does not write is left as it is, with the line that says what to add.
+func TestSiteApplyLeavesSecretHoldersInAnotherShape(t *testing.T) {
+	t.Parallel()
+
+	a := secretSite(t)
+	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("promotion: %v", err)
+	}
+	const held = `package deploy
+
+import (
+	"context"
+
+	"example.com/acme/beacon/apps/console/pkg/resources"
+	"github.com/impulseframework/impulse/resource"
+)
+
+func RetireSecret(ctx context.Context, client resource.Client, variable string) error {
+	holders := resources.SecretHolders()
+	_, err := resource.RetireSecretVersion(ctx, client, variable, holders...)
+
+	return err
+}
+`
+	if err := os.WriteFile(a.Abs("pkg/deploy/deploy.go"), []byte(held), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := Site{Name: "kiosk"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if got := read(t, a, "pkg/deploy/deploy.go"); got != held {
+		t.Errorf("pkg/deploy/deploy.go changed:\n%s", got)
+	}
+	want := "pkg/deploy/deploy.go: resource.RetireSecretVersion is not handed its holders as the base writes the call (one package's SecretHolders()..., or several joined by slices.Concat), so apps/kiosk/pkg/resources was not added; hand the call kioskresources.SecretHolders() too, which impulse check holds it to (secret-holders)"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+	for _, did := range ch.Did {
+		if strings.HasPrefix(did, "pkg/deploy/deploy.go") {
+			t.Errorf("Did carries %q", did)
+		}
 	}
 }
 

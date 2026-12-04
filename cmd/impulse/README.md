@@ -2023,9 +2023,10 @@ site moves under `apps/<existing>/` and every import of its packages follows, it
 `cmd/generate/<existing>generator`, the site level's bundle variable becomes `APP_DIST` (set
 per site process, inline in the Procfile, as `PORT` is), the deployment's collection
 becomes the union of the sites' router collections (`access.UnionCollection`, which
-refuses sites that declare a shared resource differently), and a shared generator is laid
-in over an empty `pkg/sharedresources`. The new site's router package is generated code
-alone, so the copy lays nothing in it: the site's generate program runs first, from
+refuses sites that declare a shared resource differently), the retirement of a secret
+version reads every resources package the command adds (their `SecretHolders()` join the
+call in `pkg/deploy`), and a shared generator is laid in over an empty
+`pkg/sharedresources`. The new site's router package is generated code alone, so the copy lays nothing in it: the site's generate program runs first, from
 `cmd/generate` as its directive runs it, and the package exists before `go mod tidy` reads
 the site's imports of it; the regeneration then runs every program. The CI workflow is
 rewritten from the code, since impulse owns it: an `angular-<name>` job builds, lints and

@@ -172,6 +172,9 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 		if err := s.sharedGenerator(moved, ch); err != nil {
 			return nil, err
 		}
+		if err := s.handSecretHolders(moved, sharedPackage, path.Base(sharedPackage), ch); err != nil {
+			return nil, err
+		}
 		a, err = rediscover(moved)
 		if err != nil {
 			return nil, err
@@ -663,6 +666,10 @@ const unionAnchor = "router.Collection()"
 // sites' router collections, with one element per site.
 const unionNeedle = "access.UnionCollection("
 
+// secretRetirementNeedle is the call the deployment retires a version of the application
+// secret through, handed the secret holders of every resources package by name.
+const secretRetirementNeedle = "RetireSecretVersion("
+
 // The packages the generated Collection() needs: the engine's collection type and the
 // error package it wraps with.
 const (
@@ -1013,6 +1020,171 @@ func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []
 	return "", nil, 0, nil
 }
 
+// handSecretHolders hands the retirement of a secret version the secret holders of the
+// resources package in dir: the element <name>.SecretHolders() joins the call, where name
+// is how the file imports the package, or the given name, under which the import is added
+// when the file has none. The call is edited in the shapes the base writes alone; in any
+// other, the file is left and a skipped line says what to add. An application that retires
+// no version is left to impulse check, which says what that means.
+func (Site) handSecretHolders(a *app.App, dir, name string, ch *Change) error {
+	rel, data, mode, err := findFileCalling(a, secretRetirementNeedle)
+	if err != nil {
+		return err
+	}
+	if rel == "" {
+		return nil
+	}
+	text := string(data)
+	r, ok, err := readSecretRetirement(rel, text)
+	if err != nil {
+		return err
+	}
+	importPath := a.GoMod.Module.Mod.Path + "/" + dir
+	imported, isImported := r.imports[importPath]
+	if isImported {
+		name = imported
+	}
+	if !ok || !strings.Contains(text, "import (\n") {
+		ch.skipf("%s: resource.RetireSecretVersion is not handed its holders as the base writes the call (one package's SecretHolders()..., or several joined by slices.Concat), so %s was not added; hand the call %s.SecretHolders() too, which impulse check holds it to (secret-holders)", rel, dir, name)
+
+		return nil
+	}
+	element := name + ".SecretHolders()"
+	if slices.Contains(r.elements, element) {
+		return nil
+	}
+	if r.joined {
+		arguments := strings.TrimSuffix(strings.TrimSpace(text[r.concatOpen:r.concatClose]), ",")
+		if arguments != "" {
+			arguments += ", "
+		}
+		text = text[:r.concatOpen] + arguments + element + text[r.concatClose:]
+	} else {
+		slicesName := r.slices
+		if slicesName == "" {
+			slicesName = "slices"
+		}
+		text = text[:r.argStart] + slicesName + ".Concat(" + text[r.argStart:r.argEnd] + ", " + element + ")" + text[r.argEnd:]
+		if r.slices == "" {
+			text, _ = ensureImport(text, "slices")
+		}
+	}
+	if !isImported {
+		spec := strconv.Quote(importPath)
+		if name != path.Base(importPath) {
+			spec = name + " " + spec
+		}
+		text = addModuleImport(text, a.GoMod.Module.Mod.Path, spec)
+	}
+	formatted, err := format.Source([]byte(text))
+	if err != nil {
+		return errors.Wrap(err, "format.Source()")
+	}
+	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+	ch.didf("%s: the retirement of a secret version reads the %s package too (%s joins the call), so a secret a resource of that package comes to store is written again when a version is retired", rel, dir, element)
+
+	return nil
+}
+
+// secretRetirement is where a file's first resource.RetireSecretVersion call is handed its
+// secret holders, in a shape the tool edits: one package's SecretHolders()..., or several
+// joined by slices.Concat(...)....
+type secretRetirement struct {
+	// imports are the file's imports by path, each with the name the file refers to it by.
+	imports map[string]string
+	// slices is the name the file refers to the slices package by, empty when it does not
+	// import it.
+	slices string
+	// argStart and argEnd are the offsets of the holders argument, its ellipsis left out.
+	argStart, argEnd int
+	// joined reports the slices.Concat shape, whose arguments lie between the offsets
+	// concatOpen and concatClose.
+	joined                  bool
+	concatOpen, concatClose int
+	// elements are the source text of the packages' holders the argument names.
+	elements []string
+}
+
+// readSecretRetirement reads the file's first resource.RetireSecretVersion call; ok is
+// false when there is none or its holders are not in a shape the tool edits.
+func readSecretRetirement(rel, text string) (r secretRetirement, ok bool, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, text, parser.SkipObjectResolution)
+	if err != nil {
+		return secretRetirement{}, false, errors.Wrap(err, "parser.ParseFile()")
+	}
+	r.imports = map[string]string{}
+	for _, spec := range f.Imports {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		r.imports[importPath] = importName(spec, importPath)
+	}
+	r.slices = r.imports["slices"]
+	resourceName := r.imports[resourceImport]
+	if resourceName == "" {
+		return r, false, nil
+	}
+	var call *ast.CallExpr
+	ast.Inspect(f, func(n ast.Node) bool {
+		if c, isCall := n.(*ast.CallExpr); isCall && call == nil && isSelector(c.Fun, resourceName, strings.TrimSuffix(secretRetirementNeedle, "(")) {
+			call = c
+		}
+
+		return call == nil
+	})
+	if call == nil || !call.Ellipsis.IsValid() || len(call.Args) == 0 {
+		return r, false, nil
+	}
+	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	last, isCall := call.Args[len(call.Args)-1].(*ast.CallExpr)
+	if !isCall {
+		return r, false, nil
+	}
+	r.argStart, r.argEnd = offset(last.Pos()), offset(last.End())
+	switch {
+	case len(last.Args) == 0 && isHoldersCall(last):
+		r.elements = []string{text[r.argStart:r.argEnd]}
+	case r.slices != "" && isSelector(last.Fun, r.slices, "Concat"):
+		r.joined = true
+		r.concatOpen, r.concatClose = offset(last.Lparen)+1, offset(last.Rparen)
+		for _, arg := range last.Args {
+			r.elements = append(r.elements, text[offset(arg.Pos()):offset(arg.End())])
+		}
+	default:
+		return r, false, nil
+	}
+
+	return r, true, nil
+}
+
+// isHoldersCall reports a call of an imported package's SecretHolders().
+func isHoldersCall(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "SecretHolders" {
+		return false
+	}
+	_, ok = sel.X.(*ast.Ident)
+
+	return ok
+}
+
+// addModuleImport adds the import spec to the file's first import block, after its last
+// import of a package of the module so that gofmt sorts it among them, or at the block's
+// top when the file imports none.
+func addModuleImport(text, modulePath, spec string) string {
+	all := regexp.MustCompile(`(?m)^\t(?:\w+ )?"`+regexp.QuoteMeta(modulePath)+`/[^"]*"\n`).FindAllStringIndex(text, -1)
+	at := strings.Index(text, "import (\n") + len("import (\n")
+	if all != nil {
+		at = all[len(all)-1][1]
+	}
+
+	return text[:at] + "\t" + spec + "\n" + text[at:]
+}
+
 // sharedGenerator lays in the shared resource package and its generator: it reads
 // pkg/sharedresources and emits its TypeScript into every site's browser application, and
 // the directive runs it after the sites'.
@@ -1223,6 +1395,10 @@ func defaultConfig() resource.Config {
 		if err := s.extendUnion(a, modulePath, ch); err != nil {
 			return "", err
 		}
+	}
+	// The retirement of a secret version, which reads the packages it names alone.
+	if err := s.handSecretHolders(a, resourcesDir, s.Name+"resources", ch); err != nil {
+		return "", err
 	}
 
 	return program, nil
