@@ -3422,17 +3422,31 @@ connection written on the identity link:
   Workspace's directory.
 - **Listed Workspaces**, `google.Workspaces(google.Workspace(...), google.Workspace(...))`:
   the `hd` claim selects the Workspace whose domains contain it, and that Workspace's
-  name is the connection. A domain belongs to one Workspace, and a name is used once.
+  name is the connection. A domain belongs to one Workspace, and a name is used once. At
+  most one of the listed Workspaces is your own, the organization the OAuth client's
+  Google Cloud project belongs to, so the OAuth client's consent screen must be
+  *External* for the others' accounts to reach the callback; *Internal* restricts it to
+  your Workspace. Whether the consent screen is published or still in *Testing* makes no
+  difference to this registration, for the reason given under "Any Google account"
+  below: it takes no role synchronization.
 - **Any Workspace**, `google.AnyWorkspace()`: any `hd` claim is admitted and none is
   refused. The connection is the account's domain, lowercased, since the registration
   names no Workspace; name the Workspaces you know beside it
   (`google.Workspaces(google.Workspace(...), google.AnyWorkspace())`) and their members
-  share one connection across their domains.
+  share one connection across their domains. The OAuth client's consent screen must be
+  *External* for accounts of a Workspace other than your own to reach the callback;
+  *Internal* restricts it to your Workspace. Whether it is published or still in
+  *Testing* makes no difference to this registration either, for the same reason: it
+  takes no role synchronization.
 - **Any Google account**, `google.AnyGoogleAccount()`: a token with or without an `hd`
   claim. An account outside the named Workspaces carries the connection
   `google.AnyAccountConnection`. The OAuth client's consent screen must be *External*
-  and published for accounts outside your own Workspace to reach the callback;
-  *Internal* restricts it to your Workspace.
+  for accounts outside your own Workspace to reach the callback; *Internal* restricts it
+  to your Workspace. Whether the consent screen is published or still in *Testing* makes
+  no difference to this registration: it takes no role synchronization, so its sign-in
+  asks Google for the person's name, email address and profile alone (`openid`, `email`,
+  `profile`), and Google holds a consent screen in *Testing* to its listed test users
+  only for an application that asks for more (Google's help page "Manage App Audience").
 - **A Workspace that attests**, `google.Workspace("example", "example.com").Attesting()`:
   the application administers the Workspace and declares that it enforces a second
   factor at every sign-in (2-Step Verification enforcement), so a sign-in through it
@@ -3513,8 +3527,11 @@ extra OAuth scope, in addition to `openid`, `email` and `profile`:
 permission the application asks the person for. The token is used for the lookup once
 and never stored. No administrator credential is involved: no service account (a
 Google user for software rather than a person), no domain-wide delegation (a
-setting that lets such a user act as anyone in the organization), and no admin
-role.
+setting that lets such a user act as anyone in the organization), and no admin role.
+With that scope the sign-in asks Google for more than the person's name, email address
+and profile, so while the OAuth client's consent screen is in *Testing* Google lets in
+only the test users the consent screen lists, up to 100 (Google's help page "Manage
+App Audience"); a registration without role synchronization is not held to that list.
 
 The last argument of `google.RoleSync` is a `google.GroupLookup`, which sets how far
 the lookup reaches. It has two values:

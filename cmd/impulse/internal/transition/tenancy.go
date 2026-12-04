@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1255,6 +1256,38 @@ func packageNameOf(a *app.App, dir string) string {
 // findDeclaringFile finds the non-test Go file under the module that declares the named
 // type, skipping generated files and browser workspaces.
 func findDeclaringFile(a *app.App, typeName string) (rel string, src []byte, mode os.FileMode, err error) {
+	return findDeclaringFileOutside(a, typeName, nil)
+}
+
+// siteDeclaringFile is findDeclaringFile for one site: the first file that declares the
+// named type and does not lie under the directory of another site. In the flat layout
+// there is no other site, and the result is findDeclaringFile's.
+func siteDeclaringFile(a *app.App, site *app.Site, typeName string) (rel string, src []byte, mode os.FileMode, err error) {
+	sites := otherSites(a, site)
+	others := make([]string, 0, len(sites))
+	for i := range sites {
+		others = append(others, sites[i].Dir)
+	}
+
+	return findDeclaringFileOutside(a, typeName, others)
+}
+
+// otherSites are the application's sites but the one named.
+func otherSites(a *app.App, site *app.Site) []app.Site {
+	sites := a.Profile().Sites
+	var others []app.Site
+	for i := range sites {
+		if sites[i].Name != site.Name {
+			others = append(others, sites[i])
+		}
+	}
+
+	return others
+}
+
+// findDeclaringFileOutside is findDeclaringFile over the tree without the root-relative
+// directories passed over.
+func findDeclaringFileOutside(a *app.App, typeName string, passedOver []string) (rel string, src []byte, mode os.FileMode, err error) {
 	root, err := os.OpenRoot(a.Root)
 	if err != nil {
 		return "", nil, 0, errors.Wrap(err, "os.OpenRoot()")
@@ -1269,7 +1302,7 @@ func findDeclaringFile(a *app.App, typeName string) (rel string, src []byte, mod
 			return errors.Wrap(walkErr, "fs.WalkDir()")
 		}
 		if d.IsDir() {
-			if p != "." && (webDirs[p] || skippedNames[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			if p != "." && (webDirs[p] || skippedNames[d.Name()] || strings.HasPrefix(d.Name(), ".") || slices.Contains(passedOver, p)) {
 				return fs.SkipDir
 			}
 

@@ -454,7 +454,7 @@ func newAddAuth() *cobra.Command {
 	cmd.Flags().StringArrayVar(&methods, "method", nil, "a sign-in method the auth starts with (repeatable): password, azure:<registration>, google:<registration>, or oidc:<registration>; password when none is given")
 	cmd.Flags().StringVar(&authority, "authority", "", "who owns role membership for the directory methods: directory (roles synchronized at every sign-in) or application (roles assigned in the application); asked when not given")
 	cmd.Flags().BoolVar(&usernameIsEmail, "username-is-email", false, "the password method's sign-in name is the person's email address")
-	cmd.Flags().StringVar(&outlet, "outlet", "", "the outlet the auth serves, whose declaration is pointed at it: default for the console's, or a WithRouterOutlet name; asked when not given")
+	cmd.Flags().StringVar(&outlet, "outlet", "", "the outlet the auth serves, whose declaration is pointed at it: default for the console's, or a WithRouterOutlet name; in the sites layout a site's name for that site's own outlet, or <site>/<outlet>; asked when not given")
 
 	return cmd
 }
@@ -1073,14 +1073,15 @@ hand-assigned roles at the next sign-in.
 --outlet names the outlet the new auth serves, asked when it is not given: default for the
 one GenerateRoutes declares (the console's), or a WithRouterOutlet name such as portal; in
 the sites layout the site's name for its default outlet. The outlet must exist (impulse
-add outlet adds one, bound to an auth the application has), and an API-key outlet is
-refused, since a machine surface has no sign-in. The outlet's declaration in the generator
-program is pointed at the new auth with its methods, in place of the auth it declared, so
-the regenerated router mounts the auth's session group under the outlet's prefix: its
-login routes, the methods route its login page renders from, and the pending sign-in
-routes. There is no default, because an auth is reachable only through the outlet bound
-to it. Under a hand-written router the program declares no Auth to point, and the brief
-says to mount the group in the router.
+add outlet adds one, bound to an auth the application has; in the sites layout impulse add
+site adds a site, with an outlet of its own), and an API-key outlet is refused, since a
+machine surface has no sign-in. The outlet's declaration in the generator program is
+pointed at the new auth with its methods, in place of the auth it declared, so the
+regenerated router mounts the auth's session group under the outlet's prefix: its login
+routes, the methods route its login page renders from, and the pending sign-in routes.
+There is no default, because an auth is reachable only through the outlet bound to it.
+Under a hand-written router the program declares no Auth to point, and the brief says to
+mount the group in the router.
 
 --shape names a sign-in shape to start from, one of the four a sign-in method's choices
 tell apart, and fills in each method's choices: invite-only (1 Invite only: the

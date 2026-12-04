@@ -1563,7 +1563,11 @@ the `<name>`, `<name>-xsrf` and
 authored with roles named for their job in PascalCase and never for where they are held,
 each with a description saying what it is for (section Vocabulary, Auth), with one
 file per method; its session tables are written as migrations under the new prefix and
-its access tables copied from an auth the application has; and the data level constructs
+its access tables copied from an auth the application has (each migration that creates
+that auth's permission tables and none of its session tables is copied whole; in the copy
+every name that is, or begins with, one of the permission store's table names takes the
+new prefix and nothing else is renamed, so keep the store's tables in a migration of their
+own); and the data level constructs
 it beside that auth, its settings built by a function of its own on the environment
 struct (`<name>Settings`, copied from the auth it is written beside, so the constructor
 stays one call per auth; a directory registration of that auth's stays behind, and the new
@@ -1577,16 +1581,21 @@ Where the outlet's program generates each auth's management (`GenerateIdentity`)
 package is rendered with the auth's identity client: `New` builds it from the tree's
 `<name>identity` package, over the auth's permission engine and session manager, and sets
 the hooks a sign-in gives roles through from it, and `Identity()` returns it. The command
-hands the auth to the App where the App is the base's, so the application it leaves
-builds: the Configurer asks for the auth and its identity client (`<Name>()`,
-`<Name>Identity()`), which the data level answers and every test configurer answers too.
+hands the auth to the App of the outlet's site (the one App of a flat application) where
+the App is the base's, so the application it leaves builds: the Configurer asks for the
+auth and its identity client (`<Name>()`, `<Name>Identity()`), which the data level
+answers and every test configurer that builds that App answers too; another site's
+handlers and tests are not touched.
 A harness that opens the first auth and builds the App over it (the served suites',
 `test/integration`) opens the added auth beside it, over the same database, in each
 function that opens the first: with the settings the application has one of as the first
 auth's opening writes them, a mail recorder of its own and its links to its outlet's
 login page, and with none of the first auth's directory registrations, so the suites
 serve the added auth's outlet as the application does. A configurer that holds no auth
-(the authorization harness, `test/authz`) answers none. A harness the command cannot
+(the authorization harness, `test/authz`) answers none, and builds the added auth's
+identity client as it builds the first auth's; a site `add site` laid in has no such
+builder, so its harness takes one from the application's harness that has, with the
+stand-in for the session manager it uses. A harness the command cannot
 read (one that opens the first auth otherwise, or builds the App over an auth handed to
 a function) is left answering none, and a Skipped line says what its suites need.
 The App holds the auth's session
@@ -1597,8 +1606,13 @@ a request asked of another auth's engine); and the accessor of an outlet `add ou
 returns the new auth's session handlers in place of the handlers of the auth the outlet
 was laid in with, so the new auth's people sign in there and nobody else's session opens
 there. An App that is not the base's keeps what it has, and a Skipped line says what it
-still needs; the default outlet's session surface is the handlers the App embeds, which
-stays the agent's to change. A program that
+still needs; the default outlet's session surface is the handlers the App embeds. Where
+the outlet is the only one of its program that declares an auth and the program generated
+no management (a site `add site` laid in), the App is pointed at the new auth: it embeds
+the new auth's handlers in place of the old one's, takes its permission engine from the
+new auth, since a router with one auth binds none to a request, and its Configurer asks
+for the new auth in place of the old one. Where the program declares another auth too,
+the embedded handlers stay the agent's to change. A program that
 generates no management gains the option, with a tree beside its resources package, where
 the new auth is the only auth its outlets declare (a site `add site` laid in, bound to an
 auth of its own); where another outlet of the program declares an auth, the option would
@@ -1740,7 +1754,8 @@ and is asked when not given, listing the application's outlets: `default` for th
 `GenerateRoutes` declares (the console's), or a `WithRouterOutlet` name such as `portal`;
 in the sites layout the site's name for its default outlet. The outlet must exist
 (`add outlet` adds one, bound to an auth the application has, and `add auth` moves it to
-the new auth), and a machine outlet is refused, since it has no sign-in.
+the new auth; in the sites layout `add site` adds a site, with an outlet of its own), and
+a machine outlet is refused, since it has no sign-in.
 There is no default, because an auth is reachable only through the outlet bound to it.
 Under a hand-written router the program declares no Auth to point, and the brief says to
 mount the auth's session group in the router. In a tenanted application the new auth's
@@ -2023,9 +2038,10 @@ site moves under `apps/<existing>/` and every import of its packages follows, it
 `cmd/generate/<existing>generator`, the site level's bundle variable becomes `APP_DIST` (set
 per site process, inline in the Procfile, as `PORT` is), the deployment's collection
 becomes the union of the sites' router collections (`access.UnionCollection`, which
-refuses sites that declare a shared resource differently), and a shared generator is laid
-in over an empty `pkg/sharedresources`. The new site's router package is generated code
-alone, so the copy lays nothing in it: the site's generate program runs first, from
+refuses sites that declare a shared resource differently), the retirement of a secret
+version reads every resources package the command adds (their `SecretHolders()` join the
+call in `pkg/deploy`), and a shared generator is laid in over an empty
+`pkg/sharedresources`. The new site's router package is generated code alone, so the copy lays nothing in it: the site's generate program runs first, from
 `cmd/generate` as its directive runs it, and the package exists before `go mod tidy` reads
 the site's imports of it; the regeneration then runs every program. The CI workflow is
 rewritten from the code, since impulse owns it: an `angular-<name>` job builds, lints and
