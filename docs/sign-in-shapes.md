@@ -454,9 +454,10 @@ through it.
 Every `impulse add` starts from a clean git working tree and leaves its change staged.
 Where checks of `impulse check` still fail after its change, it hands them off in a
 brief, as the wiring left to do. Finish what a command hands off and commit its change
-(`git commit`) before running the next. `impulse new` commits the new application, but
-leaves what `--shape` or `--tenancy` added staged in the same way. The examples below
-show each commit.
+(`git commit`) before running the next. `impulse new` commits the new application, and
+then commits what `--shape` or `--tenancy` added as a second commit. Finish what it hands
+off and commit that work (`git add -A && git commit`) before running the next command.
+The examples below show each commit.
 
 Every command and flag is described in [cmd/impulse/README.md](../cmd/impulse/README.md).
 
@@ -1453,7 +1454,7 @@ tenant directories into the application. No `impulse add method` does it by itse
 ```sh
 impulse new ./depot --module example.com/depot --auth staff --shape tenant-owned-users-invite-only
 cd depot
-git commit -m "Tenants, one for each person"
+git add -A && git commit -m "Wire the tenants"
 impulse add method staff google --slot any --authority application
 ```
 
@@ -1463,9 +1464,10 @@ impulse add method staff google --slot any --authority application
   application tenants, holds a person to one tenant and leaves the tenants without
   directories. It is the same as
   `--tenancy --one-tenant-per-person --tenant-directories=false`.
-- The second and third lines move into the application's directory and commit what
-  `--shape` added, which `impulse new` leaves staged, once what the command handed off is
-  done: every `impulse add` starts from a clean working tree.
+- The second and third lines move into the application's directory and commit the work
+  the first line handed off, once that work is done: `impulse new` commits what `--shape`
+  added itself, as the application's second commit, and every `impulse add` starts from
+  a clean working tree.
 - The last line adds a Google method to the `staff` auth, registered under the name
   `google`, for any Google account, with the application giving the roles. The
   application stays this shape with it, and without it.
