@@ -27,6 +27,9 @@ type authWiring struct {
 	au     Auth
 	src    *authSource
 	outlet *app.Outlet
+	// others are the sites the outlet does not belong to, whose handlers and test
+	// configurers are not the added auth's to wire.
+	others []app.Site
 	// authPath is the import path of the auth's package.
 	authPath string
 	// identityDir is the tree the program generates the auth's management into, and
@@ -79,14 +82,14 @@ func (au Auth) wire(a *app.App, choice *OutletChoice, src *authSource, spec *aut
 	}
 	module := modulePath(a)
 	w := &authWiring{
-		au: au, src: src, outlet: &choice.Outlet,
+		au: au, src: src, outlet: &choice.Outlet, others: otherSites(a, &choice.Site),
 		authPath: path.Join(module, src.AuthDir, au.Name),
 		srcPath:  path.Join(module, src.Dir), page: outletLoginPage(&choice.Outlet), tenantSettings: tenantSettingsOf(spec),
 	}
 	if spec.IdentityDir != "" {
 		w.identityDir, w.identityPath = spec.IdentityDir, path.Join(module, spec.IdentityDir, au.Name+"identity")
 	}
-	rel, data, mode, err := findDeclaringFile(a, configurerType)
+	rel, data, mode, err := siteDeclaringFile(a, &choice.Site, configurerType)
 	if err != nil {
 		return err
 	}
@@ -405,6 +408,13 @@ func (w *authWiring) answerInHarnesses(a *app.App, ch *Change) error {
 		if err != nil {
 			return err
 		}
+		another, err := w.ofAnotherSite(a, h.file, src)
+		if err != nil {
+			return err
+		}
+		if another {
+			continue
+		}
 		e := &sourceEdit{rel: h.file, src: src}
 		held, err := app.StructFieldOfType(h.file, src, h.typeName, w.srcPath, "Auth")
 		if err != nil {
@@ -443,6 +453,40 @@ func (w *authWiring) answerInHarnesses(a *app.App, ch *Change) error {
 	}
 
 	return nil
+}
+
+// ofAnotherSite reports a test configurer that belongs to a site the outlet does not:
+// its file lies under that site's directory, or imports that site's handlers and not the
+// package that declares the Configurer being wired. It answers what that site's
+// Configurer asks, which the added auth does not change.
+func (w *authWiring) ofAnotherSite(a *app.App, rel string, src []byte) (bool, error) {
+	module := modulePath(a)
+	for i := range w.others {
+		site := &w.others[i]
+		if strings.HasPrefix(rel, site.Dir+"/") {
+			return true, nil
+		}
+		handlers := site.Generator.HandlersDir()
+		if handlers == "" {
+			continue
+		}
+		importsHandlers, err := app.HasImport(rel, src, path.Join(module, handlers))
+		if err != nil {
+			return false, err
+		}
+		if !importsHandlers {
+			continue
+		}
+		importsWired, err := app.HasImport(rel, src, w.appPath)
+		if err != nil {
+			return false, err
+		}
+		if !importsWired {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // answerNone gives a test configurer the two accessors where its harness opens no added

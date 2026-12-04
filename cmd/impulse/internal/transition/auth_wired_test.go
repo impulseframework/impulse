@@ -484,3 +484,49 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		once(t, ch.Skipped, partnersTestLeft)
 	})
 }
+
+// baseWithPortal is the real base, its first auth staff, promoted to the sites layout
+// with a second site, portal: what "impulse new --site console --site portal" leaves,
+// without the regeneration.
+func baseWithPortal(t *testing.T) *app.App {
+	t.Helper()
+
+	a := newBase(t, "staff")
+	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Site.Apply() error = %v", err)
+	}
+
+	return mustDiscover(t, a.Root)
+}
+
+// TestAuth_Apply_wiresTheOutletsSite holds an auth added to the second site's outlet to
+// that site: its handlers and its test configurers are wired, and the first site's
+// handlers, its authorization harness and the integration harness that serves it are
+// left as they were, with no line of the change about them.
+func TestAuth_Apply_wiresTheOutletsSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	untouched := []string{"apps/console/app/app.go", "apps/console/test/authz/harness_test.go", "test/integration/harness_test.go"}
+	before := map[string]string{}
+	for _, rel := range untouched {
+		before[rel] = read(t, a, rel)
+	}
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	for _, rel := range untouched {
+		if diff := cmp.Diff(before[rel], read(t, a, rel)); diff != "" {
+			t.Errorf("%s changed (-before +after):\n%s", rel, diff)
+		}
+	}
+	if exists(a, "apps/console/app/partners_auth.go") {
+		t.Errorf("apps/console/app/partners_auth.go was written: the partners auth serves the portal site")
+	}
+	holds(t, "apps/portal/app/app.go", read(t, a, "apps/portal/app/app.go"), "\tPartners() *partners.Auth\n")
+	holds(t, "apps/portal/test/authz/harness_test.go", read(t, a, "apps/portal/test/authz/harness_test.go"), "func (c *testConfigurer) Partners() *partners.Auth {")
+	for _, line := range slices.Concat(ch.Did, ch.Skipped) {
+		if strings.HasPrefix(line, "apps/console/") || strings.Contains(line, "test/integration/harness_test.go") {
+			t.Errorf("the change names the console site: %s", line)
+		}
+	}
+}
