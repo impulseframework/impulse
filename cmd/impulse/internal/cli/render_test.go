@@ -520,6 +520,49 @@ Next steps
   3. overmind start
 ` + running,
 		},
+		{
+			name: "composed against a checkout: attaching its packages and the format step come after the steps that finish the creation",
+			report: func() renderReport {
+				r := composedReport(&composition{
+					options: []string{"tenancy (Customers)"}, committed: true,
+					results: []check.Result{pass, failed}, changes: []*transition_.Change{cleanChange}, handoff: &handoffReport{results: []check.Result{pass, failed}, agent: agent},
+				})
+				r.devRoot, r.installed, r.formatted = "/w/impulse", nil, false
+
+				return r
+			}(),
+			want: strings.Replace(made, "Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.\n", "", 1) + `
+Composing on top of the first commit:
+  - tenancy (Customers)
+Committed the composed options as the second commit; its message says what each one changed and why.
+
+impulse check, the checks that failed or warned:
+FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
+      pkg/auth/members/roles.json: Update on Customers
+
+Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s).
+` + ports + `
+Next steps
+  1. cd ../beacon
+  2. ` + agent.CommandLine() + `
+     Runs the agent on the brief, or read the brief and do the work yourself.
+  3. impulse handoff --verify
+     Re-runs the check and compares the generator programs and lint configuration against the index.
+  4. git add -A && git commit
+     Once the verification is clean: the agent's work is a commit of its own, on top of the two
+     impulse new made.
+  5. cp .envrc.template .envrc && direnv allow
+  6. (cd web && ./weblib.sh local)
+     Once, for the browser apps: builds the framework's web packages, publishes them to the local
+     yalc store, links them, and runs bun install. weblib.sh expects the framework checkout beside
+     this application as impulse; set IMPULSE otherwise.
+  7. impulse check --only prettier --fix
+     Once, after the install: holds the browser files to the prettier each web root pins, which
+     the install brings, and wraps again any line your names made longer or shorter. Where they
+     left every line as it was, it changes nothing; impulse check fails on a file that needs it.
+  8. overmind start
+` + running,
+		},
 	}
 
 	for _, tt := range tests {
