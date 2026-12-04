@@ -677,9 +677,10 @@ const resourceImport = "github.com/impulseframework/impulse/resource"
 // union makes the collection the auths hand to the permission engine the union of every
 // named site's router collection: the aliased import, Collection() over
 // access.UnionCollection, and the construction reading Collection() before it hands the
-// collection on.
+// collection on. The construction is looked for outside the sites: a site's App reads its
+// own router's collection for its session masks, and that use is the site's.
 func (s Site) union(a *app.App, modulePath, first string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, unionAnchor)
+	rel, data, mode, err := findFileCallingOutside(a, unionAnchor, sitesDir)
 	if err != nil {
 		return err
 	}
@@ -984,8 +985,17 @@ func (s Site) extendUnion(a *app.App, modulePath string, ch *Change) error {
 // findFileCalling finds the first non-test, non-generated Go file whose text contains
 // needle, with its contents and mode.
 func findFileCalling(a *app.App, needle string) (rel string, data []byte, mode os.FileMode, err error) {
+	return findFileCallingOutside(a, needle, "")
+}
+
+// findFileCallingOutside is findFileCalling over the files that do not lie under the
+// root-relative directory dir; an empty dir leaves none out.
+func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []byte, mode os.FileMode, err error) {
 	for _, f := range a.GoFiles() {
 		if strings.HasSuffix(f, "_test.go") || strings.HasPrefix(path.Base(f), "zz_gen_") {
+			continue
+		}
+		if dir != "" && strings.HasPrefix(f, dir+"/") {
 			continue
 		}
 		if _, err := os.Stat(a.Abs(f)); err != nil {

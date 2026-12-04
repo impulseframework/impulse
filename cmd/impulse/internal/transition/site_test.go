@@ -36,7 +36,10 @@ func main() {
 	siteApp = `// Package app contains the http handlers for beacon.
 package app
 
-import "example.com/acme/beacon/pkg/auth/staff"
+import (
+	"example.com/acme/beacon/pkg/auth/staff"
+	"example.com/acme/beacon/pkg/router"
+)
 
 type Configurer interface {
 	Staff() *staff.Auth
@@ -45,9 +48,10 @@ type Configurer interface {
 
 type App struct {
 	consoleDist string
+	collection  any
 }
 
-func New(cfg Configurer) *App { return &App{consoleDist: cfg.ConsoleDist()} }
+func New(cfg Configurer) *App { return &App{consoleDist: cfg.ConsoleDist(), collection: router.Collection()} }
 `
 	siteRouter = `package router
 
@@ -276,6 +280,11 @@ func TestSiteApplyPromotes(t *testing.T) {
 	}
 	if appGo := read(t, a, "apps/console/app/app.go"); !strings.Contains(appGo, "Dist() string") || strings.Contains(appGo, "consoleDist") {
 		t.Errorf("app.go = %q", appGo)
+	}
+	// The App's own use of its router's collection, for its session masks, is the site's
+	// and stays: the union is the data level's.
+	if appGo := read(t, a, "apps/console/app/app.go"); !strings.Contains(appGo, "collection: router.Collection()") || !strings.Contains(appGo, "\t\"example.com/acme/beacon/apps/console/pkg/router\"\n") {
+		t.Errorf("apps/console/app/app.go lost its own router's collection:\n%s", appGo)
 	}
 
 	// The union and the shared generator cover both sites.
