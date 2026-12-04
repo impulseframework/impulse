@@ -364,25 +364,31 @@ func (r *newInstallRun) Run(ctx context.Context, dir string, extraEnv []string, 
 		return []byte(ci.Bun + "\n"), nil
 	case name == bunCommand && slices.Equal(args, []string{"install"}):
 		if err := os.WriteFile(filepath.Join(dir, "bun.lock"), []byte("{}\n"), 0o600); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "os.WriteFile()")
 		}
 		bin := filepath.Join(dir, filepath.FromSlash("node_modules/.bin"))
 		if err := os.MkdirAll(bin, 0o750); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "os.MkdirAll()")
+		}
+		if err := os.WriteFile(filepath.Join(bin, "prettier"), nil, 0o600); err != nil {
+			return nil, errors.Wrap(err, "os.WriteFile()")
 		}
 
-		return nil, os.WriteFile(filepath.Join(bin, "prettier"), nil, 0o600)
+		return nil, nil
 	case strings.HasSuffix(filepath.ToSlash(name), "node_modules/.bin/prettier") && slices.Equal(args, []string{"--list-different", "."}):
 		return []byte(".prettierrc\n"), exitStatus{code: 1, line: "exit status 1"}
 	case strings.HasSuffix(filepath.ToSlash(name), "node_modules/.bin/prettier") && slices.Equal(args, []string{"--write", ".prettierrc"}):
 		file := filepath.Join(dir, ".prettierrc")
 		data, err := os.ReadFile(file)
 		if err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "os.ReadFile()")
 		}
 		r.unformatted = data
+		if err := os.WriteFile(file, append(data, '\n'), 0o600); err != nil {
+			return nil, errors.Wrap(err, "os.WriteFile()")
+		}
 
-		return nil, os.WriteFile(file, append(data, '\n'), 0o600)
+		return nil, nil
 	case name == gitCommand && r.refuseCommitFile && len(args) > 2 && slices.Equal(args[:3], []string{"commit", "-q", "-F"}):
 		return []byte("a hook refused the commit\n"), errors.New("exit status 1")
 	case name == gitCommand:
@@ -483,7 +489,7 @@ func (composedFile) Validate(*app.App) error {
 
 func (composedFile) Apply(_ context.Context, a *app.App, _ check.Execer) (*transition_.Change, error) {
 	if err := os.WriteFile(a.Abs("pkg/composed.txt"), []byte("composed\n"), 0o600); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "os.WriteFile()")
 	}
 
 	return &transition_.Change{

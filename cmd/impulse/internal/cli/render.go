@@ -365,7 +365,7 @@ func (r *renderReport) writeSteps(w io.Writer) {
 	r.writePorts(w, list.bold)
 
 	list.heading()
-	next, note := list.next, list.note
+	next, note := list.nextf, list.notef
 	next("cd %s", r.dir)
 	if c := r.composed; c != nil && c.handoff != nil {
 		switch {
@@ -532,14 +532,14 @@ func (l *stepList) heading() {
 	fmt.Fprintf(l.w, "\n%s\n", l.bold("Next steps"))
 }
 
-// next writes the next step, numbered.
-func (l *stepList) next(format string, args ...any) {
+// nextf writes the next step, numbered.
+func (l *stepList) nextf(format string, args ...any) {
 	l.step++
 	fmt.Fprintf(l.w, "  %s %s\n", l.bold(fmt.Sprintf("%d.", l.step)), fmt.Sprintf(format, args...))
 }
 
-// note writes a line under the step before it.
-func (l *stepList) note(format string, args ...any) {
+// notef writes a line under the step before it.
+func (l *stepList) notef(format string, args ...any) {
 	fmt.Fprintf(l.w, "     %s\n", fmt.Sprintf(format, args...))
 }
 

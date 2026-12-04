@@ -167,7 +167,12 @@ auth and impulse add method take them). Without --shape, and in every shape but 
 two, the first auth signs in with a password; a directory method joins it afterwards
 with impulse add method, registered beside the password method on the same Auth.
 
-The application's go.mod requires the framework module, github.com/impulseframework/impulse,
+` + newPinsLong
+}
+
+// newPinsLong is the last paragraph of impulse new's help: what the application's go.mod
+// and web roots pin the framework at.
+const newPinsLong = `The application's go.mod requires the framework module, github.com/impulseframework/impulse,
 at the impulse running new: a release's version, or the pseudo-version of the commit an
 impulse installed with go install github.com/impulseframework/impulse/cmd/impulse@<commit>
 was built from. The tool directive CI's go tool impulse check runs names impulse's package
@@ -181,7 +186,6 @@ built from a checkout (go build, go run) names no version the proxy serves, so n
 it before writing anything, unless --dev-root names the checkout to build against: then
 go.mod requires the framework at a placeholder version and replaces the module with the
 checkout, a line that is not for committing.`
-}
 
 func newNew() *cobra.Command {
 	return newNewWith(newDeps{build: check.RunningBuild, run: check.OSExec{}, checks: runAllChecks})

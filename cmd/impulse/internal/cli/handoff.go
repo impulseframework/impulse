@@ -277,11 +277,11 @@ func (r *handoffReport) write(w io.Writer) {
 // steps writes the handoff's two steps into a list of next steps: the agent on the brief,
 // then the verification, with the reference the brief points at where there is one.
 func (r *handoffReport) steps(list *stepList) {
-	list.next("%s", r.agent.CommandLine())
-	list.note("Runs the agent on the brief, or read the brief and do the work yourself.")
-	list.next("impulse handoff --verify")
-	list.note("Re-runs the check and compares the generator programs and lint configuration against the index.")
+	list.nextf("%s", r.agent.CommandLine())
+	list.notef("Runs the agent on the brief, or read the brief and do the work yourself.")
+	list.nextf("impulse handoff --verify")
+	list.notef("Re-runs the check and compares the generator programs and lint configuration against the index.")
 	if r.reference != "" {
-		list.note("The brief points the agent at %s for the finished shape; delete it when done.", r.reference)
+		list.notef("The brief points the agent at %s for the finished shape; delete it when done.", r.reference)
 	}
 }
