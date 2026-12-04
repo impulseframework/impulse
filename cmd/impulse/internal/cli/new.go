@@ -2,9 +2,9 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"sort"
 	"strings"
@@ -108,8 +108,10 @@ into the creation: --tenancy, --outlet <name>=<prefix> (repeatable; --api-outlet
 machine surface), and --site <name> (two or more, the first being what the base site
 becomes under apps/) apply the same transitions to the fresh tree in order, tenancy first
 and the sites last, and end in one check and one handoff brief carrying every obligation,
-so the agent wires the whole shape in one sitting. The first commit is the base alone, so the composed options are
-one reviewable diff on top of it.
+so the agent wires the whole shape in one sitting. The first commit is the base alone and the second
+is the composed options, so they are one reviewable diff on top of it, and the second commit's
+message says what each option changed and why. What the brief leaves is the agent's work, which goes in a
+commit of its own after it.
 
 --shape names a sign-in shape to start from: ` + shape.Keys(shape.OfNew()) + `.
 
@@ -522,10 +524,12 @@ func writeOwned(dir string) error {
 // add would run one at a time, in order, ending in one check and one brief. Where the
 // tool installed the base, the browser packages are installed again in every web root of
 // the tree as composed before the check, whose fixes then format what the options wrote
-// (a root an option added has no packages until then). It prints nothing: what happened
-// goes into the report's composition (report.composed), for writeComposed. It returns
-// what launching the agent on the brief needs, nil where no brief was written because the
-// check is clean and the changes listed nothing.
+// (a root an option added has no packages until then). The options are then committed as
+// the second commit, whatever the check found, with what each changed and left as the
+// message (commitComposed); a git that refuses leaves them staged, which is no error. It
+// prints nothing: what happened goes into the report's composition (report.composed), for
+// writeComposed. It returns what launching the agent on the brief needs, nil where no
+// brief was written because the check is clean and the changes listed nothing.
 func composeOptions(cmd *cobra.Command, d newDeps, f *transitionFlags, dir string, opts *composedOptions, transitions []transition, report *renderReport) (*handoffReady, error) {
 	ctx := cmd.Context()
 	f.appDir = dir
@@ -538,7 +542,9 @@ func composeOptions(cmd *cobra.Command, d newDeps, f *transitionFlags, dir strin
 		return nil, err
 	}
 	runner := &transitionRunner{exec: d.run, checks: d.checks}
-	run, err := runner.apply(ctx, f, transitions, io.Discard)
+	// told keeps what the options changed and left, the account of the second commit.
+	var told bytes.Buffer
+	run, err := runner.apply(ctx, f, transitions, &told)
 	if err != nil {
 		return nil, err
 	}
@@ -548,10 +554,20 @@ func composeOptions(cmd *cobra.Command, d newDeps, f *transitionFlags, dir strin
 			return nil, err
 		}
 	}
-	if err := runner.settle(ctx, f, repo, run, io.Discard, cmd.ErrOrStderr()); err != nil {
+	if err := runner.settle(ctx, f, repo, run, &told, cmd.ErrOrStderr()); err != nil {
 		return nil, err
 	}
 	composed.results, composed.changes = run.results, run.changes
+	message := "impulse new: " + opts.describe() + "\n\n" + strings.TrimRight(told.String(), "\n") + "\n"
+	if composed.refused, err = commitComposed(ctx, d.run, dir, message); err != nil {
+		return nil, err
+	}
+	if composed.refused == "" {
+		composed.committed = true
+		for _, change := range run.changes {
+			change.Committed = true
+		}
+	}
 	if !check.Failed(run.results) && run.left == 0 {
 		return nil, nil
 	}
@@ -565,6 +581,35 @@ func composeOptions(cmd *cobra.Command, d newDeps, f *transitionFlags, dir strin
 	composed.handoff = &handoffReport{results: brief.Results, left: brief.Left, agent: ag, reference: brief.Reference, styled: report.styled}
 
 	return &handoffReady{env: run.env, repo: repo, brief: brief}, nil
+}
+
+// commitComposed commits what the composed options staged as the application's second
+// commit, under the message given, which is written to a file outside the application
+// (an argument holds 128 kB at most, and the account of several options runs to tens of
+// kilobytes) and removed after. It returns the sentence that says git refused, a hook or
+// an identity lost since the first commit, which leaves the options staged and is no
+// error; "" where the commit was made.
+func commitComposed(ctx context.Context, run check.Execer, dir, message string) (refused string, err error) {
+	file, err := os.CreateTemp("", "impulse-new-message-")
+	if err != nil {
+		return "", errors.Wrap(err, "os.CreateTemp()")
+	}
+	if _, err := file.WriteString(message); err != nil {
+		_ = file.Close()
+
+		return "", errors.Wrap(err, "os.File.WriteString()")
+	}
+	if err := file.Close(); err != nil {
+		return "", errors.Wrap(err, "os.File.Close()")
+	}
+	if out, err := run.Run(ctx, dir, nil, gitCommand, "commit", "-q", "-F", file.Name()); err != nil {
+		refused = fmt.Sprintf("git commit failed (%v): %s. The composed options are staged on top of the first commit: commit them yourself.", errors.Cause(err), strings.TrimSpace(string(out)))
+	}
+	if err := os.Remove(file.Name()); err != nil {
+		return "", errors.Wrap(err, "os.Remove()")
+	}
+
+	return refused, nil
 }
 
 // handoffReady is a brief written for the agent, with what launching the agent on it

@@ -340,7 +340,8 @@ func TestNew(t *testing.T) {
 // commands with nothing, bun with its version and an install that writes the root's
 // bun.lock and leaves an empty prettier where the formatter is looked for, and that prettier
 // with one file to format, .prettierrc, which --write formats by appending a newline. git
-// runs for real, with an identity of the test's own and no configuration of the machine's.
+// runs for real, with an identity of the test's own and no configuration of the machine's,
+// but where refuseCommitFile has it refuse a commit whose message is a file.
 // Each command is recorded as its directory's name and its words, the program by its base
 // name.
 type newInstallRun struct {
@@ -348,6 +349,8 @@ type newInstallRun struct {
 	calls []string
 	// unformatted is the .prettierrc the formatting found, before it appended the newline.
 	unformatted []byte
+	// refuseCommitFile has git commit -q -F refuse, as a hook would.
+	refuseCommitFile bool
 }
 
 func (r *newInstallRun) Run(ctx context.Context, dir string, extraEnv []string, name string, args ...string) ([]byte, error) {
@@ -380,6 +383,8 @@ func (r *newInstallRun) Run(ctx context.Context, dir string, extraEnv []string, 
 		r.unformatted = data
 
 		return nil, os.WriteFile(file, append(data, '\n'), 0o600)
+	case name == gitCommand && r.refuseCommitFile && len(args) > 2 && slices.Equal(args[:3], []string{"commit", "-q", "-F"}):
+		return []byte("a hook refused the commit\n"), errors.New("exit status 1")
 	case name == gitCommand:
 		identity := []string{
 			"GIT_AUTHOR_NAME=impulse test", "GIT_AUTHOR_EMAIL=test@example.com",
@@ -496,129 +501,184 @@ func (composedFile) Meaning() string {
 // the output names the option in one line, shows only the checks that failed or warned,
 // what the option left to the agent and the brief written, and ends in one list of next
 // steps, the handoff's first; the check runs with its fixes after the second install; and
-// the option is staged on top of the first commit, the brief beside it.
+// the option is the second commit, whose message is what it changed and left, the tree
+// clean and the brief beside it. Where git refuses that commit, the option stays staged on
+// top of the first, the output says so, the brief says the change is staged, and the list
+// has no step that commits the agent's work.
 func TestNewComposes(t *testing.T) {
 	t.Parallel()
 
-	dir := filepath.Join(t.TempDir(), "app")
-	run := &newInstallRun{}
-	pins, err := frameworkPins(check.Build{Version: "v0.4.0", FromModule: true}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var (
-		given *check.Env
-		// installed counts the installs in the web root when the check ran.
-		installed int
+	const (
+		did     = "pkg/composed.txt holds what the option composed"
+		skipped = "README.md describes the application as it was rendered"
 	)
-	checks := func(_ context.Context, env *check.Env) []check.Result {
-		given = env
-		run.mu.Lock()
-		defer run.mu.Unlock()
-		for _, c := range run.calls {
-			if c == "web bun install" {
-				installed++
-			}
-		}
+	tests := []struct {
+		name string
+		// refuse has git refuse the second commit, as a hook would.
+		refuse bool
+	}{
+		{name: "the option is the second commit, its message what it changed and left"},
+		{name: "a git that refuses the second commit leaves the option staged", refuse: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		return []check.Result{
-			{Name: "options", Status: check.Pass, Summary: "flat layout"},
-			{Name: "tenancy-wired", Status: check.Fail, Summary: "1 problem", Details: []string{"pkg/auth/staff: the tenant is not read"}},
-			{Name: "brand", Status: check.Warn, Summary: "the skeleton's icon", Details: []string{"web/console: logo.png is the skeleton's"}},
-			{Name: "prettier", Status: check.Skip, Summary: "not run"},
-		}
-	}
-	made := &creation{
-		deps: newDeps{run: run, checks: checks},
-		base: &scaffold{
-			dir: dir, modulePath: "example.com/acme/beacon", name: "beacon", authName: "staff",
-			pins: pins, composing: true,
-		},
-		opts:        &composedOptions{authName: "staff", tenancy: true, tenantTable: "Customers"},
-		flags:       &transitionFlags{},
-		transitions: []transition{composedFile{}},
-	}
-	cmd := &cobra.Command{}
-	cmd.SetContext(t.Context())
-	var out, progress strings.Builder
-	cmd.SetOut(&out)
-	cmd.SetErr(&progress)
-	err = made.run(cmd)
-	if m := regexp.MustCompile(`The brief points the agent at (\S+) for the finished shape`).FindStringSubmatch(out.String()); m != nil {
-		t.Cleanup(func() {
-			if err := os.RemoveAll(m[1]); err != nil {
-				t.Error(err)
+			dir := filepath.Join(t.TempDir(), "app")
+			run := &newInstallRun{refuseCommitFile: tt.refuse}
+			pins, err := frameworkPins(check.Build{Version: "v0.4.0", FromModule: true}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var (
+				given *check.Env
+				// installed counts the installs in the web root when the check ran.
+				installed int
+			)
+			checks := func(_ context.Context, env *check.Env) []check.Result {
+				given = env
+				run.mu.Lock()
+				defer run.mu.Unlock()
+				for _, c := range run.calls {
+					if c == "web bun install" {
+						installed++
+					}
+				}
+
+				return []check.Result{
+					{Name: "options", Status: check.Pass, Summary: "flat layout"},
+					{Name: "tenancy-wired", Status: check.Fail, Summary: "1 problem", Details: []string{"pkg/auth/staff: the tenant is not read"}},
+					{Name: "brand", Status: check.Warn, Summary: "the skeleton's icon", Details: []string{"web/console: logo.png is the skeleton's"}},
+					{Name: "prettier", Status: check.Skip, Summary: "not run"},
+				}
+			}
+			made := &creation{
+				deps: newDeps{run: run, checks: checks},
+				base: &scaffold{
+					dir: dir, modulePath: "example.com/acme/beacon", name: "beacon", authName: "staff",
+					pins: pins, composing: true,
+				},
+				opts:        &composedOptions{authName: "staff", tenancy: true, tenantTable: "Customers"},
+				flags:       &transitionFlags{},
+				transitions: []transition{composedFile{}},
+			}
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+			var out, progress strings.Builder
+			cmd.SetOut(&out)
+			cmd.SetErr(&progress)
+			err = made.run(cmd)
+			if m := regexp.MustCompile(`The brief points the agent at (\S+) for the finished shape`).FindStringSubmatch(out.String()); m != nil {
+				t.Cleanup(func() {
+					if err := os.RemoveAll(m[1]); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			if err != nil {
+				t.Fatalf("run() error = %v\n%s", err, out.String())
+			}
+
+			said := out.String()
+			standing := "Committed the composed options as the second commit; its message says what each one changed and why.\n"
+			if tt.refuse {
+				standing = "git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.\n"
+			}
+			for _, want := range []string{
+				"\nComposing on top of the first commit:\n  - tenancy (Customers)\n" + standing,
+				"\nimpulse check, the checks that failed or warned:\n",
+				"FAIL  tenancy-wired  1 problem\n      pkg/auth/staff: the tenant is not read\n",
+				"WARN  brand          the skeleton's icon\n      web/console: logo.png is the skeleton's\n",
+				"\nLeft to the agent:\n  - " + skipped + "\n",
+				"Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s), and 1 listed by the change.\n",
+			} {
+				if !strings.Contains(said, want) {
+					t.Errorf("output lacks %q:\n%s", want, said)
+				}
+			}
+			if !tt.refuse && strings.Contains(said, "The composed options are staged on top of the first commit") {
+				t.Errorf("output says the options are staged, and they were committed:\n%s", said)
+			}
+			for line := range strings.Lines(said) {
+				if strings.HasPrefix(line, "PASS") || strings.HasPrefix(line, "SKIP") {
+					t.Errorf("output holds the line %q: only the checks that failed or warned are printed\n%s", line, said)
+				}
+			}
+			if n := strings.Count(said, "Next steps"); n != 1 {
+				t.Fatalf("output holds %d lists of next steps, want 1:\n%s", n, said)
+			}
+			_, list, _ := strings.Cut(said, "Next steps\n")
+			steps := []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "git add -A && git commit", "cp .envrc.template .envrc && direnv allow", "overmind start"}
+			if tt.refuse {
+				steps = slices.DeleteFunc(steps, func(s string) bool { return s == "git add -A && git commit" })
+				if strings.Contains(list, "git commit") {
+					t.Errorf("the list has a step that commits, and the options were left staged:\n%s", list)
+				}
+			}
+			at := 0
+			for _, step := range steps {
+				i := strings.Index(list[at:], ". "+step+"\n")
+				if i < 0 {
+					t.Fatalf("the list lacks the step %q after the steps before it:\n%s", step, list)
+				}
+				at += i
+			}
+			for line := range strings.Lines(list) {
+				if !strings.HasPrefix(line, "  ") {
+					t.Errorf("the line %q follows the list's last note:\n%s", line, said)
+				}
+			}
+
+			if given == nil || !given.Fix {
+				t.Errorf("the check ran with %+v, want its fixes (Fix: true)", given)
+			}
+			if installed != 2 {
+				t.Errorf("when the check ran, bun install had run %d time(s) in web, want 2: once for the first commit, once over the options as composed", installed)
+			}
+			git := func(args ...string) string {
+				t.Helper()
+
+				out, err := run.Run(t.Context(), dir, nil, gitCommand, args...)
+				if err != nil {
+					t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+				}
+
+				return string(out)
+			}
+			brief, err := os.ReadFile(filepath.Join(dir, handoff.File))
+			if err != nil {
+				t.Fatalf("the brief: %v", err)
+			}
+			if !strings.Contains(string(brief), did) {
+				t.Errorf("the brief lacks the line done %q:\n%s", did, brief)
+			}
+			if tt.refuse {
+				if status := git("status", "--porcelain"); status != "A  pkg/composed.txt\n" {
+					t.Errorf("git status --porcelain = %q, want the option's file staged and nothing else", status)
+				}
+				if count := strings.TrimSpace(git("rev-list", "--count", "HEAD")); count != "1" {
+					t.Errorf("the history holds %s commit(s), want the first alone", count)
+				}
+				if want := "made these changes and staged them:"; !strings.Contains(string(brief), want) {
+					t.Errorf("the brief does not say %q:\n%s", want, brief)
+				}
+
+				return
+			}
+			if status := git("status", "--porcelain"); status != "" {
+				t.Errorf("git status --porcelain = %q, want a clean tree", status)
+			}
+			if count := strings.TrimSpace(git("rev-list", "--count", "HEAD")); count != "2" {
+				t.Errorf("the history holds %s commit(s), want the first and the option's", count)
+			}
+			want := "impulse new: tenancy (Customers)\n\nChanged:\n  - " + did + "\nLeft to the agent:\n  - " + skipped
+			if got := strings.TrimRight(git("log", "-1", "--format=%B"), "\n"); got != want {
+				t.Errorf("the second commit's message mismatch (-want +got):\n%s", cmp.Diff(want, got))
+			}
+			if want := "made these changes and committed them:"; !strings.Contains(string(brief), want) {
+				t.Errorf("the brief does not say %q:\n%s", want, brief)
 			}
 		})
-	}
-	if err != nil {
-		t.Fatalf("run() error = %v\n%s", err, out.String())
-	}
-
-	said := out.String()
-	for _, want := range []string{
-		"\nComposing on top of the first commit:\n  - tenancy (Customers)\nThe composed options are staged on top of the first commit.\n",
-		"\nimpulse check, the checks that failed or warned:\n",
-		"FAIL  tenancy-wired  1 problem\n      pkg/auth/staff: the tenant is not read\n",
-		"WARN  brand          the skeleton's icon\n      web/console: logo.png is the skeleton's\n",
-		"\nLeft to the agent:\n  - README.md describes the application as it was rendered\n",
-		"Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s), and 1 listed by the change.\n",
-	} {
-		if !strings.Contains(said, want) {
-			t.Errorf("output lacks %q:\n%s", want, said)
-		}
-	}
-	for line := range strings.Lines(said) {
-		if strings.HasPrefix(line, "PASS") || strings.HasPrefix(line, "SKIP") {
-			t.Errorf("output holds the line %q: only the checks that failed or warned are printed\n%s", line, said)
-		}
-	}
-	if n := strings.Count(said, "Next steps"); n != 1 {
-		t.Fatalf("output holds %d lists of next steps, want 1:\n%s", n, said)
-	}
-	_, list, _ := strings.Cut(said, "Next steps\n")
-	at := 0
-	for _, step := range []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "cp .envrc.template .envrc && direnv allow", "overmind start"} {
-		i := strings.Index(list[at:], ". "+step+"\n")
-		if i < 0 {
-			t.Fatalf("the list lacks the step %q after the steps before it:\n%s", step, list)
-		}
-		at += i
-	}
-	for line := range strings.Lines(list) {
-		if !strings.HasPrefix(line, "  ") {
-			t.Errorf("the line %q follows the list's last note:\n%s", line, said)
-		}
-	}
-
-	if given == nil || !given.Fix {
-		t.Errorf("the check ran with %+v, want its fixes (Fix: true)", given)
-	}
-	if installed != 2 {
-		t.Errorf("when the check ran, bun install had run %d time(s) in web, want 2: once for the first commit, once over the options as composed", installed)
-	}
-	git := func(args ...string) string {
-		t.Helper()
-
-		out, err := run.Run(t.Context(), dir, nil, gitCommand, args...)
-		if err != nil {
-			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
-		}
-
-		return string(out)
-	}
-	if status := git("status", "--porcelain"); status != "A  pkg/composed.txt\n" {
-		t.Errorf("git status --porcelain = %q, want the option's file staged and nothing else", status)
-	}
-	if count := strings.TrimSpace(git("rev-list", "--count", "HEAD")); count != "1" {
-		t.Errorf("the history holds %s commit(s), want the first alone", count)
-	}
-	brief, err := os.ReadFile(filepath.Join(dir, handoff.File))
-	if err != nil {
-		t.Fatalf("the brief: %v", err)
-	}
-	if want := "pkg/composed.txt holds what the option composed"; !strings.Contains(string(brief), want) {
-		t.Errorf("the brief lacks the line done %q:\n%s", want, brief)
 	}
 }
 

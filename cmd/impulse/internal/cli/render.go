@@ -227,6 +227,10 @@ type composition struct {
 	handoff *handoffReport
 	// verified says the agent was launched and its work verified clean.
 	verified bool
+	// committed says impulse new committed the options as the second commit; refused is
+	// the sentence of a git that refused it, which left them staged.
+	committed bool
+	refused   string
 }
 
 // developmentSignIn is how a development run signs a person in where the application
@@ -297,13 +301,21 @@ func (r *renderReport) writeComposing(w io.Writer) {
 }
 
 // writeComposed writes what composing the options came to, only what needs the
-// developer: where the options stand, a second install that failed, the checks that
-// failed or warned (impulse check lists them all), and either the clean sentence or what
-// the options left to the agent and the brief written for it, then the starting point.
-// What each option changed is the brief's.
+// developer: where the options stand (committed, or staged where git refused), a second
+// install that failed, the checks that failed or warned (impulse check lists them all),
+// and either the clean sentence or what the options left to the agent and the brief
+// written for it, then the starting point. What each option changed is the brief's and
+// the second commit's message.
 func (r *renderReport) writeComposed(w io.Writer) {
 	c := r.composed
-	fmt.Fprintf(w, "The composed options are staged on top of the first commit.\n")
+	switch {
+	case c.committed:
+		fmt.Fprintf(w, "Committed the composed options as the second commit; its message says what each one changed and why.\n")
+	case c.refused != "":
+		fmt.Fprintln(w, c.refused)
+	default:
+		fmt.Fprintf(w, "The composed options are staged on top of the first commit.\n")
+	}
 	for _, failed := range c.installs {
 		fmt.Fprintln(w, failed)
 	}
@@ -318,6 +330,10 @@ func (r *renderReport) writeComposed(w io.Writer) {
 		check.Report(w, shown)
 	}
 	switch {
+	case c.handoff == nil && c.committed && len(c.changes) == 1:
+		fmt.Fprintf(w, "\nThe check is clean: the option is wired.\n")
+	case c.handoff == nil && c.committed:
+		fmt.Fprintf(w, "\nThe check is clean: the %d options are wired.\n", len(c.changes))
 	case c.handoff == nil && len(c.changes) == 1:
 		fmt.Fprintf(w, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
 	case c.handoff == nil:
@@ -341,8 +357,9 @@ func (r *renderReport) writeComposed(w io.Writer) {
 }
 
 // writeSteps writes the ports and the one list of next steps: the steps that finish the
-// creation (the agent on a brief that stands, and its verification) before the steps that
-// run the application, since some shapes do not start until the brief's work is done.
+// creation (the agent on a brief that stands, its verification, and the commit of the
+// agent's work on top of the two impulse new made) before the steps that run the
+// application, since some shapes do not start until the brief's work is done.
 func (r *renderReport) writeSteps(w io.Writer) {
 	list := &stepList{w: w, styled: r.styled}
 	r.writePorts(w, list.bold)
@@ -350,8 +367,20 @@ func (r *renderReport) writeSteps(w io.Writer) {
 	list.heading()
 	next, note := list.next, list.note
 	next("cd %s", r.dir)
-	if c := r.composed; c != nil && c.handoff != nil && !c.verified {
-		c.handoff.steps(list)
+	if c := r.composed; c != nil && c.handoff != nil {
+		switch {
+		case !c.verified:
+			c.handoff.steps(list)
+			if c.committed {
+				next("git add -A && git commit")
+				note("Once the verification is clean: the agent's work is a commit of its own, on top of the two")
+				note("impulse new made.")
+			}
+		case c.committed:
+			next("git add -A && git commit")
+			note("The agent's work verified clean and is in the working tree: review the diff, then commit")
+			note("it on top of the two impulse new made.")
+		}
 	}
 	next("cp .envrc.template .envrc && direnv allow")
 	if len(r.web) > 0 && len(r.installed) == 0 {

@@ -326,8 +326,11 @@ Options can be composed into the creation: `--tenancy` (with `--tenant-table`, d
 being what the base site becomes under `apps/`) run the same transitions `impulse add`
 runs, on the fresh tree in order, tenancy first, the file store after the outlets and the
 sites last, and end in one check and one handoff brief carrying every obligation, so the agent wires the whole shape in one sitting (`--agent` launches it). The
-first commit is the base alone, so the composed options are one reviewable diff on top of
-it; the brief's reference is the `sites` skeleton when sites are composed, `outlets` when
+first commit is the base alone and `new` commits the composed options as the second, so
+they are one reviewable diff on top of it. The second commit's message is the full account
+of what each option changed and why, which the terminal does not print. What the brief
+leaves is the agent's work, which goes in a commit of its own after it; the brief's
+reference is the `sites` skeleton when sites are composed, `outlets` when
 an outlet is, else `tenanted`.
 
 What `new` prints ends in one list of next steps. With composed options it names each
@@ -336,7 +339,7 @@ lists them all), what the options left to the agent, the starting point where `-
 named one, and the list: the agent on the brief and `impulse handoff --verify` first, since
 some shapes do not start until the brief's work is done, then the environment and
 `overmind start`. What each option changed, sentence by sentence, is in the brief under
-"What changed".
+"What changed" and in the second commit's message.
 
 The first auth signs in with a password; a directory method joins it afterwards with
 `impulse add method` (section add auth), registered beside the password method on the

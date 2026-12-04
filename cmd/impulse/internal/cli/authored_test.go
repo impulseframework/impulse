@@ -88,8 +88,9 @@ func (a *authoredApplication) unchanged(t *testing.T, step string) {
 // shape (none for an application that starts as the base does, with a password and no
 // tenants) and what else the start takes (the provider and the organization of Directory
 // roles; the outlets composed into the creation), and one impulse add method for each of
-// the methods, a commit after each as an author checkpoints the work, and holds what the
-// commands left to the application's own formatting and lint and to the brief:
+// the methods; impulse new commits what it composed, and the test commits after each
+// impulse add method as an author checkpoints the work; and holds what the commands left
+// to the application's own formatting and lint and to the brief:
 //
 //   - every Go file is formatted, by gofmt and by the formatters the application's lint
 //     configuration names;
@@ -191,7 +192,18 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 		}
 	}
 	if composed {
-		checkpoint("checkpoint: the application as impulse new composed it")
+		// impulse new committed what it composed as the second commit, and left the brief
+		// in no commit.
+		made.unchanged(t, "impulse new")
+		if count := strings.TrimSpace(must("git", "rev-list", "--count", "HEAD")); count != "2" {
+			t.Errorf("impulse new left %s commit(s), want two: the base and the composed options", count)
+		}
+		if message := must("git", "log", "-1", "--format=%B"); !strings.HasPrefix(message, "impulse new: ") || !strings.Contains(message, "Changed:") {
+			t.Errorf("the second commit's message does not open %q and say what changed:\n%s", "impulse new: ", message)
+		}
+		if out, err := run("git", "ls-files", "--error-unmatch", handoff.File); err == nil {
+			t.Errorf("the brief is in a commit: %s", out)
+		}
 	}
 	made.madeAs = readShape(t, dir)
 	// The application as impulse new made it, before a method is added and while every

@@ -39,6 +39,10 @@ type Change struct {
 	// them. A change with any is handed to the agent even when the check is clean.
 	Left     []string
 	LeftNote string
+	// Committed says the command committed the change itself, as impulse new does with the
+	// options it composes, where every other command leaves its change staged; Text says
+	// which.
+	Committed bool
 }
 
 // Obligations counts what the change itself lists for the agent, outside the checks:
@@ -60,7 +64,11 @@ func (c *Change) skipf(format string, args ...any) {
 // Text renders the change for the brief's "what changed" section.
 func (c *Change) Text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "`%s` made these changes and staged them:\n\n", c.Command)
+	if c.Committed {
+		fmt.Fprintf(&b, "`%s` made these changes and committed them:\n\n", c.Command)
+	} else {
+		fmt.Fprintf(&b, "`%s` made these changes and staged them:\n\n", c.Command)
+	}
 	for _, d := range c.Did {
 		fmt.Fprintf(&b, "- %s\n", d)
 	}

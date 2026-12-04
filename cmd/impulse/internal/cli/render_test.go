@@ -322,14 +322,14 @@ Next steps
 		{
 			name: "composed, a check failed and one warned, a line left to the agent, a starting point and the brief written",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)"},
+				options: []string{"tenancy (Customers)"}, committed: true,
 				start:   &startingPoint{shape: everyTenant, says: []string{"A person can be in several tenants."}},
 				results: results, changes: []*transition_.Change{leftChange}, handoff: brief,
 			}),
 			want: made + `
 Composing on top of the first commit:
   - tenancy (Customers)
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 ` + checked + `
 Left to the agent:
   - README.md describes the application as it was rendered
@@ -345,23 +345,26 @@ Next steps
   3. impulse handoff --verify
      Re-runs the check and compares the generator programs and lint configuration against the index.
      The brief points the agent at /tmp/reference for the finished shape; delete it when done.
-  4. cp .envrc.template .envrc && direnv allow
-  5. overmind start
+  4. git add -A && git commit
+     Once the verification is clean: the agent's work is a commit of its own, on top of the two
+     impulse new made.
+  5. cp .envrc.template .envrc && direnv allow
+  6. overmind start
 ` + running,
 		},
 		{
 			name: "composed and clean, nothing left: no checks, the clean sentence, and no handoff step",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)", "the session outlet partners=partners/api"},
+				options: []string{"tenancy (Customers)", "the session outlet partners=partners/api"}, committed: true,
 				results: []check.Result{pass, skipped}, changes: []*transition_.Change{cleanChange, cleanChange},
 			}),
 			want: made + `
 Composing on top of the first commit:
   - tenancy (Customers)
   - the session outlet partners=partners/api
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 
-The check is clean: the 2 options are wired. Review the diff and open the pull request.
+The check is clean: the 2 options are wired.
 ` + ports + `
 Next steps
   1. cd ../beacon
@@ -372,19 +375,19 @@ Next steps
 		{
 			name: "composed, warnings only and nothing left: the warnings, then the clean sentence",
 			report: composedReport(&composition{
-				options: []string{"the file store"},
+				options: []string{"the file store"}, committed: true,
 				results: []check.Result{pass, warned, skipped}, changes: []*transition_.Change{cleanChange},
 			}),
 			want: made + `
 Composing on top of the first commit:
   - the file store
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 
 impulse check, the checks that failed or warned:
 WARN  brand  1 of 1 browser application(s) still carry the skeleton's icon
       web/console: logo.png is the skeleton's
 
-The check is clean: the option is wired. Review the diff and open the pull request.
+The check is clean: the option is wired.
 ` + ports + `
 Next steps
   1. cd ../beacon
@@ -393,35 +396,38 @@ Next steps
 ` + running,
 		},
 		{
-			name: "composed, the agent launched and its work verified clean: no brief line and no handoff step",
+			name: "composed, the agent launched and its work verified clean: no brief line, and the commit step in the handoff's place",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)"}, launch: true, verified: true,
+				options: []string{"tenancy (Customers)"}, committed: true, launch: true, verified: true,
 				results: results, changes: []*transition_.Change{leftChange}, handoff: brief,
 			}),
 			want: made + `
 Composing on top of the first commit:
   - tenancy (Customers)
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 ` + checked + `
 Left to the agent:
   - README.md describes the application as it was rendered
 ` + ports + `
 Next steps
   1. cd ../beacon
-  2. cp .envrc.template .envrc && direnv allow
-  3. overmind start
+  2. git add -A && git commit
+     The agent's work verified clean and is in the working tree: review the diff, then commit
+     it on top of the two impulse new made.
+  3. cp .envrc.template .envrc && direnv allow
+  4. overmind start
 ` + running,
 		},
 		{
-			name: "composed, the agent launched and its work not verified: the handoff's steps stay",
+			name: "composed, the agent launched and its work not verified: the handoff's steps stay, then the commit step",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)"}, launch: true,
+				options: []string{"tenancy (Customers)"}, committed: true, launch: true,
 				results: results, changes: []*transition_.Change{cleanChange}, handoff: brief,
 			}),
 			want: made + `
 Composing on top of the first commit:
   - tenancy (Customers)
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 ` + checked + ports + `
 Next steps
   1. cd ../beacon
@@ -430,24 +436,27 @@ Next steps
   3. impulse handoff --verify
      Re-runs the check and compares the generator programs and lint configuration against the index.
      The brief points the agent at /tmp/reference for the finished shape; delete it when done.
-  4. cp .envrc.template .envrc && direnv allow
-  5. overmind start
+  4. git add -A && git commit
+     Once the verification is clean: the agent's work is a commit of its own, on top of the two
+     impulse new made.
+  5. cp .envrc.template .envrc && direnv allow
+  6. overmind start
 ` + running,
 		},
 		{
-			name: "composed, a second install that failed: its sentence under the staged line",
+			name: "composed, a second install that failed: its sentence under the committed line",
 			report: composedReport(&composition{
-				options:  []string{"the sites console, portal (the base site becomes console)"},
+				options: []string{"the sites console, portal (the base site becomes console)"}, committed: true,
 				installs: []string{"bun install in apps/portal/web failed (exit status 1): error: lockfile had changes. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix."},
 				results:  []check.Result{pass}, changes: []*transition_.Change{cleanChange},
 			}),
 			want: made + `
 Composing on top of the first commit:
   - the sites console, portal (the base site becomes console)
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 bun install in apps/portal/web failed (exit status 1): error: lockfile had changes. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix.
 
-The check is clean: the option is wired. Review the diff and open the pull request.
+The check is clean: the option is wired.
 ` + ports + `
 Next steps
   1. cd ../beacon
@@ -459,7 +468,7 @@ Next steps
 			name: "composed, styled",
 			report: func() renderReport {
 				r := composedReport(&composition{
-					options: []string{"tenancy (Customers)"},
+					options: []string{"tenancy (Customers)"}, committed: true,
 					results: []check.Result{pass, failed}, changes: []*transition_.Change{cleanChange}, handoff: &handoffReport{results: []check.Result{pass, failed}, agent: agent},
 				})
 				r.styled = true
@@ -469,7 +478,7 @@ Next steps
 			want: made + `
 Composing on top of the first commit:
   - tenancy (Customers)
-The composed options are staged on top of the first commit.
+Committed the composed options as the second commit; its message says what each one changed and why.
 
 impulse check, the checks that failed or warned:
 FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
@@ -485,8 +494,31 @@ Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s)
 				"     Runs the agent on the brief, or read the brief and do the work yourself.\n" +
 				"  \x1b[1m3.\x1b[0m impulse handoff --verify\n" +
 				"     Re-runs the check and compares the generator programs and lint configuration against the index.\n" +
-				"  \x1b[1m4.\x1b[0m cp .envrc.template .envrc && direnv allow\n" +
-				"  \x1b[1m5.\x1b[0m overmind start\n" + running,
+				"  \x1b[1m4.\x1b[0m git add -A && git commit\n" +
+				"     Once the verification is clean: the agent's work is a commit of its own, on top of the two\n" +
+				"     impulse new made.\n" +
+				"  \x1b[1m5.\x1b[0m cp .envrc.template .envrc && direnv allow\n" +
+				"  \x1b[1m6.\x1b[0m overmind start\n" + running,
+		},
+		{
+			name: "composed, git refused the second commit: the refusal where the committed line stands, and the options staged",
+			report: composedReport(&composition{
+				options: []string{"the file store"},
+				refused: "git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.",
+				results: []check.Result{pass}, changes: []*transition_.Change{cleanChange},
+			}),
+			want: made + `
+Composing on top of the first commit:
+  - the file store
+git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.
+
+The check is clean: the option is wired. Review the diff and open the pull request.
+` + ports + `
+Next steps
+  1. cd ../beacon
+  2. cp .envrc.template .envrc && direnv allow
+  3. overmind start
+` + running,
 		},
 	}
 
