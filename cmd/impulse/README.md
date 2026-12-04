@@ -330,6 +330,14 @@ first commit is the base alone, so the composed options are one reviewable diff 
 it; the brief's reference is the `sites` skeleton when sites are composed, `outlets` when
 an outlet is, else `tenanted`.
 
+What `new` prints ends in one list of next steps. With composed options it names each
+option in one line, then prints only the checks that failed or warned (`impulse check`
+lists them all), what the options left to the agent, the starting point where `--shape`
+named one, and the list: the agent on the brief and `impulse handoff --verify` first, since
+some shapes do not start until the brief's work is done, then the environment and
+`overmind start`. What each option changed, sentence by sentence, is in the brief under
+"What changed".
+
 The first auth signs in with a password; a directory method joins it afterwards with
 `impulse add method` (section add auth), registered beside the password method on the
 same Auth, so nothing about the auth's tables moves. Two sign-in shapes have no password

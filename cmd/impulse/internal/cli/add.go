@@ -804,7 +804,8 @@ func meaningOf(t transition, a *app.App) string {
 
 // runTransitions applies the transitions in order, each on the tree the one before it
 // left, then runs the check once, stages everything, and hands what is left to the agent
-// in one brief. impulse new composes its options this way; add runs one.
+// in one brief. add runs one this way; impulse new composes its options from the same
+// parts (composeOptions) and reports them in its own words.
 func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, ts []transition, reference string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -12,12 +13,15 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/spf13/cobra"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 
+	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/ledger"
 	transition_ "github.com/impulseframework/impulse/cmd/impulse/internal/transition"
 )
@@ -461,6 +465,160 @@ func TestNewInstallsAndFormatsBeforeTheFirstCommit(t *testing.T) {
 		if strings.Contains(out.String(), step) {
 			t.Errorf("output holds %q, a step the command did itself:\n%s", step, out.String())
 		}
+	}
+}
+
+// composedFile is an option of the test's own: it writes pkg/composed.txt, says so, and
+// leaves one line to the agent.
+type composedFile struct{}
+
+func (composedFile) Validate(*app.App) error {
+	return nil
+}
+
+func (composedFile) Apply(_ context.Context, a *app.App, _ check.Execer) (*transition_.Change, error) {
+	if err := os.WriteFile(a.Abs("pkg/composed.txt"), []byte("composed\n"), 0o600); err != nil {
+		return nil, err
+	}
+
+	return &transition_.Change{
+		Command: "impulse add composed",
+		Did:     []string{"pkg/composed.txt holds what the option composed"},
+		Skipped: []string{"README.md describes the application as it was rendered"},
+	}, nil
+}
+
+func (composedFile) Meaning() string {
+	return "The composed file stands for an option."
+}
+
+// TestNewComposes makes an application with an option composed on top of its first commit:
+// the output names the option in one line, shows only the checks that failed or warned,
+// what the option left to the agent and the brief written, and ends in one list of next
+// steps, the handoff's first; the check runs with its fixes after the second install; and
+// the option is staged on top of the first commit, the brief beside it.
+func TestNewComposes(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "app")
+	run := &newInstallRun{}
+	pins, err := frameworkPins(check.Build{Version: "v0.4.0", FromModule: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var (
+		given *check.Env
+		// installed counts the installs in the web root when the check ran.
+		installed int
+	)
+	checks := func(_ context.Context, env *check.Env) []check.Result {
+		given = env
+		run.mu.Lock()
+		defer run.mu.Unlock()
+		for _, c := range run.calls {
+			if c == "web bun install" {
+				installed++
+			}
+		}
+
+		return []check.Result{
+			{Name: "options", Status: check.Pass, Summary: "flat layout"},
+			{Name: "tenancy-wired", Status: check.Fail, Summary: "1 problem", Details: []string{"pkg/auth/staff: the tenant is not read"}},
+			{Name: "brand", Status: check.Warn, Summary: "the skeleton's icon", Details: []string{"web/console: logo.png is the skeleton's"}},
+			{Name: "prettier", Status: check.Skip, Summary: "not run"},
+		}
+	}
+	made := &creation{
+		deps: newDeps{run: run, checks: checks},
+		base: &scaffold{
+			dir: dir, modulePath: "example.com/acme/beacon", name: "beacon", authName: "staff",
+			pins: pins, composing: true,
+		},
+		opts:        &composedOptions{authName: "staff", tenancy: true, tenantTable: "Customers"},
+		flags:       &transitionFlags{},
+		transitions: []transition{composedFile{}},
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	var out, progress strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&progress)
+	err = made.run(cmd)
+	if m := regexp.MustCompile(`The brief points the agent at (\S+) for the finished shape`).FindStringSubmatch(out.String()); m != nil {
+		t.Cleanup(func() {
+			if err := os.RemoveAll(m[1]); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatalf("run() error = %v\n%s", err, out.String())
+	}
+
+	said := out.String()
+	for _, want := range []string{
+		"\nComposing on top of the first commit:\n  - tenancy (Customers)\nThe composed options are staged on top of the first commit.\n",
+		"\nimpulse check, the checks that failed or warned:\n",
+		"FAIL  tenancy-wired  1 problem\n      pkg/auth/staff: the tenant is not read\n",
+		"WARN  brand          the skeleton's icon\n      web/console: logo.png is the skeleton's\n",
+		"\nLeft to the agent:\n  - README.md describes the application as it was rendered\n",
+		"Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s), and 1 listed by the change.\n",
+	} {
+		if !strings.Contains(said, want) {
+			t.Errorf("output lacks %q:\n%s", want, said)
+		}
+	}
+	for line := range strings.Lines(said) {
+		if strings.HasPrefix(line, "PASS") || strings.HasPrefix(line, "SKIP") {
+			t.Errorf("output holds the line %q: only the checks that failed or warned are printed\n%s", line, said)
+		}
+	}
+	if n := strings.Count(said, "Next steps"); n != 1 {
+		t.Fatalf("output holds %d lists of next steps, want 1:\n%s", n, said)
+	}
+	_, list, _ := strings.Cut(said, "Next steps\n")
+	at := 0
+	for _, step := range []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "cp .envrc.template .envrc && direnv allow", "overmind start"} {
+		i := strings.Index(list[at:], ". "+step+"\n")
+		if i < 0 {
+			t.Fatalf("the list lacks the step %q after the steps before it:\n%s", step, list)
+		}
+		at += i
+	}
+	for line := range strings.Lines(list) {
+		if !strings.HasPrefix(line, "  ") {
+			t.Errorf("the line %q follows the list's last note:\n%s", line, said)
+		}
+	}
+
+	if given == nil || !given.Fix {
+		t.Errorf("the check ran with %+v, want its fixes (Fix: true)", given)
+	}
+	if installed != 2 {
+		t.Errorf("when the check ran, bun install had run %d time(s) in web, want 2: once for the first commit, once over the options as composed", installed)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+
+		out, err := run.Run(t.Context(), dir, nil, gitCommand, args...)
+		if err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+
+		return string(out)
+	}
+	if status := git("status", "--porcelain"); status != "A  pkg/composed.txt\n" {
+		t.Errorf("git status --porcelain = %q, want the option's file staged and nothing else", status)
+	}
+	if count := strings.TrimSpace(git("rev-list", "--count", "HEAD")); count != "1" {
+		t.Errorf("the history holds %s commit(s), want the first alone", count)
+	}
+	brief, err := os.ReadFile(filepath.Join(dir, handoff.File))
+	if err != nil {
+		t.Fatalf("the brief: %v", err)
+	}
+	if want := "pkg/composed.txt holds what the option composed"; !strings.Contains(string(brief), want) {
+		t.Errorf("the brief lacks the line done %q:\n%s", want, brief)
 	}
 }
 

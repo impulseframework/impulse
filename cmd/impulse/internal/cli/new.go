@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -61,12 +62,14 @@ func (nf *newFlags) bind(cmd *cobra.Command) {
 }
 
 // newDeps are what impulse new reads besides its flags: the running impulse's build, whose
-// version the new application's go.mod pins as its impulse tool, and the runner of the go
-// command that resolves that pin through the module proxy. newNew passes the real ones;
-// tests pass fakes.
+// version the new application's go.mod pins as its impulse tool; the runner of the commands
+// it runs (the go command that resolves that pin through the module proxy, bun, git, and
+// what the composed options and the check run); and the checks the composed options end
+// in. newNew passes the real ones; tests pass fakes.
 type newDeps struct {
-	build func() check.Build
-	run   check.Execer
+	build  func() check.Build
+	run    check.Execer
+	checks func(ctx context.Context, env *check.Env) []check.Result
 }
 
 // newLong is the help text of impulse new, which names the shapes its --shape takes.
@@ -179,7 +182,7 @@ checkout, a line that is not for committing.`
 }
 
 func newNew() *cobra.Command {
-	return newNewWith(newDeps{build: check.RunningBuild, run: check.OSExec{}})
+	return newNewWith(newDeps{build: check.RunningBuild, run: check.OSExec{}, checks: runAllChecks})
 }
 
 func newNewWith(d newDeps) *cobra.Command {
@@ -231,25 +234,67 @@ func newNewWith(d newDeps) *cobra.Command {
 				nf.transition.start = nf.opts.startingPoint(start)
 			}
 
-			dir := args[0]
-			base := scaffold{
-				dir: dir, modulePath: nf.modulePath, name: appName, authName: nf.authName, devRoot: nf.devRoot,
-				pins: pins, skipGit: nf.skipGit, composing: len(transitions) > 0,
-				signIn: nf.opts.developmentSignIn(start),
-			}
-			if err := renderBase(cmd, d.run, &base); err != nil {
-				return err
-			}
-			if len(transitions) == 0 {
-				return nil
+			made := &creation{
+				deps: d,
+				base: &scaffold{
+					dir: args[0], modulePath: nf.modulePath, name: appName, authName: nf.authName, devRoot: nf.devRoot,
+					pins: pins, skipGit: nf.skipGit, composing: len(transitions) > 0,
+					signIn: nf.opts.developmentSignIn(start),
+				},
+				opts: &nf.opts, flags: &nf.transition, transitions: transitions,
 			}
 
-			return composeOptions(cmd, &nf.transition, dir, &nf.opts, transitions)
+			return made.run(cmd)
 		},
 	}
 	nf.bind(cmd)
 
 	return cmd
+}
+
+// creation is impulse new once its flags are settled: the base to render, the options to
+// compose on top of its first commit with the handoff's flags, and what it runs them with.
+type creation struct {
+	deps        newDeps
+	base        *scaffold
+	opts        *composedOptions
+	flags       *transitionFlags
+	transitions []transition
+}
+
+// run renders the base, composes the options on top of it, and says what it made and what
+// is next, the one list of next steps last. The ports and the browser apps the list names
+// are read from the tree as the options left it. With --agent the agent is launched on
+// the brief after the report has said what was composed; an unclean verification is
+// returned after the list, so the command still exits 1.
+func (c *creation) run(cmd *cobra.Command) error {
+	out := cmd.OutOrStdout()
+	report, err := renderBase(cmd, c.deps.run, c.base)
+	if err != nil {
+		return err
+	}
+	report.writeMade(out)
+	var launched error
+	if len(c.transitions) > 0 {
+		report.composed = &composition{options: c.opts.parts(), start: c.flags.start, launch: c.flags.agent}
+		report.writeComposing(out)
+		ready, err := composeOptions(cmd, c.deps, c.flags, c.base.dir, c.opts, c.transitions, report)
+		if err != nil {
+			return err
+		}
+		report.writeComposed(out)
+		if ready != nil && c.flags.agent {
+			launched = launchHandoff(cmd.Context(), out, c.base.dir, ready.env, ready.repo, ready.brief, report.composed.handoff)
+			report.composed.verified = launched == nil
+		}
+	}
+	report.port, report.emulator, report.firestore = templatePorts(c.base.dir)
+	if report.web, err = webWorkspaces(c.base.dir); err != nil {
+		return err
+	}
+	report.writeSteps(out)
+
+	return launched
 }
 
 // scaffold is the base rendering impulse new makes: where, under which module path and
@@ -269,58 +314,50 @@ type scaffold struct {
 // renderBase renders the base skeleton with its first auth, resolves its framework pin,
 // regenerates it where the auth has another name than the skeleton's (regenerateRenamed),
 // installs the browser packages and formats the browser files (installWeb), makes the
-// first commit unless told not to, and writes the report. With options to compose, the
-// commit is required, since the transitions build on it. The install needs bun, so a
-// rendering that installs asks for it before it writes anything.
-func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) error {
+// first commit unless told not to, and returns the report of what it made, which it does
+// not write: the ports and the browser apps are read once the options are composed. With
+// options to compose, the commit is required, since the transitions build on it. The
+// install needs bun, so a rendering that installs asks for it before it writes anything.
+func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) (*renderReport, error) {
 	if s.devRoot == "" {
 		if out, err := run.Run(cmd.Context(), "", nil, bunCommand, "--version"); err != nil {
-			return errors.Newf("bun could not run (bun --version: %s): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written", lastLine(append(out, []byte(err.Error())...)))
+			return nil, errors.Newf("bun could not run (bun --version: %s): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written", lastLine(append(out, []byte(err.Error())...)))
 		}
 	}
 	got, err := skeleton.Render(&skeleton.Options{Candidate: skeleton.Base, Dir: s.dir, ModulePath: s.modulePath, Name: s.name, DevRoot: s.devRoot, Auth: s.authName, Version: s.pins.version, WebVersion: s.pins.web})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := settlePin(cmd.Context(), run, s.dir, s.pins); err != nil {
-		return err
+		return nil, err
 	}
 	if err := regenerateRenamed(cmd.Context(), run, s); err != nil {
-		return err
+		return nil, err
 	}
 	// The owned files are written from the code before the first commit, so the
 	// application owns them from its first commit; the base's committed workflow equals
 	// the rendering, and a composed option that changes the workspaces rewrites it.
 	if err := writeOwned(s.dir); err != nil {
-		return err
+		return nil, err
 	}
 	installed, formatted, err := installWeb(cmd.Context(), run, s)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	gitNote, committed := "", false
 	if !s.skipGit {
 		gitNote, committed = initRepo(cmd.Context(), run, s.dir, s.modulePath, s.authName)
 	}
 	if s.composing && !committed {
-		return errors.Newf("the base was rendered but not committed (%s), so the options were not added; commit it and add them with impulse add", gitNote)
+		return nil, errors.Newf("the base was rendered but not committed (%s), so the options were not added; commit it and add them with impulse add", gitNote)
 	}
 
-	port, emulator, firestore := templatePorts(s.dir)
-	web, err := webWorkspaces(s.dir)
-	if err != nil {
-		return err
-	}
-	report := renderReport{
+	return &renderReport{
 		headline: fmt.Sprintf("Created %s at %s with the %s auth (%d files).", s.modulePath, s.dir, s.authName, got.Files),
 		gitNote:  gitNote, options: !s.composing, pin: s.pins.resolved(),
 		candidate: skeleton.Base, dir: s.dir, modulePath: s.modulePath, name: s.name, devRoot: s.devRoot,
-		rendered: got, port: port, emulator: emulator, firestore: firestore, web: web,
-		installed: installed, formatted: formatted, signIn: s.signIn, styled: isTerminal(cmd.OutOrStdout()),
-	}
-	report.write(cmd.OutOrStdout())
-
-	return nil
+		rendered: got, installed: installed, formatted: formatted, signIn: s.signIn, styled: isTerminal(cmd.OutOrStdout()),
+	}, nil
 }
 
 // installWeb installs the browser packages in each web root of the rendered application
@@ -341,13 +378,10 @@ func installWeb(ctx context.Context, run check.Execer, s *scaffold) (installed [
 	if err != nil {
 		return nil, false, err
 	}
-	for _, w := range a.WebApps {
-		installed = append(installed, w.Dir)
-	}
+	installed = webRootDirs(a)
 	if len(installed) == 0 {
 		return nil, false, nil
 	}
-	sort.Strings(installed)
 	for _, dir := range installed {
 		if out, err := run.Run(ctx, a.Abs(dir), nil, bunCommand, "install"); err != nil {
 			return nil, false, errors.Newf("bun install in %s could not install the browser packages (%v), and a new application is committed with the bun.lock the install writes. %s is rendered but not committed: fix the cause, remove it and run again:\n%s", dir, errors.Cause(err), s.dir, strings.TrimSpace(string(out)))
@@ -366,6 +400,17 @@ func installWeb(ctx context.Context, run check.Execer, s *scaffold) (installed [
 	default:
 		return installed, false, nil
 	}
+}
+
+// webRootDirs lists the application's web roots, relative to its root, in order.
+func webRootDirs(a *app.App) []string {
+	dirs := make([]string, 0, len(a.WebApps))
+	for _, w := range a.WebApps {
+		dirs = append(dirs, w.Dir)
+	}
+	sort.Strings(dirs)
+
+	return dirs
 }
 
 // goModFile is the module file at an application's root.
@@ -474,20 +519,79 @@ func writeOwned(dir string) error {
 }
 
 // composeOptions runs the composed options' transitions on the fresh tree: the same ones
-// add would run one at a time, in order, ending in one check and one brief.
-func composeOptions(cmd *cobra.Command, f *transitionFlags, dir string, opts *composedOptions, transitions []transition) error {
-	fmt.Fprintf(cmd.OutOrStdout(), "\nAdding %s.\n\n", opts.describe())
+// add would run one at a time, in order, ending in one check and one brief. Where the
+// tool installed the base, the browser packages are installed again in every web root of
+// the tree as composed before the check, whose fixes then format what the options wrote
+// (a root an option added has no packages until then). It prints nothing: what happened
+// goes into the report's composition (report.composed), for writeComposed. It returns
+// what launching the agent on the brief needs, nil where no brief was written because the
+// check is clean and the changes listed nothing.
+func composeOptions(cmd *cobra.Command, d newDeps, f *transitionFlags, dir string, opts *composedOptions, transitions []transition, report *renderReport) (*handoffReady, error) {
+	ctx := cmd.Context()
 	f.appDir = dir
 	a, err := app.Discover(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	repo := handoff.For(a, check.OSExec{})
-	if err := repo.Check(cmd.Context()); err != nil {
-		return err
+	repo := handoff.For(a, d.run)
+	if err := repo.Check(ctx); err != nil {
+		return nil, err
+	}
+	runner := &transitionRunner{exec: d.run, checks: d.checks}
+	run, err := runner.apply(ctx, f, transitions, io.Discard)
+	if err != nil {
+		return nil, err
+	}
+	composed := report.composed
+	if len(report.installed) > 0 {
+		if composed.installs, err = reinstallWeb(ctx, d.run, dir); err != nil {
+			return nil, err
+		}
+	}
+	if err := runner.settle(ctx, f, repo, run, io.Discard, cmd.ErrOrStderr()); err != nil {
+		return nil, err
+	}
+	composed.results, composed.changes = run.results, run.changes
+	if !check.Failed(run.results) && run.left == 0 {
+		return nil, nil
+	}
+	brief, ag, err := run.brief(f, opts.reference(), cmd.ErrOrStderr())
+	if err != nil {
+		return nil, err
+	}
+	if err := writeBrief(run.a, brief); err != nil {
+		return nil, err
+	}
+	composed.handoff = &handoffReport{results: brief.Results, left: brief.Left, agent: ag, reference: brief.Reference, styled: report.styled}
+
+	return &handoffReady{env: run.env, repo: repo, brief: brief}, nil
+}
+
+// handoffReady is a brief written for the agent, with what launching the agent on it
+// needs: the environment its work is checked in and the repository it is compared with.
+type handoffReady struct {
+	env   *check.Env
+	repo  handoff.Repo
+	brief *handoff.Brief
+}
+
+// reinstallWeb installs the browser packages again in every web root of the application
+// the options left at dir, so the check's fixes format what the options wrote, in a root
+// the base had and in one an option added. An install that fails stops nothing: its
+// sentence is returned for the report, and the check says that root was not formatted.
+func reinstallWeb(ctx context.Context, run check.Execer, dir string) ([]string, error) {
+	a, err := app.Discover(dir)
+	if err != nil {
+		return nil, err
+	}
+	var failed []string
+	for _, root := range webRootDirs(a) {
+		if out, err := run.Run(ctx, a.Abs(root), nil, bunCommand, "install"); err != nil {
+			failed = append(failed, fmt.Sprintf("bun install in %s failed (%v): %s. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix.", root, errors.Cause(err), lastLine(out)))
+		}
 	}
 
-	return runTransitions(cmd, f, repo, transitions, opts.reference())
+	return failed, nil
 }
 
 // composedOptions are the options impulse new composes into the creation.
@@ -767,8 +871,13 @@ func (o *composedOptions) transitions() ([]transition, error) {
 	return ts, nil
 }
 
-// describe names the composed options for the report.
+// describe names the composed options in one line.
 func (o *composedOptions) describe() string {
+	return strings.Join(o.parts(), ", ")
+}
+
+// parts names each composed option, in the order they are composed.
+func (o *composedOptions) parts() []string {
 	var parts []string
 	if o.directory != nil {
 		kinds := make([]string, 0, len(o.directory.Methods))
@@ -800,7 +909,7 @@ func (o *composedOptions) describe() string {
 		parts = append(parts, "the sites "+strings.Join(o.sites, ", ")+" (the base site becomes "+o.sites[0]+")")
 	}
 
-	return strings.Join(parts, ", ")
+	return parts
 }
 
 // reference picks the finished application the brief points the agent at: the one with

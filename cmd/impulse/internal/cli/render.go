@@ -15,9 +15,11 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/ledger"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	transition_ "github.com/impulseframework/impulse/cmd/impulse/internal/transition"
 )
 
 func newRender() *cobra.Command {
@@ -163,9 +165,13 @@ func templatePorts(dir string) (port, emulator, firestore string) {
 	return port, emulator, firestore
 }
 
-// renderReport is what the render command tells the user: what it did in a few lines,
-// then the numbered steps to a running application. The steps are the part a reader
-// acts on, so they carry the emphasis when the output is a terminal.
+// renderReport is what the render command and impulse new tell the user: what was made
+// in a few lines, what impulse new composed on top of it, and then the numbered steps to a
+// running application. The steps are the part a reader acts on, so they carry the emphasis
+// when the output is a terminal, and they are the last thing written. Every line either
+// command prints after its flags are settled is written by the four methods below
+// (writeMade, writeComposing, writeComposed, writeSteps), so the form of the output lives
+// here and its test is TestRenderReport.
 type renderReport struct {
 	// headline replaces the "Rendered ..." line when set (impulse new); gitNote reports
 	// the first commit; options adds the step that names the options to add next.
@@ -190,12 +196,37 @@ type renderReport struct {
 	// the install brought; impulse new does both, and the developer form neither.
 	installed []string
 	formatted bool
+	// composed is what impulse new composed on top of the first commit; nil where it
+	// composed nothing.
+	composed *composition
 	// signIn is how a development run signs a person in where the application starts
 	// with no password sign-in; nil for an application whose development login is the
 	// base's, admin with a password.
 	signIn *developmentSignIn
 	// styled turns on ANSI bold for the heading and step numbers.
 	styled bool
+}
+
+// composition is what impulse new's composed options came to, as the report says it.
+type composition struct {
+	// options names each composed option, one line each.
+	options []string
+	// start is the starting point the command was given with --shape, nil without one.
+	start *startingPoint
+	// launch says the agent is launched on the brief once the report has said what was
+	// composed (--agent).
+	launch bool
+	// installs are the sentences of a second install that failed in a web root.
+	installs []string
+	// results are the check's, run once over the options as composed.
+	results []check.Result
+	// changes are the options' changes, for what each left to the agent.
+	changes []*transition_.Change
+	// handoff is the report of the brief written for the agent; nil where the check was
+	// clean and the changes listed nothing, so no brief was written.
+	handoff *handoffReport
+	// verified says the agent was launched and its work verified clean.
+	verified bool
 }
 
 // developmentSignIn is how a development run signs a person in where the application
@@ -221,8 +252,16 @@ type webProject struct {
 	Path string
 }
 
+// write writes the report of a rendering that composed nothing: what was made, then the
+// ports and the steps.
 func (r *renderReport) write(w io.Writer) {
-	list := &stepList{w: w, styled: r.styled}
+	r.writeMade(w)
+	r.writeSteps(w)
+}
+
+// writeMade writes what was made: the application, its name, its pin, the install and
+// the formatting the tool did, the first commit, and the checkout it builds against.
+func (r *renderReport) writeMade(w io.Writer) {
 	if r.headline != "" {
 		fmt.Fprintln(w, r.headline)
 	} else {
@@ -246,11 +285,74 @@ func (r *renderReport) write(w io.Writer) {
 	if r.rendered.Replace != "" {
 		fmt.Fprintf(w, "go.mod replaces the framework module with the checkout at %s, so the application builds against it; that line is not for committing.\n", r.rendered.Replace)
 	}
+}
+
+// writeComposing writes the options impulse new composes on top of the first commit, one
+// line each, before it composes them.
+func (r *renderReport) writeComposing(w io.Writer) {
+	fmt.Fprintf(w, "\nComposing on top of the first commit:\n")
+	for _, option := range r.composed.options {
+		fmt.Fprintf(w, "  - %s\n", option)
+	}
+}
+
+// writeComposed writes what composing the options came to, only what needs the
+// developer: where the options stand, a second install that failed, the checks that
+// failed or warned (impulse check lists them all), and either the clean sentence or what
+// the options left to the agent and the brief written for it, then the starting point.
+// What each option changed is the brief's.
+func (r *renderReport) writeComposed(w io.Writer) {
+	c := r.composed
+	fmt.Fprintf(w, "The composed options are staged on top of the first commit.\n")
+	for _, failed := range c.installs {
+		fmt.Fprintln(w, failed)
+	}
+	var shown []check.Result
+	for _, res := range c.results {
+		if res.Status == check.Fail || res.Status == check.Warn {
+			shown = append(shown, res)
+		}
+	}
+	if len(shown) > 0 {
+		fmt.Fprintf(w, "\nimpulse check, the checks that failed or warned:\n")
+		check.Report(w, shown)
+	}
+	switch {
+	case c.handoff == nil && len(c.changes) == 1:
+		fmt.Fprintf(w, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
+	case c.handoff == nil:
+		fmt.Fprintf(w, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", len(c.changes))
+	default:
+		var left strings.Builder
+		for _, change := range c.changes {
+			writeLeft(&left, change)
+		}
+		if !c.launch {
+			fmt.Fprintf(&left, "Wrote the brief to %s: %s.\n", handoff.File, c.handoff.obligations())
+		}
+		if left.Len() > 0 {
+			fmt.Fprintf(w, "\n%s", left.String())
+		}
+	}
+	if c.start != nil {
+		fmt.Fprintln(w)
+		c.start.writeLines(w)
+	}
+}
+
+// writeSteps writes the ports and the one list of next steps: the steps that finish the
+// creation (the agent on a brief that stands, and its verification) before the steps that
+// run the application, since some shapes do not start until the brief's work is done.
+func (r *renderReport) writeSteps(w io.Writer) {
+	list := &stepList{w: w, styled: r.styled}
 	r.writePorts(w, list.bold)
 
 	list.heading()
 	next, note := list.next, list.note
 	next("cd %s", r.dir)
+	if c := r.composed; c != nil && c.handoff != nil && !c.verified {
+		c.handoff.steps(list)
+	}
 	next("cp .envrc.template .envrc && direnv allow")
 	if len(r.web) > 0 && len(r.installed) == 0 {
 		r.installSteps(next, note)

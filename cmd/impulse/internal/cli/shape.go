@@ -23,13 +23,19 @@ type startingPoint struct {
 	says  []string
 }
 
-// write prints the starting point after the change it rode on.
+// write prints the starting point after the change it rode on, and an empty line after it.
 func (s *startingPoint) write(w io.Writer) {
+	s.writeLines(w)
+	fmt.Fprintln(w)
+}
+
+// writeLines prints the starting point: the shape, then what it filled in and what is
+// still to choose, one line each.
+func (s *startingPoint) writeLines(w io.Writer) {
 	fmt.Fprintf(w, "Starting point: %s.\n", s.shape)
 	for _, line := range s.says {
 		fmt.Fprintf(w, "  - %s\n", line)
 	}
-	fmt.Fprintln(w)
 }
 
 // bindShape gives a command its --shape flag, naming the shapes it offers and what a
