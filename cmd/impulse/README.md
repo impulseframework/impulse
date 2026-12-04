@@ -1588,7 +1588,10 @@ function that opens the first: with the settings the application has one of as t
 auth's opening writes them, a mail recorder of its own and its links to its outlet's
 login page, and with none of the first auth's directory registrations, so the suites
 serve the added auth's outlet as the application does. A configurer that holds no auth
-(the authorization harness, `test/authz`) answers none. A harness the command cannot
+(the authorization harness, `test/authz`) answers none, and builds the added auth's
+identity client as it builds the first auth's; a site `add site` laid in has no such
+builder, so its harness takes one from the application's harness that has, with the
+stand-in for the session manager it uses. A harness the command cannot
 read (one that opens the first auth otherwise, or builds the App over an auth handed to
 a function) is left answering none, and a Skipped line says what its suites need.
 The App holds the auth's session

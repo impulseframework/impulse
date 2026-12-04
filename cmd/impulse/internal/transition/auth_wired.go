@@ -735,6 +735,10 @@ func (w *authWiring) answerInHarnesses(a *app.App, ch *Change) error {
 	if w.identityPath != "" {
 		accessors += " and " + pascal + "Identity()"
 	}
+	donor, err := w.identityDonor(a, harnesses)
+	if err != nil {
+		return err
+	}
 	var answered []string
 	for i := range harnesses {
 		h := &harnesses[i]
@@ -763,8 +767,15 @@ func (w *authWiring) answerInHarnesses(a *app.App, ch *Change) error {
 				return err
 			}
 		}
+		// A configurer that holds no auth may build the identity client as another
+		// harness builds the first auth's; one that holds an auth is not given a builder.
+		var built *donation
 		if !opened {
-			if err := w.answerNone(h, e); err != nil {
+			from := donor
+			if held != "" {
+				from = nil
+			}
+			if built, err = w.answerNone(h, e, from); err != nil {
 				return err
 			}
 		}
@@ -780,8 +791,13 @@ func (w *authWiring) answerInHarnesses(a *app.App, ch *Change) error {
 			ch.didf("%s: the harness opens the %s auth beside the %s auth, over the same database and with its own settings (its mail goes to a recorder of its own, %sSent%s), and %s answers %s from it, so the suites serve the %s outlet's session group as the application does", h.file, name, w.src.Name, name, links, h.typeName, accessors, w.au.Outlet)
 		case held != "":
 			ch.skipf("%[1]s (%[2]s): the configurer holds the %[3]s auth, and the command does not read how the harness opens it: it reads a function that opens the auth with %[3]s.New(..., &%[3]s.Settings{...}) and then builds the App from a %[2]s literal, where every function that builds the App from one does so. It opened no %[4]s auth there and the configurer answers none. The router asks the App for the %[5]s outlet's session handlers as it mounts the outlet, so the suites there that build the router stop with a nil pointer until the harness opens the %[4]s auth as the %[3]s auth is opened, with its own Mail and MailLoginURL, and answers %[6]s from it", h.file, h.typeName, w.src.Name, name, w.au.Outlet, accessors)
+		case built != nil && built.from != "":
+			ch.didf("%s (%s): answers %s() with none, and builds the %s auth's identity client as %s builds the %s auth's, over the scripted engine (%s copied with it), so the authorization matrix drives the routes of the %s auth's generated management", h.file, h.typeName, pascal, name, built.from, w.src.Name, joinAnd(built.types), name)
 		default:
 			answered = append(answered, fmt.Sprintf("%s (%s)", h.file, h.typeName))
+			if built != nil && built.unserved {
+				ch.skipf("%s (%s): answers no identity client for the %s auth: no test configurer of the application builds one without an auth for the command to copy. A route of the %s auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (%sidentity.NewClient over the suite's engine and a stand-in for the session manager)", h.file, h.typeName, name, name, name)
+			}
 		}
 		e.report(ch)
 	}
@@ -826,17 +842,38 @@ func (w *authWiring) ofAnotherSite(a *app.App, rel string, src []byte) (bool, er
 	return false, nil
 }
 
+// donation is how answerNone built the added auth's identity client: from the file of
+// another test configurer (from, with the types copied with it), or not at all where the
+// program generates the auth's management and no harness builds one to copy (unserved).
+type donation struct {
+	from     string
+	types    []string
+	unserved bool
+}
+
 // answerNone gives a test configurer the two accessors where its harness opens no added
 // auth: the auth is nil, and the identity client is built as the harness builds the
 // first auth's where it builds one without an auth, and is nil where the harness reads
-// it from an auth.
-func (w *authWiring) answerNone(h *harness, e *sourceEdit) error {
+// it from an auth. A configurer whose own file builds none, as the harness of a site
+// impulse add site laid in, builds it as the donor's file builds the first auth's, where
+// the copy holds (copyBuilder).
+func (w *authWiring) answerNone(h *harness, e *sourceEdit, donor *harnessSource) (*donation, error) {
 	name, pascal := w.au.Name, w.au.Pascal()
-	built := regexp.MustCompile(`(?s)\nfunc \(` + regexp.QuoteMeta(h.receiver) + `\) ` + w.src.Pascal + `Identity\(\) [^\n]*\{\n.*?\n\}\n`).Find(e.src)
-	copied := w.identityPath != "" && bytes.Contains(built, []byte("NewClient("))
+	copied := w.identityPath != "" && bytes.Contains(w.identityBuilder(h, e.src), []byte("NewClient("))
 	if copied {
 		if err := e.apply(app.CopyMethod(h.file, e.src, h.typeName, w.src.Pascal+"Identity", w.renamed)); err != nil {
-			return err
+			return nil, err
+		}
+	}
+	var built *donation
+	if w.identityPath != "" && !copied {
+		types, ok, err := w.copyBuilder(h, e, donor)
+		if err != nil {
+			return nil, err
+		}
+		built = &donation{unserved: !ok}
+		if ok {
+			copied, built.from, built.types = true, donor.h.file, types
 		}
 	}
 	text := strings.TrimRight(string(e.src), "\n") + fmt.Sprintf("\n\n// %[1]s answers no %[2]s auth: the harness opens none. The router asks the App for the\n// %[3]s outlet's session handlers as it mounts the outlet, so a suite that builds the\n// router needs the harness to open the %[2]s auth and answer it here.\nfunc (%[4]s) %[1]s() *%[2]s.Auth {\n\treturn nil\n}\n", pascal, name, w.au.Outlet, h.receiver)
@@ -844,13 +881,270 @@ func (w *authWiring) answerNone(h *harness, e *sourceEdit) error {
 		text += fmt.Sprintf("\n// %[1]sIdentity answers no identity client: the harness opens no %[2]s auth to build one.\nfunc (%[3]s) %[1]sIdentity() *%[2]sidentity.Client {\n\treturn nil\n}\n", pascal, name, h.receiver)
 	}
 	if err := e.apply(app.AddImport(h.file, []byte(text), w.authPath)); err != nil {
-		return err
+		return nil, err
 	}
 	if w.identityPath == "" {
-		return nil
+		return built, nil
 	}
 
-	return e.apply(app.AddImport(h.file, e.src, w.identityPath))
+	return built, e.apply(app.AddImport(h.file, e.src, w.identityPath))
+}
+
+// identityBuilder is the configurer's method that builds the first auth's identity client
+// in the file, as its text, or nil where the file declares none.
+func (w *authWiring) identityBuilder(h *harness, src []byte) []byte {
+	return regexp.MustCompile(`(?s)\nfunc \(` + regexp.QuoteMeta(h.receiver) + `\) ` + w.src.Pascal + `Identity\(\) [^\n]*\{\n.*?\n\}\n`).Find(src)
+}
+
+// harnessSource is a test configurer with its file's source.
+type harnessSource struct {
+	h   harness
+	src []byte
+}
+
+// identityDonor is the first test configurer, in harnessFiles' order, whose file builds
+// the first auth's identity client without an auth (a <Src>Identity method that calls
+// NewClient), nil where none does or the program generates no management of the added
+// auth.
+func (w *authWiring) identityDonor(a *app.App, harnesses []harness) (*harnessSource, error) {
+	if w.identityPath == "" {
+		return nil, nil
+	}
+	for i := range harnesses {
+		src, _, err := readFile(a, harnesses[i].file)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Contains(w.identityBuilder(&harnesses[i], src), []byte("NewClient(")) {
+			return &harnessSource{h: harnesses[i], src: src}, nil
+		}
+	}
+
+	return nil, nil
+}
+
+// copyBuilder copies the donor's builder of the first auth's identity client into the
+// configurer's file, after its last declaration, for the added auth: every type of the
+// donor's file the builder names and the file does not declare, with its doc comment and
+// its methods, in the donor's order and unchanged; the builder, renamed as renamed renders
+// it; and the imports of the donor's file they use that the file lacks, under the donor's
+// names. ok is false, and nothing is written, where there is no donor, the donor's
+// receiver is not written as this configurer's, a name of the donor's file they use is
+// neither copied nor declared in the file, or an import would take a name the file gives
+// another path.
+func (w *authWiring) copyBuilder(h *harness, e *sourceEdit, donor *harnessSource) (types []string, ok bool, err error) {
+	if donor == nil || donor.h.receiver != h.receiver {
+		return nil, false, nil
+	}
+	fset := token.NewFileSet()
+	df, err := parser.ParseFile(fset, donor.h.file, donor.src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, false, errors.Wrap(err, "parser.ParseFile()")
+	}
+	own, err := parser.ParseFile(token.NewFileSet(), h.file, e.src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, false, errors.Wrap(err, "parser.ParseFile()")
+	}
+	declared, ownDeclared := packageNames(df), packageNames(own)
+	var builder *ast.FuncDecl
+	for _, d := range df.Decls {
+		if fd, isFunc := d.(*ast.FuncDecl); isFunc && fd.Name.Name == w.src.Pascal+"Identity" && receiverType(fd) == donor.h.typeName {
+			builder = fd
+		}
+	}
+	if builder == nil {
+		return nil, false, nil
+	}
+	named := identifiers(builder.Body)
+	for _, d := range df.Decls {
+		gd, isGen := d.(*ast.GenDecl)
+		if !isGen || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if ts := spec.(*ast.TypeSpec); named[ts.Name.Name] && !ownDeclared[ts.Name.Name] {
+				if len(gd.Specs) != 1 {
+					return nil, false, nil
+				}
+				types = append(types, ts.Name.Name)
+			}
+		}
+	}
+	// The declarations, in the donor's order, and the names and imports they use.
+	var decls []ast.Decl
+	for _, d := range df.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d == builder || (d.Recv != nil && slices.Contains(types, receiverType(d))) {
+				decls = append(decls, d)
+			}
+		case *ast.GenDecl:
+			if d.Tok == token.TYPE && slices.Contains(types, d.Specs[0].(*ast.TypeSpec).Name.Name) {
+				decls = append(decls, d)
+			}
+		}
+	}
+	donorImports, ownImports := importsByName(df), importsByName(own)
+	ownPaths := map[string]string{}
+	for local, spec := range ownImports {
+		if importPath, err := strconv.Unquote(spec.Path.Value); err == nil {
+			ownPaths[importPath] = local
+		}
+	}
+	var texts []string
+	var added []*ast.ImportSpec
+	for _, d := range decls {
+		for name := range identifiers(d) {
+			if declared[name] && !slices.Contains(types, name) && !ownDeclared[name] && name != h.typeName {
+				return nil, false, nil
+			}
+		}
+		for local := range selectedNames(d) {
+			spec := donorImports[local]
+			if spec == nil || (d == builder && w.renamed(local) != local) {
+				continue
+			}
+			importPath, _ := strconv.Unquote(spec.Path.Value)
+			if have, imported := ownPaths[importPath]; imported {
+				if have != local {
+					return nil, false, nil
+				}
+
+				continue
+			}
+			if _, taken := ownImports[local]; taken {
+				return nil, false, nil
+			}
+			if !slices.Contains(added, spec) {
+				added = append(added, spec)
+			}
+		}
+		start := d.Pos()
+		if doc := declDoc(d); doc != nil {
+			start = doc.Pos()
+		}
+		text := string(donor.src[fset.Position(start).Offset:fset.Position(d.End()).Offset])
+		if d == builder {
+			text = w.renamed(text)
+		}
+		texts = append(texts, text)
+	}
+	src := []byte(strings.TrimRight(string(e.src), "\n") + "\n\n" + strings.Join(texts, "\n\n") + "\n")
+	for _, spec := range added {
+		importPath, _ := strconv.Unquote(spec.Path.Value)
+		alias := ""
+		if spec.Name != nil {
+			alias = spec.Name.Name
+		}
+		// A package of the standard library joins the block's first group, where the
+		// file's other standard imports stand; AddNamedImport appends to the last.
+		if standard := alias == "" && !strings.Contains(strings.SplitN(importPath, "/", 2)[0], "."); standard {
+			if text, atTop := ensureImport(string(src), importPath); atTop {
+				src = []byte(text)
+
+				continue
+			}
+		}
+		if src, err = app.AddNamedImport(h.file, src, alias, importPath); err != nil {
+			return nil, false, err
+		}
+	}
+	formatted, err := format.Source(src)
+	if err != nil {
+		return nil, false, errors.Wrapf(err, "format.Source(): %s after the edit", h.file)
+	}
+	e.src = formatted
+
+	return types, true, nil
+}
+
+// packageNames are the names a file declares at package level: its types, functions,
+// variables and constants, methods left out.
+func packageNames(f *ast.File) map[string]bool {
+	declared := map[string]bool{}
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				declared[d.Name.Name] = true
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					declared[spec.Name.Name] = true
+				case *ast.ValueSpec:
+					for _, n := range spec.Names {
+						declared[n.Name] = true
+					}
+				}
+			}
+		}
+	}
+
+	return declared
+}
+
+// importsByName are a file's imports by the name the file refers to each by.
+func importsByName(f *ast.File) map[string]*ast.ImportSpec {
+	imports := map[string]*ast.ImportSpec{}
+	for _, spec := range f.Imports {
+		if importPath, err := strconv.Unquote(spec.Path.Value); err == nil {
+			imports[importName(spec, importPath)] = spec
+		}
+	}
+
+	return imports
+}
+
+// identifiers are the names a node uses on their own, the selected half of a selector
+// (pkg.Name, x.field) left out.
+func identifiers(n ast.Node) map[string]bool {
+	names := map[string]bool{}
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			ast.Inspect(n.X, visit)
+
+			return false
+		case *ast.Ident:
+			names[n.Name] = true
+		}
+
+		return true
+	}
+	ast.Inspect(n, visit)
+
+	return names
+}
+
+// selectedNames are the names a node selects from (the pkg of pkg.Name).
+func selectedNames(n ast.Node) map[string]bool {
+	names := map[string]bool{}
+	ast.Inspect(n, func(n ast.Node) bool {
+		if sel, isSel := n.(*ast.SelectorExpr); isSel {
+			if id, isIdent := sel.X.(*ast.Ident); isIdent {
+				names[id.Name] = true
+			}
+		}
+
+		return true
+	})
+
+	return names
+}
+
+// declDoc is a declaration's doc comment, nil where it has none.
+func declDoc(d ast.Decl) *ast.CommentGroup {
+	switch d := d.(type) {
+	case *ast.FuncDecl:
+		return d.Doc
+	case *ast.GenDecl:
+		return d.Doc
+	}
+
+	return nil
 }
 
 // renamed is a method written for the first auth as the added auth's copy reads.

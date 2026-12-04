@@ -2,6 +2,7 @@ package transition
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -636,4 +637,72 @@ func TestAuth_Apply_leavesASiteAppNotAsTheBaseWritesIt(t *testing.T) {
 		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
 	}
 	holds(t, "apps/portal/test/authz/harness_test.go", read(t, a, "apps/portal/test/authz/harness_test.go"), "func (c *testConfigurer) Partners() *partners.Auth {")
+}
+
+// TestAuth_Apply_siteHarnessBuildsTheIdentityClient holds the authorization harness of a
+// site laid in by impulse add site, which builds no identity client of its own: the
+// added auth's is built as the first site's harness builds the first auth's, with the
+// stand-in for the session manager copied beside it, so the matrix drives the routes of
+// the added auth's generated management.
+func TestAuth_Apply_siteHarnessBuildsTheIdentityClient(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const donor, rel = "apps/console/test/authz/harness_test.go", "apps/portal/test/authz/harness_test.go"
+	console := read(t, a, donor)
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	if diff := cmp.Diff(console, read(t, a, donor)); diff != "" {
+		t.Errorf("%s changed (-before +after):\n%s", donor, diff)
+	}
+	text := read(t, a, rel)
+	if got := strings.Count(text, "type noSessionAPI struct{}"); got != 1 {
+		t.Errorf("%s declares noSessionAPI %d times, want once:\n%s", rel, got, text)
+	}
+	methods := regexp.MustCompile(`(?ms)^func \(noSessionAPI\) .*?^}\n`).FindAllString(console, -1)
+	if len(methods) == 0 {
+		t.Fatalf("%s declares no method of noSessionAPI", donor)
+	}
+	holds(t, rel, text, methods...)
+	holds(t, rel, text,
+		"func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\tclient, err := partnersidentity.NewClient(c.Access(), noSessionAPI{})\n",
+		"\t\"time\"\n",
+		"\t\"github.com/go-playground/errors/v5\"\n",
+		"\t\"github.com/impulseframework/impulse/session\"\n",
+		"\t\"example.com/acme/depot/apps/portal/pkg/identity/partnersidentity\"\n",
+	)
+	if strings.Contains(text, "staffidentity") {
+		t.Errorf("%s names the console's staffidentity:\n%s", rel, text)
+	}
+	wellFormed(t, a, rel)
+	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers Partners() with none, and builds the partners auth's identity client as apps/console/test/authz/harness_test.go builds the staff auth's, over the scripted engine (noSessionAPI copied with it), so the authorization matrix drives the routes of the partners auth's generated management"
+	if !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+}
+
+// TestAuth_Apply_siteHarnessWithNoDonor holds the authorization harness of a site when no
+// harness of the application builds the first auth's identity client without an auth:
+// the configurer answers none, and the skipped line says what a route of the management
+// needs.
+func TestAuth_Apply_siteHarnessWithNoDonor(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const donor, rel = "apps/console/test/authz/harness_test.go", "apps/portal/test/authz/harness_test.go"
+	builder := regexp.MustCompile(`(?ms)^// StaffIdentity is .*?^}\n\n`)
+	console := read(t, a, donor)
+	if !builder.MatchString(console) {
+		t.Fatalf("%s no longer builds the staff auth's identity client as the base writes it:\n%s", donor, console)
+	}
+	if err := os.WriteFile(a.Abs(donor), []byte(builder.ReplaceAllString(console, "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	holds(t, rel, read(t, a, rel), "func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\treturn nil\n}\n")
+	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers no identity client for the partners auth: no test configurer of the application builds one without an auth for the command to copy. A route of the partners auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (partnersidentity.NewClient over the suite's engine and a stand-in for the session manager)"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
 }
