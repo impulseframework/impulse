@@ -755,8 +755,10 @@ func Collection() (access.PermissionCollection, error) {
 // readCollectionBefore rewrites the statement using the anchored expression to read
 // Collection() first: the statement is preceded by the read and its error check at the
 // same indentation, returning the enclosing function's zero results with the error, and
-// the expression becomes the read's result. ok is false when the function enclosing the
-// expression returns no error to hand Collection()'s to.
+// the expression becomes the read's result, there and in every later use in the function:
+// the data level hands the expression to each auth it constructs, and each takes the
+// union. ok is false when the function enclosing the expression returns no error to hand
+// Collection()'s to.
 func readCollectionBefore(rel, text, anchor string) (edited string, ok bool, err error) {
 	at := strings.Index(text, anchor)
 	if at < 0 {
@@ -784,9 +786,10 @@ func readCollectionBefore(rel, text, anchor string) (edited string, ok bool, err
 		indent + "if err != nil {\n" +
 		indent + "\treturn " + results + "\n" +
 		indent + "}\n\n"
-	rest := strings.Replace(text[lineStart:], anchor, "collection", 1)
+	end := fset.Position(fn.End()).Offset
+	rest := strings.ReplaceAll(text[lineStart:end], anchor, "collection")
 
-	return text[:lineStart] + read + rest, true, nil
+	return text[:lineStart] + read + rest + text[end:], true, nil
 }
 
 // enclosingStatement finds the function declaration and the innermost statement of a

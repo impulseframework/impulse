@@ -400,6 +400,23 @@ func TestSiteApplyPromotes(t *testing.T) {
 	}
 }
 
+// TestSiteApplyPromotesEveryAuth: a data level that constructs two auths, each handed the
+// one router's collection as impulse add auth leaves it, hands both the union.
+func TestSiteApplyPromotesEveryAuth(t *testing.T) {
+	t.Parallel()
+
+	files := flatSiteFiles(t)
+	files["pkg/config/data.go"] = strings.Replace(siteData(), "\treturn &DataConfiguration{", "\tsecond, err := staff.New(ctx, spannerClient, &staff.Settings{Collection: router.Collection(), CookieKey: cookieKey})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\t_ = second\n\n\treturn &DataConfiguration{", 1)
+	a := beacon(t, files)
+	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	data := read(t, a, "pkg/config/data.go")
+	if got := strings.Count(data, "&staff.Settings{Collection: collection, CookieKey: cookieKey}"); got != 2 || strings.Contains(data, "Collection: router.Collection()") {
+		t.Errorf("%d of the two auths take the union, want both, and none the router package the promotion aliased:\n%s", got, data)
+	}
+}
+
 // TestSiteApplyPromotesIdentityTree pins what the promotion does with the tree the
 // generator writes each auth's management into: it moves under the first site with the
 // site's other packages, every import of its packages follows, and the first site's

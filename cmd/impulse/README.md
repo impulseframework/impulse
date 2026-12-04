@@ -1563,7 +1563,11 @@ the `<name>`, `<name>-xsrf` and
 authored with roles named for their job in PascalCase and never for where they are held,
 each with a description saying what it is for (section Vocabulary, Auth), with one
 file per method; its session tables are written as migrations under the new prefix and
-its access tables copied from an auth the application has; and the data level constructs
+its access tables copied from an auth the application has (each migration that creates
+that auth's permission tables and none of its session tables is copied whole; in the copy
+every name that is, or begins with, one of the permission store's table names takes the
+new prefix and nothing else is renamed, so keep the store's tables in a migration of their
+own); and the data level constructs
 it beside that auth, its settings built by a function of its own on the environment
 struct (`<name>Settings`, copied from the auth it is written beside, so the constructor
 stays one call per auth; a directory registration of that auth's stays behind, and the new
@@ -1750,7 +1754,8 @@ and is asked when not given, listing the application's outlets: `default` for th
 `GenerateRoutes` declares (the console's), or a `WithRouterOutlet` name such as `portal`;
 in the sites layout the site's name for its default outlet. The outlet must exist
 (`add outlet` adds one, bound to an auth the application has, and `add auth` moves it to
-the new auth), and a machine outlet is refused, since it has no sign-in.
+the new auth; in the sites layout `add site` adds a site, with an outlet of its own), and
+a machine outlet is refused, since it has no sign-in.
 There is no default, because an auth is reachable only through the outlet bound to it.
 Under a hand-written router the program declares no Auth to point, and the brief says to
 mount the auth's session group in the router. In a tenanted application the new auth's

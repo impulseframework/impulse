@@ -533,6 +533,26 @@ func TestAuth_Apply_wiresTheOutletsSite(t *testing.T) {
 	}
 }
 
+// TestAuth_Apply_answersAConfigurerKeptInAnotherSite holds a test configurer that builds
+// the second site's App from a file under the first site's directory: it answers what that
+// App's Configurer asks, so it is given the added auth's accessor as the site's own is.
+func TestAuth_Apply_answersAConfigurerKeptInAnotherSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const rel = "apps/console/test/crossing/portal_test.go"
+	if err := os.MkdirAll(a.Abs("apps/console/test/crossing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const file = "package crossing\n\nimport (\n\t\"example.com/acme/depot/apps/portal/app\"\n\t\"github.com/impulseframework/impulse/logger\"\n)\n\ntype portalConfigurer struct{}\n\nfunc (c *portalConfigurer) LogExporter() logger.Exporter {\n\treturn nil\n}\n\nvar _ = app.New\n"
+	if err := os.WriteFile(a.Abs(rel), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	holds(t, rel, read(t, a, rel), "func (c *portalConfigurer) Partners() *partners.Auth {")
+}
+
 // Test_soleAuth holds when a site's App itself serves the auth its default outlet is
 // given: the default outlet declares an auth, and no other outlet of its program declares
 // one or issues tokens for one, so the generated router binds no auth to a request.

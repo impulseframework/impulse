@@ -718,7 +718,7 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // every step (everyStepAsMade), its check reading the two sites, the outlet mounted in
 // each, the two browser applications and the administrator invited into each auth.
 //
-// It costs about forty-five minutes and under eight gigabytes on a machine whose Go caches
+// It costs about forty-five minutes and up to eleven gigabytes on a machine whose Go caches
 // and emulator image are warm: each command regenerates against the emulator (about
 // twenty-five seconds), each application runs its tests as it is made (about as long; the
 // fifth and the four with no password sign-in twice, the second, the sixth, the eighth and

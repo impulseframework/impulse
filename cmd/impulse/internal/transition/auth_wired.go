@@ -823,11 +823,15 @@ func (w *authWiring) reportHarness(h *harness, opened, held bool, built *donatio
 	return false
 }
 
-// ofAnotherSite reports a test configurer that belongs to a site the outlet does not:
-// its file lies under that site's directory, or imports that site's handlers and not the
-// package that declares the Configurer being wired. It answers what that site's
-// Configurer asks, which the added auth does not change.
+// ofAnotherSite reports a test configurer that belongs to a site the outlet does not: its
+// file does not import the package that declares the Configurer being wired, and it lies
+// under another site's directory or imports another site's handlers. It answers what that
+// site's Configurer asks, which the added auth does not change. A file that imports the
+// wired package builds that App wherever it is kept, so it is answered.
 func (w *authWiring) ofAnotherSite(a *app.App, rel string, src []byte) (bool, error) {
+	if importsWired, err := app.HasImport(rel, src, w.appPath); err != nil || importsWired {
+		return false, err
+	}
 	module := modulePath(a)
 	for i := range w.others {
 		site := &w.others[i]
@@ -842,14 +846,7 @@ func (w *authWiring) ofAnotherSite(a *app.App, rel string, src []byte) (bool, er
 		if err != nil {
 			return false, err
 		}
-		if !importsHandlers {
-			continue
-		}
-		importsWired, err := app.HasImport(rel, src, w.appPath)
-		if err != nil {
-			return false, err
-		}
-		if !importsWired {
+		if importsHandlers {
 			return true, nil
 		}
 	}
