@@ -10,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 )
 
@@ -704,5 +705,110 @@ func TestAuth_Apply_siteHarnessWithNoDonor(t *testing.T) {
 	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers no identity client for the partners auth: no test configurer of the application builds one without an auth for the command to copy. A route of the partners auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (partnersidentity.NewClient over the suite's engine and a stand-in for the session manager)"
 	if !slices.Contains(ch.Skipped, want) {
 		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+}
+
+// sitesNamed are the profile's sites of the names, in the profile's order.
+func sitesNamed(a *app.App, names ...string) []app.Site {
+	var sites []app.Site
+	for _, site := range a.Profile().Sites {
+		if slices.Contains(names, site.Name) {
+			sites = append(sites, site)
+		}
+	}
+
+	return sites
+}
+
+// Test_servedElsewhere holds when the served harness builds another site's App than the
+// sites that serve an auth: it imports the handlers of none of them, and of some site.
+func Test_servedElsewhere(t *testing.T) {
+	t.Parallel()
+
+	flat := func(t *testing.T) *app.App {
+		t.Helper()
+
+		return newBase(t, "staff")
+	}
+	withoutHarness := func(t *testing.T) *app.App {
+		t.Helper()
+
+		a := baseWithPortal(t)
+		if err := os.Remove(a.Abs(integrationHarness)); err != nil {
+			t.Fatal(err)
+		}
+
+		return mustDiscover(t, a.Root)
+	}
+	tests := []struct {
+		name  string
+		app   func(t *testing.T) *app.App
+		sites []string
+		want  bool
+	}{
+		{name: "the second site alone", app: baseWithPortal, sites: []string{"portal"}, want: true},
+		{name: "the first site alone", app: baseWithPortal, sites: []string{"console"}, want: false},
+		{name: "both sites", app: baseWithPortal, sites: []string{"console", "portal"}, want: false},
+		{name: "no site", app: baseWithPortal, want: false},
+		{name: "the flat application's one site", app: flat, sites: []string{"depot"}, want: false},
+		{name: "no served harness", app: withoutHarness, sites: []string{"portal"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := tt.app(t)
+			serving := sitesNamed(a, tt.sites...)
+			if len(serving) != len(tt.sites) {
+				t.Fatalf("the profile's sites are %v, want %v among them", a.Profile().Sites, tt.sites)
+			}
+			if got := servedElsewhere(a, serving); got != tt.want {
+				t.Errorf("servedElsewhere(%v) = %v, want %v", tt.sites, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAuth_Apply_slotHandoffOfASecondSite holds the line a directory method's
+// registration leaves for an auth the second site serves: the served harness builds the
+// first site's App and opens no such auth, so the line names the migrate command's test
+// alone.
+func TestAuth_Apply_slotHandoffOfASecondSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	ch := added(t, a, &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"})
+
+	want := `cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot and its role groups' prefix at registration whether or not the directory is simulated, so set APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no partners auth; a harness that comes to open the auth gives its construction Workspace: partners.WorkspaceSettings{HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"}`
+	if got := slices.Index(ch.Skipped, want); got < 0 || slices.Contains(ch.Skipped[got+1:], want) {
+		t.Errorf("Skipped holds %q other than once; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+	for _, line := range ch.Skipped {
+		if strings.HasPrefix(line, "test/integration/harness_test.go and cmd/deployment/migrate/main_test.go:") {
+			t.Errorf("Skipped sends the reader to the served harness: %s", line)
+		}
+	}
+}
+
+// TestMethod_Apply_slotHandoffOfASecondSite holds the same of a method added to an auth
+// the second site serves.
+func TestMethod_Apply_slotHandoffOfASecondSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+	ch, err := (&Method{Auth: "partners", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("Method.Apply() error = %v", err)
+	}
+	found := false
+	for _, line := range ch.Skipped {
+		found = found || strings.HasPrefix(line, "cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot at registration")
+		if strings.HasPrefix(line, "test/integration/harness_test.go and") {
+			t.Errorf("Skipped sends the reader to the served harness: %s", line)
+		}
+	}
+	if !found {
+		t.Errorf("Skipped names no setting for the migrate command's test; got:\n%s", strings.Join(ch.Skipped, "\n"))
 	}
 }

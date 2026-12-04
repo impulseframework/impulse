@@ -377,7 +377,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 				if err := writeMethodEnv(a, au.Name, &spec.Methods[i], outletCallback(a, &outlet.Site, &outlet.Outlet, spec.Methods[i].Name), ch); err != nil {
 					return nil, err
 				}
-				slotHandoff(ch, au.Name, &spec.Methods[i])
+				slotHandoff(ch, servedElsewhere(a, []app.Site{outlet.Site}), au.Name, &spec.Methods[i])
 				declarationHandoff(ch, a, &spec.Methods[i])
 			}
 		}
