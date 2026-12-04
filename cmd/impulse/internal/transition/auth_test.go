@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
@@ -494,6 +496,35 @@ func TestAuthApply(t *testing.T) {
 				}
 				if got := read(t, a, "pkg/config/partners.go"); !strings.Contains(got, "func (c *DataConfiguration) Partners() *partners.Auth") {
 					t.Errorf("accessor = %q", got)
+				}
+			},
+		},
+		{
+			// A table of the application whose name begins with the staff auth's prefix
+			// is not one of its permission store's tables, so its migration is not copied.
+			name:    "a migration of the application's own beside staff is not copied",
+			auth:    Auth{Name: "partners", Outlet: "default"},
+			extra:   map[string]string{"schema/migrations/000005_StaffNotes.up.sql": "CREATE TABLE StaffNotes (\n  Id STRING(36) NOT NULL,\n) PRIMARY KEY (Id);\n\nCREATE TABLE StaffingRoles (\n  Role STRING(128) NOT NULL,\n) PRIMARY KEY (Role);\n"},
+			wantDid: []string{"schema/migrations: 000006_PartnersAccess, 000007_PartnersSessionUsers, 000008_PartnersSessions, the partners auth's tables: the access tables copied from the staff auth's under the Partners prefix, and the Auth session tables (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)"},
+			check: func(t *testing.T, a *app.App) {
+				t.Helper()
+				entries, err := os.ReadDir(a.Abs("schema/migrations"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range entries {
+					if e.Name() == "000005_StaffNotes.up.sql" {
+						continue
+					}
+					if strings.Contains(e.Name(), "Notes") {
+						t.Errorf("schema/migrations/%s was written: the application's own table is not the staff auth's to copy", e.Name())
+					}
+					text := read(t, a, "schema/migrations/"+e.Name())
+					for _, never := range []string{"PartnersNotes", "PartnersingRoles"} {
+						if strings.Contains(text, never) {
+							t.Errorf("schema/migrations/%s holds %q", e.Name(), never)
+						}
+					}
 				}
 			},
 		},
@@ -1638,5 +1669,112 @@ func TestWithoutMaker(t *testing.T) {
 	inline := "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader(), TenantMaker: app.NewTenantMaker(tenants, liveService)})\n"
 	if got, want := withoutMaker(inline), "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader()})\n"; got != want {
 		t.Errorf("withoutMaker() of an inline literal = %q, want %q", got, want)
+	}
+}
+
+// Test_withStorePrefix holds the copy of an auth's access tables to the permission
+// store's own names: an identifier that is, or begins with, one of the source auth's ten
+// table names has its leading prefix renamed, and nothing else is, not the same word
+// inside a store name, a column, a type or a literal.
+func Test_withStorePrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		source string
+		in     string
+		want   string
+	}{
+		{source: "members", in: "MembersGroupMembers", want: "PartnersGroupMembers"},
+		{source: "members", in: "MembersGroupMembersGroup", want: "PartnersGroupMembersGroup"},
+		{source: "members", in: "MembersGroupMembersByUserId", want: "PartnersGroupMembersByUserId"},
+		{source: "members", in: "REFERENCES MembersGroups (Id)", want: "REFERENCES PartnersGroups (Id)"},
+		{source: "members", in: "MembersDomainUsersByGroupId", want: "PartnersDomainUsersByGroupId"},
+		{source: "user", in: "CREATE TABLE UserUserRoles (\n  UserId STRING(320) NOT NULL,\n", want: "CREATE TABLE PartnersUserRoles (\n  UserId STRING(320) NOT NULL,\n"},
+		{source: "group", in: "GroupGroupRoles GroupGroups GroupId", want: "PartnersGroupRoles PartnersGroups GroupId"},
+		{source: "domain", in: "DomainDomainUsers (DomainId) Kind IN ('domain')", want: "PartnersDomainUsers (DomainId) Kind IN ('domain')"},
+		{source: "role", in: "RoleRoles RoleRoleGrants (Role)", want: "PartnersRoles PartnersRoleGrants (Role)"},
+		{source: "s", in: "CREATE TABLE SRoles (Role STRING(128)) STORING (Role)", want: "CREATE TABLE PartnersRoles (Role STRING(128)) STORING (Role)"},
+		{source: "staff", in: "CREATE TABLE StaffNotes; CREATE TABLE StaffingRoles;", want: "CREATE TABLE StaffNotes; CREATE TABLE StaffingRoles;"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.source+" "+tt.in, func(t *testing.T) {
+			t.Parallel()
+
+			from := names.Pascal(tt.source)
+			tables, err := storeTables(from)
+			if err != nil {
+				t.Fatalf("storeTables(%q) error = %v", from, err)
+			}
+			if got := withStorePrefix(tt.in, tables, from, "Partners"); got != tt.want {
+				t.Errorf("withStorePrefix(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+// Test_storeTables holds the copy's list to the library's: every name of a policy store's
+// tables and indexes begins with one of the ten, so a table the library gains that the
+// copy does not know fails here.
+func Test_storeTables(t *testing.T) {
+	t.Parallel()
+
+	tables, err := storeTables("X")
+	if err != nil {
+		t.Fatalf("storeTables() error = %v", err)
+	}
+	if len(tables) != 10 {
+		t.Errorf("storeTables() = %d names, want 10: %v", len(tables), tables)
+	}
+	lib, err := access.TablesWithPrefix("X", "")
+	if err != nil {
+		t.Fatalf("access.TablesWithPrefix() error = %v", err)
+	}
+	v := reflect.ValueOf(lib)
+	for i := range v.NumField() {
+		if v.Field(i).Kind() != reflect.String {
+			continue
+		}
+		name := v.Field(i).String()
+		if !slices.ContainsFunc(tables, func(table string) bool { return strings.HasPrefix(name, table) }) {
+			t.Errorf("access.Tables.%s = %q begins with none of storeTables() %v", v.Type().Field(i).Name, name, tables)
+		}
+	}
+}
+
+// TestAuthApply_accessTablesBesideMembers adds an auth to the real base whose first auth
+// is named members, a word inside a table name of its permission store: the access
+// migration written for the new auth is the one the base carries for an auth of that
+// name, since it holds no word of the auth but the table prefix.
+func TestAuthApply_accessTablesBesideMembers(t *testing.T) {
+	t.Parallel()
+
+	a := newBase(t, "members")
+	if _, err := (Outlet{Name: "partners", Prefix: "partners/api", Sessions: true, Auth: "members"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Outlet.Apply() error = %v", err)
+	}
+	a = mustDiscover(t, a.Root)
+	added(t, a, &Auth{Name: "partners", Outlet: "partners"})
+
+	want := newBase(t, "partners")
+	entries, err := os.ReadDir(a.Abs("schema/migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found int
+	for _, e := range entries {
+		stem, ok := strings.CutSuffix(e.Name(), "_PartnersAccess.up.sql")
+		if !ok {
+			continue
+		}
+		found++
+		for _, suffix := range []string{".up.sql", ".down.sql"} {
+			got := read(t, a, "schema/migrations/"+stem+"_PartnersAccess"+suffix)
+			if diff := cmp.Diff(read(t, want, "schema/migrations/000002_PartnersAccess"+suffix), got); diff != "" {
+				t.Errorf("%s_PartnersAccess%s mismatch (-want +got):\n%s", stem, suffix, diff)
+			}
+		}
+	}
+	if found != 1 {
+		t.Errorf("%d migrations named _PartnersAccess written, want 1", found)
 	}
 }

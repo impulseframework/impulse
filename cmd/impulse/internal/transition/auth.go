@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
@@ -636,6 +637,10 @@ func (au Auth) writeMigrations(a *app.App, src *authSource, ch *Change) error {
 	}
 	var written []string
 	// The access tables first, copied from the source auth's migration.
+	tables, err := storeTables(src.Pascal)
+	if err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(a.Abs(dir))
 	if err != nil {
 		return errors.Wrap(err, "os.ReadDir()")
@@ -649,17 +654,17 @@ func (au Auth) writeMigrations(a *app.App, src *authSource, ch *Change) error {
 		if err != nil {
 			return errors.Wrap(err, "os.ReadFile()")
 		}
-		if !createsPrefixed(data, src.Pascal) || createsSessionTable(data, src.Pascal) {
+		if !createsStoreTable(data, tables) || createsSessionTable(data, src.Pascal) {
 			continue
 		}
 		_, stem, _ := strings.Cut(strings.TrimSuffix(name, ".up.sql"), "_")
 		base := fmt.Sprintf("%06d_%s", next, strings.Replace(stem, src.Pascal, au.Pascal(), 1))
 		next++
-		if err := writeNew(a, path.Join(dir, base+".up.sql"), names.Rename(string(data), src.Name, au.Name)); err != nil {
+		if err := writeNew(a, path.Join(dir, base+".up.sql"), withStorePrefix(string(data), tables, src.Pascal, au.Pascal())); err != nil {
 			return err
 		}
 		if down, err := os.ReadFile(a.Abs(path.Join(dir, strings.TrimSuffix(name, ".up.sql")+".down.sql"))); err == nil {
-			if err := writeNew(a, path.Join(dir, base+".down.sql"), names.Rename(string(down), src.Name, au.Name)); err != nil {
+			if err := writeNew(a, path.Join(dir, base+".down.sql"), withStorePrefix(string(down), tables, src.Pascal, au.Pascal())); err != nil {
 				return err
 			}
 		}
@@ -692,15 +697,71 @@ func createsSessionTable(data []byte, prefix string) bool {
 	return false
 }
 
-// createsPrefixed reports whether a migration creates a table carrying the prefix.
-func createsPrefixed(data []byte, prefix string) bool {
+// storeTables answers the ten table names of the permission store kept under the prefix,
+// as the library spells them: every table, index and constraint name of the store's
+// migration is one of them or begins with one, so they are what the copy of an auth's
+// access tables looks for and renames.
+func storeTables(prefix string) ([]string, error) {
+	t, err := access.TablesWithPrefix(prefix, "")
+	if err != nil {
+		return nil, errors.Wrap(err, "access.TablesWithPrefix()")
+	}
+
+	return []string{
+		t.Roles, t.UserRoles, t.RoleGrants,
+		t.Groups, t.GroupMembers, t.GroupRoles,
+		t.RecordUserRoles, t.RecordGroupRoles,
+		t.DomainUsers, t.PolicyChanges,
+	}, nil
+}
+
+// createsStoreTable reports whether a migration creates one of the store's tables, by its
+// exact name: a table of the application's own whose name only begins with the auth's
+// prefix is not the store's.
+func createsStoreTable(data []byte, tables []string) bool {
 	for _, m := range createTableRE.FindAllSubmatch(data, -1) {
-		if strings.HasPrefix(string(m[1]), prefix) {
+		if slices.Contains(tables, string(m[1])) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// withStorePrefix renames the store's names in a migration's text from one auth's prefix
+// to another's: an identifier (a longest run of letters, digits and underscores) that is,
+// or begins with, one of the store's tables has its leading prefix from replaced by to.
+// Every other byte is kept, so the prefix's word inside a table name (MembersGroupMembers),
+// a column (UserId), a type or a literal stays as it is.
+func withStorePrefix(text string, tables []string, from, to string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	for i := 0; i < len(text); {
+		if !isIdentifierByte(text[i]) {
+			b.WriteByte(text[i])
+			i++
+
+			continue
+		}
+		j := i
+		for j < len(text) && isIdentifierByte(text[j]) {
+			j++
+		}
+		identifier := text[i:j]
+		isStoreName := slices.ContainsFunc(tables, func(table string) bool { return strings.HasPrefix(identifier, table) })
+		if rest, ok := strings.CutPrefix(identifier, from); ok && isStoreName {
+			identifier = to + rest
+		}
+		b.WriteString(identifier)
+		i = j
+	}
+
+	return b.String()
+}
+
+// isIdentifierByte reports a byte an identifier of a migration is made of.
+func isIdentifierByte(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
 var createTableRE = regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?")
