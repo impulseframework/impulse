@@ -1577,9 +1577,11 @@ Where the outlet's program generates each auth's management (`GenerateIdentity`)
 package is rendered with the auth's identity client: `New` builds it from the tree's
 `<name>identity` package, over the auth's permission engine and session manager, and sets
 the hooks a sign-in gives roles through from it, and `Identity()` returns it. The command
-hands the auth to the App where the App is the base's, so the application it leaves
-builds: the Configurer asks for the auth and its identity client (`<Name>()`,
-`<Name>Identity()`), which the data level answers and every test configurer answers too.
+hands the auth to the App of the outlet's site (the one App of a flat application) where
+the App is the base's, so the application it leaves builds: the Configurer asks for the
+auth and its identity client (`<Name>()`, `<Name>Identity()`), which the data level
+answers and every test configurer that builds that App answers too; another site's
+handlers and tests are not touched.
 A harness that opens the first auth and builds the App over it (the served suites',
 `test/integration`) opens the added auth beside it, over the same database, in each
 function that opens the first: with the settings the application has one of as the first
@@ -1597,8 +1599,13 @@ a request asked of another auth's engine); and the accessor of an outlet `add ou
 returns the new auth's session handlers in place of the handlers of the auth the outlet
 was laid in with, so the new auth's people sign in there and nobody else's session opens
 there. An App that is not the base's keeps what it has, and a Skipped line says what it
-still needs; the default outlet's session surface is the handlers the App embeds, which
-stays the agent's to change. A program that
+still needs; the default outlet's session surface is the handlers the App embeds. Where
+the outlet is the only one of its program that declares an auth and the program generated
+no management (a site `add site` laid in), the App is pointed at the new auth: it embeds
+the new auth's handlers in place of the old one's, takes its permission engine from the
+new auth, since a router with one auth binds none to a request, and its Configurer asks
+for the new auth in place of the old one. Where the program declares another auth too,
+the embedded handlers stay the agent's to change. A program that
 generates no management gains the option, with a tree beside its resources package, where
 the new auth is the only auth its outlets declare (a site `add site` laid in, bound to an
 auth of its own); where another outlet of the program declares an auth, the option would

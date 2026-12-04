@@ -530,3 +530,110 @@ func TestAuth_Apply_wiresTheOutletsSite(t *testing.T) {
 		}
 	}
 }
+
+// Test_soleAuth holds when a site's App itself serves the auth its default outlet is
+// given: the default outlet declares an auth, and no other outlet of its program declares
+// one or issues tokens for one, so the generated router binds no auth to a request.
+func Test_soleAuth(t *testing.T) {
+	t.Parallel()
+
+	staff := &app.OutletAuth{ImportPath: "example.com/acme/depot/pkg/auth/staff"}
+	bound := app.Outlet{Name: app.DefaultOutletName, Auth: staff}
+	tests := []struct {
+		name   string
+		choice OutletChoice
+		want   bool
+	}{
+		{name: "the default outlet with an auth and no other outlet", choice: OutletChoice{Site: app.Site{Default: bound}, Outlet: bound}, want: true},
+		{name: "another outlet with an auth", choice: OutletChoice{Site: app.Site{Default: bound, Outlets: []app.Outlet{{Name: "partners", Auth: staff}}}, Outlet: bound}, want: false},
+		{name: "another outlet with tokens", choice: OutletChoice{Site: app.Site{Default: bound, Outlets: []app.Outlet{{Name: "machines", Tokens: staff.ImportPath}}}, Outlet: bound}, want: false},
+		{name: "an outlet that is not the default", choice: OutletChoice{Site: app.Site{Default: app.Outlet{Name: app.DefaultOutletName}, Outlets: []app.Outlet{{Name: "partners", Auth: staff}}}, Outlet: app.Outlet{Name: "partners", Auth: staff}}, want: false},
+		{name: "the default outlet with no auth", choice: OutletChoice{Site: app.Site{Default: app.Outlet{Name: app.DefaultOutletName}}, Outlet: app.Outlet{Name: app.DefaultOutletName}}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := soleAuth(&tt.choice); got != tt.want {
+				t.Errorf("soleAuth() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAuth_Apply_pointsASiteAtItsAuth holds an auth added to the default outlet of a
+// site whose program declares no other auth: the router binds no auth to a request, so
+// the App itself serves the added auth, its embedded handlers, its permission engine and
+// its identity client, and asks nothing of the auth it served before.
+func TestAuth_Apply_pointsASiteAtItsAuth(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	const rel = "apps/portal/app/app.go"
+	text := read(t, a, rel)
+	holds(t, rel, text,
+		"\tPartners() *partners.Auth\n",
+		"\tPartnersIdentity() *partnersidentity.Client\n",
+		"\t*partners.Handlers\n",
+		"\tif auth := cfg.Partners(); auth != nil {\n\t\ta.Handlers = auth.Handlers()\n\t\t// The site's requests are answered from the partners auth's own engine, whichever engine\n\t\t// the configuration's Access() is.\n\t\ta.access = auth.Access()\n\t}\n",
+		"cfg.PartnersIdentity(),\n",
+		`"example.com/acme/depot/pkg/auth/partners"`,
+		`"example.com/acme/depot/apps/portal/pkg/identity/partnersidentity"`,
+	)
+	for _, unwanted := range []string{"staff", "engines", "partnersHandlers", ".engine("} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("%s holds %q:\n%s", rel, unwanted, text)
+		}
+	}
+	declared := read(t, a, "apps/portal/app/partners_auth.go")
+	holds(t, "apps/portal/app/partners_auth.go", declared, "func (a *App) PartnersIdentity() *partnersidentity.Client {")
+	if strings.Contains(declared, "engine") {
+		t.Errorf("apps/portal/app/partners_auth.go declares an engine:\n%s", declared)
+	}
+	wellFormed(t, a, rel)
+	wellFormed(t, a, "apps/portal/app/partners_auth.go")
+	want := "apps/portal/app/app.go: the App serves the partners auth alone: it embeds the auth's session handlers in place of the staff auth's, answers every request from the auth's permission engine and holds its identity client, and the Configurer asks for Partners() and PartnersIdentity() in place of Staff(), so the people of the partners auth sign in at the portal outlet and nobody else's session opens there"
+	if !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+	for _, line := range ch.Skipped {
+		if strings.Contains(line, "still serves the session handlers") {
+			t.Errorf("Skipped: %s", line)
+		}
+	}
+}
+
+// TestAuth_Apply_leavesASiteAppNotAsTheBaseWritesIt holds a site's App whose New sets
+// the embedded handlers otherwise than the base writes it: the file is left as it is,
+// nothing is declared beside it, and the skipped line says what to change, while the
+// test configurers still answer the added auth.
+func TestAuth_Apply_leavesASiteAppNotAsTheBaseWritesIt(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const rel = "apps/portal/app/app.go"
+	text := read(t, a, rel)
+	const statement = "\tif auth := cfg.Staff(); auth != nil {\n\t\ta.Handlers = auth.Handlers()\n\t}\n"
+	if !strings.Contains(text, statement) {
+		t.Fatalf("%s no longer sets the embedded handlers as the base writes it:\n%s", rel, text)
+	}
+	text = strings.Replace(text, statement, "\tif staffAuth := cfg.Staff(); staffAuth != nil {\n\t\ta.Handlers = staffAuth.Handlers()\n\t}\n", 1)
+	if err := os.WriteFile(a.Abs(rel), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	if diff := cmp.Diff(text, read(t, a, rel)); diff != "" {
+		t.Errorf("%s changed (-before +after):\n%s", rel, diff)
+	}
+	if exists(a, "apps/portal/app/partners_auth.go") {
+		t.Errorf("apps/portal/app/partners_auth.go was written")
+	}
+	want := "apps/portal/app/app.go: the portal outlet is the only outlet of its program that declares an auth, so the App itself serves the partners auth, and the App is not as the base writes it (New sets the embedded handlers from the Configurer's Staff() in no statement the command reads), so nothing in it was changed: embed *partners.Handlers in place of *staff.Handlers, set them and the App's permission engine from the Configurer's Partners() where New sets the staff auth's handlers (the auth's Handlers() and its Access()), and have the Configurer ask for Partners() *partners.Auth in place of Staff(), hold the auth's identity client from PartnersIdentity() and return it from PartnersIdentity() *partnersidentity.Client, which the generated contract asks for; the application does not compile until the App holds them"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+	holds(t, "apps/portal/test/authz/harness_test.go", read(t, a, "apps/portal/test/authz/harness_test.go"), "func (c *testConfigurer) Partners() *partners.Auth {")
+}

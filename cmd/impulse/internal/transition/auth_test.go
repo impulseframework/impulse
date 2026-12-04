@@ -286,6 +286,7 @@ func TestAuthMeaning(t *testing.T) {
 				"`OpenPartnersSignUp` opens one, after a warning that says who that admits for a method this wide, and `MakePartnersInviteOnly` closes it again",
 				"Grant List on `PartnersSignInMethods` to the roles that may see the choice, and Execute on the two methods to the role that may make it; a role without the grant sees no action",
 				"The password method's sign-up routes (`user/sign-up`, `/open`, `/complete`) are served whenever the auth has the method, and answer 404 while it is invite only",
+				"and every test configurer that builds that App answers the new accessors (the did lines say what was written, and the skipped lines what an App that is not the base's still needs). In the sites layout the App is the one of the outlet's site, and no other site is touched. The default outlet's session surface is the App's embedded `*<auth>.Handlers`: where the outlet is the only one of its program that declares an auth, the command points the embedded handlers, the App's permission engine and its identity client at the partners auth; where the program declares another auth too, it stays yours to change.",
 			},
 			never: []string{".InvitedUsers()", ".OpenSignUp()", "--accounts", "@tenant(creation"},
 		},
