@@ -490,7 +490,7 @@ func TestUpgrade(t *testing.T) {
 			noBun:     true,
 			wantCalls: []string{"bun --version"},
 			wantFiles: map[string]string{"web/package.json": webPackageJSON("0.2.0", "0.2.0", "0.2.0")},
-			wantErr:   "bun could not run (bun --version: exec: \"bun\": executable file not found in $PATH): the walk moves the browser packages' pins in each web root's package.json and runs bun install there, so bun.lock records them; install bun (https://bun.sh) or put it on PATH, and run impulse upgrade again; nothing moved",
+			wantErr:   "bun could not run (bun --version: executable file not found in $PATH): the walk moves the browser packages' pins in each web root's package.json and runs bun install there, so bun.lock records them; install bun (https://bun.sh) or put it on PATH, and run impulse upgrade again; nothing moved",
 		},
 		{
 			name:        "a failing bun install stops the step with the edit in the tree and the install's words",
