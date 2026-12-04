@@ -86,17 +86,13 @@ serves, renders only this way. The replace line is not for committing.`,
 			}
 
 			port, emulator, firestore := templatePorts(args[1])
-			goProcs, err := goProcesses(args[1])
-			if err != nil {
-				return err
-			}
 			web, err := webWorkspaces(args[1])
 			if err != nil {
 				return err
 			}
 			report := renderReport{
 				candidate: args[0], dir: args[1], modulePath: modulePath, name: appName, devRoot: devRoot, pin: pins.resolved(),
-				rendered: got, port: port, emulator: emulator, firestore: firestore, goProcs: goProcs, web: web,
+				rendered: got, port: port, emulator: emulator, firestore: firestore, web: web,
 				styled: isTerminal(cmd.OutOrStdout()),
 			}
 			report.write(cmd.OutOrStdout())
@@ -143,8 +139,6 @@ var (
 	portLine      = regexp.MustCompile(`(?m)^export PORT=(\d+)`)
 	emulatorLine  = regexp.MustCompile(`(?m)^export SPANNER_EMULATOR_PORT=(\d+)`)
 	firestoreLine = regexp.MustCompile(`(?m)^export FIRESTORE_EMULATOR_PORT=(\d+)`)
-	// packageManagerWord marks a Procfile command as a browser-app process.
-	packageManagerWord = regexp.MustCompile(`(?:^|[\s;&|(])(?:npm|npx|bun|bunx|yarn|pnpm)\s`)
 )
 
 // templatePorts reads the server and emulator ports the rendered application's
@@ -189,8 +183,6 @@ type renderReport struct {
 	// Firestore emulator's ports from the environment template; firestore is empty for
 	// a template that starts no Firestore emulator.
 	port, emulator, firestore string
-	// goProcs are the Procfile processes that run without the browser apps installed.
-	goProcs []string
 	// web lists the browser workspaces and the ng serve ports of their projects.
 	web []webWorkspace
 	// signIn is how a development run signs a person in where the application starts
@@ -264,54 +256,47 @@ func (r *renderReport) write(w io.Writer) {
 
 	next("cd %s", r.dir)
 	next("cp .envrc.template .envrc && direnv allow")
-	if len(r.web) == 0 || len(r.goProcs) == 0 {
-		// No process runs apart from the browser apps, so their packages come first.
-		if len(r.web) > 0 {
-			r.installSteps(next, note)
-		}
-		next("overmind start")
-		note("The first run compiles and bootstraps before it listens. Wait for \"Starting Server\",")
-		r.signInNotes(note, "", "")
-		if len(r.web) > 0 {
-			r.formatStep(next, note)
-		}
-		r.optionsStep(next, note)
-
-		return
+	if len(r.web) > 0 {
+		r.installSteps(next, note)
+		r.formatStep(next, note)
 	}
-
-	next("overmind start -l %s", strings.Join(r.goProcs, ","))
-	note("The Go side alone. The first run compiles and bootstraps before it listens; wait for")
-	r.signInNotes(note, "\"Starting Server\", ", " against the API")
-	r.installSteps(next, note)
-	r.formatStep(next, note)
 	next("overmind start")
+	// The browser apps' dev servers, and the login page of the first, where a person signs
+	// in once everything listens.
 	var urls []string
+	where := ""
 	for _, ws := range r.web {
 		for _, p := range ws.Projects {
-			if p.Port != 0 {
-				urls = append(urls, fmt.Sprintf("%s at http://127.0.0.1:%d%s", p.Name, p.Port, p.Path))
+			if p.Port == 0 {
+				continue
 			}
+			if where == "" {
+				where = fmt.Sprintf(" on the %s's login page", p.Name)
+			}
+			urls = append(urls, fmt.Sprintf("%s at http://127.0.0.1:%d%s", p.Name, p.Port, p.Path))
 		}
 	}
 	if len(urls) > 0 {
 		note("Everything, with ng serve for the %s.", strings.Join(urls, " and the "))
 	}
+	note("The first run compiles and bootstraps before it listens. Wait for \"Starting Server\",")
+	r.signInNotes(note, where)
 	r.optionsStep(next, note)
 }
 
-// signInNotes ends the note of the step that starts the server with how a person signs
-// in once it listens: lead is what the line opens with, and where says what the person
-// signs in against. The base's development login is admin with a password; an
-// application that starts with no password sign-in names the method a person goes
-// through and who a development run answers it as (signIn).
-func (r *renderReport) signInNotes(note func(format string, args ...any), lead, where string) {
+// signInNotes ends the note of the step that starts the application with how a person
+// signs in once it listens: where says where the person signs in, the login page of the
+// first browser app a dev server serves, or nothing for an application without one. The
+// base's development login is admin with a password; an application that starts with no
+// password sign-in names the method a person goes through and who a development run
+// answers it as (signIn).
+func (r *renderReport) signInNotes(note func(format string, args ...any), where string) {
 	if r.signIn == nil {
-		note("%sthen sign in%s as admin with the password \"open-the-console-first\".", lead, where)
+		note("then sign in%s as admin with the password \"open-the-console-first\".", where)
 
 		return
 	}
-	note("%sthen sign in%s through the %s method.", lead, where, r.signIn.method)
+	note("then sign in%s through the %s method.", where, r.signIn.method)
 	note("A development run answers that sign-in as %s.", r.signIn.as)
 }
 
@@ -389,33 +374,6 @@ func (r *renderReport) optionsStep(next, note func(format string, args ...any)) 
 	next("impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>")
 	note("Options are added one at a time from a clean tree; each ends in a handoff brief for the")
 	note("wiring the tool cannot do and a check that says when it is done.")
-}
-
-// goProcesses lists the Procfile processes that run no package manager: the emulator and
-// the Go servers, which run before any browser workspace is installed.
-func goProcesses(dir string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "Procfile"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, errors.Wrap(err, "os.ReadFile()")
-	}
-
-	var procs []string
-	for line := range strings.Lines(string(data)) {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		name, command, ok := strings.Cut(line, ":")
-		if !ok || packageManagerWord.MatchString(command) {
-			continue
-		}
-		procs = append(procs, strings.TrimSpace(name))
-	}
-
-	return procs, nil
 }
 
 // webWorkspaces lists the rendered tree's Angular workspaces with each project's

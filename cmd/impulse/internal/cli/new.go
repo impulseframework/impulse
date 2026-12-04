@@ -289,10 +289,6 @@ func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) error {
 	}
 
 	port, emulator, firestore := templatePorts(s.dir)
-	goProcs, err := goProcesses(s.dir)
-	if err != nil {
-		return err
-	}
 	web, err := webWorkspaces(s.dir)
 	if err != nil {
 		return err
@@ -301,7 +297,7 @@ func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) error {
 		headline: fmt.Sprintf("Created %s at %s with the %s auth (%d files).", s.modulePath, s.dir, s.authName, got.Files),
 		gitNote:  gitNote, options: !s.composing, pin: s.pins.resolved(),
 		candidate: skeleton.Base, dir: s.dir, modulePath: s.modulePath, name: s.name, devRoot: s.devRoot,
-		rendered: got, port: port, emulator: emulator, firestore: firestore, goProcs: goProcs, web: web,
+		rendered: got, port: port, emulator: emulator, firestore: firestore, web: web,
 		signIn: s.signIn, styled: isTerminal(cmd.OutOrStdout()),
 	}
 	report.write(cmd.OutOrStdout())

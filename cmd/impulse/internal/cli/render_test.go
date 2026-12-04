@@ -27,8 +27,7 @@ func TestRenderReport(t *testing.T) {
 			report: renderReport{
 				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
 				rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014", firestore: "9024",
-				goProcs: []string{"spanner", "firestore", "server"},
-				web:     []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
+				web: []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
 			},
 			want: `Rendered solo into ../beacon as example.com/acme/beacon (90 files).
 Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
@@ -39,19 +38,18 @@ Ports: the server listens on :8090, the Spanner emulator on :9014 and the Firest
 Next steps
   1. cd ../beacon
   2. cp .envrc.template .envrc && direnv allow
-  3. overmind start -l spanner,firestore,server
-     The Go side alone. The first run compiles and bootstraps before it listens; wait for
-     "Starting Server", then sign in against the API as admin with the password "open-the-console-first".
-  4. (cd web && bun install)
+  3. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
      which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
-  5. impulse check --only prettier --fix
+  4. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
      the install brings, and wraps again any line your names made longer or shorter. Where they
      left every line as it was, it changes nothing; impulse check fails on a file that needs it.
-  6. overmind start
+  5. overmind start
      Everything, with ng serve for the console at http://127.0.0.1:4300/.
+     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
+     then sign in on the console's login page as admin with the password "open-the-console-first".
 `,
 		},
 		{
@@ -60,7 +58,6 @@ Next steps
 				candidate: "sites", dir: "/w/harbor", modulePath: "github.com/impulseframework/harbor", name: "harbor", devRoot: "/w/impulse",
 				rendered: &skeleton.Rendered{Files: 200, Replace: "../impulse"},
 				port:     "8094", emulator: "9017", styled: true,
-				goProcs: []string{"spanner", "console", "portal"},
 				web: []webWorkspace{
 					{Dir: "apps/console/web", Projects: []webProject{{Name: "console", Port: 4304, Path: "/"}}},
 					{Dir: "apps/portal/web", Projects: []webProject{{Name: "portal", Port: 4305, Path: "/portal/"}}},
@@ -74,20 +71,19 @@ Next steps
 				"\n\x1b[1mNext steps\x1b[0m\n" +
 				"  \x1b[1m1.\x1b[0m cd /w/harbor\n" +
 				"  \x1b[1m2.\x1b[0m cp .envrc.template .envrc && direnv allow\n" +
-				"  \x1b[1m3.\x1b[0m overmind start -l spanner,console,portal\n" +
-				"     The Go side alone. The first run compiles and bootstraps before it listens; wait for\n" +
-				"     \"Starting Server\", then sign in against the API as admin with the password \"open-the-console-first\".\n" +
-				"  \x1b[1m4.\x1b[0m (cd apps/console/web && ./weblib.sh local)\n" +
-				"  \x1b[1m5.\x1b[0m (cd apps/portal/web && ./weblib.sh local)\n" +
+				"  \x1b[1m3.\x1b[0m (cd apps/console/web && ./weblib.sh local)\n" +
+				"  \x1b[1m4.\x1b[0m (cd apps/portal/web && ./weblib.sh local)\n" +
 				"     Once, for the browser apps: builds the framework's web packages, publishes them to the local\n" +
 				"     yalc store, links them, and runs bun install. weblib.sh expects the framework checkout beside\n" +
 				"     this application as impulse; set IMPULSE otherwise.\n" +
-				"  \x1b[1m6.\x1b[0m impulse check --only prettier --fix\n" +
+				"  \x1b[1m5.\x1b[0m impulse check --only prettier --fix\n" +
 				"     Once, after the install: holds the browser files to the prettier each web root pins, which\n" +
 				"     the install brings, and wraps again any line your names made longer or shorter. Where they\n" +
 				"     left every line as it was, it changes nothing; impulse check fails on a file that needs it.\n" +
-				"  \x1b[1m7.\x1b[0m overmind start\n" +
-				"     Everything, with ng serve for the console at http://127.0.0.1:4304/ and the portal at http://127.0.0.1:4305/portal/.\n",
+				"  \x1b[1m6.\x1b[0m overmind start\n" +
+				"     Everything, with ng serve for the console at http://127.0.0.1:4304/ and the portal at http://127.0.0.1:4305/portal/.\n" +
+				"     The first run compiles and bootstraps before it listens. Wait for \"Starting Server\",\n" +
+				"     then sign in on the console's login page as admin with the password \"open-the-console-first\".\n",
 		},
 		{
 			name: "a new application: headline, first commit, and the options step",
@@ -96,8 +92,7 @@ Next steps
 				gitNote:  "Committed the tree as the application's first commit.", options: true,
 				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
 				rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014",
-				goProcs: []string{"spanner", "server"},
-				web:     []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
+				web: []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
 			},
 			want: `Created example.com/acme/beacon at ../beacon with the members auth (90 files).
 Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
@@ -109,31 +104,29 @@ Ports: the server listens on :8090 and the Spanner emulator on :9014.
 Next steps
   1. cd ../beacon
   2. cp .envrc.template .envrc && direnv allow
-  3. overmind start -l spanner,server
-     The Go side alone. The first run compiles and bootstraps before it listens; wait for
-     "Starting Server", then sign in against the API as admin with the password "open-the-console-first".
-  4. (cd web && bun install)
+  3. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
      which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
-  5. impulse check --only prettier --fix
+  4. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
      the install brings, and wraps again any line your names made longer or shorter. Where they
      left every line as it was, it changes nothing; impulse check fails on a file that needs it.
-  6. overmind start
+  5. overmind start
      Everything, with ng serve for the console at http://127.0.0.1:4300/.
-  7. impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>
+     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
+     then sign in on the console's login page as admin with the password "open-the-console-first".
+  6. impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>
      Options are added one at a time from a clean tree; each ends in a handoff brief for the
      wiring the tool cannot do and a check that says when it is done.
 `,
 		},
 		{
-			// The format step says "after the install", so the install is a step too.
-			name: "browser apps and no process that runs without them: the install comes first",
+			name: "a workspace whose project has no port: no Everything line and no login page",
 			report: renderReport{
 				candidate: "solo", dir: "x", modulePath: "example.com/x",
 				rendered: &skeleton.Rendered{Files: 1},
-				web:      []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
+				web:      []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console"}}}},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
 
@@ -144,20 +137,20 @@ Next steps
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
      which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
-  4. overmind start
-     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
-     then sign in as admin with the password "open-the-console-first".
-  5. impulse check --only prettier --fix
+  4. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
      the install brings, and wraps again any line your names made longer or shorter. Where they
      left every line as it was, it changes nothing; impulse check fails on a file that needs it.
+  5. overmind start
+     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
+     then sign in as admin with the password "open-the-console-first".
 `,
 		},
 		{
 			name: "no browser apps and no env template",
 			report: renderReport{
 				candidate: "solo", dir: "x", modulePath: "example.com/x",
-				rendered: &skeleton.Rendered{Files: 1}, goProcs: []string{"spanner", "server"},
+				rendered: &skeleton.Rendered{Files: 1},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
 
@@ -173,8 +166,8 @@ Next steps
 			name: "no password sign-in, and no browser apps",
 			report: renderReport{
 				candidate: "solo", dir: "x", modulePath: "example.com/x",
-				rendered: &skeleton.Rendered{Files: 1}, goProcs: []string{"spanner", "server"},
-				signIn: &developmentSignIn{method: "persona", as: "the persona admin"},
+				rendered: &skeleton.Rendered{Files: 1},
+				signIn:   &developmentSignIn{method: "persona", as: "the persona admin"},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
 
@@ -188,31 +181,31 @@ Next steps
 `,
 		},
 		{
-			name: "no password sign-in, the Go side first",
+			name: "no password sign-in with a served project: on the console's login page",
 			report: renderReport{
 				candidate: "solo", dir: "x", modulePath: "example.com/x",
-				rendered: &skeleton.Rendered{Files: 1}, goProcs: []string{"spanner", "server"},
-				web:    []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console"}}}},
-				signIn: &developmentSignIn{method: "google", as: "the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there"},
+				rendered: &skeleton.Rendered{Files: 1},
+				web:      []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
+				signIn:   &developmentSignIn{method: "google", as: "the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there"},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
 
 Next steps
   1. cd x
   2. cp .envrc.template .envrc && direnv allow
-  3. overmind start -l spanner,server
-     The Go side alone. The first run compiles and bootstraps before it listens; wait for
-     "Starting Server", then sign in against the API through the google method.
-     A development run answers that sign-in as the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there.
-  4. (cd web && bun install)
+  3. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
      which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
-  5. impulse check --only prettier --fix
+  4. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
      the install brings, and wraps again any line your names made longer or shorter. Where they
      left every line as it was, it changes nothing; impulse check fails on a file that needs it.
-  6. overmind start
+  5. overmind start
+     Everything, with ng serve for the console at http://127.0.0.1:4300/.
+     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
+     then sign in on the console's login page through the google method.
+     A development run answers that sign-in as the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there.
 `,
 		},
 	}
@@ -225,6 +218,13 @@ Next steps
 			tt.report.write(&b)
 			if diff := cmp.Diff(tt.want, b.String()); diff != "" {
 				t.Errorf("write() mismatch (-want +got):\n%s", diff)
+			}
+			// The list starts everything at once: no step starts the Go side alone, and
+			// nobody is told to sign in against the API.
+			for _, gone := range []string{"The Go side alone", "against the API", "overmind start -l"} {
+				if strings.Contains(b.String(), gone) {
+					t.Errorf("write() says %q:\n%s", gone, b.String())
+				}
 			}
 		})
 	}
