@@ -327,7 +327,7 @@ type scaffold struct {
 func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) (*renderReport, error) {
 	if s.devRoot == "" {
 		if out, err := run.Run(cmd.Context(), "", nil, bunCommand, "--version"); err != nil {
-			return nil, errors.Newf("bun could not run (bun --version: %s): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written", lastLine(append(out, []byte(err.Error())...)))
+			return nil, errors.Newf("bun could not run (bun --version: %s): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written", strings.TrimSpace(lastLine(out)+" "+errors.Cause(err).Error()))
 		}
 	}
 	got, err := skeleton.Render(&skeleton.Options{Candidate: skeleton.Base, Dir: s.dir, ModulePath: s.modulePath, Name: s.name, DevRoot: s.devRoot, Auth: s.authName, Version: s.pins.version, WebVersion: s.pins.web})

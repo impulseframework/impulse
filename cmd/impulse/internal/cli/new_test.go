@@ -244,7 +244,7 @@ func TestNew(t *testing.T) {
 			build:     check.Build{Version: release, FromModule: true},
 			fail:      "bun --version",
 			wantCalls: []string{". bun --version"},
-			wantErr:   "): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written",
+			wantErr:   "bun could not run (bun --version: go: module lookup disabled by GOPROXY=off exit status 1): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written",
 		},
 		{
 			name:      "an install that fails stops before the first commit, the tree rendered",
