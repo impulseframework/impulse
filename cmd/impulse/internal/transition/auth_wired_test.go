@@ -660,7 +660,7 @@ func TestAuth_Apply_siteHarnessBuildsTheIdentityClient(t *testing.T) {
 	if got := strings.Count(text, "type noSessionAPI struct{}"); got != 1 {
 		t.Errorf("%s declares noSessionAPI %d times, want once:\n%s", rel, got, text)
 	}
-	methods := regexp.MustCompile(`(?ms)^func \(noSessionAPI\) .*?^}\n`).FindAllString(console, -1)
+	methods := regexp.MustCompile(`(?s)func \(noSessionAPI\) .*?\n}\n`).FindAllString(console, -1)
 	if len(methods) == 0 {
 		t.Fatalf("%s declares no method of noSessionAPI", donor)
 	}
@@ -691,7 +691,7 @@ func TestAuth_Apply_siteHarnessWithNoDonor(t *testing.T) {
 
 	a := baseWithPortal(t)
 	const donor, rel = "apps/console/test/authz/harness_test.go", "apps/portal/test/authz/harness_test.go"
-	builder := regexp.MustCompile(`(?ms)^// StaffIdentity is .*?^}\n\n`)
+	builder := regexp.MustCompile(`(?s)// StaffIdentity is .*?\n}\n\n`)
 	console := read(t, a, donor)
 	if !builder.MatchString(console) {
 		t.Fatalf("%s no longer builds the staff auth's identity client as the base writes it:\n%s", donor, console)
@@ -710,10 +710,11 @@ func TestAuth_Apply_siteHarnessWithNoDonor(t *testing.T) {
 
 // sitesNamed are the profile's sites of the names, in the profile's order.
 func sitesNamed(a *app.App, names ...string) []app.Site {
+	all := a.Profile().Sites
 	var sites []app.Site
-	for _, site := range a.Profile().Sites {
-		if slices.Contains(names, site.Name) {
-			sites = append(sites, site)
+	for i := range all {
+		if slices.Contains(names, all[i].Name) {
+			sites = append(sites, all[i])
 		}
 	}
 

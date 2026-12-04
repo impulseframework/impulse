@@ -1263,9 +1263,10 @@ func findDeclaringFile(a *app.App, typeName string) (rel string, src []byte, mod
 // named type and does not lie under the directory of another site. In the flat layout
 // there is no other site, and the result is findDeclaringFile's.
 func siteDeclaringFile(a *app.App, site *app.Site, typeName string) (rel string, src []byte, mode os.FileMode, err error) {
-	var others []string
-	for _, other := range otherSites(a, site) {
-		others = append(others, other.Dir)
+	sites := otherSites(a, site)
+	others := make([]string, 0, len(sites))
+	for i := range sites {
+		others = append(others, sites[i].Dir)
 	}
 
 	return findDeclaringFileOutside(a, typeName, others)
@@ -1273,10 +1274,11 @@ func siteDeclaringFile(a *app.App, site *app.Site, typeName string) (rel string,
 
 // otherSites are the application's sites but the one named.
 func otherSites(a *app.App, site *app.Site) []app.Site {
+	sites := a.Profile().Sites
 	var others []app.Site
-	for _, s := range a.Profile().Sites {
-		if s.Name != site.Name {
-			others = append(others, s)
+	for i := range sites {
+		if sites[i].Name != site.Name {
+			others = append(others, sites[i])
 		}
 	}
 
