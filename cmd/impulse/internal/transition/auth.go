@@ -257,7 +257,9 @@ func sessionOutletKeys(choices []OutletChoice) string {
 func (au Auth) target(a *app.App) (*OutletChoice, error) {
 	choices := OutletChoices(a)
 	if au.Outlet == "" {
-		return nil, errors.Newf("--outlet is required: the outlet the %s auth serves, whose declaration is pointed at the auth; the outlets are %s (impulse add outlet adds one)", au.Name, sessionOutletKeys(choices))
+		p := a.Profile()
+
+		return nil, errors.Newf("--outlet is required: the outlet the %s auth serves, whose declaration is pointed at the auth; the outlets are %s (%s)", au.Name, sessionOutletKeys(choices), outletAdder(&p))
 	}
 	for i := range choices {
 		c := &choices[i]
@@ -271,7 +273,19 @@ func (au Auth) target(a *app.App) (*OutletChoice, error) {
 		return c, nil
 	}
 
-	return nil, errors.Newf("no %s outlet for the %s auth to serve; the outlets are %s (impulse add outlet adds one)", au.Outlet, au.Name, sessionOutletKeys(choices))
+	p := a.Profile()
+
+	return nil, errors.Newf("no %s outlet for the %s auth to serve; the outlets are %s (%s)", au.Outlet, au.Name, sessionOutletKeys(choices), outletAdder(&p))
+}
+
+// outletAdder names the command that adds an outlet: impulse add outlet, except in the
+// sites layout, where impulse add outlet refuses and an outlet comes with a site.
+func outletAdder(p *app.Profile) string {
+	if p.Layout == app.LayoutSites {
+		return "impulse add site adds a site, with an outlet of its own"
+	}
+
+	return "impulse add outlet adds one"
 }
 
 // source finds the auth the new one is written beside: the first auth package by name.

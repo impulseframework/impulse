@@ -380,6 +380,31 @@ func TestAuthValidate(t *testing.T) {
 	}
 }
 
+// In the sites layout an outlet comes with a site, and impulse add outlet refuses, so the
+// refusals of a missing outlet name impulse add site.
+func TestAuthValidate_sitesLayoutNamesAddSite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		auth    Auth
+		wantErr string
+	}{
+		{name: "no outlet", auth: Auth{Name: "partners"}, wantErr: "the outlets are console, portal (impulse add site adds a site, with an outlet of its own)"},
+		{name: "an outlet no site declares", auth: Auth{Name: "partners", Outlet: "kiosk"}, wantErr: "no kiosk outlet for the partners auth to serve; the outlets are console, portal (impulse add site adds a site, with an outlet of its own)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.auth.Validate(sitesApp(t, nil))
+			if err == nil || !strings.HasSuffix(err.Error(), tt.wantErr) {
+				t.Errorf("Validate() error = %v, want one that ends %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestAuthApply(t *testing.T) {
 	t.Parallel()
 
