@@ -23,8 +23,9 @@ import (
 //
 // A browser app with no lockfile fails: the workflows install from the lockfile exactly
 // (bun ci), so an application without one cannot pass its own pipeline, and no rendering
-// carries one, since the versions it would lock are the release's own. The install that
-// writes it is the author's, once, and the check names it. The one exception is an
+// carries one, since the versions it would lock are the release's own. impulse new runs
+// the install that writes it before the first commit; for an application made any other
+// way the install is the author's, once, and the check names it. The one exception is an
 // application built against a framework checkout (go.mod replaces the framework module
 // with a directory): its browser packages are linked from the checkout, by an install
 // whose lockfile names that machine's paths.

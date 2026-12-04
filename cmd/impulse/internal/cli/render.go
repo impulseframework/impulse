@@ -185,6 +185,11 @@ type renderReport struct {
 	port, emulator, firestore string
 	// web lists the browser workspaces and the ng serve ports of their projects.
 	web []webWorkspace
+	// installed lists the web roots the tool installed the browser packages in (bun
+	// install), and formatted says it formatted their browser files with the prettier
+	// the install brought; impulse new does both, and the developer form neither.
+	installed []string
+	formatted bool
 	// signIn is how a development run signs a person in where the application starts
 	// with no password sign-in; nil for an application whose development login is the
 	// base's, admin with a password.
@@ -236,6 +241,12 @@ func (r *renderReport) write(w io.Writer) {
 	if r.pin != "" {
 		fmt.Fprintf(w, "Pinned the framework in go.mod at %s, the impulse that rendered the application, so CI's go tool impulse check runs the same code; %s.\n", r.pin, r.webPins())
 	}
+	switch {
+	case len(r.installed) > 0 && r.formatted:
+		fmt.Fprintf(w, "Installed the browser packages in %s (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.\n", strings.Join(r.installed, ", "))
+	case len(r.installed) > 0:
+		fmt.Fprintf(w, "Installed the browser packages in %s (bun install, which wrote bun.lock).\n", strings.Join(r.installed, ", "))
+	}
 	if r.gitNote != "" {
 		fmt.Fprintln(w, r.gitNote)
 	}
@@ -256,8 +267,10 @@ func (r *renderReport) write(w io.Writer) {
 
 	next("cd %s", r.dir)
 	next("cp .envrc.template .envrc && direnv allow")
-	if len(r.web) > 0 {
+	if len(r.web) > 0 && len(r.installed) == 0 {
 		r.installSteps(next, note)
+	}
+	if len(r.web) > 0 && !r.formatted {
 		r.formatStep(next, note)
 	}
 	next("overmind start")
@@ -326,13 +339,15 @@ func (r *renderReport) webPins() string {
 }
 
 // installSteps says how the browser apps' packages are installed, once, in each web
-// root. An application rendered against a framework checkout links the browser packages
-// built from that checkout (weblib.sh, which needs it). Every other application installs
-// the published packages its web roots pin, and that install writes the lockfile the
-// workflows install from: no rendering carries one, since the pins it would lock are the
-// release's own, written into package.json by the rendering. The lockfile is the
-// application's to commit, and impulse check fails while a web root has none
-// (package-manager).
+// root, where the tool installed none: the developer form (impulse render) and an
+// application rendered against a framework checkout; impulse new installs every other
+// application itself. An application rendered against a framework checkout links the
+// browser packages built from that checkout (weblib.sh, which needs it). Every other
+// application installs the published packages its web roots pin, and that install writes
+// the lockfile the workflows install from: no rendering carries one, since the pins it
+// would lock are the release's own, written into package.json by the rendering. The
+// lockfile is the application's to commit, and impulse check fails while a web root has
+// none (package-manager).
 func (r *renderReport) installSteps(next, note func(format string, args ...any)) {
 	if r.devRoot != "" || r.rendered.Replace != "" {
 		for _, ws := range r.web {
@@ -353,11 +368,13 @@ func (r *renderReport) installSteps(next, note func(format string, args ...any))
 }
 
 // formatStep says to hold the browser files to the formatter once the web roots'
-// packages are installed. The rendering wrote them under the application's own names and
-// could not wrap the lines again, since the formatter is the prettier each web root pins
-// and exists only after the install, which no rendering does. Whether a file needs it
-// depends on the names: ones as long as the skeleton's own leave every line as it was,
-// so the step says what it does and claims nothing about what it will find.
+// packages are installed, where the tool did not format them: the developer form, an
+// application rendered against a framework checkout, and one whose install left no
+// prettier. The rendering wrote them under the application's own names and could not
+// wrap the lines again, since the formatter is the prettier each web root pins and exists
+// only after the install. Whether a file needs it depends on the names: ones as long as
+// the skeleton's own leave every line as it was, so the step says what it does and
+// claims nothing about what it will find.
 func (r *renderReport) formatStep(next, note func(format string, args ...any)) {
 	next("impulse check --only prettier --fix")
 	note("Once, after the install: holds the browser files to the prettier each web root pins, which")

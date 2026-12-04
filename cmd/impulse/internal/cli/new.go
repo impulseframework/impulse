@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
+	"sort"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -91,6 +91,13 @@ Spanner emulator, so a container runtime has to be running.
 
 The rendered tree is committed as the application's first commit (--skip-git leaves it
 uncommitted), so impulse add can start from a clean tree.
+
+Before that commit new installs the browser packages (bun install in each web root, which
+writes the bun.lock the workflows install from) and formats the browser files with the
+prettier each web root pins, so the first commit holds both and the application passes its
+own check as it was made. new needs bun for this and refuses without it, before it writes
+anything. An application made with --dev-root is not installed: its next steps say how to
+attach the checkout's browser packages.
 
 Options are added afterwards, each as one reviewable change: impulse add tenancy, impulse
 add outlet <name>, impulse add auth <name>, impulse add site <name>. Or they are composed
@@ -261,9 +268,16 @@ type scaffold struct {
 
 // renderBase renders the base skeleton with its first auth, resolves its framework pin,
 // regenerates it where the auth has another name than the skeleton's (regenerateRenamed),
-// makes the first commit unless told not to, and writes the report. With options to
-// compose, the commit is required, since the transitions build on it.
+// installs the browser packages and formats the browser files (installWeb), makes the
+// first commit unless told not to, and writes the report. With options to compose, the
+// commit is required, since the transitions build on it. The install needs bun, so a
+// rendering that installs asks for it before it writes anything.
 func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) error {
+	if s.devRoot == "" {
+		if out, err := run.Run(cmd.Context(), "", nil, bunCommand, "--version"); err != nil {
+			return errors.Newf("bun could not run (bun --version: %s): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written", lastLine(append(out, []byte(err.Error())...)))
+		}
+	}
 	got, err := skeleton.Render(&skeleton.Options{Candidate: skeleton.Base, Dir: s.dir, ModulePath: s.modulePath, Name: s.name, DevRoot: s.devRoot, Auth: s.authName, Version: s.pins.version, WebVersion: s.pins.web})
 	if err != nil {
 		return err
@@ -280,9 +294,13 @@ func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) error {
 	if err := writeOwned(s.dir); err != nil {
 		return err
 	}
+	installed, formatted, err := installWeb(cmd.Context(), run, s)
+	if err != nil {
+		return err
+	}
 	gitNote, committed := "", false
 	if !s.skipGit {
-		gitNote, committed = initRepo(cmd.Context(), s.dir, s.modulePath, s.authName)
+		gitNote, committed = initRepo(cmd.Context(), run, s.dir, s.modulePath, s.authName)
 	}
 	if s.composing && !committed {
 		return errors.Newf("the base was rendered but not committed (%s), so the options were not added; commit it and add them with impulse add", gitNote)
@@ -298,11 +316,56 @@ func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) error {
 		gitNote:  gitNote, options: !s.composing, pin: s.pins.resolved(),
 		candidate: skeleton.Base, dir: s.dir, modulePath: s.modulePath, name: s.name, devRoot: s.devRoot,
 		rendered: got, port: port, emulator: emulator, firestore: firestore, web: web,
-		signIn: s.signIn, styled: isTerminal(cmd.OutOrStdout()),
+		installed: installed, formatted: formatted, signIn: s.signIn, styled: isTerminal(cmd.OutOrStdout()),
 	}
 	report.write(cmd.OutOrStdout())
 
 	return nil
+}
+
+// installWeb installs the browser packages in each web root of the rendered application
+// (bun install, which writes the root's bun.lock) and then formats the browser files with
+// the prettier the install brings, the fix impulse check --only prettier --fix makes, so
+// the first commit holds the lockfiles the workflows install from and the files as each
+// root's prettier formats them. It returns the web roots it installed and whether the
+// files were formatted: where no root holds its prettier after the install, the check
+// reads the roots as not installed and formats nothing, and the report keeps the step
+// that formats them. An install or a formatting that fails stops before the first
+// commit, the tree rendered. An application built against a framework checkout is not
+// installed: its browser packages are the checkout's, which weblib.sh links.
+func installWeb(ctx context.Context, run check.Execer, s *scaffold) (installed []string, formatted bool, err error) {
+	if s.devRoot != "" {
+		return nil, false, nil
+	}
+	a, err := app.Discover(s.dir)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, w := range a.WebApps {
+		installed = append(installed, w.Dir)
+	}
+	if len(installed) == 0 {
+		return nil, false, nil
+	}
+	sort.Strings(installed)
+	for _, dir := range installed {
+		if out, err := run.Run(ctx, a.Abs(dir), nil, bunCommand, "install"); err != nil {
+			return nil, false, errors.Newf("bun install in %s could not install the browser packages (%v), and a new application is committed with the bun.lock the install writes. %s is rendered but not committed: fix the cause, remove it and run again:\n%s", dir, errors.Cause(err), s.dir, strings.TrimSpace(string(out)))
+		}
+	}
+	checks, err := check.Select([]string{"prettier"})
+	if err != nil {
+		return nil, false, err
+	}
+	result := check.Run(ctx, &check.Env{App: a, Exec: run, Fix: true, Ledger: ledger.Current{}}, checks)[0]
+	switch result.Status {
+	case check.Fail:
+		return nil, false, errors.Newf("prettier could not format the browser files (%s), and a new application is committed as its web roots' prettier formats it. %s is rendered but not committed: fix the cause, remove it and run again:\n%s", result.Summary, s.dir, strings.Join(result.Details, "\n"))
+	case check.Pass:
+		return installed, true, nil
+	default:
+		return installed, false, nil
+	}
 }
 
 // goModFile is the module file at an application's root.
@@ -859,20 +922,18 @@ func answers(cmd *cobra.Command) bool {
 }
 
 // initRepo makes the rendered tree a git repository with its first commit, so impulse add
-// starts from a clean tree. It returns a note for the report and whether the commit was
-// made: a missing git or an unset identity is the person's to sort out, not a reason to
-// undo the render.
-func initRepo(ctx context.Context, dir, modulePath, authName string) (note string, committed bool) {
+// starts from a clean tree, running git through run. It returns a note for the report and
+// whether the commit was made: a missing git or an unset identity is the person's to sort
+// out, not a reason to undo the render.
+func initRepo(ctx context.Context, run check.Execer, dir, modulePath, authName string) (note string, committed bool) {
 	steps := [][]string{
 		{"init", "-q"},
 		{"add", "-A"},
 		{"commit", "-q", "-m", fmt.Sprintf("impulse new: %s with the %s auth", modulePath, authName)},
 	}
 	for _, step := range steps {
-		cmd := exec.CommandContext(ctx, "git", step...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Sprintf("git %s failed (%v): %s. Commit the tree yourself before impulse add.", step[0], err, strings.TrimSpace(string(out))), false
+		if out, err := run.Run(ctx, dir, nil, gitCommand, step...); err != nil {
+			return fmt.Sprintf("git %s failed (%v): %s. Commit the tree yourself before impulse add.", step[0], errors.Cause(err), strings.TrimSpace(string(out))), false
 		}
 	}
 

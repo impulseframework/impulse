@@ -122,6 +122,61 @@ Next steps
 `,
 		},
 		{
+			name: "a new application the tool installed and formatted: no install step and no format step",
+			report: renderReport{
+				headline: "Created example.com/acme/beacon at ../beacon with the members auth (90 files).",
+				gitNote:  "Committed the tree as the application's first commit.", options: true, pin: "v0.4.0",
+				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
+				rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014",
+				web:       []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
+				installed: []string{"web"}, formatted: true,
+			},
+			want: `Created example.com/acme/beacon at ../beacon with the members auth (90 files).
+Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
+Pinned the framework in go.mod at v0.4.0, the impulse that rendered the application, so CI's go tool impulse check runs the same code; the web roots pin the browser packages to match.
+Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.
+Committed the tree as the application's first commit.
+
+Ports: the server listens on :8090 and the Spanner emulator on :9014.
+       Both are set in .envrc.template; change them there if either is taken.
+
+Next steps
+  1. cd ../beacon
+  2. cp .envrc.template .envrc && direnv allow
+  3. overmind start
+     Everything, with ng serve for the console at http://127.0.0.1:4300/.
+     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
+     then sign in on the console's login page as admin with the password "open-the-console-first".
+  4. impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>
+     Options are added one at a time from a clean tree; each ends in a handoff brief for the
+     wiring the tool cannot do and a check that says when it is done.
+`,
+		},
+		{
+			name: "installed by the tool and not formatted: the format step alone",
+			report: renderReport{
+				candidate: "solo", dir: "x", modulePath: "example.com/x",
+				rendered:  &skeleton.Rendered{Files: 1},
+				web:       []webWorkspace{{Dir: "apps/console/web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}, {Dir: "apps/portal/web"}},
+				installed: []string{"apps/console/web", "apps/portal/web"},
+			},
+			want: `Rendered solo into x as example.com/x (1 files).
+Installed the browser packages in apps/console/web, apps/portal/web (bun install, which wrote bun.lock).
+
+Next steps
+  1. cd x
+  2. cp .envrc.template .envrc && direnv allow
+  3. impulse check --only prettier --fix
+     Once, after the install: holds the browser files to the prettier each web root pins, which
+     the install brings, and wraps again any line your names made longer or shorter. Where they
+     left every line as it was, it changes nothing; impulse check fails on a file that needs it.
+  4. overmind start
+     Everything, with ng serve for the console at http://127.0.0.1:4300/.
+     The first run compiles and bootstraps before it listens. Wait for "Starting Server",
+     then sign in on the console's login page as admin with the password "open-the-console-first".
+`,
+		},
+		{
 			name: "a workspace whose project has no port: no Everything line and no login page",
 			report: renderReport{
 				candidate: "solo", dir: "x", modulePath: "example.com/x",

@@ -139,10 +139,10 @@ func TestRender(t *testing.T) {
 				}
 			}
 
-			// One thing is the author's before the application's pipeline can pass: the
-			// install that writes each web root's lockfile, which no rendering carries.
-			// package-manager fails until then, names every web root and the install, and
-			// passes once each root holds the bun.lock the install writes.
+			// The rendering carries no lockfile: the install that writes each web root's
+			// is impulse new's, before the first commit. package-manager fails on the
+			// tree as rendered, names every web root and the install, and passes once
+			// each root holds the bun.lock the install writes.
 			manager, err := check.Select([]string{"package-manager"})
 			if err != nil {
 				t.Fatal(err)

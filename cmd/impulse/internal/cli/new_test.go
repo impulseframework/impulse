@@ -15,6 +15,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 
+	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/ledger"
@@ -115,8 +116,11 @@ func frameworkCheckout(t *testing.T) string {
 // is written; with --dev-root the framework is pinned at the zero pseudo-version and
 // replaced by the checkout, whatever the build, and tidy alone runs; an auth of another
 // name than the skeleton's has the generators run once after that, and the skeleton's own
-// name does not; and a go get, a tidy or a regeneration that fails stops before the first
-// commit, the tree rendered.
+// name does not; bun is asked for its version before anything is written, and the browser
+// packages are installed in each web root after the go commands, except with --dev-root,
+// where bun is not called; a missing bun is refused before anything is written; and a go
+// get, a tidy, a regeneration or an install that fails stops before the first commit, the
+// tree rendered.
 func TestNew(t *testing.T) {
 	t.Parallel()
 
@@ -136,13 +140,15 @@ func TestNew(t *testing.T) {
 		auth string
 		fail string
 		// wantPin is go.mod's framework pin after the run, wantWeb the one spec every web
-		// root pins the browser packages at; wantCalls the go commands run; wantLine a
-		// line of the report and wantNoLine a fragment it must not hold; rendered says a
-		// refused run leaves the rendered tree in place; wantErr the error.
+		// root pins the browser packages at; wantCalls the go and bun commands run;
+		// wantLine a line of the report, wantStep a step of its list and wantNoLine a
+		// fragment it must not hold; rendered says a refused run leaves the rendered tree
+		// in place; wantErr the error.
 		wantPin    string
 		wantWeb    string
 		wantCalls  []string
 		wantLine   string
+		wantStep   string
 		wantNoLine string
 		rendered   bool
 		wantErr    string
@@ -152,7 +158,7 @@ func TestNew(t *testing.T) {
 			build:     check.Build{Version: release, FromModule: true},
 			wantPin:   release,
 			wantWeb:   "0.4.0",
-			wantCalls: []string{"app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy"},
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "web bun install"},
 			wantLine:  "Pinned the framework in go.mod at " + release + ", the impulse that rendered the application, so CI's go tool impulse check runs the same code; the web roots pin the browser packages to match.",
 		},
 		{
@@ -160,7 +166,7 @@ func TestNew(t *testing.T) {
 			build:     check.Build{Version: commit, FromModule: true},
 			wantPin:   commit,
 			wantWeb:   latestWeb,
-			wantCalls: []string{"app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + commit, "app GOWORK=off go mod tidy"},
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + commit, "app GOWORK=off go mod tidy", "web bun install"},
 			wantLine:  "Pinned the framework in go.mod at " + commit + ", the impulse that rendered the application, so CI's go tool impulse check runs the same code; a commit publishes no browser packages, so the web roots pin them at the release the upgrade ledger's last step names, and weblib.sh local attaches a framework checkout's own.",
 		},
 		{
@@ -197,14 +203,19 @@ func TestNew(t *testing.T) {
 			auth:      "members",
 			wantPin:   release,
 			wantWeb:   "0.4.0",
-			wantCalls: []string{"app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "app go generate ./..."},
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "app go generate ./...", "web bun install"},
+			// The stand-in install leaves no prettier, so the files are not formatted and
+			// the list keeps the formatting step alone.
+			wantLine:   "Installed the browser packages in web (bun install, which wrote bun.lock).",
+			wantStep:   "impulse check --only prettier --fix",
+			wantNoLine: "(cd web && bun install)",
 		},
 		{
 			name:      "a regeneration that fails stops before the first commit, the tree rendered",
 			build:     check.Build{Version: release, FromModule: true},
 			auth:      "members",
 			fail:      "go generate",
-			wantCalls: []string{"app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "app go generate ./..."},
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "app go generate ./..."},
 			rendered:  true,
 			wantErr:   "go generate ./... could not write the generated files under the members auth's name (exit status 1), and a new application is committed as its generators write it. The generators read the schema through the Spanner emulator, so a container runtime has to be running. ",
 		},
@@ -212,7 +223,7 @@ func TestNew(t *testing.T) {
 			name:      "a pin the module proxy cannot resolve stops before the first commit, the tree rendered",
 			build:     check.Build{Version: commit, FromModule: true},
 			fail:      "go get -tool",
-			wantCalls: []string{"app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + commit},
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + commit},
 			rendered:  true,
 			wantErr:   "go get -tool github.com/impulseframework/impulse/cmd/impulse@" + commit + " could not resolve the framework pin through the module proxy (exit status 1): go: module lookup disabled by GOPROXY=off. ",
 		},
@@ -220,9 +231,24 @@ func TestNew(t *testing.T) {
 			name:      "a tidy that cannot settle the requirements stops before the first commit, the tree rendered",
 			build:     check.Build{Version: release, FromModule: true},
 			fail:      "go mod tidy",
-			wantCalls: []string{"app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy"},
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy"},
 			rendered:  true,
 			wantErr:   "go mod tidy could not settle the requirements of the rendered application (exit status 1): go: module lookup disabled by GOPROXY=off. ",
+		},
+		{
+			name:      "without bun nothing is written",
+			build:     check.Build{Version: release, FromModule: true},
+			fail:      "bun --version",
+			wantCalls: []string{". bun --version"},
+			wantErr:   "): impulse new installs the browser packages in each web root, so the first commit holds bun.lock, which the workflows install from, and the browser files as prettier formats them; install bun (https://bun.sh) or put it on PATH, and run impulse new again; nothing was written",
+		},
+		{
+			name:      "an install that fails stops before the first commit, the tree rendered",
+			build:     check.Build{Version: release, FromModule: true},
+			fail:      "bun install",
+			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "web bun install"},
+			rendered:  true,
+			wantErr:   "bun install in web could not install the browser packages (exit status 1), and a new application is committed with the bun.lock the install writes. ",
 		},
 	}
 	for _, tt := range tests {
@@ -296,10 +322,145 @@ func TestNew(t *testing.T) {
 			if wantLine != "" && !strings.Contains(out.String(), wantLine+"\n") {
 				t.Errorf("output lacks the line %q:\n%s", wantLine, out.String())
 			}
+			if tt.wantStep != "" && !strings.Contains(out.String(), ". "+tt.wantStep+"\n") {
+				t.Errorf("output lacks the step %q:\n%s", tt.wantStep, out.String())
+			}
 			if tt.wantNoLine != "" && strings.Contains(out.String(), tt.wantNoLine) {
 				t.Errorf("output holds %q:\n%s", tt.wantNoLine, out.String())
 			}
 		})
+	}
+}
+
+// newInstallRun answers the commands impulse new runs as a machine with bun would: the go
+// commands with nothing, bun with its version and an install that writes the root's
+// bun.lock and leaves an empty prettier where the formatter is looked for, and that prettier
+// with one file to format, .prettierrc, which --write formats by appending a newline. git
+// runs for real, with an identity of the test's own and no configuration of the machine's.
+// Each command is recorded as its directory's name and its words, the program by its base
+// name.
+type newInstallRun struct {
+	mu    sync.Mutex
+	calls []string
+	// unformatted is the .prettierrc the formatting found, before it appended the newline.
+	unformatted []byte
+}
+
+func (r *newInstallRun) Run(ctx context.Context, dir string, extraEnv []string, name string, args ...string) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, filepath.Base(dir)+" "+filepath.Base(name)+" "+strings.Join(args, " "))
+	switch {
+	case name == goCommand:
+		return nil, nil
+	case name == bunCommand && slices.Equal(args, []string{"--version"}):
+		return []byte(ci.Bun + "\n"), nil
+	case name == bunCommand && slices.Equal(args, []string{"install"}):
+		if err := os.WriteFile(filepath.Join(dir, "bun.lock"), []byte("{}\n"), 0o600); err != nil {
+			return nil, err
+		}
+		bin := filepath.Join(dir, filepath.FromSlash("node_modules/.bin"))
+		if err := os.MkdirAll(bin, 0o750); err != nil {
+			return nil, err
+		}
+
+		return nil, os.WriteFile(filepath.Join(bin, "prettier"), nil, 0o600)
+	case strings.HasSuffix(filepath.ToSlash(name), "node_modules/.bin/prettier") && slices.Equal(args, []string{"--list-different", "."}):
+		return []byte(".prettierrc\n"), exitStatus{code: 1, line: "exit status 1"}
+	case strings.HasSuffix(filepath.ToSlash(name), "node_modules/.bin/prettier") && slices.Equal(args, []string{"--write", ".prettierrc"}):
+		file := filepath.Join(dir, ".prettierrc")
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		r.unformatted = data
+
+		return nil, os.WriteFile(file, append(data, '\n'), 0o600)
+	case name == gitCommand:
+		identity := []string{
+			"GIT_AUTHOR_NAME=impulse test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=impulse test", "GIT_COMMITTER_EMAIL=test@example.com",
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		}
+
+		return check.OSExec{}.Run(ctx, dir, append(slices.Clone(extraEnv), identity...), name, args...)
+	}
+
+	return nil, errors.Newf("the test does not answer %s %s", name, strings.Join(args, " "))
+}
+
+// TestNewInstallsAndFormatsBeforeTheFirstCommit makes an application with a machine that
+// has bun: the browser packages are installed in the web root and its files formatted
+// with the prettier the install brings before the first commit, so that commit holds
+// bun.lock and the formatted files, the tree is clean, the application passes its
+// package-manager check as it was made, and the list says to do neither.
+func TestNewInstallsAndFormatsBeforeTheFirstCommit(t *testing.T) {
+	t.Parallel()
+
+	const release = "v0.4.0"
+	dir := filepath.Join(t.TempDir(), "app")
+	run := &newInstallRun{}
+	cmd := newNewWith(newDeps{build: func() check.Build { return check.Build{Version: release, FromModule: true} }, run: run})
+	cmd.SetArgs([]string{dir, "--module", "example.com/acme/beacon", "--auth", "staff"})
+	var out strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v\n%s", err, out.String())
+	}
+
+	wantCalls := []string{
+		". bun --version",
+		"app go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release,
+		"app go mod tidy",
+		"web bun install",
+		"web prettier --list-different .",
+		"web prettier --write .prettierrc",
+		"app git init -q",
+		"app git add -A",
+		"app git commit -q -m impulse new: example.com/acme/beacon with the staff auth",
+	}
+	if diff := cmp.Diff(wantCalls, run.calls); diff != "" {
+		t.Errorf("commands mismatch (-want +got):\n%s", diff)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+
+		out, err := run.Run(t.Context(), dir, nil, gitCommand, args...)
+		if err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+
+		return string(out)
+	}
+	if files := git("ls-tree", "-r", "--name-only", "HEAD"); !slices.Contains(strings.Split(files, "\n"), "web/bun.lock") {
+		t.Errorf("the first commit does not hold web/bun.lock:\n%s", files)
+	}
+	if got, want := git("show", "HEAD:web/.prettierrc"), string(run.unformatted)+"\n"; run.unformatted == nil || got != want {
+		t.Errorf("the first commit's web/.prettierrc = %q, want the rendered file as prettier formatted it, %q", got, want)
+	}
+	if status := git("status", "--porcelain"); status != "" {
+		t.Errorf("the tree is not clean after the first commit:\n%s", status)
+	}
+	manager, err := check.Select([]string{"package-manager"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := check.Run(t.Context(), &check.Env{App: mustDiscover(t, dir)}, manager)[0]; r.Status != check.Pass {
+		t.Errorf("package-manager on the application as made = %s %q %v, want PASS", r.Status, r.Summary, r.Details)
+	}
+	for _, line := range []string{
+		"Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.\n",
+		"Committed the tree as the application's first commit.\n",
+	} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("output lacks the line %q:\n%s", line, out.String())
+		}
+	}
+	for _, step := range []string{"bun install)", "impulse check --only prettier --fix"} {
+		if strings.Contains(out.String(), step) {
+			t.Errorf("output holds %q, a step the command did itself:\n%s", step, out.String())
+		}
 	}
 }
 
