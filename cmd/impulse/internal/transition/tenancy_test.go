@@ -637,6 +637,44 @@ func TestTenancyMeaningSaysToFormat(t *testing.T) {
 	}
 }
 
+// TestTenancyMeaningIn_installedRootsAreFormatted holds the brief written for an
+// application to what the command's check did: where every web root's packages are
+// installed, the check it ends in formatted the files it wrote, so the brief says so and
+// gives no step to format them; where a root is not installed, it says to format them
+// once after the install, as the general account does.
+func TestTenancyMeaningIn_installedRootsAreFormatted(t *testing.T) {
+	t.Parallel()
+
+	const formatted = "The files this command wrote carry the record's and the auth's own names; the web root's packages are installed, so the check this command ends in wrapped them again with the prettier the web root pins, and its `prettier` line names any file it could not format."
+	toFormat := []string{"after the install, run `impulse check --only prettier --fix` once", "which wraps again any line those names made longer or shorter and changes nothing where they left every line as it was", "a file that needs it fails the `prettier` check until then"}
+
+	a := newBase(t, "staff")
+	notInstalled := Tenancy{Table: "Customers"}.MeaningIn(a)
+	for _, want := range toFormat {
+		if !strings.Contains(notInstalled, want) {
+			t.Errorf("MeaningIn() of an application whose web root is not installed lacks %q:\n%s", want, notInstalled)
+		}
+	}
+	if strings.Contains(notInstalled, formatted) {
+		t.Errorf("MeaningIn() of an application whose web root is not installed says the check formatted the files:\n%s", notInstalled)
+	}
+
+	bin := a.Abs("web/node_modules/.bin")
+	if err := os.MkdirAll(bin, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a.Abs("web/node_modules/.bin/prettier"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installed := Tenancy{Table: "Customers"}.MeaningIn(a)
+	if !strings.Contains(installed, formatted) {
+		t.Errorf("MeaningIn() of an application whose web root is installed lacks %q:\n%s", formatted, installed)
+	}
+	if strings.Contains(installed, "after the install, run") {
+		t.Errorf("MeaningIn() of an application whose web root is installed still says to format after the install:\n%s", installed)
+	}
+}
+
 // TestTenancyMeaning_tenantPagesAreTheLibrarys holds the brief's browser item to the
 // tenant pages being the browser package's: the routes carry its tenants page, the menu
 // file places its list of tenants and its invitation, which it names with the article

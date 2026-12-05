@@ -16,10 +16,11 @@ import (
 
 // prettierCheck verifies that every browser file the application's author owns is
 // formatted as the prettier its web root pins formats it, as gofmtCheck holds the Go
-// files to gofmt. Nothing else does: the browser apps' lint does not run prettier, and
-// the commands that write browser files under the application's own names (impulse new,
-// impulse add tenancy) cannot wrap the lines again, since the formatter exists only once
-// the web root's packages are installed and those commands install nothing. So a web root
+// files to gofmt. Nothing else does: the browser apps' lint does not run prettier, and a
+// command that writes browser files under the application's own names can wrap the lines
+// again only where the web root's packages are installed, since the formatter comes with
+// them: impulse new installs them and runs this check's fix before the first commit, and
+// a command run where a root is not installed cannot wrap its lines. So a web root
 // whose packages are not installed is said to be not checked and never fails, and one
 // whose packages are installed is held to its own prettier (node_modules/.bin/prettier),
 // run over the whole root with the root's .prettierrc, .prettierignore and .gitignore, so

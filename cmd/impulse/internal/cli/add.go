@@ -804,38 +804,97 @@ func meaningOf(t transition, a *app.App) string {
 
 // runTransitions applies the transitions in order, each on the tree the one before it
 // left, then runs the check once, stages everything, and hands what is left to the agent
-// in one brief. impulse new composes its options this way; add runs one.
+// in one brief. add runs one this way; impulse new composes its options from the same
+// parts (composeOptions) and reports them in its own words.
 func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, ts []transition, reference string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
-	exec := check.OSExec{}
-	var changes, meanings []string
+	runner := &transitionRunner{exec: check.OSExec{}, checks: runAllChecks}
+	run, err := runner.apply(ctx, f, ts, out)
+	if err != nil {
+		return err
+	}
+	if err := runner.settle(ctx, f, repo, run, out, cmd.ErrOrStderr()); err != nil {
+		return err
+	}
+	check.Report(out, run.results)
+	if !check.Failed(run.results) && run.left == 0 {
+		if len(ts) == 1 {
+			fmt.Fprintf(out, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
+		} else {
+			fmt.Fprintf(out, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", len(ts))
+		}
+
+		return nil
+	}
+	brief, ag, err := run.brief(f, reference, cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+
+	return completeHandoff(ctx, out, f.appDir, run.env, repo, brief, ag, f.agent)
+}
+
+// runAllChecks runs every check, as a run of transitions does in production.
+func runAllChecks(ctx context.Context, env *check.Env) []check.Result {
+	return check.Run(ctx, env, check.All())
+}
+
+// transitionRunner is what a run of transitions works with: the runner of the commands
+// the transitions and the checks run, and the checks, which a test can replace.
+type transitionRunner struct {
+	exec   check.Execer
+	checks func(ctx context.Context, env *check.Env) []check.Result
+}
+
+// transitionRun is what a run of transitions made and found. apply fills in the changes,
+// what each means and the obligations they list; settle the application as they left
+// it, the environment the check ran in and its results.
+type transitionRun struct {
+	changes  []*transition_.Change
+	meanings []string
 	// left counts the obligations the changes list themselves (an edit a change could
 	// not make, the hand-written uses a removal leaves, a scaffolded job's work), which
 	// the check cannot see, so the handoff happens for them even when the check is clean.
-	left := 0
+	left    int
+	a       *app.App
+	env     *check.Env
+	results []check.Result
+}
+
+// apply applies the transitions in order, each on the tree the one before it left,
+// telling told what each did and left, and then the starting point the command was given.
+func (r *transitionRunner) apply(ctx context.Context, f *transitionFlags, ts []transition, told io.Writer) (*transitionRun, error) {
+	run := &transitionRun{}
 	for _, t := range ts {
 		// Each transition reads the tree the one before it left.
 		a, err := app.Discover(f.appDir)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := t.Validate(a); err != nil {
-			return err
+			return nil, err
 		}
-		change, err := t.Apply(ctx, a, exec)
+		change, err := t.Apply(ctx, a, r.exec)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		writeChange(out, change)
-		changes = append(changes, change.Text())
-		meanings = append(meanings, meaningOf(t, a))
-		left += change.Obligations()
+		writeChange(told, change)
+		run.changes = append(run.changes, change)
+		run.meanings = append(run.meanings, meaningOf(t, a))
+		run.left += change.Obligations()
 	}
 	if f.start != nil {
-		f.start.write(out)
+		f.start.write(told)
 	}
 
+	return run, nil
+}
+
+// settle reads the application the transitions left, writes the owned files from its
+// code (telling told when one was rewritten), runs the check with its fixes, its progress
+// notes to progress, and stages everything.
+func (r *transitionRunner) settle(ctx context.Context, f *transitionFlags, repo handoff.Repo, run *transitionRun, told, progress io.Writer) error {
 	// The tree changed, so the application is read again for the checks.
 	a, err := app.Discover(f.appDir)
 	if err != nil {
@@ -849,46 +908,62 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 		return err
 	}
 	if owned.Written {
-		fmt.Fprintf(out, "Rewrote %s from the code.\n\n", ci.List(owned.WrittenFiles()))
+		fmt.Fprintf(told, "Rewrote %s from the code.\n\n", ci.List(owned.WrittenFiles()))
 	}
-	env := &check.Env{App: a, Exec: exec, SkipGenerate: f.skipGenerate, Fix: true, Out: cmd.ErrOrStderr(), Ledger: ledger.Current{}}
-	results := check.Run(ctx, env, check.All())
+	env := &check.Env{App: a, Exec: r.exec, SkipGenerate: f.skipGenerate, Fix: true, Out: progress, Ledger: ledger.Current{}}
+	results := r.checks(ctx, env)
 	if err := repo.StageAll(ctx); err != nil {
 		return err
 	}
-	check.Report(out, results)
-	if !check.Failed(results) && left == 0 {
-		if len(ts) == 1 {
-			fmt.Fprintf(out, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
-		} else {
-			fmt.Fprintf(out, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", len(ts))
-		}
+	run.a, run.env, run.results = a, env, results
 
-		return nil
-	}
+	return nil
+}
 
+// brief builds the brief of what the run leaves to the agent and the agent it is handed
+// to: the reference application rendered for the agent to read where the option has one
+// (a reference that cannot be rendered is said on errOut and left out), the guardrails
+// taken from the tree, and what the changes did and mean.
+func (run *transitionRun) brief(f *transitionFlags, reference string, errOut io.Writer) (*handoff.Brief, *handoff.Agent, error) {
 	referenceDir := ""
 	if reference != "" {
+		var err error
 		if referenceDir, err = renderReference(reference); err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "impulse: no reference application: %s\n", message(err))
+			fmt.Fprintf(errOut, "impulse: no reference application: %s\n", message(err))
 		}
 	}
-	guard, err := handoff.Take(a, handoff.FromTree(a))
+	guard, err := handoff.Take(run.a, handoff.FromTree(run.a))
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	brief := &handoff.Brief{App: a, Change: strings.Join(changes, "\n"), Meaning: strings.Join(meanings, "\n\n"), Results: results, Reference: referenceDir, Guard: guard, Left: left}
+	changes := make([]string, 0, len(run.changes))
+	for _, c := range run.changes {
+		changes = append(changes, c.Text())
+	}
+	brief := &handoff.Brief{App: run.a, Change: strings.Join(changes, "\n"), Meaning: strings.Join(run.meanings, "\n\n"), Results: run.results, Reference: referenceDir, Guard: guard, Left: run.left}
 	ag := &handoff.Agent{Command: f.agentCommand, ExtraArgs: f.agentArgs}
 
-	return completeHandoff(ctx, out, f.appDir, env, repo, brief, ag, f.agent)
+	return brief, ag, nil
 }
 
 // writeChange tells the user what the transition did and left.
 func writeChange(w io.Writer, change *transition_.Change) {
+	writeDid(w, change)
+	writeLeft(w, change)
+	fmt.Fprintln(w)
+}
+
+// writeDid writes what the transition did, one line each under "Changed:".
+func writeDid(w io.Writer, change *transition_.Change) {
 	fmt.Fprintf(w, "Changed:\n")
 	for _, d := range change.Did {
 		fmt.Fprintf(w, "  - %s\n", d)
 	}
+}
+
+// writeLeft writes what the transition left: to the agent, and to the author where the
+// change names uses of theirs.
+func writeLeft(w io.Writer, change *transition_.Change) {
 	if len(change.Skipped) > 0 {
 		fmt.Fprintf(w, "Left to the agent:\n")
 		for _, s := range change.Skipped {
@@ -901,7 +976,6 @@ func writeChange(w io.Writer, change *transition_.Change) {
 			fmt.Fprintf(w, "  - %s\n", u)
 		}
 	}
-	fmt.Fprintln(w)
 }
 
 // renderReference renders the candidate with the option wired into a temporary directory

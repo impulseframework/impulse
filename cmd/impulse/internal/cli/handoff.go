@@ -166,9 +166,8 @@ func refuseDirty(ctx context.Context, repo handoff.Repo, staged bool) error {
 // completeHandoff writes the brief and either prints the command to run the agent or
 // launches it and verifies its work. It is the tail every transition shares.
 func completeHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, ag *handoff.Agent, launch bool) error {
-	a := env.App
-	if err := os.WriteFile(a.Abs(handoff.File), []byte(brief.String()), 0o600); err != nil {
-		return errors.Wrap(err, "os.WriteFile()")
+	if err := writeBrief(env.App, brief); err != nil {
+		return err
 	}
 	report := handoffReport{results: brief.Results, left: brief.Left, agent: ag, reference: brief.Reference, styled: isTerminal(out)}
 	if !launch {
@@ -177,12 +176,27 @@ func completeHandoff(ctx context.Context, out io.Writer, appDir string, env *che
 		return nil
 	}
 
+	return launchHandoff(ctx, out, appDir, env, repo, brief, &report)
+}
+
+// writeBrief writes the brief's file at the application's root.
+func writeBrief(a *app.App, brief *handoff.Brief) error {
+	if err := os.WriteFile(a.Abs(handoff.File), []byte(brief.String()), 0o600); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return nil
+}
+
+// launchHandoff records the baseline the agent's work is compared with, launches the agent
+// on the brief with its stream to out, and verifies the tree it returns.
+func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport) error {
 	base, err := handoff.Record(ctx, repo)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nHanding %s to %s.\n\n", report.obligations(), ag.Args()[0])
-	if err := ag.Run(ctx, a.Root, brief.String(), out); err != nil {
+	fmt.Fprintf(out, "\nHanding %s to %s.\n\n", report.obligations(), report.agent.Args()[0])
+	if err := report.agent.Run(ctx, env.App.Root, brief.String(), out); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "\nThe agent returned. Verifying.\n\n")
@@ -254,20 +268,20 @@ func (r *handoffReport) obligations() string {
 }
 
 func (r *handoffReport) write(w io.Writer) {
-	bold := func(s string) string {
-		if !r.styled {
-			return s
-		}
-
-		return "\x1b[1m" + s + "\x1b[0m"
-	}
 	fmt.Fprintf(w, "\nWrote the brief to %s: %s.\n", handoff.File, r.obligations())
-	fmt.Fprintf(w, "\n%s\n", bold("Next steps"))
-	fmt.Fprintf(w, "  %s %s\n", bold("1."), r.agent.CommandLine())
-	fmt.Fprintf(w, "     Runs the agent on the brief, or read the brief and do the work yourself.\n")
-	fmt.Fprintf(w, "  %s impulse handoff --verify\n", bold("2."))
-	fmt.Fprintf(w, "     Re-runs the check and compares the generator programs and lint configuration against the index.\n")
+	list := &stepList{w: w, styled: r.styled}
+	list.heading()
+	r.steps(list)
+}
+
+// steps writes the handoff's two steps into a list of next steps: the agent on the brief,
+// then the verification, with the reference the brief points at where there is one.
+func (r *handoffReport) steps(list *stepList) {
+	list.nextf("%s", r.agent.CommandLine())
+	list.notef("Runs the agent on the brief, or read the brief and do the work yourself.")
+	list.nextf("impulse handoff --verify")
+	list.notef("Re-runs the check and compares the generator programs and lint configuration against the index.")
 	if r.reference != "" {
-		fmt.Fprintf(w, "     The brief points the agent at %s for the finished shape; delete it when done.\n", r.reference)
+		list.notef("The brief points the agent at %s for the finished shape; delete it when done.", r.reference)
 	}
 }
