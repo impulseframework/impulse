@@ -303,19 +303,20 @@ forever until its author declares a period.
 period is declared and what it does.
 
 The tree is committed as the application's first commit (`--skip-git` leaves it
-uncommitted), so `impulse add` can start from a clean tree. `new` installs nothing, and
-two things follow, each a step it prints. The application has no lockfile: the versions
-one would lock are the release's own, written into `package.json` by the rendering, so
-`bun install` in each web root writes `bun.lock`, which the workflows install from
-(`bun ci`) and the application commits; `impulse check` fails until every web root has
-one (`package-manager`). An application made with `--dev-root` is told to run
-`./weblib.sh local` instead, which links the browser packages built from the checkout.
-And the browser files written under the application's own names were not wrapped again
-by the web root's prettier, which the install brings: the steps say to run
-`impulse check --only prettier --fix` once after it, which wraps again any line the names
-made longer or shorter and changes nothing where they left every line as it was (names
-as long as the skeleton's do); `impulse check` fails on a file that needs it (section
-impulse check, `prettier`). Options come afterwards, one reviewable change each:
+uncommitted), so `impulse add` can start from a clean tree. Before that commit `new`
+installs the browser packages: `bun install` in each web root, which writes `bun.lock`.
+No rendering carries a lockfile, since the versions one would lock are the release's own,
+written into `package.json` by the rendering, and the workflows install from it
+(`bun ci`). `new` then formats the browser files with the prettier each web root pins,
+which the install brings: the files written under the application's own names were not
+wrapped again by the rendering, and this is the fix `impulse check --only prettier --fix`
+makes. So the first commit holds `bun.lock` and the formatted files, and the application
+passes `package-manager` and `prettier` as it was made. `new` needs bun and refuses
+without it before writing anything; an install or a formatting that fails stops it before
+the first commit, with the tool's output and the tree left rendered. An application made
+with `--dev-root` is not installed: its next steps say to run `./weblib.sh local` in each
+web root, which links the browser packages built from the checkout, and
+`impulse check --only prettier --fix` once after it. Options come afterwards, one reviewable change each:
 `impulse add tenancy`, `impulse add outlet`, `impulse add auth`, `impulse add files`,
 `impulse add job`.
 
@@ -325,9 +326,20 @@ Options can be composed into the creation: `--tenancy` (with `--tenant-table`, d
 being what the base site becomes under `apps/`) run the same transitions `impulse add`
 runs, on the fresh tree in order, tenancy first, the file store after the outlets and the
 sites last, and end in one check and one handoff brief carrying every obligation, so the agent wires the whole shape in one sitting (`--agent` launches it). The
-first commit is the base alone, so the composed options are one reviewable diff on top of
-it; the brief's reference is the `sites` skeleton when sites are composed, `outlets` when
+first commit is the base alone and `new` commits the composed options as the second, so
+they are one reviewable diff on top of it. The second commit's message is the full account
+of what each option changed and why, which the terminal does not print. What the brief
+leaves is the agent's work, which goes in a commit of its own after it; the brief's
+reference is the `sites` skeleton when sites are composed, `outlets` when
 an outlet is, else `tenanted`.
+
+What `new` prints ends in one list of next steps. With composed options it names each
+option in one line, then prints only the checks that failed or warned (`impulse check`
+lists them all), what the options left to the agent, the starting point where `--shape`
+named one, and the list: the agent on the brief and `impulse handoff --verify` first, since
+some shapes do not start until the brief's work is done, then the environment and
+`overmind start`. What each option changed, sentence by sentence, is in the brief under
+"What changed" and in the second commit's message.
 
 The first auth signs in with a password; a directory method joins it afterwards with
 `impulse add method` (section add auth), registered beside the password method on the
@@ -716,7 +728,7 @@ the Go tool's rule about names is no rule of the browser's build.
 | `prettier-ignore` | Each browser app's `.prettierignore` excludes the generated TypeScript. Prettier reflowing generated files breaks generate idempotence. `--fix` adds the entry. |
 | `eslint-ignore` | Each browser app receiving generated TypeScript ignores it in its eslint flat config (`ignores: ['**/zz_gen_*.ts']`) or `.eslintignore`. Generated shapes trip stylistic rules, and the output is not the developer's to change. |
 | `resource-styles` | Each browser app that depends on `@impulseframework/resource-angular` imports the library's stylesheet (`@use '@impulseframework/resource-angular/styles';`) from a global stylesheet its `angular.json` build names. The form and list components request its classes by name; without it fields lose their grid and section labels pile up in a corner. `--fix` prepends the import. |
-| `package-manager` | Every browser app carries the same kind of lockfile (bun, npm, yarn, or pnpm), and the process files and package scripts invoke that tool and no other. Two tools in one repository means two lockfiles drifting apart. A browser app with no lockfile fails: the workflows install from the lockfile exactly (`bun ci`), so an application without one cannot pass its own pipeline, and no rendering carries one (the versions it would lock are the release's own). The failure names the install that writes it (`bun install` in each web root, once) and the file the repository keeps; it gives no order to commit, since a handoff brief quotes it to an agent that is told not to. An application built against a framework checkout (`--dev-root`, `go.mod` replacing the framework module with a directory) is skipped instead, as its browser packages are linked from the checkout. |
+| `package-manager` | Every browser app carries the same kind of lockfile (bun, npm, yarn, or pnpm), and the process files and package scripts invoke that tool and no other. Two tools in one repository means two lockfiles drifting apart. A browser app with no lockfile fails: the workflows install from the lockfile exactly (`bun ci`), so an application without one cannot pass its own pipeline, and no rendering carries one (the versions it would lock are the release's own). The failure names the install that writes it (`bun install` in each web root, once) and the file the repository keeps; it gives no order to commit, since a handoff brief quotes it to an agent that is told not to. `impulse new` runs that install before the first commit, so a new application has its lockfile from the start. An application built against a framework checkout (`--dev-root`, `go.mod` replacing the framework module with a directory) is skipped instead, as its browser packages are linked from the checkout. |
 | `registry-pins` | Every browser app installs its packages from the registry: a committed `file:.yalc/<package>` spec (or a lockfile recording one) is a local yalc attachment that a clean checkout cannot install, so the pipeline's install fails. `weblib.sh restore` puts the registry pins back. |
 | `web-pins` | Every web root (a directory holding `angular.json` whose `package.json` names the browser packages) pins `@impulseframework/resource`, `@impulseframework/resource-angular` and `@impulseframework/resource-firestore` at the version of the ledger step the application stands at, which is the step's release without its `v`, read from the framework pin in `go.mod` as `impulse upgrade` reads it, in every section that names them (dependencies, overrides). The server libraries and the browser packages of one release were written for each other, so a pin behind the step's fails, naming the file, the section, the package, what it holds and what the step pins; `impulse upgrade` moves it. A pin ahead of the step's warns and stays, as a Go pin bumped by hand ahead of its step does, with one exception: a pin at the application's own release, the one `go.mod` requires the framework at, is where `impulse new` wrote it, so a new application made by a release later than the last step passes, and the answer says its pins stand at its own release. A package the file does not name fails. A web root naming none of the library's packages is passed over, and an application whose pin reaches no step is skipped. |
 | `test-runner` | Every browser application project runs its component specs on Angular's unit-test builder, the runner `ng new` scaffolds (`@angular/build:unit-test`: Vitest under jsdom in Node, no browser): a `test` target on that builder, the spec tsconfig it reads (named in the target, or `tsconfig.spec.json` in the project root), and a package script running `ng test <project>`, so `bun run test` runs every project's specs once. A project with no `*.spec.ts` under its source root warns: the runner is wired and nothing runs on it yet. |
@@ -738,7 +750,7 @@ the Go tool's rule about names is no rule of the browser's build.
 | `framework-modules` | The application names no module under the framework's import path but the framework's own. The go command opens an internal directory to every package whose import path is under the directory's parent, by the path and not by where the code is kept, so a module whose path is under `github.com/impulseframework/impulse` is inside the framework to it: a directory of the application's own given such a path (by a `replace`, or a workspace) may import the packages the framework keeps to itself, the write of an impersonated session among them (`session/internal/sealed`), and go around the declaration, the grant and the permission mask the session API holds that write to. The framework is one module; its repository holds its test application's two beside it. The check fails naming any other module path under the framework's: the application's own module path, a requirement (direct or indirect) and the replaced side of a `replace` in `go.mod`; the module of a used directory and the replaced side of a `replace` in a `go.work` at the application's root; and a requirement and the replaced side of a `replace` in the `go.mod` of each directory that `go.work` uses, inside the application's root or outside it, since in a workspace the go command reads the requirements and applies the replaces of every module it uses. A used directory's `go.mod` that does not parse fails the check. A `replace` of the framework module itself is the `pins` check's. It reads those files as they stand: the application's `go.mod`, the `go.work` at its root and the `go.mod` of each directory that file uses. It does not read a build told to read files from elsewhere (the `-modfile` flag, which names another module file, and the `-overlay` flag, which replaces or adds source files from anywhere, each on the command line or in the `GOFLAGS` variable), a workspace file that is not at the application's root (a `go.work` in a directory above it, which the go command finds by itself, and the file the `GOWORK` variable names, either of which can use a directory whose module path is under the framework's), or the code of the modules the application requires. |
 | `framework-linkname` | No Go file in the application's tree links to a symbol of the framework by name. What the framework keeps to itself it keeps by the type checker, and a `//go:linkname` directive in a file that imports `unsafe` reaches a function or a variable of another package by its symbol, whatever the type checker refuses. The check reads every Go file the Go tool reads under the application's root, test files and generated files included, in every directory but version control's own (a vendor directory, a browser side's dependencies, and the directories a `./...` pattern passes over, since a package there is still built when another imports it by its path; a file whose own name begins with `_` or `.` is in no package's build and is not read). It follows a symbolic link to a file and to a directory, as the go command does for a package imported by its path, reads each directory once however many links lead to it, and passes over a link that leads nowhere. It fails naming the file and the line of each directive whose symbol is of the framework's root package or of a package under its import path. The directive's one-argument form, and one that names another package, pass. It does not refuse `unsafe` itself, and it does not read the code of a module the application requires unless it is vendored, or a build told to read files from elsewhere (the `-overlay` flag, which replaces or adds source files from anywhere, on the command line or in the `GOFLAGS` variable: a file it names need not be in the application's tree). |
 | `gofmt` | Every Go file the author owns is gofmt-formatted, test files included, since the rendered CI's lint gate refuses an unformatted file; the generated files (`zz_gen_*`) are the generator's and are left out. `--fix` formats the files named, so a handoff's edit or a recipe's rewrite that left one is caught before the walk commits the step. |
-| `prettier` | Every web root's browser files are formatted as the prettier the root pins formats them, as `gofmt` holds the Go files: the check runs the root's own prettier (`node_modules/.bin/prettier`, the version `package.json` pins) over the whole root with its `.prettierrc`, `.prettierignore` and `.gitignore`, so the generated client and the build's output stay out of it, and fails naming each file prettier would change. Nothing else holds them: the browser apps' lint does not run prettier, and a command that writes browser files under the application's own names (`impulse new`, `impulse add tenancy`) cannot wrap the lines again, since the formatter exists only once the root's packages are installed and those commands install nothing. So a web root whose packages are not installed is said to be not checked and never fails (the check's own line reads `SKIP`, not run, when no root is installed), and one whose `package.json` pins no prettier has nothing to be held to. The application's own CI installs every browser workspace in the job that runs the check (`go-check`), so there the check runs and an unformatted file fails the pull request. `--fix` formats the files named and changes no other: run `impulse check --only prettier --fix` once after the first install. |
+| `prettier` | Every web root's browser files are formatted as the prettier the root pins formats them, as `gofmt` holds the Go files: the check runs the root's own prettier (`node_modules/.bin/prettier`, the version `package.json` pins) over the whole root with its `.prettierrc`, `.prettierignore` and `.gitignore`, so the generated client and the build's output stay out of it, and fails naming each file prettier would change. Nothing else holds them: the browser apps' lint does not run prettier, and a command that writes browser files under the application's own names can wrap the lines again only where the root's packages are installed, since the formatter comes with them: `impulse new` installs them and formats before the first commit, and `impulse add tenancy` formats what it wrote where they are installed (its check runs with the fixes). So a web root whose packages are not installed is said to be not checked and never fails (the check's own line reads `SKIP`, not run, when no root is installed), and one whose `package.json` pins no prettier has nothing to be held to. The application's own CI installs every browser workspace in the job that runs the check (`go-check`), so there the check runs and an unformatted file fails the pull request. `--fix` formats the files named and changes no other: run `impulse check --only prettier --fix` once after the first install of a web root `impulse new` did not install (an application made with `--dev-root`, or by an earlier release). |
 | `gowork-off` | `GOWORK=off go build ./...` and `go vet ./...` succeed, so the pin in `go.mod` resolves on its own, without a workspace file above the application. |
 | `shipped-programs` | Every program a release ships (`ShipsProgram("cmd/<name>", Platforms("linux/amd64"))` on an outlet) is a main package on a machine outlet that builds for each platform it declares: the outlet declares `Tokens`, since a session outlet serves no programs; a package main is at the directory; and `go build` of the package succeeds for each platform with `CGO_ENABLED=0`, as the image build compiles it after the tag, the compiler's output reported under a failure. An application whose outlets ship no program passes saying so. |
 | `regen` | `go generate ./...` reproduces the generated files on disk: every `zz_gen` file, and every file under a `GenerateIdentity` tree, which is the generator's whole (content compared before and after, so it holds in untracked trees too). The `Warning:` lines the generate programs printed are listed under the result and counted in its summary; they never fail the check, since the program's warnings test is what gates the accepted set. A run that removes a generated Go file it no longer writes is stopped by the go command at that file, which it listed before the generator ran, though the generation finished; the check, like every `impulse` command that regenerates, runs `go generate ./...` once more in that one case and reads the second run. Needs the Spanner emulator and rewrites the working tree; `--skip-generate` leaves it out. |
@@ -1563,7 +1575,11 @@ the `<name>`, `<name>-xsrf` and
 authored with roles named for their job in PascalCase and never for where they are held,
 each with a description saying what it is for (section Vocabulary, Auth), with one
 file per method; its session tables are written as migrations under the new prefix and
-its access tables copied from an auth the application has; and the data level constructs
+its access tables copied from an auth the application has (each migration that creates
+that auth's permission tables and none of its session tables is copied whole; in the copy
+every name that is, or begins with, one of the permission store's table names takes the
+new prefix and nothing else is renamed, so keep the store's tables in a migration of their
+own); and the data level constructs
 it beside that auth, its settings built by a function of its own on the environment
 struct (`<name>Settings`, copied from the auth it is written beside, so the constructor
 stays one call per auth; a directory registration of that auth's stays behind, and the new
@@ -1573,20 +1589,32 @@ from `Settings.Signals`), so the `change-signal` check passes for it. The outlet
 serves is pointed at it: its declaration in the generator program gains
 `generation.Auth("<module>/pkg/auth/<name>", <methods>)` in place of the one it carried,
 so the regenerated router mounts the auth's session group under the outlet's prefix.
+The command refuses an outlet that is the only one of its program to declare its auth
+where the program generates the management of that auth's people (`GenerateIdentity`):
+pointed at the new auth, the outlet would leave the old auth's package nothing to build
+its identity client from, and the command moves no auth's management to another program
+and takes no auth out. The refusal lists the outlets that can take the new auth, such as
+one whose auth another outlet of its program declares too, or the outlet of a site
+`add site` laid in, whose program generates no management.
 Where the outlet's program generates each auth's management (`GenerateIdentity`), the
 package is rendered with the auth's identity client: `New` builds it from the tree's
 `<name>identity` package, over the auth's permission engine and session manager, and sets
 the hooks a sign-in gives roles through from it, and `Identity()` returns it. The command
-hands the auth to the App where the App is the base's, so the application it leaves
-builds: the Configurer asks for the auth and its identity client (`<Name>()`,
-`<Name>Identity()`), which the data level answers and every test configurer answers too.
+hands the auth to the App of the outlet's site (the one App of a flat application) where
+the App is the base's, so the application it leaves builds: the Configurer asks for the
+auth and its identity client (`<Name>()`, `<Name>Identity()`), which the data level
+answers and every test configurer that builds that App answers too; another site's
+handlers and tests are not touched.
 A harness that opens the first auth and builds the App over it (the served suites',
 `test/integration`) opens the added auth beside it, over the same database, in each
 function that opens the first: with the settings the application has one of as the first
 auth's opening writes them, a mail recorder of its own and its links to its outlet's
 login page, and with none of the first auth's directory registrations, so the suites
 serve the added auth's outlet as the application does. A configurer that holds no auth
-(the authorization harness, `test/authz`) answers none. A harness the command cannot
+(the authorization harness, `test/authz`) answers none, and builds the added auth's
+identity client as it builds the first auth's; a site `add site` laid in has no such
+builder, so its harness takes one from the application's harness that has, with the
+stand-in for the session manager it uses. A harness the command cannot
 read (one that opens the first auth otherwise, or builds the App over an auth handed to
 a function) is left answering none, and a Skipped line says what its suites need.
 The App holds the auth's session
@@ -1597,8 +1625,13 @@ a request asked of another auth's engine); and the accessor of an outlet `add ou
 returns the new auth's session handlers in place of the handlers of the auth the outlet
 was laid in with, so the new auth's people sign in there and nobody else's session opens
 there. An App that is not the base's keeps what it has, and a Skipped line says what it
-still needs; the default outlet's session surface is the handlers the App embeds, which
-stays the agent's to change. A program that
+still needs; the default outlet's session surface is the handlers the App embeds. Where
+the outlet is the only one of its program that declares an auth and the program generated
+no management (a site `add site` laid in), the App is pointed at the new auth: it embeds
+the new auth's handlers in place of the old one's, takes its permission engine from the
+new auth, since a router with one auth binds none to a request, and its Configurer asks
+for the new auth in place of the old one. Where the program declares another auth too,
+the embedded handlers stay the agent's to change. A program that
 generates no management gains the option, with a tree beside its resources package, where
 the new auth is the only auth its outlets declare (a site `add site` laid in, bound to an
 auth of its own); where another outlet of the program declares an auth, the option would
@@ -1740,7 +1773,8 @@ and is asked when not given, listing the application's outlets: `default` for th
 `GenerateRoutes` declares (the console's), or a `WithRouterOutlet` name such as `portal`;
 in the sites layout the site's name for its default outlet. The outlet must exist
 (`add outlet` adds one, bound to an auth the application has, and `add auth` moves it to
-the new auth), and a machine outlet is refused, since it has no sign-in.
+the new auth; in the sites layout `add site` adds a site, with an outlet of its own), and
+a machine outlet is refused, since it has no sign-in.
 There is no default, because an auth is reachable only through the outlet bound to it.
 Under a hand-written router the program declares no Auth to point, and the brief says to
 mount the auth's session group in the router. In a tenanted application the new auth's
@@ -2023,9 +2057,10 @@ site moves under `apps/<existing>/` and every import of its packages follows, it
 `cmd/generate/<existing>generator`, the site level's bundle variable becomes `APP_DIST` (set
 per site process, inline in the Procfile, as `PORT` is), the deployment's collection
 becomes the union of the sites' router collections (`access.UnionCollection`, which
-refuses sites that declare a shared resource differently), and a shared generator is laid
-in over an empty `pkg/sharedresources`. The new site's router package is generated code
-alone, so the copy lays nothing in it: the site's generate program runs first, from
+refuses sites that declare a shared resource differently), the retirement of a secret
+version reads every resources package the command adds (their `SecretHolders()` join the
+call in `pkg/deploy`), and a shared generator is laid in over an empty
+`pkg/sharedresources`. The new site's router package is generated code alone, so the copy lays nothing in it: the site's generate program runs first, from
 `cmd/generate` as its directive runs it, and the package exists before `go mod tidy` reads
 the site's imports of it; the regeneration then runs every program. The CI workflow is
 rewritten from the code, since impulse owns it: an `angular-<name>` job builds, lints and

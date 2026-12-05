@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1255,6 +1256,38 @@ func packageNameOf(a *app.App, dir string) string {
 // findDeclaringFile finds the non-test Go file under the module that declares the named
 // type, skipping generated files and browser workspaces.
 func findDeclaringFile(a *app.App, typeName string) (rel string, src []byte, mode os.FileMode, err error) {
+	return findDeclaringFileOutside(a, typeName, nil)
+}
+
+// siteDeclaringFile is findDeclaringFile for one site: the first file that declares the
+// named type and does not lie under the directory of another site. In the flat layout
+// there is no other site, and the result is findDeclaringFile's.
+func siteDeclaringFile(a *app.App, site *app.Site, typeName string) (rel string, src []byte, mode os.FileMode, err error) {
+	sites := otherSites(a, site)
+	others := make([]string, 0, len(sites))
+	for i := range sites {
+		others = append(others, sites[i].Dir)
+	}
+
+	return findDeclaringFileOutside(a, typeName, others)
+}
+
+// otherSites are the application's sites but the one named.
+func otherSites(a *app.App, site *app.Site) []app.Site {
+	sites := a.Profile().Sites
+	var others []app.Site
+	for i := range sites {
+		if sites[i].Name != site.Name {
+			others = append(others, sites[i])
+		}
+	}
+
+	return others
+}
+
+// findDeclaringFileOutside is findDeclaringFile over the tree without the root-relative
+// directories passed over.
+func findDeclaringFileOutside(a *app.App, typeName string, passedOver []string) (rel string, src []byte, mode os.FileMode, err error) {
 	root, err := os.OpenRoot(a.Root)
 	if err != nil {
 		return "", nil, 0, errors.Wrap(err, "os.OpenRoot()")
@@ -1269,7 +1302,7 @@ func findDeclaringFile(a *app.App, typeName string) (rel string, src []byte, mod
 			return errors.Wrap(walkErr, "fs.WalkDir()")
 		}
 		if d.IsDir() {
-			if p != "." && (webDirs[p] || skippedNames[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			if p != "." && (webDirs[p] || skippedNames[d.Name()] || strings.HasPrefix(d.Name(), ".") || slices.Contains(passedOver, p)) {
 				return fs.SkipDir
 			}
 
@@ -1521,6 +1554,37 @@ func (tn Tenancy) harnessItem(a *app.App) string {
 	return fmt.Sprintf("The test harnesses. The authorization suite's configurer builds the roster with `New%[1]sRoster` over the test client and adds the generated matrix's tenant to it (`Add(router.TestDomain)`, the constant the generated router exports; the empty test schema holds no tenant row, and `Start` is not needed), and answers it as `%[2]s()`, and where an auth makes tenants it builds that auth's identity client over the generated maker and the roles a tenant's administrator holds (`<auth>identity.NewClient(c.Access(), <the session API>, <handlers>.%[3]s(c.%[2]s(), c.Live()), identity.WithAdministratorRoles(...))`), and the suite's scripted engine answers `TenantAdministratorRoles()` with those roles, which the client of an auth that has passwords asks where it is built, to tell the list of a tenant's people who its administrators are; the integration harness builds it over the test database with `live.NewFake()` as its signals and starts it once the dev seed is applied beside the schema, hands the auth the maker over it in its Settings (`TenantMaker`), names the seeded tenants by the ids the seed gives them, gives the member its assignments in its tenant (`DomainPolicyScope`), and waits for the engine's snapshot to show them.", rec, rosterAccessor, tn.Maker())
 }
 
+// installedPrettier is the formatter as a web root's install leaves it, relative to the
+// root: the file the prettier check looks for before it reads a root.
+const installedPrettier = "node_modules/.bin/prettier"
+
+// formatSentence is the browser item's last sentence: what became of the line widths of
+// the files this command wrote under the application's own names. Where every web root of
+// the application is installed, the check the command ends in ran prettier's fix over
+// them; otherwise, and in the general account, they are formatted once after the install.
+func formatSentence(a *app.App) string {
+	if webRootsInstalled(a) {
+		return "The files this command wrote carry the record's and the auth's own names; the web root's packages are installed, so the check this command ends in wrapped them again with the prettier the web root pins, and its `prettier` line names any file it could not format."
+	}
+
+	return "The files this command wrote carry the record's and the auth's own names and were not wrapped again, since the formatter is the prettier the web root pins and exists only once its packages are installed: after the install, run `impulse check --only prettier --fix` once, which wraps again any line those names made longer or shorter and changes nothing where they left every line as it was; a file that needs it fails the `prettier` check until then."
+}
+
+// webRootsInstalled reports whether the application has web roots and each holds the
+// prettier its install leaves; false where no application is given.
+func webRootsInstalled(a *app.App) bool {
+	if a == nil || len(a.WebApps) == 0 {
+		return false
+	}
+	for _, w := range a.WebApps {
+		if !exists(a, path.Join(w.Dir, installedPrettier)) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // meaning is Meaning in the words that hold for the application, or the general account
 // where no application is given.
 func (tn Tenancy) meaning(a *app.App) string {
@@ -1549,7 +1613,7 @@ func (tn Tenancy) meaning(a *app.App) string {
 		"Tenant-scoped resources. Decide which existing resources belong to a tenant: give each a `TenantId` column referencing the tenant table (`STRING(36)`, the tenant's id; a migration, with a data step assigning existing rows to a tenant; the foreign key carries no delete rule, since rows are deleted in code only and `no-delete-cascade` fails on `ON DELETE CASCADE`: the generated delete of a tenant takes the tenant's rows in code, each through its resource's own delete), type the field `impulse.UUID`, annotate the struct `@permissionScope(domain)` and the column `// @domain`, then run `go generate ./...`. A table that reaches its tenant through another row (`// @domain(via: ...)` on the column that names that row) is taken by the tenant's delete the same way, and its foreign key to that row carries no delete rule either. If none of the application's resources is tenant-scoped yet, add a first one so the option is observable from the first sign-in; the reference has one. `tenancy-wired` requires at least one.",
 		tn.harnessItem(a),
 		tn.testsItem(),
-		fmt.Sprintf("The browser app mirrors the API's shape, in the library's frame (`provideFrame`, `@impulseframework/resource-angular/auth-frame`, which provides the %[1]s the URL names as every library page's tenant), and this command wrote it where the files were as the skeleton rendered them; the did and skipped lines say which. The routes: the %[2]s segment (`%[3]s/:%[4]sID`, the generated `DomainRoutePath`) with the library's `tenantGuard` on it, the refusal page ahead of it (`refusedRoute(DomainRoutePath)`), the place outside every %[1]s (`outsideGuard`) routed before the segment so the record's own page (`%[3]s/<id>`) is reached, and `homeGuard` at the root, with the dashboard, every %[1]s-scoped page and `frameRoutes()` under the segment and the pages of the place outside every %[1]s beside it, All %[5]s among them (`tenantsRoute(apiDescriptor, resourceMeta, { auth })`, the library's page); routes edited since the skeleton rendered them were left, and take this shape by hand, as the tenanted skeleton's routes have it. The menu file: the %[6]s menu (All %[5]s, `tenantsPage(apiDescriptor, resourceMeta, { auth })`, the library's page, which lists each %[1]s with its directory, its people and since when, and Invite %[8]s…, `inviteTenantAction`, which opens the invitation from the menu; the list draws no Create button, since nobody creates a %[1]s directly: staff bring a %[1]s in by inviting one person, from the button above the list or from the menu, and the invitations still waiting are listed above the %[5]s)%[7]s, each showing in its place only; a %[1]s-scoped page the routes gain goes in a menu of its own or one of these, and the menu file's test names a page the routes carry and no menu places. The menu file's test (`app/app.menus.spec.ts`), where it holds the base skeleton's test of a page no menu places, has that test written again as the reference's, which takes the %[6]s menu away: the base's takes the System menu away, which now places the %[1]s's pages too. The test of the dialogs (`app/app.dialogs.spec.ts`), where it is as the skeleton rendered it, is written again as the tenanted skeleton's, which has no test of the dialog that invites a person: the base's expects that dialog to ask for no place, and it now asks for the %[1]s; one edited since is left, and a skipped line says what its test must expect. The configuration: the place outside every %[1]s is Configuration with a gear (`outside` in `provideFrame`), which the application may rename. The frame's place switcher shows itself once the session has %[5]s and opens the same page under the chosen one, and the tenant word on screen is the generator's, from the record. The dashboard is the application's: it shows the global digest in every place until it reads the %[1]s the page is open in (`TenantService`), as the tenanted skeleton's does, and it offers a person who holds no %[1]s the library's dialog (`openCreateTenantDialog(dialog, apiDescriptor)`), as the tenanted skeleton's card does, since a person who signs up creates their own. The files this command wrote carry the record's and the auth's own names and were not wrapped again, since the formatter is the prettier the web root pins and exists only once its packages are installed: after the install, run `impulse check --only prettier --fix` once, which wraps again any line those names made longer or shorter and changes nothing where they left every line as it was; a file that needs it fails the `prettier` check until then.", tn.oneLower(), tn.oneLower(), tn.Segment(), lowerFirst(tn.Record()), tn.manyLower(), tn.many(), menuPlaces, words.WithArticle(tn.oneLower())),
+		fmt.Sprintf("The browser app mirrors the API's shape, in the library's frame (`provideFrame`, `@impulseframework/resource-angular/auth-frame`, which provides the %[1]s the URL names as every library page's tenant), and this command wrote it where the files were as the skeleton rendered them; the did and skipped lines say which. The routes: the %[2]s segment (`%[3]s/:%[4]sID`, the generated `DomainRoutePath`) with the library's `tenantGuard` on it, the refusal page ahead of it (`refusedRoute(DomainRoutePath)`), the place outside every %[1]s (`outsideGuard`) routed before the segment so the record's own page (`%[3]s/<id>`) is reached, and `homeGuard` at the root, with the dashboard, every %[1]s-scoped page and `frameRoutes()` under the segment and the pages of the place outside every %[1]s beside it, All %[5]s among them (`tenantsRoute(apiDescriptor, resourceMeta, { auth })`, the library's page); routes edited since the skeleton rendered them were left, and take this shape by hand, as the tenanted skeleton's routes have it. The menu file: the %[6]s menu (All %[5]s, `tenantsPage(apiDescriptor, resourceMeta, { auth })`, the library's page, which lists each %[1]s with its directory, its people and since when, and Invite %[8]s…, `inviteTenantAction`, which opens the invitation from the menu; the list draws no Create button, since nobody creates a %[1]s directly: staff bring a %[1]s in by inviting one person, from the button above the list or from the menu, and the invitations still waiting are listed above the %[5]s)%[7]s, each showing in its place only; a %[1]s-scoped page the routes gain goes in a menu of its own or one of these, and the menu file's test names a page the routes carry and no menu places. The menu file's test (`app/app.menus.spec.ts`), where it holds the base skeleton's test of a page no menu places, has that test written again as the reference's, which takes the %[6]s menu away: the base's takes the System menu away, which now places the %[1]s's pages too. The test of the dialogs (`app/app.dialogs.spec.ts`), where it is as the skeleton rendered it, is written again as the tenanted skeleton's, which has no test of the dialog that invites a person: the base's expects that dialog to ask for no place, and it now asks for the %[1]s; one edited since is left, and a skipped line says what its test must expect. The configuration: the place outside every %[1]s is Configuration with a gear (`outside` in `provideFrame`), which the application may rename. The frame's place switcher shows itself once the session has %[5]s and opens the same page under the chosen one, and the tenant word on screen is the generator's, from the record. The dashboard is the application's: it shows the global digest in every place until it reads the %[1]s the page is open in (`TenantService`), as the tenanted skeleton's does, and it offers a person who holds no %[1]s the library's dialog (`openCreateTenantDialog(dialog, apiDescriptor)`), as the tenanted skeleton's card does, since a person who signs up creates their own. %[9]s", tn.oneLower(), tn.oneLower(), tn.Segment(), lowerFirst(tn.Record()), tn.manyLower(), tn.many(), menuPlaces, words.WithArticle(tn.oneLower()), formatSentence(a)),
 		tn.declarationItem(),
 		tn.makingItem(rec),
 	}

@@ -822,6 +822,11 @@ func TestChangeText(t *testing.T) {
 			change: Change{Command: "impulse add outlet machines --prefix machines --tokens staff", Did: []string{"a"}, Skipped: []string{"s"}},
 			want:   "`impulse add outlet machines --prefix machines --tokens staff` made these changes and staged them:\n\n- a\n\nIt could not make these; they are yours:\n\n- s\n",
 		},
+		{
+			name:   "committed by the command",
+			change: Change{Command: "impulse new", Did: []string{"a"}, Skipped: []string{"s"}, Committed: true},
+			want:   "`impulse new` made these changes and committed them:\n\n- a\n\nIt could not make these; they are yours:\n\n- s\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -187,7 +187,7 @@ func (o Outlet) declareSessionMethods(a *app.App, site *app.Site, auth *app.Outl
 	if err != nil {
 		return err
 	}
-	holder, _, err := handlersField(e.rel, e.src, appType, auth.ImportPath)
+	holder, _, err := handlersField(e.rel, e.src, auth.ImportPath)
 	if err != nil {
 		return err
 	}
@@ -395,12 +395,12 @@ func (o Outlet) answerDistInHarnesses(a *app.App, ch *Change) error {
 	return nil
 }
 
-// handlersField names the field of the struct that holds an auth's handlers, a
-// *<auth>.Handlers: Handlers where the struct embeds them, as the base's App does, or the
-// field's own name. It is empty where the struct holds none. embedded says the struct
-// embeds them, so their methods are the struct's own: a field the author named Handlers
-// holds them under the same name without that.
-func handlersField(rel string, src []byte, structName, authPath string) (name string, embedded bool, err error) {
+// handlersField names the field of the App struct that holds an auth's handlers, a
+// *<auth>.Handlers: Handlers where the App embeds them, as the base's App does, or the
+// field's own name. It is empty where the App holds none. embedded says the App embeds
+// them, so their methods are the App's own: a field the author named Handlers holds them
+// under the same name without that.
+func handlersField(rel string, src []byte, authPath string) (name string, embedded bool, err error) {
 	local, err := app.ImportName(rel, src, authPath)
 	if err != nil || local == "" {
 		return "", false, err
@@ -412,7 +412,7 @@ func handlersField(rel string, src []byte, structName, authPath string) (name st
 	var found string
 	ast.Inspect(f, func(n ast.Node) bool {
 		ts, ok := n.(*ast.TypeSpec)
-		if !ok || ts.Name.Name != structName {
+		if !ok || ts.Name.Name != appType {
 			return found == ""
 		}
 		st, ok := ts.Type.(*ast.StructType)
@@ -758,7 +758,7 @@ func (o Outlet) declareTokenCheck(a *app.App, site *app.Site, auth *app.OutletAu
 	if slices.Contains(methods, pascal) {
 		return nil
 	}
-	holder, embedded, err := handlersField(rel, src, appType, auth.ImportPath)
+	holder, embedded, err := handlersField(rel, src, auth.ImportPath)
 	if err != nil {
 		return err
 	}

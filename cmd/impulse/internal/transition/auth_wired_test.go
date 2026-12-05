@@ -2,6 +2,7 @@ package transition
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 )
 
@@ -447,7 +449,7 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		t.Parallel()
 
 		a := directoryRoles(t)
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		text := read(t, a, migrateTest)
 		holds(t, migrateTest, text,
@@ -476,11 +478,358 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		if err := os.WriteFile(a.Abs(migrateTest), []byte(changed), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		if got := read(t, a, migrateTest); got != changed {
 			t.Errorf("%s was written, and it is not as the command writes it (-want +got):\n%s", migrateTest, cmp.Diff(changed, got))
 		}
 		once(t, ch.Skipped, partnersTestLeft)
 	})
+}
+
+// baseWithPortal is the real base, its first auth staff, promoted to the sites layout
+// with a second site, portal: what "impulse new --site console --site portal" leaves,
+// without the regeneration.
+func baseWithPortal(t *testing.T) *app.App {
+	t.Helper()
+
+	a := newBase(t, "staff")
+	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Site.Apply() error = %v", err)
+	}
+
+	return mustDiscover(t, a.Root)
+}
+
+// TestAuth_Apply_wiresTheOutletsSite holds an auth added to the second site's outlet to
+// that site: its handlers and its test configurers are wired, and the first site's
+// handlers, its authorization harness and the integration harness that serves it are
+// left as they were, with no line of the change about them.
+func TestAuth_Apply_wiresTheOutletsSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	untouched := []string{"apps/console/app/app.go", "apps/console/test/authz/harness_test.go", "test/integration/harness_test.go"}
+	before := map[string]string{}
+	for _, rel := range untouched {
+		before[rel] = read(t, a, rel)
+	}
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	for _, rel := range untouched {
+		if diff := cmp.Diff(before[rel], read(t, a, rel)); diff != "" {
+			t.Errorf("%s changed (-before +after):\n%s", rel, diff)
+		}
+	}
+	if exists(a, "apps/console/app/partners_auth.go") {
+		t.Errorf("apps/console/app/partners_auth.go was written: the partners auth serves the portal site")
+	}
+	holds(t, "apps/portal/app/app.go", read(t, a, "apps/portal/app/app.go"), "\tPartners() *partners.Auth\n")
+	holds(t, "apps/portal/test/authz/harness_test.go", read(t, a, "apps/portal/test/authz/harness_test.go"), "func (c *testConfigurer) Partners() *partners.Auth {")
+	for _, line := range slices.Concat(ch.Did, ch.Skipped) {
+		if strings.HasPrefix(line, "apps/console/") || strings.Contains(line, "test/integration/harness_test.go") {
+			t.Errorf("the change names the console site: %s", line)
+		}
+	}
+}
+
+// TestAuth_Apply_answersAConfigurerKeptInAnotherSite holds a test configurer that builds
+// the second site's App from a file under the first site's directory: it answers what that
+// App's Configurer asks, so it is given the added auth's accessor as the site's own is.
+func TestAuth_Apply_answersAConfigurerKeptInAnotherSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const rel = "apps/console/test/crossing/portal_test.go"
+	if err := os.MkdirAll(a.Abs("apps/console/test/crossing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const file = "package crossing\n\nimport (\n\t\"example.com/acme/depot/apps/portal/app\"\n\t\"github.com/impulseframework/impulse/logger\"\n)\n\ntype portalConfigurer struct{}\n\nfunc (c *portalConfigurer) LogExporter() logger.Exporter {\n\treturn nil\n}\n\nvar _ = app.New\n"
+	if err := os.WriteFile(a.Abs(rel), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	holds(t, rel, read(t, a, rel), "func (c *portalConfigurer) Partners() *partners.Auth {")
+}
+
+// Test_soleAuth holds when a site's App itself serves the auth its default outlet is
+// given: the default outlet declares an auth, and no other outlet of its program declares
+// one or issues tokens for one, so the generated router binds no auth to a request.
+func Test_soleAuth(t *testing.T) {
+	t.Parallel()
+
+	staff := &app.OutletAuth{ImportPath: "example.com/acme/depot/pkg/auth/staff"}
+	bound := app.Outlet{Name: app.DefaultOutletName, Auth: staff}
+	tests := []struct {
+		name   string
+		choice OutletChoice
+		want   bool
+	}{
+		{name: "the default outlet with an auth and no other outlet", choice: OutletChoice{Site: app.Site{Default: bound}, Outlet: bound}, want: true},
+		{name: "another outlet with an auth", choice: OutletChoice{Site: app.Site{Default: bound, Outlets: []app.Outlet{{Name: "partners", Auth: staff}}}, Outlet: bound}, want: false},
+		{name: "another outlet with tokens", choice: OutletChoice{Site: app.Site{Default: bound, Outlets: []app.Outlet{{Name: "machines", Tokens: staff.ImportPath}}}, Outlet: bound}, want: false},
+		{name: "an outlet that is not the default", choice: OutletChoice{Site: app.Site{Default: app.Outlet{Name: app.DefaultOutletName}, Outlets: []app.Outlet{{Name: "partners", Auth: staff}}}, Outlet: app.Outlet{Name: "partners", Auth: staff}}, want: false},
+		{name: "the default outlet with no auth", choice: OutletChoice{Site: app.Site{Default: app.Outlet{Name: app.DefaultOutletName}}, Outlet: app.Outlet{Name: app.DefaultOutletName}}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := soleAuth(&tt.choice); got != tt.want {
+				t.Errorf("soleAuth() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAuth_Apply_pointsASiteAtItsAuth holds an auth added to the default outlet of a
+// site whose program declares no other auth: the router binds no auth to a request, so
+// the App itself serves the added auth, its embedded handlers, its permission engine and
+// its identity client, and asks nothing of the auth it served before.
+func TestAuth_Apply_pointsASiteAtItsAuth(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	const rel = "apps/portal/app/app.go"
+	text := read(t, a, rel)
+	holds(t, rel, text,
+		"\tPartners() *partners.Auth\n",
+		"\tPartnersIdentity() *partnersidentity.Client\n",
+		"\t*partners.Handlers\n",
+		"\tif auth := cfg.Partners(); auth != nil {\n\t\ta.Handlers = auth.Handlers()\n\t\t// The site's requests are answered from the partners auth's own engine, whichever engine\n\t\t// the configuration's Access() is.\n\t\ta.access = auth.Access()\n\t}\n",
+		"cfg.PartnersIdentity(),\n",
+		`"example.com/acme/depot/pkg/auth/partners"`,
+		`"example.com/acme/depot/apps/portal/pkg/identity/partnersidentity"`,
+	)
+	for _, unwanted := range []string{"staff", "engines", "partnersHandlers", ".engine("} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("%s holds %q:\n%s", rel, unwanted, text)
+		}
+	}
+	declared := read(t, a, "apps/portal/app/partners_auth.go")
+	holds(t, "apps/portal/app/partners_auth.go", declared, "func (a *App) PartnersIdentity() *partnersidentity.Client {")
+	if strings.Contains(declared, "engine") {
+		t.Errorf("apps/portal/app/partners_auth.go declares an engine:\n%s", declared)
+	}
+	wellFormed(t, a, rel)
+	wellFormed(t, a, "apps/portal/app/partners_auth.go")
+	want := "apps/portal/app/app.go: the App serves the partners auth alone: it embeds the auth's session handlers in place of the staff auth's, answers every request from the auth's permission engine and holds its identity client, and the Configurer asks for Partners() and PartnersIdentity() in place of Staff(), so the people of the partners auth sign in at the portal outlet and nobody else's session opens there"
+	if !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+	for _, line := range ch.Skipped {
+		if strings.Contains(line, "still serves the session handlers") {
+			t.Errorf("Skipped: %s", line)
+		}
+	}
+}
+
+// TestAuth_Apply_leavesASiteAppNotAsTheBaseWritesIt holds a site's App whose New sets
+// the embedded handlers otherwise than the base writes it: the file is left as it is,
+// nothing is declared beside it, and the skipped line says what to change, while the
+// test configurers still answer the added auth.
+func TestAuth_Apply_leavesASiteAppNotAsTheBaseWritesIt(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const rel = "apps/portal/app/app.go"
+	text := read(t, a, rel)
+	const statement = "\tif auth := cfg.Staff(); auth != nil {\n\t\ta.Handlers = auth.Handlers()\n\t}\n"
+	if !strings.Contains(text, statement) {
+		t.Fatalf("%s no longer sets the embedded handlers as the base writes it:\n%s", rel, text)
+	}
+	text = strings.Replace(text, statement, "\tif staffAuth := cfg.Staff(); staffAuth != nil {\n\t\ta.Handlers = staffAuth.Handlers()\n\t}\n", 1)
+	if err := os.WriteFile(a.Abs(rel), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	if diff := cmp.Diff(text, read(t, a, rel)); diff != "" {
+		t.Errorf("%s changed (-before +after):\n%s", rel, diff)
+	}
+	if exists(a, "apps/portal/app/partners_auth.go") {
+		t.Errorf("apps/portal/app/partners_auth.go was written")
+	}
+	want := "apps/portal/app/app.go: the portal outlet is the only outlet of its program that declares an auth, so the App itself serves the partners auth, and the App is not as the base writes it (New sets the embedded handlers from the Configurer's Staff() in no statement the command reads), so nothing in it was changed: embed *partners.Handlers in place of *staff.Handlers, set them and the App's permission engine from the Configurer's Partners() where New sets the staff auth's handlers (the auth's Handlers() and its Access()), and have the Configurer ask for Partners() *partners.Auth in place of Staff(), hold the auth's identity client from PartnersIdentity() and return it from PartnersIdentity() *partnersidentity.Client, which the generated contract asks for; the application does not compile until the App holds them"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+	holds(t, "apps/portal/test/authz/harness_test.go", read(t, a, "apps/portal/test/authz/harness_test.go"), "func (c *testConfigurer) Partners() *partners.Auth {")
+}
+
+// TestAuth_Apply_siteHarnessBuildsTheIdentityClient holds the authorization harness of a
+// site laid in by impulse add site, which builds no identity client of its own: the
+// added auth's is built as the first site's harness builds the first auth's, with the
+// stand-in for the session manager copied beside it, so the matrix drives the routes of
+// the added auth's generated management.
+func TestAuth_Apply_siteHarnessBuildsTheIdentityClient(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const donor, rel = "apps/console/test/authz/harness_test.go", "apps/portal/test/authz/harness_test.go"
+	console := read(t, a, donor)
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	if diff := cmp.Diff(console, read(t, a, donor)); diff != "" {
+		t.Errorf("%s changed (-before +after):\n%s", donor, diff)
+	}
+	text := read(t, a, rel)
+	if got := strings.Count(text, "type noSessionAPI struct{}"); got != 1 {
+		t.Errorf("%s declares noSessionAPI %d times, want once:\n%s", rel, got, text)
+	}
+	methods := regexp.MustCompile(`(?s)func \(noSessionAPI\) .*?\n}\n`).FindAllString(console, -1)
+	if len(methods) == 0 {
+		t.Fatalf("%s declares no method of noSessionAPI", donor)
+	}
+	holds(t, rel, text, methods...)
+	holds(t, rel, text,
+		"func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\tclient, err := partnersidentity.NewClient(c.Access(), noSessionAPI{})\n",
+		"\t\"time\"\n",
+		"\t\"github.com/go-playground/errors/v5\"\n",
+		"\t\"github.com/impulseframework/impulse/session\"\n",
+		"\t\"example.com/acme/depot/apps/portal/pkg/identity/partnersidentity\"\n",
+	)
+	if strings.Contains(text, "staffidentity") {
+		t.Errorf("%s names the console's staffidentity:\n%s", rel, text)
+	}
+	wellFormed(t, a, rel)
+	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers Partners() with none, and builds the partners auth's identity client as apps/console/test/authz/harness_test.go builds the staff auth's, over the scripted engine (noSessionAPI copied with it), so the authorization matrix drives the routes of the partners auth's generated management"
+	if !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+}
+
+// TestAuth_Apply_siteHarnessWithNoDonor holds the authorization harness of a site when no
+// harness of the application builds the first auth's identity client without an auth:
+// the configurer answers none, and the skipped line says what a route of the management
+// needs.
+func TestAuth_Apply_siteHarnessWithNoDonor(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const donor, rel = "apps/console/test/authz/harness_test.go", "apps/portal/test/authz/harness_test.go"
+	builder := regexp.MustCompile(`(?s)// StaffIdentity is .*?\n}\n\n`)
+	console := read(t, a, donor)
+	if !builder.MatchString(console) {
+		t.Fatalf("%s no longer builds the staff auth's identity client as the base writes it:\n%s", donor, console)
+	}
+	if err := os.WriteFile(a.Abs(donor), []byte(builder.ReplaceAllString(console, "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	holds(t, rel, read(t, a, rel), "func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\treturn nil\n}\n")
+	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers no identity client for the partners auth: no test configurer of the application builds one without an auth for the command to copy. A route of the partners auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (partnersidentity.NewClient over the suite's engine and a stand-in for the session manager)"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+}
+
+// sitesNamed are the profile's sites of the names, in the profile's order.
+func sitesNamed(a *app.App, names ...string) []app.Site {
+	all := a.Profile().Sites
+	var sites []app.Site
+	for i := range all {
+		if slices.Contains(names, all[i].Name) {
+			sites = append(sites, all[i])
+		}
+	}
+
+	return sites
+}
+
+// Test_servedElsewhere holds when the served harness builds another site's App than the
+// sites that serve an auth: it imports the handlers of none of them, and of some site.
+func Test_servedElsewhere(t *testing.T) {
+	t.Parallel()
+
+	flat := func(t *testing.T) *app.App {
+		t.Helper()
+
+		return newBase(t, "staff")
+	}
+	withoutHarness := func(t *testing.T) *app.App {
+		t.Helper()
+
+		a := baseWithPortal(t)
+		if err := os.Remove(a.Abs(integrationHarness)); err != nil {
+			t.Fatal(err)
+		}
+
+		return mustDiscover(t, a.Root)
+	}
+	tests := []struct {
+		name  string
+		app   func(t *testing.T) *app.App
+		sites []string
+		want  bool
+	}{
+		{name: "the second site alone", app: baseWithPortal, sites: []string{"portal"}, want: true},
+		{name: "the first site alone", app: baseWithPortal, sites: []string{"console"}, want: false},
+		{name: "both sites", app: baseWithPortal, sites: []string{"console", "portal"}, want: false},
+		{name: "no site", app: baseWithPortal, want: false},
+		{name: "the flat application's one site", app: flat, sites: []string{"depot"}, want: false},
+		{name: "no served harness", app: withoutHarness, sites: []string{"portal"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := tt.app(t)
+			serving := sitesNamed(a, tt.sites...)
+			if len(serving) != len(tt.sites) {
+				t.Fatalf("the profile's sites are %v, want %v among them", a.Profile().Sites, tt.sites)
+			}
+			if got := servedElsewhere(a, serving); got != tt.want {
+				t.Errorf("servedElsewhere(%v) = %v, want %v", tt.sites, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAuth_Apply_slotHandoffOfASecondSite holds the line a directory method's
+// registration leaves for an auth the second site serves: the served harness builds the
+// first site's App and opens no such auth, so the line names the migrate command's test
+// alone.
+func TestAuth_Apply_slotHandoffOfASecondSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	ch := added(t, a, &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"})
+
+	want := `cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot and its role groups' prefix at registration whether or not the directory is simulated, so set APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no partners auth; a harness that comes to open the auth gives its construction Workspace: partners.WorkspaceSettings{HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"}`
+	if got := slices.Index(ch.Skipped, want); got < 0 || slices.Contains(ch.Skipped[got+1:], want) {
+		t.Errorf("Skipped holds %q other than once; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+	for _, line := range ch.Skipped {
+		if strings.HasPrefix(line, "test/integration/harness_test.go and cmd/deployment/migrate/main_test.go:") {
+			t.Errorf("Skipped sends the reader to the served harness: %s", line)
+		}
+	}
+}
+
+// TestMethod_Apply_slotHandoffOfASecondSite holds the same of a method added to an auth
+// the second site serves.
+func TestMethod_Apply_slotHandoffOfASecondSite(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+	ch, err := (&Method{Auth: "partners", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("Method.Apply() error = %v", err)
+	}
+	found := false
+	for _, line := range ch.Skipped {
+		found = found || strings.HasPrefix(line, "cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot at registration")
+		if strings.HasPrefix(line, "test/integration/harness_test.go and") {
+			t.Errorf("Skipped sends the reader to the served harness: %s", line)
+		}
+	}
+	if !found {
+		t.Errorf("Skipped names no setting for the migrate command's test; got:\n%s", strings.Join(ch.Skipped, "\n"))
+	}
 }

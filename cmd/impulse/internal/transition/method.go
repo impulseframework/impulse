@@ -168,7 +168,7 @@ func (m *Method) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Cha
 		if err := writeMethodEnv(a, m.Auth, spec, m.callback(a, pkg, spec), ch); err != nil {
 			return nil, err
 		}
-		slotHandoff(ch, m.Auth, spec)
+		slotHandoff(ch, servedElsewhere(a, servingSites(a, pkg.Path)), m.Auth, spec)
 		declarationHandoff(ch, a, spec)
 	}
 	if err := generate(ctx, a, exec, ch, "go generate ./... failed; fix the cause and run it:", "ran go generate ./..., so the router mounts the method's routes and the login page offers it"); err != nil {
@@ -946,8 +946,11 @@ const placeholderTenant = "00000000-0000-0000-0000-000000000000"
 // the rest of the directory), so the obligation names the prefix beside the slot; the
 // group lookup needs no naming, since an empty setting is the direct lookup. The Entra
 // method's role synchronization validates nothing the harness does not already pass
-// (signin.RoleSync takes the user manager alone).
-func slotHandoff(ch *Change, auth string, spec *authpkg.Method) {
+// (signin.RoleSync takes the user manager alone). In the sites layout the served harness
+// builds the first site's App: for an auth another site serves, the line names the
+// migrate command's test alone and says that no served harness opens the auth
+// (servedElsewhere).
+func slotHandoff(ch *Change, elsewhere bool, auth string, spec *authpkg.Method) {
 	fields := spec.Fields()
 	var slot, prefix *authpkg.Field
 	for i := range fields {
@@ -977,7 +980,66 @@ func slotHandoff(ch *Change, auth string, spec *authpkg.Method) {
 		literal += fmt.Sprintf(", %s: %q", prefix.Name, devValue(spec, prefix, auth))
 		variables += fmt.Sprintf(" and %s=%s", spec.Variable(auth, prefix), devValue(spec, prefix, auth))
 	}
+	if elsewhere {
+		ch.skipf("cmd/deployment/migrate/main_test.go: the %[1]s registration validates %[2]s at registration whether or not the directory is simulated, so set %[3]s where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no %[4]s auth; a harness that comes to open the auth gives its construction %[5]s: %[4]s.%[6]s{%[7]s}", spec.Name, validated, variables, auth, spec.Pascal(), spec.SettingsType(), literal)
+
+		return
+	}
 	ch.skipf("test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the %s registration validates %s at registration whether or not the directory is simulated, so give the %s auth's construction in the harness %s: %s.%s{%s} and set %s where the migrate run's environment is", spec.Name, validated, auth, spec.Pascal(), auth, spec.SettingsType(), literal, variables)
+}
+
+// servedElsewhere reports a served harness that builds another site's App than the sites
+// serving an auth: integrationHarness imports the handlers package of none of them and of
+// some site of the application. In a flat application the one site serves every auth and
+// the harness imports its handlers, so it is never so.
+func servedElsewhere(a *app.App, serving []app.Site) bool {
+	module := modulePath(a)
+	if len(serving) == 0 || module == "" {
+		return false
+	}
+	data, err := os.ReadFile(a.Abs(integrationHarness))
+	if err != nil {
+		return false
+	}
+	importsHandlers := func(site *app.Site) bool {
+		if site.Generator == nil || site.Generator.HandlersDir() == "" {
+			return false
+		}
+		imported, err := app.HasImport(integrationHarness, data, path.Join(module, site.Generator.HandlersDir()))
+
+		return err == nil && imported
+	}
+	for i := range serving {
+		if importsHandlers(&serving[i]) {
+			return false
+		}
+	}
+	sites := a.Profile().Sites
+	for i := range sites {
+		if importsHandlers(&sites[i]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// servingSites are the sites one of whose outlets declares the auth at the import path.
+func servingSites(a *app.App, authPath string) []app.Site {
+	var serving []app.Site
+	sites := a.Profile().Sites
+	for i := range sites {
+		outlets := sites[i].AllOutlets()
+		for j := range outlets {
+			if outlets[j].Auth != nil && outlets[j].Auth.ImportPath == authPath {
+				serving = append(serving, sites[i])
+
+				break
+			}
+		}
+	}
+
+	return serving
 }
 
 // declarationHandoff names what a tenanted application's tenants need before they can

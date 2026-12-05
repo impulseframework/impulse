@@ -87,7 +87,12 @@ func Workspace(name string, domains ...string) WorkspaceSet {
 // Workspaces combines sets: several named Workspaces, each with its own connection, or
 // named Workspaces beside AnyWorkspace or AnyGoogleAccount, so the Workspaces the
 // application knows carry their names and the rest fall through to the open entry. A
-// domain belongs to one named Workspace only, and a name is used once.
+// domain belongs to one named Workspace only, and a name is used once. A set of more
+// than one Workspace admits accounts outside your own Workspace, the organization the
+// OAuth client's Google Cloud project belongs to, so the OAuth client's consent screen
+// must be External for them to reach the callback; Internal restricts it to your
+// Workspace. Published or still in testing makes no difference to such a set, for the
+// reason AnyGoogleAccount gives: it takes no role synchronization.
 func Workspaces(sets ...WorkspaceSet) WorkspaceSet {
 	var union WorkspaceSet
 	for _, s := range sets {
@@ -123,9 +128,13 @@ func (s WorkspaceSet) Attesting() WorkspaceSet {
 // AnyWorkspace admits an account of any Google Workspace organization: a token with any
 // hd claim, none refused. The link's connection is the account's domain, lowercased,
 // since the registration names no Workspace; a Workspace whose users should share one
-// connection across its domains is named with Workspace beside this entry. Opening the
-// method to sign-up then admits anyone with a Google Workspace account, which the
-// warning an administrator confirms says.
+// connection across its domains is named with Workspace beside this entry. The OAuth
+// client's consent screen must be External for accounts of a Workspace other than your
+// own to reach the callback; Internal restricts it to your Workspace. Published or
+// still in testing makes no difference, for the reason AnyGoogleAccount gives: the
+// registration takes no role synchronization. Opening the method to sign-up then
+// admits anyone with a Google Workspace account, which the warning an administrator
+// confirms says.
 func AnyWorkspace() WorkspaceSet {
 	return WorkspaceSet{anyWorkspace: true}
 }
@@ -133,10 +142,14 @@ func AnyWorkspace() WorkspaceSet {
 // AnyGoogleAccount admits any Google account, in a Workspace or not: a token with or
 // without an hd claim. The email must be verified, as always, since it is the sign-in
 // name. The link's connection is AnyAccountConnection for an account outside the named
-// Workspaces. The OAuth client's consent screen must be External and published for
-// accounts outside your own Workspace to reach the callback; Internal restricts it to
-// your Workspace. Opening the method to sign-up then admits anyone with a Google
-// account.
+// Workspaces. The OAuth client's consent screen must be External for accounts outside
+// your own Workspace to reach the callback; Internal restricts it to your Workspace.
+// Published or still in testing makes no difference here: a registration that admits
+// any Google account takes no role synchronization, so its sign-in asks Google for the
+// person's name, email address and profile alone, and Google holds a consent screen in
+// testing to its listed test users only for an application that asks for more (Google's
+// help page "Manage App Audience"). Opening the method to sign-up then admits anyone
+// with a Google account.
 func AnyGoogleAccount() WorkspaceSet {
 	return WorkspaceSet{anyAccount: true}
 }

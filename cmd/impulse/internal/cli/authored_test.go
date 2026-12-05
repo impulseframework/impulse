@@ -88,8 +88,9 @@ func (a *authoredApplication) unchanged(t *testing.T, step string) {
 // shape (none for an application that starts as the base does, with a password and no
 // tenants) and what else the start takes (the provider and the organization of Directory
 // roles; the outlets composed into the creation), and one impulse add method for each of
-// the methods, a commit after each as an author checkpoints the work, and holds what the
-// commands left to the application's own formatting and lint and to the brief:
+// the methods; impulse new commits what it composed, and the test commits after each
+// impulse add method as an author checkpoints the work; and holds what the commands left
+// to the application's own formatting and lint and to the brief:
 //
 //   - every Go file is formatted, by gofmt and by the formatters the application's lint
 //     configuration names;
@@ -191,7 +192,18 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 		}
 	}
 	if composed {
-		checkpoint("checkpoint: the application as impulse new composed it")
+		// impulse new committed what it composed as the second commit, and left the brief
+		// in no commit.
+		made.unchanged(t, "impulse new")
+		if count := strings.TrimSpace(must("git", "rev-list", "--count", "HEAD")); count != "2" {
+			t.Errorf("impulse new left %s commit(s), want two: the base and the composed options", count)
+		}
+		if message := must("git", "log", "-1", "--format=%B"); !strings.HasPrefix(message, "impulse new: ") || !strings.Contains(message, "Changed:") {
+			t.Errorf("the second commit's message does not open %q and say what changed:\n%s", "impulse new: ", message)
+		}
+		if out, err := run("git", "ls-files", "--error-unmatch", handoff.File); err == nil {
+			t.Errorf("the brief is in a commit: %s", out)
+		}
 	}
 	made.madeAs = readShape(t, dir)
 	// The application as impulse new made it, before a method is added and while every
@@ -631,7 +643,7 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 	}
 }
 
-// TestAuthoredApplication makes ten applications the way their author does, with the
+// TestAuthoredApplication makes eleven applications the way their author does, with the
 // commands and nothing else, and holds what the commands left to each application's own
 // formatting and lint and to the brief (author). The commands leave obligations, and
 // the brief is where each is named, so the test holds that nothing else is left. Each
@@ -685,12 +697,14 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // under both tag sets, and passes impulse check, which reads the three outlets and the
 // two browser applications.
 //
-// The sixth is an application whose second browser application is given an auth of its
-// own: impulse new with one outlet composed (--outlet), then impulse add auth for that
-// outlet, with the base's password sign-in. The command writes what the regenerated
-// router and the generated contract ask of the App for the auth, so the application
-// passes go vet and its tests as the command left it and is held to every step
-// (everyStepAsMade).
+// The sixth is an application two more of whose browser applications are each given an
+// auth of their own: impulse new with two outlets composed (--outlet), then impulse add
+// auth for each, with the base's password sign-in, the first named members. The second
+// auth's access tables are copied from the members auth's, so the copy is held to
+// renaming the start of each table's name and never the same word inside one: the table
+// of a group's members keeps its name. Each command writes what the regenerated router
+// and the generated contract ask of the App for the auth, so the application passes go
+// vet and its tests as the commands left it and is held to every step (everyStepAsMade).
 //
 // The seventh is an application another identity provider gives every role of, the
 // fourth's start from a directory that is neither Google's nor Microsoft's: impulse new
@@ -708,16 +722,26 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // tenancy is laid in; the command names the Google method as a way for an invited person
 // to sign in and nothing more; and the application is held to all the second is.
 //
-// It costs about forty minutes and under eight gigabytes on a machine whose Go caches and
-// emulator image are warm: each command regenerates against the emulator (about
+// The tenth is an application of two sites whose second site is given an auth of its
+// own: impulse new with two sites (--site), then impulse add auth for the second site,
+// with the base's password sign-in. The first site's outlet is refused first, since its
+// program generates the management of the staff auth's people, and the refusal changes
+// nothing. The application passes its check as impulse new made it; the command changes
+// nothing hand-written of the first site or of the served suite; and the application
+// passes go vet and its tests as the command left it and is held to every step
+// (everyStepAsMade), its check reading the two sites, the outlet mounted in each, the
+// two browser applications and the administrator invited into each auth.
+//
+// It costs about forty-five minutes and up to eleven gigabytes on a machine whose Go caches
+// and emulator image are warm: each command regenerates against the emulator (about
 // twenty-five seconds), each application runs its tests as it is made (about as long; the
-// fifth and the four with no password sign-in twice, the second, the sixth and the eighth
-// three times, the ninth four), and the rest is each application's build, vet and lint
-// runs and the four development runs. In a run of its own the second takes about five
-// minutes, the eighth about four and the ninth about seven.
+// fifth and the four with no password sign-in twice, the second, the sixth, the eighth and
+// the tenth three times, the ninth four), and the rest is each application's build, vet
+// and lint runs and the four development runs. In a run of its own the second takes about
+// five minutes, the eighth about four, the ninth about seven and the tenth about five.
 func TestAuthoredApplication(t *testing.T) {
 	if os.Getenv(runAuthored) == "" {
-		t.Skipf("set %s=1 to run: it runs impulse new and impulse add method against this checkout (the Spanner emulator, go mod tidy), each application's lint (golangci-lint) and each application's tests as it is made, about forty minutes", runAuthored)
+		t.Skipf("set %s=1 to run: it runs impulse new and impulse add method against this checkout (the Spanner emulator, go mod tidy), each application's lint (golangci-lint) and each application's tests as it is made, about forty-five minutes", runAuthored)
 	}
 	if _, err := osexec.LookPath("golangci-lint"); err != nil {
 		t.Fatalf("%s is set and golangci-lint is not on the PATH: the application's own lint is what the result is held to", runAuthored)
@@ -881,32 +905,116 @@ func TestAuthoredApplication(t *testing.T) {
 		})
 	})
 
-	t.Run("an auth added to a second browser application", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
-		made := author(t, checkout, "wharf", "", []string{"--outlet", "partners=partners/api"}, nil)
-		// The outlet is laid in for the staff auth; the author then gives it an auth of
-		// its own, with the base's password sign-in.
+	t.Run("an auth added after one named members", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
+		made := author(t, checkout, "wharf", "", []string{"--outlet", "members=members/api", "--outlet", "partners=partners/api"}, nil)
+		// Each outlet is laid in for the staff auth; the author then gives each an auth of
+		// its own, with the base's password sign-in, the members auth first. The second
+		// auth's access tables are copied from the members auth's, and the table of a
+		// group's members keeps its name.
+		for _, name := range []string{"members", "partners"} {
+			var said bytes.Buffer
+			add := newAddAuth()
+			add.SetOut(&said)
+			add.SetErr(&said)
+			add.SetArgs([]string{name, "--outlet", name, "--app", made.dir})
+			if err := add.Execute(); err != nil {
+				t.Fatalf("impulse add auth %[1]s --outlet %[1]s error = %[2]v\n%[3]s", name, err, said.String())
+			}
+			for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "checkpoint: the " + name + " auth"}} {
+				if out, err := made.run(t, "git", args...); err != nil {
+					t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+				}
+			}
+		}
+		copied, err := filepath.Glob(filepath.Join(made.dir, "schema", "migrations", "*_PartnersAccess.up.sql"))
+		if err != nil || len(copied) != 1 {
+			t.Fatalf("the partners auth's access migrations = %q (%v), want one", copied, err)
+		}
+		access, err := os.ReadFile(copied[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(access), "CREATE TABLE PartnersGroupMembers") || strings.Contains(string(access), "GroupPartners") {
+			t.Errorf("%s does not keep the name of the table of a group's members:\n%s", copied[0], access)
+		}
+		// The commands wrote what the regenerated router and the generated contract ask
+		// of the App for each auth, so the application builds, passes its own tests and
+		// passes its check as the commands left it: each outlet's browser application
+		// asks for its auth's pages, each auth mails to its outlet's login page, and the
+		// module builds outside any workspace.
+		vetsAsMade(t, made)
+		testsAsMade(t, made)
+		everyStepAsMade(t, made, []string{
+			"3 browser application(s) bound to their outlets' auths",
+		})
+	})
+
+	t.Run("an auth added to the second site", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
+		made := author(t, checkout, "harbor", "", []string{"--site", "console", "--site", "portal"}, nil)
+		// The console's outlet is the one declaration of the staff auth, whose management
+		// the console's program generates: pointed at another auth, it would leave the
+		// staff auth nothing to build on, so the command refuses it and changes nothing.
+		var refused bytes.Buffer
+		operators := newAddAuth()
+		operators.SetOut(&refused)
+		operators.SetErr(&refused)
+		operators.SetArgs([]string{"operators", "--outlet", "console", "--app", made.dir})
+		err := operators.Execute()
+		for _, want := range []string{"the console outlet is the only outlet of its program that declares the staff auth", "the outlets that can take the operators auth are portal (impulse add site adds a site, with an outlet of its own)"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("impulse add auth operators --outlet console error = %v, want one that holds %q\n%s", err, want, refused.String())
+			}
+		}
+		made.unchanged(t, "impulse add auth operators --outlet console")
+		// The portal site is laid in for the staff auth; the author then gives it an auth
+		// of its own, with the base's password sign-in.
 		var said bytes.Buffer
 		add := newAddAuth()
 		add.SetOut(&said)
 		add.SetErr(&said)
-		add.SetArgs([]string{"partners", "--outlet", "partners", "--app", made.dir})
+		add.SetArgs([]string{"partners", "--outlet", "portal", "--app", made.dir})
 		if err := add.Execute(); err != nil {
-			t.Fatalf("impulse add auth partners --outlet partners error = %v\n%s", err, said.String())
+			t.Fatalf("impulse add auth partners --outlet portal error = %v\n%s", err, said.String())
 		}
 		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "checkpoint: the partners auth"}} {
 			if out, err := made.run(t, "git", args...); err != nil {
 				t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 			}
 		}
-		// The command wrote what the regenerated router and the generated contract ask
-		// of the App for the auth, so the application builds, passes its own tests and
-		// passes its check as the command left it: the outlet's browser application asks
-		// for the partners auth's pages, the auth mails to the outlet's login page, and
-		// the module builds outside any workspace.
+		// Nothing hand-written of the console site changed, nor the served suite, which
+		// serves the console: only the generator's own output there.
+		changed, err := made.run(t, "git", "diff", "--name-only", "HEAD~1", "HEAD", "--", "apps/console", "test/integration")
+		if err != nil {
+			t.Fatalf("git diff --name-only: %v\n%s", err, changed)
+		}
+		for _, rel := range strings.Fields(changed) {
+			if !strings.HasPrefix(path.Base(rel), "zz_gen_") {
+				t.Errorf("impulse add auth partners --outlet portal changed %s: the command changes nothing hand-written of another site, nor the served suite of the first", rel)
+			}
+		}
+		if brief, err := os.ReadFile(filepath.Join(made.dir, handoff.File)); err == nil {
+			account, _, found := strings.Cut(string(brief), "\n## The option set in force\n")
+			if !found {
+				account, _, found = strings.Cut(string(brief), "\n## The failing checks\n")
+			}
+			switch {
+			case !found || !strings.Contains(account, "\n## What changed\n"):
+				t.Errorf("the brief impulse add auth left is not in the sections the test reads it by (What changed, then The option set in force or The failing checks):\n%s", brief)
+			case strings.Contains(account, "apps/console/app"):
+				t.Errorf("what the brief says impulse add auth partners --outlet portal changed, and what it means, names the first site's handlers (apps/console/app):\n%s", account)
+			}
+		}
+		// The command pointed the portal's App at the partners auth, gave the data level
+		// and the portal's harness what its Configurer asks, and generated the auth's
+		// management into the portal's own tree, so the application builds, passes its own
+		// tests and passes its check as the command left it.
 		vetsAsMade(t, made)
 		testsAsMade(t, made)
 		everyStepAsMade(t, made, []string{
+			"sites layout, 2 site(s) (console, portal) + 1 shared; not tenanted; no outlets; generated router",
+			"2 outlet(s) mounted: console: default (/api, live); portal: default (/api, live)",
 			"2 browser application(s) bound to their outlets' auths",
+			"the first administrator is invited: partners, staff",
 		})
 	})
 

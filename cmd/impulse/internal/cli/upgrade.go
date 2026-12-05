@@ -270,7 +270,7 @@ func (u *upgrader) run(ctx context.Context, f *transitionFlags, dryRun bool) err
 	}
 	if p.movesWeb() {
 		if out, err := u.exec.Run(ctx, a.Root, nil, bunCommand, "--version"); err != nil {
-			return errors.Newf("bun could not run (bun --version: %s): the walk moves the browser packages' pins in each web root's package.json and runs bun install there, so bun.lock records them; install bun (https://bun.sh) or put it on PATH, and run impulse upgrade again; nothing moved", lastLine(append(out, []byte(err.Error())...)))
+			return errors.Newf("bun could not run (bun --version: %s): the walk moves the browser packages' pins in each web root's package.json and runs bun install there, so bun.lock records them; install bun (https://bun.sh) or put it on PATH, and run impulse upgrade again; nothing moved", strings.TrimSpace(lastLine(out)+" "+errors.Cause(err).Error()))
 		}
 	}
 	for i := range p.pending {

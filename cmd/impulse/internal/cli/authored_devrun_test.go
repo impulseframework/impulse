@@ -40,9 +40,11 @@ var (
 	devCodeQuery = regexp.MustCompile(`code=[^&\s"\\]+`)
 	// devXSRFCookie reads the cookie the console echoes its XSRF token from, as its app.config.ts names it.
 	devXSRFCookie = regexp.MustCompile(`withXsrfConfiguration\(\{\s*cookieName:\s*'([^']+)'`)
+	// packageManagerWord marks a Procfile command as a browser-app process.
+	packageManagerWord = regexp.MustCompile(`(?:^|[\s;&|(])(?:npm|npx|bun|bunx|yarn|pnpm)\s`)
 )
 
-// signsInAsDeveloped starts the application the way its next steps tell its author to,
+// signsInAsDeveloped starts the application's Go side the way a development run does,
 // without direnv and without overmind, and signs a person in through the registration the
 // way the login page does: the development environment is the template with free ports;
 // the processes are the Procfile's that run no package manager (the emulators and the
@@ -266,6 +268,33 @@ func startDevelopment(t *testing.T, made *authoredApplication, env []string, por
 	}
 
 	return run
+}
+
+// goProcesses lists the Procfile processes that run no package manager: the emulator and
+// the Go servers, which run before any browser workspace is installed.
+func goProcesses(dir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "Procfile"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "os.ReadFile()")
+	}
+
+	var procs []string
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, command, ok := strings.Cut(line, ":")
+		if !ok || packageManagerWord.MatchString(command) {
+			continue
+		}
+		procs = append(procs, strings.TrimSpace(name))
+	}
+
+	return procs, nil
 }
 
 // awaitListening waits for the server to accept a connection on its port, failing the test

@@ -2,6 +2,7 @@ package transition
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,5 +137,40 @@ func TestRemoveSiteApply(t *testing.T) {
 	}
 	if err := (RemoveSite{Name: "console"}).Validate(mustDiscover(t, a.Root)); err == nil || !strings.Contains(err.Error(), "the application's only site") {
 		t.Errorf("Validate() of the last site error = %v", err)
+	}
+}
+
+// TestRemoveSiteTakesSecretHoldersOut: the removed site's resources package leaves the
+// retirement of a secret version with its import, and the deploy package is not named
+// among the files that still import the site.
+func TestRemoveSiteTakesSecretHoldersOut(t *testing.T) {
+	t.Parallel()
+
+	a := secretSite(t)
+	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("promotion: %v", err)
+	}
+	if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{}); err != nil {
+		t.Fatalf("kiosk: %v", err)
+	}
+	ch, err := RemoveSite{Name: "portal"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if want := "pkg/deploy/deploy.go: the portal site's resources are out of the retirement of a secret version"; !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+	for _, skipped := range ch.Skipped {
+		if strings.Contains(skipped, "pkg/deploy/deploy.go") {
+			t.Errorf("Skipped names the deploy package: %s", skipped)
+		}
+	}
+	deploy := read(t, a, "pkg/deploy/deploy.go")
+	if strings.Contains(deploy, "portalresources") || !strings.Contains(deploy, "slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), kioskresources.SecretHolders())...)") {
+		t.Errorf("pkg/deploy/deploy.go = %s", deploy)
+	}
+	assertFormatted(t, a, "pkg/deploy/deploy.go")
+	if got := retirementPackages(t, a); len(got) != 3 || slices.Contains(got, "example.com/acme/beacon/apps/portal/pkg/resources") {
+		t.Errorf("the retirement's packages = %q, want the two sites' left and the shared one", got)
 	}
 }
