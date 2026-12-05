@@ -2043,8 +2043,10 @@ impulse add method staff azure entra --shape open-sign-up
 authorization suite, and browser workspace, copied from the first site with the imports
 renamed (its brand declaration with it, `brand.json`, which the report says and the brief
 names giving a brand of its own);
-its generator program and directive; its serve and browser processes on the next
-ports; its TypeScript target in the shared generator; and its router collection in the union
+its generator program and directive; its serve and browser processes on the next ports,
+the serve process with the site's own address (`APP_PUBLIC_URL`, the development server of
+its browser application), so that the links the site mails in development open that site;
+its TypeScript target in the shared generator; and its router collection in the union
 the roles are reconciled against. The name is one word of lowercase letters and digits
 starting with a letter, at most 25 characters, and a name outside the rule is refused
 (`--existing`'s too): it is the second segment of every per-site resource name bedrock
