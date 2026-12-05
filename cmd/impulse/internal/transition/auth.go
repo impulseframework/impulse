@@ -192,11 +192,47 @@ func (au Auth) Validate(a *app.App) error {
 	if _, err := au.source(a); err != nil {
 		return err
 	}
-	if _, err := au.target(a); err != nil {
+	choice, err := au.target(a)
+	if err != nil {
 		return err
 	}
 
-	return nil
+	return au.keepsManagement(a, choice)
+}
+
+// keepsManagement refuses an outlet whose binding would leave the auth it declares without
+// its generated management: the outlet is the one declaration of that auth in a program
+// that generates each auth's management (soleDeclaration), under the generated router, so
+// pointed at the new auth it would have the regeneration remove the packages the old
+// auth's package builds its identity client from. The refusal lists the outlets that can
+// take the new auth. It is nil where there is none.
+func (au Auth) keepsManagement(a *app.App, choice *OutletChoice) error {
+	declared := retiredByBinding(choice)
+	if declared == nil {
+		return nil
+	}
+	var takers []string
+	choices := OutletChoices(a)
+	for i := range choices {
+		if c := &choices[i]; !c.Outlet.Machine() && retiredByBinding(c) == nil {
+			takers = append(takers, c.Key)
+		}
+	}
+	p := a.Profile()
+
+	return errors.Newf("%[1]s: the %[2]s outlet is the only outlet of its program that declares the %[3]s auth, and the program generates the management of that auth's people (generation.GenerateIdentity(%[4]q)), which the %[3]s auth's package builds its identity client from: pointed at the %[5]s auth, the outlet would leave the %[3]s auth nothing to build on, and the application would no longer compile. The command moves no auth's management to another program and takes no auth out; the outlets that can take the %[5]s auth are %[6]s (%[7]s)", choice.Outlet.Pos, choice.Key, authName(a, declared.ImportPath), choice.Site.Generator.IdentityDir(), au.Name, listed(takers), outletAdder(&p))
+}
+
+// retiredByBinding is the auth a binding of the outlet to another auth would leave with no
+// declaration in a program that generates its management (soleDeclaration), nil where
+// there is none. Under a hand-written router the command points no declaration, so it
+// retires nothing.
+func retiredByBinding(choice *OutletChoice) *app.OutletAuth {
+	if !choice.Site.GeneratedRouter {
+		return nil
+	}
+
+	return soleDeclaration(&choice.Site, choice.Outlet.Name)
 }
 
 // OutletChoice is one outlet of the application, by the key --outlet takes.
@@ -500,7 +536,6 @@ func (au Auth) bindOutlet(a *app.App, choice *OutletChoice, spec *authpkg.Spec, 
 	if tree != "" && !site.GeneratedRouter {
 		ch.skipf("%[1]s: the program generates each auth's management (GenerateIdentity(%[2]q)), so the regeneration writes the %[3]s auth's packages under %[2]s and the generated contract asks the handlers for %[4]sIdentity() *%[3]sidentity.Client, which the tool does not write. The auth builds its client when it opens (%[3]s.Auth.Identity(), with the hooks a sign-in gives roles through set in New): hand it to the App through the Configurer, and add the accessor where the App is declared and on every test configurer; the application does not compile until it holds", file, tree, au.Name, au.Pascal())
 	}
-	noteIdentityRetired(a, site, choice.Outlet.Name, ch)
 
 	return nil
 }

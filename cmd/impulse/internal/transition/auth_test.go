@@ -327,12 +327,18 @@ func TestAuthValidate(t *testing.T) {
 	t.Parallel()
 
 	routed := map[string]string{programFile: authRouterProgram}
+	// A program that generates each auth's management, the same with the portal declaring
+	// an auth of its own, and that one under a hand-written router.
+	withIdentity := strings.Replace(authRouterProgram, "\t\tgeneration.GenerateRouter(),\n", "\t\tgeneration.GenerateRouter(),\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1)
+	membersPortal := strings.Replace(withIdentity, "generation.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\"", "generation.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/members\"", 1)
+	handWritten := strings.Replace(membersPortal, "\t\tgeneration.GenerateRouter(),\n", "", 1)
 	tests := []struct {
 		name    string
 		auth    Auth
 		bare    bool
 		extra   map[string]string
 		wantErr string
+		wantEnd string
 	}{
 		{name: "a password auth", auth: Auth{Name: "partners", Outlet: "default"}},
 		{name: "a password auth, said so", auth: Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodPassword}}, Outlet: "default"}},
@@ -353,6 +359,11 @@ func TestAuthValidate(t *testing.T) {
 		{name: "a machine outlet", auth: Auth{Name: "partners", Outlet: "machines"}, extra: routed, wantErr: "the machines outlet is a machine outlet (Tokens()), a surface with no sign-in; an auth serves a session outlet, and the outlets are default, portal"},
 		{name: "a session outlet under the generated router", auth: Auth{Name: "partners", Outlet: "portal"}, extra: routed},
 		{name: "the default outlet under the generated router", auth: Auth{Name: "partners", Outlet: "default"}, extra: routed},
+		{name: "the one declaration of an auth whose management the program generates", auth: Auth{Name: "partners", Outlet: "portal"}, extra: map[string]string{programFile: membersPortal}, wantErr: "the portal outlet is the only outlet of its program that declares the members auth, and the program generates the management of that auth's people (generation.GenerateIdentity(\"pkg/identity\")), which the members auth's package builds its identity client from: pointed at the partners auth, the outlet would leave the members auth nothing to build on, and the application would no longer compile. The command moves no auth's management to another program and takes no auth out; the outlets that can take the partners auth are none (impulse add outlet adds one)"},
+		{name: "the default outlet as the one declaration of its auth", auth: Auth{Name: "partners", Outlet: "default"}, extra: map[string]string{programFile: membersPortal}, wantErr: "the default outlet is the only outlet of its program that declares the staff auth", wantEnd: "are none (impulse add outlet adds one)"},
+		{name: "a session outlet whose auth another outlet declares too", auth: Auth{Name: "partners", Outlet: "portal"}, extra: map[string]string{programFile: withIdentity}},
+		{name: "the default outlet whose auth another outlet declares too", auth: Auth{Name: "partners", Outlet: "default"}, extra: map[string]string{programFile: withIdentity}},
+		{name: "the one declaration of an auth under a hand-written router", auth: Auth{Name: "partners", Outlet: "portal"}, extra: map[string]string{programFile: handWritten}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -376,7 +387,53 @@ func TestAuthValidate(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("Validate() error = %v, want %q", err, tt.wantErr)
 			}
+			if err != nil && !strings.HasSuffix(err.Error(), tt.wantEnd) {
+				t.Errorf("Validate() error = %v, want one that ends %q", err, tt.wantEnd)
+			}
 		})
+	}
+}
+
+// TestAuthValidate_sitesLayoutKeepsManagement holds the refusal in the sites layout: the
+// first site's program generates the management of the staff auth's people and its
+// outlet is the one that declares the auth, so it is refused, and the second site's
+// outlet, whose program generates none, takes the auth.
+func TestAuthValidate_sitesLayoutKeepsManagement(t *testing.T) {
+	t.Parallel()
+
+	err := Auth{Name: "partners", Outlet: "console"}.Validate(sitesApp(t, nil))
+	const want, end = "the console outlet is the only outlet of its program that declares the staff auth", "the outlets that can take the partners auth are portal (impulse add site adds a site, with an outlet of its own)"
+	if err == nil || !strings.Contains(err.Error(), want) || !strings.HasSuffix(err.Error(), end) {
+		t.Errorf("Validate() error = %v, want one that holds %q and ends %q", err, want, end)
+	}
+	if err := (Auth{Name: "partners", Outlet: "portal"}).Validate(sitesApp(t, nil)); err != nil {
+		t.Errorf("Validate() of the portal error = %v, want none", err)
+	}
+}
+
+// TestAuthApply_refusalWritesNothing holds the refusal to coming before anything is
+// written: no command is run, no auth package is laid in, and the program is as it was.
+func TestAuthApply_refusalWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	withIdentity := strings.Replace(authRouterProgram, "\t\tgeneration.GenerateRouter(),\n", "\t\tgeneration.GenerateRouter(),\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1)
+	membersPortal := strings.Replace(withIdentity, "generation.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\"", "generation.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/members\"", 1)
+	files := authFiles(t)
+	files[programFile] = membersPortal
+	a := beacon(t, files)
+	exec := &fakeExec{}
+	_, err := (Auth{Name: "partners", Outlet: "portal"}).Apply(t.Context(), a, exec)
+	if err == nil || !strings.Contains(err.Error(), "the portal outlet is the only outlet of its program that declares the members auth") {
+		t.Fatalf("Apply() error = %v, want the refusal", err)
+	}
+	if len(exec.calls) != 0 {
+		t.Errorf("exec calls = %q, want none", exec.calls)
+	}
+	if _, err := os.Stat(a.Abs("pkg/auth/partners")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("pkg/auth/partners: Stat() error = %v, want that it does not exist", err)
+	}
+	if got := read(t, a, programFile); got != membersPortal {
+		t.Errorf("%s changed:\n%s", programFile, got)
 	}
 }
 
@@ -849,17 +906,6 @@ func TestAuthApply(t *testing.T) {
 			neverSkipped: []string{"no outlet declares"},
 		},
 		{
-			// The portal was the one outlet declaring its auth: bound to another, the auth
-			// has no declaration left, and what names its generated packages is named as
-			// the agent's to remove.
-			name:  "an outlet bound away from the one declaration of its auth names what the regeneration leaves broken",
-			auth:  Auth{Name: "partners", Outlet: "portal"},
-			extra: map[string]string{programFile: strings.Replace(strings.Replace(authRouterProgram, "\t\tgeneration.GenerateRouter(),\n", "\t\tgeneration.GenerateRouter(),\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1), "generation.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\"", "generation.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/members\"", 1)},
-			wantSkipped: []string{
-				programFile + ": no outlet declares the members auth any longer, so the regeneration removes its generated management under pkg/identity (membersidentity, membershandlers and internal/membersresources); remove what names it, which no longer compiles: the client the auth's package builds in New with the hooks it sets from it and its Identity method (or the package, where nothing signs in through the auth any longer), and MembersIdentity() on the Configurer, on the App and on every test configurer",
-			},
-		},
-		{
 			name:  "a Google auth whose roles the application assigns declares no account rule, and its method file names none",
 			auth:  Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}}, Outlet: "portal"},
 			extra: routed,
@@ -1280,8 +1326,9 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 			},
 		},
 		{
-			name: "the console's outlet rebound rewrites the console's browser application and leaves the portal's",
-			auth: partners,
+			name:  "the console's outlet rebound rewrites the console's browser application and leaves the portal's",
+			auth:  partners,
+			edits: map[string]func(string) string{"cmd/generate/consolegenerator/main.go": secondOutlet},
 			wantDid: []string{
 				consoleRoutes + ": rendered again from the skeleton's for the partners auth: it asks the library for the pages of the partners auth's management (identityRoutes(apiDescriptor, resourceMeta, { auth: 'Partners', scope: 'global' })) in place of the staff auth's",
 				consoleMenus + ": rendered again from the skeleton's for the partners auth: it asks the library for the pages of the partners auth's management (identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Partners', scope: 'global' })) in place of the staff auth's",
@@ -1299,7 +1346,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 		{
 			name:    "routes edited since the skeleton rendered them are rewritten in place",
 			auth:    partners,
-			edits:   map[string]func(string) string{consoleRoutes: page},
+			edits:   map[string]func(string) string{consoleRoutes: page, "cmd/generate/consolegenerator/main.go": secondOutlet},
 			wantDid: []string{consoleRoutes + ": its requests for the pages of an auth's management name the partners auth (auth: 'Partners') in place of the staff auth's; the rest of the file, edited since the skeleton rendered it, is as it was"},
 			wantText: map[string][]string{
 				consoleRoutes: {"      ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Partners', scope: 'global' }),\n", "{ path: 'orders', loadComponent: () => import('./orders').then((comp) => comp.Orders) },"},
@@ -1630,7 +1677,7 @@ func TestAuthApply_settingsBesideADirectoryAuth(t *testing.T) {
 			if level := read(t, a, baseDataLevel); !strings.Contains(level, staffs) {
 				t.Fatalf("the start's data level does not carry the staff auth's registration as %q:\n%s", staffs, level)
 			}
-			added(t, a, &Auth{Name: "partners", Methods: tt.methods, Outlet: app.DefaultOutletName})
+			added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Methods: tt.methods, Outlet: app.DefaultOutletName})
 
 			level := read(t, a, baseDataLevel)
 			if want := base + tt.want; !strings.Contains(level, want) {

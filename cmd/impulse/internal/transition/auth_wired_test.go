@@ -449,7 +449,7 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		t.Parallel()
 
 		a := directoryRoles(t)
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		text := read(t, a, migrateTest)
 		holds(t, migrateTest, text,
@@ -478,7 +478,7 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		if err := os.WriteFile(a.Abs(migrateTest), []byte(changed), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		if got := read(t, a, migrateTest); got != changed {
 			t.Errorf("%s was written, and it is not as the command writes it (-want +got):\n%s", migrateTest, cmp.Diff(changed, got))

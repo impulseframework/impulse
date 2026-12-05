@@ -712,11 +712,13 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 //
 // The tenth is an application of two sites whose second site is given an auth of its
 // own: impulse new with two sites (--site), then impulse add auth for the second site,
-// with the base's password sign-in. The application passes its check as impulse new made
-// it; the command changes nothing hand-written of the first site or of the served suite;
-// and the application passes go vet and its tests as the command left it and is held to
-// every step (everyStepAsMade), its check reading the two sites, the outlet mounted in
-// each, the two browser applications and the administrator invited into each auth.
+// with the base's password sign-in. The first site's outlet is refused first, since its
+// program generates the management of the staff auth's people, and the refusal changes
+// nothing. The application passes its check as impulse new made it; the command changes
+// nothing hand-written of the first site or of the served suite; and the application
+// passes go vet and its tests as the command left it and is held to every step
+// (everyStepAsMade), its check reading the two sites, the outlet mounted in each, the
+// two browser applications and the administrator invited into each auth.
 //
 // It costs about forty-five minutes and up to eleven gigabytes on a machine whose Go caches
 // and emulator image are warm: each command regenerates against the emulator (about
@@ -937,6 +939,21 @@ func TestAuthoredApplication(t *testing.T) {
 
 	t.Run("an auth added to the second site", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
 		made := author(t, checkout, "harbor", "", []string{"--site", "console", "--site", "portal"}, nil)
+		// The console's outlet is the one declaration of the staff auth, whose management
+		// the console's program generates: pointed at another auth, it would leave the
+		// staff auth nothing to build on, so the command refuses it and changes nothing.
+		var refused bytes.Buffer
+		operators := newAddAuth()
+		operators.SetOut(&refused)
+		operators.SetErr(&refused)
+		operators.SetArgs([]string{"operators", "--outlet", "console", "--app", made.dir})
+		err := operators.Execute()
+		for _, want := range []string{"the console outlet is the only outlet of its program that declares the staff auth", "the outlets that can take the operators auth are portal (impulse add site adds a site, with an outlet of its own)"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("impulse add auth operators --outlet console error = %v, want one that holds %q\n%s", err, want, refused.String())
+			}
+		}
+		made.unchanged(t, "impulse add auth operators --outlet console")
 		// The portal site is laid in for the staff auth; the author then gives it an auth
 		// of its own, with the base's password sign-in.
 		var said bytes.Buffer

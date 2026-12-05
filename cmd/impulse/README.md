@@ -1577,6 +1577,13 @@ from `Settings.Signals`), so the `change-signal` check passes for it. The outlet
 serves is pointed at it: its declaration in the generator program gains
 `generation.Auth("<module>/pkg/auth/<name>", <methods>)` in place of the one it carried,
 so the regenerated router mounts the auth's session group under the outlet's prefix.
+The command refuses an outlet that is the only one of its program to declare its auth
+where the program generates the management of that auth's people (`GenerateIdentity`):
+pointed at the new auth, the outlet would leave the old auth's package nothing to build
+its identity client from, and the command moves no auth's management to another program
+and takes no auth out. The refusal lists the outlets that can take the new auth, such as
+one whose auth another outlet of its program declares too, or the outlet of a site
+`add site` laid in, whose program generates no management.
 Where the outlet's program generates each auth's management (`GenerateIdentity`), the
 package is rendered with the auth's identity client: `New` builds it from the tree's
 `<name>identity` package, over the auth's permission engine and session manager, and sets
