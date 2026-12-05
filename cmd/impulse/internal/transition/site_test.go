@@ -360,7 +360,7 @@ func TestSiteApplyPromotes(t *testing.T) {
 	for _, want := range []string{
 		"console: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/${SPANNER_EMULATOR_PORT}) >/dev/null 2>&1 && break || sleep 0.1; done; go run ./cmd/bootstrap && APP_SERVICE_NAME=console PORT=8090 APP_DIST=apps/console/web/dist/console go run ./apps/console'\n",
 		"console-web: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.5; done; cd apps/console/web && bun install && API_PORT=8090 env -u PORT bun run start:console'\n",
-		"portal: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=portal PORT=8091 APP_DIST=apps/portal/web/dist/portal go run ./apps/portal'\n",
+		"portal: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=portal PORT=8091 APP_PUBLIC_URL=http://127.0.0.1:4301 APP_DIST=apps/portal/web/dist/portal go run ./apps/portal'\n",
 		"portal-web: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8091) >/dev/null 2>&1 && break || sleep 0.5; done; cd apps/portal/web && bun install && API_PORT=8091 env -u PORT bun run start:portal'\n",
 	} {
 		if !strings.Contains(procfile, want) {
@@ -817,7 +817,7 @@ func TestSiteApplyAddsToSites(t *testing.T) {
 	if got := read(t, promoted, "cmd/generate/sharedgenerator/generator.go"); !strings.Contains(got, `GenerateTypescript("apps/kiosk/web/kiosk/src/app/core/service/shared"`) {
 		t.Errorf("sharedgenerator = %q", got)
 	}
-	if got := read(t, promoted, "Procfile"); !strings.Contains(got, "APP_SERVICE_NAME=kiosk PORT=8092 APP_DIST=apps/kiosk/web/dist/kiosk go run ./apps/kiosk'") || !strings.Contains(got, "cd apps/kiosk/web && bun install && API_PORT=8092 env -u PORT bun run start:kiosk'") {
+	if got := read(t, promoted, "Procfile"); !strings.Contains(got, "APP_SERVICE_NAME=kiosk PORT=8092 APP_PUBLIC_URL=http://127.0.0.1:4302 APP_DIST=apps/kiosk/web/dist/kiosk go run ./apps/kiosk'") || !strings.Contains(got, "cd apps/kiosk/web && bun install && API_PORT=8092 env -u PORT bun run start:kiosk'") {
 		t.Errorf("Procfile = %q", got)
 	}
 	if got := read(t, promoted, "apps/kiosk/web/angular.json"); !strings.Contains(got, `"port": 4302`) {
@@ -839,6 +839,65 @@ func TestSiteApplyAddsToSites(t *testing.T) {
 	sites := siteNames(p)
 	if len(p.Sites) != 3 || !strings.Contains(sites, "kiosk") {
 		t.Errorf("profile sites = %s", sites)
+	}
+}
+
+// TestSiteApplyMarksTheFirstSitesAddress holds the environment template to the address it
+// exports: once a second site's process sets its own APP_PUBLIC_URL, the template's is the
+// first site's, and a comment above the export says so, once however many sites follow. A
+// template with no export is left as the promotion writes it.
+func TestSiteApplyMarksTheFirstSitesAddress(t *testing.T) {
+	t.Parallel()
+
+	const promoted = "# --- site: one served site; per process, set by the Procfile ---\n" +
+		"# PORT and APP_DIST differ per site, so the Procfile sets them per process.\n" +
+		"# export PORT=\n" +
+		"# export APP_DIST=\n"
+	const comment = "# The console site's dev server; the Procfile hands each other site its own.\n"
+	const export = "export APP_PUBLIC_URL=http://127.0.0.1:4300\n"
+
+	files := flatSiteFiles(t)
+	files[".envrc.template"] = siteEnv + export
+	a := beacon(t, files)
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if got, want := read(t, a, ".envrc.template"), promoted+comment+export; got != want {
+		t.Errorf(".envrc.template after the promotion = %q, want %q", got, want)
+	}
+	if want := ".envrc.template: APP_PUBLIC_URL is marked as the console site's dev server, since the Procfile hands each other site its own"; !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+	if want := "Procfile: the portal process serves ./apps/portal on PORT=8091 after the console site is up, with APP_PUBLIC_URL=http://127.0.0.1:4301, the address the links it mails open, and portal-web serves its browser application on 4301"; !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+
+	ch, err = Site{Name: "kiosk"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() of a third site error = %v", err)
+	}
+	if got, want := read(t, a, ".envrc.template"), promoted+comment+export; got != want {
+		t.Errorf(".envrc.template after a third site = %q, want %q", got, want)
+	}
+	for _, did := range ch.Did {
+		if strings.HasPrefix(did, ".envrc.template:") {
+			t.Errorf("a third site reported the template again: %q", did)
+		}
+	}
+
+	plain := flatSite(t)
+	ch, err = Site{Name: "portal", Existing: "console"}.Apply(t.Context(), plain, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() over the fixture's template error = %v", err)
+	}
+	if got := read(t, plain, ".envrc.template"); got != promoted {
+		t.Errorf(".envrc.template with no export = %q, want %q", got, promoted)
+	}
+	for _, did := range ch.Did {
+		if strings.Contains(did, "is marked as") {
+			t.Errorf("a template with no export reported a mark: %q", did)
+		}
 	}
 }
 
@@ -1197,6 +1256,48 @@ func TestSite_webProcess(t *testing.T) {
 			got := Site{Name: "portal"}.webProcess(tt.web, "apps/console/web", "apps/console", "apps/portal", "portal", 8094, 8095)
 			if got != tt.want {
 				t.Errorf("Site.webProcess() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Test_withPublicURL: a new site's serve process sets the address its mailed links open to
+// its browser application's development server, beside its own PORT, in place of any the
+// copied line carried; with no browser workspace the line is as it was copied.
+func Test_withPublicURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		serve   string
+		webPort int
+		want    string
+	}{
+		{
+			name:    "no address on the copied line",
+			serve:   "portal: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=portal PORT=8091 APP_DIST=apps/portal/web/dist/portal go run ./apps/portal'",
+			webPort: 4301,
+			want:    "portal: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=portal PORT=8091 APP_PUBLIC_URL=http://127.0.0.1:4301 APP_DIST=apps/portal/web/dist/portal go run ./apps/portal'",
+		},
+		{
+			name:    "the copied line's address is replaced",
+			serve:   "kiosk: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8094) >/dev/null 2>&1 && break || sleep 0.5; done; APP_SERVICE_NAME=kiosk PORT=8096 APP_PUBLIC_URL=http://127.0.0.1:4305 APP_DIST=apps/kiosk/web/dist go run ./apps/kiosk'",
+			webPort: 4306,
+			want:    "kiosk: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8094) >/dev/null 2>&1 && break || sleep 0.5; done; APP_SERVICE_NAME=kiosk PORT=8096 APP_PUBLIC_URL=http://127.0.0.1:4306 APP_DIST=apps/kiosk/web/dist go run ./apps/kiosk'",
+		},
+		{
+			name:    "no browser workspace",
+			serve:   "portal: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=portal PORT=8091 APP_DIST=apps/portal/dist go run ./apps/portal'",
+			webPort: 0,
+			want:    "portal: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=portal PORT=8091 APP_DIST=apps/portal/dist go run ./apps/portal'",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := withPublicURL(tt.serve, tt.webPort); got != tt.want {
+				t.Errorf("withPublicURL() = %q, want %q", got, tt.want)
 			}
 		})
 	}
