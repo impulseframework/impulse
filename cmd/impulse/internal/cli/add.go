@@ -1075,7 +1075,13 @@ one GenerateRoutes declares (the console's), or a WithRouterOutlet name such as 
 the sites layout the site's name for its default outlet. The outlet must exist (impulse
 add outlet adds one, bound to an auth the application has; in the sites layout impulse add
 site adds a site, with an outlet of its own), and an API-key outlet is refused, since a
-machine surface has no sign-in. The outlet's declaration in the generator program is
+machine surface has no sign-in. An outlet is refused too where it is the only outlet of
+its program that declares its auth and the program generates the management of that auth's
+people (generation.GenerateIdentity): pointed at the new auth it would leave the old
+auth's package nothing to build its identity client from, and the command moves no auth's
+management to another program and takes no auth out. The refusal lists the outlets that
+can take the new auth; impulse add outlet adds one, and in the sites layout impulse add
+site adds a site whose outlet can. The outlet's declaration in the generator program is
 pointed at the new auth with its methods, in place of the auth it declared, so the
 regenerated router mounts the auth's session group under the outlet's prefix: its login
 routes, the methods route its login page renders from, and the pending sign-in routes.

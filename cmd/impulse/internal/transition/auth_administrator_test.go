@@ -26,6 +26,19 @@ func directoryRoles(t *testing.T) *app.App {
 	return a
 }
 
+// withDeskOutlet declares the staff auth on a second outlet of the base's program, desk,
+// and reads the application again. It lays nothing in for the outlet: the default outlet
+// is then not the one declaration of the staff auth, so impulse add auth may point it at
+// another auth, and what the command writes for a first administrator and for settings
+// is what a test reads, which no outlet changes.
+func withDeskOutlet(t *testing.T, a *app.App) *app.App {
+	t.Helper()
+
+	rewriteOnce(t, a, a.Profile().Sites[0].Generator.File, "\t\tgeneration.GenerateHandlerTests(", "\t\tgeneration.WithRouterOutlet(\"desk\", \"desk/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/depot/pkg/auth/staff\", generation.PasswordMethod()),\n\t\t),\n\t\tgeneration.GenerateHandlerTests(")
+
+	return mustDiscover(t, a.Root)
+}
+
 // added applies impulse add auth to an application and returns the change.
 func added(t *testing.T, a *app.App, au *Auth) *Change {
 	t.Helper()
@@ -83,7 +96,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 
 		a := newBase(t, "staff")
 		command := read(t, a, migrateCommand)
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		deploy := read(t, a, deployFile)
 		for _, want := range []string{
@@ -140,7 +153,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		t.Parallel()
 
 		a := directoryRoles(t)
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		administrators := read(t, a, deployAdministrators)
 		if want := "package deploy\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"io\"\n\t\"strings\"\n\t\"time\"\n\n\t\"example.com/acme/depot/pkg/auth/partners\"\n\t\"example.com/acme/depot/pkg/config\"\n\t\"github.com/go-playground/errors/v5\"\n\t\"github.com/impulseframework/impulse/session\"\n)\n\n// AdministratorAuths names the auths whose first administrator the deployment invites, in\n// the order a release invites them: the partners auth."; !strings.HasPrefix(administrators, want) {
@@ -230,7 +243,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		t.Parallel()
 
 		a := directoryRoles(t)
-		added(t, a, &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}}, Outlet: app.DefaultOutletName})
+		added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}}, Outlet: app.DefaultOutletName})
 
 		administrators := read(t, a, deployAdministrators)
 		if !strings.Contains(administrators, "auth's first administrator's roles; "+directoryProven+" No account is created ahead of them and no password is generated.\n") || strings.Contains(administrators, "chooses a") {
@@ -248,7 +261,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		a := directoryRoles(t)
 		rewriteOnce(t, a, deployFile, "and bringing the feature\n// flags to the release's declarations.\npackage deploy\n", "and bringing the\n// feature flags to what the release declares.\npackage deploy\n")
 		deploy := read(t, a, deployFile)
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		if got := read(t, a, deployFile); got != deploy {
 			t.Errorf("%s changed, and its package comment is somebody's own:\n%s", deployFile, cmp.Diff(deploy, got))
@@ -270,7 +283,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		if err := os.WriteFile(a.Abs(deployAdministratorsTest), []byte(own), 0o644); err != nil {
 			t.Fatalf("os.WriteFile() error = %v", err)
 		}
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		if got := read(t, a, deployAdministratorsTest); got != own {
 			t.Errorf("%s was written over, and it is somebody's own:\n%s", deployAdministratorsTest, got)
@@ -286,7 +299,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		a := newBase(t, "staff")
 		rewriteOnce(t, a, baseEnvTemplate, "# export APP_STAFF_ADMINISTRATOR=\n", "# export APP_STAFF_ADMINISTRATOR=\nexport APP_PARTNERS_ADMINISTRATOR=first@partners.example\n")
 		template := read(t, a, baseEnvTemplate)
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		if got := read(t, a, baseEnvTemplate); got != template {
 			t.Errorf("%s changed, and it named the variable already:\n%s", baseEnvTemplate, cmp.Diff(template, got))
@@ -308,7 +321,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		if err != nil {
 			t.Fatalf("app.Discover() error = %v", err)
 		}
-		ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 		once(t, ch.Skipped, "no environment template (.envrc.template, .env.template, .env.example) to name the partners auth's first administrator in (APP_PARTNERS_ADMINISTRATOR)")
 		once(t, ch.Did, partnersSettingDid)
@@ -325,7 +338,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		for _, rel := range []string{deployFile, migrateCommand, baseEnvTemplate} {
 			before[rel] = read(t, a, rel)
 		}
-		ch := added(t, a, &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: app.DefaultOutletName})
+		ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: app.DefaultOutletName})
 
 		for _, rel := range []string{deployFile, migrateCommand} {
 			if got := read(t, a, rel); got != before[rel] {
@@ -482,7 +495,7 @@ func TestAuth_Apply_administratorNotWritten(t *testing.T) {
 					before[rel] = read(t, a, rel)
 				}
 			}
-			ch := added(t, a, &Auth{Name: "partners", Outlet: app.DefaultOutletName})
+			ch := added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
 			once(t, ch.Skipped, tt.wantWhy+handStep)
 			once(t, ch.Skipped, partnersRolesLeft)
