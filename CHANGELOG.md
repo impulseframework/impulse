@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.1](https://github.com/impulseframework/impulse/compare/v0.6.0...v0.6.1) (2026-12-05)
+
+
+### Features
+
+* impulse new runs bun install and the formatting before its first commit, commits the composed options as a second commit, and ends in one list of next steps ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+
+
+### Bug Fixes
+
+* impulse add auth copies the permission tables by the permission store's own table names, so an auth named members no longer breaks the copy ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+* impulse add auth refuses, before writing anything, an outlet whose binding would leave its old auth without its generated management, and names the outlets that can take the new auth ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+* impulse add site hands every auth the union of the sites' permission collections and the retirement of a secret version every package it adds, so a new two-site application passes sites-wired and secret-holders ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+* impulse upgrade's error when bun is missing no longer shows a location in the tool's source code ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+* in an application with several sites, impulse add auth wires the site its outlet belongs to, and that site serves the new auth: its handlers, its permission engine and its identity client ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+* the next steps no longer tell you to sign in "against the API"; the administrator signs in on the console's login page ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+
+
+### Documentation
+
+* a Google sign-in over listed Workspaces, any Workspace or any Google account needs an External consent screen, published or not; a sign-in that reads role groups is held to the listed test users while the consent screen is in Testing ([#54](https://github.com/impulseframework/impulse/issues/54)) ([7aea039](https://github.com/impulseframework/impulse/commit/7aea039bcf192f13736d1c4c82bd3ed5d8466339))
+
 ## [0.6.0](https://github.com/impulseframework/impulse/compare/v0.5.0...v0.6.0) (2026-12-03)
 
 
