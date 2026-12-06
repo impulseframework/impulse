@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -51,6 +52,56 @@ func TestRemoveSiteValidate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRemoveSiteApply_saysTheDataLevelReadsTheSitesAddress holds the line the command
+// leaves where the data level declares the removed site's address: it names the field's
+// file and line, and the data level is changed no further than the command changes it
+// for any site. A site whose address the data level does not declare leaves no such line.
+func TestRemoveSiteApply_saysTheDataLevelReadsTheSitesAddress(t *testing.T) {
+	t.Parallel()
+
+	const declaration = "\n// siteAddresses holds the sites' addresses.\ntype siteAddresses struct {\n\tPublicURLPortal string `env:\"APP_PUBLIC_URL_PORTAL,required\"`\n}\n"
+	declared := func(t *testing.T) (*app.App, int) {
+		t.Helper()
+
+		a := threeSites(t)
+		data := read(t, a, "pkg/config/data.go") + declaration
+		if err := os.WriteFile(a.Abs("pkg/config/data.go"), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		return mustDiscover(t, a.Root), strings.Count(data[:strings.Index(data, "\tPublicURLPortal")], "\n") + 1
+	}
+
+	t.Run("the site whose address it reads", func(t *testing.T) {
+		t.Parallel()
+
+		a, line := declared(t)
+		ch, err := RemoveSite{Name: "portal"}.Apply(t.Context(), a, &fakeExec{})
+		if err != nil {
+			t.Fatalf("Apply() error = %v", err)
+		}
+		once(t, ch.Skipped, fmt.Sprintf("pkg/config/data.go:%d: the data level still reads the portal site's address (APP_PUBLIC_URL_PORTAL), and the site is gone: no deployment sets the variable any more, and bedrock refuses a site's address that names no site. Give each auth whose MailLoginURL takes it the address of a site that signs it in (impulse check names them, login-pages), or take the auth out; then take the field out, with its lines in the environment template and the migrate command's test", line))
+		if data := read(t, a, "pkg/config/data.go"); !strings.HasSuffix(data, declaration) || !strings.Contains(data, "access.UnionCollection(consolerouter.Collection(), kioskrouter.Collection())") {
+			t.Errorf("pkg/config/data.go changed beyond the union:\n%s", data)
+		}
+	})
+
+	t.Run("another site", func(t *testing.T) {
+		t.Parallel()
+
+		a, _ := declared(t)
+		ch, err := RemoveSite{Name: "kiosk"}.Apply(t.Context(), a, &fakeExec{})
+		if err != nil {
+			t.Fatalf("Apply() error = %v", err)
+		}
+		for _, line := range ch.Skipped {
+			if strings.Contains(line, "APP_PUBLIC_URL_") {
+				t.Errorf("removing the kiosk names a site's address: %s", line)
+			}
+		}
+	})
 }
 
 func TestRemoveSiteApply(t *testing.T) {
