@@ -1060,9 +1060,11 @@ func (au Auth) methodSettings(rel string, edited []byte, statements string, spec
 
 // The login pages a Settings literal names: the page every link the auth mails opens, as
 // the path the application's public address is joined with, and the page a directory
-// method returns a person to.
+// method returns a person to. A MailLoginURL that quotes a whole address
+// ("https://staff.example/login") names no such path: the address is the application's
+// own, and the literal is left as it is.
 var (
-	mailLoginRE     = regexp.MustCompile(`(\bMailLoginURL:[^\n"]*")[^"\n]*(")`)
+	mailLoginRE     = regexp.MustCompile(`(\bMailLoginURL:[^\n"]*")/[^"\n]*(")`)
 	settingsLoginRE = regexp.MustCompile(`(\bLoginURL:\s*")[^"\n]*(")`)
 )
 

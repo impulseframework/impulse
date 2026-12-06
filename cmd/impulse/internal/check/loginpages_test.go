@@ -369,6 +369,18 @@ func TestLoginPages(t *testing.T) {
 			},
 		},
 		{
+			name: "the remedy names the field the file declares for the site's address",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console"), "\tPortalAddress string `env:\"APP_PUBLIC_URL_PORTAL,required\"`"},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURL + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "1 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:25: the partners auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the portal site signs the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin MailLoginURL with env.PortalAddress, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
 			name:        "an auth every site signs in may take one of its sites' addresses",
 			files:       sitesLayout(sitesDataLevel([]string{siteAddress("portal")}, settingsFunc("staff", `MailLoginURL: env.PublicURLPortal + "/login",`, `LoginURL: "/login",`)), "console:staff", "portal:staff"),
 			wantStatus:  Pass,

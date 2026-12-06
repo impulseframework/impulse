@@ -1001,6 +1001,11 @@ func TestAuth_Apply_leavesAnAddressItCannotRead(t *testing.T) {
 	}
 	added(t, mustDiscover(t, a.Root), &Auth{Name: "admins", Outlet: "kiosk"})
 	rewriteOnce(t, a, "pkg/config/data.go", `MailLoginURL:   env.PublicURLConsole + "/login",`, `MailLoginURL:   "https://staff.example/login",`)
+	// The admins step declared the console's address on the staff auth's account. It is
+	// taken out again, so that anything the next step declares for the console shows.
+	rewriteOnce(t, a, "pkg/config/data.go", wantSiteAddressField("console"), "\n")
+	rewriteOnce(t, a, ".envrc.template", wantSiteAddressBlock("console", "export APP_PUBLIC_URL_CONSOLE=http://127.0.0.1:4300"), "")
+	rewriteOnce(t, a, migrateTest, "\tt.Setenv(\"APP_PUBLIC_URL_CONSOLE\", \"http://console.test\")\n", "")
 	before := strings.Count(read(t, a, "pkg/config/data.go"), "PublicURLConsole string")
 
 	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
@@ -1193,4 +1198,37 @@ func TestAuth_Apply_declaresASiteAddressOnce(t *testing.T) {
 		}
 		once(t, ch.Did, "pkg/config/data.go: the staff auth's MailLoginURL takes the console site's own address (APP_PUBLIC_URL_CONSOLE) in place of the sending process's (APP_PUBLIC_URL): the console and portal sites sign the auth in now, and not every site, so its links open the console site, the first of them, whichever process mails them")
 	})
+}
+
+// Test_withLoginPage: copied settings take the added auth's login page as the path their
+// MailLoginURL joins to an address. A MailLoginURL that quotes a whole address is the
+// application's own and is left as it is: the page alone would leave its links no host.
+func Test_withLoginPage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "a path joined to an address",
+			text: "\t\tMailLoginURL:   env.PublicURL + \"/login\",\n",
+			want: "\t\tMailLoginURL:   env.PublicURL + \"/portal/login\",\n",
+		},
+		{
+			name: "a whole address",
+			text: "\t\tMailLoginURL:   \"https://staff.example/login\",\n",
+			want: "\t\tMailLoginURL:   \"https://staff.example/login\",\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := withLoginPage(tt.text, "/portal/login"); got != tt.want {
+				t.Errorf("withLoginPage() = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

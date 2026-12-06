@@ -454,7 +454,8 @@ func (sa *siteAddresses) pointBefore(a *app.App, ch *Change) error {
 }
 
 // mailLoginValues are the MailLoginURL values of every literal of the auth's Settings the
-// file builds, in file order: the element of the literal, or of a Mail literal within it.
+// file builds, in file order. A literal that names the page another way (the LoginURL of
+// a Mail literal) has none here, and the command leaves it with a line that says so.
 func mailLoginValues(file *ast.File, importPath string) []ast.Expr {
 	local := ""
 	for _, imp := range file.Imports {
