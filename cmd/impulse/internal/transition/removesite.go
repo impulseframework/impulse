@@ -126,6 +126,13 @@ func (r RemoveSite) Apply(ctx context.Context, a *app.App, exec check.Execer) (*
 	if len(declarations) > 0 {
 		ch.skipf("the %s site's resource declarations went with it (%s); a table only they declared is still in the schema: declare the resource in the site that serves it now, or write a migration dropping the table", r.Name, strings.Join(declarations, ", "))
 	}
+	// The data level's field of the site's address stays while an auth may take it: what
+	// becomes of the auth is a person's choice.
+	for i := range a.EnvTags {
+		if tag := &a.EnvTags[i]; tag.Name == siteVariable(r.Name) {
+			ch.skipf("%s:%d: the data level still reads the %s site's address (%s), and the site is gone: no deployment sets the variable any more, and bedrock refuses a site's address that names no site. Give each auth whose MailLoginURL takes it the address of a site that signs it in (impulse check names them, login-pages), or take the auth out; then take the field out, with its lines in the environment template and the migrate command's test", tag.File, tag.Line, r.Name, tag.Name)
+		}
+	}
 	if len(remaining) == 1 {
 		ch.didf("the %s site is the one left; the application keeps the sites layout, with the site under %s/%s and the shared packages at the root", remaining[0], sitesDir, remaining[0])
 	}
