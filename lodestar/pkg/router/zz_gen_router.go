@@ -228,10 +228,10 @@ type DefaultSession interface {
 	PasswordChange() http.HandlerFunc
 	PasswordRemove() http.HandlerFunc
 	PasswordStrength() http.HandlerFunc
-	// The google registration's login and callback (google.Method).
+	// The google registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
 	GoogleLogin() http.HandlerFunc
 	GoogleCallback() http.HandlerFunc
-	// The sign-up registration's login and callback (google.Method).
+	// The sign-up registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
 	SignUpLogin() http.HandlerFunc
 	SignUpCallback() http.HandlerFunc
 	// The persona registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere.
@@ -319,7 +319,7 @@ type PortalSession interface {
 	EmailVerify() http.HandlerFunc
 	// An address an administrator set for a person, confirmed from the link mailed to it (session.EmailHandlers.Confirm).
 	EmailConfirm() http.HandlerFunc
-	// The directory registration's login and callback (google.Method).
+	// The directory registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
 	DirectoryLogin() http.HandlerFunc
 	DirectoryCallback() http.HandlerFunc
 }
@@ -436,13 +436,21 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// X-Warning) is refused naming the header, and nothing runs.
 		bounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())
 		guarded := bounded.With(h.ValidateXSRFToken)
-		// A method the Auth registers only where its provider is configured (persona): the
+		// A method the Auth registers only where the deployment configures it (google, sign-up, persona): the
 		// surface has its handlers there and nil elsewhere, so its routes are mounted and
-		// the login page is told of it only where it is.
-		methods := []session.AdvertisedMethod{
-			{Name: "password", Label: "Password", Path: "/console/api/user/password/login"},
-			{Name: "google", Label: "Lodestar", Path: "/console/api/user/google/login"},
-			{Name: "sign-up", Label: "Google", Path: "/console/api/user/sign-up/login"},
+		// the login page is told of it only where it is, in the order the outlet declares
+		// its methods.
+		methods := make([]session.AdvertisedMethod, 0, 4)
+		methods = append(methods, session.AdvertisedMethod{Name: "password", Label: "Password", Path: "/console/api/user/password/login"})
+		if login := h.GoogleLogin(); login != nil {
+			bounded.Get("/console/api/user/google/login", login)
+			bounded.Get("/console/api/user/google/callback", h.GoogleCallback())
+			methods = append(methods, session.AdvertisedMethod{Name: "google", Label: "Lodestar", Path: "/console/api/user/google/login"})
+		}
+		if login := h.SignUpLogin(); login != nil {
+			bounded.Get("/console/api/user/sign-up/login", login)
+			bounded.Get("/console/api/user/sign-up/callback", h.SignUpCallback())
+			methods = append(methods, session.AdvertisedMethod{Name: "sign-up", Label: "Google", Path: "/console/api/user/sign-up/login"})
 		}
 		if login := h.PersonaLogin(); login != nil {
 			bounded.Get("/console/api/user/persona/login", login)
@@ -479,10 +487,6 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		bounded.Get("/console/api/user/sign-in-means", h.SignInMeans())
 		bounded.Get("/console/api/user/sessions", h.OwnSessions())
 		bounded.Get("/console/api/user/tenants", h.OwnTenants())
-		bounded.Get("/console/api/user/google/login", h.GoogleLogin())
-		bounded.Get("/console/api/user/google/callback", h.GoogleCallback())
-		bounded.Get("/console/api/user/sign-up/login", h.SignUpLogin())
-		bounded.Get("/console/api/user/sign-up/callback", h.SignUpCallback())
 		guarded.Post("/console/api/user/password/login", h.PasswordLogin())
 		guarded.Post("/console/api/user/password/change", h.PasswordChange())
 		guarded.Post("/console/api/user/password/remove", h.PasswordRemove())
@@ -624,10 +628,18 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// X-Warning) is refused naming the header, and nothing runs.
 		bounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())
 		guarded := bounded.With(portalSession.ValidateXSRFToken)
+		// A method the Auth registers only where the deployment configures it (directory): the
+		// surface has its handlers there and nil elsewhere, so its routes are mounted and
+		// the login page is told of it only where it is, in the order the outlet declares
+		// its methods.
+		methods := make([]session.AdvertisedMethod, 0, 1)
+		if login := portalSession.DirectoryLogin(); login != nil {
+			bounded.Get("/portal/api/user/directory/login", login)
+			bounded.Get("/portal/api/user/directory/callback", portalSession.DirectoryCallback())
+			methods = append(methods, session.AdvertisedMethod{Name: "directory", Label: "Company directory", Path: "/portal/api/user/directory/login"})
+		}
 		bounded.Get("/portal/api/user/methods", portalSession.Methods(&session.MethodList{
-			Methods: []session.AdvertisedMethod{
-				{Name: "directory", Label: "Company directory", Path: "/portal/api/user/directory/login"},
-			},
+			Methods: methods,
 			Pending: session.PendingRoutes{
 				Status: "/portal/api/user/pending", Cancel: "/portal/api/user/pending/cancel",
 				SendCode: "/portal/api/user/pending/code", VerifyCode: "/portal/api/user/pending/code/verify", EnrollEmail: "/portal/api/user/pending/email",
@@ -650,8 +662,6 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		bounded.Get("/portal/api/user/sign-in-means", portalSession.SignInMeans())
 		bounded.Get("/portal/api/user/sessions", portalSession.OwnSessions())
 		bounded.Get("/portal/api/user/tenants", portalSession.OwnTenants())
-		bounded.Get("/portal/api/user/directory/login", portalSession.DirectoryLogin())
-		bounded.Get("/portal/api/user/directory/callback", portalSession.DirectoryCallback())
 		guarded.Post("/portal/api/user/pending/cancel", portalSession.PendingCancel())
 		guarded.Post("/portal/api/user/pending/code", portalSession.PendingSendCode())
 		guarded.Post("/portal/api/user/pending/code/verify", portalSession.PendingVerifyCode())
