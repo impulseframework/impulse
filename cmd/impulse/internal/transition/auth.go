@@ -401,7 +401,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if err := au.writeRoles(a, src, ch); err != nil {
 		return nil, err
 	}
-	if err := au.editConfig(a, src, spec, outletLoginPage(&outlet.Outlet), ch); err != nil {
+	if err := au.configureWithAddresses(a, src, spec, outlet, ch); err != nil {
 		return nil, err
 	}
 	if authpkg.InvitesAdministrator(spec) {
@@ -835,8 +835,9 @@ func (au Auth) writeRoles(a *app.App, src *authSource, ch *Change) error {
 // editConfig constructs the auth on the data level beside the source auth: an import, a
 // field, the construction before the return, and the literal element. An accessor goes
 // in a new file. Each directory method's settings are read from the environment under
-// the registration's variables.
-func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page string, ch *Change) error {
+// the registration's variables. In an application of several sites the copied
+// MailLoginURL reads the address of the auth's site (addresses).
+func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page string, addresses *siteAddresses, ch *Change) error {
 	rel, data, mode, err := findDeclaringFile(a, "DataConfiguration")
 	if err != nil {
 		return err
@@ -861,7 +862,7 @@ func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page 
 		ch.skipf("%s: NewDataConfiguration constructs no %s.New(...) to copy, so the %s auth is declared on DataConfiguration but not constructed; construct it beside the %s auth and set the field", rel, src.Name, au.Name, src.Name)
 	} else {
 		statements := strings.ReplaceAll(strings.ReplaceAll(srcVar.statement, src.Name+".", au.Name+"."), srcVar.name, au.Name+"Auth")
-		statements, settings, edited, err = au.copySettings(rel, edited, src, statements, spec, page, ch)
+		statements, settings, edited, err = au.copySettings(rel, edited, src, statements, spec, page, addresses.newAuthField(), ch)
 		if err != nil {
 			return err
 		}
@@ -905,7 +906,7 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 	}
 	ch.didf("%s: the %s auth constructed on DataConfiguration beside the %s auth (field, construction, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
 	ch.skipf("%s: Close releases the %s auth only; release the %s auth too", rel, src.Name, au.Name)
-	if ok {
+	if ok && !au.reportSiteAddress(data, edited, src, page, addresses, ch) {
 		au.reportLoginPage(rel, data, edited, src, page, ch)
 	}
 
@@ -968,10 +969,11 @@ var envVarRE = regexp.MustCompile(`(?m)^\s*env := &(\w+)\{\}`)
 // a construction carrying the Settings literal inline (an application composed before
 // the function) keeps the literal in the copy. The directory methods' settings then go
 // where the literal is. The source auth's maker of an invited tenant stays behind unless
-// a tenant is made through the new auth too (withoutMaker). It returns the
-// construction, the words the did line names the settings by, and the file.
-func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements string, spec *authpkg.Spec, page string, ch *Change) (construction, settings string, file []byte, err error) {
-	statements = withLoginPage(statements, page)
+// a tenant is made through the new auth too (withoutMaker). The copied MailLoginURL reads
+// the address field named (withSiteAddress), where one is. It returns the construction,
+// the words the did line names the settings by, and the file.
+func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements string, spec *authpkg.Spec, page, address string, ch *Change) (construction, settings string, file []byte, err error) {
+	statements = withSiteAddress(withLoginPage(statements, page), address)
 	makes := spec.MakesTenants()
 	if !makes {
 		statements = withoutMaker(statements)
@@ -1000,7 +1002,7 @@ func (au Auth) copySettings(rel string, edited []byte, src *authSource, statemen
 			text = withoutMaker(text)
 		}
 
-		return withLoginPage(withoutRegistrations(text, au.Name), page)
+		return withSiteAddress(withLoginPage(withoutRegistrations(text, au.Name), page), address)
 	})
 	if err != nil {
 		return "", "", nil, err
@@ -1058,9 +1060,11 @@ func (au Auth) methodSettings(rel string, edited []byte, statements string, spec
 
 // The login pages a Settings literal names: the page every link the auth mails opens, as
 // the path the application's public address is joined with, and the page a directory
-// method returns a person to.
+// method returns a person to. A MailLoginURL that quotes a whole address
+// ("https://staff.example/login") names no such path: the address is the application's
+// own, and the literal is left as it is.
 var (
-	mailLoginRE     = regexp.MustCompile(`(\bMailLoginURL:[^\n"]*")[^"\n]*(")`)
+	mailLoginRE     = regexp.MustCompile(`(\bMailLoginURL:[^\n"]*")/[^"\n]*(")`)
 	settingsLoginRE = regexp.MustCompile(`(\bLoginURL:\s*")[^"\n]*(")`)
 )
 

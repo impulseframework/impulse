@@ -1133,6 +1133,9 @@ the account. Every auth
 mails, through the application's one sender (Settings.Mail) and to the login page of the
 surface bound to it (Settings.MailLoginURL): an administrator invites a person by address
 with the roles the invitation gives, and a signed-in person adds and verifies an address.
+In an application of several sites the auth's links open its outlet's site whichever
+process mails them: the command declares that site's own address (APP_PUBLIC_URL_<SITE>)
+and writes Settings.MailLoginURL from it.
 The command leaves an application that builds and passes its checks: where the App is the
 base's it hands the auth to the App, serves the outlet's session group from the auth's
 own handlers, binds the outlet's browser application to the auth, and names the outlet's
