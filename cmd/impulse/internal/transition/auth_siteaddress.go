@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -16,6 +17,7 @@ import (
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -69,6 +71,22 @@ type siteAddresses struct {
 	beforeSites []string
 	// given are the sites an auth was given the address of in this run.
 	given []string
+}
+
+// configureWithAddresses constructs the new auth on the data level (editConfig) with the
+// addresses of an application of several sites: an auth that only some of the sites
+// sign in takes one of its own sites' addresses, read before the copy, which gives the
+// new auth its site's, and finished after it (giveSiteAddresses).
+func (au Auth) configureWithAddresses(a *app.App, src *authSource, spec *authpkg.Spec, outlet *OutletChoice, ch *Change) error {
+	addresses, err := siteAddressesOf(a, outlet)
+	if err != nil {
+		return err
+	}
+	if err := au.editConfig(a, src, spec, outletLoginPage(&outlet.Outlet), addresses, ch); err != nil {
+		return err
+	}
+
+	return au.giveSiteAddresses(a, addresses, ch)
 }
 
 // siteAddressesOf reads what the command gives the auths of the application: nil outside
@@ -322,12 +340,12 @@ func onlySites(sites []string) string {
 
 // siteList lists sites' names in a sentence: two joined with "and", three or more with
 // commas and "and" before the last.
-func siteList(names []string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
+func siteList(sites []string) string {
+	if len(sites) < 2 {
+		return strings.Join(sites, "")
 	}
 
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return strings.Join(sites[:len(sites)-1], ", ") + " and " + sites[len(sites)-1]
 }
 
 // giveSiteAddresses finishes what the new auth's copy began: the auth the outlet declared
@@ -537,7 +555,7 @@ func (sa *siteAddresses) declareFields(a *app.App, sites []string, ch *Change) e
 		if err != nil {
 			return err
 		}
-		if string(added) == string(edited) {
+		if bytes.Equal(added, edited) {
 			continue
 		}
 		edited = added

@@ -71,7 +71,9 @@ func TestRemoveSiteApply_saysTheDataLevelReadsTheSitesAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		return mustDiscover(t, a.Root), strings.Count(data[:strings.Index(data, "\tPublicURLPortal")], "\n") + 1
+		before, _, _ := strings.Cut(data, "\tPublicURLPortal")
+
+		return mustDiscover(t, a.Root), strings.Count(before, "\n") + 1
 	}
 
 	t.Run("the site whose address it reads", func(t *testing.T) {

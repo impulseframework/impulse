@@ -401,17 +401,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if err := au.writeRoles(a, src, ch); err != nil {
 		return nil, err
 	}
-	// In an application of several sites an auth that only some of the sites sign in
-	// takes one of its own sites' addresses: read before the copy, which gives the new
-	// auth its site's, and finished after it.
-	addresses, err := siteAddressesOf(a, outlet)
-	if err != nil {
-		return nil, err
-	}
-	if err := au.editConfig(a, src, spec, outletLoginPage(&outlet.Outlet), addresses, ch); err != nil {
-		return nil, err
-	}
-	if err := au.giveSiteAddresses(a, addresses, ch); err != nil {
+	if err := au.configureWithAddresses(a, src, spec, outlet, ch); err != nil {
 		return nil, err
 	}
 	if authpkg.InvitesAdministrator(spec) {
