@@ -1,0 +1,93 @@
+package integration
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
+)
+
+// TestGoogleMethodsNeedAClient holds the crew's two Google sign-ins to their two states.
+// With no client ID for the crew's directory, as in an environment whose deployment gives
+// it none, neither registration is made: the console's methods route lists the password
+// method alone and the router mounts none of their routes, since the handlers are nil
+// and the generated router mounts and offers a method only where they are not. With a
+// client ID both are offered after the password, in the order the generator program
+// declares them, and their logins are mounted: under the skipAuth build the directory is
+// simulated and each login returns the browser straight to its own registration's
+// callback.
+func TestGoogleMethodsNeedAClient(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	t.Run("no client ID: neither Google sign-in is offered or mounted", func(t *testing.T) {
+		t.Parallel()
+
+		s := newServedWith(ctx, t, servedOptions{crewNoClient: true})
+		b := newBrowser(t, s, consoleAPI)
+		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		if status != http.StatusOK {
+			t.Fatalf("GET /user/methods: status %d: %s", status, body)
+		}
+		var methods loginMethods
+		if err := json.Unmarshal(body, &methods); err != nil {
+			t.Fatal(err)
+		}
+		if got := methodNames(&methods); got != "password" {
+			t.Errorf("the methods route offers %s with no client ID, want password alone: %s", got, body)
+		}
+		for _, registration := range []string{crew.GoogleRegistration, crew.SignUpRegistration} {
+			for _, route := range []string{"login", "callback"} {
+				path := consoleAPI + "/user/" + registration + "/" + route
+				// The first answer, not followed: a mounted login redirects, and its round
+				// trip can end on a page that is not found.
+				if status, _ := b.redirect(ctx, path); status != http.StatusNotFound {
+					t.Errorf("GET %s with no client ID: status %d, want 404 (the route is not mounted)", path, status)
+				}
+			}
+		}
+	})
+
+	t.Run("a client ID: both are offered after the password, in the order declared, and mounted", func(t *testing.T) {
+		t.Parallel()
+
+		s := newServed(ctx, t)
+		b := newBrowser(t, s, consoleAPI)
+		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		if status != http.StatusOK {
+			t.Fatalf("GET /user/methods: status %d: %s", status, body)
+		}
+		var methods loginMethods
+		if err := json.Unmarshal(body, &methods); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := methodNames(&methods), "password,"+crew.GoogleRegistration+","+crew.SignUpRegistration; got != want {
+			t.Errorf("the methods route offers %s, want %s: %s", got, want, body)
+		}
+		for _, registration := range []string{crew.GoogleRegistration, crew.SignUpRegistration} {
+			status, location := b.redirect(ctx, consoleAPI+"/user/"+registration+"/login")
+			if status != http.StatusFound && status != http.StatusSeeOther && status != http.StatusTemporaryRedirect {
+				t.Errorf("GET /user/%s/login: status %d, want a redirect (the route is mounted where the directory has a client)", registration, status)
+
+				continue
+			}
+			if !strings.HasSuffix(location, consoleAPI+"/user/"+registration+"/callback") {
+				t.Errorf("the simulated directory returns the browser from %s's login to %s, want its own callback", registration, location)
+			}
+		}
+	})
+}
+
+// methodNames is the names of the methods a methods route offers, in its order, joined by
+// commas.
+func methodNames(methods *loginMethods) string {
+	names := make([]string, 0, len(methods.Methods))
+	for _, m := range methods.Methods {
+		names = append(names, m.Name)
+	}
+
+	return strings.Join(names, ",")
+}

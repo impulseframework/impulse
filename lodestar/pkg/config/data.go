@@ -519,7 +519,9 @@ type dataConfig struct {
 	// of the Google Groups that carry roles, and how far the groups lookup reaches:
 	// direct (the default), or nested for a directory that nests its role groups. Under
 	// the session library's skipAuth build tag only the redirect URL, the connection,
-	// the hosted domain, the administered flag and the group prefix are read.
+	// the hosted domain, the administered flag and the group prefix are read. An empty
+	// client ID leaves the auth's Google sign-ins unregistered, so the development
+	// template sets a placeholder.
 	CrewClientID     string `env:"APP_CREW_OIDC_CLIENT_ID"`
 	CrewClientSecret string `env:"APP_CREW_OIDC_CLIENT_SECRET"`
 	CrewRedirectURL  string `env:"APP_CREW_OIDC_REDIRECT_URL"`
