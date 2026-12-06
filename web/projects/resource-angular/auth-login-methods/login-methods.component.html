@@ -274,6 +274,8 @@
       Cancel
     </button>
   </div>
+} @else if (noneOffered()) {
+  <p class="impulse-login-none-offered" role="status">{{ noneOfferedNote }}</p>
 } @else {
   @if (invitation(); as invited) {
     <div class="impulse-login-invitation">

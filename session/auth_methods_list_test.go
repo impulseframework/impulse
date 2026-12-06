@@ -230,6 +230,18 @@ func TestAuth_Methods(t *testing.T) {
 				"pending": map[string]any{"status": "/api/user/pending", "confirm": "/api/user/pending/confirm", "cancel": "/api/user/pending/cancel"},
 			},
 		},
+		{
+			// An Auth whose every method is left unregistered in an environment, each for
+			// want of its client: the login page is told of none, and the rest of the
+			// answer is as the list names it.
+			name:       "a list that names no method is answered with an empty list",
+			noPassword: true,
+			list:       &MethodList{Pending: PendingRoutes{Status: "/api/user/pending", Cancel: "/api/user/pending/cancel"}},
+			want: map[string]any{
+				"methods": []any{},
+				"pending": map[string]any{"status": "/api/user/pending", "cancel": "/api/user/pending/cancel"},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,7 +282,6 @@ func TestAuth_MethodsRefused(t *testing.T) {
 		want       string
 	}{
 		{name: "no list", list: nil, want: "given no sign-in method"},
-		{name: "an empty list", list: &MethodList{}, want: "given no sign-in method"},
 		{name: "a method without a name", list: &MethodList{Methods: []AdvertisedMethod{{Label: "x", Path: "/login"}}}, want: "without a name"},
 		{name: "a method that is not registered", list: &MethodList{Methods: []AdvertisedMethod{{Name: "workos", Label: "SSO", Path: "/sso"}}}, want: `"workos", which is not registered on this Auth`},
 		{name: "a method listed twice", list: &MethodList{Methods: []AdvertisedMethod{{Name: "password", Label: "a", Path: "/a"}, {Name: "password", Label: "b", Path: "/b"}}, ChangePassword: "/password", PasswordStrength: "/password/strength"}, want: `"password" twice`},

@@ -191,14 +191,25 @@ type Handlers struct {
 	directory *google.Method
 }
 
-// DirectoryLogin sends the browser to the company's directory.
+// DirectoryLogin sends the browser to the company's directory. Nil where the method is
+// not registered: the generated router mounts the route and tells the login page of the
+// method only where it is.
 func (h *Handlers) DirectoryLogin() http.HandlerFunc {
+	if h.directory == nil {
+		return nil
+	}
+
 	return h.directory.Login()
 }
 
 // DirectoryCallback receives the browser back from the directory, provisions or finds
-// the person, reconciles their roles and starts the session.
+// the person, reconciles their roles and starts the session. Nil where the method is not
+// registered.
 func (h *Handlers) DirectoryCallback() http.HandlerFunc {
+	if h.directory == nil {
+		return nil
+	}
+
 	return h.directory.Callback()
 }
 
@@ -346,41 +357,46 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.Wrap(err, "session.NewAuth()")
 	}
 
-	// The directory's groups are the source of role membership, read through the Cloud
-	// Identity Groups API with the person's own sign-in token, as far as the configured
-	// lookup reaches: the groups they are a direct member of, or with the nested lookup
-	// the groups above those too, level by level. Under the session library's skipAuth
-	// build tag the lookup is simulated: every sign-in is in the groups APP_ROLES names.
-	lookup, err := google.ParseGroupLookup(settings.Directory.GroupLookup)
-	if err != nil {
-		return nil, errors.Wrap(err, "google.ParseGroupLookup()")
-	}
+	// The registration is made only where the deployment gives it a client: an empty
+	// client ID leaves it unregistered, whatever the directory's other settings hold, so an
+	// environment with no client does not offer it and nothing in the build differs.
+	var directory *google.Method
+	if settings.Directory.ClientID != "" {
+		// The directory's groups are the source of role membership, read through the Cloud
+		// Identity Groups API with the person's own sign-in token, as far as the configured
+		// lookup reaches: the groups they are a direct member of, or with the nested lookup
+		// the groups above those too, level by level. Under the session library's skipAuth
+		// build tag the lookup is simulated: every sign-in is in the groups APP_ROLES names.
+		lookup, err := google.ParseGroupLookup(settings.Directory.GroupLookup)
+		if err != nil {
+			return nil, errors.Wrap(err, "google.ParseGroupLookup()")
+		}
 
-	// The directory, registered before the first request. The directory is the authority
-	// for role membership: every sign-in reconciles the person's roles to the Google
-	// Groups the directory places them in (those named by the group prefix), removing
-	// any it does not name, and a sign-in naming no known role is refused. A global role
-	// is written in the global partition and a domain role in every sector, so the sync
-	// keeps no list of sectors. Hand-assigned roles do not survive it, so nothing in the
-	// application assigns roles in this store.
-	// The organization slot is the members' one Workspace, named by the connection
-	// setting (the name every link carries) and checked against the hosted domain,
-	// declared attesting where the deployment says the fleet administers it
-	// (auth.Directory.Administered), so a member's sign-in carries the Workspace's
-	// second factor and is never asked for the code. The
-	// account rule is the library's standard one, members of the directory: an identity
-	// the directory verifies for the first time becomes a member under the verified
-	// email, with no password (the directory is their only way in), linked by the
-	// directory's immutable subject so a renamed account stays the same person at the
-	// next sign-in.
-	directory := google.SignIn(membersSession, DirectoryRegistration, nil, &google.Config{
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.Directory.RedirectURL,
-		Workspaces:   settings.Directory.Workspace(),
-		RoleSync:     google.RoleSync(accessClient.UserManager(), settings.Directory.GroupPrefix, lookup),
-		LoginURL:     settings.LoginURL,
-	})
+		// The directory, registered before the first request. The directory is the authority
+		// for role membership: every sign-in reconciles the person's roles to the Google
+		// Groups the directory places them in (those named by the group prefix), removing any
+		// it does not name, and a sign-in naming no known role is refused. A global role is
+		// written in the global partition and a domain role in every sector, so the sync keeps
+		// no list of sectors. Hand-assigned roles do not survive it, so nothing in the
+		// application assigns roles in this store.
+		// The organization slot is the members' one Workspace, named by the connection setting
+		// (the name every link carries) and checked against the hosted domain, declared
+		// attesting where the deployment says the fleet administers it
+		// (auth.Directory.Administered), so a member's sign-in carries the Workspace's second
+		// factor and is never asked for the code. The account rule is the library's standard
+		// one, members of the directory: an identity the directory verifies for the first time
+		// becomes a member under the verified email, with no password (the directory is their
+		// only way in), linked by the directory's immutable subject so a renamed account stays
+		// the same person at the next sign-in.
+		directory = google.SignIn(membersSession, DirectoryRegistration, nil, &google.Config{
+			ClientID:     settings.Directory.ClientID,
+			ClientSecret: settings.Directory.ClientSecret,
+			RedirectURL:  settings.Directory.RedirectURL,
+			Workspaces:   settings.Directory.Workspace(),
+			RoleSync:     google.RoleSync(accessClient.UserManager(), settings.Directory.GroupPrefix, lookup),
+			LoginURL:     settings.LoginURL,
+		})
+	}
 
 	// The sign-in rule: the library's tenant policy, the same rule the crew auth sets,
 	// so the two populations are admitted alike. A client's sign-in names their roles

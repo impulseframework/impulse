@@ -1240,6 +1240,14 @@ type servedOptions struct {
 	// second factor of its own, for the suite that proves a sector's word for its
 	// directory's second factor.
 	crewNotAdministered bool
+	// crewNoClient leaves the crew auth's directory without a client ID, as an environment
+	// whose deployment gives it none, so neither of the crew's Google sign-ins is
+	// registered, for the suite that proves they are then neither offered nor mounted.
+	crewNoClient bool
+	// membersNoClient leaves the members auth's directory without a client ID, so its one
+	// sign-in is not registered and the portal offers none, for the suite that proves the
+	// stack starts all the same.
+	membersNoClient bool
 	// oneTenantPerPerson has the App run a crew identity client that holds a person to
 	// one sector (identity.WithOneTenantPerPerson), over the crew auth's engine and
 	// session manager, for the suites that prove what the create-your-sector route and the
@@ -1285,6 +1293,15 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 		crewSender = opts.crewMailThrough(sent)
 	}
 
+	// Each auth's directory is given a client ID, since a registration with none is not
+	// made; nothing reads its value under the simulated directory.
+	crewClientID, membersClientID := "lodestar-test", "lodestar-test"
+	if opts.crewNoClient {
+		crewClientID = ""
+	}
+	if opts.membersNoClient {
+		membersClientID = ""
+	}
 	crewAuth, err := crew.New(ctx, db.Client, &crew.Settings{
 		CookieKey:      testCookieKey,
 		SessionTimeout: servedSessionTimeout,
@@ -1292,6 +1309,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 		DevicePage:     consoleDevice,
 		Collection:     router.Collection(),
 		Directory: auth.Directory{
+			ClientID:     crewClientID,
 			RedirectURL:  "http://" + server.Listener.Addr().String() + consoleAPI + "/user/google/callback",
 			Connection:   "example",
 			HostedDomain: "example.com",
@@ -1324,6 +1342,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 		LoginURL:       portalLogin,
 		Collection:     router.Collection(),
 		Directory: auth.Directory{
+			ClientID:     membersClientID,
 			RedirectURL:  "http://" + server.Listener.Addr().String() + portalAPI + "/user/directory/callback",
 			Connection:   "example",
 			HostedDomain: "example.com",

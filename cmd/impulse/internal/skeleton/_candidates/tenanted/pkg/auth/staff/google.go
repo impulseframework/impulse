@@ -16,12 +16,16 @@ import (
 const GoogleRegistration = "google"
 
 // GoogleSettings is how the application is known to Google for the google
-// registration, read from the environment. Under the session library's skipAuth build tag
-// Google is simulated and only the fields the simulated sign-in presents are read.
+// registration, read from the environment. An empty ClientID leaves the method
+// unregistered, so an environment whose deployment gives the registration no client never
+// offers it, and nothing in the build differs between environments. Under the session
+// library's skipAuth build tag Google is simulated and no client is used: ClientID still
+// says whether the method is registered, and beyond it only the fields the simulated
+// sign-in presents are read.
 type GoogleSettings struct {
 	// AdministeredWorkspaces is the Workspaces the deployment administers, by domain, comma-separated, each one the registration admits: a sign-in from one carries the Workspace's own second factor, which the deployment vouches for (2-Step Verification enforced for everyone), and is not asked for the sign-in code; empty when the deployment administers none.
 	AdministeredWorkspaces string
-	// ClientID is the OAuth client's id.
+	// ClientID is the OAuth client's id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder.
 	ClientID string
 	// ClientSecret is the OAuth client's secret.
 	ClientSecret string
@@ -30,20 +34,32 @@ type GoogleSettings struct {
 }
 
 // GoogleLogin sends the browser to Google, to sign in with an account the
-// registration admits.
+// registration admits. Nil where the method is not registered: the generated router
+// mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) GoogleLogin() http.HandlerFunc {
+	if h.google == nil {
+		return nil
+	}
+
 	return h.google.Login()
 }
 
 // GoogleCallback receives the browser back from Google, resolves the identity,
 // applies the account rule and starts the session. Google has no directory-initiated
-// logout, so there is no front-channel route: the session's own logout route ends it.
+// logout, so there is no front-channel route: the session's own logout route ends it. Nil
+// where the method is not registered.
 func (h *Handlers) GoogleCallback() http.HandlerFunc {
+	if h.google == nil {
+		return nil
+	}
+
 	return h.google.Callback()
 }
 
 // registerGoogle registers the google registration on the Auth, before the first
-// request.
+// request, where the registration has a client, and answers nil where it has none: an
+// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
+// environment whose deployment gives it no client never offers it.
 // The application is the authority for role membership (google.DisableRoleSync): Google
 // proves who someone is and the application decides what they may do, so a sign-in
 // neither reads nor changes the person's roles.
@@ -58,6 +74,10 @@ func (h *Handlers) GoogleCallback() http.HandlerFunc {
 // what a tenant's declaration names a Google directory by, and an account outside a
 // Workspace carries the provider itself (google.AnyAccountConnection).
 func registerGoogle(authSession *Session, accessClient *access.Client, settings *Settings) *google.Method {
+	if settings.Google.ClientID == "" {
+		return nil
+	}
+
 	workspaces := googleSlot(settings)
 	_ = accessClient
 

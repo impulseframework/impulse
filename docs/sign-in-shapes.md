@@ -337,6 +337,13 @@ persona method is registered in the test environments alone. It is described wit
 `add method` in
 [cmd/impulse/README.md](../cmd/impulse/README.md).
 
+A Google, Microsoft or identity-provider method is offered only in an environment that has
+a client for it. Where the method's client ID is empty, the login page has no button for
+the method and its routes answer 404; the application's other methods are offered as
+usual. A shape describes the application where its methods have their clients, as they do
+in production. An application's first test environment usually has none: its people sign
+in there as personas.
+
 ## Shapes and the impulse command
 
 The `impulse` command reads a shape and starts from one. It never stores one.

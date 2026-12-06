@@ -1346,13 +1346,15 @@ the password method is listed.
   revoked or expired).
 
 `Methods` is called after every method is registered and panics on a wiring mistake,
-as a registration does: an empty list, a method that is not registered on the `Auth`,
-a name listed twice, a method without a label or with a path that is not a canonical
-path in the application, a pending block with some of its paths, the password method
-without its change route or that route without the method, an invitation, email or
-sign-up block with some of its paths, or a sign-up block with no password method
-listed. Route it beside the login routes: behind `StartSession`,
-before `ValidateSession`, no XSRF token.
+as a registration does: a method that is not registered on the `Auth`, a name listed
+twice, a method without a label or with a path that is not a canonical path in the
+application, a pending block with some of its paths, the password method without its
+change route or that route without the method, an invitation, email or sign-up block
+with some of its paths, or a sign-up block with no password method listed. A list that
+names no method is answered as it is: an `Auth` whose every method is left
+unregistered in an environment, each for want of its client, has a login page that
+offers nothing there. Route it beside the login routes: behind `StartSession`, before
+`ValidateSession`, no XSRF token.
 
 ### The redirect and response contract
 

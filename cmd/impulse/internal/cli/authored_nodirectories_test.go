@@ -152,10 +152,28 @@ func noTenantDirectory(t *testing.T, made *authoredApplication) {
 // method on it, and the proof that a person invited into a tenant signs in through Google
 // and is seated there, that another person of the same Workspace whom nobody invited is
 // refused, and that no route of a tenant's directory is served. The proof is written
-// against the module example.com/ci/yard, which becomes the application's module path. It
-// leaves a file the application's last commit does not hold, so it runs last.
+// against the module example.com/ci/yard, which becomes the application's module path.
+// First the harness is given what impulse add method's handoff names: the Google
+// registration is made only where its client ID is set, and the command names the
+// obligation and leaves the harness to its author. It leaves files the application's last
+// commit does not hold, so it runs last.
 func invitedThroughGoogle(t *testing.T, made *authoredApplication) {
 	t.Helper()
+
+	// The handoff's client ID, which nothing reads under the simulated directory; the
+	// proof calls the callback itself, so the served callback is not given.
+	harness := filepath.Join(made.dir, "test", "integration", "harness_test.go")
+	text, err := os.ReadFile(harness)
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := bytes.ReplaceAll(text, []byte("&staff.Settings{"), []byte(`&staff.Settings{Google: staff.GoogleSettings{ClientID: "staff-dev"}, `))
+	if bytes.Equal(given, text) {
+		t.Fatalf("%s builds no staff.Settings literal to give the Google registration its client ID", harness)
+	}
+	if err := os.WriteFile(harness, given, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	const proof = "testdata/authored/invited_through_google_test.go.txt"
 	src, err := os.ReadFile(filepath.FromSlash(proof))

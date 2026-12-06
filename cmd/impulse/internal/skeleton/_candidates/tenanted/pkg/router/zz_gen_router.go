@@ -163,7 +163,7 @@ type DefaultSession interface {
 	PasswordChange() http.HandlerFunc
 	PasswordRemove() http.HandlerFunc
 	PasswordStrength() http.HandlerFunc
-	// The google registration's login and callback (google.Method).
+	// The google registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
 	GoogleLogin() http.HandlerFunc
 	GoogleCallback() http.HandlerFunc
 }
@@ -232,11 +232,19 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// X-Warning) is refused naming the header, and nothing runs.
 		bounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())
 		guarded := bounded.With(h.ValidateXSRFToken)
+		// A method the Auth registers only where the deployment configures it (google): the
+		// surface has its handlers there and nil elsewhere, so its routes are mounted and
+		// the login page is told of it only where it is, in the order the outlet declares
+		// its methods.
+		methods := make([]session.AdvertisedMethod, 0, 2)
+		methods = append(methods, session.AdvertisedMethod{Name: "password", Label: "Password", Path: "/api/user/password/login"})
+		if login := h.GoogleLogin(); login != nil {
+			bounded.Get("/api/user/google/login", login)
+			bounded.Get("/api/user/google/callback", h.GoogleCallback())
+			methods = append(methods, session.AdvertisedMethod{Name: "google", Label: "Google", Path: "/api/user/google/login"})
+		}
 		bounded.Get("/api/user/methods", h.Methods(&session.MethodList{
-			Methods: []session.AdvertisedMethod{
-				{Name: "password", Label: "Password", Path: "/api/user/password/login"},
-				{Name: "google", Label: "Google", Path: "/api/user/google/login"},
-			},
+			Methods: methods,
 			Pending: session.PendingRoutes{
 				Status: "/api/user/pending", Confirm: "/api/user/pending/confirm", Cancel: "/api/user/pending/cancel",
 				SendCode: "/api/user/pending/code", VerifyCode: "/api/user/pending/code/verify", EnrollEmail: "/api/user/pending/email",
@@ -265,8 +273,6 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		bounded.Get("/api/user/sign-in-means", h.SignInMeans())
 		bounded.Get("/api/user/sessions", h.OwnSessions())
 		bounded.Get("/api/user/tenants", h.OwnTenants())
-		bounded.Get("/api/user/google/login", h.GoogleLogin())
-		bounded.Get("/api/user/google/callback", h.GoogleCallback())
 		guarded.Post("/api/user/password/login", h.PasswordLogin())
 		guarded.Post("/api/user/password/change", h.PasswordChange())
 		guarded.Post("/api/user/password/remove", h.PasswordRemove())

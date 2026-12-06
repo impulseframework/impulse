@@ -857,9 +857,10 @@ func TestAuthoredApplication(t *testing.T) {
 		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, os.Stdout)"; !strings.Contains(bootstrap, want) {
 			t.Errorf("cmd/bootstrap/main.go does not seed the cast (%s)", want)
 		}
-		// The brief says the application is registered with both providers before it
-		// deploys, and names the cast's seeding in a deployment as the author's.
-		for _, want := range []string{"Before the application deploys it is registered with both providers", "Seed the cast where a deployment takes the seed"} {
+		// The brief says the application is registered with a provider before it deploys to
+		// an environment whose people sign in through it, and names the cast's seeding in a
+		// deployment as the author's.
+		for _, want := range []string{"Before the application deploys to an environment whose people sign in through Google or Microsoft it is registered with that provider", "Seed the cast where a deployment takes the seed"} {
 			if !strings.Contains(made.newBrief, want) {
 				t.Errorf("the brief impulse new left does not say %q", want)
 			}

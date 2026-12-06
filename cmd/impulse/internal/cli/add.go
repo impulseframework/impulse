@@ -1226,6 +1226,13 @@ the oidc method's alone: every other kind is shown by what it is (Password, Pers
 by its brand (Google, Microsoft), and the registration name stays the key in routes,
 variables and stored links whatever the words are.
 
+A google, azure or oidc method is registered only where its client ID is set: an
+environment whose deployment gives the registration no client leaves the sign-in off its
+login page, with no button and no route, and nothing in the build differs between
+environments. Under the skipAuth tag no client is used and the rule is the same, so the
+environment template sets a placeholder client ID (<auth>-dev) and the handoff names the
+same value for the test harness.
+
 The persona method is registered only where the persona provider is configured: the
 placement's persona block names the provider's issuer and the application's client ID root,
 bedrock sets them in the first environment and its pull requests, and a later environment,

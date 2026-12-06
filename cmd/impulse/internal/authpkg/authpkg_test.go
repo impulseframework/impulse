@@ -480,6 +480,161 @@ func TestFiles_castSeed(t *testing.T) {
 	}
 }
 
+// TestFiles_unconfiguredMethod holds a Google, Microsoft or identity-provider method to
+// the rule an environment that gives the registration no client meets: its register
+// function answers nil when the client ID is empty, before it reads anything else, so a
+// slot or a group lookup the environment leaves empty never stops the application, and
+// each of its handlers answers nil where the method is nil, so the generated router
+// mounts none of its routes. The persona method keeps its own rule, on its issuer, and
+// the password method has neither.
+func TestFiles_unconfiguredMethod(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		method   Method
+		field    string
+		fallible bool
+		handlers []string
+	}{
+		{name: "a Microsoft method of one tenant", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityApplication}, field: "directory", fallible: true, handlers: []string{"Login", "Callback", "FrontChannelLogout"}},
+		{name: "a Microsoft method of any tenant", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotAny, Authority: app.AuthorityApplication}, field: "directory", handlers: []string{"Login", "Callback", "FrontChannelLogout"}},
+		{name: "a Microsoft method of personal accounts", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotPersonal, Authority: app.AuthorityApplication}, field: "directory", handlers: []string{"Login", "Callback", "FrontChannelLogout"}},
+		{name: "a Google method of one Workspace", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotOne, Authority: app.AuthorityApplication}, field: "workspace", fallible: true, handlers: []string{"Login", "Callback"}},
+		{name: "a Google method of any account", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotAny, Authority: app.AuthorityApplication}, field: "workspace", handlers: []string{"Login", "Callback"}},
+		{name: "a Google method of one Workspace whose groups give the roles", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotOne, Authority: app.AuthorityDirectory}, field: "workspace", fallible: true, handlers: []string{"Login", "Callback"}},
+		{name: "an organization's identity provider", method: Method{Kind: app.MethodOIDC, Name: "okta", Authority: app.AuthorityApplication}, field: "okta", handlers: []string{"Login", "Callback"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files, err := Files(&Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{tt.method}})
+			if err != nil {
+				t.Fatalf("Files(staff) error = %v", err)
+			}
+			pascal := tt.method.Pascal()
+			fset, file := parseRendered(t, tt.method.Name+".go", files[tt.method.Name+".go"])
+			check := "if settings." + pascal + ".ClientID == \"\" {\n\treturn nil\n}"
+			if tt.fallible {
+				check = "if settings." + pascal + ".ClientID == \"\" {\n\treturn nil, nil\n}"
+			}
+			if got := firstStatement(t, fset, file, "register"+pascal); got != check {
+				t.Errorf("register%s begins with %q, want the check on the client ID first, %q", pascal, got, check)
+			}
+			for _, handler := range tt.handlers {
+				want := "if h." + tt.field + " == nil {\n\treturn nil\n}"
+				if got := firstStatement(t, fset, file, pascal+handler); got != want {
+					t.Errorf("%s%s begins with %q, want %q", pascal, handler, got, want)
+				}
+			}
+		})
+	}
+
+	t.Run("the persona method keeps its check on its issuer", func(t *testing.T) {
+		t.Parallel()
+
+		files, err := Files(&Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{{Kind: app.MethodPassword}, {Kind: app.MethodPersona}}})
+		if err != nil {
+			t.Fatalf("Files(staff) error = %v", err)
+		}
+		persona := string(files[PersonaRegistration+".go"])
+		if !strings.Contains(persona, "\tif settings.Persona.Issuer == \"\" {\n\t\treturn nil\n\t}") {
+			t.Errorf("%s.go lacks the check on its issuer:\n%s", PersonaRegistration, persona)
+		}
+		if strings.Contains(persona, "ClientID == \"\"") {
+			t.Errorf("%s.go checks its client ID:\n%s", PersonaRegistration, persona)
+		}
+		password := string(files["password.go"])
+		if !strings.Contains(password, "func registerPassword(") {
+			t.Fatalf("password.go does not register the password method:\n%s", password)
+		}
+		for _, check := range []string{"ClientID == \"\"", "Issuer == \"\""} {
+			if strings.Contains(password, check) {
+				t.Errorf("the password method's file checks %q", check)
+			}
+		}
+	})
+}
+
+// parseRendered parses one rendered Go file of an auth package.
+func parseRendered(t *testing.T, name string, data []byte) (*token.FileSet, *ast.File) {
+	t.Helper()
+	if data == nil {
+		t.Fatalf("no file %s was rendered", name)
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, data, parser.ParseComments)
+	if err != nil {
+		t.Fatalf("parser.ParseFile(%s) error = %v", name, err)
+	}
+
+	return fset, file
+}
+
+// firstStatement prints the first statement of the function name declares in file, and
+// holds that an empty line follows it.
+func firstStatement(t *testing.T, fset *token.FileSet, file *ast.File, name string) string {
+	t.Helper()
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != name {
+			continue
+		}
+		if fn.Body == nil || len(fn.Body.List) < 2 {
+			t.Fatalf("%s has fewer than two statements", name)
+		}
+		first, next := fn.Body.List[0], fn.Body.List[1]
+		if fset.Position(next.Pos()).Line-fset.Position(first.End()).Line < 2 {
+			t.Errorf("%s: no empty line after its first statement", name)
+		}
+		var b strings.Builder
+		if err := format.Node(&b, fset, first); err != nil {
+			t.Fatalf("format.Node(%s) error = %v", name, err)
+		}
+
+		return b.String()
+	}
+	t.Fatalf("no function %s", name)
+
+	return ""
+}
+
+// TestMethodFields_clientID holds that a Google, Microsoft, identity-provider and persona
+// method's client ID is set in development, since an empty one leaves the method
+// unregistered, and that a client secret is not: nothing reads it under the simulated
+// directory.
+func TestMethodFields_clientID(t *testing.T) {
+	t.Parallel()
+
+	for _, m := range []Method{
+		{Kind: app.MethodAzure, Name: "directory", Authority: app.AuthorityApplication},
+		{Kind: app.MethodGoogle, Name: "workspace", Authority: app.AuthorityApplication},
+		{Kind: app.MethodOIDC, Name: "okta", Authority: app.AuthorityApplication},
+		{Kind: app.MethodPersona, Name: PersonaRegistration},
+	} {
+		var clientID, clientSecret *Field
+		fields := m.Fields()
+		for i := range fields {
+			switch fields[i].Name {
+			case FieldClientID:
+				clientID = &fields[i]
+			case FieldClientSecret:
+				clientSecret = &fields[i]
+			}
+		}
+		if clientID == nil || !clientID.Simulated {
+			t.Errorf("%s method's ClientID = %+v, want a field set in development (Simulated)", m.Kind, clientID)
+		}
+		if clientSecret != nil && clientSecret.Simulated {
+			t.Errorf("%s method's ClientSecret is Simulated, want a field left to fill in", m.Kind)
+		}
+		if m.Kind != app.MethodPersona && clientSecret == nil {
+			t.Errorf("%s method has no ClientSecret", m.Kind)
+		}
+	}
+}
+
 // TestFiles_signedInHook holds what an auth package sets for a sign-in that stands: the
 // generated identity client's hook, over the application's database, which removes a
 // person's ended roles and announces the sign-in to the open pages, and beside it the

@@ -445,6 +445,8 @@ const buttonsOf = (page: Page): string[] =>
   );
 const messageOf = (page: Page): string | null =>
   page.element.querySelector('.impulse-login-message')?.textContent?.trim() ?? null;
+const noneOfferedOf = (page: Page): string | null =>
+  page.element.querySelector('.impulse-login-none-offered')?.textContent?.trim() ?? null;
 const buttonClasses = [
   'impulse-login-accept',
   'impulse-login-submit',
@@ -508,7 +510,27 @@ describe('LoginMethodsComponent renders the list', () => {
     expect(element.querySelectorAll('button')).toHaveLength(0);
     expect(element.querySelector('mat-progress-bar')).toBeNull();
     expect(element.textContent?.trim()).toBe('');
+    expect(element.querySelector('.impulse-login-none-offered')).toBeNull();
     expect(fixture.componentInstance.arriving()).toBe(true);
+  });
+
+  describe('when the list names no method', () => {
+    it('says sign-in is not set up here, and draws neither a form nor a button', async () => {
+      const page = await pageOver(server({ methods: { methods: [], pending: pendingRoutes } }));
+      expect(noneOfferedOf(page)).toBe('Sign-in is not set up here yet.');
+      expect(noneOfferedOf(page)).toBe(DEFAULT_LOGIN_MESSAGES['noneOffered']);
+      expect(page.element.querySelector('.impulse-login-none-offered')?.getAttribute('role')).toBe('status');
+      expect(page.element.querySelector('form')).toBeNull();
+      expect(page.element.querySelectorAll('button')).toHaveLength(0);
+    });
+
+    it('says nothing of it where the list names a method', async () => {
+      for (const methods of [[password], [google]]) {
+        TestBed.resetTestingModule();
+        const page = await pageOver(server({ methods: { methods, pending: pendingRoutes } }));
+        expect(noneOfferedOf(page)).toBeNull();
+      }
+    });
   });
 
   describe('when the arrival reads fail', () => {
@@ -528,6 +550,7 @@ describe('LoginMethodsComponent renders the list', () => {
       expect(page.element.textContent).not.toContain('HTTP');
       expect(page.element.querySelector('form')).toBeNull();
       expect(messageOf(page)).toBeNull();
+      expect(noneOfferedOf(page)).toBeNull();
     });
 
     it('says the same when no answer came at all', async () => {

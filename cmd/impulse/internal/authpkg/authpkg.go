@@ -558,8 +558,8 @@ type Field struct {
 	// Dev is what the development environment template sets, empty for a commented
 	// placeholder a person fills in.
 	Dev string
-	// Simulated reports a field the simulated directory (skipAuth) reads too, so it is
-	// set in development.
+	// Simulated reports a field the registration reads under the simulated directory
+	// (skipAuth) too, so it is set in development.
 	Simulated bool
 }
 
@@ -608,7 +608,7 @@ func (m *Method) Fields() []Field {
 			fields = append(fields, Field{Name: FieldAdministeredTenants, Suffix: "ADMINISTERED_TENANTS", Simulated: true, Doc: "the tenants the deployment administers, by tenant id, comma-separated, each one the registration admits: a sign-in from one carries the tenant's own second factor, which the deployment vouches for (a Conditional Access policy requiring multifactor authentication of everyone), and is not asked for the sign-in code; empty when the deployment administers none"})
 		}
 		fields = append(fields,
-			Field{Name: FieldClientID, Suffix: suffixClientID, Doc: "the app registration's application (client) id"},
+			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the app registration's application (client) id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder"},
 			Field{Name: FieldClientSecret, Suffix: suffixClientSecret, Secret: true, Doc: "the app registration's client secret"},
 			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the directory returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
 		)
@@ -621,7 +621,7 @@ func (m *Method) Fields() []Field {
 	case app.MethodOIDC:
 		fields = append(fields,
 			Field{Name: FieldIssuer, Suffix: "ISSUER", Simulated: true, Doc: "the provider's issuer URL: its configuration is read at <issuer>/.well-known/openid-configuration and every sign-in's token must carry it; the registration checks its shape whether or not the provider is simulated, so the simulated provider needs a well-formed placeholder"},
-			Field{Name: FieldClientID, Suffix: suffixClientID, Doc: "the application's client id at the provider"},
+			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the application's client id at the provider; an empty one leaves the method unregistered, so the simulated provider needs a placeholder"},
 			Field{Name: FieldClientSecret, Suffix: suffixClientSecret, Secret: true, Doc: "the client's secret at the provider"},
 			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the provider returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
 		)
@@ -634,7 +634,7 @@ func (m *Method) Fields() []Field {
 		}
 		fields = append(fields,
 			Field{Name: FieldAdministeredWorkspaces, Suffix: "ADMINISTERED_WORKSPACES", Simulated: true, Doc: "the Workspaces the deployment administers, by domain, comma-separated, each one the registration admits: a sign-in from one carries the Workspace's own second factor, which the deployment vouches for (2-Step Verification enforced for everyone), and is not asked for the sign-in code; empty when the deployment administers none"},
-			Field{Name: FieldClientID, Suffix: suffixClientID, Doc: "the OAuth client's id"},
+			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the OAuth client's id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder"},
 			Field{Name: FieldClientSecret, Suffix: suffixClientSecret, Secret: true, Doc: "the OAuth client's secret"},
 			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback Google returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
 		)

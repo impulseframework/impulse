@@ -204,9 +204,10 @@ func serve(ctx context.Context, t *testing.T, persona bool) *served {
 		Collection: router.Collection(), Signals: svc, CookieKey: testCookieKey, SessionTimeout: time.Minute, Mail: sent, MailLoginURL: "http://solo.test/login", LoginURL: "/login",
 		// Each registration's callback is the served one: under the session library's
 		// skipAuth build tag the login route sends the browser straight there
-		// (browser.directoryRoundTrip).
-		Google:  staff.GoogleSettings{RedirectURL: callbacks + staff.GoogleRegistration + "/callback"},
-		Azure:   staff.AzureSettings{RedirectURL: callbacks + staff.AzureRegistration + "/callback"},
+		// (browser.directoryRoundTrip). Each is given a client ID, since a registration
+		// with none is not made; nothing reads its value under the simulated directory.
+		Google:  staff.GoogleSettings{ClientID: "solo-test", RedirectURL: callbacks + staff.GoogleRegistration + "/callback"},
+		Azure:   staff.AzureSettings{ClientID: "solo-test", RedirectURL: callbacks + staff.AzureRegistration + "/callback"},
 		Persona: personaSettings,
 		// The sign-in rule reads what each tenant declares in the sign-in's transaction,
 		// through the generated readers, as production does.

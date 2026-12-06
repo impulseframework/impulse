@@ -28,11 +28,14 @@ type Mail struct {
 // Directory is an auth's registration with Google: the OAuth client's credentials, the
 // callback the directory returns the browser to, the Workspace domain (hosted domain)
 // sign-in is restricted to, whether the fleet administers the Workspace, and the groups
-// lookup that carries role membership. Under the session library's skipAuth build tag
-// the directory is simulated: the sign-in is the person the environment names for the
-// registration (APP_<NAME>_USERNAME, else APP_USERNAME) in the groups it names
-// (APP_<NAME>_ROLES, else APP_ROLES), and only RedirectURL, HostedDomain, Administered
-// and GroupPrefix are read.
+// lookup that carries role membership. An empty ClientID leaves the auth's Google
+// sign-ins unregistered, so an environment whose deployment gives the directory no
+// client never offers them. Under the session library's skipAuth build tag the directory
+// is simulated: the sign-in is the person the environment names for the registration
+// (APP_<NAME>_USERNAME, else APP_USERNAME) in the groups it names (APP_<NAME>_ROLES, else
+// APP_ROLES), and no client is used: ClientID still says whether the sign-ins are
+// registered, and beyond it only RedirectURL, HostedDomain, Administered and GroupPrefix
+// are read.
 type Directory struct {
 	ClientID     string
 	ClientSecret string
