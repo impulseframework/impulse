@@ -1244,6 +1244,10 @@ type servedOptions struct {
 	// whose deployment gives it none, so neither of the crew's Google sign-ins is
 	// registered, for the suite that proves they are then neither offered nor mounted.
 	crewNoClient bool
+	// membersNoClient leaves the members auth's directory without a client ID, so its one
+	// sign-in is not registered and the portal offers none, for the suite that proves the
+	// stack starts all the same.
+	membersNoClient bool
 	// oneTenantPerPerson has the App run a crew identity client that holds a person to
 	// one sector (identity.WithOneTenantPerPerson), over the crew auth's engine and
 	// session manager, for the suites that prove what the create-your-sector route and the
@@ -1291,9 +1295,12 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 
 	// Each auth's directory is given a client ID, since a registration with none is not
 	// made; nothing reads its value under the simulated directory.
-	crewClientID := "lodestar-test"
+	crewClientID, membersClientID := "lodestar-test", "lodestar-test"
 	if opts.crewNoClient {
 		crewClientID = ""
+	}
+	if opts.membersNoClient {
+		membersClientID = ""
 	}
 	crewAuth, err := crew.New(ctx, db.Client, &crew.Settings{
 		CookieKey:      testCookieKey,
@@ -1335,7 +1342,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 		LoginURL:       portalLogin,
 		Collection:     router.Collection(),
 		Directory: auth.Directory{
-			ClientID:     "lodestar-test",
+			ClientID:     membersClientID,
 			RedirectURL:  "http://" + server.Listener.Addr().String() + portalAPI + "/user/directory/callback",
 			Connection:   "example",
 			HostedDomain: "example.com",

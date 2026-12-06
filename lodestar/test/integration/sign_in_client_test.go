@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
 )
 
 // TestGoogleMethodsNeedAClient holds the crew's two Google sign-ins to their two states.
@@ -17,7 +18,8 @@ import (
 // client ID both are offered after the password, in the order the generator program
 // declares them, and their logins are mounted: under the skipAuth build the directory is
 // simulated and each login returns the browser straight to its own registration's
-// callback.
+// callback. The members' directory is their one sign-in: with no client ID for it the
+// stack still starts, and the portal's methods route offers nothing.
 func TestGoogleMethodsNeedAClient(t *testing.T) {
 	t.Parallel()
 
@@ -47,6 +49,30 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 				if status, _ := b.redirect(ctx, path); status != http.StatusNotFound {
 					t.Errorf("GET %s with no client ID: status %d, want 404 (the route is not mounted)", path, status)
 				}
+			}
+		}
+	})
+
+	t.Run("the members' one sign-in with no client ID: the portal starts and offers nothing", func(t *testing.T) {
+		t.Parallel()
+
+		s := newServedWith(ctx, t, servedOptions{membersNoClient: true})
+		b := newBrowser(t, s, portalAPI)
+		status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/methods", nil)
+		if status != http.StatusOK {
+			t.Fatalf("GET %s/user/methods: status %d: %s", portalAPI, status, body)
+		}
+		var methods loginMethods
+		if err := json.Unmarshal(body, &methods); err != nil {
+			t.Fatal(err)
+		}
+		if methods.Methods == nil || len(methods.Methods) != 0 {
+			t.Errorf("the portal's methods route answers %s with no client ID, want an empty list", body)
+		}
+		for _, route := range []string{"login", "callback"} {
+			path := portalAPI + "/user/" + members.DirectoryRegistration + "/" + route
+			if status, _ := b.redirect(ctx, path); status != http.StatusNotFound {
+				t.Errorf("GET %s with no client ID: status %d, want 404 (the route is not mounted)", path, status)
 			}
 		}
 	})
