@@ -816,30 +816,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// nothing in the build differs.
 	var googleMethod, signUpMethod *google.Method
 	if settings.Directory.ClientID != "" {
-		googleMethod = google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
-			ClientID:     settings.Directory.ClientID,
-			ClientSecret: settings.Directory.ClientSecret,
-			RedirectURL:  settings.Directory.RedirectURL,
-			Workspaces:   settings.Directory.Workspace(),
-			RoleSync:     google.DisableRoleSync(),
-			LoginURL:     settings.LoginURL,
-		})
-		// The sign-up registration, under SignUpRegistration: any Google account
-		// (google.AnyGoogleAccount), which is how wide the method is, and the application as
-		// the authority for roles (google.DisableRoleSync: the sign-in neither reads nor
-		// writes roles). Once an administrator opens it to sign-up, a person the auth has
-		// never seen becomes a crew login under the verified email and holds nothing until
-		// they chart a sector of their own or an operator seats them; until then they are
-		// refused (not_invited). It shares the directory's client; only the callback is its
-		// own.
-		signUpMethod = google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
-			ClientID:     settings.Directory.ClientID,
-			ClientSecret: settings.Directory.ClientSecret,
-			RedirectURL:  settings.SignUpRedirectURL,
-			Workspaces:   google.AnyGoogleAccount(),
-			RoleSync:     google.DisableRoleSync(),
-			LoginURL:     settings.LoginURL,
-		})
+		googleMethod, signUpMethod = registerGoogle(crewSession, settings)
 	}
 
 	// The persona method, under PersonaRegistration, where the provider is configured
@@ -987,6 +964,39 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		handlers: &Handlers{Session: crewSession, store: sessionStore, password: password, google: googleMethod, signUp: signUpMethod, persona: personaMethod, droids: droids},
 		identity: identityClient,
 	}, nil
+}
+
+// registerGoogle registers the crew's two Google registrations on the Auth, which share
+// the directory's client: the directory's own under GoogleRegistration and the sign-up
+// registration under SignUpRegistration. New calls it only where the deployment gives
+// the directory a client.
+func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, signUpMethod *google.Method) {
+	googleMethod = google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
+		ClientID:     settings.Directory.ClientID,
+		ClientSecret: settings.Directory.ClientSecret,
+		RedirectURL:  settings.Directory.RedirectURL,
+		Workspaces:   settings.Directory.Workspace(),
+		RoleSync:     google.DisableRoleSync(),
+		LoginURL:     settings.LoginURL,
+	})
+	// The sign-up registration, under SignUpRegistration: any Google account
+	// (google.AnyGoogleAccount), which is how wide the method is, and the application as
+	// the authority for roles (google.DisableRoleSync: the sign-in neither reads nor
+	// writes roles). Once an administrator opens it to sign-up, a person the auth has
+	// never seen becomes a crew login under the verified email and holds nothing until
+	// they chart a sector of their own or an operator seats them; until then they are
+	// refused (not_invited). It shares the directory's client; only the callback is its
+	// own.
+	signUpMethod = google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
+		ClientID:     settings.Directory.ClientID,
+		ClientSecret: settings.Directory.ClientSecret,
+		RedirectURL:  settings.SignUpRedirectURL,
+		Workspaces:   google.AnyGoogleAccount(),
+		RoleSync:     google.DisableRoleSync(),
+		LoginURL:     settings.LoginURL,
+	})
+
+	return googleMethod, signUpMethod
 }
 
 // registerPersona registers the persona method on the Auth where the provider is

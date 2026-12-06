@@ -1274,53 +1274,8 @@ func servedSessionOf(so *servedOutlet, o *routerOutlet) {
 			so.ChangePassword = prefix + base + "/change"
 			so.RemovePassword = prefix + base + "/remove"
 			so.PasswordStrength = prefix + base + "/strength"
-		case methodWorkOS:
-			sm.LoginPath = prefix + base + "/login"
-			sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
-			sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method)", m.name, m.kind)
-			open = append(open,
-				route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
-				route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
-			)
-		case methodGoogle, methodAzure, methodOIDC:
-			// A Google, Microsoft or identity-provider method is registered only where its
-			// client ID is set: its routes are listed among the open routes, as the persona
-			// method's are, and the router mounts them from the method's own list where the
-			// surface has the method.
-			sm.LoginPath = prefix + base + "/login"
-			sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
-			sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name, m.kind)
-			sm.Optional = true
-			sm.Routes = []servedRoute{
-				route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
-				route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
-			}
-			if m.kind == methodAzure {
-				sm.Handlers = append(sm.Handlers, sm.Accessor+"FrontChannelLogout")
-				sm.Description = fmt.Sprintf("The %s registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name)
-				sm.Routes = append(sm.Routes, route(http.MethodGet, base+"/logout", sm.Accessor+"FrontChannelLogout", false))
-			}
-			for i := range sm.Routes {
-				sm.Routes[i].Optional = true
-			}
-			open = append(open, sm.Routes...)
-		case methodPersona:
-			// The persona method's routes are the redirect methods' routes, mounted where the
-			// surface has the method: they are listed among the open routes, for the chain
-			// comment, the stub and the generated test, and the router mounts them from the
-			// method's own list under the surface's word.
-			sm.LoginPath = prefix + base + "/login"
-			sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
-			sm.Description = fmt.Sprintf("The %s registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere", m.name)
-			sm.Optional = true
-			sm.Routes = []servedRoute{
-				route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
-				route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
-			}
-			for i := range sm.Routes {
-				sm.Routes[i].Optional = true
-			}
-			open = append(open, sm.Routes...)
+		case methodGoogle, methodAzure, methodWorkOS, methodOIDC, methodPersona:
+			open = append(open, servedRedirectMethodOf(&sm, &m, prefix, route)...)
 		}
 		so.Methods = append(so.Methods, sm)
 		kinds = append(kinds, m.name)
@@ -1346,6 +1301,44 @@ func servedSessionOf(so *servedOutlet, o *routerOutlet) {
 		so.AuthLabel += " of the " + so.AuthPackage + " auth"
 	}
 	so.AuthLabel += " (" + strings.Join(kinds, ", ") + ")"
+}
+
+// servedRedirectMethodOf fills a redirect method of a session outlet: its login path,
+// its handlers and their description, and answers the routes it adds to the outlet's open
+// routes, its login and callback under the registration's name and a Microsoft method's
+// front-channel logout. A Google, Microsoft, identity-provider or persona method is one
+// the Auth registers only where the deployment configures it (its client ID set, or the
+// persona provider's issuer): its routes are listed among the open routes, for the chain
+// comment, the stub and the generated test, and the router mounts them from the method's
+// own list where the surface has the method. A WorkOS method's are mounted always.
+func servedRedirectMethodOf(sm *servedMethod, m *AuthMethod, prefix string, route func(method, suffix, handler string, xsrf bool) servedRoute) []servedRoute {
+	base := "/user/" + m.name
+	sm.LoginPath = prefix + base + "/login"
+	sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
+	routes := []servedRoute{
+		route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
+		route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
+	}
+	switch m.kind {
+	case methodWorkOS:
+		sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method)", m.name, m.kind)
+
+		return routes
+	case methodPersona:
+		sm.Description = fmt.Sprintf("The %s registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere", m.name)
+	case methodAzure:
+		sm.Handlers = append(sm.Handlers, sm.Accessor+"FrontChannelLogout")
+		sm.Description = fmt.Sprintf("The %s registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name)
+		routes = append(routes, route(http.MethodGet, base+"/logout", sm.Accessor+"FrontChannelLogout", false))
+	default:
+		sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name, m.kind)
+	}
+	for i := range routes {
+		routes[i].Optional = true
+	}
+	sm.Optional, sm.Routes = true, routes
+
+	return routes
 }
 
 // servedPendingRoutesOf adds the routes that answer a pending sign-in behind the XSRF
