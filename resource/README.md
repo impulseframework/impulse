@@ -1195,12 +1195,14 @@ Google, Microsoft, Single sign-on, Persona; for an `OIDCMethod`, the registratio
 with each word capitalized, Okta). `OIDCMethod` is one organization's identity provider,
 registered with the session library's generic OpenID Connect method (`oidc.SignIn`), a
 provider known by its issuer alone such as Okta or Keycloak: it takes `.SyncsRoles()`
-(the registration reconciles roles to the ID token's `roles` claim). A persona method is
-optional at run time:
-the router mounts its login and callback and the methods route offers it only where the
-auth's handlers are non-nil (the method is registered where the persona provider is
-configured, the test environments), so the same build offers it nowhere else; it does
-not take `.SyncsRoles()`. No method declares who it admits with no invitation: each
+(the registration reconciles roles to the ID token's `roles` claim). A Google, a
+Microsoft, an identity-provider and a persona method are optional at run time: the
+router mounts the method's routes and the methods route offers it only where the auth's
+handlers for it are non-nil, so the same build offers a method only in the environments
+that configure it. The code `impulse add method` writes registers a Google, Microsoft or
+identity-provider method where its client ID is set and the persona method where the
+persona provider's issuer is set (the test environments); the persona method does not
+take `.SyncsRoles()`. No method declares who it admits with no invitation: each
 starts invite only, and an administrator opens one to sign-up, or makes it invite only
 again, in the running application (section 21, "Who may sign up"). An outlet naming no
 method, a registration name outside

@@ -369,16 +369,22 @@ const (
 	// form posting to user/password/login.
 	methodPassword authMethodKind = "password"
 	// methodGoogle is Google Workspace sign-in (google.SignIn): user/<name>/login
-	// sends the browser to the directory and user/<name>/callback receives it back.
+	// sends the browser to the directory and user/<name>/callback receives it back. The
+	// Auth registers it only where its client ID is set, so the router mounts its routes
+	// and offers it to the login page where the surface has it and nowhere else.
 	methodGoogle authMethodKind = "google"
 	// methodAzure is Microsoft Entra ID sign-in (azure.SignIn): Google's routes plus
-	// user/<name>/logout, the directory's front-channel logout.
+	// user/<name>/logout, the directory's front-channel logout. The Auth registers it
+	// only where its client ID is set, so the router mounts its routes and offers it to
+	// the login page where the surface has it and nowhere else.
 	methodAzure authMethodKind = "azure"
 	// methodWorkOS is WorkOS single sign-on (workos.SignIn): Google's routes.
 	methodWorkOS authMethodKind = "workos"
 	// methodOIDC is sign-in through an organization's own identity provider, such as
 	// Okta or Keycloak (oidc.SignIn, the session library's generic OpenID Connect
-	// method): Google's routes.
+	// method): Google's routes. The Auth registers it only where its client ID is set,
+	// so the router mounts its routes and offers it to the login page where the surface
+	// has it and nowhere else.
 	methodOIDC authMethodKind = "oidc"
 	// methodPersona is the persona sign-in of the test environments (oidc.SignIn, the
 	// session library's generic OpenID Connect method, against the persona provider):
@@ -455,13 +461,19 @@ func PasswordMethod() AuthMethod {
 
 // GoogleMethod is the Google Workspace method registered under name, with the label
 // "Google": the right words whenever the application has one Google registration, the
-// normal case, whatever accounts it admits.
+// normal case, whatever accounts it admits. The Auth registers the method only where the
+// deployment gives the registration a client ID, and the surface's handlers for it are
+// nil elsewhere, so the generated router mounts its routes and tells the login page of
+// it only where the surface has it.
 func GoogleMethod(name string) AuthMethod {
 	return AuthMethod{kind: methodGoogle, name: name, label: "Google"}
 }
 
 // AzureMethod is the Microsoft Entra ID method registered under name, with the label
-// "Microsoft".
+// "Microsoft". The Auth registers the method only where the deployment gives the
+// registration a client ID, and the surface's handlers for it are nil elsewhere, so the
+// generated router mounts its routes and tells the login page of it only where the
+// surface has it.
 func AzureMethod(name string) AuthMethod {
 	return AuthMethod{kind: methodAzure, name: name, label: "Microsoft"}
 }
@@ -483,7 +495,10 @@ func WorkOSMethod(name string) AuthMethod {
 // other words. The registration takes SyncsRoles when the provider's ID token names the
 // person's roles (its roles claim), and then everyone the provider signs in holds what
 // the directory says; without it the method is invite only until an administrator opens
-// it to the members of the provider's organization.
+// it to the members of the provider's organization. The Auth registers the method only
+// where the deployment gives the registration a client ID, and the surface's handlers
+// for it are nil elsewhere, so the generated router mounts its routes and tells the
+// login page of it only where the surface has it.
 func OIDCMethod(name string) AuthMethod {
 	return AuthMethod{kind: methodOIDC, name: name, label: registrationLabel(name)}
 }
