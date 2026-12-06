@@ -137,8 +137,9 @@ describe('UiCoreService login messages', () => {
       'organization_account_required',
       'organization_has_tenant',
     ];
-    // The login page's own codes, never sent by a server: the arrival's reads got no answer it could show.
-    const pageCodes = ['unreachable'];
+    // The login page's own codes, never sent by a server: the arrival's reads got no answer it could show,
+    // or the methods list answered and named no method.
+    const pageCodes = ['unreachable', 'noneOffered'];
     TestBed.configureTestingModule({});
     const ui = TestBed.inject(UiCoreService);
     for (const code of [...sessionCodes, ...pageCodes]) {

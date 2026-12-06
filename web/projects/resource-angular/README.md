@@ -469,7 +469,9 @@ sign-in form: neither the username nor the password typed comes back with the li
 password is different, and leaves the form as typed for the person to correct. An arrival whose reads fail (no answer, or a gateway's
 502 or 504 with no words to show) renders the sentence held for `unreachable`, "The server did not
 answer. Try again in a moment.", and a Try again button that runs the arrival again, in the list's
-place; the status itself is never shown.
+place; the status itself is never shown. A list that names no method, as where every method of the
+auth is left unregistered for want of its client, renders the sentence held for `noneOffered`,
+"Sign-in is not set up here yet.", and nothing else in the list's place.
 
 A sign-in the policy holds for a second factor shows the sign-in code step when the policy accepts
 the mailed code: the code is mailed at once to the address the account holds, and the step says
