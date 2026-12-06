@@ -1870,6 +1870,16 @@ until the application is registered with it (every sign-in through the registrat
 `APP_<REGISTRATION>_ROLES` or `APP_ROLES`), and the environment template gains the
 registration's variables.
 
+A `google`, `azure` or `oidc` method is registered only where its client ID is set.
+`register<Registration>` answers nil when `APP_<AUTH>_<REGISTRATION>_CLIENT_ID` is empty,
+before it reads any other setting, and the generated router mounts the method's routes and
+the methods route offers it only where the handlers are non-nil. So an environment whose
+deployment gives the registration no client leaves the sign-in off its login page, with no
+button and no route, and nothing in the build differs between environments. Under
+`skipAuth` no client is used, and the rule is the same, so the environment template sets a
+placeholder client ID (`<auth>-dev`) and the command names the same value for the test
+harness.
+
 `--slot` is the organization slot of a directory method, which organizations' accounts it
 admits. For azure: `one` (one tenant, the default), `listed` (named tenants), `any` (any
 tenant), `personal` (Microsoft personal accounts alone), `one-personal` (one tenant and
@@ -1967,8 +1977,9 @@ where the method file's authority is the directory. `check` tells this method fr
 persona method, which registers with the same call, by the configuration: one that sets
 `ClientSecret` is an identity provider, one that sets none is the persona method. Under
 `skipAuth` the provider is simulated like a directory; the registration validates its
-issuer in every build, so the environment template sets a well-formed placeholder
-(`https://provider.example.com`) and the command names the same value for the test
+issuer in every build and is made only where its client ID is set, so the environment
+template sets a well-formed placeholder for the issuer (`https://provider.example.com`) and
+one for the client ID (`<auth>-dev`), and the command names the same values for the test
 harness.
 
 `persona` is the sign-in of the test environments: a reviewer, a tester or an agent opens

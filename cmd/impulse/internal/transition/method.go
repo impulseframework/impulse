@@ -900,7 +900,14 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n# --- %s auth, %s method: %s over OpenID Connect (pkg/auth/%s/%s.go) ---\n", auth, spec.Name, spec.Provider(), auth, spec.Name)
-	fmt.Fprintf(&b, "# The Procfile builds with the session library's skipAuth tag, which simulates %s:\n# every sign-in through this registration is APP_%s_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_%s_ROLES or APP_ROLES stand in for the directory's), and only\n# the settings marked below are read. Register the application with %s, fill the rest\n# in, and drop the tag to use it.\n", spec.Provider(), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), spec.Provider())
+	fmt.Fprintf(&b, "# The Procfile builds with the session library's skipAuth tag, which simulates %s:\n# every sign-in through this registration is APP_%s_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_%s_ROLES or APP_ROLES stand in for the directory's), and only\n", spec.Provider(), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
+	if spec.Persona() {
+		fmt.Fprintf(&b, "# the settings marked below are read. Register the application with %s, fill the rest\n# in, and drop the tag to use it.\n", spec.Provider())
+	} else {
+		// The method is registered only where its client ID is set, so the client ID the
+		// simulated directory never reads is set to a placeholder, and the header says why.
+		fmt.Fprintf(&b, "# the settings marked below are read. The client ID set below is a placeholder: with none,\n# the method is not registered and the login page has no button for it. Register the\n# application with %s, put its client ID and the rest in, and drop the tag to use it.\n", spec.Provider())
+	}
 	if !strings.Contains(string(data), "APP_USERNAME=") {
 		fmt.Fprintf(&b, "export APP_USERNAME=%s-dev\nexport APP_ROLES=\n", auth)
 	}
@@ -935,27 +942,35 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 // is simulated, so the development template names a tenant that is nobody's.
 const placeholderTenant = "00000000-0000-0000-0000-000000000000"
 
-// slotHandoff names the test wiring a method with an organization slot needs: the session
-// library validates the slot at registration whether or not the directory is simulated,
-// so every test that constructs the auth hands the registration a well-formed placeholder
-// that is nobody's, as the development template does. An organization's identity provider
-// has no slot, and its issuer is validated the same way, so the obligation names the
-// issuer. A Google method under the
-// directory's authority validates its role groups' prefix the same way
-// (google.RoleSync refuses an empty prefix, the only filter separating role groups from
-// the rest of the directory), so the obligation names the prefix beside the slot; the
-// group lookup needs no naming, since an empty setting is the direct lookup. The Entra
-// method's role synchronization validates nothing the harness does not already pass
-// (signin.RoleSync takes the user manager alone). In the sites layout the served harness
-// builds the first site's App: for an auth another site serves, the line names the
-// migrate command's test alone and says that no served harness opens the auth
-// (servedElsewhere).
+// slotHandoff names the test wiring a Microsoft, Google or identity-provider method needs:
+// the registration is made only where its client ID is set, so every test that signs in
+// through it hands it one, as the development template does. A method with an
+// organization slot needs more: the session library validates the slot at registration
+// whether or not the directory is simulated, so every test that constructs the auth hands
+// the registration a well-formed placeholder that is nobody's, as the development
+// template does. An organization's identity provider has no slot, and its issuer is
+// validated the same way, so the obligation names the issuer. A Google method under the
+// directory's authority validates its role groups' prefix the same way (google.RoleSync
+// refuses an empty prefix, the only filter separating role groups from the rest of the
+// directory), so the obligation names the prefix beside the slot; the group lookup needs
+// no naming, since an empty setting is the direct lookup. The Entra method's role
+// synchronization validates nothing the harness does not already pass (signin.RoleSync
+// takes the user manager alone). In the sites layout the served harness builds the first
+// site's App: for an auth another site serves, the line names the migrate command's test
+// alone and says that no served harness opens the auth (servedElsewhere).
 func slotHandoff(ch *Change, elsewhere bool, auth string, spec *authpkg.Method) {
+	switch spec.Kind {
+	case app.MethodAzure, app.MethodGoogle, app.MethodOIDC:
+	default:
+		return
+	}
 	fields := spec.Fields()
-	var slot, prefix *authpkg.Field
+	var clientID, slot, prefix *authpkg.Field
 	for i := range fields {
 		f := &fields[i]
 		switch f.Name {
+		case authpkg.FieldClientID:
+			clientID = f
 		case authpkg.FieldTenantID, authpkg.FieldTenants, authpkg.FieldHostedDomain, authpkg.FieldWorkspaces:
 			slot = f
 		case authpkg.FieldIssuer:
@@ -966,26 +981,47 @@ func slotHandoff(ch *Change, elsewhere bool, auth string, spec *authpkg.Method) 
 			prefix = f
 		}
 	}
-	if slot == nil {
+	if clientID == nil {
 		return
 	}
-	validated := "its organization slot"
-	if spec.Kind == app.MethodOIDC {
-		validated = "its issuer"
+	literal := fmt.Sprintf("%s: %q", clientID.Name, devValue(spec, clientID, auth))
+	variables := []string{fmt.Sprintf("%s=%s", spec.Variable(auth, clientID), devValue(spec, clientID, auth))}
+	validated := ""
+	if slot != nil {
+		validated = "its organization slot"
+		if spec.Kind == app.MethodOIDC {
+			validated = "its issuer"
+		}
+		literal += fmt.Sprintf(", %s: %q", slot.Name, devValue(spec, slot, auth))
+		variables = append(variables, fmt.Sprintf("%s=%s", spec.Variable(auth, slot), devValue(spec, slot, auth)))
 	}
-	literal := fmt.Sprintf("%s: %q, RedirectURL: <the served callback>", slot.Name, devValue(spec, slot, auth))
-	variables := fmt.Sprintf("%s=%s", spec.Variable(auth, slot), devValue(spec, slot, auth))
+	literal += ", RedirectURL: <the served callback>"
 	if prefix != nil {
 		validated = "its organization slot and its role groups' prefix"
 		literal += fmt.Sprintf(", %s: %q", prefix.Name, devValue(spec, prefix, auth))
-		variables += fmt.Sprintf(" and %s=%s", spec.Variable(auth, prefix), devValue(spec, prefix, auth))
+		variables = append(variables, fmt.Sprintf("%s=%s", spec.Variable(auth, prefix), devValue(spec, prefix, auth)))
 	}
+	made := "is made only where its client ID is set"
+	if validated != "" {
+		made += ", and then validates " + validated + " whether or not the directory is simulated"
+	}
+	set := joinVariables(variables)
 	if elsewhere {
-		ch.skipf("cmd/deployment/migrate/main_test.go: the %[1]s registration validates %[2]s at registration whether or not the directory is simulated, so set %[3]s where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no %[4]s auth; a harness that comes to open the auth gives its construction %[5]s: %[4]s.%[6]s{%[7]s}", spec.Name, validated, variables, auth, spec.Pascal(), spec.SettingsType(), literal)
+		ch.skipf("cmd/deployment/migrate/main_test.go: the %[1]s registration %[2]s, so set %[3]s where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no %[4]s auth; a harness that comes to open the auth gives its construction %[5]s: %[4]s.%[6]s{%[7]s}", spec.Name, made, set, auth, spec.Pascal(), spec.SettingsType(), literal)
 
 		return
 	}
-	ch.skipf("test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the %s registration validates %s at registration whether or not the directory is simulated, so give the %s auth's construction in the harness %s: %s.%s{%s} and set %s where the migrate run's environment is", spec.Name, validated, auth, spec.Pascal(), auth, spec.SettingsType(), literal, variables)
+	ch.skipf("test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the %s registration %s, so give the %s auth's construction in the harness %s: %s.%s{%s} and set %s where the migrate run's environment is", spec.Name, made, auth, spec.Pascal(), auth, spec.SettingsType(), literal, set)
+}
+
+// joinVariables writes the variables a handoff names as prose: one alone, two joined by
+// "and", three as "A, B and C".
+func joinVariables(variables []string) string {
+	if len(variables) < 2 {
+		return strings.Join(variables, "")
+	}
+
+	return strings.Join(variables[:len(variables)-1], ", ") + " and " + variables[len(variables)-1]
 }
 
 // servedElsewhere reports a served harness that builds another site's App than the sites

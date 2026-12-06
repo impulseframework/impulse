@@ -110,7 +110,7 @@ func TestMethodApply(t *testing.T) {
 			wantSkipped: []string{
 				"pkg/config/data.go: no environment struct (env := &T{}) to add the workspace method's variables to; read APP_STAFF_WORKSPACE_HOSTED_DOMAIN, APP_STAFF_WORKSPACE_ADMINISTERED_WORKSPACES, APP_STAFF_WORKSPACE_CLIENT_ID, APP_STAFF_WORKSPACE_CLIENT_SECRET, APP_STAFF_WORKSPACE_REDIRECT_URL and pass them in staff.Settings.Workspace",
 				"no environment template (.envrc.template, .env.template, .env.example) to add the workspace method's variables to (APP_STAFF_WORKSPACE_HOSTED_DOMAIN, APP_STAFF_WORKSPACE_ADMINISTERED_WORKSPACES, APP_STAFF_WORKSPACE_CLIENT_ID, APP_STAFF_WORKSPACE_CLIENT_SECRET, APP_STAFF_WORKSPACE_REDIRECT_URL)",
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot at registration whether or not the directory is simulated, so give the staff auth's construction in the harness Workspace: staff.WorkspaceSettings{HostedDomain: "example.com", RedirectURL: <the served callback>} and set APP_STAFF_WORKSPACE_HOSTED_DOMAIN=example.com where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Workspace: staff.WorkspaceSettings{ClientID: "staff-dev", HostedDomain: "example.com", RedirectURL: <the served callback>} and set APP_STAFF_WORKSPACE_CLIENT_ID=staff-dev and APP_STAFF_WORKSPACE_HOSTED_DOMAIN=example.com where the migrate run's environment is`,
 			},
 			wantNotSkipped: []string{"GroupPrefix", "GROUP_PREFIX", "role groups' prefix"},
 			check: func(t *testing.T, a *app.App) {
@@ -202,7 +202,7 @@ func TestMethodApply(t *testing.T) {
 			},
 			wantSkipped: []string{
 				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the directory registration validates its organization slot at registration whether or not the directory is simulated, so give the staff auth's construction in the harness Directory: staff.DirectorySettings{TenantID: "00000000-0000-0000-0000-000000000000", RedirectURL: <the served callback>} and set APP_STAFF_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000 where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the directory registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Directory: staff.DirectorySettings{ClientID: "staff-dev", TenantID: "00000000-0000-0000-0000-000000000000", RedirectURL: <the served callback>} and set APP_STAFF_DIRECTORY_CLIENT_ID=staff-dev and APP_STAFF_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000 where the migrate run's environment is`,
 			},
 			wantNotSkipped: []string{"GroupPrefix", "GROUP_PREFIX", "role groups' prefix"},
 			check: func(t *testing.T, a *app.App) {
@@ -263,7 +263,7 @@ func TestMethodApply(t *testing.T) {
 			},
 		},
 		{
-			name:   "an organization's identity provider, registered in every environment, with a secret and an issuer to give the harness",
+			name:   "an organization's identity provider, registered where its client ID is set, with a secret and an issuer to give the harness",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodOIDC, Name: "okta", Authority: AuthorityApplication}},
 			extra:  map[string]string{"pkg/config/data.go": authConfigSettings},
 			wantDid: []string{
@@ -279,21 +279,21 @@ func TestMethodApply(t *testing.T) {
 			},
 			wantSkipped: []string{
 				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the okta registration validates its issuer at registration whether or not the directory is simulated, so give the staff auth's construction in the harness Okta: staff.OktaSettings{Issuer: "https://provider.example.com", RedirectURL: <the served callback>} and set APP_STAFF_OKTA_ISSUER=https://provider.example.com where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the okta registration is made only where its client ID is set, and then validates its issuer whether or not the directory is simulated, so give the staff auth's construction in the harness Okta: staff.OktaSettings{ClientID: "staff-dev", Issuer: "https://provider.example.com", RedirectURL: <the served callback>} and set APP_STAFF_OKTA_CLIENT_ID=staff-dev and APP_STAFF_OKTA_ISSUER=https://provider.example.com where the migrate run's environment is`,
 			},
-			// Registered everywhere: no cast, no placement block, nothing said of where the
-			// provider is configured, and no organization slot; and no tenant declares
+			// Registered wherever it has a client: no cast, no placement block, nothing said of
+			// where the provider is configured, and no organization slot; and no tenant declares
 			// directories here, so nothing is said of a declaration.
 			wantNotSkipped: []string{"cast.json", "placement.json", "ADMINISTERED", "organization slot", "connection_not_in_tenant"},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/okta.go")
-				for _, want := range []string{"package staff", `const OktaRegistration = "okta"`, "type OktaSettings struct", "func (h *Handlers) OktaLogin() http.HandlerFunc {\n\treturn h.okta.Login()\n}", "func (h *Handlers) OktaCallback() http.HandlerFunc", "func registerOkta(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method", "oidc.SignIn(authSession, OktaRegistration", "\t\tIssuer:       settings.Okta.Issuer,\n", "\t\tClientSecret: settings.Okta.ClientSecret,\n", "\t\tConnection:   OktaRegistration,\n", "\t\tRoleSync:     signin.DisableRoleSync(),\n\t\tLoginURL:     settings.LoginURL,\n", "the method is invite only until an administrator opens it to sign-up"} {
+				for _, want := range []string{"package staff", `const OktaRegistration = "okta"`, "type OktaSettings struct", "func (h *Handlers) OktaLogin() http.HandlerFunc {\n\tif h.okta == nil {\n\t\treturn nil\n\t}\n\n\treturn h.okta.Login()\n}", "\tif settings.Okta.ClientID == \"\" {\n\t\treturn nil\n\t}\n", "func (h *Handlers) OktaCallback() http.HandlerFunc", "func registerOkta(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method", "oidc.SignIn(authSession, OktaRegistration", "\t\tIssuer:       settings.Okta.Issuer,\n", "\t\tClientSecret: settings.Okta.ClientSecret,\n", "\t\tConnection:   OktaRegistration,\n", "\t\tRoleSync:     signin.DisableRoleSync(),\n\t\tLoginURL:     settings.LoginURL,\n", "the method is invite only until an administrator opens it to sign-up"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("okta.go lacks %q:\n%s", want, file)
 					}
 				}
-				for _, unwanted := range []string{"Attesting", "return nil"} {
+				for _, unwanted := range []string{"Attesting", "Issuer == \"\""} {
 					if strings.Contains(file, unwanted) {
 						t.Errorf("okta.go carries %q, the persona method's:\n%s", unwanted, file)
 					}
@@ -353,6 +353,7 @@ func TestMethodApply(t *testing.T) {
 		{
 			name:   "a persona method, registered where the provider is configured, with its cast",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"}},
+			extra:  map[string]string{".envrc.template": "export PORT=8090\n"},
 			wantDid: []string{
 				"pkg/auth/staff/persona.go: the persona method (persona, the persona provider, role membership the application's): its registration constant, its settings, its handlers (PersonaLogin and the rest), and registerPersona, which registers it on the Auth",
 				"pkg/auth/staff/cast.json and pkg/auth/staff/cast.go: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)",
@@ -381,6 +382,9 @@ func TestMethodApply(t *testing.T) {
 					if !strings.Contains(cast, want) {
 						t.Errorf("cast.go lacks %q:\n%s", want, cast)
 					}
+				}
+				if env := read(t, a, ".envrc.template"); !strings.Contains(env, personaEnvHeader) || strings.Contains(env, "The client ID set below is a placeholder") {
+					t.Errorf(".envrc.template's persona block does not keep its header:\n%s", env)
 				}
 				if got := read(t, a, "pkg/auth/staff/cast.json"); got != "{\n  \"personas\": []\n}\n" {
 					t.Errorf("cast.json = %q", got)
@@ -469,6 +473,7 @@ func TestMethodApply(t *testing.T) {
 			wantDid: []string{
 				".envrc.template: the google method's variables (APP_STAFF_GOOGLE_ADMINISTERED_WORKSPACES, APP_STAFF_GOOGLE_CLIENT_ID, APP_STAFF_GOOGLE_CLIENT_SECRET, APP_STAFF_GOOGLE_REDIRECT_URL), to fill in; APP_STAFF_GOOGLE_REDIRECT_URL is set to the console project's development callback, http://127.0.0.1:4300/api/user/google/callback",
 			},
+			wantSkipped: []string{googleAnyHandoff},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				env := read(t, a, ".envrc.template")
@@ -480,6 +485,7 @@ func TestMethodApply(t *testing.T) {
 						t.Errorf(".envrc.template lacks %q:\n%s", want, env)
 					}
 				}
+				googleClientIDSet(t, env)
 			},
 		},
 		{
@@ -489,11 +495,14 @@ func TestMethodApply(t *testing.T) {
 			wantDid: []string{
 				".envrc.template: the google method's variables (APP_STAFF_GOOGLE_ADMINISTERED_WORKSPACES, APP_STAFF_GOOGLE_CLIENT_ID, APP_STAFF_GOOGLE_CLIENT_SECRET, APP_STAFF_GOOGLE_REDIRECT_URL), to fill in",
 			},
+			wantSkipped: []string{googleAnyHandoff},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
-				if env := read(t, a, ".envrc.template"); !strings.Contains(env, "such as\n# http://127.0.0.1:4300/api/user/google/callback through the dev proxy; read under the\n# simulated directory too, since it is where the simulated sign-in returns.\nexport APP_STAFF_GOOGLE_REDIRECT_URL=\n") {
+				env := read(t, a, ".envrc.template")
+				if !strings.Contains(env, "such as\n# http://127.0.0.1:4300/api/user/google/callback through the dev proxy; read under the\n# simulated directory too, since it is where the simulated sign-in returns.\nexport APP_STAFF_GOOGLE_REDIRECT_URL=\n") {
 					t.Errorf(".envrc.template does not leave the callback to fill in:\n%s", env)
 				}
+				googleClientIDSet(t, env)
 			},
 		},
 		{
@@ -572,6 +581,33 @@ func TestMethodApply(t *testing.T) {
 				tt.check(t, a)
 			}
 		})
+	}
+}
+
+// googleAnyHandoff is the test wiring a Google method of any Google account needs: no
+// setting it validates, and a client ID, since a registration with none is not made.
+const googleAnyHandoff = `test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the google registration is made only where its client ID is set, so give the staff auth's construction in the harness Google: staff.GoogleSettings{ClientID: "staff-dev", RedirectURL: <the served callback>} and set APP_STAFF_GOOGLE_CLIENT_ID=staff-dev where the migrate run's environment is`
+
+// personaEnvHeader is the persona method's block header in the development template, which
+// the client ID's placeholder does not change: the persona method is registered where its
+// issuer is set.
+const personaEnvHeader = "# The Procfile builds with the session library's skipAuth tag, which simulates the persona provider:\n# every sign-in through this registration is APP_PERSONA_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_PERSONA_ROLES or APP_ROLES stand in for the directory's), and only\n# the settings marked below are read. Register the application with the persona provider, fill the rest\n# in, and drop the tag to use it.\n"
+
+// googleClientIDSet holds a Google method's block in the development template to its
+// client ID set to the placeholder, under the comment line a set field takes, and to the
+// header that says why.
+func googleClientIDSet(t *testing.T, env string) {
+	t.Helper()
+	for _, want := range []string{
+		"# APP_STAFF_GOOGLE_CLIENT_ID: the OAuth client's id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder. Read under the simulated directory too.\nexport APP_STAFF_GOOGLE_CLIENT_ID=staff-dev\n",
+		"# the settings marked below are read. The client ID set below is a placeholder: with none,\n# the method is not registered and the login page has no button for it. Register the\n# application with Google, put its client ID and the rest in, and drop the tag to use it.\n",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf(".envrc.template lacks %q:\n%s", want, env)
+		}
+	}
+	if strings.Contains(env, "# export APP_STAFF_GOOGLE_CLIENT_ID=") {
+		t.Errorf(".envrc.template leaves the client ID a commented placeholder:\n%s", env)
 	}
 }
 

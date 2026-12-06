@@ -65,8 +65,9 @@ export APP_PUBLIC_URL=http://127.0.0.1:4301
 # @tenant(creation: both)). The server builds with the session library's skipAuth tag (the
 # Procfile), which simulates Google: every sign-in through the registration is
 # APP_GOOGLE_USERNAME, or APP_USERNAME when that is unset, no directory is contacted, and
-# only the redirect URL is read. To sign in through Google for real, register the
-# application there, fill in the client id and secret, and drop the tag.
+# only the settings marked below are read. The client ID set below is a placeholder: with
+# none, the method is not registered and the login page has no button for it. Register the
+# application with Google, put its client ID and the rest in, and drop the tag to use it.
 export APP_GOOGLE_USERNAME=newcomer
 # APP_STAFF_GOOGLE_ADMINISTERED_WORKSPACES: the Workspaces the deployment administers, by
 # domain, comma-separated, each one the registration admits: a sign-in from one carries the
@@ -74,7 +75,10 @@ export APP_GOOGLE_USERNAME=newcomer
 # deployment administers none, as here: every sign-in is asked for the code, which the mail
 # log prints in development. Read under the simulated directory too.
 export APP_STAFF_GOOGLE_ADMINISTERED_WORKSPACES=
-# export APP_STAFF_GOOGLE_CLIENT_ID=
+# APP_STAFF_GOOGLE_CLIENT_ID: the OAuth client's id; an empty one leaves the method
+# unregistered, so the simulated directory needs a placeholder. Read under the simulated
+# directory too.
+export APP_STAFF_GOOGLE_CLIENT_ID=staff-dev
 # export APP_STAFF_GOOGLE_CLIENT_SECRET=
 export APP_STAFF_GOOGLE_REDIRECT_URL=http://127.0.0.1:4301/api/user/google/callback
 # The Firestore database the live service runs on, beside the Spanner database (the live

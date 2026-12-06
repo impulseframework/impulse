@@ -91,7 +91,7 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 
 		checkWritten(t, a, directoryRolesWritten)
 		for rel, wants := range map[string][]string{
-			"test/integration/harness_test.go":          {"Google: staff.GoogleSettings{HostedDomain: organization, RedirectURL:", `GroupPrefix: "staff-"`, "httptest.NewUnstartedServer(nil)"},
+			"test/integration/harness_test.go":          {"Google: staff.GoogleSettings{ClientID: \"solo-test\", HostedDomain: organization, RedirectURL:", `GroupPrefix: "staff-"`, "httptest.NewUnstartedServer(nil)"},
 			"test/integration/sign_in_skipauth_test.go": {"//go:build skipAuth\n", `"APP_GOOGLE_USERNAME"`, `"APP_GOOGLE_ROLES"`, `"/api/user/google/login?returnUrl="`},
 			"test/integration/sign_in_test.go":          {"//go:build !skipAuth\n", "b.t.Skip("},
 			"test/integration/login_test.go":            {"func TestLogin(t *testing.T) {", "RefusedNoRoles"},
@@ -139,6 +139,8 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 		}
 		for _, want := range []string{
 			`t.Setenv("APP_STAFF_GOOGLE_HOSTED_DOMAIN", "fleet.example")`,
+			`t.Setenv("APP_STAFF_GOOGLE_CLIENT_ID", "staff-test")`,
+			"\t// The staff auth's google registration is made only where its client ID is set, and then validates\n\t// its settings as the data level opens, so the run names them, as a deployment's environment does.\n",
 			`t.Setenv("APP_STAFF_GOOGLE_REDIRECT_URL", "http://solo.test/api/user/google/callback")`,
 			`t.Setenv("APP_STAFF_GOOGLE_GROUP_PREFIX", "staff-")`,
 			`name:     "a fresh invitation is no flag of the command: nobody is invited to the staff auth",`,
@@ -170,7 +172,7 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 		if len(ch.Left) != 0 || ch.LeftNote != "" {
 			t.Errorf("the change leaves the author %q under %q, and the start wrote every test for the sign-in the auth has", ch.Left, ch.LeftNote)
 		}
-		if got := skippedLine(ch, integrationHarness+" and "+migrateTest+": the google registration validates"); len(got) != 0 {
+		if got := skippedLine(ch, integrationHarness+" and "+migrateTest+": the google registration is made only where its client ID is set"); len(got) != 0 {
 			t.Errorf("the change hands on the settings of a method, and the tests it wrote already give them: %q", got)
 		}
 		if got := linesWith(ch.Did, migrateTest+": the cases that invite or reinvite a first administrator were taken out", []string{"two cases prove that a release invites nobody and that the command has no flag for a fresh invitation"}); len(got) != 1 {
@@ -201,9 +203,9 @@ func TestDirectoryStart_Apply_directoryRolesSuitesMicrosoft(t *testing.T) {
 
 	checkWritten(t, a, directoryRolesWritten)
 	for rel, wants := range map[string][]string{
-		"test/integration/harness_test.go":          {"Azure: staff.AzureSettings{TenantID: directoryTenant, RedirectURL:", "directoryTenant = "},
+		"test/integration/harness_test.go":          {"Azure: staff.AzureSettings{ClientID: \"solo-test\", TenantID: directoryTenant, RedirectURL:", "directoryTenant = "},
 		"test/integration/sign_in_skipauth_test.go": {`"APP_AZURE_USERNAME"`, `"APP_AZURE_ROLES"`, `"/api/user/azure/login?returnUrl="`},
-		migrateTest: {`t.Setenv("APP_STAFF_AZURE_TENANT_ID", `, `t.Setenv("APP_STAFF_AZURE_REDIRECT_URL", "http://solo.test/api/user/azure/callback")`},
+		migrateTest: {`t.Setenv("APP_STAFF_AZURE_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_AZURE_TENANT_ID", `, `t.Setenv("APP_STAFF_AZURE_REDIRECT_URL", "http://solo.test/api/user/azure/callback")`},
 	} {
 		src := read(t, a, rel)
 		for _, want := range wants {
@@ -230,9 +232,9 @@ func TestDirectoryStart_Apply_directoryRolesSuitesProvider(t *testing.T) {
 
 	checkWritten(t, a, directoryRolesWritten)
 	for rel, wants := range map[string][]string{
-		"test/integration/harness_test.go":          {"Okta: staff.OktaSettings{Issuer: directoryIssuer, RedirectURL:", "directoryIssuer = \"https://id.fleet.example\""},
+		"test/integration/harness_test.go":          {"Okta: staff.OktaSettings{ClientID: \"solo-test\", Issuer: directoryIssuer, RedirectURL:", "directoryIssuer = \"https://id.fleet.example\""},
 		"test/integration/sign_in_skipauth_test.go": {`"APP_OKTA_USERNAME"`, `"APP_OKTA_ROLES"`, `"/api/user/okta/login?returnUrl="`},
-		migrateTest: {`t.Setenv("APP_STAFF_OKTA_ISSUER", "https://id.fleet.example")`, `t.Setenv("APP_STAFF_OKTA_REDIRECT_URL", "http://solo.test/api/user/okta/callback")`},
+		migrateTest: {`t.Setenv("APP_STAFF_OKTA_ISSUER", "https://id.fleet.example")`, `t.Setenv("APP_STAFF_OKTA_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_OKTA_REDIRECT_URL", "http://solo.test/api/user/okta/callback")`},
 	} {
 		src := read(t, a, rel)
 		for _, want := range wants {
@@ -267,7 +269,7 @@ func TestDirectoryStart_Apply_byDirectorySuites(t *testing.T) {
 			tenants: Tenancy{Table: "Tenants", OneTenantPerPerson: true},
 			wants: map[string][]string{
 				"test/authz/harness_test.go":                     {"app.NewTenantMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", "app.NewTenantRoster(resource.NewSpannerClient(db.Client))"},
-				"test/integration/harness_test.go":               {"func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
+				"test/integration/harness_test.go":               {"Google:  members.GoogleSettings{ClientID: \"solo-test\", RedirectURL:", "Azure:   members.AzureSettings{ClientID: \"solo-test\", RedirectURL:", "func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
 				"test/integration/sign_in_skipauth_test.go":      {"//go:build skipAuth\n", `"APP_"+strings.ToUpper(registration)+"_USERNAME"`},
 				"test/integration/login_test.go":                 {"members.PersonaRegistration", "members.GoogleRegistration", "members.AzureRegistration", "RefusedNotInvited", "func TestLoginMethods(t *testing.T) {", "stack: newDeployed"},
 				"test/integration/invited_administrator_test.go": {"func TestFirstAdministrator_invitedThroughADirectory(t *testing.T) {"},
@@ -784,7 +786,7 @@ func TestDirectoryStart_Apply_suitesNotWritten(t *testing.T) {
 				migrateTest: "staff.AdministratorVariable, which the auth no longer has",
 				"test/integration/first_administrator_test.go": "nobody is invited to this auth, whose directory gives every role, so remove it",
 			},
-			wantSkipped: integrationHarness + " and " + migrateTest + ": the google registration validates its organization slot and its role groups' prefix",
+			wantSkipped: integrationHarness + " and " + migrateTest + ": the google registration is made only where its client ID is set, and then validates its organization slot and its role groups' prefix",
 			wantTaken:   true,
 		},
 	}

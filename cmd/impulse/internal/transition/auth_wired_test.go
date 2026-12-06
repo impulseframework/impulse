@@ -800,7 +800,7 @@ func TestAuth_Apply_slotHandoffOfASecondSite(t *testing.T) {
 	a := baseWithPortal(t)
 	ch := added(t, a, &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"})
 
-	want := `cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot and its role groups' prefix at registration whether or not the directory is simulated, so set APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no partners auth; a harness that comes to open the auth gives its construction Workspace: partners.WorkspaceSettings{HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"}`
+	want := `cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot and its role groups' prefix whether or not the directory is simulated, so set APP_PARTNERS_WORKSPACE_CLIENT_ID=partners-dev, APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no partners auth; a harness that comes to open the auth gives its construction Workspace: partners.WorkspaceSettings{ClientID: "partners-dev", HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"}`
 	if got := slices.Index(ch.Skipped, want); got < 0 || slices.Contains(ch.Skipped[got+1:], want) {
 		t.Errorf("Skipped holds %q other than once; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
 	}
@@ -824,7 +824,7 @@ func TestMethod_Apply_slotHandoffOfASecondSite(t *testing.T) {
 	}
 	found := false
 	for _, line := range ch.Skipped {
-		found = found || strings.HasPrefix(line, "cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot at registration")
+		found = found || strings.HasPrefix(line, "cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated")
 		if strings.HasPrefix(line, "test/integration/harness_test.go and") {
 			t.Errorf("Skipped sends the reader to the served harness: %s", line)
 		}
