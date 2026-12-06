@@ -1668,9 +1668,19 @@ account rather than the account itself, `APP_MAIL_FROM`) and the login page (`Ma
 application's public address `APP_PUBLIC_URL` and the surface's login path); the settings
 copied from the source auth carry both, and the command names the login page of the new
 auth's outlet in the copy (`<mount>/login`), so the invitation a release mails to the
-auth's first administrator opens where the auth's people sign in. Where the outlet serves
-no browser application the auth has no login page of its own: the first Skipped line says
-so, before any release, and names the setting to give. An accepted invitation gives its roles in the transaction that
+auth's first administrator opens where the auth's people sign in. In an application of
+several sites `APP_PUBLIC_URL` is the address of the site a process serves, and the first
+site's on the migrate command and on a job, so the command gives the new auth its outlet's
+site's own address instead: it declares `APP_PUBLIC_URL_<SITE>` on the data level (the
+field `PublicURL<Site>`, required), sets it in the environment template to the site's
+development server and in the migrate command's test, and writes `MailLoginURL` from it, so
+a link opens that site whichever process mails it. The auth the outlet declared before is
+given the address of a site that still signs it in, the first of them, where not every site
+signs it in any more. bedrock sets each site's address the code declares on every process
+of a deployment. An auth every site signs in keeps `APP_PUBLIC_URL`: its links open the
+site that mailed them. Where the outlet serves no browser application the auth has no login
+page of its own: the first Skipped line says so, before any release, and names the setting
+to give. An accepted invitation gives its roles in the transaction that
 consumes it (`SetInvitationAccepted` over the identity client's `InvitationAccepted`, which
 the auth's `New` sets where it builds the client), so the invitation is spent and its roles
 given together, or neither.
