@@ -353,9 +353,11 @@ type dataConfig struct {
 	// generated for the person. Unset in development, where the bootstrap creates the
 	// development logins instead, one of them holding the role.
 	StaffAdministrator string `env:"APP_STAFF_ADMINISTRATOR"`
-	// The staff auth's google registration: how the application is known to Google. Under
-	// the session library's skipAuth build tag (the Procfile's) Google is simulated and
-	// only the redirect URL is read.
+	// The staff auth's google registration: how the application is known to Google. An
+	// empty client ID leaves the method unregistered. Under the session library's skipAuth
+	// build tag (the Procfile's) Google is simulated and no client is used: the client ID
+	// still says whether the method is registered, and beyond it only what the simulated
+	// sign-in presents is read.
 	StaffGoogleAdministeredWorkspaces string `env:"APP_STAFF_GOOGLE_ADMINISTERED_WORKSPACES"`
 	StaffGoogleClientID               string `env:"APP_STAFF_GOOGLE_CLIENT_ID"`
 	StaffGoogleClientSecret           string `env:"APP_STAFF_GOOGLE_CLIENT_SECRET"           secret:"true"`

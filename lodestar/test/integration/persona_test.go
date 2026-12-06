@@ -53,7 +53,9 @@ func TestPersonaMethod(t *testing.T) {
 				t.Errorf("the methods route offers %s with no provider configured: %s", m.Name, body)
 			}
 		}
-		if status, _ := b.do(ctx, http.MethodGet, consoleAPI+"/user/"+crew.PersonaRegistration+"/login", nil); status != http.StatusNotFound {
+		// The first answer, not followed: a mounted login redirects, and its round trip
+		// can end on a page that is not found.
+		if status, _ := b.redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login"); status != http.StatusNotFound {
 			t.Errorf("GET /user/persona/login with no provider configured: status %d, want 404 (the route is not mounted)", status)
 		}
 	})

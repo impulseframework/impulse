@@ -400,8 +400,10 @@ type dataConfig struct {
 	// The members auth's directory registration (pkg/auth/members, user/directory/login):
 	// the tenant whose accounts it admits, the app registration's client credentials, and
 	// the callback the directory returns the browser to, under the registration's
-	// variables (APP_<AUTH>_<REGISTRATION>_*). Under the session library's skipAuth build
-	// tag the directory is simulated and only the redirect URL is read.
+	// variables (APP_<AUTH>_<REGISTRATION>_*). An empty client ID leaves the method
+	// unregistered. Under the session library's skipAuth build tag the directory is
+	// simulated and no client is used: the client ID still says whether the method is
+	// registered, and beyond it only what the simulated sign-in presents is read.
 	MembersDirectoryTenantID            string `env:"APP_MEMBERS_DIRECTORY_TENANT_ID"`
 	MembersDirectoryAdministeredTenants string `env:"APP_MEMBERS_DIRECTORY_ADMINISTERED_TENANTS"`
 	MembersDirectoryClientID            string `env:"APP_MEMBERS_DIRECTORY_CLIENT_ID"`
