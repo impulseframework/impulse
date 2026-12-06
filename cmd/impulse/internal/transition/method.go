@@ -28,8 +28,9 @@ import (
 // changes. The persona method, the sign-in of the test environments, also gets its cast
 // (cast.json, the personas the deployment seeds and registers with the persona provider)
 // and the file that reads and seeds it (cast.go). An organization's identity provider
-// (oidc) is the same library method registered in every environment, under the name the
-// application gives the provider.
+// (oidc) is the same library method under the name the application gives the provider. A
+// Google, Microsoft or identity-provider method is registered only where its client ID is
+// set, so an environment whose deployment gives it no client never offers it.
 type Method struct {
 	// Auth is the name of the auth the method is added to.
 	Auth string
@@ -670,14 +671,19 @@ func callbackNote(spec *authpkg.Method) string {
 	}
 }
 
-// configuredNote qualifies a persona method's routes: the generated router mounts and
-// offers them only where the provider is configured (the issuer set), nowhere else.
+// configuredNote qualifies the routes of a method the Auth registers only where the
+// deployment configures it: the generated router mounts and offers them where the persona
+// provider is configured (the issuer set) or the registration has a client ID, nowhere
+// else.
 func configuredNote(spec *authpkg.Method) string {
-	if spec.Kind == app.MethodPersona {
+	switch spec.Kind {
+	case app.MethodPersona:
 		return ", where the provider is configured"
+	case app.MethodAzure, app.MethodGoogle, app.MethodOIDC:
+		return ", where the registration has a client ID"
+	default:
+		return ""
 	}
-
-	return ""
 }
 
 // Meaning explains the method and names the wiring left to do.
@@ -700,7 +706,9 @@ func (m *Method) Meaning() string {
 		} else {
 			b.WriteString("Role membership stays the application's: the directory proves who someone is and the application decides what they may do. ")
 		}
+		b.WriteString("The method is registered only where its client ID is set (an empty client ID leaves it unregistered, whatever its other settings hold), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. ")
 		fmt.Fprintf(&b, "The data level reads its settings from the environment under the registration's variables (%s), the convention bedrock supplies them under per environment, and the Procfile builds with the session library's `skipAuth` tag, which simulates the directory in development: a sign-in through this registration is `APP_%s_USERNAME`, or `APP_USERNAME` when that is unset. ", strings.Join(methodVariables(m.Auth, spec), ", "), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
+		b.WriteString("The environment template sets a placeholder client ID, since the rule holds under the tag too. ")
 	}
 	b.WriteString("Every outlet bound to the auth declares the method on its `Auth` option, so the generated router mounts its routes and the methods route the login page renders from offers it; a person is one user whichever way they sign in, linked to the identity the directory verifies.\n\nLeft to wire:\n\n")
 	items := []string{
@@ -716,7 +724,7 @@ func (m *Method) Meaning() string {
 		)
 	case spec.Directory():
 		items = append(items,
-			fmt.Sprintf("Register it with %s and fill in %s in the environment template, with the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/%s/callback`); drop the `skipAuth` tag to sign in through the directory for real.", spec.Provider(), strings.Join(methodVariables(m.Auth, spec), ", "), spec.Name),
+			fmt.Sprintf("Register it with %s and fill in %s in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/%s/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.", spec.Provider(), strings.Join(methodVariables(m.Auth, spec), ", "), spec.Name),
 			fmt.Sprintf("Prove it under `-tags skipAuth` as the reference's `test/integration/portal_login_skipauth_test.go` does, setting `APP_%s_USERNAME` for the registration and following `user/%s/login` to the callback.", strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), spec.Name),
 		)
 		if spec.Authority == AuthorityDirectory {

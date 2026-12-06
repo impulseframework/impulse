@@ -1229,7 +1229,7 @@ func (au Auth) registrationNote() string {
 		return ""
 	}
 
-	return ", reading each directory method's settings from the environment under the registration's variables (`APP_<AUTH>_<REGISTRATION>_*`), the convention bedrock supplies them under per environment"
+	return ", reading each directory method's settings from the environment under the registration's variables (`APP_<AUTH>_<REGISTRATION>_*`), the convention bedrock supplies them under per environment, and registering a Google, Microsoft or identity-provider method only where its client ID is set, so an environment with no client for one has no button for it"
 }
 
 // identitiesNote says what the bootstrap does with development identities for the

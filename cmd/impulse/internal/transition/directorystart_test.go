@@ -307,6 +307,23 @@ func TestDirectoryStart_Command(t *testing.T) {
 	}
 }
 
+// TestDirectoryStart_Meaning_providersClients holds the brief of a start whose tenants
+// sign in through Google and Microsoft to saying that a provider is registered with
+// before the application deploys to an environment whose people sign in through it, and
+// that an environment with no client for a method has no button for it.
+func TestDirectoryStart_Meaning_providersClients(t *testing.T) {
+	t.Parallel()
+
+	start := byDirectoryStart("members")
+	meaning := start.Meaning()
+	if want := "Before the application deploys to an environment whose people sign in through Google or Microsoft it is registered with that provider, since each method needs its own client id and secret there; an environment with no client for a method has no button for it. "; !strings.Contains(meaning, want) {
+		t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
+	}
+	if never := "it is registered with both providers"; strings.Contains(meaning, never) {
+		t.Errorf("Meaning() carries %q:\n%s", never, meaning)
+	}
+}
+
 // TestDirectoryStart_Meaning_mailbox holds the brief of a Directory roles start to saying
 // that the environment needs its mailbox: a deployed environment does not start without
 // one. Such an application invites nobody, and it still mails the sign-in code: to every

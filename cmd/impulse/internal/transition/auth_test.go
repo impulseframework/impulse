@@ -288,12 +288,12 @@ func TestAuthMeaning(t *testing.T) {
 				"The password method's sign-up routes (`user/sign-up`, `/open`, `/complete`) are served whenever the auth has the method, and answer 404 while it is invite only",
 				"and every test configurer that builds that App answers the new accessors (the did lines say what was written, and the skipped lines what an App that is not the base's still needs). In the sites layout the App is the one of the outlet's site, and no other site is touched. The default outlet's session surface is the App's embedded `*<auth>.Handlers`: where the outlet is the only one of its program that declares an auth and the program generated no management before (a site `impulse add site` laid in), the command points the embedded handlers, the App's permission engine and its identity client at the partners auth; anywhere else it stays yours to change.",
 			},
-			never: []string{".InvitedUsers()", ".OpenSignUp()", "--accounts", "@tenant(creation"},
+			never: []string{".InvitedUsers()", ".OpenSignUp()", "--accounts", "@tenant(creation", "only where its client ID is set"},
 		},
 		{
 			name:  "a directory auth admitting members of the directory",
 			auth:  Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityDirectory}}, Outlet: "portal"},
-			wants: []string{`generation.AzureMethod("directory").SyncsRoles())`, "(`azure.SignIn`), role membership the directory's", "its declaration chains `.SyncsRoles()` (the method file's `RoleSync`)"},
+			wants: []string{`generation.AzureMethod("directory").SyncsRoles())`, "(`azure.SignIn`), role membership the directory's", "its declaration chains `.SyncsRoles()` (the method file's `RoleSync`)", "The data level now constructs it beside the other auths, reading each directory method's settings from the environment under the registration's variables (`APP_<AUTH>_<REGISTRATION>_*`), the convention bedrock supplies them under per environment, and registering a Google, Microsoft or identity-provider method only where its client ID is set, so an environment with no client for one has no button for it.\n"},
 			// The directory decides who the auth's people are: nobody opens its method.
 			never: []string{"Decide who may open a sign-in method to sign-up", ".InvitedUsers()"},
 		},

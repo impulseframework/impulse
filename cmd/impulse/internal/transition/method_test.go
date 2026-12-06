@@ -103,7 +103,7 @@ func TestMethodApply(t *testing.T) {
 			wantDid: []string{
 				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, its handlers (WorkspaceLogin and the rest), and registerWorkspace, which registers it on the Auth",
 				"pkg/auth/staff/staff.go: Handlers holds the workspace method (workspace *google.Method), New registers it (registerWorkspace), and Settings carries its WorkspaceSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in with an account of the organization's Google Workspace",
-				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it`,
+				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it, where the registration has a client ID`,
 				"Procfile: 2 go run command(s) build with -tags skipAuth, so the staff auth's directory is simulated in development",
 				"ran go generate ./..., so the router mounts the method's routes and the login page offers it",
 			},
@@ -137,7 +137,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}},
 			wantDid: []string{
 				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, its handlers (WorkspaceLogin and the rest), and registerWorkspace, which registers it on the Auth",
-				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it`,
+				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it, where the registration has a client ID`,
 			},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
@@ -161,7 +161,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "sign-up", Slot: authpkg.SlotAny, Authority: AuthorityApplication}},
 			wantDid: []string{
 				"pkg/auth/staff/sign-up.go: the sign-up method (google, any Google account, role membership the application's): its registration constant, its settings, its handlers (SignUpLogin and the rest), and registerSignUp, which registers it on the Auth",
-				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("sign-up") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/sign-up/login and the callback and the methods route offers it`,
+				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("sign-up") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/sign-up/login and the callback and the methods route offers it, where the registration has a client ID`,
 			},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
@@ -198,7 +198,7 @@ func TestMethodApply(t *testing.T) {
 			wantDid: []string{
 				"pkg/auth/staff/directory.go: the directory method (azure, one tenant, role membership the application's): its registration constant, its settings, its handlers (DirectoryLogin and the rest), and registerDirectory, which registers it on the Auth",
 				"pkg/config/data.go: dataConfig reads the staff auth's directory registration from APP_STAFF_DIRECTORY_TENANT_ID, APP_STAFF_DIRECTORY_ADMINISTERED_TENANTS, APP_STAFF_DIRECTORY_CLIENT_ID, APP_STAFF_DIRECTORY_CLIENT_SECRET, APP_STAFF_DIRECTORY_REDIRECT_URL, and the staff.Settings literal in NewDataConfiguration (an application composed before the staffSettings method) passes them",
-				`cmd/generate/resourcegenerator/main.go: generation.AzureMethod("directory") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/directory/login, the callback and the front-channel logout and the methods route offers it`,
+				`cmd/generate/resourcegenerator/main.go: generation.AzureMethod("directory") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/directory/login, the callback and the front-channel logout and the methods route offers it, where the registration has a client ID`,
 			},
 			wantSkipped: []string{
 				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
@@ -270,7 +270,7 @@ func TestMethodApply(t *testing.T) {
 				"pkg/auth/staff/okta.go: the okta method (oidc, one organization's identity provider, role membership the application's): its registration constant, its settings, its handlers (OktaLogin and the rest), and registerOkta, which registers it on the Auth",
 				"pkg/auth/staff/staff.go: Handlers holds the okta method (okta *oidc.Method), New registers it (registerOkta), and Settings carries its OktaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in through the organization's own identity provider",
 				"pkg/config/data.go: dataConfig reads the staff auth's okta registration from APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL, and dataConfig.staffSettings passes them",
-				`cmd/generate/resourcegenerator/main.go: generation.OIDCMethod("okta") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/okta/login and the callback and the methods route offers it`,
+				`cmd/generate/resourcegenerator/main.go: generation.OIDCMethod("okta") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/okta/login and the callback and the methods route offers it, where the registration has a client ID`,
 				// No words were given: the brief says what people read and names the file
 				// where the provider's own name goes.
 				`cmd/generate/resourcegenerator/main.go: people read the okta method as "Okta", words made from its registration name, on the login page's button (Sign in with Okta) and in the lists of a person's ways to sign in; to show the provider's own name, chain .Labeled("<words>") on the declaration (generation.OIDCMethod("okta").Labeled("Lakeside ID")) and run go generate ./...`,
@@ -329,7 +329,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodOIDC, Name: "company-sso", Authority: AuthorityApplication, Label: "Lakeside ID"}},
 			extra:  map[string]string{"pkg/config/data.go": authConfigSettings},
 			wantDid: []string{
-				`cmd/generate/resourcegenerator/main.go: generation.OIDCMethod("company-sso").Labeled("Lakeside ID") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/company-sso/login and the callback and the methods route offers it`,
+				`cmd/generate/resourcegenerator/main.go: generation.OIDCMethod("company-sso").Labeled("Lakeside ID") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/company-sso/login and the callback and the methods route offers it, where the registration has a client ID`,
 				`cmd/generate/resourcegenerator/main.go: people read the company-sso method as "Lakeside ID", on the login page's button (Sign in with Lakeside ID) and in the lists of a person's ways to sign in; the words are the declaration's .Labeled("Lakeside ID"), so change them there and run go generate ./...`,
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -621,10 +621,33 @@ func containsLine(lines []string, want string) bool {
 	return false
 }
 
+// Test_configuredNote holds the ending of the line that says where the generated router
+// offers a method: the persona method where its provider is configured, a Google,
+// Microsoft or identity-provider method where the registration has a client ID, and the
+// password method everywhere, with no ending.
+func Test_configuredNote(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		kind string
+		want string
+	}{
+		{kind: app.MethodPassword},
+		{kind: app.MethodPersona, want: ", where the provider is configured"},
+		{kind: app.MethodGoogle, want: ", where the registration has a client ID"},
+		{kind: app.MethodAzure, want: ", where the registration has a client ID"},
+		{kind: app.MethodOIDC, want: ", where the registration has a client ID"},
+	} {
+		if got := configuredNote(&authpkg.Method{Kind: tt.kind}); got != tt.want {
+			t.Errorf("configuredNote(%s) = %q, want %q", tt.kind, got, tt.want)
+		}
+	}
+}
+
 // TestMethodMeaningIdentityProvider holds the brief of an organization's identity provider
-// to what the method is: one provider named in the registration's settings, registered in
-// every environment, and, where its token names the roles, the claim the provider has to
-// send.
+// to what the method is: one provider named in the registration's settings, registered
+// where its client ID is set, and, where its token names the roles, the claim the provider
+// has to send.
 func TestMethodMeaningIdentityProvider(t *testing.T) {
 	t.Parallel()
 
@@ -643,6 +666,10 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 				"Role membership stays the application's",
 				"APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL",
 				"Register it with the identity provider",
+				"Role membership stays the application's: the directory proves who someone is and the application decides what they may do. The method is registered only where its client ID is set (an empty client ID leaves it unregistered, whatever its other settings hold), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. The data level reads its settings",
+				"or `APP_USERNAME` when that is unset. The environment template sets a placeholder client ID, since the rule holds under the tag too. Every outlet bound to the auth",
+				"1. Look at the login page.",
+				"2. Register it with the identity provider and fill in APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/okta/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.\n",
 				"Decide who may open a sign-in method to sign-up. Every method of the staff auth starts invite only",
 				"A newcomer needs an invitation until an administrator opens the method to sign-up",
 				// No words were given, so the brief says what people read and where the
