@@ -1370,7 +1370,7 @@ type directiveLine struct {
 
 // runs reports whether the directive is "go run ./<dir>".
 func (d directiveLine) runs(dir string) bool {
-	return len(d.words) == 3 && d.words[0] == "go" && d.words[1] == "run" && d.words[2] == "./"+dir
+	return len(d.words) == 3 && goRunAt(d.words, 0) && d.words[2] == "./"+dir
 }
 
 // goGenerateLines reads a Go file's go:generate directives from the comments its parse
@@ -2516,8 +2516,8 @@ func (p *siteProcesses) serveRight(line string) bool {
 	}
 	words := lines.CommandWords(entries[0].Command)
 	target := ""
-	for i := 0; i+1 < len(words); i++ {
-		if words[i] != "go" || words[i+1] != "run" {
+	for i := range words {
+		if !goRunAt(words, i) {
 			continue
 		}
 		j := i + 2

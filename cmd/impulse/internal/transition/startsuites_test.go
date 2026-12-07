@@ -564,7 +564,7 @@ func TestDirectoryStart_Apply_menuSpec(t *testing.T) {
 		}
 	})
 
-	t.Run("a test that names a page some other way is left as it is, and named with what to do", func(t *testing.T) {
+	t.Run("a test that names a page some other way is left as it is, and taking the page out handed", func(t *testing.T) {
 		t.Parallel()
 
 		start := directoryRolesStart(app.MethodGoogle, "fleet.example")
@@ -577,11 +577,13 @@ func TestDirectoryStart_Apply_menuSpec(t *testing.T) {
 		if got := read(t, a, menuSpec); got != own {
 			t.Errorf("%s was changed, and it does not list the pages as the base's does:\n%s", menuSpec, got)
 		}
-		if got := leftLine(ch, menuSpec+" names the Break glass page, which the application's routes do not carry", "take the page out of the ones the test expects"); len(got) != 1 {
-			t.Errorf("the change does not leave the author the page the test still names: %q", ch.Left)
+		want := []Handed{{File: menuSpec, What: "names the Break glass page, which the application's routes do not carry (where a person takes a role for a set time, and the directory gives every role): take the page out of the ones the test expects"}}
+		specHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != menuSpec })
+		if diff := cmp.Diff(want, specHanded); diff != "" {
+			t.Errorf("the menu file's test's handed edits mismatch (-want +got):\n%s", diff)
 		}
-		if got := leftLine(ch, menuSpec+" names the Sign-in page"); len(got) != 0 {
-			t.Errorf("the change names a page the application's routes carry: %q", got)
+		if got := leftLine(ch, menuSpec); len(got) != 0 {
+			t.Errorf("the change leaves the menu file's test among its lines beside the handed edit: %q", got)
 		}
 		if got := linesWith(ch.Did, menuSpec+": ", nil); len(got) != 0 {
 			t.Errorf("the change says it changed the menu file's test: %q", got)
@@ -599,6 +601,9 @@ func TestDirectoryStart_Apply_menuSpec(t *testing.T) {
 		})
 		if got := append(linesWith(ch.Did, menuSpec, nil), leftLine(ch, menuSpec)...); len(got) != 0 {
 			t.Errorf("the change speaks of a menu file's test the application does not have: %q", got)
+		}
+		if slices.ContainsFunc(ch.Handed, func(h Handed) bool { return h.File == menuSpec }) {
+			t.Errorf("the change hands an edit of a menu file's test the application does not have: %+v", ch.Handed)
 		}
 	})
 }

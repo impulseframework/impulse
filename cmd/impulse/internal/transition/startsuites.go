@@ -259,8 +259,8 @@ var directoryRolesAbsentPages = []absentPage{
 // menu file's test, where the test names each on a line of its own as the base's does.
 // The test pins the pages the routes carry and no menu places, and it runs in the
 // application's browser tests, so the base's list would fail there as the application
-// was made. A test that names such a page some other way is left as it is, and the
-// change lists it among what is left to the author. A test that names none of them, and
+// was made. A test that names such a page some other way is left as it is, and taking the
+// page out is handed to the agent. A test that names none of them, and
 // an application with no such test, are left without a word.
 func (d *DirectoryStart) editMenuSpec(a *app.App, ch *Change) error {
 	if !d.syncsRoles() {
@@ -283,7 +283,7 @@ func (d *DirectoryStart) editMenuSpec(a *app.App, ch *Change) error {
 		line := regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(quoted) + `,\n`)
 		edited := line.ReplaceAllString(text, "")
 		if strings.Contains(edited, quoted) {
-			ch.Left = append(ch.Left, fmt.Sprintf("%s names the %s page, which the application's routes do not carry (%s): take the page out of the ones the test expects", menuSpec, page.label, page.why))
+			ch.handf(menuSpec, "", "names the %s page, which the application's routes do not carry (%s): take the page out of the ones the test expects", page.label, page.why)
 
 			continue
 		}
