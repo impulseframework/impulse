@@ -670,8 +670,9 @@ const unionAnchor = "router.Collection()"
 // sites' router collections, with one element per site.
 const unionNeedle = "access.UnionCollection("
 
-// secretRetirementNeedle is the call the deployment retires a version of the application
-// secret through, handed the secret holders of every resources package by name.
+// secretRetirementNeedle is the call an application made before the library's migrate
+// command retires a version of the application secret through, handed the secret holders
+// of every resources package by name.
 const secretRetirementNeedle = "RetireSecretVersion("
 
 // The packages the generated Collection() needs: the engine's collection type and the
@@ -1005,6 +1006,15 @@ func findFileCalling(a *app.App, needle string) (rel string, data []byte, mode o
 // findFileCallingOutside is findFileCalling over the files that do not lie under the
 // root-relative directory dir; an empty dir leaves none out.
 func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []byte, mode os.FileMode, err error) {
+	return goFileWhere(a, dir, func(_ string, data []byte) (bool, error) {
+		return strings.Contains(string(data), needle), nil
+	})
+}
+
+// goFileWhere finds the first Go file of the application, neither a test nor generated
+// nor under the root-relative directory dir (an empty dir leaves none out), that match
+// takes, with its contents and mode.
+func goFileWhere(a *app.App, dir string, match func(rel string, data []byte) (bool, error)) (rel string, data []byte, mode os.FileMode, err error) {
 	for _, f := range a.GoFiles() {
 		if strings.HasSuffix(f, "_test.go") || strings.HasPrefix(path.Base(f), "zz_gen_") {
 			continue
@@ -1019,7 +1029,11 @@ func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []
 		if err != nil {
 			return "", nil, 0, err
 		}
-		if strings.Contains(string(d), needle) {
+		matched, err := match(f, d)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		if matched {
 			return f, d, m, nil
 		}
 	}
@@ -1028,144 +1042,93 @@ func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []
 }
 
 // handSecretHolders hands the retirement of a secret version the secret holders of the
-// resources package in dir: the element <name>.SecretHolders() joins the call, where name
-// is how the file imports the package, or the given name, under which the import is added
-// when the file has none. The call is edited in the shapes the base writes alone; in any
-// other, the file is left and a skipped line says what to add. An application that retires
-// no version is left to impulse check, which says what that means.
+// resources package in dir: <name>.SecretHolders() joins the SecretHolders of the Command
+// the application declares its migrate command with, where name is how the file imports
+// the package, or the given name, under which the import is added when the file has none.
+// The value is edited on the file's syntax tree, in the shapes the base writes alone; in
+// any other, the file is left and a skipped line says what to add. An application made
+// before the library's migrate command, which retires a version itself, is left with a
+// skipped line too; one that retires no version is left to impulse check, which says what
+// that means.
 func (Site) handSecretHolders(a *app.App, dir, name string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, secretRetirementNeedle)
+	command, mode, err := commandHoldersFile(a)
 	if err != nil {
 		return err
 	}
-	if rel == "" {
-		return nil
-	}
-	text := string(data)
-	r, ok, err := readSecretRetirement(rel, text)
-	if err != nil {
-		return err
-	}
-	importPath := a.GoMod.Module.Mod.Path + "/" + dir
-	imported, isImported := r.imports[importPath]
-	if isImported {
-		name = imported
-	}
-	if !ok || !strings.Contains(text, "import (\n") {
-		ch.skipf("%s: resource.RetireSecretVersion is not handed its holders as the base writes the call (one package's SecretHolders()..., or several joined by slices.Concat), so %s was not added; hand the call %s.SecretHolders() too, which impulse check holds it to (secret-holders)", rel, dir, name)
+	if command == nil {
+		rel, err := retiringFile(a)
+		if err != nil {
+			return err
+		}
+		if rel != "" {
+			ch.skipf("%s: the application retires a secret version itself (resource.RetireSecretVersion) and declares no deployment.Command, so %s was not added; hand the call %s.SecretHolders() too, which impulse check holds it to (secret-holders)", rel, dir, name)
+		}
 
 		return nil
 	}
+	rel := command.rel
+	importPath := a.GoMod.Module.Mod.Path + "/" + dir
+	if imported := importedAs(command.file, importPath); imported != "" {
+		name = imported
+	}
 	element := name + ".SecretHolders()"
-	if slices.Contains(r.elements, element) {
+	edited, ok, err := command.joinHolders(element)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		ch.skipf("%s: the command's SecretHolders is not written as the base writes it (one package's SecretHolders(), or several joined by slices.Concat), so %s was not added; join %s.SecretHolders() to it, which impulse check holds it to (secret-holders)", rel, dir, name)
+
 		return nil
 	}
-	if r.joined {
-		arguments := strings.TrimSuffix(strings.TrimSpace(text[r.concatOpen:r.concatClose]), ",")
-		if arguments != "" {
-			arguments += ", "
-		}
-		text = text[:r.concatOpen] + arguments + element + text[r.concatClose:]
-	} else {
-		slicesName := r.slices
-		if slicesName == "" {
-			slicesName = "slices"
-		}
-		text = text[:r.argStart] + slicesName + ".Concat(" + text[r.argStart:r.argEnd] + ", " + element + ")" + text[r.argEnd:]
-		if r.slices == "" {
-			text, _ = ensureImport(text, "slices")
-		}
+	if edited == nil {
+		return nil
 	}
-	if !isImported {
-		spec := strconv.Quote(importPath)
-		if name != path.Base(importPath) {
-			spec = name + " " + spec
-		}
-		text = addModuleImport(text, a.GoMod.Module.Mod.Path, spec)
+	alias := ""
+	if name != importName(&ast.ImportSpec{}, importPath) {
+		alias = name
 	}
-	formatted, err := format.Source([]byte(text))
-	if err != nil {
-		return errors.Wrap(err, "format.Source()")
+	if edited, err = app.AddNamedImport(rel, edited, alias, importPath); err != nil {
+		return err
 	}
-	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: the retirement of a secret version reads the %s package too (%s joins the call), so a secret a resource of that package comes to store is written again when a version is retired", rel, dir, element)
+	ch.didf("%s: the retirement of a secret version reads the %s package too (%s joins the command's SecretHolders), so a secret a resource of that package comes to store is written again when a version is retired", rel, dir, element)
 
 	return nil
 }
 
-// secretRetirement is where a file's first resource.RetireSecretVersion call is handed its
-// secret holders, in a shape the tool edits: one package's SecretHolders()..., or several
-// joined by slices.Concat(...)....
-type secretRetirement struct {
-	// imports are the file's imports by path, each with the name the file refers to it by.
-	imports map[string]string
-	// slices is the name the file refers to the slices package by, empty when it does not
-	// import it.
-	slices string
-	// argStart and argEnd are the offsets of the holders argument, its ellipsis left out.
-	argStart, argEnd int
-	// joined reports the slices.Concat shape, whose arguments lie between the offsets
-	// concatOpen and concatClose.
-	joined                  bool
-	concatOpen, concatClose int
-	// elements are the source text of the packages' holders the argument names.
-	elements []string
-}
-
-// readSecretRetirement reads the file's first resource.RetireSecretVersion call; ok is
-// false when there is none or its holders are not in a shape the tool edits.
-func readSecretRetirement(rel, text string) (r secretRetirement, ok bool, err error) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, text, parser.SkipObjectResolution)
-	if err != nil {
-		return secretRetirement{}, false, errors.Wrap(err, "parser.ParseFile()")
-	}
-	r.imports = map[string]string{}
-	for _, spec := range f.Imports {
-		importPath, err := strconv.Unquote(spec.Path.Value)
+// retiringFile is the first Go file of the application, neither a test nor generated, that
+// calls resource.RetireSecretVersion itself, as the migrate command of an application made
+// before the library's did; empty where none does.
+func retiringFile(a *app.App) (string, error) {
+	rel, _, _, err := goFileWhere(a, "", func(rel string, data []byte) (bool, error) {
+		if !strings.Contains(string(data), secretRetirementNeedle) {
+			return false, nil
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, rel, data, parser.SkipObjectResolution)
 		if err != nil {
-			continue
+			return false, errors.Wrap(err, "parser.ParseFile()")
 		}
-		r.imports[importPath] = importName(spec, importPath)
-	}
-	r.slices = r.imports["slices"]
-	resourceName := r.imports[resourceImport]
-	if resourceName == "" {
-		return r, false, nil
-	}
-	var call *ast.CallExpr
-	ast.Inspect(f, func(n ast.Node) bool {
-		if c, isCall := n.(*ast.CallExpr); isCall && call == nil && isSelector(c.Fun, resourceName, strings.TrimSuffix(secretRetirementNeedle, "(")) {
-			call = c
+		resourceName := importedAs(f, resourceImport)
+		if resourceName == "" {
+			return false, nil
 		}
+		found := false
+		ast.Inspect(f, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok && isSelector(call.Fun, resourceName, strings.TrimSuffix(secretRetirementNeedle, "(")) {
+				found = true
+			}
 
-		return call == nil
+			return !found
+		})
+
+		return found, nil
 	})
-	if call == nil || !call.Ellipsis.IsValid() || len(call.Args) == 0 {
-		return r, false, nil
-	}
-	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
-	last, isCall := call.Args[len(call.Args)-1].(*ast.CallExpr)
-	if !isCall {
-		return r, false, nil
-	}
-	r.argStart, r.argEnd = offset(last.Pos()), offset(last.End())
-	switch {
-	case len(last.Args) == 0 && isHoldersCall(last):
-		r.elements = []string{text[r.argStart:r.argEnd]}
-	case r.slices != "" && isSelector(last.Fun, r.slices, "Concat"):
-		r.joined = true
-		r.concatOpen, r.concatClose = offset(last.Lparen)+1, offset(last.Rparen)
-		for _, arg := range last.Args {
-			r.elements = append(r.elements, text[offset(arg.Pos()):offset(arg.End())])
-		}
-	default:
-		return r, false, nil
-	}
 
-	return r, true, nil
+	return rel, err
 }
 
 // isHoldersCall reports a call of an imported package's SecretHolders().
@@ -1179,24 +1142,10 @@ func isHoldersCall(call *ast.CallExpr) bool {
 	return ok
 }
 
-// addModuleImport adds the import spec to the file's first import block, after its last
-// import of a package of the module so that gofmt sorts it among them, or at the block's
-// top when the file imports none.
-func addModuleImport(text, modulePath, spec string) string {
-	all := regexp.MustCompile(`(?m)^\t(?:\w+ )?"`+regexp.QuoteMeta(modulePath)+`/[^"]*"\n`).FindAllStringIndex(text, -1)
-	at := strings.Index(text, "import (\n") + len("import (\n")
-	if all != nil {
-		at = all[len(all)-1][1]
-	}
-
-	return text[:at] + "\t" + spec + "\n" + text[at:]
-}
-
 // sharedGenerator lays in the shared resource package and its generator: it reads
 // pkg/sharedresources and emits its TypeScript into every site's browser application, and
 // the directive runs it after the sites'.
 func (s Site) sharedGenerator(a *app.App, ch *Change) error {
-	modulePath := a.GoMod.Module.Mod.Path
 	if err := writeNew(a, path.Join(sharedPackage, "sharedresources.go"), `// Package sharedresources holds what every site's browser application needs in the
 // same shape: the enumerations. The shared generator reads this package and emits its
 // TypeScript into each site's web application; no handlers or routes are generated
@@ -1265,7 +1214,7 @@ func newGenerator(ctx context.Context) (generation.Generator, error) {
 	if err := writeNew(a, path.Join(dir, "main.go"), fmt.Sprintf(runnerProgram, "the shared vocabulary")); err != nil {
 		return err
 	}
-	if err := writeNew(a, path.Join(dir, "warnings_test.go"), fmt.Sprintf(warningsTest, modulePath)); err != nil {
+	if err := writeNew(a, path.Join(dir, "warnings_test.go"), warningsTest); err != nil {
 		return err
 	}
 	file := path.Join(dir, "generator.go")
@@ -2119,61 +2068,22 @@ const runnerProgram = `// Package main is %s's generate program: it runs the res
 // flag) never prints; impulse audit runs every program that way.
 package main
 
-import (
-	"context"
-	"flag"
-	"fmt"
-	"log"
-	"os"
-
-	"github.com/go-playground/errors/v5"
-)
+import "github.com/impulseframework/impulse/generation"
 
 func main() {
-	audit := flag.Bool("audit", false, "print the audit pass's findings after the warnings")
-	flag.Parse()
-
-	if err := run(context.Background(), *audit); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func run(ctx context.Context, audit bool) error {
-	generator, err := newGenerator(ctx)
-	if err != nil {
-		return err
-	}
-	defer generator.Close()
-
-	if err := generator.Generate(); err != nil {
-		return errors.Wrap(err, "generation.Generator.Generate()")
-	}
-
-	for _, warning := range generator.Warnings() {
-		fmt.Fprintf(os.Stderr, "Warning: %%s\n", warning)
-	}
-	if audit {
-		for _, finding := range generator.Audit() {
-			fmt.Fprintf(os.Stderr, "Audit: %%s\n", finding)
-		}
-	}
-
-	return nil
+	generation.Main(newGenerator)
 }
 `
 
 // warningsTest pins the schema warnings a program raises, none to start, in the
-// skeletons' shape; %[1]s is the application's module path (the test takes the module's
-// generation lock, cmd/generate/internal/regen, before it regenerates).
+// skeletons' shape: the library's test of them (generationtest.Warnings), which takes
+// the module's generation lock before it regenerates.
 const warningsTest = `package main
 
 import (
-	"reflect"
 	"testing"
 
-	"github.com/impulseframework/impulse/generation"
-
-	"%[1]s/cmd/generate/internal/regen"
+	"github.com/impulseframework/impulse/generation/generationtest"
 )
 
 // TestSchemaWarnings pins the schema warnings the generator raises over this
@@ -2190,42 +2100,13 @@ import (
 // generated guards its changes (generation.SubjectPathWarning). And one is about what a
 // virtual resource's changes are published from: a @changedBy declaration that differs
 // from the tables its query reads (generation.ChangedByWarning). This test makes the
-// accepted set explicit, so a new one fails CI until it is either fixed as its line
-// says (add the index it names, carry the tenant key on the row, declare the table) or
-// accepted by adding its typed value to want, which records the acceptance in code.
-// Runs the generator in-process, so it regenerates the tree like go generate does.
-// Requires the Spanner emulator (podman/docker), like the rest of this module's tests.
+// accepted set explicit, so a new one fails CI until it is either fixed as its line says
+// (add the index it names, carry the tenant key on the row, declare the table) or
+// accepted by listing its typed value in the last argument, which records the acceptance
+// in code. Runs the generator in-process, so it regenerates the tree like go generate
+// does. Requires the Spanner emulator (podman/docker), like the rest of this module's
+// tests.
 func TestSchemaWarnings(t *testing.T) {
-	if testing.Short() {
-		t.Skip("generation requires the Spanner emulator")
-	}
-	// The generator rewrites the tree, as cmd/generate's test does from another test
-	// process: one generation at a time.
-	regen.Exclusive(t)
-
-	generator, err := newGenerator(t.Context())
-	if err != nil {
-		t.Fatalf("newGenerator() error = %%v", err)
-	}
-	defer generator.Close()
-
-	if err := generator.Generate(); err != nil {
-		t.Fatalf("Generate() error = %%v", err)
-	}
-
-	var want []generation.Warning
-	got := generator.Warnings()
-	if len(want) == 0 && len(got) == 0 {
-		return
-	}
-	if !reflect.DeepEqual(want, got) {
-		t.Errorf("Warnings() = %%d, want %%d:", len(got), len(want))
-		for _, w := range got {
-			// The line, and the value to pin it with: the typed value carries fields the
-			// line leaves out.
-			t.Logf("got:  %%s\n      %%#v", w, w)
-		}
-		t.Logf("want: %%v", want)
-	}
+	generationtest.Warnings(t, newGenerator, nil)
 }
 `

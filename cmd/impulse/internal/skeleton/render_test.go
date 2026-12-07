@@ -222,7 +222,7 @@ func TestRenderAuth(t *testing.T) {
 		".envrc.template":              "# export APP_MEMBERS_ADMINISTRATOR=",
 		"pkg/auth/members/foothold.go": "const AdministratorVariable = \"APP_MEMBERS_ADMINISTRATOR\"",
 		"pkg/auth/members/roles.json":  "{\n  \"auth\": \"members\",\n  \"roles\": {",
-		"pkg/deploy/deploy.go":         "email: data.MembersAdministrator(), invite: data.Members().InviteAdministrator, reinvite: data.Members().ReinviteAdministrator",
+		"pkg/deploy/deploy.go":         "Email: data.MembersAdministrator(), Invite: data.Members().InviteAdministrator, Reinvite: data.Members().ReinviteAdministrator",
 	} {
 		data, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil {

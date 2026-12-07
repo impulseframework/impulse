@@ -10,6 +10,7 @@ import (
 	"cloud.google.com/go/civil"
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
@@ -44,7 +45,7 @@ func TestLogbook_sectorDelete(t *testing.T) {
 	if err := crewManager.AddUserRoles(ctx, global, governorUser, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 
@@ -54,7 +55,7 @@ func TestLogbook_sectorDelete(t *testing.T) {
 
 		id := s.seedCrewAccount(ctx, t, username, nil).String()
 		for _, sector := range sectors {
-			status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+id+`","role":"Cadet","domain":"`+sector+`"}`))
+			status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+id+`","role":"Cadet","domain":"`+sector+`"}`))
 			assertStatus(t, status, http.StatusNoContent, body)
 		}
 
@@ -78,7 +79,7 @@ func TestLogbook_sectorDelete(t *testing.T) {
 	}
 
 	setSectorDisabled(ctx, t, hq, kiln, true)
-	status, body := hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`"}]`))
+	status, body := hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`"}]`))
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
 	const counted = "Delete this sector and everything under it: 2 logbook entries, 2 accounts, 3 roles held. This can't be undone."
 	if got := refusalMessage(t, body); got != counted {
@@ -88,7 +89,7 @@ func TestLogbook_sectorDelete(t *testing.T) {
 		t.Errorf("the stoker has %d logbook entries after the question, want 2", n)
 	}
 
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
 	assertStatus(t, status, http.StatusOK, body)
 
 	if crewAccountExists(t, s.db, stokerID) {

@@ -5,12 +5,8 @@
 package app
 
 import (
-	"context"
 	"net/http"
-	"strings"
 
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/go-playground/errors/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
@@ -20,32 +16,8 @@ import (
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
+	"github.com/impulseframework/impulse/resource/server"
 )
-
-const (
-	hstsPolicy          = "max-age=31536000; includeSubDomains"
-	referrerPolicy      = "no-referrer"
-	xContentTypeOptions = "nosniff"
-	xFrameOptions       = "DENY"
-)
-
-// cspPolicy writes the content security policy: the console's own assets alone (the
-// Roboto and Material Icons faces come with the bundle, from @impulseframework/resource-angular,
-// so no font host is named: the service worker fetches the page's requests under the
-// policy delivered with its own script, where a third-party font host would fail);
-// connections to the application itself and to the origins the live change feed is
-// reached at (the Firestore emulator in development, Firebase's hosts in production),
-// since the browser's feed connects to them directly rather than through the API; and no page may frame the application
-// (frame-ancestors 'none'; X-Frame-Options DENY says the same to browsers that predate
-// it), so its pages cannot be overlaid or clickjacked.
-func cspPolicy(liveOrigins []string) string {
-	connect := strings.Join(append([]string{"'self'"}, liveOrigins...), " ")
-
-	return "default-src 'self'; worker-src 'self'; connect-src " + connect + "; " +
-		"style-src 'self' 'unsafe-inline'; " +
-		"font-src 'self' data:; img-src 'self' data:; " +
-		"frame-ancestors 'none'"
-}
 
 // Configurer carries the dependencies for an App: the database client, the permission
 // engine the handlers check against, the tenant roster, the session manager, the request
@@ -106,19 +78,18 @@ type Configurer interface {
 // router: whoever serves it composes one at the edge (main composes router.New, test
 // suites compose router.NewTestRouter).
 type App struct {
+	// Core answers what the generated router and handlers ask of every App and no
+	// application decides (resource/server): the request log, the release and the
+	// environment, the security and caching headers, compression, the validator, the
+	// resource client, the cursor key, the live service and the feature flags.
+	*server.Core
 	access access.Controller
 	*staff.Handlers
 	// staffIdentity is the staff auth's identity client, which the generated handlers of
 	// pkg/identity read through StaffIdentity.
-	staffIdentity  *staffidentity.Client
-	resourceClient resource.Client
-	cursorKey      *resource.CursorKey
-	tenants        *resource.TenantRoster
-	declarations   resource.TenantDeclarations
-	validate       *validator.Validate
-	logExporter    logger.Exporter
-	version        string
-	environment    string
+	staffIdentity *staffidentity.Client
+	tenants       *resource.TenantRoster
+	declarations  resource.TenantDeclarations
 	// collection is the generated permission collection, built once: the session
 	// permissions read each action's classes off it, so the mask of an impersonated
 	// session can refuse a class of actions (resource.Masked).
@@ -127,40 +98,27 @@ type App struct {
 	// browser app holds the deep-link rewrite, the prefix strip, and the two cache classes a
 	// service worker needs (hashed files immutable, everything else revalidated).
 	console *resource.BrowserApp
-	live    live.Service
-	// features is the application's copy of its feature flags, read through the
-	// configuration's database client when the App is built; featuresErr is why it
-	// could not be, which Start reports.
-	features    *resource.FeatureSet
-	featuresErr error
-	csp         string
 }
 
 // New constructs an App from its dependencies.
 func New(cfg Configurer) *App {
 	a := &App{
-		access:         cfg.Access(),
-		resourceClient: cfg.ResourceClient(),
-		staffIdentity:  cfg.StaffIdentity(),
-		cursorKey:      cfg.CursorKey(),
-		tenants:        cfg.TenantRoster(),
-		declarations:   cfg.TenantDeclarations(),
-		validate:       cfg.Validator(),
-		logExporter:    cfg.LogExporter(),
-		version:        cfg.AppVersion(),
-		environment:    cfg.Environment(),
-		collection:     router.Collection(),
-		console:        resource.NewBrowserApp(cfg.ConsoleDist(), "/"),
-		live:           cfg.Live(),
-		csp:            cspPolicy(cfg.LiveOrigins()),
-	}
-	// The feature flags: the application's copy of the FeatureFlags table, read as the
-	// App is built so the generated handlers answer from it at once; Start keeps it
-	// current. A copy that could not be read leaves every gated target off (the set is
-	// nil, which fails closed) until Start reports the failure.
-	a.features, a.featuresErr = resource.LoadFeatures(context.Background(), a.resourceClient)
-	if a.featuresErr != nil {
-		a.features = nil
+		Core: server.NewCore(&server.CoreSettings{
+			ResourceClient: cfg.ResourceClient(),
+			CursorKey:      cfg.CursorKey(),
+			Validator:      cfg.Validator(),
+			Live:           cfg.Live(),
+			LogExporter:    cfg.LogExporter(),
+			Version:        cfg.AppVersion(),
+			Environment:    cfg.Environment(),
+			ConnectSources: cfg.LiveOrigins(),
+		}),
+		access:        cfg.Access(),
+		staffIdentity: cfg.StaffIdentity(),
+		tenants:       cfg.TenantRoster(),
+		declarations:  cfg.TenantDeclarations(),
+		collection:    router.Collection(),
+		console:       resource.NewBrowserApp(cfg.ConsoleDist(), "/"),
 	}
 	// The authorization suites bind no auth: they compose the API surface through the
 	// test router, and nothing on that path touches the session.
@@ -169,55 +127,6 @@ func New(cfg Configurer) *App {
 	}
 
 	return a
-}
-
-// LogExporter is where the request log goes; the generated router builds the request
-// logger from it.
-func (a *App) LogExporter() logger.Exporter {
-	return a.logExporter
-}
-
-// ServerVersion is the release this server was built from, the configuration's
-// APP_VERSION: what the generated router's session outlets check the console's
-// X-Api-Version against. A development build reports dev, which checks nothing.
-func (a *App) ServerVersion() string {
-	return a.version
-}
-
-// ServerEnvironment is the name of the environment this server runs in, the
-// configuration's APP_ENVIRONMENT: what the generated router names on every answer
-// (X-Environment) and the About pop-up shows. Production is told none and reports none.
-func (a *App) ServerEnvironment() string {
-	return a.environment
-}
-
-// SecurityHeaders is a middleware that sets security-related headers on the response.
-func (a *App) SecurityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", a.csp)
-		w.Header().Set("Strict-Transport-Security", hstsPolicy)
-		w.Header().Set("Referrer-Policy", referrerPolicy)
-		w.Header().Set("X-Content-Type-Options", xContentTypeOptions)
-		w.Header().Set("X-Frame-Options", xFrameOptions)
-
-		next.ServeHTTP(w, r)
-	})
-}
-
-// NoCaching is a middleware that sets headers to prevent caching of the response.
-func (a *App) NoCaching(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-		w.Header().Set("Pragma", "no-cache") // For HTTP/1.0 backward compatibility
-		w.Header().Set("Expires", "0")       // For proxies
-
-		next.ServeHTTP(w, r)
-	})
-}
-
-// CompressionMiddleware returns a middleware that compresses http responses.
-func (a *App) CompressionMiddleware() func(http.Handler) http.Handler {
-	return middleware.Compress(5)
 }
 
 // DeepLink rewrites the console's Angular routes to its entry document so bookmarked
@@ -269,54 +178,4 @@ func (a *App) TenantAdministratorRoles() []accesstypes.Role {
 	_, everyDomain := staff.AdministratorRoles()
 
 	return everyDomain
-}
-
-// Validator returns the request validator the generated decoder constructors draw on.
-func (a *App) Validator() resource.ValidatorFunc {
-	return a.validate
-}
-
-// ResourceClient returns the database client used by the resource layer.
-func (a *App) ResourceClient() resource.Client {
-	return a.resourceClient
-}
-
-// CursorKey returns the key that seals the cursors the generated list handlers issue.
-func (a *App) CursorKey() *resource.CursorKey {
-	return a.cursorKey
-}
-
-// LiveService is the live service the generated handlers draw on (resource/live): the
-// list and read handlers register a subscribing request's interest in it before the
-// query, the mutations publish their committed rows through it, and the generated live
-// routes renew, unsubscribe and mint the browser's identity against it. Every
-// application wires one; the generated handlers assume it.
-func (a *App) LiveService() live.Service {
-	return a.live
-}
-
-// Start begins the App's background work and ends it when ctx does: the feature flags
-// are followed, so a flip on any instance (signaled through the live service's signals
-// document, the features kind) or the library's five-minute backstop reread brings
-// this instance's copy current. A copy that could not be read when the App was
-// built is reported here, as the start-up failure it is: the schema is behind the
-// release.
-func (a *App) Start(ctx context.Context) error {
-	if a.featuresErr != nil {
-		return errors.Wrap(a.featuresErr, "resource.LoadFeatures()")
-	}
-	if err := a.features.Follow(ctx, a.live); err != nil {
-		return errors.Wrap(err, "resource.FeatureSet.Follow()")
-	}
-
-	return nil
-}
-
-// FeatureSet is the application's copy of its feature flags: the generated route
-// registration answers a gated route 404 while its flag is off, the generated decoders
-// answer a gated field as unknown, the permission digest leaves gated targets out, and
-// the generated features route lists what is on. The copy is read when the App is
-// built and kept current by Start.
-func (a *App) FeatureSet() *resource.FeatureSet {
-	return a.features
 }

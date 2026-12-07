@@ -104,14 +104,12 @@ func (a *authoredApplication) unchanged(t *testing.T, step string) {
 //     leaving no brief and nothing to commit;
 //   - the application passes go vet under both of its tag sets and its own tests as
 //     impulse new made it, before any method is added (vetsAsMade, testsAsMade);
-//   - the tests that do not compile yet are files the standing brief names, and the
-//     brief impulse new left says why each suite the base carried was taken out: the two
-//     tests of sign-up where the application has tenants, and the first administrator's
-//     too where it has no password sign-in;
+//   - the tests that do not compile yet are files the standing brief names;
 //   - the application's own lint, under both of its tag sets, finds nothing in any
 //     package that compiles;
-//   - an auth sets the tenant policy as its one sign-in rule where the shape has tenants
-//     and no rule where it has none, the brief is in no commit, and, where the shape has
+//   - an auth's opening sets its one sign-in rule in one call: the tenant policy where the
+//     shape has tenants, and where it has none only a rule the application hands in; the
+//     brief is in no commit; and, where the shape has
 //     tenants, neither the README nor the App still says the application has none and
 //     the role file grants nothing the application stopped serving.
 func author(t *testing.T, checkout, name, shapeKey string, start []string, methods [][]string) *authoredApplication {
@@ -280,31 +278,6 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 			t.Errorf("%s does not compile, and the standing brief does not name it:\n%s", file, vet)
 		}
 	}
-	// The base's tests of what the application does not have are taken out, each with the
-	// reason in the brief impulse new left: the two of sign-up where the application has
-	// tenants or no password sign-in (nobody signs up to either), and the first
-	// administrator's too where it has no password sign-in. A suite that proves what the
-	// application has stays.
-	noSignUp := startsFrom.HasTenants() || startsFrom.NoPassword()
-	for _, suite := range []struct {
-		file string
-		gone bool
-	}{
-		{file: "test/integration/sign_up_test.go", gone: noSignUp},
-		{file: "test/integration/sign_up_role_test.go", gone: noSignUp},
-		{file: "test/integration/first_administrator_test.go", gone: startsFrom.NoPassword()},
-	} {
-		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(suite.file)))
-		switch {
-		case !suite.gone && err != nil:
-			t.Errorf("%s is not there (%v): a suite the base carried that proves what the application has", suite.file, err)
-		case suite.gone && err == nil:
-			t.Errorf("%s is still there: a suite the base carried that proves what the application does not have", suite.file)
-		case suite.gone && !strings.Contains(made.newBrief, suite.file+" ("):
-			t.Errorf("the brief impulse new left does not say why %s was taken out, a suite the base carried", suite.file)
-		}
-	}
-
 	// The application's own lint over every package that compiles, under both tag sets.
 	// The head of this checkout is built against, so go.mod carries the replace line
 	// --dev-root writes, which the lint rightly refuses and CI sets aside the same way.
@@ -328,15 +301,36 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 		}
 	}
 
-	// What the commands say of the application is true of it. An application without
-	// tenants has no sign-in rule of its own; one with tenants sets the tenant policy, and
-	// a second call would panic when the auth opens.
-	rules := 0
-	if startsFrom.HasTenants() {
-		rules = 1
+	// The opening is the identity tree's of the site whose program generates the staff
+	// auth's management: under pkg/identity, or under the site's directory where there are
+	// several.
+	openings, err := filepath.Glob(filepath.Join(made.dir, "pkg", "identity", "staffidentity", "open.go"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n := strings.Count(made.read(t, "pkg/auth/staff/staff.go"), ".SetSignInPolicy("); n != rules {
-		t.Errorf("pkg/auth/staff/staff.go sets the sign-in rule %d time(s), want %d: an application without tenants sets none, and one with tenants sets the tenant policy once, since a second call panics when the auth opens", n, rules)
+	sites, err := filepath.Glob(filepath.Join(made.dir, "apps", "*", "pkg", "identity", "staffidentity", "open.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	openings = append(openings, sites...)
+	if len(openings) != 1 {
+		t.Fatalf("the application holds %d generated opening(s) of the staff auth (%q), want one", len(openings), openings)
+	}
+	opening, err := filepath.Rel(made.dir, openings[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What the commands say of the application is true of it. The opening holds the one
+	// call that sets the sign-in rule, with tenants and without, since a second call
+	// would panic when the auth opens: with tenants it sets the tenant policy, a rule of
+	// the application's own asked after it, and without them the application's own rule
+	// alone, where it hands one in.
+	opened := made.read(t, filepath.ToSlash(opening))
+	if n := strings.Count(opened, ".SetSignInPolicy("); n != 1 {
+		t.Errorf("%s holds %d call(s) that set the sign-in rule, want one: the opening sets the auth's one rule in one place, with tenants and without, and a second call panics when the auth opens", opening, n)
+	}
+	if sets := strings.Contains(opened, "signin.TenantPolicy("); sets != startsFrom.HasTenants() {
+		t.Errorf("%s sets the tenant policy: %t, want %t: an application with tenants sets it and asks a rule of the application's own after it, and one without tenants sets the application's own rule alone", opening, sets, startsFrom.HasTenants())
 	}
 	if !startsFrom.HasTenants() {
 		return made
@@ -717,9 +711,8 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // The sixth is an application two more of whose browser applications are each given an
 // auth of their own: impulse new with two outlets composed (--outlet), then impulse add
 // auth for each, with the base's password sign-in, the first named members. The second
-// auth's access tables are copied from the members auth's, so the copy is held to
-// renaming the start of each table's name and never the same word inside one: the table
-// of a group's members keeps its name. Each command writes what the regenerated router
+// auth's access tables are the permission store's under its own prefix: the table of a
+// group's members keeps its name. Each command writes what the regenerated router
 // and the generated contract ask of the App for the auth, so the application passes go
 // vet and its tests as the commands left it and is held to every step (everyStepAsMade).
 //
@@ -788,7 +781,9 @@ func TestAuthoredApplication(t *testing.T) {
 			{"staff", "oidc", "sso", "--authority", "application", "--label", "Lakeside ID"},
 		})
 		auth := made.read(t, "pkg/auth/staff/staff.go")
-		if want := "// Package staff is the staff auth: the people who sign in to the console with a password,\n// or with any Google account, or through the organization's own identity provider, who\n// hold their roles in the staff permission store.\n//\n"; !strings.HasPrefix(auth, want) {
+		// The package comment says who the auth's people are, not how they sign in: the
+		// two methods added leave it as impulse new wrote it.
+		if want := "// Package staff is the staff auth: the people who sign in to the console, who hold their roles in the\n// staff permission store.\n//\n"; !strings.HasPrefix(auth, want) {
 			t.Errorf("pkg/auth/staff/staff.go starts %q, want %q", auth[:min(len(auth), 320)], want)
 		}
 		program := "cmd/generate/resourcegenerator/generator.go"
@@ -878,7 +873,7 @@ func TestAuthoredApplication(t *testing.T) {
 		if env, want := made.read(t, ".envrc.template"), "\nexport APP_PERSONA_USERNAME=admin\n"; !strings.Contains(env, want) {
 			t.Errorf(".envrc.template does not name the development administrator's persona (%q)", want)
 		}
-		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, os.Stdout)"; !strings.Contains(bootstrap, want) {
+		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, out)"; !strings.Contains(bootstrap, want) {
 			t.Errorf("cmd/bootstrap/main.go does not seed the cast (%s)", want)
 		}
 		// The brief says the application is registered with a provider before it deploys to
@@ -934,8 +929,8 @@ func TestAuthoredApplication(t *testing.T) {
 		made := author(t, checkout, "wharf", "", []string{"--outlet", "members=members/api", "--outlet", "partners=partners/api"}, nil)
 		// Each outlet is laid in for the staff auth; the author then gives each an auth of
 		// its own, with the base's password sign-in, the members auth first. The second
-		// auth's access tables are copied from the members auth's, and the table of a
-		// group's members keeps its name.
+		// auth's access tables are the permission store's under its own prefix: the table
+		// of a group's members keeps its name.
 		for _, name := range []string{"members", "partners"} {
 			var said bytes.Buffer
 			add := newAddAuth()

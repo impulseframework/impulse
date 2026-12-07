@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
@@ -481,12 +482,38 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 		if strings.Contains(program, "Password") {
 			t.Error("cmd/bootstrap/main.go still names a Password")
 		}
-		seeded, cast := strings.Index(program, "seedIdentities(ctx, data); err != nil"), strings.Index(program, "data.Members().SeedCast(ctx, os.Stdout)")
-		if cast < 0 || seeded < 0 || cast < seeded {
-			t.Errorf("cmd/bootstrap/main.go does not seed the cast after the development logins (seedIdentities at %d, SeedCast at %d)", seeded, cast)
+		if want := "\t\t// The cast of the persona sign-in: a development run signs its administrator in as\n\t\t// the cast's persona, whose account this seeds.\n\t\tAfterLogins: func(ctx context.Context, data *config.DataConfiguration, out io.Writer) error {\n\t\t\tif _, err := data.Members().SeedCast(ctx, out); err != nil {\n\t\t\t\treturn errors.Wrap(err, \"members.Auth.SeedCast()\")\n\t\t\t}\n\n\t\t\treturn nil\n\t\t},\n\t})\n}\n"; !strings.Contains(program, want) {
+			t.Errorf("cmd/bootstrap/main.go does not seed the cast after the development logins (AfterLogins):\n%s", program)
+		}
+		for _, imported := range []string{"\t\"context\"\n", "\t\"io\"\n", "\t\"github.com/go-playground/errors/v5\"\n"} {
+			if !strings.Contains(program, imported) {
+				t.Errorf("cmd/bootstrap/main.go does not import %s", strings.TrimSpace(imported))
+			}
+		}
+		if formatted, err := format.Source([]byte(program)); err != nil || string(formatted) != program {
+			t.Errorf("cmd/bootstrap/main.go is not as gofmt writes it (error %v)", err)
 		}
 		if _, err := parser.ParseFile(token.NewFileSet(), a.Abs("cmd/bootstrap/main.go"), nil, parser.SkipObjectResolution); err != nil {
 			t.Errorf("cmd/bootstrap/main.go does not parse: %v", err)
+		}
+	})
+
+	t.Run("a bootstrap that declares no deployment.Bootstrap is left, and the change says what to set", func(t *testing.T) {
+		t.Parallel()
+
+		const own = "package main\n\nfunc main() {}\n"
+		start := byDirectoryStart("members")
+		left, ch := startedOver(t, &start, func(a *app.App) {
+			if err := os.WriteFile(a.Abs("cmd/bootstrap/main.go"), []byte(own), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, "require_members_password_change", "remove_members_password", "send_members_user_password_reset_link", "set_members_self_service_reset")
+		if got := read(t, left, "cmd/bootstrap/main.go"); got != own {
+			t.Errorf("cmd/bootstrap/main.go changed, and it declares no deployment.Bootstrap:\n%s", got)
+		}
+		once(t, ch.Skipped, "cmd/bootstrap/main.go: declares no deployment.Bootstrap as the base writes it, so the cast is not seeded; set AfterLogins on the bootstrap to a function that calls data.Members().SeedCast(ctx, out)")
+		if got := linesWith(ch.Did, "cmd/bootstrap/main.go", nil); len(got) != 0 {
+			t.Errorf("the change says it wrote the bootstrap, which it left: %q", got)
 		}
 	})
 
@@ -523,8 +550,8 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 		t.Parallel()
 
 		deploy := read(t, a, deployFile)
-		if !strings.Contains(deploy, "\treturn []string{members.Name}\n") {
-			t.Errorf("%s no longer names the members auth among the auths that invite a first administrator; the application gives the roles, so its first administrator is invited", deployFile)
+		if !strings.Contains(deploy, "\t\t\t\tName: members.Name,\n") || !strings.Contains(deploy, "Email: data.MembersAdministrator(), Invite: data.Members().InviteAdministrator") {
+			t.Errorf("%s no longer names the members auth with its Administrator in the Auths of its Command; the application gives the roles, so its first administrator is invited:\n%s", deployFile, deploy)
 		}
 	})
 
@@ -608,9 +635,8 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 		t.Parallel()
 
 		taken := map[string][]string{
-			deployFile:      {"Administrator", "staff.", `"example.com/acme/depot/pkg/auth/staff"`, `"time"`, "/session\""},
-			migrateCommand:  {"reinvite", "InviteAdministrators", "first administrator", `"slices"`, `"strings"`, "invitation"},
-			baseDataLevel:   {"StaffAdministrator", "APP_STAFF_ADMINISTRATOR", "first administrator", "The log is no mailbox", "invite its first"},
+			deployFile:      {"Administrator:", "deployment.Administrator", "StaffAdministrator", "InviteAdministrator"},
+			baseDataLevel:   {"StaffAdministrator", "APP_STAFF_ADMINISTRATOR", "first administrator"},
 			baseEnvTemplate: {"APP_STAFF_ADMINISTRATOR", "first administrator"},
 		}
 		for rel, gone := range taken {
@@ -630,31 +656,16 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 				t.Errorf("%s is not as gofmt writes it (error %v)", rel, err)
 			}
 		}
-		if exists(a, deployAdministratorsTest) {
-			t.Errorf("%s is still there, and what it tests was taken out", deployAdministratorsTest)
-		}
 		for rel, kept := range map[string][]string{
 			deployFile: {
-				"// Package deploy holds the database steps a deployment runs and the development\n// bootstrap reuses: applying the schema migrations, checking the release's role policy\n// against what the permission engine's store holds, and bringing the feature\n// flags to the release's declarations.\npackage deploy\n",
-				"func CheckRoles(", "func MigrateFeatures(", "func RetireSecret(",
-				"import (\n\t\"context\"\n\t\"fmt\"\n\t\"io\"\n\t\"path/filepath\"\n\t\"strings\"\n\n\t\"example.com/acme/depot/pkg/config\"\n\t\"example.com/acme/depot/pkg/resources\"\n\t\"github.com/go-playground/errors/v5\"\n\t\"github.com/impulseframework/impulse/access\"\n\tinitiator \"github.com/impulseframework/impulse/db\"\n\t\"github.com/impulseframework/impulse/resource\"\n)\n",
-			},
-			migrateCommand: {
-				// The application's own imports sort before the libraries' under this module
-				// path, and stay: what is taken out of the block is the standard library's.
-				"import (\n\t\"context\"\n\t\"flag\"\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n\t\"os/signal\"\n\t\"strconv\"\n\t\"time\"\n\n\t\"example.com/acme/depot/pkg/auth/staff\"\n\t\"example.com/acme/depot/pkg/config\"\n\t\"example.com/acme/depot/pkg/deploy\"\n\t\"github.com/go-playground/errors/v5\"\n)\n",
-				"// Package main is the deployment's migration step: it applies the schema migrations and\n// checks the release's role policy against what the permission engine's store holds. It\n// reads the core and data configuration levels and nothing above them.\n",
-				"// being retired among them. It applies no migration and goes with no other flag.\npackage main\n",
-				"so -seed does not go with it; a retirement goes\n// alone.\nfunc parse(",
-				"// run does what the flags ask: the report, the force, the retirement, or the\n// migrations.\nfunc run(",
-				"\tcase o.retireSecret != \"\":\n\t\treturn retireSecret(ctx, settings, o.retireSecret, out)\n\t}\n\n\treturn migrate(ctx, settings, o.seed)\n}\n",
-				"// migrate is the deployment's migration step itself.\nfunc migrate(ctx context.Context, settings config.DatabaseSettings, seed bool) error {\n",
-				"\t\treturn errors.Wrap(err, \"deploy.CheckRoles()\")\n\t}\n\n\t// The feature flags the release declares",
-				"deploy.CheckRoles(ctx, data.Staff().Access(), staff.Name)",
+				// The staff auth stays among the command's Auths, so a release checks its
+				// roles; only its Administrator went.
+				"\t\tAuths: []deployment.Auth[*config.DataConfiguration]{\n\t\t\t{\n\t\t\t\tName: staff.Name,\n\t\t\t\tEngine: func(data *config.DataConfiguration) *access.Client {\n\t\t\t\t\treturn data.Staff().Access()\n\t\t\t\t},\n\t\t\t},\n\t\t},\n",
+				"\t\"example.com/acme/depot/pkg/auth/staff\"\n",
+				"\t\tSecretHolders: resources.SecretHolders(),\n",
 			},
 			baseDataLevel: {
 				"MailAppPassword string `env:\"APP_MAIL_APP_PASSWORD\" secret:\"true\"`\n", "StaffGoogleHostedDomain", "func (c *DataConfiguration) Staff() *staff.Auth {",
-				"// application with no mailbox, or with a mailbox and no app password yet, does not\n// start: the links and codes it mails are secrets, and a log is no place for them.\nfunc openMailSender(",
 			},
 		} {
 			text := read(t, a, rel)
@@ -664,12 +675,17 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 				}
 			}
 		}
-		files := strings.Join([]string{deployFile, migrateCommand, baseDataLevel, deployAdministratorsTest, baseEnvTemplate}, ", ")
+		base, err := baseRendering(migrateCommandFile, "example.com/acme/depot", "staff")
+		if err != nil {
+			t.Fatalf("baseRendering() error = %v", err)
+		}
+		if got := read(t, a, migrateCommandFile); got != string(base) {
+			t.Errorf("%s is not the base's, and the start has nothing to take out of the library's command (-want +got):\n%s", migrateCommandFile, cmp.Diff(string(base), got))
+		}
+		files := strings.Join([]string{deployFile, baseDataLevel, baseEnvTemplate}, ", ")
 		if got := linesWith(ch.Did, files+": what invites a first administrator was taken out, since the staff auth's directory gives every role", []string{
-			"AdministratorAuths, InviteAdministrators and ReinviteAdministrator with what they stand on",
-			"the migrate command's invitation after the role check and its -reinvite-administrator flag",
-			"the data level's address setting (APP_STAFF_ADMINISTRATOR) with its accessor, and what its comment on the mail sender says of an invitation",
-			"the test of what the deployment writes about an invitation",
+			"the staff auth's Administrator in the Auths of pkg/deploy's Command",
+			"the data level's address setting (APP_STAFF_ADMINISTRATOR) with its accessor",
 			"the environment template's variable",
 			"impulse add auth writes the invitation for an auth added later that invites a first administrator",
 		}); len(got) != 1 {

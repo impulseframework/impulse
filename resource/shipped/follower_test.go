@@ -310,3 +310,64 @@ func entries(t *testing.T, dir string) []string {
 
 	return names
 }
+
+// TestFollower_UpgradeIfNewer holds the upgrade after a run: with no newer release seen it
+// prints nothing and answers true; with an upgrade that fails it says so on stderr and
+// answers false, the copy as it was; and with one that succeeds it says so on stdout and
+// answers true.
+func TestFollower_UpgradeIfNewer(t *testing.T) {
+	t.Parallel()
+
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	fileName := "corral-" + runtime.GOOS + "-" + runtime.GOARCH
+	programs := []Program{{Name: "corral", Platforms: []string{platform}}}
+	tests := []struct {
+		name       string
+		server     string
+		noFile     bool
+		wantOK     bool
+		wantStdout string
+		wantStderr string
+	}{
+		{name: "no newer release", server: "1.5.0", wantOK: true},
+		{name: "a failed upgrade", server: "1.6.0", noFile: true, wantStderr: "The outlet is release v1.6.0 and this copy is " + OwnRelease() + "; upgrading failed: "},
+		{name: "an upgrade", server: "1.6.0", wantOK: true, wantStdout: "Upgraded from release " + OwnRelease() + " to v1.6.0; exiting for the service manager to start it\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			serverDir := t.TempDir()
+			if !tt.noFile {
+				writeFile(t, filepath.Join(serverDir, fileName), []byte("corral 1.6.0"))
+			}
+			mux := http.NewServeMux()
+			mux.HandleFunc("/machines/ping", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})
+			mux.Handle("/machines/programs/", http.StripPrefix("/machines/programs", newHandler(serverDir, tt.server, programs)))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(ReleaseHeader, tt.server)
+				mux.ServeHTTP(w, r)
+			}))
+			t.Cleanup(srv.Close)
+
+			executable := filepath.Join(t.TempDir(), "corral")
+			writeFile(t, executable, []byte("corral 1.5.0"))
+			f := &Follower{Outlet: srv.URL + "/machines/", Name: "corral", Release: "1.5.0", Executable: executable}
+			f.Client = &http.Client{Transport: f.Transport(srv.Client().Transport)}
+			ping(t, f.Client, srv.URL+"/machines/ping")
+
+			var stdout, stderr bytes.Buffer
+			if ok := f.UpgradeIfNewer(t.Context(), &stdout, &stderr); ok != tt.wantOK {
+				t.Errorf("UpgradeIfNewer() = %v, want %v", ok, tt.wantOK)
+			}
+			if stdout.String() != tt.wantStdout {
+				t.Errorf("stdout = %q, want %q", stdout.String(), tt.wantStdout)
+			}
+			if !strings.HasPrefix(stderr.String(), tt.wantStderr) || (tt.wantStderr == "") != (stderr.Len() == 0) {
+				t.Errorf("stderr = %q, want it to open with %q", stderr.String(), tt.wantStderr)
+			}
+		})
+	}
+}

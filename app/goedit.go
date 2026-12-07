@@ -711,7 +711,7 @@ func ReplaceNilArgument(rel string, src []byte, funcName, callee, replacement st
 
 // AddStatementsBeforeCall inserts statements before the first top-level statement of
 // the named function that calls callee, a dotted name as the source writes it
-// (deploy.SeedDevelopmentData, c.spannerClient.Close); typeName names the receiver type
+// (deployment.SeedDevelopmentData, c.spannerClient.Close); typeName names the receiver type
 // of a method, and is empty for a function.
 func AddStatementsBeforeCall(rel string, src []byte, typeName, funcName, callee, statements string) ([]byte, error) {
 	p, err := parseSource(rel, src)

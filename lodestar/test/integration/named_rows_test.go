@@ -24,6 +24,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
@@ -80,7 +81,7 @@ func (w *sharingWorld) giveRoleOfItsOwn(person accesstypes.User, role accesstype
 	}
 	checker := w.engine.ForUser(person)
 	for _, row := range rows {
-		if d := decisionFor(ctx, w.t, checker, accesstypes.DomainScope(anvil), row.Permission, row.Resource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+		if d := accesstest.Decision(ctx, w.t, checker, accesstypes.DomainScope(anvil), row.Permission, row.Resource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 			w.t.Fatalf("%s on %s for %s, who holds %s = %s, want granted before the cases run", row.Permission, row.Resource, person, role, d)
 		}
 	}
@@ -228,7 +229,7 @@ func TestNamedRows_aColumnPickedFromAComputedList(t *testing.T) {
 	if err := w.engine.UserManager().AddUserRoles(ctx, accesstypes.GlobalPolicyScope(), sol, "BriefingClerk"); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(sol, BriefingClerk) error = %v", err)
 	}
-	if d := decisionFor(ctx, t, w.engine.ForUser(sol), accesstypes.GlobalScope(), accesstypes.List, "BriefingTemplates", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(sol), accesstypes.GlobalScope(), accesstypes.List, "BriefingTemplates", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("List on BriefingTemplates for sol, given BriefingClerk = %s, want granted", d)
 	}
 	status, body = w.write("sol", "add", "missions", missionValue(`"dispatch"`))
@@ -314,7 +315,7 @@ func TestNamedRows_aMethodsPickedField(t *testing.T) {
 	if err := w.engine.UserManager().AddUserRoles(ctx, accesstypes.GlobalPolicyScope(), sol, "BriefingClerk"); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(sol, BriefingClerk) error = %v", err)
 	}
-	if d := decisionFor(ctx, t, w.engine.ForUser(sol), accesstypes.GlobalScope(), accesstypes.List, "BriefingTemplates", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(sol), accesstypes.GlobalScope(), accesstypes.List, "BriefingTemplates", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("List on BriefingTemplates for sol, given BriefingClerk = %s, want granted", d)
 	}
 	status, body = compile(`{"templateId":"dispatch"}`)
@@ -346,7 +347,7 @@ func TestNamedRows_theRolesListWhatTheyActOn(t *testing.T) {
 		w.giveCrewRole(ctx, t, held.name, held.role, accesstypes.GlobalPolicyScope())
 		checker := w.engine.ForUser(accesstypes.User(w.ids[held.name]))
 		for _, res := range held.lists {
-			if d := decisionFor(ctx, t, checker, accesstypes.GlobalScope(), accesstypes.List, res, time.Now().Add(15*time.Second)); !d.IsGranted() {
+			if d := accesstest.Decision(ctx, t, checker, accesstypes.GlobalScope(), accesstypes.List, res, time.Now().Add(15*time.Second)); !d.IsGranted() {
 				t.Errorf("List on %s for a person who holds %s alone = %s, want granted", res, held.role, d)
 			}
 		}
@@ -373,10 +374,10 @@ func TestNamedRows_aMusterClerk(t *testing.T) {
 	w.seat(ctx, t, "mona", "MusterClerk", anvil)
 	checker := w.engine.ForUser(accesstypes.User(w.ids["mona"]))
 	for _, res := range []accesstypes.Resource{"CrewSectorUsers", "CrewSectorGroups"} {
-		if d := decisionFor(ctx, t, checker, accesstypes.DomainScope(anvil), accesstypes.List, res, time.Now().Add(15*time.Second)); !d.IsGranted() {
+		if d := accesstest.Decision(ctx, t, checker, accesstypes.DomainScope(anvil), accesstypes.List, res, time.Now().Add(15*time.Second)); !d.IsGranted() {
 			t.Fatalf("List on %s in Anvil for a Muster Clerk of Anvil = %s, want granted", res, d)
 		}
-		if d := decisionFor(ctx, t, checker, accesstypes.DomainScope(bastion), accesstypes.List, res, time.Now()); d.IsGranted() {
+		if d := accesstest.Decision(ctx, t, checker, accesstypes.DomainScope(bastion), accesstypes.List, res, time.Now()); d.IsGranted() {
 			t.Errorf("List on %s in Bastion for a Muster Clerk of Anvil = %s, want denied", res, d)
 		}
 	}

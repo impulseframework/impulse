@@ -14,6 +14,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/session/sessiontest"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
@@ -115,7 +116,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 		if unavailable == "" {
 			want = http.StatusOK
 		}
-		if status, body := b.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != want {
+		if status, body := b.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != want {
 			t.Errorf("%s: GET Bastion's wings: status %d, want %d: %s", what, status, want, body)
 		}
 		if got := cannotEnter(ctx, t, governor)["rigger"]; got != listed {
@@ -125,7 +126,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	give := func(what, method string, body map[string]any) {
 		t.Helper()
 
-		if status, answer := governor.do(ctx, http.MethodPost, crewMethod(method), jsonBody(t, body)); status != http.StatusNoContent {
+		if status, answer := governor.Do(ctx, http.MethodPost, crewMethod(method), jsonBody(t, body)); status != http.StatusNoContent {
 			t.Fatalf("%s as the governor: status %d, want 204: %s", what, status, answer)
 		}
 	}
@@ -146,7 +147,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	// A group of Bastion's own holds the marshal's role at Bastion, and the rigger is put
 	// in it: the role is held in Bastion itself, so it counts as her own would. Out of
 	// the group she is out of Bastion, at the next request.
-	status, body := governor.do(ctx, http.MethodPost, sectorPath(bastion, "create-crew-sector-group"), []byte(`{"name":"Bastion wardroom","description":"The people who run Bastion."}`))
+	status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "create-crew-sector-group"), []byte(`{"name":"Bastion wardroom","description":"The people who run Bastion."}`))
 	if status != http.StatusOK {
 		t.Fatalf("making a group of Bastion's as the governor: status %d: %s", status, body)
 	}
@@ -170,29 +171,27 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	// until the code is entered there is no session and nothing of Bastion answers. The
 	// code opens the session, and it enters Bastion.
 	another := primedBrowser(ctx, t, s)
-	if status, body := another.login(ctx, "rigger", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+	if status, body := another.PasswordLogin(ctx, "rigger", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the rigger's password sign-in from another browser: status %d: %s, want 200 holding the sign-in for the code", status, body)
 	}
 	if sess := another.session(ctx); sess["authenticated"] != false {
 		t.Fatalf("the session while the sign-in waits for the code = %v, want none", sess)
 	}
-	if status, body := another.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusUnauthorized {
+	if status, body := another.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusUnauthorized {
 		t.Errorf("GET Bastion's wings with the password and without the code: status %d, want 401: %s", status, body)
 	}
-	another.secondFactor(ctx, "rigger")
+	another.SecondFactor(ctx, "rigger", false)
 	stands("the rigger's other browser, once the code is entered", another, []string{anvil, bastion}, "", "")
 
 	// The browser she asked to be remembered is not asked for the code again, for as
 	// long as it is remembered, and enters Bastion.
-	s.codeMu.Lock()
-	token := s.trusted[consoleAPI+" rigger"]
-	s.codeMu.Unlock()
+	token := rigger.TrustedDevice()
 	if token == nil {
-		t.Fatal("the stack holds no remembered browser of the rigger's, want the one her first sign-in asked for")
+		t.Fatal("the rigger's browser holds no remembered browser's token, want the one her first sign-in asked for")
 	}
 	remembered := primedBrowser(ctx, t, s)
-	remembered.remember(token)
-	if status, body := remembered.login(ctx, "rigger", personaPassword); status != http.StatusOK || heldForFactor(t, body) {
+	remembered.Remember(token)
+	if status, body := remembered.PasswordLogin(ctx, "rigger", personaPassword); status != http.StatusOK || sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the rigger's password sign-in from the browser she asked to be remembered: status %d: %s, want 200 and no code asked", status, body)
 	}
 	stands("the rigger's remembered browser", remembered, []string{anvil, bastion}, "", "")
@@ -208,7 +207,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	if status, location := through.loginConsoleGoogle(ctx, "rigger"); status != http.StatusFound || location != held {
 		t.Fatalf("the rigger's sign-in through the fleet's Workspace: status %d to %q, want %d to %q", status, location, http.StatusFound, held)
 	}
-	if status, body := through.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+	if status, body := through.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 		t.Fatalf("confirming the sign-in with the rigger's password: status %d: %s", status, body)
 	}
 	if sess := through.session(ctx); sess["authenticated"] != true || sess["username"] != "rigger" {
@@ -255,7 +254,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	if workspaceLink == "" {
 		t.Fatal("the rigger has no identity link, want the one her sign-in through the Workspace made")
 	}
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(cinder, "unlink-crew-sector-session-identity"), jsonBody(t, map[string]string{"identityId": workspaceLink})); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(cinder, "unlink-crew-sector-session-identity"), jsonBody(t, map[string]string{"identityId": workspaceLink})); status != http.StatusNoContent {
 		t.Fatalf("taking the rigger's link through the Workspace off from Cinder's side as the governor: status %d, want 204: %s", status, body)
 	}
 	// The identity an unlink would name is one of a personal Google account's, written as
@@ -272,7 +271,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	})}); err != nil {
 		t.Fatalf("writing the rigger's identity of a personal Google account: %v", err)
 	}
-	if status, body := pilot.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
+	if status, body := pilot.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
 		t.Fatalf("GET Bastion's wings as the pilot, Headquarters signed in with a password: status %d, want 404: Bastion keeps the fleet's own people out: %s", status, body)
 	}
 	const (
@@ -347,7 +346,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 		{"enabling the account of Bastion's marshal", "enable-crew-user", map[string]any{"userId": riggerID}, accountKept},
 		{"deleting the account of Bastion's marshal", "delete-crew-user", map[string]any{"userId": riggerID}, accountKept},
 	} {
-		status, answer := pilot.do(ctx, http.MethodPost, crewMethod(refused.method), jsonBody(t, refused.body))
+		status, answer := pilot.Do(ctx, http.MethodPost, crewMethod(refused.method), jsonBody(t, refused.body))
 		if status != http.StatusForbidden || !strings.Contains(string(answer), refused.says) {
 			t.Errorf("%s as the pilot, Headquarters whose session Bastion does not admit: status %d, want 403 saying %q: %s", refused.what, status, refused.says, answer)
 		}
@@ -384,7 +383,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	makeGroup := func(what string, body map[string]any) string {
 		t.Helper()
 
-		status, answer := governor.do(ctx, http.MethodPost, crewMethod("create-crew-group"), jsonBody(t, body))
+		status, answer := governor.Do(ctx, http.MethodPost, crewMethod("create-crew-group"), jsonBody(t, body))
 		if status != http.StatusOK {
 			t.Fatalf("%s as the governor: status %d, want 200: %s", what, status, answer)
 		}
@@ -410,14 +409,14 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	give("giving Bastion's group the marshal's role there from an hour on", "give-crew-group-role", laterRole)
 	offersGroup("Bastion's group, whose marshal's role there has not begun", pilot, "the pilot", wardroom, riggerID, false, false)
 	offersGroup("Bastion's group, whose marshal's role there has not begun", governor, "the governor", wardroom, riggerID, true, true)
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("remove-crew-group-member"), jsonBody(t, place)); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("remove-crew-group-member"), jsonBody(t, place)); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
 		t.Errorf("taking Bastion's marshal out of Bastion's group as the pilot, the group's role not begun: status %d, want 403 saying %q: %s", status, roleKept, answer)
 	}
 
 	give("taking the role that has not begun from Bastion's group", "take-crew-group-role", wardroomRole)
 	offersGroup("Bastion's group, which holds no role", pilot, "the pilot", wardroom, riggerID, true, true)
 	offersGroup("Bastion's group, which holds no role", governor, "the governor", wardroom, riggerID, true, true)
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("remove-crew-group-member"), jsonBody(t, place)); status != http.StatusNoContent {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("remove-crew-group-member"), jsonBody(t, place)); status != http.StatusNoContent {
 		t.Errorf("taking the rigger out of Bastion's group as the pilot, the group holding no role: status %d, want 204: %s", status, answer)
 	}
 	give("putting the rigger back in Bastion's group", "add-crew-group-member", place)
@@ -477,14 +476,14 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 
 	give("giving the bosun the marshal's role at Bastion from an hour on", "assign-crew-role", bosunRole(bastion, map[string]any{"startsAt": time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano)}))
 	roleOffers("the bosun's marshal's role at Bastion from an hour on", heldRoles, "userId", bosunID, bastion, removeRole, false)
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("remove-crew-role"), jsonBody(t, bosunRole(bastion, nil))); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("remove-crew-role"), jsonBody(t, bosunRole(bastion, nil))); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
 		t.Errorf("taking the bosun's marshal's role at Bastion, not begun, as the pilot: status %d, want 403 saying %q: %s", status, roleKept, answer)
 	}
 	give("taking the bosun's marshal's role at Bastion that has not begun", "remove-crew-role", bosunRole(bastion, nil))
 
 	give("giving the bosun the marshal's role at Anvil", "assign-crew-role", bosunRole(anvil, nil))
 	roleOffers("the bosun's marshal's role at Anvil", heldRoles, "userId", bosunID, anvil, removeRole, true)
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("remove-crew-role"), jsonBody(t, bosunRole(anvil, nil))); status != http.StatusNoContent {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("remove-crew-role"), jsonBody(t, bosunRole(anvil, nil))); status != http.StatusNoContent {
 		t.Errorf("taking the bosun's marshal's role at Anvil as the pilot: status %d, want 204: Anvil admits her: %s", status, answer)
 	}
 
@@ -510,7 +509,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	give("taking the marshal's role from Bastion's group", "take-crew-group-role", wardroomRole)
 	give("giving Bastion's group the marshal's role there from an hour on", "give-crew-group-role", laterRole)
 	roleOffers("Bastion's group's marshal's role at Bastion from an hour on", groupRoles, "groupId", wardroom, bastion, takeGroupRole, false)
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("take-crew-group-role"), jsonBody(t, wardroomRole)); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("take-crew-group-role"), jsonBody(t, wardroomRole)); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
 		t.Errorf("taking the marshal's role from Bastion's group, not begun, as the pilot: status %d, want 403 saying %q: %s", status, roleKept, answer)
 	}
 	give("taking the role that has not begun from Bastion's group", "take-crew-group-role", wardroomRole)
@@ -518,7 +517,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	roleOffers("the fleet's group's marshal's role at Bastion", groupRoles, "groupId", fleetGroup, bastion, takeGroupRole, true)
 	roleOffers("Anvil's group's marshal's role at Anvil", groupRoles, "groupId", anvilGroup, anvil, takeGroupRole, true)
 	anvilGroupRole := map[string]any{"groupId": anvilGroup, "role": "SectorMarshal", "domain": anvil}
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("take-crew-group-role"), jsonBody(t, anvilGroupRole)); status != http.StatusNoContent {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("take-crew-group-role"), jsonBody(t, anvilGroupRole)); status != http.StatusNoContent {
 		t.Errorf("taking Anvil's marshal's role from Anvil's group as the pilot: status %d, want 204: Anvil admits her: %s", status, answer)
 	}
 	give("giving Anvil's group Anvil's marshal's role back", "give-crew-group-role", anvilGroupRole)
@@ -533,7 +532,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 		t.Helper()
 
 		offered := acts(offeredOnRow(ctx, t, pilot, crewListedAccountsPath, riggerID))
-		status, answer := pilot.do(ctx, http.MethodPost, crewMethod("rename-crew-user"), jsonBody(t, sameName))
+		status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("rename-crew-user"), jsonBody(t, sameName))
 		if !administers {
 			if !slices.Equal(offered, accountActs) {
 				t.Errorf("the rigger's row as the pilot reads it, the rigger %s, offers the acts on an account %v, want %v", how, offered, accountActs)
@@ -568,7 +567,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 		t.Errorf("the pilot's chart once she was refused = %v, want Bastion out of it", got)
 	}
 	// Anvil admits her, and there Headquarters names a marshal as before.
-	if status, answer := pilot.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, map[string]any{"userId": riggerID, "role": "SectorMarshal", "domain": anvil})); status != http.StatusNoContent {
+	if status, answer := pilot.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, map[string]any{"userId": riggerID, "role": "SectorMarshal", "domain": anvil})); status != http.StatusNoContent {
 		t.Errorf("making the rigger a marshal of Anvil as the pilot, Headquarters: status %d, want 204: Anvil is not directory only: %s", status, answer)
 	}
 
@@ -580,7 +579,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	if status, location := through.loginConsoleGoogle(ctx, "rigger"); status != http.StatusFound || location != held {
 		t.Fatalf("the rigger's sign-in through the fleet's Workspace once the link was taken off: status %d to %q, want %d to %q", status, location, http.StatusFound, held)
 	}
-	if status, body := through.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+	if status, body := through.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 		t.Fatalf("confirming the sign-in through the Workspace with the rigger's password: status %d: %s", status, body)
 	}
 	if sess := through.session(ctx); sess["authenticated"] != true || sess["username"] != "rigger" {
@@ -606,22 +605,22 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	if info := viewing.session(ctx); info["username"] != "rigger" || info["impersonation"] == nil {
 		t.Fatalf("the session after the fleet's marshal views as the rigger = %v, want the rigger's, impersonated", info)
 	}
-	if status, body := viewing.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
+	if status, body := viewing.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
 		t.Errorf("GET Bastion's wings viewing as its marshal: status %d, want 404: the way in is a password sign-in's, never a session that views as the person: %s", status, body)
 	}
 	acting := newBrowser(t, s, consoleAPI)
 	acting.signIn(ctx, "rigger")
-	if status, body := acting.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusOK {
+	if status, body := acting.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusOK {
 		t.Fatalf("GET Bastion's wings as the rigger in a second browser of her own, before it acts as anyone: status %d, want 200: %s", status, body)
 	}
 	if status, body := acting.impersonate(ctx, `{"kind":"role","principal":"Headquarters","reason":"walkthrough"}`); status != http.StatusOK {
 		t.Fatalf("the rigger acting as the Headquarters role: status %d: %s", status, body)
 	}
-	if status, body := acting.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
+	if status, body := acting.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
 		t.Errorf("GET Bastion's wings as the rigger acting as the Headquarters role: status %d, want 404: the way in is a password sign-in's, never a session an impersonation established: %s", status, body)
 	}
 	bosunToBastion := jsonBody(t, map[string]any{"userId": crewUserID(ctx, t, governor, "bosun").String(), "role": "SectorMarshal", "domain": bastion})
-	if status, answer := acting.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), bosunToBastion); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
+	if status, answer := acting.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), bosunToBastion); status != http.StatusForbidden || !strings.Contains(string(answer), roleKept) {
 		t.Errorf("giving Bastion's marshal's role as the rigger acting as the Headquarters role: status %d, want 403 saying %q: %s", status, roleKept, answer)
 	}
 
@@ -643,21 +642,21 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	} {
 		reading := newBrowser(t, s, consoleAPI)
 		reading.signIn(ctx, "rigger")
-		if status, body := reading.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusOK {
+		if status, body := reading.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusOK {
 			t.Fatalf("GET Bastion's wings as the rigger in a browser of her own, before it is %s: status %d, want 200: %s", started.as, status, body)
 		}
 		if status, body := reading.impersonate(ctx, started.body); status != http.StatusOK {
 			t.Fatalf("the rigger %s: status %d: %s", started.as, status, body)
 		}
-		if status, body := reading.do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
+		if status, body := reading.Do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
 			t.Errorf("GET Anvil's wings as the rigger %s: status %d, want 200: the session reads a sector's wings where the sector admits it: %s", started.as, status, body)
 		}
-		if status, body := reading.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
+		if status, body := reading.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
 			t.Errorf("GET Bastion's wings as the rigger %s: status %d, want 404: the session reads a sector's wings, and Bastion admits a sign-in through its directory or its marshal's password, never a session an impersonation established: %s", started.as, status, body)
 		}
 	}
 	give("taking the grant to act as a role back from the rigger", "remove-crew-role", map[string]any{"userId": riggerID, "role": "CommandStaff"})
-	if status, answer := rigger.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), bosunToBastion); status != http.StatusNoContent {
+	if status, answer := rigger.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), bosunToBastion); status != http.StatusNoContent {
 		t.Errorf("giving Bastion's marshal's role as Bastion's marshal herself, signed in with a password and the code: status %d, want 204: %s", status, answer)
 	}
 	give("taking Bastion's marshal's role back from the bosun", "remove-crew-role", map[string]any{"userId": crewUserID(ctx, t, governor, "bosun").String(), "role": "SectorMarshal", "domain": bastion})
@@ -669,7 +668,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 	// over, the Workspace's among them.
 	const riggersNext = "a splice in the forestay"
 	change := jsonBody(t, map[string]string{"oldPassword": personaPassword, "newPassword": riggersNext})
-	if status, body := rigger.do(ctx, http.MethodPost, consoleAPI+"/user/password/change", change); status != http.StatusOK {
+	if status, body := rigger.Do(ctx, http.MethodPost, consoleAPI+"/user/password/change", change); status != http.StatusOK {
 		t.Fatalf("the rigger changing her password: status %d: %s", status, body)
 	}
 	stands("the rigger, Bastion's marshal, in the session her password change goes on in", rigger, []string{anvil, bastion, cinder}, "", "")
@@ -679,13 +678,13 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 		}
 	}
 
-	if status, body := rigger.do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(string(body)), `{"directoryOnly":true,`) {
+	if status, body := rigger.Do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(string(body)), `{"directoryOnly":true,`) {
 		t.Fatalf("Bastion's switch as its marshal reads it, signed in with a password: status %d %s, want 200 saying it is on", status, body)
 	}
-	if status, body := rigger.do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := rigger.Do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("turning Bastion's directory only off as its marshal, signed in with a password: status %d: %s", status, body)
 	}
-	if status, body := rigger.do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(string(body)), `{"directoryOnly":false`) {
+	if status, body := rigger.Do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(string(body)), `{"directoryOnly":false`) {
 		t.Errorf("Bastion's switch once its marshal turned it off: status %d %s, want 200 saying it is off", status, body)
 	}
 	// Through the Workspace again, in a session opened since the change ended the one
@@ -703,7 +702,7 @@ func TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword(t *testing.T) {
 func offeredOnRow(ctx context.Context, t *testing.T, b *browser, list, id string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, crewMethod(list+"?limit=200&capabilities=Execute"), nil)
+	status, body := b.Do(ctx, http.MethodGet, crewMethod(list+"?limit=200&capabilities=Execute"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		if row["id"] == id {
@@ -724,7 +723,7 @@ func offeredOnRow(ctx context.Context, t *testing.T, b *browser, list, id string
 func offeredOnRole(ctx context.Context, t *testing.T, b *browser, list, by, id, sector string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, crewMethod(list+"?limit=200&capabilities=Execute&filter="+by+":eq:"+id), nil)
+	status, body := b.Do(ctx, http.MethodGet, crewMethod(list+"?limit=200&capabilities=Execute&filter="+by+":eq:"+id), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		own := by == "groupId" || row["groupId"] == nil || row["groupId"] == ""
@@ -744,7 +743,7 @@ func offeredOnRole(ctx context.Context, t *testing.T, b *browser, list, by, id, 
 func offeredOnGroupMember(ctx context.Context, t *testing.T, b *browser, group, user string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, crewMethod("crew-group-users?limit=200&capabilities=Execute"), nil)
+	status, body := b.Do(ctx, http.MethodGet, crewMethod("crew-group-users?limit=200&capabilities=Execute"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		if row["groupId"] == group && row["userId"] == user {
@@ -762,7 +761,7 @@ func offeredOnGroupMember(ctx context.Context, t *testing.T, b *browser, group, 
 func offeredOnPage(ctx context.Context, t *testing.T, b *browser, list, id string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, crewMethod(list+"/"+id+"?capabilities=Execute"), nil)
+	status, body := b.Do(ctx, http.MethodGet, crewMethod(list+"/"+id+"?capabilities=Execute"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return executeOffered(t, decodeRow(t, body))

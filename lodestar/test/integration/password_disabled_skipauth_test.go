@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
@@ -53,7 +52,7 @@ func TestPasswordDisabled_followsTheSectorsSwitch(t *testing.T) {
 	role := func(what, method string, body map[string]any) {
 		t.Helper()
 
-		if status, answer := governor.do(ctx, http.MethodPost, crewMethod(method), jsonBody(t, body)); status != http.StatusOK && status != http.StatusNoContent {
+		if status, answer := governor.Do(ctx, http.MethodPost, crewMethod(method), jsonBody(t, body)); status != http.StatusOK && status != http.StatusNoContent {
 			t.Fatalf("%s as the governor: status %d: %s", what, status, answer)
 		}
 	}
@@ -71,7 +70,7 @@ func TestPasswordDisabled_followsTheSectorsSwitch(t *testing.T) {
 	reads := func(b *browser, who, state string, want bool) {
 		t.Helper()
 
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/sign-in-means", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/sign-in-means", nil)
 		var means struct {
 			PasswordDisabled *bool `json:"passwordDisabled"`
 		}
@@ -93,11 +92,9 @@ func TestPasswordDisabled_followsTheSectorsSwitch(t *testing.T) {
 	// is mailed: it would not sign him in.
 	const refused = "Your organization does not sign in with a password here, so there is none to choose. Keep signing in the way your organization has set up"
 	firstPassword := consoleAPI + "/user/first-password"
-	s.codeMu.Lock()
 	before := len(s.mail.Messages())
-	status, body := rookie.do(ctx, http.MethodPost, firstPassword+"/code", nil)
+	status, body := rookie.Do(ctx, http.MethodPost, firstPassword+"/code", nil)
 	mailed := len(s.mail.Messages()) - before
-	s.codeMu.Unlock()
 	if status != http.StatusForbidden || !strings.Contains(string(body), refused) {
 		t.Errorf("asking for the code of a first password as the rookie: status %d, want 403 saying %q: %s", status, refused, body)
 	}
@@ -105,7 +102,7 @@ func TestPasswordDisabled_followsTheSectorsSwitch(t *testing.T) {
 		t.Errorf("asking for the code of a first password as the rookie mailed %d message(s), want none", mailed)
 	}
 	chosen := jsonBody(t, map[string]string{"code": "000000", "password": personaPassword})
-	if status, body := rookie.do(ctx, http.MethodPost, firstPassword, chosen); status != http.StatusForbidden || !strings.Contains(string(body), refused) {
+	if status, body := rookie.Do(ctx, http.MethodPost, firstPassword, chosen); status != http.StatusForbidden || !strings.Contains(string(body), refused) {
 		t.Errorf("choosing a first password as the rookie: status %d, want 403 saying %q: %s", status, refused, body)
 	}
 
@@ -130,11 +127,11 @@ func TestPasswordDisabled_followsTheSectorsSwitch(t *testing.T) {
 	reads(rigger, "the rigger", "one of the crew at Anvil and Bastion, linked through no directory", false)
 
 	// The switch turned off, a password signs him in again.
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("turning Bastion's directory only off as the governor: status %d, want 200: %s", status, body)
 	}
 	disabled("one of Bastion's crew alone, with its directory only turned off", false)
-	if status, body := rookie.do(ctx, http.MethodPost, firstPassword+"/code", nil); status == http.StatusForbidden || strings.Contains(string(body), refused) {
+	if status, body := rookie.Do(ctx, http.MethodPost, firstPassword+"/code", nil); status == http.StatusForbidden || strings.Contains(string(body), refused) {
 		t.Errorf("asking for the code of a first password as the rookie, with Bastion's directory only turned off: status %d, want no refusal for a disabled password: %s", status, body)
 	}
 }
@@ -157,14 +154,14 @@ func TestDirectoryOnly_keepsItsDirectoryPeopleToTheDirectory(t *testing.T) {
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	atAnvil := map[string]any{"userId": crewUserID(ctx, t, governor, "bosun").String(), "role": "Cadet", "domain": anvil}
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, atAnvil)); status != http.StatusOK && status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, atAnvil)); status != http.StatusOK && status != http.StatusNoContent {
 		t.Fatalf("making the bosun a cadet at Anvil as the governor: status %d: %s", status, answer)
 	}
 	// login signs the bosun in with his password, from a browser of its own.
 	login := func() (status int, body []byte) {
 		t.Helper()
 
-		return primedBrowser(ctx, t, s).login(ctx, "bosun", personaPassword)
+		return primedBrowser(ctx, t, s).PasswordLogin(ctx, "bosun", personaPassword)
 	}
 	if status, body := login(); status != http.StatusOK {
 		t.Fatalf("the bosun's password sign-in, a cadet at Anvil: status %d, want 200: %s", status, body)
@@ -174,18 +171,11 @@ func TestDirectoryOnly_keepsItsDirectoryPeopleToTheDirectory(t *testing.T) {
 	// password, so the sign-in waits for it, which links the identity and opens the
 	// session.
 	persona := primedBrowser(ctx, t, s)
-	func() {
-		simulatedLogin.Lock()
-		defer simulatedLogin.Unlock()
-		if err := os.Setenv("APP_PERSONA_USERNAME", "bosun"); err != nil {
-			t.Fatal(err)
-		}
-		held := consoleLogin + "?pending=confirmation&returnUrl=" + url.QueryEscape(consolePage)
-		if status, location := persona.loginThrough(ctx, "/user/"+crew.PersonaRegistration+"/login", consolePage); status != http.StatusFound || location != held {
-			t.Fatalf("the bosun's persona login: status %d to %q, want %d to %q", status, location, http.StatusFound, held)
-		}
-	}()
-	if status, body := persona.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+	held := consoleLogin + "?pending=confirmation&returnUrl=" + url.QueryEscape(consolePage)
+	if status, location := persona.DirectoryRoundTrip(ctx, crew.PersonaRegistration, "bosun", consolePage); status != http.StatusFound || location != held {
+		t.Fatalf("the bosun's persona login: status %d to %q, want %d to %q", status, location, http.StatusFound, held)
+	}
+	if status, body := persona.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 		t.Fatalf("confirming the bosun's persona sign-in with his password: status %d: %s", status, body)
 	}
 	if sess := persona.session(ctx); sess["authenticated"] != true || sess["username"] != "bosun" {
@@ -203,7 +193,7 @@ func TestDirectoryOnly_keepsItsDirectoryPeopleToTheDirectory(t *testing.T) {
 	}
 
 	// Bastion's directory only turned off, the password signs him in again.
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("turning Bastion's directory only off as the governor: status %d, want 200: %s", status, body)
 	}
 	if status, body := login(); status != http.StatusOK {

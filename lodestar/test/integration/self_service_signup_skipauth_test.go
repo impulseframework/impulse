@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -47,7 +46,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 	s := newServed(ctx, t)
 	b := newBrowser(t, s, consoleAPI)
 
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the sign-up: status %d: %s", status, body)
 	}
 	// Invite only, as the registration starts: she is refused, and no login is made.
@@ -72,7 +71,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 	if status, location := b.loginConsoleSignUp(ctx, string(pioneerUser)); status != http.StatusFound || location != held {
 		t.Fatalf("console sign-up: status %d to %q, want %d to %q, the login page with the second factor's wait", status, location, http.StatusFound, held)
 	}
-	b.secondFactor(ctx, string(pioneerUser))
+	b.SecondFactor(ctx, string(pioneerUser), false)
 	sess := b.session(ctx)
 	if sess["authenticated"] != true || sess["username"] != string(pioneerUser) {
 		t.Fatalf("session after the sign-up = %v, want authenticated as %s", sess, pioneerUser)
@@ -85,7 +84,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 
 	// She charts Ember, by its fields alone, and stands in it: the row under the id the
 	// route generated and answered, her marshal's seat and the roster.
-	status, body := b.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
+	status, body := b.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
 	if status != http.StatusOK {
 		t.Fatalf("POST %s: status %d: %s", createSectorRoute, status, body)
 	}
@@ -93,7 +92,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 	if got, want := b.domains(ctx), []string{ember}; !slices.Equal(got, want) {
 		t.Errorf("user-domains after charting = %v, want %v", got, want)
 	}
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/sectors/"+ember+"/missions", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/sectors/"+ember+"/missions", nil); status != http.StatusOK {
 		t.Errorf("GET Ember's flight deck: status %d, want 200: %s", status, body)
 	}
 	// Ember has no directory: a personal Google account is nobody's, so the route set
@@ -107,7 +106,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 	}
 	// She is Ember's marshal, and making her personal account Ember's directory is
 	// refused with what to do; nothing is written.
-	status, body = b.do(ctx, http.MethodPost, sectorPath(ember, "take-sector-directory"), []byte(`{}`))
+	status, body = b.Do(ctx, http.MethodPost, sectorPath(ember, "take-sector-directory"), []byte(`{}`))
 	if want := "A personal Google account is not an organization's directory, so it cannot be a sector's directory. Sign in with your organization's account (Google Workspace or Microsoft Entra) and try again."; status != http.StatusConflict || !strings.Contains(string(body), want) {
 		t.Errorf("making a personal Google account Ember's directory: status %d, want 409 saying %q: %s", status, want, body)
 	}
@@ -115,7 +114,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 		t.Errorf("Ember's directory after the refusal = %+v, want none", rows)
 	}
 	// One sector per person: a second is refused.
-	if status, body := b.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmberAgain)); status != http.StatusForbidden {
+	if status, body := b.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmberAgain)); status != http.StatusForbidden {
 		t.Errorf("POST %s again: status %d, want 403: %s", createSectorRoute, status, body)
 	}
 
@@ -134,7 +133,7 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 	if status, location := again.loginConsoleSignUp(ctx, string(pioneerUser)); status != http.StatusFound || location != held {
 		t.Fatalf("the pioneer's sign-in once the registration is invite only: status %d to %q, want %d to %q, as before", status, location, http.StatusFound, held)
 	}
-	again.secondFactor(ctx, string(pioneerUser))
+	again.SecondFactor(ctx, string(pioneerUser), false)
 	if got, want := again.domains(ctx), []string{ember}; !slices.Equal(got, want) {
 		t.Errorf("the pioneer's sectors once the registration is invite only again = %v, want %v", got, want)
 	}
@@ -146,11 +145,5 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 func (b *browser) loginConsoleSignUp(ctx context.Context, user string) (status int, location string) {
 	b.t.Helper()
 
-	simulatedLogin.Lock()
-	defer simulatedLogin.Unlock()
-	if err := os.Setenv("APP_SIGN_UP_USERNAME", user); err != nil {
-		b.t.Fatal(err)
-	}
-
-	return b.loginThrough(ctx, "/user/"+crew.SignUpRegistration+"/login", consolePage)
+	return b.DirectoryRoundTrip(ctx, crew.SignUpRegistration, user, consolePage)
 }

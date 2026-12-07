@@ -55,6 +55,9 @@ type resourceGenerator struct {
 	// extraOutlets are the router outlets declared by WithRouterOutlet, beyond the
 	// default outlet GenerateRoutes declares. Resources join them via @outlet.
 	extraOutlets []routerOutlet
+	// issuedOutlets are the machine outlets of the application's other programs whose
+	// tokens an auth of this program issues (IssuesTokensFor), by auth, in the order named.
+	issuedOutlets []issuedOutlets
 	// requestLog is the application default (WithRequestLog), what a request writes to
 	// the request log when nothing nearer declares otherwise; undeclared leaves today's
 	// behavior, every request's entry written.

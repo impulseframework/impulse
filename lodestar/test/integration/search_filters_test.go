@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/resource"
@@ -50,8 +51,8 @@ func TestSearchBesideFilters(t *testing.T) {
 
 	_, h, _ := sharedWorld(t)
 
-	provesGrant(t, crew.Roles(), "Headquarters", "List", "Clients", "")
-	provesGrant(t, crew.Roles(), "ClientBrowser", "List", "Clients", "trusted = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "List", "Clients", "")
+	accesstest.ProvesGrant(t, crew.Roles(), "ClientBrowser", "List", "Clients", "trusted = true")
 
 	// The unfiltered lists the expectations are computed from: the board as the marshal,
 	// the clients as headquarters and as the client browser.

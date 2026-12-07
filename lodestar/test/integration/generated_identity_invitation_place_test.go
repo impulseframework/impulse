@@ -67,7 +67,7 @@ func TestGeneratedIdentityInvitationPlace(t *testing.T) {
 
 	// The list the invite dialog reads still offers the role for every sector, and the
 	// method takes what the list offers.
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-givable-roles?limit=all&filter="+url.QueryEscape("method:eq:InviteCrewUser"), nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-givable-roles?limit=all&filter="+url.QueryEscape("method:eq:InviteCrewUser"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	offered := false
 	for _, row := range decodeRows(t, body) {
@@ -90,16 +90,16 @@ func TestGeneratedIdentityInvitationPlace(t *testing.T) {
 	// the sender never gave.
 	_, token := lastMailTo(t, s, email, "invitation")
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation: status %d: %s", status, body)
 	}
-	stranger.secondFactor(ctx, username)
+	stranger.SecondFactor(ctx, username, false)
 	if sess := stranger.session(ctx); sess["authenticated"] != true || sess["username"] != username {
 		t.Fatalf("the session after the sign-up = %v, want %s signed in", sess, username)
 	}

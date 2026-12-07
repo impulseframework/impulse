@@ -40,7 +40,7 @@ func TestPersonaMethod(t *testing.T) {
 
 		s := newServed(ctx, t)
 		b := newBrowser(t, s, consoleAPI)
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET /user/methods: status %d: %s", status, body)
 		}
@@ -55,7 +55,7 @@ func TestPersonaMethod(t *testing.T) {
 		}
 		// The first answer, not followed: a mounted login redirects, and its round trip
 		// can end on a page that is not found.
-		if status, _ := b.redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login"); status != http.StatusNotFound {
+		if status, _ := b.Redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login"); status != http.StatusNotFound {
 			t.Errorf("GET /user/persona/login with no provider configured: status %d, want 404 (the route is not mounted)", status)
 		}
 	})
@@ -65,7 +65,7 @@ func TestPersonaMethod(t *testing.T) {
 
 		s := newServedWith(ctx, t, servedOptions{persona: &auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-pr12"}})
 		b := newBrowser(t, s, consoleAPI)
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET /user/methods: status %d: %s", status, body)
 		}
@@ -78,7 +78,7 @@ func TestPersonaMethod(t *testing.T) {
 			t.Errorf("the last method = %+v, want the persona method under its label at its route", last)
 		}
 
-		status, location := b.redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login")
+		status, location := b.Redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login")
 		if status != http.StatusFound && status != http.StatusSeeOther && status != http.StatusTemporaryRedirect {
 			t.Fatalf("GET /user/persona/login: status %d, want a redirect (the route is mounted where the provider is configured)", status)
 		}
@@ -96,7 +96,7 @@ func TestPersonaMethod(t *testing.T) {
 // one the seed chose for the login (session.SeedUserID): the seed writes the roles under
 // it first and creates the login under it last. So a run that stopped after a persona's
 // roles and before its login is repeated by the next run, which writes no second set of
-// roles; a second run finds every login, creates none and says nothing, so every start
+// roles; a second run finds every login, creates none and says nothing, so every release
 // seeds the cast again harmlessly; and a persona seeded earlier that does not hold a
 // role its entry names is given it, under the name it was seeded with or under another
 // since. The seed says each role it gives, one line each, and no role it found held.
@@ -133,7 +133,7 @@ func TestPersonaCast(t *testing.T) {
 		"Gave the crew auth's persona warden the role CrewCommon\n"+
 		"Gave the crew auth's persona warden the role ClientBrowser\n"+
 		"Gave the crew auth's persona warden the role BriefingClerk\n"+
-		"Gave the crew auth's persona warden the role SectorMarshal in every sector\n"; got != want {
+		"Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n"; got != want {
 		t.Errorf("SeedCast() said\n%swant\n%s", got, want)
 	}
 	for _, tt := range []struct {
@@ -215,7 +215,7 @@ func TestPersonaCast(t *testing.T) {
 	if names := roleNames(held); len(names) != 1 || names[0] != "Cadet" {
 		t.Errorf("the rookie's account holds %v after the seed ran over it, want Cadet: the entry names it", names)
 	}
-	if got, want := said.String(), "Gave the crew auth's persona rookie the role Cadet in every sector\n"; got != want {
+	if got, want := said.String(), "Gave the crew auth's persona rookie the role Cadet in every tenant domain\n"; got != want {
 		t.Errorf("SeedCast() over a persona that lacks its role said %q, want %q", got, want)
 	}
 
@@ -251,7 +251,7 @@ func TestPersonaCast(t *testing.T) {
 	if names, want := slices.Sorted(slices.Values(roleNames(held))), []string{"BriefingClerk", "ClientBrowser", "CrewCommon", "SectorMarshal"}; !slices.Equal(names, want) {
 		t.Errorf("the renamed warden's account holds %v after the seed ran over it, want %v: the account is the persona's under any name", names, want)
 	}
-	if got, want := said.String(), "Gave the crew auth's persona warden the role SectorMarshal in every sector\n"; got != want {
+	if got, want := said.String(), "Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n"; got != want {
 		t.Errorf("SeedCast() over a renamed persona said %q, want %q", got, want)
 	}
 }
@@ -317,7 +317,7 @@ func TestPersonaCast_changed(t *testing.T) {
 	if created != 0 {
 		t.Errorf("the run over a cast that names more roles created %d logins, want none: the lookout's exists", created)
 	}
-	if want := "Gave the crew auth's persona lookout the role BulletinOfficer\nGave the crew auth's persona lookout the role Cadet in every sector\n"; said != want {
+	if want := "Gave the crew auth's persona lookout the role BulletinOfficer\nGave the crew auth's persona lookout the role Cadet in every tenant domain\n"; said != want {
 		t.Errorf("the run over a cast that names more roles said\n%swant\n%s", said, want)
 	}
 	if got, want := holds(lookout), "BulletinOfficer,Cadet,CrewCommon"; got != want {
@@ -359,7 +359,7 @@ func TestPersonaCast_changed(t *testing.T) {
 		t.Fatalf("AssignUserRole(lookout, Cadet, a period that has ended) error = %v", err)
 	}
 	created, said = seed(entry("CrewCommon", "Cadet"))
-	if want := "Gave the crew auth's persona lookout the role Cadet in every sector\n"; created != 0 || said != want {
+	if want := "Gave the crew auth's persona lookout the role Cadet in every tenant domain\n"; created != 0 || said != want {
 		t.Errorf("the run over a role whose period has ended created %d logins and said %q, want none and %q", created, said, want)
 	}
 	if got := personaRoleEnd(t, s, lookout, "Cadet"); !got.IsZero() {

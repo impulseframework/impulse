@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -159,8 +160,8 @@ func TestGeneratedIdentityGroupChangesAreJudgedAsRoleChanges(t *testing.T) {
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven), and the
 	// ones it needs to carry no condition.
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
 	requireNoCondition(t, "SectorMarshal", "Execute", "AddCrewSectorGroupMember")
 	requireNoCondition(t, "SectorMarshal", "Execute", "RemoveCrewSectorGroupMember")
 
@@ -292,7 +293,7 @@ func TestGeneratedIdentityGroupChangesReadThePersonsRow(t *testing.T) {
 	}
 	// The store writes signal a reload and the swap is asynchronous: once the grant with
 	// no condition shows, every answer below reads a policy that holds the whole role.
-	if d := decisionFor(ctx, t, w.engine.ForUser(ada), accesstypes.DomainScope(anvil), accesstypes.Execute, "AddCrewSectorGroupMember", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(ada), accesstypes.DomainScope(anvil), accesstypes.Execute, "AddCrewSectorGroupMember", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Execute on AddCrewSectorGroupMember for ada, who holds %s = %s, want granted before the cases run", seater, d)
 	}
 
@@ -352,7 +353,7 @@ func TestGeneratedIdentityNobodyLengthensTheirOwnHolding(t *testing.T) {
 	t.Parallel()
 	w := newTenantListsWorld(t)
 
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
 
 	assign := func(user accesstypes.User, person, role string, endsAt time.Time) (int, []byte) {
 		return doRequestAs(t, w.h, user, http.MethodPost, sectorPath(anvil, "assign-crew-sector-role"),

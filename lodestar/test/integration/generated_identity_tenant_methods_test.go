@@ -39,6 +39,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -136,16 +137,16 @@ func TestGeneratedIdentitySectorAccountMethods(t *testing.T) {
 	ctx := t.Context()
 
 	// The Execute grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DisableCrewSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EnableCrewSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DeleteCrewSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RenameCrewSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetCrewSectorUserEmail", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetCrewSectorUserName", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RequireCrewSectorPasswordChange", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorUserTrustedDevices", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndCrewSectorUserSessions", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorUserTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DisableCrewSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EnableCrewSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DeleteCrewSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RenameCrewSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetCrewSectorUserEmail", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetCrewSectorUserName", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RequireCrewSectorPasswordChange", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorUserTrustedDevices", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndCrewSectorUserSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorUserTokens", "managedHere = true")
 
 	// mara is a Marshal of Anvil with an account, for the rule on a person's own account.
 	w.seat(ctx, t, "mara", "SectorMarshal", anvil)
@@ -352,8 +353,8 @@ func TestGeneratedIdentitySectorRoleMethods(t *testing.T) {
 	ctx := t.Context()
 
 	// The Execute grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
 
 	// mara is a Marshal of Anvil with an account, whose role the Marshal neither gives
 	// nor takes.
@@ -507,9 +508,9 @@ func TestGeneratedIdentitySectorIdentities(t *testing.T) {
 	ctx := t.Context()
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorIdentities", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorIdentities", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "UnlinkCrewSectorSessionIdentity", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "UnlinkCrewSectorSessionIdentity", "managedHere = true")
 
 	const identitiesPath = "crew-sector-identities"
 	// The links, written as the session library writes one: ada signs in two ways and
@@ -696,7 +697,7 @@ func TestGeneratedIdentitySectorRoles(t *testing.T) {
 	ctx := t.Context()
 
 	// The List grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorRoles", "name != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorRoles", "name != 'SectorMarshal'")
 
 	// The Marshal's grant on the list carries a condition, and a computed list filters
 	// only by a field granted with no condition: the role file grants the field the
@@ -886,9 +887,9 @@ func TestGeneratedIdentitySectorRolesFollowTheMethods(t *testing.T) {
 
 	// The grants this suite proves: what each method that picks from the list says of
 	// the role, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "InviteCrewSectorUser", "new.role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "GiveCrewSectorGroupRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "InviteCrewSectorUser", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "GiveCrewSectorGroupRole", "new.role != 'SectorMarshal'")
 	w := buildIdentityWorldOver(t, false, withoutCondition(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorRoles"))
 
 	const rolesPath = "crew-sector-roles"

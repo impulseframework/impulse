@@ -61,7 +61,7 @@ func TestGenerateProgram_saysWhatAWarningIsAbout(t *testing.T) {
 	}
 
 	program := prose(fmt.Sprintf(runnerProgram, "the application"))
-	pin := prose(fmt.Sprintf(warningsTest, "example.com/acme/beacon"))
+	pin := prose(warningsTest)
 	for _, name := range kinds {
 		if !strings.Contains(pin, "(generation."+name+")") {
 			t.Errorf("the warnings test does not say what a generation.%s is about: it names every kind of warning the generator raises", name)
@@ -91,10 +91,9 @@ func TestGenerateProgram_theSkeletonsCarryTheTemplates(t *testing.T) {
 	update := os.Getenv("IMPULSE_UPDATE_PROGRAMS") != ""
 	for _, p := range candidatePrograms {
 		dir := filepath.Join("..", "skeleton", "_candidates", p.candidate, "cmd", "generate", p.program)
-		module := "github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/" + p.candidate
 		for name, want := range map[string]string{
 			"main.go":          fmt.Sprintf(runnerProgram, p.subject),
-			"warnings_test.go": fmt.Sprintf(warningsTest, module),
+			"warnings_test.go": warningsTest,
 		} {
 			file := filepath.Join(dir, name)
 			if update {

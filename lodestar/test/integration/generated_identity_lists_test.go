@@ -48,6 +48,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -389,8 +390,8 @@ func TestGeneratedIdentitySectorPeople(t *testing.T) {
 	w.managedPeople(t.Context(), t)
 
 	// The field grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorUsers", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorUsers", "managedHere = true")
 
 	// One party manages each account: the sector whose directory the person signs in
 	// through, else the one sector the person holds something in alone, else nobody's
@@ -1561,8 +1562,8 @@ func TestGeneratedIdentitySectorUserRoles(t *testing.T) {
 	w := newTenantListsWorld(t)
 
 	// The row grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Dispatcher", "List", "CrewSectorUserRoles", "everyDomain = false")
-	provesGrant(t, crew.Roles(), "Dispatcher", "Read", "CrewSectorUserRoles", "everyDomain = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dispatcher", "List", "CrewSectorUserRoles", "everyDomain = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dispatcher", "Read", "CrewSectorUserRoles", "everyDomain = false")
 
 	// A row is keyed by the account's id and the role, and its address names both.
 	key := func(name, role string) string { return w.ids[name] + "/" + role }

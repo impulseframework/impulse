@@ -2,6 +2,8 @@ package transition
 
 import (
 	"errors"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"slices"
@@ -406,12 +408,12 @@ func TestTenancyApply(t *testing.T) {
 	authShape := tenancyFiles()
 	authShape["pkg/config/data.go"] = authConfig
 	authShape["pkg/auth/staff/staff.go"] = staffPackage(t, "staff.go")
-	// The auth package gains the reader in its Settings and the sign-in rule in New, and
-	// the data level's settings literal passes the reader in.
+	// The auth package is left as it is (its Settings carry the readers, and its generated
+	// opening sets the rule), and the data level's settings literal passes the reader in.
 	withAuthDid := slices.Clone(tests[0].wantDid)
 	withAuthDid[6] = "app/tenancy.go: TenancyConfigurer (embedded in Configurer, asking TenantRoster() and TenantDeclarations()), App.TenantRoster() and App.TenantAdministratorRoles() (the staff auth's AdministratorRoles held in every tenant: the domain roles the Tenant record's generated create-your-own route gives the person who creates a tenant of their own, through the auth's identity client, which the generated contract asks the handlers for); app/app.go gained the fields and their assignments"
 	withAuthDid = slices.Insert(withAuthDid, 6,
-		"pkg/auth/staff/staff.go: Settings carries the declaration reader (TenantDeclarations) and the directory reader (TenantDirectories), New refuses a nil one, and New sets the sign-in rule on the session (signin.TenantPolicy over the reader, the memberships read through resource.SignInRoles) with the password-disabled check beside it (signin.PasswordsDisabledByTenants over the same reader, through resource.OutsideSignIn) and the directory admission (session.Auth.SetDirectoryAdmission over the directory reader, the default role given by the identity client's DirectorySeated in the transaction that creates the person)",
+		"pkg/auth/staff: the staff auth's package is left as it is: its generated opening (staffidentity.Open) sets the sign-in rule (signin.TenantPolicy over the declaration reader its Settings carry) with the password-disabled check beside it and the directory admission over the directory reader, from the generate program's declarations, once go generate has run",
 		"pkg/config/data.go: the staff.Settings literal in NewDataConfiguration (an application composed before the staffSettings method) passes the declaration reader (app.NewTenantDeclarationReader()) and the directory reader (app.NewTenantDirectoryReader()) to the staff auth",
 	)
 	tests = append(tests, struct {
@@ -448,32 +450,10 @@ func TestTenancyApply(t *testing.T) {
 					t.Errorf("app/tenancy.go lacks %q:\n%s", want, tenancy)
 				}
 			}
-			staff := read(t, a, "pkg/auth/staff/staff.go")
-			for _, want := range []string{
-				"\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
-				"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n}",
-				"\tif settings.TenantDeclarations == nil {\n\t\treturn nil, errors.New(\"staff.Settings.TenantDeclarations is nil: the sign-in rule reads what each tenant declares about who may enter it through the generated reader (app.NewTenantDeclarationReader), which the data level hands in\")\n\t}\n",
-				"\tif settings.TenantDirectories == nil {\n\t\treturn nil, errors.New(\"staff.Settings.TenantDirectories is nil: the directory admission reads what the tenants declare about one directory, its default seat included, through the generated reader (app.NewTenantDirectoryReader), which the data level hands in\")\n\t}\n\n\tstore, err := spannerstore.New(",
-				// One rule, the tenant policy, since the base sets none, and the
-				// password-disabled check directly after it.
-				"\t// engine's read under the transaction's context as a nested transaction.\n\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations))\n" + passwordDisabledCheck + "\n\t// The directory admission",
-				"\tauthSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil\n",
-				"\t\"github.com/impulseframework/impulse/session/signin\"\n",
-				"\t\"github.com/impulseframework/impulse/resource\"\n",
-				// The directory's default seat is given at every sign-in through it, and
-				// again after a removal.
-				"\t// The directory admission: what a person gets when they sign in through a\n\t// tenant's directory and hold nothing in the tenant, at every sign-in,",
-				"A person an administrator removes from\n\t// the tenant is given it again the next time they sign in through the\n\t// directory: disabling their account keeps one person out while the tenant is\n\t// open, and making the tenant invite only keeps everyone out who is not\n\t// invited.",
-				"which the directory\n\t// admission decides every sign-in through a tenant's directory with: the generated\n\t// reader (app.NewTenantDirectoryReader).",
-			} {
-				if !strings.Contains(staff, want) {
-					t.Errorf("staff.go lacks %q:\n%s", want, staff)
-				}
-			}
-			for _, old := range []string{"at their first sign-in", "is not given back", "a stranger's first sign-in"} {
-				if strings.Contains(staff, old) {
-					t.Errorf("staff.go still says %q of the directory's default seat", old)
-				}
+			// The auth's package is the base's: its Settings carry the readers already, and
+			// its generated opening sets the rule and the directory admission.
+			if staff := read(t, a, "pkg/auth/staff/staff.go"); staff != staffPackage(t, "staff.go") {
+				t.Errorf("staff.go changed; impulse add tenancy leaves an auth opened through its generated opening as it is:\n%s", staff)
 			}
 		},
 	})
@@ -709,96 +689,6 @@ func TestTenancyMeaning_tenantPagesAreTheLibrarys(t *testing.T) {
 	}
 }
 
-// TestTenancyApply_theBaseSuites pins what add tenancy says of the integration tests an
-// application without tenants starts with: each one the application still carries is
-// named with what becomes of it, so its author learns it from the change and not from
-// one compile error after another; an application that carries none is told nothing.
-func TestTenancyApply_theBaseSuites(t *testing.T) {
-	t.Parallel()
-
-	fates := map[string]string{
-		"test/integration/sign_up_test.go":             "test/integration/sign_up_test.go proves sign-up in an application without tenants, where opening a sign-in method names the role each new person gets; a tenanted application opens a method with no role, and a person who signs up creates a tenant of their own, so remove the file and prove sign-up as the reference's self_service_test.go does",
-		"test/integration/sign_up_role_test.go":        "test/integration/sign_up_role_test.go proves the list the role of a person who signs up is picked from, which the generator no longer writes once the application has tenants (its generated file is removed by the regeneration); remove the file",
-		"test/integration/first_administrator_test.go": "test/integration/first_administrator_test.go proves what tenancy leaves as it was, since the first administrator signs in as before; it is written against the base's harness, so where the harness takes the reference's sign-in helpers this file's calls of them follow",
-	}
-	tests := []struct {
-		name  string
-		files []string
-	}{
-		{name: "the base's three suites are each named", files: []string{"test/integration/sign_up_test.go", "test/integration/sign_up_role_test.go", "test/integration/first_administrator_test.go"}},
-		{name: "a suite the application no longer carries is not named", files: []string{"test/integration/first_administrator_test.go"}},
-		{name: "an application with none of them is told nothing"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			files := tenancyFiles()
-			for _, file := range tt.files {
-				files[file] = "package integration\n"
-			}
-			ch, err := Tenancy{Table: "Tenants"}.Apply(t.Context(), beacon(t, files), &fakeExec{})
-			if err != nil {
-				t.Fatalf("Apply() error = %v", err)
-			}
-			for file, fate := range fates {
-				if got, want := slices.Contains(ch.Skipped, fate), slices.Contains(tt.files, file); got != want {
-					t.Errorf("Skipped names %s = %t, want %t; got:\n%s", file, got, want, strings.Join(ch.Skipped, "\n"))
-				}
-			}
-		})
-	}
-	// The brief's list of the tests to write points at those lines.
-	if meaning := (Tenancy{Table: "Tenants"}).Meaning(); !strings.Contains(meaning, "under what the change could not make, say what becomes of `sign_up_test.go`, `sign_up_role_test.go` and `first_administrator_test.go`") {
-		t.Errorf("Meaning() does not point at what becomes of the base's suites:\n%s", meaning)
-	}
-}
-
-// TestBaseSuitesAreTheBasesOwn holds the suites the tenancy change says the fate of to
-// the skeletons themselves: every suite of the served stack the base carries and the
-// tenanted skeleton does not is one the change names, and it names no other. A suite
-// added to the base alone therefore fails here until the change says what becomes of it
-// in a tenanted application, before an author meets it as a compile error.
-func TestBaseSuitesAreTheBasesOwn(t *testing.T) {
-	t.Parallel()
-
-	suites := func(candidate string) []string {
-		t.Helper()
-		tree, err := skeleton.FS(candidate)
-		if err != nil {
-			t.Fatalf("skeleton.FS(%s) error = %v", candidate, err)
-		}
-		entries, err := fs.ReadDir(tree, integrationSuite)
-		if err != nil {
-			t.Fatalf("%s: reading %s: %v", candidate, integrationSuite, err)
-		}
-		var names []string
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), "_test.go") {
-				names = append(names, e.Name())
-			}
-		}
-
-		return names
-	}
-	tenanted := suites(TenancyReferenceCandidate)
-	var want []string
-	for _, name := range suites(skeleton.Base) {
-		if !slices.Contains(tenanted, name) {
-			want = append(want, name)
-		}
-	}
-	var got []string
-	for _, suite := range baseSuites {
-		got = append(got, suite.file)
-	}
-	slices.Sort(want)
-	slices.Sort(got)
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("the suites the change names differ from the base's own, the ones the %s skeleton does not carry (-the skeletons +the change):\n%s", TenancyReferenceCandidate, diff)
-	}
-}
-
 // TestTenancyApply_theReadme holds the README's opening to the change: the base's says
 // the application has no tenancy and no resources, which add tenancy makes untrue, so
 // the sentence says what the application has now in the record's own names, and the
@@ -873,143 +763,36 @@ const passwordDisabledCheck = "\n" +
 	"\t// each in a transaction of its own (resource.OutsideSignIn).\n" +
 	"\tauthSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))\n"
 
-// TestTenancyApply_oneSignInRule pins the sign-in rule add tenancy leaves on an auth:
-// one call. The base's auth package sets no rule, so the transition writes the tenant
-// policy as the Auth's rule and takes out the comment saying it sets none. An Auth has
-// one rule, a second SetSignInPolicy call panicking when the auth opens, so where New set
-// a rule already, both calls stand and the change says they must become one. Wherever the
-// tool writes the tenant policy it writes the password-disabled check directly after it;
-// where it writes no rule, the change names the check beside the call it tells the reader
-// to make.
-func TestTenancyApply_oneSignInRule(t *testing.T) {
+// TestTenancyApply_anAuthThatOpensItself pins what add tenancy does with an auth whose New
+// opens it itself, as an application made before the generated opening does: nothing of
+// its package is changed, and the change says what to write by hand, the readers, the
+// rule and the check beside it. An auth opened through its generated opening is pinned by
+// TestTenancyApply: its package is left as it is too, and the opening sets the rule.
+func TestTenancyApply_anAuthThatOpensItself(t *testing.T) {
 	t.Parallel()
 
-	twoRules := "pkg/auth/staff/staff.go: New set a sign-in rule before this change, and now sets the tenant policy beside it; an Auth has one rule and a second SetSignInPolicy call panics when the auth opens, so make the two one call: the tenant policy first, and the rule that stood chained after it with .Then"
-	base := staffPackage(t, "staff.go")
-	if n := strings.Count(base, ".SetSignInPolicy("); n != 0 {
-		t.Fatalf("the base's auth package sets a sign-in rule %d time(s), want none: the fixture of this test", n)
+	rendered, err := authpkg.Files(&authpkg.Spec{Module: "example.com/acme/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []authpkg.Method{{Kind: app.MethodPassword}}})
+	if err != nil {
+		t.Fatalf("authpkg.Files() error = %v", err)
 	}
-	if n := strings.Count(base, authpkg.NoSignInRule); n != 1 {
-		t.Fatalf("the base's auth package says it sets no sign-in rule %d time(s), want once: the fixture of this test", n)
+	staff := string(rendered["staff.go"])
+	if !strings.Contains(staff, "session.NewAuth[") || strings.Contains(staff, "identity.Open(") {
+		t.Fatal("an auth package rendered without generated management no longer opens itself: the fixture of this test")
 	}
-	// A rule of the application's own, where the base says it sets none.
-	const houseRule = "authSession.SetSignInPolicy(houseRule)"
-	withHouseRule := func(src string) string {
-		return strings.Replace(src, authpkg.NoSignInRule, "\t"+houseRule, 1)
+	files := tenancyFiles()
+	files["pkg/config/data.go"] = authConfig
+	files["pkg/auth/staff/staff.go"] = staff
+	a := beacon(t, files)
+	ch, err := Tenancy{Table: "Tenants"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
 	}
-	// An auth package whose New ends in a form of its own: the tool writes no rule there.
-	const skeletonEnd, ownEnd = "\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil\n", "\tauth := &Auth{access: accessClient, handlers: handlers, identity: identityClient}\n\n\treturn auth, nil\n"
-	if strings.Count(base, skeletonEnd) != 1 {
-		t.Fatalf("the base's auth package ends New as the skeleton does %d time(s), want once: the fixture of this test", strings.Count(base, skeletonEnd))
+	if got := read(t, a, "pkg/auth/staff/staff.go"); got != staff {
+		t.Errorf("staff.go changed; impulse add tenancy leaves an auth that opens itself as it is:\n%s", got)
 	}
-	ownForm := strings.Replace(base, skeletonEnd, ownEnd, 1)
-	oneAlready := "pkg/auth/staff/staff.go: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does, so the sign-in rule was not changed, and New sets one already; an Auth has one rule and a second SetSignInPolicy call panics when the auth opens, so make the call New makes now the tenant policy with the rule that stood chained after it: authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations).Then(<the rule New sets now>)); and set the check the account page's Password line follows beside it: authSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))"
-	// The same New with no rule at all: the tool writes none, and says which to set.
-	noneSet := "pkg/auth/staff/staff.go: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does, so the sign-in rule was not set; call authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations)) before the first request, and authSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations))) beside it, which the account page's Password line follows"
-	tests := []struct {
-		name        string
-		staff       string
-		wantCalls   int
-		wantRule    string
-		wantSkipped bool
-		// wantLeft is a line the change leaves for the reader, beside the two above.
-		wantLeft string
-		// wantCheck says the password-disabled check follows wantRule directly.
-		wantCheck bool
-	}{
-		{
-			// The reader is told to make the one call the tenant policy, never to add a
-			// second call beside the rule that stands.
-			name: "a New of another form keeps its one rule, and the change says to make that call the tenant policy", staff: withHouseRule(ownForm), wantCalls: 1, wantLeft: oneAlready,
-			wantRule: houseRule,
-		},
-		{
-			name: "the base gains the tenant policy as its one rule", staff: base, wantCalls: 1, wantCheck: true,
-			wantRule: "authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations))",
-		},
-		{
-			name: "a rule of another form is left, and the change says the two must become one", staff: withHouseRule(base), wantCalls: 2, wantSkipped: true, wantCheck: true,
-			wantRule: "authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations))",
-		},
-		{
-			name: "a New of another form that sets no rule is left so, and the change names the rule and the check to set", staff: ownForm, wantCalls: 0, wantLeft: noneSet,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			files := tenancyFiles()
-			files["pkg/config/data.go"] = authConfig
-			files["pkg/auth/staff/staff.go"] = tt.staff
-			a := beacon(t, files)
-			ch, err := Tenancy{Table: "Tenants"}.Apply(t.Context(), a, &fakeExec{})
-			if err != nil {
-				t.Fatalf("Apply() error = %v", err)
-			}
-			staff := read(t, a, "pkg/auth/staff/staff.go")
-			if n := strings.Count(staff, ".SetSignInPolicy("); n != tt.wantCalls {
-				t.Errorf("staff.go calls SetSignInPolicy %d time(s), want %d:\n%s", n, tt.wantCalls, staff)
-			}
-			if !strings.Contains(staff, tt.wantRule) {
-				t.Errorf("staff.go lacks %q:\n%s", tt.wantRule, staff)
-			}
-			if got := strings.Contains(staff, tt.wantRule+"\n"+passwordDisabledCheck); got != tt.wantCheck {
-				t.Errorf("staff.go sets the password-disabled check directly after the tenant policy = %t, want %t:\n%s", got, tt.wantCheck, staff)
-			}
-			if got, want := strings.Count(staff, ".SetPasswordDisabledCheck("), strings.Count(staff, "SetSignInPolicy(signin.TenantPolicy("); got != want {
-				t.Errorf("staff.go sets the password-disabled check %d time(s) and the tenant policy %d time(s), want as many", got, want)
-			}
-			if got, want := strings.Contains(staff, authpkg.NoSignInRule), tt.wantCalls == 0; got != want {
-				t.Errorf("staff.go says it sets no sign-in rule = %t, want %t:\n%s", got, want, staff)
-			}
-			if got := slices.Contains(ch.Skipped, twoRules); got != tt.wantSkipped {
-				t.Errorf("Skipped says the two rules must become one = %t, want %t; got:\n%s", got, tt.wantSkipped, strings.Join(ch.Skipped, "\n"))
-			}
-			if tt.wantLeft != "" && !slices.Contains(ch.Skipped, tt.wantLeft) {
-				t.Errorf("Skipped lacks %q; got:\n%s", tt.wantLeft, strings.Join(ch.Skipped, "\n"))
-			}
-			for _, line := range ch.Skipped {
-				if tt.wantCalls > 0 && tt.wantLeft != "" && strings.Contains(line, "so the sign-in rule was not set; call ") {
-					t.Errorf("the change tells the reader to call SetSignInPolicy beside the rule that stands, which panics when the auth opens: %s", line)
-				}
-			}
-		})
-	}
-}
-
-// Test_retellPermissions pins the UserPermissions comment add tenancy leaves: the base
-// skeleton's says the application has no tenants, and once the function is handed the
-// roster and the declarations it says what the reference's says. A comment that is not
-// the skeleton's is left as its author wrote it.
-func Test_retellPermissions(t *testing.T) {
-	t.Parallel()
-
-	comment := func(candidate string) string {
-		t.Helper()
-		sub, err := skeleton.FS(candidate)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := fs.ReadFile(sub, "app/app.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		src := string(data)
-		start, end := strings.Index(src, "// UserPermissions returns"), strings.Index(src, "func (a *App) UserPermissions(")
-		if start < 0 || end < start {
-			t.Fatalf("the %s skeleton's app/app.go carries no UserPermissions comment", candidate)
-		}
-
-		return src[start:end]
-	}
-	base, reference := comment("solo"), comment(TenancyReferenceCandidate)
-	if got := string(Tenancy{}.retellPermissions([]byte(base))); got != reference {
-		t.Errorf("the base's comment retold (-want +got):\n%s", cmp.Diff(reference, got))
-	}
-	own := "// UserPermissions answers who may do what.\n"
-	if got := string(Tenancy{}.retellPermissions([]byte(own))); got != own {
-		t.Errorf("an author's own comment was rewritten to %q", got)
+	want := "pkg/auth/staff/staff.go: New opens the staff auth itself (it calls no generated opening, <name>identity.Open), so its package was left as it is; give its Settings a TenantDeclarations signin.DeclarationReader field (app.NewTenantDeclarationReader), refused when nil, a TenantDirectories signin.DirectoryReader field (app.NewTenantDirectoryReader), refused when nil, with authSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated()), and set the sign-in rule on its session before the first request: authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations)) and authSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
 	}
 }
 
@@ -1077,7 +860,8 @@ func TestTenancyApply_theCommentFollowsTheDeclarations(t *testing.T) {
 // TestTenancyApply_whoIsAdmittedWithoutATenant pins which auth's sign-in rule admits a
 // person who holds no tenant once add tenancy has written the record: the auth the
 // default outlet binds, since the record is served there and a person who signs up to
-// it creates a tenant of their own through the generated route. An auth no outlet binds
+// it creates a tenant of their own through the generated route. The rule is its
+// generated opening's, so the auth's package is left as it is and the change says so. An auth no outlet binds
 // keeps the refusal (TestTenancyApply pins it, on a program that declares no Auth).
 func TestTenancyApply_whoIsAdmittedWithoutATenant(t *testing.T) {
 	t.Parallel()
@@ -1094,24 +878,23 @@ func TestTenancyApply_whoIsAdmittedWithoutATenant(t *testing.T) {
 	files["cmd/generate/resourcegenerator/main.go"] = bound
 
 	a := beacon(t, files)
-	if _, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+	ch, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
-	staff := read(t, a, "pkg/auth/staff/staff.go")
-	for _, want := range []string{
-		"\t// A person who holds no tenant is admitted too (signin.AdmitWithoutTenant): a\n\t// person who signs up through a sign-in method an administrator opened signs in\n\t// first and creates a tenant of their own, and keeps their account when the method\n\t// is made invite only again.",
-		"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))\n" + passwordDisabledCheck,
-	} {
-		if !strings.Contains(staff, want) {
-			t.Errorf("staff.go lacks %q:\n%s", want, staff)
+	// The auth's package is left as it is: its generated opening admits a person who
+	// holds no tenant, from the generate program's declarations.
+	if staff := read(t, a, "pkg/auth/staff/staff.go"); staff != staffPackage(t, "staff.go") {
+		t.Errorf("staff.go changed; impulse add tenancy leaves an auth opened through its generated opening as it is:\n%s", staff)
+	}
+	said := false
+	for _, did := range ch.Did {
+		if strings.HasPrefix(did, "pkg/auth/staff: ") && strings.Contains(did, "admits a person who holds no tenant yet (signin.AdmitWithoutTenant)") {
+			said = true
 		}
 	}
-	// An Auth has one rule: a second call would panic when the auth opens.
-	if n := strings.Count(staff, ".SetSignInPolicy("); n != 1 {
-		t.Errorf("staff.go calls SetSignInPolicy %d time(s), want once:\n%s", n, staff)
-	}
-	if refused := "A person who holds no tenant is refused (no_tenant)"; strings.Contains(staff, refused) {
-		t.Errorf("staff.go says %q of the auth whose people create a tenant of their own", refused)
+	if !said {
+		t.Errorf("Did says nothing of the opening admitting a person who holds no tenant: %q", ch.Did)
 	}
 }
 
@@ -1184,8 +967,9 @@ func boundProgram(t *testing.T) string {
 // outlets serve the tenant record, where the application assigns its roles and generates
 // its management: nobody creates a tenant directly, staff of that auth invite one person
 // and that person's first sign-in makes the tenant, so the auth's Settings carry the
-// generated maker, New refuses a nil one and hands it to the identity client as the
-// generated client's third argument. On a data level in the skeleton's shape the roster
+// generated maker, which the auth's generated opening refuses nil and hands to the
+// identity client as the generated client's third argument: the auth's package is left as
+// it is, and the data level hands the maker in. On a data level in the skeleton's shape the roster
 // is built ahead of the auth, the maker is passed through the settings function, and
 // startTenants only starts the roster. On a level the tool cannot follow (here one with
 // no live service, which the maker is constructed over) the roster is built in
@@ -1195,12 +979,8 @@ func boundProgram(t *testing.T) string {
 func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 	t.Parallel()
 
-	inAuth := []string{
-		"\t// TenantMaker makes a Tenant from an accepted invitation: the generated maker over\n\t// the record's own create patch (app.NewTenantMaker). Nobody creates a tenant\n\t// directly: staff invite one person with its details, which the auth's identity\n\t// client checks with the maker when the invitation is sent, and that person's first\n\t// sign-in makes the tenant with it. Required; New refuses nil.\n\tTenantMaker identity.TenantMaker\n}",
-		"\tif settings.TenantMaker == nil {\n\t\treturn nil, errors.New(\"staff.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the Tenant record (app.NewTenantMaker), which the data level hands in\")\n\t}\n\n\tstore, err := spannerstore.New(",
-		"\tidentityClient, err := staffidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators))\n",
-	}
-	carried := "pkg/auth/staff/staff.go: Settings carries the declaration reader (TenantDeclarations), the directory reader (TenantDirectories) and what makes a tenant from an accepted invitation (TenantMaker, which New hands the identity client), New refuses a nil one, and New sets the sign-in rule on the session"
+	carried := "pkg/auth/staff: the staff auth's package is left as it is: its generated opening (staffidentity.Open) sets"
+	made := "hands what makes a tenant from an accepted invitation to the identity client"
 	obligation := "the staff auth is not handed what makes a tenant from an accepted invitation, and refuses to start without it (staff.Settings.TenantMaker is nil): a tenant is made through this auth, by the first sign-in of a person its staff invited, so build the roster before the auth where the data level is opened (app.NewTenantRoster(<the client>, resource.WithTenantSignals(<the live service>)), which startTenants then only starts) and pass app.NewTenantMaker(<the roster>, <the live service>) in the auth's Settings"
 
 	t.Run("the skeleton's data level builds the roster ahead of the auth and passes the maker", func(t *testing.T) {
@@ -1215,11 +995,8 @@ func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Apply() error = %v", err)
 		}
-		staff := read(t, a, "pkg/auth/staff/staff.go")
-		for _, want := range inAuth {
-			if !strings.Contains(staff, want) {
-				t.Errorf("staff.go lacks %q:\n%s", want, staff)
-			}
+		if staff := read(t, a, "pkg/auth/staff/staff.go"); staff != staffPackage(t, "staff.go") {
+			t.Errorf("staff.go changed; impulse add tenancy leaves an auth opened through its generated opening as it is:\n%s", staff)
 		}
 		data := read(t, a, "pkg/config/data.go")
 		for _, want := range []string{
@@ -1263,7 +1040,7 @@ func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 				t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
 			}
 		}
-		if !slices.ContainsFunc(ch.Did, func(did string) bool { return strings.HasPrefix(did, carried) }) {
+		if !slices.ContainsFunc(ch.Did, func(did string) bool { return strings.HasPrefix(did, carried) && strings.Contains(did, made) }) {
 			t.Errorf("Did lacks a line starting %q; got:\n%s", carried, strings.Join(ch.Did, "\n"))
 		}
 		if slices.Contains(ch.Skipped, obligation) {
@@ -1283,11 +1060,8 @@ func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Apply() error = %v", err)
 		}
-		staff := read(t, a, "pkg/auth/staff/staff.go")
-		for _, want := range inAuth {
-			if !strings.Contains(staff, want) {
-				t.Errorf("staff.go lacks %q:\n%s", want, staff)
-			}
+		if staff := read(t, a, "pkg/auth/staff/staff.go"); staff != staffPackage(t, "staff.go") {
+			t.Errorf("staff.go changed; impulse add tenancy leaves an auth opened through its generated opening as it is:\n%s", staff)
 		}
 		if !slices.Contains(ch.Skipped, obligation) {
 			t.Errorf("Skipped lacks %q; got:\n%s", obligation, strings.Join(ch.Skipped, "\n"))
@@ -1311,7 +1085,9 @@ func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Apply() error = %v", err)
 		}
-		for rel, notWant := range map[string]string{"pkg/auth/staff/staff.go": "TenantMaker", "pkg/config/data.go": "TenantMaker"} {
+		// The auth's Settings carry the maker in every application, empty where none is
+		// made through it: the data level passes it none.
+		for rel, notWant := range map[string]string{"pkg/config/data.go": "TenantMaker"} {
 			if got := read(t, a, rel); strings.Contains(got, notWant) {
 				t.Errorf("%s holds %q for an auth a tenant is not made through:\n%s", rel, notWant, got)
 			}
@@ -1325,43 +1101,167 @@ func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 	})
 }
 
+// TestTenancyApply_theMakerIsPassedOnTheTree pins where add tenancy passes the maker
+// through the auth's settings method on a data level in the skeleton's shape that is
+// written otherwise: the method and the auth's construction are found on the file's
+// syntax tree, so a method with no parameter, a construction with one more argument
+// after the settings call, and a signature and a construction wrapped over lines are each
+// edited; a level whose construction does not call the settings method is left, and the
+// maker is the agent's.
+func TestTenancyApply_theMakerIsPassedOnTheTree(t *testing.T) {
+	t.Parallel()
+
+	obligation := "the staff auth is not handed what makes a tenant from an accepted invitation, and refuses to start without it"
+	// written is makerConfig with each pair's first text replaced by its second.
+	written := func(t *testing.T, pairs ...string) string {
+		t.Helper()
+
+		config := makerConfig
+		for i := 0; i < len(pairs); i += 2 {
+			edited := strings.Replace(config, pairs[i], pairs[i+1], 1)
+			if edited == config {
+				t.Fatalf("makerConfig no longer holds %q", pairs[i])
+			}
+			config = edited
+		}
+
+		return config
+	}
+	tests := []struct {
+		name    string
+		config  func(t *testing.T) string
+		want    []string
+		notWant []string
+		unmade  bool
+	}{
+		{
+			name: "a settings method with no parameter gains the one parameter",
+			config: func(t *testing.T) string {
+				return written(t,
+					"db, liveService, cookieKey, err := open(ctx, env)", "db, liveService, _, err := open(ctx, env)",
+					"env.staffSettings(liveService, cookieKey))", "env.staffSettings())",
+					"staffSettings(signals staff.Signals, cookieKey string) *staff.Settings {\n\treturn &staff.Settings{\n\t\tSignals:   signals,\n\t\tCookieKey: cookieKey,\n\t}", "staffSettings() *staff.Settings {\n\treturn &staff.Settings{\n\t\tCookieKey: \"key\",\n\t}",
+				)
+			},
+			want: []string{
+				"staffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(app.NewTenantMaker(tenants, liveService)))\n",
+				"func (env *dataConfig) staffSettings(tenants identity.TenantMaker) *staff.Settings {\n",
+				"\t\tTenantMaker:        tenants,\n",
+			},
+		},
+		{
+			name: "the maker goes inside the settings call, not the argument after it",
+			config: func(t *testing.T) string {
+				return written(t, "env.staffSettings(liveService, cookieKey))", "env.staffSettings(liveService, cookieKey), clock.New(now))")
+			},
+			want: []string{
+				"staffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(liveService, cookieKey, app.NewTenantMaker(tenants, liveService)), clock.New(now))\n",
+				"func (env *dataConfig) staffSettings(signals staff.Signals, cookieKey string, tenants identity.TenantMaker) *staff.Settings {\n",
+			},
+			notWant: []string{"clock.New(now, "},
+		},
+		{
+			name: "a signature and a construction wrapped over lines",
+			config: func(t *testing.T) string {
+				return written(t,
+					"staff.New(ctx, db.SpannerClient, env.staffSettings(liveService, cookieKey))", "staff.New(\n\t\tctx,\n\t\tdb.SpannerClient,\n\t\tenv.staffSettings(\n\t\t\tliveService,\n\t\t\tcookieKey,\n\t\t),\n\t)",
+					"staffSettings(signals staff.Signals, cookieKey string) *staff.Settings {", "staffSettings(\n\tsignals staff.Signals,\n\tcookieKey string,\n) *staff.Settings {",
+				)
+			},
+			want: []string{
+				"\t\tenv.staffSettings(\n\t\t\tliveService,\n\t\t\tcookieKey,\n\t\t\tapp.NewTenantMaker(tenants, liveService),\n\t\t),\n\t)\n",
+				"func (env *dataConfig) staffSettings(\n\tsignals staff.Signals,\n\tcookieKey string,\n\ttenants identity.TenantMaker,\n) *staff.Settings {\n",
+			},
+		},
+		{
+			name: "a construction that does not call the settings method is left",
+			config: func(t *testing.T) string {
+				return written(t, "\tstaffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(liveService, cookieKey))", "\tsettings := env.staffSettings(liveService, cookieKey)\n\tstaffAuth, err := staff.New(ctx, db.SpannerClient, settings)")
+			},
+			want: []string{
+				"\tsettings := env.staffSettings(liveService, cookieKey)\n",
+				"func (env *dataConfig) staffSettings(signals staff.Signals, cookieKey string) *staff.Settings {\n",
+			},
+			notWant: []string{"TenantMaker"},
+			unmade:  true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := tenancyFiles()
+			files["pkg/config/data.go"] = tt.config(t)
+			files["pkg/auth/staff/staff.go"] = staffPackage(t, "staff.go")
+			files["cmd/generate/resourcegenerator/main.go"] = boundProgram(t)
+			a := beacon(t, files)
+			ch, err := Tenancy{Table: "Tenants"}.Apply(t.Context(), a, &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			data := read(t, a, "pkg/config/data.go")
+			if _, err := parser.ParseFile(token.NewFileSet(), "data.go", data, 0); err != nil {
+				t.Errorf("data.go does not parse after the edit: %v\n%s", err, data)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(data, want) {
+					t.Errorf("data.go lacks %q:\n%s", want, data)
+				}
+			}
+			for _, notWant := range tt.notWant {
+				if strings.Contains(data, notWant) {
+					t.Errorf("data.go holds %q:\n%s", notWant, data)
+				}
+			}
+			unmade := slices.ContainsFunc(ch.Skipped, func(s string) bool { return strings.HasPrefix(s, obligation) })
+			if unmade != tt.unmade {
+				t.Errorf("Skipped records the maker as the agent's = %t, want %t; got:\n%s", unmade, tt.unmade, strings.Join(ch.Skipped, "\n"))
+			}
+		})
+	}
+}
+
 // TestTenancyApply_oneTenantPerPerson pins what add tenancy writes when a person belongs
-// to one tenant: every auth whose roles the application assigns builds its identity
-// client with the identity package's option, as its last argument, after the maker and
-// the administrator roles the command hands the client of the auth a tenant is made
-// through. Without the choice the client is left as it was, so a person can be in
-// several tenants. An auth whose New builds the client in a form the tool does not read
-// is recorded as the agent's, with the rule the option holds.
+// to one tenant: every auth whose roles the application assigns hands its identity client
+// the identity package's option, as the last of the options its foothold answers
+// (clientOptions, which New hands the generated opening), added on the file's syntax
+// tree. Without the choice the options are left as they were, so a person can be in
+// several tenants. An auth whose options are not written as the tool writes them is
+// recorded as the agent's, with the rule the option holds.
 func TestTenancyApply_oneTenantPerPerson(t *testing.T) {
 	t.Parallel()
 
 	const (
 		option = "identity.WithOneTenantPerPerson()"
-		did    = "pkg/auth/staff/staff.go: the staff auth's identity client is built with identity.WithOneTenantPerPerson(), so a person belongs to one tenant: a role in a second tenant is refused however it would be given, and the application's own people, who hold a role for the whole application or in every tenant, are outside the rule"
+		did    = "pkg/auth/staff/foothold.go: the staff auth's identity client is built with identity.WithOneTenantPerPerson() (clientOptions, which New hands its generated opening), so a person belongs to one tenant: a role in a second tenant is refused however it would be given, and the application's own people, who hold a role for the whole application or in every tenant, are outside the rule"
 	)
-	fixture := func(t *testing.T, staff string) *app.App {
+	fixture := func(t *testing.T, foothold string) *app.App {
 		t.Helper()
 
 		files := tenancyFiles()
 		files["pkg/config/data.go"] = makerConfig
-		files["pkg/auth/staff/staff.go"] = staff
+		files["pkg/auth/staff/staff.go"] = staffPackage(t, "staff.go")
+		files["pkg/auth/staff/foothold.go"] = foothold
 		files["cmd/generate/resourcegenerator/main.go"] = boundProgram(t)
 
 		return beacon(t, files)
 	}
 
-	t.Run("each auth whose roles the application assigns builds its identity client with the option", func(t *testing.T) {
+	t.Run("each auth whose roles the application assigns hands its identity client the option", func(t *testing.T) {
 		t.Parallel()
 
-		a := fixture(t, staffPackage(t, "staff.go"))
+		a := fixture(t, staffPackage(t, "foothold.go"))
 		tn := Tenancy{Table: "Tenants", OneTenantPerPerson: true}
 		ch, err := tn.Apply(t.Context(), a, &fakeExec{})
 		if err != nil {
 			t.Fatalf("Apply() error = %v", err)
 		}
-		staff := read(t, a, "pkg/auth/staff/staff.go")
-		if want := "\tidentityClient, err := staffidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators), " + option + ")\n"; !strings.Contains(staff, want) {
-			t.Errorf("staff.go lacks %q:\n%s", want, staff)
+		foothold := read(t, a, "pkg/auth/staff/foothold.go")
+		if want := "\treturn []identity.Option{identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators), " + option + "}\n"; !strings.Contains(foothold, want) {
+			t.Errorf("foothold.go lacks %q:\n%s", want, foothold)
+		}
+		if staff := read(t, a, "pkg/auth/staff/staff.go"); staff != staffPackage(t, "staff.go") {
+			t.Errorf("staff.go changed; the option goes in the foothold's clientOptions:\n%s", staff)
 		}
 		if !slices.Contains(ch.Did, did) {
 			t.Errorf("Did lacks %q; got:\n%s", did, strings.Join(ch.Did, "\n"))
@@ -1377,14 +1277,14 @@ func TestTenancyApply_oneTenantPerPerson(t *testing.T) {
 	t.Run("without the choice a person can be in several tenants", func(t *testing.T) {
 		t.Parallel()
 
-		a := fixture(t, staffPackage(t, "staff.go"))
+		a := fixture(t, staffPackage(t, "foothold.go"))
 		tn := Tenancy{Table: "Tenants"}
 		ch, err := tn.Apply(t.Context(), a, &fakeExec{})
 		if err != nil {
 			t.Fatalf("Apply() error = %v", err)
 		}
-		if staff := read(t, a, "pkg/auth/staff/staff.go"); strings.Contains(staff, option) {
-			t.Errorf("staff.go holds %q, which nobody chose:\n%s", option, staff)
+		if foothold := read(t, a, "pkg/auth/staff/foothold.go"); strings.Contains(foothold, option) {
+			t.Errorf("foothold.go holds %q, which nobody chose:\n%s", option, foothold)
 		}
 		if want := "impulse add tenancy --tenant-table Tenants"; ch.Command != want {
 			t.Errorf("Command = %q, want %q", ch.Command, want)
@@ -1394,23 +1294,29 @@ func TestTenancyApply_oneTenantPerPerson(t *testing.T) {
 		}
 	})
 
-	t.Run("an auth whose New builds its client another way is the agent's", func(t *testing.T) {
+	t.Run("an auth whose options are written another way is the agent's", func(t *testing.T) {
 		t.Parallel()
 
-		built := "\tidentityClient, err := staffidentity.NewClient("
-		staff := staffPackage(t, "staff.go")
-		if !strings.Contains(staff, built) {
-			t.Fatal("the skeleton's staff auth no longer builds its identity client as this test rewrites it")
+		written := "\treturn []identity.Option{"
+		foothold := staffPackage(t, "foothold.go")
+		if !strings.Contains(foothold, written) {
+			t.Fatal("the skeleton's staff auth no longer answers its client options as this test rewrites them")
 		}
-		a := fixture(t, strings.Replace(staff, built, "\tidentityClient, err := staffidentity.NewClient(\n\t\t", 1))
+		a := fixture(t, strings.Replace(foothold, written, "\toptions := []identity.Option{", 1)+"")
+		// The rewritten function answers the variable, which the tool does not read.
+		src := read(t, a, "pkg/auth/staff/foothold.go")
+		src = strings.Replace(src, "identity.WithAdministratorRoles(tenantAdministrators)}\n}", "identity.WithAdministratorRoles(tenantAdministrators)}\n\n\treturn options\n}", 1)
+		if err := os.WriteFile(a.Abs("pkg/auth/staff/foothold.go"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		ch, err := Tenancy{Table: "Tenants", OneTenantPerPerson: true}.Apply(t.Context(), a, &fakeExec{})
 		if err != nil {
 			t.Fatalf("Apply() error = %v", err)
 		}
-		if got := read(t, a, "pkg/auth/staff/staff.go"); strings.Contains(got, option) {
-			t.Errorf("staff.go holds %q in a call the tool does not read:\n%s", option, got)
+		if got := read(t, a, "pkg/auth/staff/foothold.go"); strings.Contains(got, option) {
+			t.Errorf("foothold.go holds %q in options the tool does not read:\n%s", option, got)
 		}
-		want := "pkg/auth/staff/staff.go: New builds no identity client in the form the tool reads (identityClient, err := staffidentity.NewClient(...) on one line), so one tenant per person was not declared on the staff auth; pass identity.WithOneTenantPerPerson() among the options of its identity client: a role in a second tenant is refused however it would be given, and the application's own people, who hold a role for the whole application or in every tenant, are outside the rule"
+		want := "pkg/auth/staff: the staff auth declares no clientOptions answering its identity client's options as the tool writes it (a function whose one return is a []identity.Option literal or nil), so one tenant per person was not declared on it; add identity.WithOneTenantPerPerson() to the options New hands its generated opening as Client: a role in a second tenant is refused however it would be given, and the application's own people, who hold a role for the whole application or in every tenant, are outside the rule"
 		if !slices.Contains(ch.Skipped, want) {
 			t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
 		}
@@ -1418,4 +1324,24 @@ func TestTenancyApply_oneTenantPerPerson(t *testing.T) {
 			t.Errorf("Did says the option was declared:\n%s", strings.Join(ch.Did, "\n"))
 		}
 	})
+}
+
+// TestTenancy_testsItem holds the brief's item for the integration tests to one sentence,
+// whether a tenant can have a directory or not: the application's own pass brought to its
+// tenants, and no test of what the framework proves.
+func TestTenancy_testsItem(t *testing.T) {
+	t.Parallel()
+
+	withDirectories := Tenancy{Table: "Tenants"}.testsItem()
+	if without := (Tenancy{Table: "Tenants", NoDirectories: true}).testsItem(); without != withDirectories {
+		t.Errorf("testsItem() differs with no directories:\n%s\nwant\n%s", without, withDirectories)
+	}
+	for _, want := range []string{"bring the application's pass (`test/integration/login_test.go`) to its tenants", "the application writes no test of it"} {
+		if !strings.Contains(withDirectories, want) {
+			t.Errorf("testsItem() does not say %q:\n%s", want, withDirectories)
+		}
+	}
+	if strings.Contains(withDirectories, "invited_tenant_test.go") || strings.Contains(withDirectories, "an invitation (the generated") {
+		t.Errorf("testsItem() still asks for a test of a tenant's invitation:\n%s", withDirectories)
+	}
 }

@@ -263,6 +263,17 @@ func (a *App) Assets() http.HandlerFunc {
 			want:  Result{Name: name, Status: Pass, Summary: "1 browser application(s) install as progressive web apps"},
 		},
 		{
+			name: "a project whose providers come from provideApplication alone passes",
+			files: with(map[string]string{"web/console/src/app/app.config.ts": `import { ApplicationConfig } from '@angular/core';
+import { provideApplication } from '@impulseframework/resource-angular/application';
+
+export const appConfig: ApplicationConfig = {
+  providers: [provideApplication({ client, resourceMeta, methodMeta, baseUrl: '/', apiUrl: '/api', version: APP_VERSION, routes })],
+};
+`}),
+			want: Result{Name: name, Status: Pass, Summary: "1 browser application(s) install as progressive web apps"},
+		},
+		{
 			name:  "a missing API exclusion fails",
 			files: with(map[string]string{"web/ngsw-config.json": ngswConfigNoExclusion}),
 			want: Result{Name: name, Status: Fail, Summary: "1 browser application(s) partly installable; the first missing piece of each is named", Details: []string{

@@ -3,6 +3,9 @@
 // against the release's role file; and the bootstrap's own data steps, seeding the demo
 // world and emptying a database for the next seed.
 //
+// The steps themselves are the framework's (the deployment package); this package says
+// what they run over, beside the bootstrap's own data steps.
+//
 // The roles themselves are not a deploy step. Each auth's default roles travel with the
 // release as a file embedded in its package (crew.Roles, members.Roles), which the
 // permission engine validates when the auth opens; the store holds custom roles and
@@ -14,7 +17,6 @@ package deploy
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,154 +28,59 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
-	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/deployment"
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
 	"github.com/impulseframework/impulse/lodestar/pkg/config"
 	"github.com/impulseframework/impulse/lodestar/pkg/resources"
-	"github.com/impulseframework/impulse/resource"
+	database "github.com/impulseframework/impulse/resource/database/spanner"
 )
 
-// MigrationsSource is where the schema migrations live, relative to the module root.
-const MigrationsSource = "file://schema/migrations"
+// Command is the application's migrate command: how its data level opens, its auths,
+// its feature flags and the resources that hold a secret.
+func Command() *deployment.Command[*config.DataConfiguration] {
+	return &deployment.Command[*config.DataConfiguration]{
+		Database: func(ctx context.Context) (database.Settings, error) {
+			settings, err := config.LoadDatabaseSettings(ctx)
+			if err != nil {
+				return database.Settings{}, errors.Wrap(err, "config.LoadDatabaseSettings()")
+			}
 
-// DevSeedSource is the demo world (the sectors, the fleet, the missions a persona signs in
-// to), applied by cmd/bootstrap only as a data migration, relative to the module root.
-const DevSeedSource = "file://schema/devseed"
+			return settings.Settings, nil
+		},
+		Open:     config.NewDataConfiguration,
+		Close:    (*config.DataConfiguration).Close,
+		Resource: (*config.DataConfiguration).ResourceClient,
+		Auths: []deployment.Auth[*config.DataConfiguration]{
+			{
+				Name: crew.Name,
+				Engine: func(data *config.DataConfiguration) *access.Client {
+					return data.Crew().Access()
+				},
+			},
+			{
+				Name: members.Name,
+				Engine: func(data *config.DataConfiguration) *access.Client {
+					return data.Members().Access()
+				},
+			},
+		},
+		Features:      resources.Features(),
+		SecretHolders: resources.SecretHolders(),
+		// The persona cast, in the environments that take the seed: the cast's logins exist
+		// for the persona sign-in to link to, seated in their roles; a login seeded already is
+		// given the roles its entry names that it does not hold, each said on the command's
+		// output, and keeps what it holds.
+		//
+		// Demonstrates: auth.persona.
+		Seeded: func(ctx context.Context, data *config.DataConfiguration, out io.Writer) error {
+			if _, err := data.Crew().SeedCast(ctx, out); err != nil {
+				return errors.Wrap(err, "crew.Auth.SeedCast()")
+			}
 
-// MigrateSchema connects to the existing database and applies every pending schema
-// migration. Creating the database is not its business: a deployment's database exists
-// before its first migration runs, and cmd/bootstrap creates the emulator's.
-func MigrateSchema(ctx context.Context, settings config.DatabaseSettings) error {
-	migrator, err := initiator.NewSpannerMigrator(ctx, settings.ProjectID, settings.InstanceID, settings.DatabaseName)
-	if err != nil {
-		return errors.Wrapf(err, "initiator.NewSpannerMigrator(): %s", settings.DatabasePath())
+			return nil
+		},
 	}
-	defer migrator.Close()
-
-	// A database already at the latest migration is not a failure: the migrator has
-	// nothing to apply and returns nil.
-	if err := migrator.MigrateUpSchema(ctx, MigrationsSource); err != nil {
-		return errors.Wrap(err, "initiator.SpannerMigrator.MigrateUpSchema()")
-	}
-
-	return nil
-}
-
-// SeedDevelopmentData applies the demo world to the database as a data migration. The
-// sectors it seeds are the tenant roster the data configuration reads at startup, so it
-// runs before the configuration opens.
-func SeedDevelopmentData(ctx context.Context, settings config.DatabaseSettings) error {
-	migrator, err := initiator.NewSpannerMigrator(ctx, settings.ProjectID, settings.InstanceID, settings.DatabaseName)
-	if err != nil {
-		return errors.Wrapf(err, "initiator.NewSpannerMigrator(): %s", settings.DatabasePath())
-	}
-	defer migrator.Close()
-
-	if err := migrator.MigrateUpData(ctx, DevSeedSource); err != nil {
-		return errors.Wrap(err, "initiator.SpannerMigrator.MigrateUpData()")
-	}
-
-	return nil
-}
-
-// Table names one of the two migrations tables the migrate command reports and forces:
-// the schema migrations' and the data migrations'.
-type Table string
-
-// The two tables, as the command's flags and output name them.
-const (
-	SchemaTable Table = "schema"
-	DataTable   Table = "data"
-)
-
-// Versions reads what the schema and data migrations tables say about the database: no
-// version, clean at a version, or dirty at one with the progress the runner recorded.
-// Nothing is applied.
-func Versions(ctx context.Context, settings config.DatabaseSettings) (schema, data initiator.Version, err error) {
-	migrator, err := initiator.NewSpannerMigrator(ctx, settings.ProjectID, settings.InstanceID, settings.DatabaseName)
-	if err != nil {
-		return initiator.Version{}, initiator.Version{}, errors.Wrapf(err, "initiator.NewSpannerMigrator(): %s", settings.DatabasePath())
-	}
-	defer migrator.Close()
-
-	schema, err = migrator.SchemaVersion(ctx)
-	if err != nil {
-		return initiator.Version{}, initiator.Version{}, errors.Wrap(err, "initiator.SpannerMigrator.SchemaVersion()")
-	}
-	data, err = migrator.DataVersion(ctx)
-	if err != nil {
-		return initiator.Version{}, initiator.Version{}, errors.Wrap(err, "initiator.SpannerMigrator.DataVersion()")
-	}
-
-	return schema, data, nil
-}
-
-// Force sets one migrations table to a version, clean, with no progress recorded; -1
-// leaves the table with no version. It is for the states the runner refuses to guess at
-// (a database the old library left dirty with no progress recorded, an in-flight
-// operation Spanner no longer has, a file changed in its applied part): a person reads
-// the database's state, decides what it really holds, and forces that version, and the
-// next run continues from it.
-func Force(ctx context.Context, settings config.DatabaseSettings, table Table, version int) error {
-	migrator, err := initiator.NewSpannerMigrator(ctx, settings.ProjectID, settings.InstanceID, settings.DatabaseName)
-	if err != nil {
-		return errors.Wrapf(err, "initiator.NewSpannerMigrator(): %s", settings.DatabasePath())
-	}
-	defer migrator.Close()
-
-	switch table {
-	case SchemaTable:
-		if err := migrator.ForceSchema(ctx, version); err != nil {
-			return errors.Wrap(err, "initiator.SpannerMigrator.ForceSchema()")
-		}
-	case DataTable:
-		if err := migrator.ForceData(ctx, version); err != nil {
-			return errors.Wrap(err, "initiator.SpannerMigrator.ForceData()")
-		}
-	default:
-		return errors.Newf("table %q is neither %s nor %s", table, SchemaTable, DataTable)
-	}
-
-	return nil
-}
-
-// CheckRoles reads one auth's policy store once and prints what a deploy should hear
-// about before the release takes traffic: the role file's own warnings, and what the
-// store holds that this release cannot use as written (a grant it skips, a custom role a
-// default of the same name shadows, memberships naming a role nothing defines). It
-// writes nothing: the default roles are the release's, held in the file the engine
-// already validated when the auth opened, so there is nothing to reconcile. Each warning
-// prints as one line, under a line naming the auth; an auth with nothing to report prints
-// nothing.
-func CheckRoles(ctx context.Context, client *access.Client, name string) error {
-	warnings, err := client.CheckPolicy(ctx)
-	if err != nil {
-		return errors.Wrapf(err, "access.Client.CheckPolicy(): the %s roles", name)
-	}
-	if len(warnings) == 0 {
-		return nil
-	}
-
-	fmt.Printf("Checked the %s roles: %d warning(s)\n", name, len(warnings))
-	for _, w := range warnings {
-		fmt.Printf("Warning: %s\n", w)
-	}
-
-	return nil
-}
-
-// MigrateFeatures brings the FeatureFlags table to the release's declarations
-// (resources.Features): a flag declared for the first time is inserted off, a known
-// flag keeps its state and takes the release's description, and a flag the release no
-// longer declares is deleted. It runs after the schema migration, so the table exists,
-// and before the release takes traffic, so every instance's copy lists the same flags.
-func MigrateFeatures(ctx context.Context, client resource.Client) error {
-	declared := resources.Features()
-	if err := resource.MigrateFeatures(ctx, client, declared); err != nil {
-		return errors.Wrap(err, "resource.MigrateFeatures()")
-	}
-	fmt.Printf("Migrated the feature flags: %d declared\n", len(declared))
-
-	return nil
 }
 
 // schemaMigrationsTable is where db-initiator's migrator records the schema versions it
@@ -381,26 +288,4 @@ func foreignKeyReferences(ctx context.Context, client *spanner.Client) ([]foreig
 	}
 
 	return references, nil
-}
-
-// RetireSecret retires one version of the application secret, named by the variable the
-// version is handed over in (APP_SECRET_KEY_1): every stored secret field that names the
-// version (resources.SecretHolders: a ship's transponder key) is opened and written again under the current
-// version, and a final read confirms none is left, which is what makes the version safe
-// to disable. It prints how many values of each field it wrote, never a value. The client
-// holds the secret keys, built from every enabled version; the current version is
-// refused, and a second run writes nothing. The retirement reads the packages named here
-// and no other: a resources package the application gains is added to this call, and
-// impulse check (secret-holders) fails until it is.
-func RetireSecret(ctx context.Context, client resource.Client, variable string, out io.Writer) error {
-	retirement, err := resource.RetireSecretVersion(ctx, client, variable, resources.SecretHolders()...)
-	if err != nil {
-		return errors.Wrap(err, "resource.RetireSecretVersion()")
-	}
-	for _, field := range retirement.Fields {
-		fmt.Fprintf(out, "%s.%s: %d value(s) written again under version %d\n", field.Resource, field.Field, field.Rewritten, retirement.Current)
-	}
-	fmt.Fprintf(out, "Retired %s: no stored value names version %d\n", retirement.Variable, retirement.Version)
-
-	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -23,7 +24,7 @@ func TestOverseerClockFlip(t *testing.T) {
 	checker := client.ForUser(account(t, "overseer"))
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Overseer", "Update", "Missions", "state = 'claimed' AND deadline < now")
+	accesstest.ProvesGrant(t, crew.Roles(), "Overseer", "Update", "Missions", "state = 'claimed' AND deadline < now")
 
 	// The engine's decision for a conditional grant is Conditional either way: a
 	// `deadline < now` term is a ROW term, so the engine defers it to the data layer,

@@ -31,13 +31,13 @@ func TestPortalOutlet(t *testing.T) {
 	s := newServed(ctx, t)
 	b := newBrowser(t, s, portalAPI)
 
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
 	if status, location := b.loginPortal(ctx, clientUser, "ClientPortal"); status != http.StatusFound || location != portalPage {
 		t.Fatalf("portal login: status %d to %q, want %d to %q", status, location, http.StatusFound, portalPage)
 	}
-	status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil)
+	status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET session after login: status %d: %s", status, body)
 	}
@@ -67,7 +67,7 @@ func TestPortalOutlet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			status, body := b.do(ctx, http.MethodGet, tt.target, nil)
+			status, body := b.Do(ctx, http.MethodGet, tt.target, nil)
 			if status != tt.want {
 				t.Errorf("GET %s: status %d, want %d: %s", tt.target, status, tt.want, body)
 			}
@@ -104,7 +104,7 @@ func TestPortalOutlet_anotherAuthsEngine(t *testing.T) {
 			}
 
 			target := portalPath(anvil, "missions?limit=200")
-			status, body := b.do(ctx, http.MethodGet, target, nil)
+			status, body := b.Do(ctx, http.MethodGet, target, nil)
 			if status != tt.want {
 				t.Fatalf("GET %s: status %d, want %d: %s", target, status, tt.want, body)
 			}
@@ -133,7 +133,7 @@ func TestPortalLoginNeedsARole(t *testing.T) {
 	if want := portalLogin + "?code=no_roles"; status != http.StatusFound || location != want {
 		t.Fatalf("portal login with no known role: status %d to %q, want %d to %q", status, location, http.StatusFound, want)
 	}
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user-domains", nil); status != http.StatusUnauthorized {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user-domains", nil); status != http.StatusUnauthorized {
 		t.Errorf("GET user-domains after a refused login: status %d, want 401: %s", status, body)
 	}
 }
@@ -163,7 +163,7 @@ func TestConsoleSessionOnPortal(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			status, body := b.do(ctx, http.MethodGet, tt.target, nil)
+			status, body := b.Do(ctx, http.MethodGet, tt.target, nil)
 			if status != tt.want {
 				t.Errorf("GET %s: status %d, want %d: %s", tt.target, status, tt.want, body)
 			}
@@ -230,7 +230,7 @@ func TestRootRedirect(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			status, location := b.redirect(ctx, tt.target)
+			status, location := b.Redirect(ctx, tt.target)
 			if status != tt.wantStatus || location != tt.wantLocation {
 				t.Errorf("GET %s: status %d to %q, want %d to %q", tt.target, status, location, tt.wantStatus, tt.wantLocation)
 			}
@@ -293,7 +293,7 @@ func TestDroidsTokens(t *testing.T) {
 
 		b := newBrowser(t, s, consoleAPI)
 		b.signIn(ctx, "governor")
-		status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"survey script","outlet":"droids"}`))
+		status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"survey script","outlet":"droids"}`))
 		if status != http.StatusOK {
 			t.Fatalf("POST user/tokens: status %d: %s", status, body)
 		}
@@ -320,7 +320,7 @@ func TestDroidsTokens(t *testing.T) {
 			t.Errorf("GET %s with the governor's token: status %d, want %d (the governor holds no droid grant): %s", reports, status, http.StatusForbidden, body)
 		}
 
-		status, body = b.do(ctx, http.MethodGet, consoleAPI+"/user/tokens", nil)
+		status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/user/tokens", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET user/tokens: status %d: %s", status, body)
 		}
@@ -348,7 +348,7 @@ func TestDroidsTokens(t *testing.T) {
 			t.Fatalf("the issued token %s is not in the governor's list: %s", issued.ID, body)
 		}
 
-		if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/tokens/revoke", []byte(`{"id":"`+issued.ID+`"}`)); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/tokens/revoke", []byte(`{"id":"`+issued.ID+`"}`)); status != http.StatusOK {
 			t.Fatalf("POST user/tokens/revoke: status %d: %s", status, body)
 		}
 		if status, body := droid(ctx, t, s, issued.Token, http.MethodGet, "/droids/features", nil); status != http.StatusUnauthorized {
@@ -385,7 +385,7 @@ func TestDroidsTokens(t *testing.T) {
 		// The marshal reads what waits under the code and approves it on the console.
 		b := newBrowser(t, s, consoleAPI)
 		b.signIn(ctx, "marshal")
-		status, body = b.do(ctx, http.MethodGet, consoleAPI+"/user/device?userCode="+url.QueryEscape(userCode), nil)
+		status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/user/device?userCode="+url.QueryEscape(userCode), nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET user/device: status %d: %s", status, body)
 		}
@@ -399,7 +399,7 @@ func TestDroidsTokens(t *testing.T) {
 		if pending.ClientID != "corral" || pending.Outlet != "droids" {
 			t.Errorf("pending authorization = %+v, want the corral client for droids", pending)
 		}
-		if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/device/approve", []byte(`{"userCode":"`+userCode+`"}`)); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/device/approve", []byte(`{"userCode":"`+userCode+`"}`)); status != http.StatusOK {
 			t.Fatalf("POST user/device/approve: status %d: %s", status, body)
 		}
 

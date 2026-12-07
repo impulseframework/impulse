@@ -30,7 +30,7 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 
 		s := newServedWith(ctx, t, servedOptions{crewNoClient: true})
 		b := newBrowser(t, s, consoleAPI)
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET /user/methods: status %d: %s", status, body)
 		}
@@ -46,7 +46,7 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 				path := consoleAPI + "/user/" + registration + "/" + route
 				// The first answer, not followed: a mounted login redirects, and its round
 				// trip can end on a page that is not found.
-				if status, _ := b.redirect(ctx, path); status != http.StatusNotFound {
+				if status, _ := b.Redirect(ctx, path); status != http.StatusNotFound {
 					t.Errorf("GET %s with no client ID: status %d, want 404 (the route is not mounted)", path, status)
 				}
 			}
@@ -58,7 +58,7 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 
 		s := newServedWith(ctx, t, servedOptions{membersNoClient: true})
 		b := newBrowser(t, s, portalAPI)
-		status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET %s/user/methods: status %d: %s", portalAPI, status, body)
 		}
@@ -71,7 +71,7 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 		}
 		for _, route := range []string{"login", "callback"} {
 			path := portalAPI + "/user/" + members.DirectoryRegistration + "/" + route
-			if status, _ := b.redirect(ctx, path); status != http.StatusNotFound {
+			if status, _ := b.Redirect(ctx, path); status != http.StatusNotFound {
 				t.Errorf("GET %s with no client ID: status %d, want 404 (the route is not mounted)", path, status)
 			}
 		}
@@ -82,7 +82,7 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 
 		s := newServed(ctx, t)
 		b := newBrowser(t, s, consoleAPI)
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET /user/methods: status %d: %s", status, body)
 		}
@@ -94,7 +94,7 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 			t.Errorf("the methods route offers %s, want %s: %s", got, want, body)
 		}
 		for _, registration := range []string{crew.GoogleRegistration, crew.SignUpRegistration} {
-			status, location := b.redirect(ctx, consoleAPI+"/user/"+registration+"/login")
+			status, location := b.Redirect(ctx, consoleAPI+"/user/"+registration+"/login")
 			if status != http.StatusFound && status != http.StatusSeeOther && status != http.StatusTemporaryRedirect {
 				t.Errorf("GET /user/%s/login: status %d, want a redirect (the route is mounted where the directory has a client)", registration, status)
 

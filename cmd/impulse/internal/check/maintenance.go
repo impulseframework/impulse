@@ -17,8 +17,10 @@ import (
 	"github.com/impulseframework/impulse/app"
 )
 
-// maintenanceSwitch verifies that every site's main checks maintenance.Requested() before
-// it builds the site configuration: the deploy pipeline starts a maintenance revision of
+// maintenanceSwitch verifies that every site's main serves through server.Main (or
+// server.Run), which asks for the maintenance page before it opens anything, or checks
+// maintenance.Requested() itself before it builds the site configuration: the deploy
+// pipeline starts a maintenance revision of
 // the application's own image, with the maintenance variable set, before a release that
 // replaces or interrupts the database, and that revision must open no database client, no
 // session store and no secret. A main that builds the configuration first would start
@@ -30,17 +32,21 @@ type maintenanceSwitch struct{}
 const maintenanceSwitchName = "maintenance-switch"
 
 // The import path of the maintenance package, the call that reads the switch and the
-// call that builds the site configuration.
+// call that builds the site configuration; and the server package with the two functions
+// that ask for the maintenance page before they open the application.
 const (
 	maintenancePath   = "github.com/impulseframework/impulse/resource/maintenance"
 	requestedCall     = "Requested"
 	siteConfiguration = "NewSiteConfiguration"
+	serverPath        = "github.com/impulseframework/impulse/resource/server"
+	serverMain        = "Main"
+	serverRun         = "Run"
 )
 
 func (maintenanceSwitch) Name() string { return maintenanceSwitchName }
 
 func (maintenanceSwitch) Describe() string {
-	return "every site's main checks maintenance.Requested() before it builds the site configuration, so a maintenance revision opens no database"
+	return "a site's main serves through server.Main, which asks for the maintenance page before anything is opened, or asks maintenance.Requested() itself before it builds the configuration"
 }
 
 func (c maintenanceSwitch) Run(_ context.Context, env *Env) Result {
@@ -62,6 +68,7 @@ func (c maintenanceSwitch) Run(_ context.Context, env *Env) Result {
 		}
 		checked++
 		switch {
+		case main.served:
 		case main.configured == token.NoPos:
 			unsure = append(unsure, fmt.Sprintf("%s: no call to config.%s found in the main package; the maintenance switch goes before the site configuration is built, wherever that is", main.file, siteConfiguration))
 		case main.requested == token.NoPos:
@@ -83,11 +90,15 @@ func (c maintenanceSwitch) Run(_ context.Context, env *Env) Result {
 
 // mainCalls is what a site's main package says about the switch: the file holding the
 // site configuration call (or the first main file), and the positions of the two calls in
-// the function that builds the configuration. A call that is absent is token.NoPos.
+// the function that builds the configuration. A call that is absent is token.NoPos. served
+// reports a package that serves through server.Main or server.Run from a function other
+// than the one that builds the configuration, which then builds it inside the open the
+// library calls only once it has asked for the maintenance page.
 type mainCalls struct {
 	file       string
 	requested  token.Pos
 	configured token.Pos
+	served     bool
 }
 
 // mainFunctions reads the Go files of the directory and, when they form a package main,
@@ -111,6 +122,8 @@ func mainFunctions(dir string) (*mainCalls, error) {
 	sort.Strings(names)
 	fset := token.NewFileSet()
 	var found *mainCalls
+	var configuring *ast.FuncDecl
+	serving := map[*ast.FuncDecl]bool{}
 	for _, name := range names {
 		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
 		if err != nil {
@@ -123,22 +136,34 @@ func mainFunctions(dir string) (*mainCalls, error) {
 		if found == nil {
 			found = &mainCalls{file: rel}
 		}
-		alias := importName(file, maintenancePath)
+		alias, server := importName(file, maintenancePath), importName(file, serverPath)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Body == nil {
+				continue
+			}
+			if server != "" && (firstCall(fn.Body, server, serverMain) != token.NoPos || firstCall(fn.Body, server, serverRun) != token.NoPos) {
+				serving[fn] = true
+			}
+			if configuring != nil {
 				continue
 			}
 			configured := firstCall(fn.Body, "", siteConfiguration)
 			if configured == token.NoPos {
 				continue
 			}
+			configuring = fn
 			found.file, found.configured = rel, configured
 			if alias != "" {
 				found.requested = firstCall(fn.Body, alias, requestedCall)
 			}
-
-			return found, nil
+		}
+	}
+	if found != nil && configuring != nil {
+		for fn := range serving {
+			if fn != configuring {
+				found.served = true
+			}
 		}
 	}
 

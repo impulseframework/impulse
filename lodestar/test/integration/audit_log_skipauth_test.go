@@ -44,7 +44,7 @@ func throughFleetDirectory(ctx context.Context, t *testing.T, s *served, user st
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", confirmation); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", confirmation); status != http.StatusOK {
 		t.Fatalf("confirming the sign-in with %s's password: status %d: %s", user, status, body)
 	}
 
@@ -69,18 +69,18 @@ func TestAuditLog_eachActIsOneRowInWords(t *testing.T) {
 	end := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
 	const reason = "Covering the convoy run"
 	giving := auditRequest(t, map[string]any{"userId": string(account(t, "cadet")), "role": "Pilot", "domain": anvil, "endsAt": end.Format(time.RFC3339), "reason": reason})
-	if status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), giving); status != http.StatusNoContent {
+	if status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), giving); status != http.StatusNoContent {
 		t.Fatalf("the governor giving the cadet Pilot at Anvil for three days: status %d, want 204: %s", status, body)
 	}
 
 	throughFleetDirectory(ctx, t, s, "pilot")
 	pilotID := crewAccountID(ctx, t, hq, "pilot")
-	if status, body := hq.do(ctx, http.MethodPost, sectorPath(cinder, "remove-crew-sector-password"), jsonBody(t, map[string]string{"userId": pilotID})); status != http.StatusNoContent {
+	if status, body := hq.Do(ctx, http.MethodPost, sectorPath(cinder, "remove-crew-sector-password"), jsonBody(t, map[string]string{"userId": pilotID})); status != http.StatusNoContent {
 		t.Fatalf("the governor removing the pilot's password at Cinder: status %d, want 204: %s", status, body)
 	}
 
 	through := throughFleetDirectory(ctx, t, s, "governor")
-	if status, body := through.do(ctx, http.MethodPost, sectorPath(cinder, "make-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := through.Do(ctx, http.MethodPost, sectorPath(cinder, "make-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("the governor turning Cinder directory only, signed in through its directory: status %d, want 200: %s", status, body)
 	}
 

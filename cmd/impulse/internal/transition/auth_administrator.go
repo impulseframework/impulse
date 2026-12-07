@@ -3,20 +3,13 @@ package transition
 import (
 	"bytes"
 	"fmt"
-	"go/format"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"os"
 	"path"
-	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
-	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
 // administratorPlan is what invites one auth's first administrator outside the auth's
@@ -48,23 +41,23 @@ func (au Auth) password() bool {
 
 // inviteAdministrator writes what invites the new auth's first administrator outside the
 // auth's own package, as impulse new writes it for the auth an application starts with:
-// the address on the data level with its accessor, the auth among the auths the
-// deployment package invites, the invitation a release runs after its role check with
-// the migrate command's -reinvite-administrator flag, and the variable in the
-// environment template. It is all written or none of it: where the data level, the
-// deployment package or the migrate command is not as the tool knows it, the change says
-// which and what to write by hand. The roles the invitation gives stay the author's,
+// the address on the data level with its accessor, the auth with its Administrator in the
+// Auths of pkg/deploy's Command, which a release invites after its role check and the
+// migrate command's -reinvite-administrator takes the name of, and the variable in the
+// environment template. It is all written or none of it: where the data level or the
+// deployment package is not as the tool knows it, the change says which and what to
+// write by hand. The roles the invitation gives stay the author's,
 // with the role file.
 func (au Auth) inviteAdministrator(a *app.App, src *authSource, ch *Change) error {
 	plan := &administratorPlan{}
-	steps := []func(*app.App, *authSource, *administratorPlan) (string, error){au.administratorSetting, au.administratorDeployment, au.administratorCommand}
+	steps := []func(*app.App, *authSource, *administratorPlan) (string, error){au.administratorSetting, au.administratorDeployment}
 	for _, step := range steps {
 		why, err := step(a, src, plan)
 		if err != nil {
 			return err
 		}
 		if why != "" {
-			ch.skipf("%s, so nothing that invites the %s auth's first administrator was written outside its package, and no release invites one. Read the address on the data level (%s, a setting with no secret tag, behind a %sAdministrator() accessor), name the auth in the deployment package's AdministratorAuths and administratorOf, and have the migrate command call deploy.InviteAdministrators after its role check and deploy.ReinviteAdministrator from a -reinvite-administrator flag, as impulse new writes them for the auth an application starts with", why, au.Name, authpkg.AdministratorVariable(au.Name), au.Pascal())
+			ch.skipf("%s, so nothing that invites the %s auth's first administrator was written outside its package, and no release invites one. Read the address on the data level (%s, a setting with no secret tag, behind a %sAdministrator() accessor) and name the auth with its Administrator in the Auths of pkg/deploy's Command, as impulse new writes them for the auth an application starts with", why, au.Name, authpkg.AdministratorVariable(au.Name), au.Pascal())
 
 			return nil
 		}
@@ -90,7 +83,7 @@ func (au Auth) inviteAdministrator(a *app.App, src *authSource, ch *Change) erro
 
 			return nil
 		}
-		ch.skipf("%[1]s: a release now invites the %[2]s auth's first administrator, and refuses while nobody of the auth holds the Super Administrator role and %[3]s names no address. Give the cases that run a release the address or a holder of the role, take out a case that says nobody is invited, that the command has no -reinvite-administrator flag or that the flag refuses the %[2]s auth's name, and prove the auth's invitation as the base's test of the command proves its own", migrateTest, au.Name, authpkg.AdministratorVariable(au.Name))
+		ch.skipf("%[1]s: a release now invites the %[2]s auth's first administrator, and refuses while nobody of the auth holds the Super Administrator role and %[3]s names no address. Give the cases that run a release the address or a holder of the role, take out a case that says nobody is invited, and prove the auth's invitation as the base's test of the command proves its own", migrateTest, au.Name, authpkg.AdministratorVariable(au.Name))
 	}
 
 	return nil
@@ -99,8 +92,7 @@ func (au Auth) inviteAdministrator(a *app.App, src *authSource, ch *Change) erro
 // administratorSetting plans the address of the auth's first administrator on the data
 // level: a field of the struct the level reads its environment into, under the auth's
 // variable, and an accessor on DataConfiguration in the file the auth's accessor went
-// to. Where a start whose directory gives every role took what the level's comment on
-// its mail sender says of an invitation, the sentence goes back.
+// to.
 func (au Auth) administratorSetting(a *app.App, _ *authSource, plan *administratorPlan) (why string, err error) {
 	rel, data, mode, err := findDeclaringFile(a, "DataConfiguration")
 	if err != nil {
@@ -120,19 +112,6 @@ func (au Auth) administratorSetting(a *app.App, _ *authSource, plan *administrat
 	if err != nil {
 		return "", err
 	}
-	said := ""
-	if rel == baseDataLevel {
-		// A start whose directory gives every role took the sentence out with the rest;
-		// a level that does not stand as that start left it keeps its comment as it is.
-		rendering, err := baseRendering(baseDataLevel, modulePath(a), au.Name)
-		if err != nil {
-			return "", err
-		}
-		if restored, err := withPieces(edited, rendering, []piece{dataLevelDocPiece}); err == nil {
-			edited = restored
-			said = "; the comment on openMailSender says again that the log is no mailbox to invite a first administrator through, so the mailbox comes before the first release"
-		}
-	}
 	// The file the auth's own accessor went to, which the command wrote beside the level
 	// when it constructed the auth there.
 	accessors := path.Join(path.Dir(rel), au.Name+".go")
@@ -151,7 +130,7 @@ func (c *DataConfiguration) %[1]sAdministrator() string {
 	plan.level = rel
 	plan.file(rel, edited, mode)
 	plan.file(accessors, append(held, accessor...), accessorsMode)
-	plan.did = append(plan.did, fmt.Sprintf("%s: %s reads the address of the %s auth's first administrator from %s, a setting with no secret tag%s; %s: its accessor %sAdministrator()", rel, env, au.Name, authpkg.AdministratorVariable(au.Name), said, accessors, au.Pascal()))
+	plan.did = append(plan.did, fmt.Sprintf("%s: %s reads the address of the %s auth's first administrator from %s, a setting with no secret tag; %s: its accessor %sAdministrator()", rel, env, au.Name, authpkg.AdministratorVariable(au.Name), accessors, au.Pascal()))
 
 	return "", nil
 }
@@ -168,230 +147,84 @@ func (au Auth) administratorField() string {
 	return fmt.Sprintf("\n// %[1]sAdministrator is the email address of the %[2]s auth's first administrator\n// (%[2]s.AdministratorVariable), which the placement names for each environment:\n// while nobody of the auth holds the Super Administrator role the migrate command\n// has an invitation mailed there (%[2]s.Auth.InviteAdministrator), %[3]s\n%[1]sAdministrator string `env:%[4]q`", au.Pascal(), au.Name, signsIn, authpkg.AdministratorVariable(au.Name))
 }
 
-// administratorDeployment plans the auth among the auths the deployment package invites.
-// Where the package holds what invites a first administrator, as an application does
-// whose first auth invites one, the auth joins AdministratorAuths and administratorOf.
-// Where it holds none of it, as an application does whose first auth's directory gives
-// every role, the declarations are written for the auth as the base writes them
-// (administratorsFile).
+// administratorDeployment plans the auth among the auths a release invites the first
+// administrator of: an element of the Auths of the Command pkg/deploy declares, with its
+// Administrator, added on the file's syntax tree (deployAuth).
 func (au Auth) administratorDeployment(a *app.App, src *authSource, plan *administratorPlan) (why string, err error) {
-	declared, err := deploymentDeclarations(a)
-	if err != nil {
-		return "", err
+	edited, mode, why, err := au.deployAuth(a, src, true)
+	if err != nil || why != "" {
+		return why, err
 	}
-	if len(declared) == 0 {
-		return au.administratorsFile(a, src, plan)
-	}
-	holder := declared["AdministratorAuths"]
-	if holder == "" || declared["administratorOf"] != holder {
-		held := make([]string, 0, len(declared))
-		for name := range declared {
-			held = append(held, name)
-		}
-		sort.Strings(held)
-
-		return fmt.Sprintf("%s declares %s and not AdministratorAuths with administratorOf in one file", deployDir, listed(held)), nil
-	}
-	data, mode, err := readFile(a, holder)
-	if err != nil {
-		return "", err
-	}
-	edited, err := joinAdministrators(holder, data, au.Name, path.Join(modulePath(a), src.AuthDir, au.Name))
-	if err != nil {
-		return fmt.Sprintf("%s is not as the base writes it (%v)", holder, errors.Cause(err)), nil
-	}
-	plan.file(holder, edited, mode)
-	plan.did = append(plan.did, fmt.Sprintf("%s: the %s auth joins AdministratorAuths and administratorOf, so a release invites its first administrator after the others' and the migrate command's -reinvite-administrator takes its name", holder, au.Name))
-	plan.left = append(plan.left, fmt.Sprintf("%s, %s: the comments on the first administrator speak of the auths the application had (AdministratorAuths, InviteAdministrators, the migrate command's package comment and its step after the role check); name the %s auth and its setting (%s) in them", holder, migrateCommand, au.Name, authpkg.AdministratorVariable(au.Name)))
+	plan.file(deployFile, edited, mode)
+	plan.did = append(plan.did, fmt.Sprintf("%s: the %s auth joins the Auths of pkg/deploy's Command with its Administrator, so a release checks its roles and invites its first administrator after the others', and the migrate command's -reinvite-administrator takes its name", deployFile, au.Name))
 
 	return "", nil
 }
 
-// deploymentDeclarations finds what the deployment package declares of what invites a
-// first administrator: each of administratorDeclarations it declares, with the file that
-// declares it. It is empty for a package that declares none, and for an application with
-// no deployment package.
-func deploymentDeclarations(a *app.App) (map[string]string, error) {
-	entries, err := os.ReadDir(a.Abs(deployDir))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+// deployAuth is pkg/deploy's file with the auth named in the Auths of the Command it
+// declares, so a release checks the auth's roles, and with its Administrator where it
+// invites a first administrator: an element added on the file's syntax tree, after the
+// others, with the auth's package and the access library imported where the file does
+// not import them. Where the file is not there or declares no such Command, it answers
+// no file and says which and why.
+func (au Auth) deployAuth(a *app.App, src *authSource, invites bool) (edited []byte, mode os.FileMode, why string, err error) {
+	if !exists(a, deployFile) {
+		return nil, 0, deployFile + " is not there", nil
 	}
+	data, mode, err := readFile(a, deployFile)
 	if err != nil {
-		return nil, errors.Wrap(err, "os.ReadDir()")
+		return nil, 0, "", err
 	}
-	declared := map[string]string{}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		rel := path.Join(deployDir, name)
-		src, _, err := readFile(a, rel)
-		if err != nil {
-			return nil, err
-		}
-		// A file the tool cannot parse declares nothing it can join.
-		file, err := parser.ParseFile(token.NewFileSet(), rel, src, parser.SkipObjectResolution)
-		if err != nil {
-			continue
-		}
-		for _, decl := range file.Decls {
-			found, _ := declaredNames(decl)
-			for _, one := range found {
-				for _, wanted := range administratorDeclarations {
-					if one == wanted {
-						declared[one] = rel
-					}
-				}
-			}
-		}
+	command, err := parseCommandSource(deployFile, data)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	dataType := command.dataType()
+	if command.authsList() == nil || dataType == "" {
+		return nil, 0, deployFile + " declares no deployment.Command[...] literal with an Auths list", nil
+	}
+	accessName := importedAs(command.file, "github.com/impulseframework/impulse/access")
+	if accessName == "" {
+		accessName = "access"
+	}
+	element := fmt.Sprintf("{\nName: %[1]s.Name,\nEngine: func(data %[3]s) *%[4]s.Client {\nreturn data.%[2]s().Access()\n},", au.Name, au.Pascal(), dataType, accessName)
+	if invites {
+		element += fmt.Sprintf("\nAdministrator: func(data %[2]s) *%[3]s.Administrator {\nreturn &%[3]s.Administrator{Email: data.%[1]sAdministrator(), Invite: data.%[1]s().InviteAdministrator, Reinvite: data.%[1]s().ReinviteAdministrator}\n},", au.Pascal(), dataType, importedAs(command.file, deploymentImport))
+	}
+	element += "\n}"
+	edited, err = command.addAuthElement(au.Name, element)
+	if err != nil {
+		return nil, 0, fmt.Sprintf("%s is not as the base writes it (%v)", deployFile, errors.Cause(err)), nil
+	}
+	if edited, err = app.AddImport(deployFile, edited, path.Join(modulePath(a), src.AuthDir, au.Name)); err != nil {
+		return nil, 0, "", err
+	}
+	if edited, err = app.AddImport(deployFile, edited, "github.com/impulseframework/impulse/access"); err != nil {
+		return nil, 0, "", err
 	}
 
-	return declared, nil
+	return edited, mode, "", nil
 }
 
-// administratorAuthsRE matches AdministratorAuths as the base writes it: one list of
-// auth names, returned.
-var administratorAuthsRE = regexp.MustCompile(`(?m)^func AdministratorAuths\(\) \[\]string \{\n\treturn \[\]string\{([^{}\n]*)\}\n\}\n`)
-
-// joinAdministrators names an auth among the auths a deployment package invites: last in
-// the list AdministratorAuths returns, so a release invites its first administrator
-// after the others', and as a case of administratorOf's switch, with the auth's package
-// imported. It refuses a file whose two functions are not as the base writes them.
-func joinAdministrators(rel string, src []byte, auth, pkgPath string) ([]byte, error) {
-	list := administratorAuthsRE.FindSubmatchIndex(src)
-	if list == nil {
-		return nil, errors.New("AdministratorAuths does not return its auths as one list, return []string{...}")
-	}
-	named := auth + ".Name"
-	if held := strings.TrimSpace(string(src[list[2]:list[3]])); held != "" {
-		named = held + ", " + named
-	}
-	text := string(src[:list[2]]) + named + string(src[list[3]:])
-	of, err := declarationText(rel, []byte(text), "administratorOf")
+// checkRolesOnRelease names an auth that invites no first administrator in the Auths of
+// the Command pkg/deploy declares, so a release checks its roles as it checks every other
+// auth's.
+func (au Auth) checkRolesOnRelease(a *app.App, src *authSource, ch *Change) error {
+	edited, mode, why, err := au.deployAuth(a, src, false)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !strings.Contains(of, "func administratorOf(data *") || strings.Count(of, "\tdefault:\n") != 1 {
-		return nil, errors.New("administratorOf is not a switch over the auth's name with a default case, taking the data level as data")
-	}
-	pascal := names.Pascal(auth)
-	with := strings.Replace(of, "\tdefault:\n", fmt.Sprintf("\tcase %[1]s.Name:\n\t\treturn &firstAdministrator{email: data.%[2]sAdministrator(), invite: data.%[2]s().InviteAdministrator, reinvite: data.%[2]s().ReinviteAdministrator}, nil\n\tdefault:\n", auth, pascal), 1)
+	if why != "" {
+		ch.skipf("%s, so a release does not check the %s auth's roles; name it in the Auths of pkg/deploy's Command (Name: %s.Name and Engine answering data.%s().Access()), as impulse new writes it for the auth an application starts with", why, au.Name, au.Name, au.Pascal())
 
-	return app.AddImport(rel, []byte(strings.Replace(text, of, with, 1)), pkgPath)
-}
+		return nil
+	}
+	if err := os.WriteFile(a.Abs(deployFile), edited, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+	ch.didf("%s: the %s auth joins the Auths of pkg/deploy's Command, so a release checks its roles", deployFile, au.Name)
 
-// The sentence of the base's InviteAdministrators that says how a first administrator
-// signs in from the invitation's link, which holds for an auth with a password method,
-// and what stands in its place for an auth whose every method is a directory's.
-const (
-	passwordChosen  = "the person signs in from its link and chooses a\n// password there."
-	directoryProven = "the person signs in from its link through\n// the directory, whose address for them must be the invited one."
-)
-
-// administratorsFile plans the deployment package's declarations of what invites a first
-// administrator, for a package that holds none: a file of their own, each declaration as
-// the base writes it for an application whose first auth is this one, with the base's
-// test of what they report where the package has none, and the package comment's
-// sentence on the invitation. The base's declarations import the data level and the
-// auths from where the base keeps them, so an application that keeps them elsewhere is
-// refused.
-func (au Auth) administratorsFile(a *app.App, src *authSource, plan *administratorPlan) (why string, err error) {
-	module := modulePath(a)
-	switch {
-	case !exists(a, deployFile):
-		return deployFile + " is not there", nil
-	case exists(a, deployAdministrators):
-		return deployAdministrators + " is there and declares nothing that invites a first administrator", nil
-	case path.Dir(plan.level) != path.Dir(baseDataLevel) || src.AuthDir != baseAuthDir:
-		return fmt.Sprintf("the data level is in %s and the auths are under %s, and the base's deployment package imports them from %s and %s", path.Dir(plan.level), src.AuthDir, path.Dir(baseDataLevel), baseAuthDir), nil
-	}
-	rendering, err := baseRendering(deployFile, module, au.Name)
-	if err != nil {
-		return "", err
-	}
-	imports, err := importBlock(deployFile, rendering)
-	if err != nil {
-		return "", err
-	}
-	built := "package deploy\n\n" + imports
-	for _, name := range administratorDeclarations {
-		text, err := declarationText(deployFile, rendering, name)
-		if err != nil {
-			return "", err
-		}
-		built += "\n" + text
-	}
-	if !au.password() {
-		if strings.Count(built, passwordChosen) != 1 {
-			return "", errors.Newf("the base's %s does not say once how a first administrator signs in (%q)", deployFile, passwordChosen)
-		}
-		built = strings.Replace(built, passwordChosen, directoryProven, 1)
-	}
-	file, err := finishSource(deployAdministrators, rendering, []byte(built))
-	if err != nil {
-		return "", err
-	}
-	plan.file(deployAdministrators, file, 0o644)
-	written := deployAdministrators
-	if !exists(a, deployAdministratorsTest) {
-		test, err := baseRendering(deployAdministratorsTest, module, au.Name)
-		if err != nil {
-			return "", err
-		}
-		plan.file(deployAdministratorsTest, test, 0o644)
-		written += ", " + deployAdministratorsTest
-	}
-	doc, mode, err := readFile(a, deployFile)
-	if err != nil {
-		return "", err
-	}
-	if with, err := withPieces(doc, rendering, []piece{deployDocPiece}); err == nil {
-		plan.file(deployFile, with, mode)
-		written += ", " + deployFile
-	} else {
-		plan.left = append(plan.left, fmt.Sprintf("%s: its package comment was left as it is; say there that the deployment invites the %s auth's first administrator, where it does not", deployFile, au.Name))
-	}
-	plan.did = append(plan.did, fmt.Sprintf("%s: what invites a first administrator, which the application had none of, written for the %s auth as impulse new writes it: AdministratorAuths, InviteAdministrators and ReinviteAdministrator with what they stand on, the test of what they report where the package had none, and the package comment's sentence on the invitation", written, au.Name))
-
-	return "", nil
-}
-
-// baseAuthDir is where the base keeps its auths' packages.
-const baseAuthDir = "pkg/auth"
-
-// administratorCommand plans the invitation in the migrate command. A command that
-// already runs the deployment package's invitation runs it for every auth the package
-// names, so nothing is written. One that runs none is the command of an application
-// whose first auth's directory gives every role, and takes back what such a start took
-// out of the base's command (migratePieces), rendered for the auth: the invitation after
-// the role check and the -reinvite-administrator flag.
-func (au Auth) administratorCommand(a *app.App, _ *authSource, plan *administratorPlan) (why string, err error) {
-	if !exists(a, migrateCommand) {
-		return migrateCommand + " is not there", nil
-	}
-	data, mode, err := readFile(a, migrateCommand)
-	if err != nil {
-		return "", err
-	}
-	if bytes.Contains(data, []byte(inviteCall)) {
-		return "", nil
-	}
-	rendering, err := baseRendering(migrateCommand, modulePath(a), au.Name)
-	if err != nil {
-		return "", err
-	}
-	with, err := withPieces(data, rendering, migratePieces)
-	if err == nil {
-		with, err = format.Source(with)
-	}
-	if err != nil {
-		return fmt.Sprintf("%s runs no invitation (%s...)) and is not as a start whose directory gives every role leaves it (%v)", migrateCommand, inviteCall, errors.Cause(err)), nil
-	}
-	plan.file(migrateCommand, with, mode)
-	plan.did = append(plan.did, fmt.Sprintf("%s: the invitation of the %s auth's first administrator, which a release runs after its role check (deploy.InviteAdministrators), and the -reinvite-administrator flag, which mails a fresh invitation where the first was lost (deploy.ReinviteAdministrator)", migrateCommand, au.Name))
-
-	return "", nil
+	return nil
 }
 
 // administratorEnv names the variable of the auth's first administrator in the

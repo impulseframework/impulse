@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -347,10 +348,10 @@ func TestShiftPairIsComplementary(t *testing.T) {
 	_, h, _ := sharedWorld(t)
 
 	// The shipped shift grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Dockmaster", "List", "Refits", "timeOfDay(now, local) >= '06:00' AND timeOfDay(now, local) < '18:00'")
-	provesGrant(t, crew.Roles(), "Dockmaster", "Read", "Refits", "timeOfDay(now, local) >= '06:00' AND timeOfDay(now, local) < '18:00'")
-	provesGrant(t, crew.Roles(), "NightWatch", "List", "Refits", "timeOfDay(now, 'America/Denver') >= '18:00' OR timeOfDay(now, 'America/Denver') < '06:00'")
-	provesGrant(t, crew.Roles(), "NightWatch", "Read", "Refits", "timeOfDay(now, 'America/Denver') >= '18:00' OR timeOfDay(now, 'America/Denver') < '06:00'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dockmaster", "List", "Refits", "timeOfDay(now, local) >= '06:00' AND timeOfDay(now, local) < '18:00'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dockmaster", "Read", "Refits", "timeOfDay(now, local) >= '06:00' AND timeOfDay(now, local) < '18:00'")
+	accesstest.ProvesGrant(t, crew.Roles(), "NightWatch", "List", "Refits", "timeOfDay(now, 'America/Denver') >= '18:00' OR timeOfDay(now, 'America/Denver') < '06:00'")
+	accesstest.ProvesGrant(t, crew.Roles(), "NightWatch", "Read", "Refits", "timeOfDay(now, 'America/Denver') >= '18:00' OR timeOfDay(now, 'America/Denver') < '06:00'")
 
 	opsClock, err := time.LoadLocation("America/Denver")
 	if err != nil {
@@ -399,7 +400,7 @@ func TestNightWatchWeekdayTasks(t *testing.T) {
 	_, _, h := demoWorld(t)
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "NightWatch", "Update", "RefitTasks", "dayOfWeek(now, local) NOT IN ('sat', 'sun') AND state = 'in_refit'")
+	accesstest.ProvesGrant(t, crew.Roles(), "NightWatch", "Update", "RefitTasks", "dayOfWeek(now, local) NOT IN ('sat', 'sun') AND state = 'in_refit'")
 
 	opsClock, err := time.LoadLocation("America/Denver")
 	if err != nil {

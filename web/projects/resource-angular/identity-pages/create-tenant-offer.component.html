@@ -1,0 +1,11 @@
+@if (offered()) {
+  <mat-card appearance="outlined" class="impulse-create-tenant-offer-card">
+    <mat-card-header>
+      <mat-card-title>You hold no {{ word() }} yet</mat-card-title>
+      <mat-card-subtitle>Create yours and you become its administrator.</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-actions>
+      <button mat-flat-button type="button" (click)="create()">Create your {{ word() }}</button>
+    </mat-card-actions>
+  </mat-card>
+}

@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // TestConsoleGoogleLogin signs in on the console through the fleet's Google directory,
@@ -38,7 +40,7 @@ func TestConsoleGoogleLogin(t *testing.T) {
 	s := newServed(ctx, t)
 	b := newBrowser(t, s, consoleAPI)
 
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
 	if status, location := b.loginConsoleGoogle(ctx, navigatorUser); status != http.StatusFound || location != consolePage {
@@ -78,7 +80,7 @@ func TestConsoleGoogleLogin(t *testing.T) {
 	// The link is her first sign-in through Cinder's directory, so it gives her Cinder's
 	// default role, beside the seat at Anvil she held.
 	taken := newBrowser(t, s, consoleAPI)
-	if status, body := taken.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := taken.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the conflicting login: status %d: %s", status, body)
 	}
 	status, location := taken.loginConsoleGoogle(ctx, "marshal")
@@ -88,7 +90,7 @@ func TestConsoleGoogleLogin(t *testing.T) {
 	if got := taken.session(ctx); got["authenticated"] != false {
 		t.Errorf("session while the sign-in waits = %v, want unauthenticated", got)
 	}
-	status, body := taken.do(ctx, http.MethodGet, consoleAPI+"/user/pending", nil)
+	status, body := taken.Do(ctx, http.MethodGet, consoleAPI+"/user/pending", nil)
 	var pending struct {
 		Reason string `json:"reason"`
 		Email  string `json:"email"`
@@ -100,7 +102,7 @@ func TestConsoleGoogleLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := taken.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", confirmation); status != http.StatusOK {
+	if status, body := taken.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", confirmation); status != http.StatusOK {
 		t.Fatalf("confirming the sign-in with the marshal's password: status %d: %s", status, body)
 	}
 	// The password confirmed the identity and the session opened at once: the sign-in
@@ -127,12 +129,12 @@ func TestConsoleGoogleLogin(t *testing.T) {
 func (b *browser) domains(ctx context.Context) []string {
 	b.t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, b.prefix+"/user-domains", nil)
+	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user-domains", nil)
 	if status != http.StatusOK {
 		b.t.Fatalf("GET %s/user-domains: status %d: %s", b.prefix, status, body)
 	}
 	var domains []string
-	if err := unmarshalDomains(body, &domains); err != nil {
+	if err := sessiontest.UnmarshalDomains(body, &domains); err != nil {
 		b.t.Fatalf("user-domains is not a list: %v: %s", err, body)
 	}
 
@@ -145,7 +147,7 @@ func (b *browser) domains(ctx context.Context) []string {
 func (b *browser) unavailable(ctx context.Context) map[string]string {
 	b.t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, b.prefix+"/user-domains", nil)
+	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user-domains", nil)
 	if status != http.StatusOK {
 		b.t.Fatalf("GET %s/user-domains: status %d: %s", b.prefix, status, body)
 	}

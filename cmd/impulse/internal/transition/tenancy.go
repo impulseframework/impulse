@@ -171,11 +171,9 @@ func (tn Tenancy) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Ch
 	if err := tn.writeBrowser(a, site, ch); err != nil {
 		return nil, err
 	}
-	settled, err := tn.writeSuites(a, ch)
-	if err != nil {
+	if err := tn.writeSuites(a, ch); err != nil {
 		return nil, err
 	}
-	tn.noteBaseSuites(a, ch, settled)
 	if err := tn.retellReadme(a, ch); err != nil {
 		return nil, err
 	}
@@ -262,41 +260,8 @@ func (tn Tenancy) giveRoles(ctx context.Context, a *app.App, exec check.Execer, 
 	return nil
 }
 
-// baseSuites are the integration tests an application without tenants starts with that
-// tenancy changes the ground under, each with what becomes of it. They are written
-// against the base's harness and its sign-up, so they stop compiling or stop holding
-// once the harness is wired for tenants, and a compile error names one line of one
-// file at a time: the change says what to do with each before the first is met.
-var baseSuites = []struct{ file, fate string }{
-	{
-		"sign_up_test.go",
-		"proves sign-up in an application without tenants, where opening a sign-in method names the role each new person gets; a tenanted application opens a method with no role, and a person who signs up creates a tenant of their own, so remove the file and prove sign-up as the reference's self_service_test.go does",
-	},
-	{
-		"sign_up_role_test.go",
-		"proves the list the role of a person who signs up is picked from, which the generator no longer writes once the application has tenants (its generated file is removed by the regeneration); remove the file",
-	},
-	{
-		"first_administrator_test.go",
-		"proves what tenancy leaves as it was, since the first administrator signs in as before; it is written against the base's harness, so where the harness takes the reference's sign-in helpers this file's calls of them follow",
-	},
-}
-
 // integrationSuite is where the skeleton keeps the suites that run the served stack.
 const integrationSuite = "test/integration"
-
-// noteBaseSuites records, for each of the base's integration tests the application
-// still carries and the command did not settle, what becomes of it in a tenanted
-// application (baseSuites).
-func (tn Tenancy) noteBaseSuites(a *app.App, ch *Change, settled map[string]bool) {
-	for _, suite := range baseSuites {
-		rel := path.Join(integrationSuite, suite.file)
-		if _, err := os.Stat(a.Abs(rel)); err != nil || settled[rel] {
-			continue
-		}
-		ch.skipf("%s %s", rel, suite.fate)
-	}
-}
 
 // untenantedOpeningRE matches what the base's README says the application is, in its
 // opening paragraph: no tenancy and no resources. It stops being true with this change.
@@ -1394,15 +1359,12 @@ func singular(table string) string {
 	}
 }
 
-// testsItem is the brief's item for the integration tests: what a tenanted application
-// proves on its served stack, with what a tenant's directory adds where a tenant can
-// have one, and what its absence means where no tenant has.
+// testsItem is the brief's item for the integration tests: the application's own pass,
+// brought to its tenants, and what the change did with the suites the application had.
+// It is one sentence whether a tenant can have a directory or not: how a tenant is made,
+// disabled and deleted, and who may enter one, is the framework's to prove.
 func (tn Tenancy) testsItem() string {
-	if tn.NoDirectories {
-		return "Integration tests: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global; the record's own create (an `add` on its collection) answers 400 with the sentence saying how a tenant is made, whoever asks; a tenant made by an invitation (the generated `Invite<Auth><Record>` sent by an administrator, the mailed link followed, the first sign-in) exists under an id the acceptance generated, with the invitation's details, is readable at once, without a restart, and names that person its administrator; the invitation is refused a sender without the Create grant on the record and a name a tenant holds, is in the list of the invitations that stand until it is accepted or withdrawn, and its link is dead once withdrawn; a tenant is deleted once it is disabled: the delete asks first with a count of what goes with it, and takes its rows, the roles held in it, its groups, its custom roles, its standing invitations and the accounts that belonged to it alone; where the auth has a sign-in method through an organization's directory, an invited person accepts through it and is seated, a person of the same organization with no invitation is refused as a stranger while the method is invite only, with no account made, and no route of the API sets a tenant's directory. The tenanted skeleton's `invited_tenant_test.go` files are the pattern. The suites the application had before were written for an application without tenants. Where they were the base's still, the change brought them up to an application with tenants, and its lines say which it wrote again, took out and changed, so they pass as the application was made; where one was not, the lines above, under what the change could not make, say what becomes of `sign_up_test.go`, `sign_up_role_test.go` and `first_administrator_test.go` where the application carries them, and every other suite follows the harness as it changes."
-	}
-
-	return "Integration tests: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global; the record's own create (an `add` on its collection) answers 400 with the sentence saying how a tenant is made, whoever asks; a tenant made by an invitation (the generated `Invite<Auth><Record>` sent by an administrator, the mailed link followed, the first sign-in) exists under an id the acceptance generated, with the invitation's details and no directory when the person signed up with a password, is readable at once, without a restart, and names that person its administrator; the invitation is refused a sender without the Create grant on the record and a name a tenant holds, is in the list of the invitations that stand until it is accepted or withdrawn, and its link is dead once withdrawn; a tenant is deleted once it is disabled: the delete asks first with a count of what goes with it, and takes its rows, its directory, the roles held in it, its groups, its custom roles, its standing invitations and the accounts that belonged to it alone, whether it is directory only or not, and its directory is then free for another tenant. The tenanted skeleton's `invited_tenant_test.go` files are the pattern. The suites the application had before were written for an application without tenants. Where they were the base's still, the change brought them up to an application with tenants, and its lines say which it wrote again, took out and changed, so they pass as the application was made; where one was not, the lines above, under what the change could not make, say what becomes of `sign_up_test.go`, `sign_up_role_test.go` and `first_administrator_test.go` where the application carries them, and every other suite follows the harness as it changes."
+	return "Integration tests: bring the application's pass (`test/integration/login_test.go`) to its tenants: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global. The tenanted skeleton's `login_test.go` is the pattern. How a tenant is made, disabled and deleted, and who may enter one, is the framework's and is proven by its own tests: the application writes no test of it. The suites the application had before were written for an application without tenants. Where its two harnesses were the base's still, the change wrote them and the test of the role files again for an application with tenants, and its lines say so, so they pass as the application was made; where a harness was not, neither was written over, and the brief says what each builds; every other suite follows the harness as it changes."
 }
 
 // declarationItem is the brief's item for what a tenant declares about who may enter
@@ -1448,10 +1410,6 @@ func (tn Tenancy) MeaningIn(a *app.App) string {
 // a person the application is developed as is not a login in the bootstrap's file.
 var passwordClauses = []struct{ with, without string }{
 	{
-		"with the invitation's details and no directory when the person signed up with a password,",
-		"with the invitation's details and, where the person came through an organization's directory, that directory as its own,",
-	},
-	{
 		"and a session that came by password or with a personal account is refused.",
 		"and a session that came through no organization's directory is refused.",
 	},
@@ -1476,8 +1434,8 @@ var passwordClauses = []struct{ with, without string }{
 		"so a person's tenant list is read from it",
 	},
 	{
-		"Give the development logins roles in the tenants (the bootstrap identities file): the administrator under `everyDomain`, and add a member login that holds a role in one tenant only under `domains`, so concealment is observable; name the tenant there by its name, and have the bootstrap find its id through the roster (`TenantRoster().Named(name)`, which refuses a name no tenant or more than one tenant carries) before it writes the membership.",
-		"Give the people a development run signs in roles in the tenants. No auth has the password method, so the bootstrap's identities file holds no login: where an auth has a cast (`cast.json` in its package), its personas are those people, and a domain role named among a persona's `roles` is held in every tenant, which is the administrator's. A cast gives no role in one tenant alone, so give a member theirs once the cast is seeded, so concealment is observable: have the bootstrap find the tenant's id through the roster by its name (`TenantRoster().Named(name)`, which refuses a name no tenant or more than one tenant carries) and write the membership there (`DomainPolicyScope`).",
+		"Give the development logins roles in the tenants (the bootstrap identities file): the administrator under `everyDomain`, and add a member login that holds a role in one tenant only under `domains`, so concealment is observable; name the tenant there by its name, and set `Tenants` on the list's element of the bootstrap's `Logins` (`cmd/bootstrap/main.go`) to a function that answers the roster (`data.TenantRoster()`), so the bootstrap finds the tenant's id by that name (`Named`, which refuses a name no tenant or more than one tenant carries) before it writes the membership.",
+		"Give the people a development run signs in roles in the tenants. No auth has the password method, so the bootstrap's identities file holds no login: where an auth has a cast (`cast.json` in its package), its personas are those people, and a domain role named among a persona's `roles` is held in every tenant, which is the administrator's. A cast gives no role in one tenant alone, so give a member theirs once the cast is seeded, so concealment is observable: in the bootstrap's `AfterLogins`, after the cast's seed, find the tenant's id through the roster by its name (`data.TenantRoster().Named(name)`, which refuses a name no tenant or more than one tenant carries) and write the membership there (`DomainPolicyScope`).",
 	},
 	{
 		"so a login with no foothold gets the same not-found an unknown tenant gets. A login's tenant list",
@@ -1609,7 +1567,7 @@ func (tn Tenancy) meaning(a *app.App) string {
 		menuPlaces = " ahead of the others, " + sideWords + ", and no menu for Sign-in settings, since no " + tn.oneLower() + " has a directory to set there"
 	}
 	items := []string{
-		"The bootstrap and the deployment. Seed the development tenants (`schema/devseed`, a data migration applied with the migrator's data step) BEFORE the logins and before the data level opens, since the roster's start reads the table; the App's `UserPermissions` passes the roster's `Domains` (`a.tenants.Domains`) to `resource.SessionPermissions` so a login's tenant list is read from it. The roles need no provisioning per tenant, since a membership held in every domain (`EveryDomainPolicyScope`) reaches every tenant the roster names. A tenant's key is an id generated when the tenant is made, so the seed inserts each development tenant under a fixed id of its own (any id's text, written once) with its name and the commit's own time as when it was made (`CreatedAt`, `PENDING_COMMIT_TIMESTAMP()`), and nothing else types one. Give the development logins roles in the tenants (the bootstrap identities file): the administrator under `everyDomain`, and add a member login that holds a role in one tenant only under `domains`, so concealment is observable; name the tenant there by its name, and have the bootstrap find its id through the roster (`TenantRoster().Named(name)`, which refuses a name no tenant or more than one tenant carries) before it writes the membership.",
+		"The bootstrap and the deployment. Seed the development tenants (`schema/devseed`, a data migration applied with the migrator's data step) BEFORE the logins and before the data level opens, since the roster's start reads the table; the App's `UserPermissions` passes the roster's `Domains` (`a.tenants.Domains`) to `resource.SessionPermissions` so a login's tenant list is read from it. The roles need no provisioning per tenant, since a membership held in every domain (`EveryDomainPolicyScope`) reaches every tenant the roster names. A tenant's key is an id generated when the tenant is made, so the seed inserts each development tenant under a fixed id of its own (any id's text, written once) with its name and the commit's own time as when it was made (`CreatedAt`, `PENDING_COMMIT_TIMESTAMP()`), and nothing else types one. Give the development logins roles in the tenants (the bootstrap identities file): the administrator under `everyDomain`, and add a member login that holds a role in one tenant only under `domains`, so concealment is observable; name the tenant there by its name, and set `Tenants` on the list's element of the bootstrap's `Logins` (`cmd/bootstrap/main.go`) to a function that answers the roster (`data.TenantRoster()`), so the bootstrap finds the tenant's id by that name (`Named`, which refuses a name no tenant or more than one tenant carries) before it writes the membership.",
 		"Tenant-scoped resources. Decide which existing resources belong to a tenant: give each a `TenantId` column referencing the tenant table (`STRING(36)`, the tenant's id; a migration, with a data step assigning existing rows to a tenant; the foreign key carries no delete rule, since rows are deleted in code only and `no-delete-cascade` fails on `ON DELETE CASCADE`: the generated delete of a tenant takes the tenant's rows in code, each through its resource's own delete), type the field `impulse.UUID`, annotate the struct `@permissionScope(domain)` and the column `// @domain`, then run `go generate ./...`. A table that reaches its tenant through another row (`// @domain(via: ...)` on the column that names that row) is taken by the tenant's delete the same way, and its foreign key to that row carries no delete rule either. If none of the application's resources is tenant-scoped yet, add a first one so the option is observable from the first sign-in; the reference has one. `tenancy-wired` requires at least one.",
 		tn.harnessItem(a),
 		tn.testsItem(),

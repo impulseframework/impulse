@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -204,6 +205,28 @@ func (f *Follower) Upgrade(ctx context.Context) (release string, err error) {
 	}
 
 	return release, nil
+}
+
+// UpgradeIfNewer upgrades the copy when the outlet's answers named a release newer than
+// this copy's: the new file is in place beside the running one, so the run says so on
+// stdout and the program exits for the service manager to start it. A failed upgrade is
+// reported on stderr, and the run's work stands: the copy stays at its release and tries
+// again on its next run. It answers false for a failed upgrade, true otherwise, whether or
+// not a newer release was named.
+func (f *Follower) UpgradeIfNewer(ctx context.Context, stdout, stderr io.Writer) (ok bool) {
+	release, newer := f.Newer()
+	if !newer {
+		return true
+	}
+	upgraded, err := f.Upgrade(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "The outlet is release %s and this copy is %s; upgrading failed: %v\n", release, OwnRelease(), err)
+
+		return false
+	}
+	fmt.Fprintf(stdout, "Upgraded from release %s to %s; exiting for the service manager to start it\n", OwnRelease(), upgraded)
+
+	return true
 }
 
 // executable is the path of the running executable with symbolic links resolved, or the

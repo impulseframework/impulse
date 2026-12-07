@@ -17,6 +17,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 	"google.golang.org/api/iterator"
 )
 
@@ -66,12 +67,12 @@ func TestDirectorySecondFactor(t *testing.T) {
 		if status, location := first.loginConsoleGoogle(ctx, navigatorUser); status != http.StatusFound || location != heldForCode {
 			t.Fatalf("the navigator's first sign-in through the Workspace before Cinder vouches: status %d to %q, want %d to %q", status, location, http.StatusFound, heldForCode)
 		}
-		first.secondFactor(ctx, navigatorUser)
+		first.SecondFactor(ctx, navigatorUser, false)
 
 		// 2. The governor makes the rigger a marshal of Cinder. Signed in with a password,
 		// she is refused the word, warning and call, with the condition and what to do.
 		atCinder := jsonBody(t, map[string]any{"userId": crewUserID(ctx, t, hq, "rigger").String(), "role": "SectorMarshal", "domain": cinder})
-		if status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atCinder); status != http.StatusNoContent {
+		if status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atCinder); status != http.StatusNoContent {
 			t.Fatalf("giving the rigger the marshal's role in Cinder: status %d: %s", status, body)
 		}
 		byPassword := newBrowser(t, s, consoleAPI)
@@ -94,10 +95,10 @@ func TestDirectorySecondFactor(t *testing.T) {
 		if status, location := through.loginConsoleGoogle(ctx, "rigger"); status != http.StatusFound || location != confirming {
 			t.Fatalf("the rigger's first sign-in through the Workspace: status %d to %q, want %d to %q", status, location, http.StatusFound, confirming)
 		}
-		if status, body := through.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := through.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("confirming the rigger's Workspace sign-in with her password: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
-		through.secondFactor(ctx, "rigger")
+		through.SecondFactor(ctx, "rigger", false)
 		status, body := askSectorMethod(ctx, t, through, cinder, vouchRoute, true)
 		var warning resource.Warning
 		if err := json.Unmarshal(body, &warning); status != http.StatusOK || err != nil || warning.Consequence != vouchWarns || warning.Confirm != vouchButton {
@@ -121,7 +122,7 @@ func TestDirectorySecondFactor(t *testing.T) {
 		// step in between; his session records the sector's word under the Workspace's
 		// connection, and he works in Anvil.
 		inAnvil := jsonBody(t, map[string]any{"userId": crewUserID(ctx, t, hq, navigatorUser).String(), "role": "SectorCrew", "domain": anvil})
-		if status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), inAnvil); status != http.StatusNoContent {
+		if status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), inAnvil); status != http.StatusNoContent {
 			t.Fatalf("giving the navigator a role in Anvil: status %d: %s", status, body)
 		}
 		nav := primedBrowser(ctx, t, s)
@@ -131,21 +132,21 @@ func TestDirectorySecondFactor(t *testing.T) {
 		if method, connection := lastCrewAuthEvent(ctx, t, s, navigatorUser); method != string(sessioninfo.MethodVouchedByTenant) || connection != "example" {
 			t.Errorf("the last event of the navigator's sign-in = %q under %q, want %q under %q", method, connection, sessioninfo.MethodVouchedByTenant, "example")
 		}
-		if status, body := nav.do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
+		if status, body := nav.Do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
 			t.Errorf("the navigator's request in Anvil, where he also holds a role: status %d: %s, want 200", status, body)
 		}
 
 		// 5. A password sign-in is still asked, and 6. so is the governor through the
 		// Workspace.
 		cadet := primedBrowser(ctx, t, s)
-		if status, body := cadet.login(ctx, "cadet", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := cadet.PasswordLogin(ctx, "cadet", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Errorf("the cadet's password sign-in once Cinder vouches: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 		governor := primedBrowser(ctx, t, s)
 		if status, location := governor.loginConsoleGoogle(ctx, "governor"); status != http.StatusFound || location != confirming {
 			t.Fatalf("the governor's sign-in through the Workspace: status %d to %q, want %d to %q", status, location, http.StatusFound, confirming)
 		}
-		if status, body := governor.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := governor.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Errorf("the governor's Workspace sign-in once Cinder vouches: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 
@@ -203,7 +204,7 @@ func TestDirectorySecondFactor(t *testing.T) {
 		if status, location := nav.loginConsoleGoogle(ctx, navigatorUser); status != http.StatusFound || location != heldForCode {
 			t.Fatalf("the navigator's first sign-in through the Workspace: status %d to %q, want %d to %q", status, location, http.StatusFound, heldForCode)
 		}
-		nav.secondFactor(ctx, navigatorUser)
+		nav.SecondFactor(ctx, navigatorUser, false)
 		for _, route := range []string{vouchRoute, stopVouchRoute} {
 			for _, warned := range []bool{true, false} {
 				if route == stopVouchRoute && warned {
@@ -214,7 +215,7 @@ func TestDirectorySecondFactor(t *testing.T) {
 				}
 			}
 		}
-		if status, body := nav.do(ctx, http.MethodGet, sectorPath(cinder, "sign-in-settings"), nil); status != http.StatusForbidden {
+		if status, body := nav.Do(ctx, http.MethodGet, sectorPath(cinder, "sign-in-settings"), nil); status != http.StatusForbidden {
 			t.Errorf("the navigator reads Cinder's sign-in settings: status %d: %s, want %d", status, body, http.StatusForbidden)
 		}
 		if cinderVouchesRow(ctx, t, s) {
@@ -229,7 +230,7 @@ func TestDirectorySecondFactor(t *testing.T) {
 		s := newServedWith(ctx, t, servedOptions{crewNotAdministered: true})
 		hq := settingCase(ctx, t, s)
 		atCinder := jsonBody(t, map[string]any{"userId": crewUserID(ctx, t, hq, "rigger").String(), "role": "SectorMarshal", "domain": cinder})
-		if status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atCinder); status != http.StatusNoContent {
+		if status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atCinder); status != http.StatusNoContent {
 			t.Fatalf("giving the rigger the marshal's role in Cinder: status %d: %s", status, body)
 		}
 
@@ -240,7 +241,7 @@ func TestDirectorySecondFactor(t *testing.T) {
 		if status, location := through.loginConsoleGoogle(ctx, "rigger"); status != http.StatusFound || location != confirming {
 			t.Fatalf("the rigger's first sign-in through the Workspace: status %d to %q, want %d to %q", status, location, http.StatusFound, confirming)
 		}
-		if status, body := through.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+		if status, body := through.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 			t.Fatalf("confirming the rigger's Workspace sign-in with her password: status %d: %s", status, body)
 		}
 		for _, warned := range []bool{true, false} {
@@ -286,7 +287,7 @@ type directorySecondFactor struct {
 func secondFactorPart(ctx context.Context, t *testing.T, b *browser, sector string) *directorySecondFactor {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, sectorPath(sector, "sign-in-settings"), nil)
+	status, body := b.Do(ctx, http.MethodGet, sectorPath(sector, "sign-in-settings"), nil)
 	var read struct {
 		SecondFactor *directorySecondFactor `json:"secondFactor"`
 	}

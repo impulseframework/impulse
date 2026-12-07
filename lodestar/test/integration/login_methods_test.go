@@ -71,7 +71,7 @@ func TestLoginMethods(t *testing.T) {
 			t.Parallel()
 
 			b := newBrowser(t, s, tt.prefix)
-			status, body := b.do(ctx, http.MethodGet, tt.prefix+"/user/methods", nil)
+			status, body := b.Do(ctx, http.MethodGet, tt.prefix+"/user/methods", nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET %s/user/methods: status %d: %s", tt.prefix, status, body)
 			}

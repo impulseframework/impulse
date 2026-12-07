@@ -143,6 +143,9 @@ func (m *Method) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Cha
 	spec := m.spec()
 	ch := &Change{Command: m.Command()}
 	pkgSpec := &authpkg.Spec{Module: modulePath(a), AuthDir: path.Dir(pkg.Dir), Name: m.Auth, Methods: []authpkg.Method{*spec}}
+	if auth.Opening != "" {
+		pkgSpec.IdentityDir = identityDirOf(a, auth.Opening)
+	}
 	if err := m.writeFile(a, pkg, pkgSpec, ch); err != nil {
 		return nil, err
 	}
@@ -196,7 +199,11 @@ func (m *Method) writeFile(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	} else if s := passwordShape(spec); s != "" {
 		shape = " (" + s + ")"
 	}
-	ch.didf("%s: the %s method%s: its registration constant, its settings, its handlers (%sLogin and the rest), and register%s, which registers it on the Auth", rel, spec.Name, shape, spec.Pascal(), spec.Pascal())
+	registers := "register" + spec.Pascal()
+	if pkgSpec.IdentityDir != "" {
+		registers = "Settings.Register" + spec.Pascal()
+	}
+	ch.didf("%s: the %s method%s: its registration constant, its settings, and %s, which registers it on the Auth", rel, spec.Name, shape, registers)
 
 	return nil
 }
@@ -217,7 +224,7 @@ func (m *Method) writeCast(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	}
 	ch.didf("%s/%s and %s/%s: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)", pkg.Dir, cast.CastFile, pkg.Dir, authpkg.CastGoFile)
 	ch.skipf("%s/%s: name the personas (login, name, email, roles from roles.json); impulse check and bedrock check refuse an empty cast (persona-cast), since a persona sign-in with nobody to sign in as deploys nothing useful", pkg.Dir, cast.CastFile)
-	ch.skipf("cmd/deployment/migrate: seed the cast under -seed, once the data level is open and before InviteAdministrators: data.%s().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account", names.Pascal(m.Auth))
+	ch.skipf("pkg/deploy/deploy.go: seed the cast under -seed by setting Seeded on the command, a function that calls data.%s().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account", names.Pascal(m.Auth))
 	ch.skipf("placement.json: name the persona provider under persona ({\"issuer\": the provider's URL, \"clientId\": the application's client ID root, both from the provider's registration of the application}), so bedrock sets %s in the first environment and its pull requests, derives %s and %s, and registers each deployment with the provider after traffic; without it the method is registered nowhere", methodVariables(m.Auth, &pkgSpec.Methods[0])[0], methodVariables(m.Auth, &pkgSpec.Methods[0])[1], methodVariables(m.Auth, &pkgSpec.Methods[0])[2])
 
 	return nil
@@ -278,17 +285,19 @@ func slotSentence(m *authpkg.Method) string {
 	}
 }
 
-// editAuth adds the method to the Auth file: the Handlers field, the registration in New,
-// the settings field, the login page for the first directory method, and the imports.
+// editAuth adds the method to the Auth file: a directory method's settings field and the
+// login page for the first directory method, each added on the file's syntax tree
+// (app.AddStructField). The package comment is left as it is: it says who the auth's
+// people are and that each method is its own file, which holds whatever methods the auth
+// has. No method keeps a handle: the session library's Auth answers its handlers, a directory method's by its
+// registration's name (session.Auth.SignInHandlers). An auth opened through its generated
+// opening registers the method there, through the Register method the method's file
+// declares on Settings, once go generate has written the opening again from the generate
+// program's declaration; New is left as it is. An auth that opens itself is told what to
+// write by hand.
 func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *Change) error {
 	rel := auth.File
-	src, mode, err := readFile(a, rel)
-	if err != nil {
-		return err
-	}
-	field := lowerFirst(spec.Pascal())
-	typ := methodType(spec.Kind)
-	edited, err := app.AddStructField(rel, src, "Handlers", field+" "+typ)
+	edited, mode, err := readFile(a, rel)
 	if err != nil {
 		return err
 	}
@@ -301,149 +310,42 @@ func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *
 		if err != nil {
 			return err
 		}
-		edited, err = app.AddImport(rel, edited, methodImport(spec.Kind))
-		if err != nil {
-			return err
-		}
-	}
-	registration := fmt.Sprintf("\thandlers.%s = register%s(authSession)\n", field, spec.Pascal())
-	if spec.Directory() {
-		registration = fmt.Sprintf("\thandlers.%s = register%s(authSession, accessClient, settings)\n", field, spec.Pascal())
-	}
-	listed := ""
-	if here := hereRE.FindSubmatchIndex(edited); here != nil {
-		edited = append(edited[:here[3]:here[3]], append([]byte(", "+spec.Name), edited[here[3]:]...)...)
-		listed = ", and the package doc lists it"
-	}
-	if retold, ok := retellPopulation(edited, spec); ok {
-		edited = retold
-		listed += fmt.Sprintf(", and its first sentence says the auth's people also sign in %s", signInHow(spec))
-	}
-	loc := returnAuthRE.FindIndex(edited)
-	if loc == nil {
-		ch.skipf("%s: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does (identity where the application generates the auth's management), so the %s method is not registered; call register%s in New and set handlers.%s", rel, spec.Name, spec.Pascal(), field)
-	} else {
-		edited = append(edited[:loc[0]:loc[0]], append([]byte(registration), edited[loc[0]:]...)...)
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: Handlers holds the %s method (%s %s), New registers it (register%s)%s%s", rel, spec.Name, field, typ, spec.Pascal(), settingsNote(spec), listed)
+	if auth.Opening == "" {
+		ch.didf("%s: the %s method%s", rel, spec.Name, settingsNote(spec))
+		ch.skipf("%s: New opens the %s auth itself (it calls no generated opening, <name>identity.Open), so the %s method is not registered; register it in New after the Auth is built, before the first request: %s", rel, m.Auth, spec.Name, handRegistration(spec, auth.Var))
+
+		return nil
+	}
+	ch.didf("%s: the generated opening (%s.Open) registers the %s method through Settings.Register%s, which the method's file declares%s", rel, path.Base(auth.Opening), spec.Name, spec.Pascal(), settingsNote(spec))
 
 	return nil
 }
 
-// returnAuthRE matches the Auth file's final statement, before which a method's
-// registration goes: the rendered auth packages' return, with the identity client where
-// the application generates the auth's management.
-var returnAuthRE = regexp.MustCompile(`(?m)^\n?\treturn &Auth\{access: accessClient, handlers: handlers(?:, identity: identityClient)?\}, nil`)
-
-// hereRE matches the package doc's list of the methods registered on the Auth, which a
-// method added joins.
-var hereRE = regexp.MustCompile(`methods registered on it \(here ([^)]*)\)`)
-
-// signInHow is how the people of an auth sign in through a method, as the package doc's
-// first sentence says it after "the people who sign in to the console": the base's
-// sentence says "with a password", and each method added joins it.
-func signInHow(m *authpkg.Method) string {
-	switch m.Kind {
-	case app.MethodPassword:
-		return "with a password"
-	case app.MethodOIDC:
-		return "through the organization's own identity provider"
-	case app.MethodPersona:
-		return "as a persona of the test environments"
-	case app.MethodGoogle:
-		switch m.Slot {
-		case authpkg.SlotListed:
-			return "with an account of a named Google Workspace"
-		case authpkg.SlotAnyWorkspace:
-			return "with any Google Workspace account"
-		case authpkg.SlotAny:
-			return "with any Google account"
-		case authpkg.SlotMixed:
-			return "with an account of the organization's Google Workspace or any Google account"
-		default:
-			return "with an account of the organization's Google Workspace"
-		}
-	default:
-		switch m.Slot {
-		case authpkg.SlotListed:
-			return "with an account of a named Microsoft Entra tenant"
-		case authpkg.SlotAny:
-			return "with a work or school account of any Microsoft Entra tenant"
-		case authpkg.SlotPersonal:
-			return "with a Microsoft personal account"
-		case authpkg.SlotOnePersonal:
-			return "with an account of the organization's Microsoft Entra tenant or a Microsoft personal account"
-		case authpkg.SlotAnyPersonal:
-			return "with any Microsoft account"
-		default:
-			return "with an account of the organization's Microsoft Entra tenant"
-		}
+// handRegistration is the call that registers a method on an Auth an application opens
+// itself, as the method's file is written for such an auth: its register function, over
+// the Auth (named as New names it) and, for a directory method, the auth's permission
+// engine and settings.
+func handRegistration(spec *authpkg.Method, session string) string {
+	if session == "" {
+		session = "authSession"
 	}
+	if spec.Directory() {
+		return fmt.Sprintf("register%s(%s, accessClient, settings)", spec.Pascal(), session)
+	}
+
+	return fmt.Sprintf("register%s(%s)", spec.Pascal(), session)
 }
 
-// populationRE reads the package doc's first paragraph of an auth file where it is the
-// rendered sentence: who the auth's people are, then where they hold their roles.
-var populationRE = regexp.MustCompile(`^Package (\w+) is the (\w+) auth: (.+), who hold their roles in the (.+)$`)
-
-// docWidth is the column the retold paragraph is wrapped at, and commentMark what
-// opens each of its lines.
-const (
-	docWidth    = 90
-	commentMark = "//"
-)
-
-// retellPopulation adds the way a new method's people sign in to the package doc's first
-// sentence, where that sentence says how they sign in: the base's says "with a
-// password", which stopped being the whole of it the moment a second method was added.
-// A sentence that names no way (an auth's generic one, or the application's own words)
-// is left as it is, and so is one that says the way already. The paragraph is wrapped
-// again, since the sentence grew.
-func retellPopulation(src []byte, spec *authpkg.Method) ([]byte, bool) {
-	text := string(src)
-	if !strings.HasPrefix(text, "// Package ") {
-		return src, false
-	}
-	// The first paragraph ends at the comment's first empty line, and is looked for in
-	// the comment that opens the file alone: a comment that is one paragraph has none,
-	// and an empty comment line further down the file is some other comment's.
-	doc := 0
-	for line := range strings.Lines(text) {
-		if !strings.HasPrefix(line, commentMark) {
-			break
-		}
-		doc += len(line)
-	}
-	end := strings.Index(text[:doc], "\n"+commentMark+"\n")
-	if end < 0 {
-		return src, false
-	}
-	var words []string
-	for line := range strings.Lines(text[:end+1]) {
-		words = append(words, strings.Fields(strings.TrimPrefix(line, commentMark))...)
-	}
-	// The whole match and its four parts: the package, the auth, who its people are, and
-	// where they hold their roles.
-	m := populationRE.FindStringSubmatch(strings.Join(words, " "))
-	how := signInHow(spec)
-	if len(m) != 5 || !strings.Contains(m[3], " with a password") || strings.Contains(m[3], how) {
-		return src, false
-	}
-	sentence := fmt.Sprintf("Package %s is the %s auth: %s, or %s, who hold their roles in the %s", m[1], m[2], m[3], how, m[4])
-	var b strings.Builder
-	line := commentMark
-	for _, word := range strings.Fields(sentence) {
-		if len(line)+1+len(word) > docWidth && line != commentMark {
-			b.WriteString(line + "\n")
-			line = commentMark
-		}
-		line += " " + word
-	}
-	b.WriteString(line)
-
-	return []byte(b.String() + text[end:]), true
+// identityDirOf is the tree an auth's generated identity package is written into,
+// root-relative, from the package's import path (<module>/<tree>/<name>identity): the
+// IdentityDir the auth package is rendered with, which makes its methods register
+// through the opening.
+func identityDirOf(a *app.App, identityPackage string) string {
+	return strings.TrimPrefix(path.Dir(identityPackage), modulePath(a)+"/")
 }
 
 func settingsNote(spec *authpkg.Method) string {
@@ -452,34 +354,6 @@ func settingsNote(spec *authpkg.Method) string {
 	}
 
 	return ", and Settings carries its " + spec.SettingsType() + " and the LoginURL"
-}
-
-// methodType is the Go type of a method's handle.
-func methodType(kind string) string {
-	switch kind {
-	case app.MethodAzure:
-		return "*azure.Method"
-	case app.MethodGoogle:
-		return "*google.Method"
-	case app.MethodOIDC, app.MethodPersona:
-		return "*oidc.Method"
-	default:
-		return "*session.PasswordMethod"
-	}
-}
-
-// methodImport is the session package a method comes from.
-func methodImport(kind string) string {
-	switch kind {
-	case app.MethodAzure:
-		return "github.com/impulseframework/impulse/session/azure"
-	case app.MethodGoogle:
-		return "github.com/impulseframework/impulse/session/google"
-	case app.MethodOIDC, app.MethodPersona:
-		return "github.com/impulseframework/impulse/session/oidc"
-	default:
-		return "github.com/impulseframework/impulse/session"
-	}
 }
 
 func lowerFirst(s string) string {
@@ -715,14 +589,14 @@ func (m *Method) Meaning() string {
 	case spec.Persona():
 		items = append(items,
 			fmt.Sprintf("Name the cast in `pkg/auth/%s/cast.json`: each persona's login, name, email and roles (roles the role file defines; a global role is held in the global partition, a domain role in every tenant domain). The deploy registers the cast with the provider, the picker shows it, and the migrate command seeds its accounts.", m.Auth),
-			fmt.Sprintf("Seed the cast in `cmd/deployment/migrate`: under `-seed`, once the data level is open and before `InviteAdministrators`, call `data.%s().SeedCast(ctx, out)`, so the environments that take the seed hold the personas' accounts for the sign-in to link. The first administrator is invited while nobody of the auth holds the Super Administrator role, so an environment whose cast gives a persona that role invites nobody and needs no mailbox; one whose cast gives it to nobody invites, and needs the address and the mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on `out`, and nothing is taken: a role that left the cast stays on the account. `impulse check` refuses a cast seeded after the invitation (`first-administrator`).", names.Pascal(m.Auth)),
+			fmt.Sprintf("Seed the cast in `pkg/deploy/deploy.go`: set `Seeded` on the command to a function that calls `data.%s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, once the data level is open and before it invites a first administrator, so the environments that take the seed hold the personas' accounts for the sign-in to link. The first administrator is invited while nobody of the auth holds the Super Administrator role, so an environment whose cast gives a persona that role invites nobody and needs no mailbox; one whose cast gives it to nobody invites, and needs the address and the mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on `out`, and nothing is taken: a role that left the cast stays on the account.", names.Pascal(m.Auth)),
 			"Name the provider in `placement.json`: a `persona` block with `issuer` (the provider's URL) and `clientId` (the application's client ID root), both from the provider's registration of the application. bedrock sets the issuer in the first environment and its pull requests and derives the deployment's client ID and the callback; the method is registered nowhere without the block, and `bedrock check` says so.",
-			fmt.Sprintf("Prove it under `-tags skipAuth` as the reference's `test/integration/portal_login_skipauth_test.go` does, setting `APP_%s_USERNAME` to a persona's login and following `user/%s/login` to the callback; in a pull-request environment, open the login page, sign in through the provider as a persona, and read the persona's roles on the user page.", strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), spec.Name),
+			fmt.Sprintf("Prove it under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`), naming the %s registration and a persona's login; in a pull-request environment, open the login page, sign in through the provider as a persona, and read the persona's roles on the user page.", spec.Name),
 		)
 	case spec.Directory():
 		items = append(items,
 			fmt.Sprintf("Register it with %s and fill in %s in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/%s/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.", spec.Provider(), strings.Join(methodVariables(m.Auth, spec), ", "), spec.Name),
-			fmt.Sprintf("Prove it under `-tags skipAuth` as the reference's `test/integration/portal_login_skipauth_test.go` does, setting `APP_%s_USERNAME` for the registration and following `user/%s/login` to the callback.", strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), spec.Name),
+			fmt.Sprintf("Prove it under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`), naming the %s registration.", spec.Name),
 		)
 		if spec.Authority == AuthorityDirectory {
 			items = append(items, "Seed no roles for people who sign in this way; define the roles in the role file and assign them in the directory. The declaration chains `.SyncsRoles()` (the method file's `RoleSync`), so the generated management shows these people's roles as the directory's and never writes them.")
@@ -738,7 +612,7 @@ func (m *Method) Meaning() string {
 		}
 	default:
 		items = append(items,
-			fmt.Sprintf("Give the %s auth its development logins with passwords in the bootstrap identities, and the test harness a login that posts to `user/password/login`.", m.Auth),
+			fmt.Sprintf("Give the %s auth its development logins with passwords in the bootstrap identities (a `password` for each entry of its list in `cmd/bootstrap/users.json`, and `Passwords: true` on the list's element of the bootstrap's `Logins`), and the test harness a login that posts to `user/password/login`.", m.Auth),
 			signUpItem(m.Auth),
 		)
 		if spec.UsernameIsEmail {

@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // This suite holds the roles a sign-in gives to the transaction of the step that causes
@@ -122,14 +123,14 @@ func TestSignInRoles_invitationSpentWithItsRolesOrNotAtAll(t *testing.T) {
 	}
 	open := func(b *browser, token string) {
 		t.Helper()
-		if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 			t.Fatalf("opening the invitation: status %d: %s", status, body)
 		}
 	}
 	fresh := func() *browser {
 		t.Helper()
 		b := newBrowser(t, s, consoleAPI)
-		if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session on a fresh browser: status %d: %s", status, body)
 		}
 
@@ -140,7 +141,7 @@ func TestSignInRoles_invitationSpentWithItsRolesOrNotAtAll(t *testing.T) {
 	hq.signIn(ctx, "governor")
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, string(policyCadet))
-	cadetAt := factorAddress(string(policyCadet))
+	cadetAt := string(policyCadet) + "@mail.example"
 
 	// The three invitations are sent while the role exists, and then it is deleted.
 	addRole()
@@ -169,7 +170,7 @@ func TestSignInRoles_invitationSpentWithItsRolesOrNotAtAll(t *testing.T) {
 	// The cadet, signed in, accepts by hand: the acceptance is refused with the
 	// management's own answer, the invitation stands and she holds no new seat.
 	open(cadet, cadetToken)
-	status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil)
+	status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("the cadet accepts with the role gone: status %d, want 404: %s", status, body)
 	}
@@ -192,14 +193,14 @@ func TestSignInRoles_invitationSpentWithItsRolesOrNotAtAll(t *testing.T) {
 	// invitation: that fails, so the invitation stands and no login is made.
 	newcomer := fresh()
 	open(newcomer, ensignToken)
-	status, body = newcomer.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": ensign, "password": signUpPassword}))
-	if status != http.StatusOK || !heldForFactor(t, body) {
+	status, body = newcomer.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": ensign, "password": signUpPassword}))
+	if status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the ensign's sign-up with the role gone: status %d, want 200 held for the code: %s", status, body)
 	}
 	if n := countRowsOf(ctx, t, s, "CrewSessionUsers", "Username", ensign); n != 0 {
 		t.Errorf("CrewSessionUsers holds %d row(s) of the ensign before the code, want none: the link alone makes nobody", n)
 	}
-	status, body = newcomer.enterCode(ctx, ensign)
+	status, body = newcomer.EnterCode(ctx, ensign, false)
 	if status != http.StatusNotFound {
 		t.Fatalf("the ensign's code with the role gone: status %d, want 404: %s", status, body)
 	}
@@ -238,7 +239,7 @@ func TestSignInRoles_invitationSpentWithItsRolesOrNotAtAll(t *testing.T) {
 
 	// The cadet's browser still carries her invitation: she accepts without opening it
 	// again.
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil); status != http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil); status != http.StatusOK {
 		t.Fatalf("the cadet accepts once the role exists: status %d: %s", status, body)
 	}
 	if invitationStands(ctx, t, s, cadetInvitation) {
@@ -252,10 +253,10 @@ func TestSignInRoles_invitationSpentWithItsRolesOrNotAtAll(t *testing.T) {
 	// password she chose; the code entered, the sign-in makes her login and accepts the
 	// invitation.
 	open(newcomer, ensignToken)
-	if status, body := newcomer.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": ensign, "password": signUpPassword})); status != http.StatusOK || !heldForFactor(t, body) {
+	if status, body := newcomer.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": ensign, "password": signUpPassword})); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the ensign's sign-up once the role exists: status %d, want 200 held for the code: %s", status, body)
 	}
-	newcomer.secondFactor(ctx, ensign)
+	newcomer.SecondFactor(ctx, ensign, false)
 	if sess := newcomer.session(ctx); sess["authenticated"] != true || sess["username"] != ensign {
 		t.Fatalf("the ensign's session = %v, want her signed in", sess)
 	}
@@ -294,7 +295,7 @@ func TestSignInRoles_directorySeatGivenWithTheAccountOrNotAtAll(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("Cinder's directories = %+v, want the seeded fleet directory alone", rows)
 	}
-	if status, body := hq.do(ctx, http.MethodPost, sectorPath(cinder, "open-sector-to-directory"), jsonBody(t, map[string]string{"role": string(role)})); status != http.StatusOK {
+	if status, body := hq.Do(ctx, http.MethodPost, sectorPath(cinder, "open-sector-to-directory"), jsonBody(t, map[string]string{"role": string(role)})); status != http.StatusOK {
 		t.Fatalf("opening Cinder to its directory with the role: status %d: %s", status, body)
 	}
 	if _, err := manager.DeleteRole(ctx, held, role); err != nil {
@@ -304,7 +305,7 @@ func TestSignInRoles_directorySeatGivenWithTheAccountOrNotAtAll(t *testing.T) {
 	// The seat cannot be given: the sign-in fails, and no account is left holding
 	// nothing.
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the castaway's login: status %d: %s", status, body)
 	}
 	status, location := stranger.loginConsoleGoogle(ctx, castaway)
@@ -357,10 +358,10 @@ func TestSignInRoles_seatAndInvitationNamingOneRoleGiveItOnce(t *testing.T) {
 	_, token := lastMailTo(t, s, twice, "invitation")
 
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the login: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %s", status, body)
 	}
 	if status, location := stranger.loginConsoleGoogle(ctx, twice); status != http.StatusFound || location != consolePage {

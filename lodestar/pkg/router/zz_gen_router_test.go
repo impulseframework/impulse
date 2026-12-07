@@ -23,6 +23,7 @@ import (
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 )
 
 // routerRootChain is the middleware every request passes, in order.
@@ -1996,30 +1997,6 @@ func (s *routerDefaultSessionStub) OwnTenants() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "OwnTenants")
 }
 
-func (s *routerDefaultSessionStub) GoogleLogin() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "GoogleLogin")
-}
-
-func (s *routerDefaultSessionStub) GoogleCallback() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "GoogleCallback")
-}
-
-func (s *routerDefaultSessionStub) SignUpLogin() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "SignUpLogin")
-}
-
-func (s *routerDefaultSessionStub) SignUpCallback() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "SignUpCallback")
-}
-
-func (s *routerDefaultSessionStub) PersonaLogin() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "PersonaLogin")
-}
-
-func (s *routerDefaultSessionStub) PersonaCallback() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "PersonaCallback")
-}
-
 func (s *routerDefaultSessionStub) PasswordLogin() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "PasswordLogin")
 }
@@ -2172,6 +2149,30 @@ func (s *routerDefaultSessionStub) DeviceDeny() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "DeviceDeny")
 }
 
+// SignInHandlers answers each redirect sign-in of the outlet with handlers that record
+// under the route's handler name, and nil handlers for any other name.
+func (s *routerDefaultSessionStub) SignInHandlers(name string) signin.Handlers {
+	switch name {
+	case "google":
+		return signin.Handlers{
+			Login:    s.rec.RecordHandlerCall(s.prefix + "GoogleLogin"),
+			Callback: s.rec.RecordHandlerCall(s.prefix + "GoogleCallback"),
+		}
+	case "sign-up":
+		return signin.Handlers{
+			Login:    s.rec.RecordHandlerCall(s.prefix + "SignUpLogin"),
+			Callback: s.rec.RecordHandlerCall(s.prefix + "SignUpCallback"),
+		}
+	case "persona":
+		return signin.Handlers{
+			Login:    s.rec.RecordHandlerCall(s.prefix + "PersonaLogin"),
+			Callback: s.rec.RecordHandlerCall(s.prefix + "PersonaCallback"),
+		}
+	}
+
+	return signin.Handlers{}
+}
+
 func (s *routerDefaultSessionStub) DeviceAuthorize() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "DeviceAuthorize")
 }
@@ -2233,14 +2234,6 @@ func (s *routerPortalSessionStub) OwnSessions() http.HandlerFunc {
 
 func (s *routerPortalSessionStub) OwnTenants() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "OwnTenants")
-}
-
-func (s *routerPortalSessionStub) DirectoryLogin() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "DirectoryLogin")
-}
-
-func (s *routerPortalSessionStub) DirectoryCallback() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "DirectoryCallback")
 }
 
 func (s *routerPortalSessionStub) PendingCancel() http.HandlerFunc {
@@ -2313,6 +2306,20 @@ func (s *routerPortalSessionStub) EmailAdd() http.HandlerFunc {
 
 func (s *routerPortalSessionStub) EmailVerify() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "EmailVerify")
+}
+
+// SignInHandlers answers each redirect sign-in of the outlet with handlers that record
+// under the route's handler name, and nil handlers for any other name.
+func (s *routerPortalSessionStub) SignInHandlers(name string) signin.Handlers {
+	switch name {
+	case "directory":
+		return signin.Handlers{
+			Login:    s.rec.RecordHandlerCall(s.prefix + "DirectoryLogin"),
+			Callback: s.rec.RecordHandlerCall(s.prefix + "DirectoryCallback"),
+		}
+	}
+
+	return signin.Handlers{}
 }
 
 func (s *routerPortalSessionStub) StartSession(next http.Handler) http.Handler {

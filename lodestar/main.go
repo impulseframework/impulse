@@ -7,9 +7,6 @@ package main
 
 import (
 	"context"
-	"log"
-	"os"
-	"os/signal"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/lodestar/app"
@@ -21,41 +18,29 @@ import (
 )
 
 func main() {
-	if err := Main(); err != nil {
-		log.Fatal(err)
-	}
+	// A maintenance revision serves the maintenance page in place of the application, which
+	// server.Main asks for before it calls open: no database, no sessions, no secrets are
+	// opened. The deploy pipeline starts one before a release that replaces or interrupts
+	// the database.
+	server.Main(maintenanceBrands(), open)
 }
 
-func Main() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-
-	// A maintenance revision serves the maintenance page in place of the application: no
-	// database, no sessions, no secrets are opened. The deploy pipeline starts one before
-	// a release that replaces or interrupts the database.
-	if maintenance.Requested() {
-		if err := maintenance.Serve(ctx, maintenanceBrands()); err != nil {
-			return errors.Wrap(err, "maintenance.Serve()")
-		}
-
-		return nil
-	}
-
+// open opens the application: the site configuration, the App with its background work,
+// and the router over them. A failure after the configuration opened closes it.
+func open(ctx context.Context) (*server.Application, error) {
 	conf, err := config.NewSiteConfiguration(ctx)
 	if err != nil {
-		return errors.Wrap(err, "config.NewSiteConfiguration()")
+		return nil, errors.Wrap(err, "config.NewSiteConfiguration()")
 	}
-	defer conf.Close()
 
 	a := app.New(conf)
 	if err := a.Start(ctx); err != nil {
-		return errors.Wrap(err, "app.Start()")
-	}
-	if err := server.New(conf.Addr()).Start(ctx, router.New(a, router.AppHooks(a))); err != nil {
-		return errors.Wrap(err, "server exited unexpectedly")
+		conf.Close()
+
+		return nil, errors.Wrap(err, "app.Start()")
 	}
 
-	return nil
+	return &server.Application{Addr: conf.Addr(), Handler: router.New(a, router.AppHooks(a)), Close: conf.Close}, nil
 }
 
 // maintenanceBrands are the brands the maintenance page says whose it is with, by mount

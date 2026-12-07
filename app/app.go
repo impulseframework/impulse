@@ -34,7 +34,7 @@ type App struct {
 	// (Procfile, process-compose.yaml).
 	EmulatorImages []EmulatorRef
 	// EmulatorHarnesses are the Spanner emulator versions requested by test harnesses
-	// through initiator.NewSpannerContainer.
+	// through initiator.NewSpannerContainer or dbtest.Main.
 	EmulatorHarnesses []EmulatorRef
 	// FirestoreEmulatorImages are the Firestore emulator versions named by process files
 	// and test harnesses through the Cloud SDK emulators image tag
@@ -86,8 +86,9 @@ type App struct {
 	// RoleValidations are the calls to access.ValidateRoles in the application's tests:
 	// where a role file's warnings are pinned in code.
 	RoleValidations []RoleValidation
-	// GrantProofs are the calls to the harness helper provesGrant in the application's
-	// tests: where a test case names the conditional grant it proves.
+	// GrantProofs are the calls to the test helper accesstest.ProvesGrant (or a harness's
+	// own provesGrant) in the application's tests: where a test case names the conditional
+	// grant it proves.
 	GrantProofs []GrantProof
 	// OutletMembers are the structs the application's own code annotates @outlet: the
 	// resources attached to router outlets other than, or in addition to, the default.
@@ -134,6 +135,12 @@ type App struct {
 	// unattached are the methods the per-file scan could not attach, resolved per package
 	// after the walk.
 	unattached []Method
+	// openings are the generated openings of the auths (<name>identity/open.go), by the
+	// import path of their package, and openingCalls the sources of the files whose New
+	// calls one: an Auth opened that way is read from both after the walk
+	// (resolveOpenings).
+	openings     map[string]generatedOpening
+	openingCalls map[string][]byte
 }
 
 // GoFiles lists the non-test Go files of the application, root-relative.
@@ -225,6 +232,13 @@ type Auth struct {
 	// SuperAdministrators is what the construction tells the Auth about its super
 	// administrators: the argument session.NewAuth takes after the cookie key.
 	SuperAdministrators SuperAdministrators
+	// Opening is the import path of the generated identity package whose Open constructs
+	// the Auth (<name>identity.Open, called from the auth package's New with an Opening
+	// literal), empty for an Auth constructed by hand. Such an Auth is read from the
+	// generated opening as a hand-written construction is, at the call in the auth
+	// package, with the literal's XSRFCookie and its Sessions and Storage options read as
+	// the same options are read on the constructors.
+	Opening string
 	// Methods are the sign-in methods registered on the Auth, in source order: the
 	// password method (session.PasswordSignIn) and the redirect methods (azure.SignIn,
 	// google.SignIn, workos.SignIn, and oidc.SignIn, the persona method) whose first
@@ -498,11 +512,16 @@ type SecretHolders struct {
 	Stored bool
 }
 
-// SecretRetirement is one call to resource.RetireSecretVersion outside tests: where a
-// version of the application secret is retired, and what it reads.
+// SecretRetirement is one place outside tests that names what a retirement of a version
+// of the application secret reads: the SecretHolders of the migrate command an
+// application declares (deployment.Command in pkg/deploy), or a call to
+// resource.RetireSecretVersion of an application's own.
 type SecretRetirement struct {
 	File string
 	Line int
+	// Command reports that the holders are the SecretHolders of a deployment.Command
+	// literal, not the arguments of a call.
+	Command bool
 	// Packages are the import paths of the packages whose SecretHolders() the call is
 	// handed, in the call or through a variable of its function, sorted.
 	Packages []string

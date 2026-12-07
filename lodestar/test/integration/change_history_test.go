@@ -22,6 +22,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -323,7 +324,7 @@ func TestChangeHistory_maskedCell(t *testing.T) {
 
 	_, db, h := demoWorld(t)
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state = 'completed'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state = 'completed'")
 
 	id := createMission(t, h, db, "History of a fee")
 	patchAnvil(t, h, "patch", "missions/"+id, `{"fee":900}`)
@@ -411,11 +412,11 @@ func TestChangeHistory_impersonated(t *testing.T) {
 	greer.signIn(ctx, "governor")
 	status, body := greer.impersonate(ctx, `{"kind":"role","principal":"Dispatcher","reason":"history"}`)
 	assertStatus(t, status, http.StatusOK, body)
-	status, body = greer.do(ctx, http.MethodPatch, "/console/api/resources",
+	status, body = greer.Do(ctx, http.MethodPatch, "/console/api/resources",
 		fmt.Appendf(nil, `[{"op":"patch","path":%q,"value":{"deadline":%q}}]`, opPath(anvil, "missions/"+missionConvoyID), deadline(27)))
 	assertStatus(t, status, http.StatusOK, body)
 
-	status, body = greer.do(ctx, http.MethodGet, missionHistory(missionConvoyID, ""), nil)
+	status, body = greer.Do(ctx, http.MethodGet, missionHistory(missionConvoyID, ""), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var page changeHistoryPage
 	if err := json.Unmarshal(body, &page); err != nil {

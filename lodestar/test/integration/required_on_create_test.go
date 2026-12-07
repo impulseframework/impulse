@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
 
@@ -27,7 +28,7 @@ func TestFlightLeadAddsASortie(t *testing.T) {
 	pilot := account(t, "lead")
 	seatInSector(ctx, t, db, pilot, "FlightLead", anvil)
 
-	provesGrant(t, crew.Roles(), "FlightLead", "Create", "Sorties", "state = 'underway'")
+	accesstest.ProvesGrant(t, crew.Roles(), "FlightLead", "Create", "Sorties", "state = 'underway'")
 
 	add := func(mission string, value string) (int, []byte) {
 		t.Helper()

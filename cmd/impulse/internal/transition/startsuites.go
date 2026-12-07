@@ -69,17 +69,12 @@ var suiteTrees = map[string][]string{
 	tenantPeopleSuites:    {tenantPeopleSuites},
 }
 
-// The base's tests a start reads, writes again or takes out by name.
+// The base's tests a start reads or writes again by name.
 const (
-	integrationHarness      = "test/integration/harness_test.go"
-	simulatedSignIn         = "test/integration/sign_in_skipauth_test.go"
-	firstAdministratorSuite = "test/integration/first_administrator_test.go"
-	passwordResetSuite      = "test/integration/password_reset_test.go"
-	signUpSuite             = "test/integration/sign_up_test.go"
-	signUpRoleSuite         = "test/integration/sign_up_role_test.go"
-	deployTest              = "pkg/deploy/deploy_test.go"
-	migrateTest             = "cmd/deployment/migrate/main_test.go"
-	loginPageSpec           = "web/console/src/app/components/login/login.component.spec.ts"
+	integrationHarness = "test/integration/harness_test.go"
+	deployTest         = "pkg/deploy/deploy_test.go"
+	migrateTest        = "cmd/deployment/migrate/main_test.go"
+	loginPageSpec      = "web/console/src/app/components/login/login.component.spec.ts"
 )
 
 // suiteData is what a start's tests are written from.
@@ -93,6 +88,10 @@ type suiteData struct {
 	// route names it, and Label the words the login page shows for it.
 	Google, Provider bool
 	Kind, Label      string
+	// MethodEnvironment is the lines that give the migrate command's test the settings of
+	// that method (methodEnvironment), written for the placeholder auth as the rest of the
+	// template is, with no line break after the last.
+	MethodEnvironment string
 	// Record is the tenant record of an application with tenants, OneTenant whether a
 	// person belongs to one tenant, Directories whether a tenant can have a directory of
 	// its own, and North the id the development seed gives its first tenant.
@@ -116,40 +115,12 @@ type suiteData struct {
 	// proves the tenant's role alone: a person belongs to one tenant, or the role's grants
 	// were left as they were.
 	Administrator string
-	// Proven reports that the test of a tenant administrator's conditions is written beside
-	// the harness and proves that one role's grants alone. The harness's provesGrant then
-	// takes that role in each call, and says so to the application's lint (unparam). A
-	// harness with no such test beside it, or beside a test that proves the application's
-	// own administrator's conditions too, says nothing, since a directive that silences
-	// nothing is itself refused.
-	Proven bool
 }
 
-// removedSuite is a test of the base that a start takes out, with the reason.
-type removedSuite struct{ file, why string }
-
-// The base's tests each start takes out: what they prove is not there to prove.
-var (
-	directoryRolesRemoved = []removedSuite{
-		{firstAdministratorSuite, "nobody is invited to an auth whose directory gives every role"},
-		{"test/integration/groups_test.go", "nothing in the application gives a role, so the auth's generated management keeps no groups"},
-		{passwordResetSuite, "no account has a password to reset"},
-		{signUpSuite, "nobody signs up: everyone the directory signs in with a role becomes a user"},
-		{signUpRoleSuite, "nobody signs up, so no role is given at a sign-up"},
-	}
-	byDirectoryRemoved = []removedSuite{
-		{firstAdministratorSuite, "the first administrator chooses no password; test/integration/invited_administrator_test.go proves the invitation accepted through Google in its place"},
-		{passwordResetSuite, "no account has a password to reset"},
-		{signUpSuite, "nobody signs up with a password: a person comes by invitation or as a person of a tenant's directory"},
-		{signUpRoleSuite, "nobody signs up with a password, so no role is given at such a sign-up"},
-	}
-)
-
-// suiteSet names the tests the start writes: the tree, what it is rendered from, and the
-// base's tests that go. It names none where the start is neither of the two the tool
-// knows whole: a start with tenants that was not told its tenancy, or one whose tenants
-// have no directories.
-func (d *DirectoryStart) suiteSet() (set string, data *suiteData, removed []removedSuite) {
+// suiteSet names the tests the start writes: the tree, and what it is rendered from. It
+// names none where the start is neither of the two the tool knows whole: a start with
+// tenants that was not told its tenancy, or one whose tenants have no directories.
+func (d *DirectoryStart) suiteSet() (set string, data *suiteData) {
 	switch {
 	case d.syncsRoles():
 		m := d.methods()[0]
@@ -157,27 +128,28 @@ func (d *DirectoryStart) suiteSet() (set string, data *suiteData, removed []remo
 		return directoryRolesSuites, &suiteData{
 			Method: m.Name, Field: m.Pascal(), Upper: m.Upper(),
 			Google: m.Kind == app.MethodGoogle, Provider: m.Kind == app.MethodOIDC, Kind: m.Kind, Label: methodLabel(&m),
-		}, directoryRolesRemoved
+			MethodEnvironment: strings.TrimSuffix(methodEnvironment(skeleton.PlaceholderAuth, &m), "\n"),
+		}
 	case d.persona() && d.Tenants != nil && !d.Tenants.NoDirectories:
 		record := d.Tenants.Record()
 
 		return byDirectorySuites, &suiteData{
 			Record: record, OneTenant: d.Tenants.OneTenantPerPerson, Directories: true, North: devTenantNorth,
 			Kebab: strcase.ToKebab(record), Camel: strcase.ToCamel(record), Segment: d.Tenants.Segment(),
-		}, byDirectoryRemoved
+		}
 	}
 
-	return "", nil, nil
+	return "", nil
 }
 
 // writeSuites writes the application's tests for the sign-in the auth has, in the place of
 // the base's, which sign in with a password: an application impulse new just made passes
-// its own tests. It returns the files it settled, written, taken out or left as they
-// compile and hold, so the change lists what is left of the base's tests alone. It writes
-// nothing where the start is not one it knows whole or the application's tests are not
-// the base's.
+// its own tests. It returns the files it settled, written or left as they compile and
+// hold, so the change lists what is left of the base's tests alone. It writes nothing
+// where the start is not one it knows whole or the application's tests are not the
+// base's. It takes no test of the application out.
 func (d *DirectoryStart) writeSuites(a *app.App, ch *Change) (map[string]bool, error) {
-	set, data, removed := d.suiteSet()
+	set, data := d.suiteSet()
 	if set == "" {
 		return nil, nil
 	}
@@ -194,7 +166,9 @@ func (d *DirectoryStart) writeSuites(a *app.App, ch *Change) (map[string]bool, e
 	}
 	written := make([]string, 0, len(files))
 	for rel := range files {
-		if rel != loginPageSpec {
+		// The login page's spec and the migrate command's test are each written where the
+		// application's is the base's still, below.
+		if rel != loginPageSpec && rel != migrateTest {
 			written = append(written, rel)
 		}
 	}
@@ -209,23 +183,11 @@ func (d *DirectoryStart) writeSuites(a *app.App, ch *Change) (map[string]bool, e
 		settled[rel] = true
 	}
 	ch.didf("%s: the tests written for the sign-in the %s auth has, each proving what the base's test of its name proves and signing in through the simulated directory (the session library's skipAuth build tag) where the base's posts a password; under the default build the cases that sign in are skipped, and say so", strings.Join(written, ", "), d.Auth)
-	var gone []string
-	for _, suite := range removed {
-		if err := os.Remove(a.Abs(suite.file)); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-
-			return nil, errors.Wrap(err, "os.Remove()")
-		}
-		settled[suite.file] = true
-		gone = append(gone, fmt.Sprintf("%s (%s)", suite.file, suite.why))
-	}
-	if len(gone) > 0 {
-		ch.didf("the base's tests of what the %s auth does not have were taken out: %s", d.Auth, strings.Join(gone, "; "))
-	}
 	if set == directoryRolesSuites {
-		if err := d.deriveDeploymentTests(a, ch, settled); err != nil {
+		if err := d.deriveDeployTest(a, ch, settled); err != nil {
+			return nil, err
+		}
+		if err := d.writeMigrateTest(a, ch, files[migrateTest], settled); err != nil {
 			return nil, err
 		}
 		// The generated authorization matrix signs nobody in, and its harness builds the
@@ -507,47 +469,37 @@ func baseModulePath() (string, error) {
 	return "", errors.Newf("no candidate named %s is embedded", skeleton.Base)
 }
 
-// deriveDeploymentTests brings the base's two tests of the deployment to an auth whose
-// directory gives every role, which invites no first administrator and has no foothold:
-// the deployment package's test loses the two tests that hold the first administrator's
-// roles to the role file, and the migrate command's test loses the cases that invite or
-// reinvite one, gains the cases that prove nobody is invited, and gives the run the
-// method's settings, which the registration validates as the data level opens. Each test
-// is derived from the application's own file, so everything else it proves stands as the
-// base wrote it; a file that is not as the base writes it is left alone, and listed.
-func (d *DirectoryStart) deriveDeploymentTests(a *app.App, ch *Change, settled map[string]bool) error {
-	derivations := []struct {
-		rel    string
-		derive func(src []byte) ([]byte, error)
-		did    string
-	}{
-		{deployTest, d.derivedDeployTest, "the two tests that hold the first administrator's roles to the role file were taken out, since the auth has no foothold; the test that validates the role file stands"},
-		{migrateTest, d.derivedMigrateTest, "the cases that invite or reinvite a first administrator were taken out, two cases prove that a release invites nobody and that the command has no flag for a fresh invitation, and the run is given the method's settings, which the registration validates as the data level opens"},
+// deriveDeployTest brings the deployment package's test to an auth whose directory gives
+// every role, which invites no first administrator and has no foothold: the test loses
+// the two tests that hold the first administrator's roles to the role file. It is derived
+// from the application's own file, so everything else it proves stands as the base wrote
+// it; a file that is not as the base writes it is left alone, and listed.
+func (d *DirectoryStart) deriveDeployTest(a *app.App, ch *Change, settled map[string]bool) error {
+	if !exists(a, deployTest) {
+		return nil
 	}
-	for _, one := range derivations {
-		src, mode, err := readFile(a, one.rel)
-		if err != nil {
-			continue
-		}
-		out, err := one.derive(src)
-		if err != nil {
-			ch.skipf("%s: not as the base writes it (%v), so it was left as it is; it is listed among what is left", one.rel, errors.Cause(err))
+	src, mode, err := readFile(a, deployTest)
+	if err != nil {
+		return err
+	}
+	out, err := d.derivedDeployTest(src)
+	if err != nil {
+		ch.skipf("%s: not as the base writes it (%v), so it was left as it is; it is listed among what is left", deployTest, errors.Cause(err))
 
-			continue
-		}
-		if err := os.WriteFile(a.Abs(one.rel), out, mode); err != nil {
-			return errors.Wrap(err, "os.WriteFile()")
-		}
-		settled[one.rel] = true
-		ch.didf("%s: %s", one.rel, one.did)
+		return nil
 	}
+	if err := os.WriteFile(a.Abs(deployTest), out, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+	settled[deployTest] = true
+	ch.didf("%s: the two tests that hold the first administrator's roles to the role file were taken out, since the auth has no foothold; the test that validates the role file stands", deployTest)
 
 	return nil
 }
 
 // derivedDeployTest is the deployment package's test without the tests of a foothold.
 func (d *DirectoryStart) derivedDeployTest(src []byte) ([]byte, error) {
-	out, err := cutSource(deployTest, src, []string{"TestFirstAdministratorRoles_areInTheRoleFile", "TestAdministratorRoles_areHeldByTheFirstAdministrator"}, "", nil, "")
+	out, err := cutSource(deployTest, src, []string{"TestFirstAdministratorRoles_areInTheRoleFile", "TestAdministratorRoles_areHeldByTheFirstAdministrator"})
 	if err != nil {
 		return nil, err
 	}
@@ -555,73 +507,39 @@ func (d *DirectoryStart) derivedDeployTest(src []byte) ([]byte, error) {
 	return finishSource(deployTest, src, out)
 }
 
-// The declarations of the base's migrate test that serve its first administrator's cases
-// alone, and what a case of its table names when it is one of them or a case of the flag
-// that sends an invitation again.
-var (
-	migrateFoothold      = []string{"administratorAddress", "roleHeld", "someone", "withUser", "withHolder"}
-	migrateFootholdCases = regexp.MustCompile(`\b(administratorAddress|roleHeld|noMailbox|whoseInvitation|mailboxHandStep|withUser|withHolder|AdministratorVariable|reinvite-administrator)\b`)
-)
+// writeMigrateTest writes the migrate command's test for an auth whose directory gives
+// every role, rendered whole with the start's other tests (test): it has none of the
+// base's cases that invite or reinvite a first administrator, a case proves that a
+// release invites nobody, and the run is given the method's settings, which the
+// registration validates as the data level opens. It is written where the application's
+// test is the base's still; one somebody changed is left as it is, and listed among what
+// is left.
+func (d *DirectoryStart) writeMigrateTest(a *app.App, ch *Change, test []byte, settled map[string]bool) error {
+	if test == nil || !exists(a, migrateTest) {
+		return nil
+	}
+	if !asTheBaseRenders(a, migrateTest, d.Auth) {
+		ch.skipf("%s: not as the base writes it, so it was left as it is; it is listed among what is left", migrateTest)
 
-// derivedMigrateTest is the migrate command's test for an auth that invites nobody.
-func (d *DirectoryStart) derivedMigrateTest(src []byte) ([]byte, error) {
-	m := d.methods()[0]
-	cases := fmt.Sprintf(`
-		{
-			name:      "the migrations with the seed apply every schema and data migration and invite nobody: the %[1]s auth's directory gives every role",
-			args:      []string{"-seed"},
-			wantAfter: fmt.Sprintf("schema: version %%d\ndata: %%s\n", last, seededData(t)),
-			after:     nobodyInvited,
-		},
-		{
-			name:     "a fresh invitation is no flag of the command: nobody is invited to the %[1]s auth",
-			missing:  true,
-			args:     []string{"-reinvite-administrator", %[1]s.Name},
-			wantCode: exitRefused,
-			wantErr:  "flag provided but not defined: -reinvite-administrator",
-		},`, d.Auth)
-	out, err := cutSource(migrateTest, src, migrateFoothold, "TestExecute", migrateFootholdCases, cases)
-	if err != nil {
-		return nil, err
+		return nil
 	}
-	text := string(out)
-	edits := []struct{ old, new string }{
-		{
-			fmt.Sprintf("\t// The foothold's setting, which a case may override, and no mailbox, whatever the\n\t// shell the suite runs in names.\n\tt.Setenv(%s.AdministratorVariable, administratorAddress)\n", d.Auth),
-			"\t// No mailbox, whatever the shell the suite runs in names.\n",
-		},
-		{
-			"the first administrator's invitation where the\n// command can decide it without mailing, the report on a fresh, a migrated and a dirty\n",
-			"the report on a fresh, a migrated and a dirty\n",
-		},
-		{
-			"\tt.Setenv(\"APP_PUBLIC_URL\", \"http://solo.test\")\n",
-			"\tt.Setenv(\"APP_PUBLIC_URL\", \"http://solo.test\")\n" + d.methodEnvironment(&m),
-		},
+	if err := os.WriteFile(a.Abs(migrateTest), test, 0o644); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
 	}
-	for _, edit := range edits {
-		if strings.Count(text, edit.old) != 1 {
-			return nil, errors.Newf("%q is not there once", edit.old)
-		}
-		text = strings.Replace(text, edit.old, edit.new, 1)
-	}
-	from, to := strings.Index(text, "// No case names a mailbox, so the data level writes its mail to the log"), strings.Index(text, "func TestExecute(")
-	if from < 0 || to < from {
-		return nil, errors.New("TestExecute's account of the first administrator is not there")
-	}
-	text = text[:from] + fmt.Sprintf("// The %[1]s auth's directory gives every role, the Super Administrator's included, so a\n// release invites no first administrator and asks for no mailbox on that account, and\n// the command has no -reinvite-administrator flag. Whatever a case does, no invitation's\n// link is in what the command wrote: its output, its errors and its log are read for one\n// after every run.\n", d.Auth) + text[to:]
+	settled[migrateTest] = true
+	ch.didf("%s: the cases that invite or reinvite a first administrator were taken out, a case proves that a release invites nobody, and the run is given the method's settings, which the registration validates as the data level opens", migrateTest)
 
-	return finishSource(migrateTest, src, []byte(text))
+	return nil
 }
 
-// methodEnvironment is the lines that give a test's process the settings of the start's
+// methodEnvironment is the lines that give a test's process the settings of an auth's
 // one method that its registration needs, as a deployment's environment does: the client
 // ID, without which the registration is not made, the one organization (another identity
 // provider's is its issuer), the callback and, where the directory's groups carry the
 // roles, their prefix.
-func (d *DirectoryStart) methodEnvironment(m *authpkg.Method) string {
+func methodEnvironment(auth string, m *authpkg.Method) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\t// The %s auth's %s registration is made only where its client ID is set, and then validates\n\t// its settings as the data level opens, so the run names them, as a deployment's environment does.\n", d.Auth, m.Name)
+	fmt.Fprintf(&b, "\t// The %s auth's %s registration is made only where its client ID is set, and then validates\n\t// its settings as the data level opens, so the run names them, as a deployment's environment does.\n", auth, m.Name)
 	fields := m.Fields()
 	for i := range fields {
 		f := &fields[i]
@@ -634,27 +552,24 @@ func (d *DirectoryStart) methodEnvironment(m *authpkg.Method) string {
 		case authpkg.FieldIssuer:
 			value = "https://id.fleet.example"
 		case authpkg.FieldClientID:
-			value = d.Auth + "-test"
+			value = auth + "-test"
 		case authpkg.FieldRedirectURL:
 			value = "http://solo.test/api/user/" + m.Name + "/callback"
 		case authpkg.FieldGroupPrefix:
-			value = d.Auth + "-"
+			value = auth + "-"
 		default:
 			continue
 		}
-		fmt.Fprintf(&b, "\tt.Setenv(%s, %s)\n", strconv.Quote(m.Variable(d.Auth, f)), strconv.Quote(value))
+		fmt.Fprintf(&b, "\tt.Setenv(%s, %s)\n", strconv.Quote(m.Variable(auth, f)), strconv.Quote(value))
 	}
 
 	return b.String()
 }
 
 // cutSource takes out of a Go source file every top-level declaration that declares one of
-// the names, with its comment, and, where a table is named, every case of the table of
-// the test function fn whose text matches mentions (the composite literal assigned to
-// tests), putting the cases given first in the table. It refuses a file that declares
-// none of a name, or whose function has no such table: the file is then not what the
-// caller knows.
-func cutSource(rel string, src []byte, gone []string, fn string, mentions *regexp.Regexp, cases string) ([]byte, error) {
+// the names, with its comment. It refuses a file that declares none of a name: the file
+// is then not what the caller knows.
+func cutSource(rel string, src []byte, gone []string) ([]byte, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
 	if err != nil {
@@ -668,20 +583,7 @@ func cutSource(rel string, src []byte, gone []string, fn string, mentions *regex
 		want[name] = true
 	}
 	var cuts []span
-	insert := -1
 	for _, decl := range file.Decls {
-		if test, ok := decl.(*ast.FuncDecl); ok && fn != "" && test.Name.Name == fn {
-			table := testTable(test)
-			if table == nil {
-				return nil, errors.Newf("%s assigns no table to tests", fn)
-			}
-			insert = offset(table.Lbrace) + 1
-			for _, elt := range table.Elts {
-				if mentions.Match(src[offset(elt.Pos()):offset(elt.End())]) {
-					cuts = append(cuts, span{start: lineStart(src, offset(elt.Pos())), end: lineEnd(src, offset(elt.End()))})
-				}
-			}
-		}
 		declared, from := declaredNames(decl)
 		for _, name := range declared {
 			if want[name] {
@@ -701,15 +603,8 @@ func cutSource(rel string, src []byte, gone []string, fn string, mentions *regex
 
 		return nil, errors.Newf("it declares no %s", strings.Join(missing, ", "))
 	}
-	if fn != "" && insert < 0 {
-		return nil, errors.Newf("it declares no %s", fn)
-	}
-	out, ok := cutSpans(src, cuts, insert, cases)
-	if !ok {
-		return nil, errors.Newf("%s's table is declared inside what is taken out", fn)
-	}
 
-	return out, nil
+	return cutSpans(src, cuts), nil
 }
 
 // declaredNames lists the names a top-level declaration declares, a function's own or a
@@ -742,28 +637,17 @@ func declaredNames(decl ast.Decl) (declared []string, from token.Pos) {
 	return declared, from
 }
 
-// cutSpans is a source file without the spans, and with text put in where the offset
-// insert of the file as it was now falls; a negative insert puts nothing in. It reports
-// false where the place to put the text in is itself inside a span.
-func cutSpans(src []byte, cuts []span, insert int, text string) ([]byte, bool) {
+// cutSpans is a source file without the spans.
+func cutSpans(src []byte, cuts []span) []byte {
 	sort.Slice(cuts, func(i, j int) bool {
 		return cuts[i].start > cuts[j].start
 	})
 	out := append([]byte(nil), src...)
 	for _, cut := range cuts {
-		if insert > cut.start && insert < cut.end {
-			return nil, false
-		}
 		out = append(out[:cut.start], out[cut.end:]...)
-		if insert > cut.start {
-			insert -= cut.end - cut.start
-		}
-	}
-	if insert >= 0 {
-		out = append(out[:insert], append([]byte(text), out[insert:]...)...)
 	}
 
-	return out, true
+	return out
 }
 
 // testTable is the composite literal a test function assigns to tests, or nil.

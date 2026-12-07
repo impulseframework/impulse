@@ -41,7 +41,7 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	atCinder := jsonBody(t, map[string]any{"userId": crewAccountID(ctx, t, governor, "marshal"), "role": "SectorMarshal", "domain": cinder})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atCinder); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atCinder); status != http.StatusNoContent {
 		t.Fatalf("making the marshal Cinder's marshal too: status %d: %s", status, body)
 	}
 	marshal := newBrowser(t, s, consoleAPI)
@@ -50,14 +50,14 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	// admits it: her password confirms the sign-in, which links the identity to her
 	// account. It is the session that sets a directory, further down.
 	through := newBrowser(t, s, consoleAPI)
-	if status, body := through.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := through.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the marshal's Google login: status %d: %s", status, body)
 	}
 	held := consoleLogin + "?pending=confirmation&returnUrl=" + url.QueryEscape(consolePage)
 	if status, location := through.loginConsoleGoogle(ctx, "marshal"); status != http.StatusFound || location != held {
 		t.Fatalf("the marshal's Google login: status %d to %q, want %d to %q", status, location, http.StatusFound, held)
 	}
-	if status, body := through.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+	if status, body := through.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 		t.Fatalf("confirming the sign-in with the marshal's password: status %d: %s", status, body)
 	}
 
@@ -68,10 +68,10 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	// The row as a batch names it: its path under the API's prefix.
 	row := "/sectors/" + cinder + "/sector-directories/" + rows[0].ID
 	open := func(b *browser, role string) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(cinder, "open-sector-to-directory"), jsonBody(t, map[string]string{"role": role}))
+		return b.Do(ctx, http.MethodPost, sectorPath(cinder, "open-sector-to-directory"), jsonBody(t, map[string]string{"role": role}))
 	}
 	inviteOnly := func(b *browser) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(cinder, "make-sector-invite-only"), []byte(`{}`))
+		return b.Do(ctx, http.MethodPost, sectorPath(cinder, "make-sector-invite-only"), []byte(`{}`))
 	}
 	// warns asks the method that opens the sector for its warning, with the role as
 	// picked so far: what the call would do, with nothing saved.
@@ -159,7 +159,7 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	// the marshal is one the method takes from her.
 	offered := func(b *browser) []string {
 		t.Helper()
-		status, body := b.do(ctx, http.MethodGet, sectorPath(cinder, "crew-sector-directory-roles"), nil)
+		status, body := b.Do(ctx, http.MethodGet, sectorPath(cinder, "crew-sector-directory-roles"), nil)
 		if status != http.StatusOK {
 			t.Fatalf("listing the roles Cinder may be opened with: status %d: %s", status, body)
 		}
@@ -244,7 +244,7 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	// to the marshal and to the governor, a super administrator who holds every grant.
 	for name, b := range map[string]*browser{"the marshal": marshal, "the governor": governor} {
 		patch := []byte(`[{"op":"patch","path":"` + row + `","value":{"defaultSeat":"SectorMarshal"}}]`)
-		if status, body := b.do(ctx, http.MethodPatch, consoleAPI+"/resources", patch); status != http.StatusBadRequest && status != http.StatusForbidden {
+		if status, body := b.Do(ctx, http.MethodPatch, consoleAPI+"/resources", patch); status != http.StatusBadRequest && status != http.StatusForbidden {
 			t.Errorf("patching the directory's default role as %s: status %d, want a refusal: the record does not take the role: %s", name, status, body)
 		}
 	}
@@ -276,7 +276,7 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	// that takes it takes nothing from the request, and a create of the record that
 	// names a role is refused, as its every create is.
 	remove := `[{"op":"remove","path":"` + row + `"}]`
-	if status, body := marshal.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
+	if status, body := marshal.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
 		t.Fatalf("removing Cinder's directory: status %d: %s", status, body)
 	}
 	const nobody = "This sector has no directory, so there is nobody to open it to."
@@ -290,10 +290,10 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 		}
 	}
 	take := func(b *browser) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(cinder, "take-sector-directory"), []byte(`{}`))
+		return b.Do(ctx, http.MethodPost, sectorPath(cinder, "take-sector-directory"), []byte(`{}`))
 	}
 	create := func(b *browser, value string) (int, []byte) {
-		return b.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"add","path":"/sectors/`+cinder+`/sector-directories","value":{`+value+`}}]`))
+		return b.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"add","path":"/sectors/`+cinder+`/sector-directories","value":{`+value+`}}]`))
 	}
 	if status, body := take(marshal); status != http.StatusConflict || !strings.Contains(string(body), "You are signed in with a password. A directory is set by signing in through it") {
 		t.Errorf("setting Cinder's directory from a password session: status %d, want 409 saying how a directory is set: %s", status, body)
@@ -315,7 +315,7 @@ func TestDirectoryDefaultRole_openedWithARoleTheCallerMayGive(t *testing.T) {
 	// nothing; the sector's own method, which names nothing, makes the fleet's
 	// Workspace Cinder's, with no default role.
 	superAdministrator := jsonBody(t, map[string]any{"userId": crewAccountID(ctx, t, governor, "marshal"), "role": "SuperAdministrator"})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), superAdministrator); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), superAdministrator); status != http.StatusNoContent {
 		t.Fatalf("making the marshal a super administrator: status %d: %s", status, body)
 	}
 	for _, role := range []string{"SectorMarshal", "SectorCrew"} {
@@ -388,7 +388,7 @@ func TestDirectoryDefaultRole_givenAtEverySignInThroughTheDirectory(t *testing.T
 	linked := func(confirm bool) {
 		t.Helper()
 		b := newBrowser(t, s, consoleAPI)
-		if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the cadet's login: status %d: %s", status, body)
 		}
 		status, location := b.loginConsoleGoogle(ctx, cadet)
@@ -400,7 +400,7 @@ func TestDirectoryDefaultRole_givenAtEverySignInThroughTheDirectory(t *testing.T
 			t.Fatalf("the cadet's Google login: status %d to %q, want %d to %q", status, location, http.StatusFound, want)
 		}
 		if confirm {
-			if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+			if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 				t.Fatalf("confirming the sign-in with the cadet's password: status %d: %s", status, body)
 			}
 		}
@@ -426,7 +426,7 @@ func TestDirectoryDefaultRole_givenAtEverySignInThroughTheDirectory(t *testing.T
 	// The governor removes the role, and her next sign-in through the directory gives it
 	// again.
 	take := jsonBody(t, map[string]any{"userId": cadetID, "role": "SectorCrew", "domain": cinder})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("remove-crew-role"), take); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("remove-crew-role"), take); status != http.StatusNoContent {
 		t.Fatalf("removing the cadet's role at Cinder: status %d: %s", status, body)
 	}
 	if held := atCinder(); len(held) != 0 {
@@ -450,7 +450,7 @@ func TestDirectoryDefaultRole_givenAtEverySignInThroughTheDirectory(t *testing.T
 	if len(links) != 1 {
 		t.Fatalf("the cadet's identity links = %v, want the one her first sign-in through the directory made", links)
 	}
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(cinder, "unlink-crew-sector-session-identity"), jsonBody(t, map[string]string{"identityId": links[0]})); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(cinder, "unlink-crew-sector-session-identity"), jsonBody(t, map[string]string{"identityId": links[0]})); status != http.StatusNoContent {
 		t.Fatalf("deleting the cadet's link: status %d: %s", status, body)
 	}
 	linked(true)
@@ -492,7 +492,7 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 	role := func(method, role string) {
 		t.Helper()
 		body := jsonBody(t, map[string]any{"userId": marshalID, "role": role, "domain": cinder})
-		if status, body := governor.do(ctx, http.MethodPost, crewMethod(method), body); status != http.StatusNoContent {
+		if status, body := governor.Do(ctx, http.MethodPost, crewMethod(method), body); status != http.StatusNoContent {
 			t.Fatalf("%s %s for the marshal at Cinder: status %d: %s", method, role, status, body)
 		}
 	}
@@ -502,7 +502,7 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 	through := func(confirm bool) *browser {
 		t.Helper()
 		b := newBrowser(t, s, consoleAPI)
-		if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the marshal's login: status %d: %s", status, body)
 		}
 		status, location := b.loginConsoleGoogle(ctx, "marshal")
@@ -514,7 +514,7 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 			t.Fatalf("the marshal's Google login: status %d to %q, want %d to %q", status, location, http.StatusFound, want)
 		}
 		if confirm {
-			if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
+			if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", jsonBody(t, map[string]string{"password": personaPassword})); status != http.StatusOK {
 				t.Fatalf("confirming the sign-in with the marshal's password: status %d: %s", status, body)
 			}
 		}
@@ -528,14 +528,14 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 	// The navigator comes through the fleet's Workspace, which seats him at Cinder, and
 	// is made Cinder's marshal. He removes the Workspace from Cinder: no sector holds it.
 	navigator := newBrowser(t, s, consoleAPI)
-	if status, body := navigator.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the navigator's login: status %d: %s", status, body)
 	}
 	if status, location := navigator.loginConsoleGoogle(ctx, navigatorUser); status != http.StatusFound || location != consolePage {
 		t.Fatalf("the navigator's Google login: status %d to %q, want %d to %q", status, location, http.StatusFound, consolePage)
 	}
 	marshalOfCinder := jsonBody(t, map[string]any{"userId": crewAccountID(ctx, t, governor, navigatorUser), "role": "SectorMarshal", "domain": cinder})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), marshalOfCinder); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), marshalOfCinder); status != http.StatusNoContent {
 		t.Fatalf("making the navigator Cinder's marshal: status %d: %s", status, body)
 	}
 	cinderRows := directories(ctx, t, governor, cinder)
@@ -543,7 +543,7 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 		t.Fatalf("Cinder's directory = %+v, want the seeded fleet Workspace", cinderRows)
 	}
 	remove := `[{"op":"remove","path":"/sectors/` + cinder + `/sector-directories/` + cinderRows[0].ID + `"}]`
-	if status, body := navigator.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
 		t.Fatalf("removing Cinder's directory: status %d: %s", status, body)
 	}
 
@@ -558,10 +558,10 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 	}
 
 	// Cinder takes the Workspace again and is opened to it with SectorCrew.
-	if status, body := navigator.do(ctx, http.MethodPost, sectorPath(cinder, "take-sector-directory"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodPost, sectorPath(cinder, "take-sector-directory"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("making the fleet's Workspace Cinder's directory again: status %d: %s", status, body)
 	}
-	if status, body := navigator.do(ctx, http.MethodPost, sectorPath(cinder, "open-sector-to-directory"), jsonBody(t, map[string]string{"role": "SectorCrew"})); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodPost, sectorPath(cinder, "open-sector-to-directory"), jsonBody(t, map[string]string{"role": "SectorCrew"})); status != http.StatusOK {
 		t.Fatalf("opening Cinder to the Workspace with SectorCrew: status %d: %s", status, body)
 	}
 
@@ -575,7 +575,7 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 		t.Errorf("the marshal's chart after Cinder seated her = %v, want %v", got, want)
 	}
 	// A directory belongs to one sector: taking the Workspace for Anvil is refused.
-	status, body := b.do(ctx, http.MethodPost, sectorPath(anvil, "take-sector-directory"), []byte(`{}`))
+	status, body := b.Do(ctx, http.MethodPost, sectorPath(anvil, "take-sector-directory"), []byte(`{}`))
 	if want := "Google Workspace example already has a sector here, and a directory belongs to one sector. Ask that sector's administrator to invite you."; status != http.StatusConflict || !strings.Contains(string(body), want) {
 		t.Errorf("taking Cinder's directory for Anvil: status %d, want 409 saying %q: %s", status, want, body)
 	}
@@ -591,7 +591,7 @@ func TestDirectoryDefaultRole_seatsAPersonLinkedBefore(t *testing.T) {
 
 	// Cinder is made invite only and Pilot removed: her next sign-in seats her nowhere,
 	// and she reaches Anvil alone.
-	if status, body := navigator.do(ctx, http.MethodPost, sectorPath(cinder, "make-sector-invite-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodPost, sectorPath(cinder, "make-sector-invite-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("making Cinder invite only: status %d: %s", status, body)
 	}
 	role("remove-crew-role", "Pilot")

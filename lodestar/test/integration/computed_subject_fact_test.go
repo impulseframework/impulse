@@ -25,6 +25,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/resource"
@@ -36,8 +37,8 @@ func TestComputedSubjectFact(t *testing.T) {
 	_, h, _ := sharedWorld(t)
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "FlightLead", "List", "ExpenseManifests", "assignedSquadron IN subject.squadrons")
-	provesGrant(t, crew.Roles(), "FlightLead", "Read", "ExpenseManifests", "assignedSquadron IN subject.squadrons")
+	accesstest.ProvesGrant(t, crew.Roles(), "FlightLead", "List", "ExpenseManifests", "assignedSquadron IN subject.squadrons")
+	accesstest.ProvesGrant(t, crew.Roles(), "FlightLead", "Read", "ExpenseManifests", "assignedSquadron IN subject.squadrons")
 
 	// Hammer's missions in Anvil: the squadron the Flight Lead flies with.
 	hammer := append([]string{missionCorvidID, missionConvoyID, missionPodID}, missionIDs(14, 18, 20, 22, 28)...)

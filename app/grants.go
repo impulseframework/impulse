@@ -9,13 +9,22 @@ import (
 	"github.com/go-playground/errors/v5"
 )
 
-// ProvesGrantFunc is the harness helper a test case calls to name the conditional grant it
-// proves: provesGrant(t, <auth>.Roles(), role, permission, resource, condition). The
+// ProvesGrantFunc is the helper a test case calls to name the conditional grant it proves,
+// as a harness declared it before the library's test-support package held it:
+// provesGrant(t, <auth>.Roles(), role, permission, resource, condition). The
 // helper parses the auth's embedded role file at test time and fails unless a grant with
 // that role, permission, and resource carries exactly that condition text; the
 // conditions-proven check reads the call, so the two hold the case and the file together
 // from both sides.
 const ProvesGrantFunc = "provesGrant"
+
+// ProvesGrantLibraryFunc is the same helper as the library's test-support package
+// exports it (accesstest.ProvesGrant), which the harnesses call in its place, and
+// accesstestImportPath that package.
+const (
+	ProvesGrantLibraryFunc = "ProvesGrant"
+	accesstestImportPath   = "github.com/impulseframework/impulse/access/accesstest"
+)
 
 // provesGrantArity is the helper's argument count: t, the role file, then the four
 // coordinates of the grant.
@@ -60,7 +69,7 @@ func parseGrantProofs(rel string, src []byte) ([]GrantProof, error) {
 		if !ok {
 			return true
 		}
-		if id, ok := ast.Unparen(call.Fun).(*ast.Ident); !ok || id.Name != ProvesGrantFunc {
+		if !provesGrant(call.Fun, imports) {
 			return true
 		}
 		proofs = append(proofs, readGrantProof(rel, fset.Position(call.Pos()).Line, call, imports, consts))
@@ -69,6 +78,21 @@ func parseGrantProofs(rel string, src []byte) ([]GrantProof, error) {
 	})
 
 	return proofs, nil
+}
+
+// provesGrant reports a call of the helper: the library's (accesstest.ProvesGrant), or a
+// harness's own of the name (provesGrant).
+func provesGrant(fun ast.Expr, imports map[string]string) bool {
+	switch f := ast.Unparen(fun).(type) {
+	case *ast.Ident:
+		return f.Name == ProvesGrantFunc
+	case *ast.SelectorExpr:
+		id, ok := f.X.(*ast.Ident)
+
+		return ok && f.Sel.Name == ProvesGrantLibraryFunc && imports[id.Name] == accesstestImportPath
+	}
+
+	return false
 }
 
 // readGrantProof reads one call's arguments into a proof, or the problem that stops it.

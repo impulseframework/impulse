@@ -26,6 +26,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -201,16 +202,16 @@ func TestManagedMemberApplicationMethods(t *testing.T) {
 	ctx := t.Context()
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "DisableMembersUser", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "EnableMembersUser", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "DeleteMembersUser", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RenameMembersUser", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "SetMembersUserName", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "SetMembersUserEmail", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndMembersUserSessions", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndMembersSession", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeMembersUserTrustedDevices", "managedByTenant = false")
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "UnlinkMembersSessionIdentity", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "DisableMembersUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "EnableMembersUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "DeleteMembersUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "RenameMembersUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "SetMembersUserName", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "SetMembersUserEmail", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndMembersUserSessions", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "EndMembersSession", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "RevokeMembersUserTrustedDevices", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "UnlinkMembersSessionIdentity", "managedByTenant = false")
 
 	// hq holds Headquarters and nothing else.
 	w.ids["hq"] = string(makeCrewAccount(ctx, t, w.db, "hq"))
@@ -312,22 +313,22 @@ func TestManagedMemberSectorMethods(t *testing.T) {
 	ctx := t.Context()
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DisableMembersSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EnableMembersSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DeleteMembersSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RenameMembersSectorUser", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetMembersSectorUserEmail", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetMembersSectorUserName", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeMembersSectorUserTrustedDevices", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndMembersSectorUserSessions", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndMembersSectorSession", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "UnlinkMembersSectorSessionIdentity", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "MembersSectorUsers", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "MembersSectorUsers", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "MembersSectorIdentities", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "MembersSectorIdentities", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "MembersSectorSessions", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "MembersSectorSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DisableMembersSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EnableMembersSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "DeleteMembersSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RenameMembersSectorUser", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetMembersSectorUserEmail", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SetMembersSectorUserName", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeMembersSectorUserTrustedDevices", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndMembersSectorUserSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndMembersSectorSession", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "UnlinkMembersSectorSessionIdentity", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "MembersSectorUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "MembersSectorUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "MembersSectorIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "MembersSectorIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "MembersSectorSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "MembersSectorSessions", "managedHere = true")
 
 	// cora is Cinder's Marshal; Anvil's is the world's marshal.
 	w.seat(ctx, t, "cora", "SectorMarshal", cinder)

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path"
@@ -14,12 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/auth/staff"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/config"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/deploy"
 	initiator "github.com/impulseframework/impulse/db"
 )
 
@@ -35,15 +34,8 @@ const (
 	seedDir             = "schema/devseed"
 )
 
-// notThere is how the command names a database it could not open, here the one no case
-// creates: the database, the instance it is looked for on, and the time the command gave
-// it. A case of it arms the command's deadline at soon in place of that time, and fails
-// where the run is still going at stopsWithin.
-const (
-	notThere    = "the database nothing-here on the instance " + containerInstanceID + " could not be opened within one minute"
-	soon        = time.Second
-	stopsWithin = 30 * time.Second
-)
+// exitFailed is the command's exit code for a run that failed.
+const exitFailed = 1
 
 // serviceName is the service name the migration run's core level reads
 // (APP_SERVICE_NAME); any name serves the emulators.
@@ -123,13 +115,15 @@ func stopFirestore(ctx context.Context, f *initiator.FirestoreContainer) {
 	}
 }
 
-// TestExecute runs the command's flags against the emulators, each case on a database of
-// its own: the migrations with the seed, the first administrator's invitation where the
+// TestExecute runs the application's migrate command (deploy.Command, which the
+// framework's command runs over) against the emulators, each case on a database of its
+// own: the migrations with the seed, the first administrator's invitation where the
 // command can decide it without mailing, the report on a fresh, a migrated and a dirty
-// database, the forces with the row before and after, the refusals before the database is
-// touched, and the exit codes. The command reads its target from the environment, so the
-// cases run one at a time, from the module root, where the migrations are read from as
-// they are in the image.
+// database, the retirement of a version of the secret, and the exit codes. The flags'
+// refusals, the forces and the minute a run gives the database are the framework's, and
+// its own tests prove them (deployment). The command reads its target from the
+// environment, so the cases run one at a time, from the module root, where the
+// migrations are read from as they are in the image.
 //
 // No case names a mailbox, so the data level writes its mail to the log, as development
 // does (APP_ENVIRONMENT=development, which the cases run in): the command then refuses to
@@ -138,7 +132,7 @@ func stopFirestore(ctx context.Context, f *initiator.FirestoreContainer) {
 // role needs no invitation, no address and no mailbox. Whatever a case does, no
 // invitation's link is in what the command wrote: its output, its errors and its log are
 // read for one after every run. The invitation itself, mailed, accepted and sent again,
-// is proven where the auth mails to a recorder (test/integration).
+// is the framework's and is proven by the framework's own tests.
 func TestExecute(t *testing.T) {
 	emulators(t)
 	// The foothold's setting, which a case may override, and no mailbox, whatever the
@@ -178,9 +172,6 @@ func TestExecute(t *testing.T) {
 		env map[string]string
 		// after checks the database once the run has returned; nil checks nothing.
 		after func(t *testing.T)
-		// stops is a run that goes on to a database that is not there, which nothing but
-		// the command ends: the case fails where the run is still going at stopsWithin.
-		stops bool
 	}{
 		{
 			name:      "the migrations with the seed apply every schema and data migration; with no mailbox the first administrator is not invited, and the run says what to give",
@@ -265,34 +256,6 @@ func TestExecute(t *testing.T) {
 			after:    nobodyInvited,
 		},
 		{
-			name:     "a fresh invitation with another flag is refused before the database is touched",
-			missing:  true,
-			args:     []string{"-reinvite-administrator", staff.Name, "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-reinvite-administrator applies no migration and reports no version: it goes with no other flag",
-		},
-		{
-			name:     "a fresh invitation with a retirement is refused before the database is touched",
-			missing:  true,
-			args:     []string{"-retire-secret", "APP_SECRET_KEY_1", "-reinvite-administrator", staff.Name},
-			wantCode: exitRefused,
-			wantErr:  "-reinvite-administrator applies no migration and reports no version: it goes with no other flag",
-		},
-		{
-			name:     "a fresh invitation under a name no auth can have, since an auth's name has no hyphen, is refused before the database is touched, whatever auth the application gains",
-			missing:  true,
-			args:     []string{"-reinvite-administrator", "no-such-auth"},
-			wantCode: exitRefused,
-			wantErr:  "-reinvite-administrator no-such-auth: no auth of that name invites a first administrator; name one of staff",
-		},
-		{
-			name:     "a fresh invitation without its auth is refused",
-			missing:  true,
-			args:     []string{"-reinvite-administrator"},
-			wantCode: exitRefused,
-			wantErr:  "flag needs an argument: -reinvite-administrator",
-		},
-		{
 			name:    "the report on a fresh database",
 			args:    []string{"-version"},
 			wantOut: "schema: no version\ndata: no version\n",
@@ -310,87 +273,10 @@ func TestExecute(t *testing.T) {
 			wantOut: fmt.Sprintf("schema: version %d, dirty: 2 statements applied\ndata: no version\n", last),
 		},
 		{
-			name:      "a force sets the schema version and prints the row before and after",
-			prepare:   dirty,
-			args:      []string{"-force", strconv.Itoa(last - 1)},
-			wantOut:   fmt.Sprintf("schema: version %d, dirty: 2 statements applied\nforced schema to version %d\nschema: version %d\n", last, last-1, last-1),
-			wantAfter: fmt.Sprintf("schema: version %d\ndata: no version\n", last-1),
-		},
-		{
-			name:      "a force to -1 leaves no version",
-			prepare:   migrated,
-			args:      []string{"-force", "-1"},
-			wantOut:   fmt.Sprintf("schema: version %d\nforced schema to no version\nschema: no version\n", last),
-			wantAfter: "schema: no version\ndata: no version\n",
-		},
-		{
 			name:      "a data force sets the data version",
 			args:      []string{"-force-data", "1"},
 			wantOut:   "data: no version\nforced data to version 1\ndata: version 1\n",
 			wantAfter: "schema: no version\ndata: version 1\n",
-		},
-		{
-			name:      "both forces together, the schema first",
-			prepare:   migrated,
-			args:      []string{"-force-data", "2", "-force", strconv.Itoa(last - 1)},
-			wantOut:   fmt.Sprintf("schema: version %d\nforced schema to version %d\nschema: version %d\ndata: no version\nforced data to version 2\ndata: version 2\n", last, last-1, last-1),
-			wantAfter: fmt.Sprintf("schema: version %d\ndata: version 2\n", last-1),
-		},
-		{
-			name:     "a force with the seed is refused before the database is touched",
-			missing:  true,
-			args:     []string{"-force", "40", "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-force and -force-data apply no migration: -seed cannot go with them",
-		},
-		{
-			name:     "a force with the report is refused",
-			missing:  true,
-			args:     []string{"-force-data", "1", "-version"},
-			wantCode: exitRefused,
-			wantErr:  "-version reports and -force changes: give one or the other",
-		},
-		{
-			name:     "the report with the seed is refused",
-			missing:  true,
-			args:     []string{"-version", "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-version applies no migration: -seed cannot go with it",
-		},
-		{
-			name:     "a force without a value is refused",
-			missing:  true,
-			args:     []string{"-force"},
-			wantCode: exitRefused,
-			wantErr:  "flag needs an argument: -force",
-		},
-		{
-			name:     "a force with a non-integer is refused",
-			missing:  true,
-			args:     []string{"-force", "forty"},
-			wantCode: exitRefused,
-			wantErr:  `"forty" is not a version: an integer 0 or above, or -1 for no version`,
-		},
-		{
-			name:     "a force below -1 is refused",
-			missing:  true,
-			args:     []string{"-force", "-2"},
-			wantCode: exitRefused,
-			wantErr:  `"-2" is not a version`,
-		},
-		{
-			name:     "a retirement with another flag is refused before the database is touched",
-			missing:  true,
-			args:     []string{"-retire-secret", "APP_SECRET_KEY_1", "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-retire-secret applies no migration and reports no version: it goes with no other flag",
-		},
-		{
-			name:     "a retirement without its variable is refused",
-			missing:  true,
-			args:     []string{"-retire-secret"},
-			wantCode: exitRefused,
-			wantErr:  "flag needs an argument: -retire-secret",
 		},
 		{
 			name:     "a retirement of an older version of the application secret finds no value that names it and passes",
@@ -416,48 +302,11 @@ func TestExecute(t *testing.T) {
 			wantErr:  "APP_COOKIE_KEY_1 is not a version of the application secret",
 		},
 		{
-			name:     "a stray argument is refused",
-			missing:  true,
-			args:     []string{"-version", "extra"},
-			wantCode: exitRefused,
-			wantErr:  `the command takes no argument: "extra"`,
-		},
-		{
 			name:     "a database that does not exist fails the run",
 			missing:  true,
 			args:     []string{"-version"},
 			wantCode: exitFailed,
-			wantErr:  "deploy.Versions()",
-		},
-		{
-			name:     "a release against a database that does not exist stops at the schema and names the database",
-			missing:  true,
-			stops:    true,
-			wantCode: exitFailed,
-			wantErr:  "instances/" + containerInstanceID + "/databases/nothing-here",
-		},
-		{
-			name:     "a fresh invitation against a database that does not exist stops at the deadline and names the database",
-			missing:  true,
-			stops:    true,
-			args:     []string{"-reinvite-administrator", staff.Name},
-			wantCode: exitFailed,
-			wantErr:  notThere,
-		},
-		{
-			name:     "a retirement against a database that does not exist stops at the deadline and names the database",
-			missing:  true,
-			stops:    true,
-			args:     []string{"-retire-secret", "APP_SECRET_KEY_1"},
-			env:      map[string]string{"APP_SECRET_KEY_1": secretVersion(1), "APP_SECRET_KEY_2": secretVersion(2)},
-			wantCode: exitFailed,
-			wantErr:  notThere,
-		},
-		{
-			name:    "the help gives the time a run gives the database to answer",
-			missing: true,
-			args:    []string{"-h"},
-			wantErr: "gives the database one minute to answer",
+			wantErr:  "deployment.Versions()",
 		},
 	}
 	for _, tt := range tests {
@@ -483,19 +332,14 @@ func TestExecute(t *testing.T) {
 			t.Cleanup(func() {
 				log.SetOutput(os.Stderr)
 			})
-			var code int
-			if tt.stops {
-				code = stopped(t, tt.args, &stdout, &stderr)
-			} else {
-				code = execute(t.Context(), tt.args, &stdout, &stderr)
-			}
+			code := deploy.Command().Execute(t.Context(), tt.args, &stdout, &stderr)
 			for where, wrote := range map[string]string{"stdout": stdout.String(), "stderr": stderr.String(), "the log": logged.String()} {
 				if strings.Contains(wrote, "invitation=") || strings.Contains(wrote, "/login#") || strings.Contains(wrote, "/login?") {
 					t.Errorf("%s holds an invitation's link, which is for the mailed message alone (%d bytes written, not printed here: the link is among them)", where, len(wrote))
 				}
 			}
 			if code != tt.wantCode {
-				t.Fatalf("execute(%v) = %d, want %d; stdout:\n%s\nstderr:\n%s", tt.args, code, tt.wantCode, stdout.String(), stderr.String())
+				t.Fatalf("Execute(%v) = %d, want %d; stdout:\n%s\nstderr:\n%s", tt.args, code, tt.wantCode, stdout.String(), stderr.String())
 			}
 			switch {
 			case tt.wantLast != "":
@@ -523,58 +367,14 @@ func TestExecute(t *testing.T) {
 				return
 			}
 			var after bytes.Buffer
-			if code := execute(t.Context(), []string{"-version"}, &after, &stderr); code != 0 {
-				t.Fatalf("execute(-version) after the run = %d; stderr:\n%s", code, stderr.String())
+			if code := deploy.Command().Execute(t.Context(), []string{"-version"}, &after, &stderr); code != 0 {
+				t.Fatalf("Execute(-version) after the run = %d; stderr:\n%s", code, stderr.String())
 			}
 			if after.String() != tt.wantAfter {
 				t.Errorf("the report after the run = %q, want %q", after.String(), tt.wantAfter)
 			}
 		})
 	}
-}
-
-// stopped runs the command where nothing but the command ends the run, and answers its
-// exit code. The command's deadline is held to the minute its help and its error give,
-// and armed at soon, so the case does not wait the minute out. A run still going at
-// stopsWithin fails the case there: the command is waiting on a database that will never
-// answer, and left alone it would hold the suite until the suite's own time ran out. The
-// run is canceled then and given as long again to return, since its streams are the
-// case's to read only once it has.
-func stopped(t *testing.T, args []string, stdout, stderr io.Writer) int {
-	t.Helper()
-
-	arm := afterFunc
-	afterFunc = func(d time.Duration, f func()) *time.Timer {
-		if d != time.Minute {
-			t.Errorf("the command armed its deadline at %s, want %s", d, time.Minute)
-		}
-
-		return time.AfterFunc(soon, f)
-	}
-	defer func() {
-		afterFunc = arm
-	}()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan int, 1)
-	go func() {
-		done <- execute(ctx, args, stdout, stderr)
-	}()
-	select {
-	case code := <-done:
-		return code
-	case <-time.After(stopsWithin):
-	}
-	cancel()
-	select {
-	case <-done:
-		t.Fatalf("execute(%v) was still running after %s and returned only once the case canceled it: the command has no deadline of its own for a database that does not answer", args, stopsWithin)
-	case <-time.After(stopsWithin):
-		t.Fatalf("execute(%v) was still running after %s, and %s after the case canceled it", args, stopsWithin, stopsWithin)
-	}
-
-	return 0
 }
 
 // emulators points the test at the package's emulators the way a deployment's job finds

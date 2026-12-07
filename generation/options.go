@@ -738,6 +738,12 @@ func Manages(importPath string) OutletOption {
 // handlers, mounted in its validated group under <prefix>/user/tokens and
 // <prefix>/user/device.
 //
+// Where the issuing auth is opened by generated code (GenerateIdentity), the opening
+// registers the outlet and the auth's Handlers answer its token check: from this
+// declaration where the same program generates the auth's management, and from
+// IssuesTokensFor in the program that does where another program of the application
+// generates it.
+//
 // A machine outlet serves no sessions: the generated router registers no
 // permission-digest, user-domains or live routes under its prefix, so its generated
 // routes are the resource routes its tokens authorize and nothing else, and a request
@@ -757,6 +763,60 @@ func Tokens(importPath string) OutletOption {
 
 		return nil
 	})
+}
+
+// IssuesTokensFor declares that the auth at importPath issues the tokens of machine
+// outlets another program of the application declares. An application of several sites
+// has a generator program for each. One of them generates the management of an auth the
+// sites share (GenerateIdentity), and a machine outlet of another site may take that
+// auth's tokens (WithRouterOutlet with Tokens(importPath) in that site's program). The
+// auth's opening is written by the program that generates its management, which sees its
+// own outlets alone, so that program names the others here, each by the name its own
+// program declares it under. The opening then registers each on the Auth
+// (session.RegisterMachineOutlet), passes the auth's device page to the Auth's
+// construction and answers the outlet's token check from its Handlers (<Outlet>Tokens),
+// as it does for a machine outlet of the program itself. The auth's settings then name
+// its device page (DevicePage, the page where a signed-in person approves a command-line
+// client): the Auth does not open on an empty one.
+//
+// The declaration changes nothing else the program generates: its router mounts no such
+// outlet, and its pages list a person's tokens only where a machine outlet of its own
+// takes the auth's tokens. It requires GenerateIdentity and an Auth declaration of
+// importPath in the same program. An outlet is named once for an auth, and a machine
+// outlet the program declares itself with Tokens of the auth is not named here: an Auth
+// registers one machine outlet under a name.
+func IssuesTokensFor(importPath string, outlets ...string) ResourceOption {
+	return resourceOption(func(r *resourceGenerator) error {
+		if importPath == "" || strings.ContainsAny(importPath, " \t\n\"") || strings.Trim(importPath, "/") != importPath {
+			return errors.Newf("IssuesTokensFor(%q) requires an import path: the auth package whose Auth issues the outlets' tokens, such as \"github.com/acme/beacon/pkg/auth/staff\"", importPath)
+		}
+		if len(outlets) == 0 {
+			return errors.Newf("IssuesTokensFor(%q) names no outlet: name each machine outlet another program of the application declares with Tokens(%q)", importPath, importPath)
+		}
+		i := slices.IndexFunc(r.issuedOutlets, func(d issuedOutlets) bool { return d.importPath == importPath })
+		if i < 0 {
+			r.issuedOutlets = append(r.issuedOutlets, issuedOutlets{importPath: importPath})
+			i = len(r.issuedOutlets) - 1
+		}
+		for _, name := range outlets {
+			if !outletNamePattern.MatchString(name) {
+				return errors.Newf("IssuesTokensFor(%q) names the outlet %q, which is no outlet's name: name it as its own program declares it, a lowerCamelCase name matching %s", importPath, name, outletNamePattern)
+			}
+			if slices.Contains(r.issuedOutlets[i].outlets, name) {
+				return errors.Newf("IssuesTokensFor(%q) names the outlet %q twice: an Auth registers one machine outlet under a name", importPath, name)
+			}
+			r.issuedOutlets[i].outlets = append(r.issuedOutlets[i].outlets, name)
+		}
+
+		return nil
+	})
+}
+
+// issuedOutlets are the machine outlets of the application's other programs that
+// IssuesTokensFor names for the auth at importPath, in the order named.
+type issuedOutlets struct {
+	importPath string
+	outlets    []string
 }
 
 // ShipsProgram declares that a machine outlet serves a program the release ships to its
@@ -1491,6 +1551,9 @@ func applyResourceGeneratorDefaults(g *resourceGenerator) error {
 	}
 	if g.domainRouteParam == "" {
 		g.domainRouteParam = defaultDomainRouteParam
+	}
+	if len(g.issuedOutlets) > 0 && g.identityTree == "" {
+		return errors.Newf("IssuesTokensFor(%q) requires GenerateIdentity: the declaration names what the auth's generated opening registers, and this program generates no auth's management; declare it in the program that does", g.issuedOutlets[0].importPath)
 	}
 
 	// Each GenerateTypescript call owns one directory; two calls writing the same files

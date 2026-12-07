@@ -88,12 +88,8 @@ func (o Outlet) Validate(a *app.App) error {
 		return errors.Newf("%s: a session outlet's browser project is copied from the default outlet's, but no GenerateTypescript target without ForOutlet names one", g.File)
 	}
 	if o.Sessions || o.Auth != "" || site.GeneratedRouter {
-		_, auth, err := o.binding(a, site)
-		if err != nil {
+		if _, _, err := o.binding(a, site); err != nil {
 			return err
-		}
-		if site.GeneratedRouter && !o.Sessions {
-			return o.holderFree(a, auth)
 		}
 	}
 

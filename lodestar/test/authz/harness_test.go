@@ -5,10 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse"
@@ -16,6 +14,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/identity"
+	"github.com/impulseframework/impulse/identity/identitytest"
 	"github.com/impulseframework/impulse/lodestar/app"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
@@ -29,8 +28,7 @@ import (
 	"github.com/impulseframework/impulse/resource/jobs"
 	"github.com/impulseframework/impulse/resource/live"
 	"github.com/impulseframework/impulse/resource/scheduled"
-	"github.com/impulseframework/impulse/session"
-	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // testUser is the assumed identity every request carries; the suites script what it is
@@ -208,66 +206,6 @@ func (c *testConfigurer) Live() live.Service {
 // LiveOrigins names no change feed origin: the matrix serves no live pages.
 func (c *testConfigurer) LiveOrigins() []string { return nil }
 
-// noSessionAPI stands where the matrix serves no session manager: a denied case is
-// answered before any method runs, so nothing here is ever hashed, and the one list it
-// is asked through (how a person signs in) is asked about nobody.
-type noSessionAPI struct{}
-
-func (noSessionAPI) PrepareInvitation(context.Context, *session.InvitationRequest) (session.PreparedInvitation, error) {
-	return nil, fmt.Errorf("the authorization matrix serves no session manager")
-}
-
-// SignInMethods names no method: the matrix registers none, and a denied case reads none.
-func (noSessionAPI) SignInMethods() []session.RegisteredMethod {
-	return nil
-}
-
-func (noSessionAPI) SignsInThrough(sessioninfo.AuthMethod, string) []string {
-	return nil
-}
-
-// DirectoryName names no directory: the matrix registers no sign-in method.
-func (noSessionAPI) DirectoryName(sessioninfo.AuthMethod, string) (name, label string) {
-	return "", ""
-}
-
-// TenantName names no tenant: the matrix gives the session library no tenant names.
-func (noSessionAPI) TenantName(accesstypes.Domain) string {
-	return ""
-}
-
-// SessionTimeout answers ten minutes, the session library's own default: this suite
-// sets none.
-func (noSessionAPI) SessionTimeout() time.Duration {
-	return 10 * time.Minute
-}
-
-// SignInFailureLimit answers five failed sign-ins, the session library's own default:
-// this suite sets none.
-func (noSessionAPI) SignInFailureLimit() int {
-	return 5
-}
-
-// RequestAddressChange and SendPasswordReset mail nobody: there is no session manager
-// here to mail through, and each says so.
-func (noSessionAPI) RequestAddressChange(context.Context, impulse.UUID, string, session.AskedBy) error {
-	return fmt.Errorf("the authorization matrix serves no session manager")
-}
-
-func (noSessionAPI) SendPasswordReset(context.Context, impulse.UUID, session.AskedBy) error {
-	return fmt.Errorf("the authorization matrix serves no session manager")
-}
-
-// EndPasswordResetLinks withdraws nothing, and the two notices tell nobody: no link was
-// mailed here and no mail is sent.
-func (noSessionAPI) EndPasswordResetLinks(context.Context, impulse.UUID) error {
-	return nil
-}
-
-func (noSessionAPI) NoticeFactorReset(context.Context, impulse.UUID) error {
-	return nil
-}
-
 // CrewIdentity and MembersIdentity are the two auths' identity clients over the scripted
 // engine: the matrix drives the generated methods' routes as it drives every other, and
 // a denied case is answered before any of them runs. The crew's client is built as
@@ -276,7 +214,7 @@ func (noSessionAPI) NoticeFactorReset(context.Context, impulse.UUID) error {
 // no list of the roles a new sector's people may start with.
 func (c *testConfigurer) CrewIdentity() *crewidentity.Client {
 	_, sectorAdministrators := crew.AdministratorRoles()
-	client, err := crewidentity.NewClient(c.Access(), noSessionAPI{}, app.NewSectorMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(sectorAdministrators))
+	client, err := crewidentity.NewClient(c.Access(), identitytest.NoSessions{}, app.NewSectorMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(sectorAdministrators))
 	if err != nil {
 		panic(err)
 	}
@@ -285,7 +223,7 @@ func (c *testConfigurer) CrewIdentity() *crewidentity.Client {
 }
 
 func (c *testConfigurer) MembersIdentity() *membersidentity.Client {
-	client, err := membersidentity.NewClient(c.Access(), noSessionAPI{})
+	client, err := membersidentity.NewClient(c.Access(), identitytest.NoSessions{})
 	if err != nil {
 		panic(err)
 	}
@@ -348,18 +286,5 @@ func newTestHandler(t *testing.T, db *initiator.SpannerDB, g grants) http.Handle
 		t.Fatalf("impulse.UUIDFromString(%s) error = %v", testAccount, err)
 	}
 
-	return withIdentity(testUser, account, router.NewTestRouter(a))
-}
-
-// withIdentity seeds the session identity the way the session middleware would, making
-// the pipeline's identity assumption explicit: these suites test authorization, never
-// authentication.
-func withIdentity(user string, account impulse.UUID, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), sessioninfo.CtxSessionInfo, &sessioninfo.SessionData{
-			SessionInfo: &sessioninfo.SessionInfo{Username: user},
-			UserID:      impulse.NullUUIDFromUUID(account),
-		})
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+	return sessiontest.SignedIn(testUser, account, router.NewTestRouter(a))
 }

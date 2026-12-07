@@ -381,7 +381,7 @@ func TestGeneratedIdentityAccountsSayTheLockOfFailedSignIns(t *testing.T) {
 			"the accounts":   consoleAPI + "/" + crewListedAccountsPath + "?limit=200",
 			"Anvil's people": sectorPath(anvil, sectorPeoplePath+"?limit=200"),
 		} {
-			status, body := hq.do(ctx, http.MethodPost, target, []byte(postedFilter(t, "username:eq:pilot")))
+			status, body := hq.Do(ctx, http.MethodPost, target, []byte(postedFilter(t, "username:eq:pilot")))
 			assertStatus(t, status, http.StatusOK, body)
 			listed := decodeRows(t, body)
 			if len(listed) != 1 {
@@ -399,17 +399,17 @@ func TestGeneratedIdentityAccountsSayTheLockOfFailedSignIns(t *testing.T) {
 	}
 
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 	const failuresToLock = 5 // the session library's default limit
 	for range failuresToLock {
-		if status, body := stranger.login(ctx, "pilot", "not the password"); status != http.StatusUnauthorized {
+		if status, body := stranger.PasswordLogin(ctx, "pilot", "not the password"); status != http.StatusUnauthorized {
 			t.Fatalf("a wrong password: status %d, want 401: %s", status, body)
 		}
 	}
 
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-sign-in-attempts?limit=200", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-sign-in-attempts?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var shown string
 	for _, row := range decodeRows(t, body) {
@@ -431,7 +431,7 @@ func TestGeneratedIdentityAccountsSayTheLockOfFailedSignIns(t *testing.T) {
 		}
 	}
 
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	for list, row := range pilotRows() {
 		if got := row["lockedUntil"]; got != nil {

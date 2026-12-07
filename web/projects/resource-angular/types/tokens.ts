@@ -162,6 +162,16 @@ export const IDLE_WARNING_DURATION = new InjectionToken<number>('IDLE_WARNING_DU
 export const IDLE_KEEPALIVE_DURATION = new InjectionToken<number>('IDLE_KEEPALIVE_DURATION', { factory: () => 30 });
 
 /**
+ * Whether the application runs the idle watch from the library's own places.
+ * provideApplication sets it, unless told idleWatch: false, and starts IdleService with the
+ * application; the library's login component then stops the watch while its page shows and
+ * starts it when a person has signed in. False where nothing provides it: an application
+ * that composes its own providers starts and stops IdleService itself.
+ * @defaultValue false
+ */
+export const IDLE_WATCH = new InjectionToken<boolean>('IDLE_WATCH', { factory: () => false });
+
+/**
  * The change feed live pages listen to: `firestoreChangeFeed()` from
  * @impulseframework/resource-firestore, provided once in the application's providers. With it,
  * AuthService starts the client's live session when the session first authenticates

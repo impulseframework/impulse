@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,26 +17,18 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
 
-// The files each start writes for the sign-in it has, and the base's tests each takes out.
+// The files each start writes for the sign-in it has.
 var (
 	directoryRolesWritten = []string{
+		"cmd/deployment/migrate/main_test.go",
 		"test/integration/harness_test.go",
 		"test/integration/login_test.go",
-		"test/integration/second_factor_test.go",
-		"test/integration/sign_in_skipauth_test.go",
-		"test/integration/sign_in_test.go",
 	}
 	byDirectoryWritten = []string{
 		"test/authz/harness_test.go",
-		"test/integration/founded_tenant_test.go",
 		"test/integration/grants_test.go",
-		"test/integration/groups_test.go",
 		"test/integration/harness_test.go",
-		"test/integration/invited_administrator_test.go",
 		"test/integration/login_test.go",
-		"test/integration/second_factor_test.go",
-		"test/integration/sign_in_skipauth_test.go",
-		"test/integration/sign_in_test.go",
 	}
 )
 
@@ -78,8 +71,7 @@ func checkWritten(t *testing.T, a *app.App, files []string) {
 
 // TestDirectoryStart_Apply_directoryRolesSuites holds the start of Directory roles to
 // writing the application's tests for the sign-in it has: the served suites sign in
-// through the simulated directory, the base's tests of what the auth does not have are
-// gone, and the deployment's tests name no foothold.
+// through the simulated directory, and the deployment's tests name no foothold.
 func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 	t.Parallel()
 
@@ -91,30 +83,14 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 
 		checkWritten(t, a, directoryRolesWritten)
 		for rel, wants := range map[string][]string{
-			"test/integration/harness_test.go":          {"Google: staff.GoogleSettings{ClientID: \"solo-test\", HostedDomain: organization, RedirectURL:", `GroupPrefix: "staff-"`, "httptest.NewUnstartedServer(nil)"},
-			"test/integration/sign_in_skipauth_test.go": {"//go:build skipAuth\n", `"APP_GOOGLE_USERNAME"`, `"APP_GOOGLE_ROLES"`, `"/api/user/google/login?returnUrl="`},
-			"test/integration/sign_in_test.go":          {"//go:build !skipAuth\n", "b.t.Skip("},
-			"test/integration/login_test.go":            {"func TestLogin(t *testing.T) {", "RefusedNoRoles"},
-			"test/integration/second_factor_test.go":    {"func TestSecondFactor(t *testing.T) {"},
+			"test/integration/harness_test.go": {"Google: staff.GoogleSettings{ClientID: \"solo-test\", HostedDomain: organization, RedirectURL:", `GroupPrefix: "staff-"`, "httptest.NewUnstartedServer(nil)"},
+			"test/integration/login_test.go":   {"func TestLogin(t *testing.T) {", "RefusedNoRoles", `b.SignInThroughDirectory(ctx, "google", tt.user, landing, tt.roles...)`},
 		} {
 			src := read(t, a, rel)
 			for _, want := range wants {
 				if !strings.Contains(src, want) {
 					t.Errorf("%s does not contain %q", rel, want)
 				}
-			}
-		}
-	})
-
-	t.Run("the base's tests of what the auth does not have are taken out, each with the reason", func(t *testing.T) {
-		t.Parallel()
-
-		for _, suite := range directoryRolesRemoved {
-			if exists(a, suite.file) {
-				t.Errorf("%s is still there", suite.file)
-			}
-			if got := linesWith(ch.Did, "the base's tests of what the staff auth does not have were taken out", []string{suite.file + " (" + suite.why + ")"}); len(got) != 1 {
-				t.Errorf("%s: the change does not say once that it was taken out and why: %q", suite.file, got)
 			}
 		}
 	})
@@ -143,10 +119,8 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 			"\t// The staff auth's google registration is made only where its client ID is set, and then validates\n\t// its settings as the data level opens, so the run names them, as a deployment's environment does.\n",
 			`t.Setenv("APP_STAFF_GOOGLE_REDIRECT_URL", "http://solo.test/api/user/google/callback")`,
 			`t.Setenv("APP_STAFF_GOOGLE_GROUP_PREFIX", "staff-")`,
-			`name:     "a fresh invitation is no flag of the command: nobody is invited to the staff auth",`,
-			`wantErr:  "flag provided but not defined: -reinvite-administrator",`,
 			"the migrations with the seed, the report on a fresh, a migrated and a dirty\n",
-			"// release invites no first administrator and asks for no mailbox on that account, and\n// the command has no -reinvite-administrator flag.",
+			"// The staff auth's directory gives every role, the Super Administrator's included, so a\n// release invites no first administrator of it and asks for no mailbox on its account.\n// Whatever a case does, no invitation's link is in what the command wrote: its output,\n// its errors and its log are read for one after every run.\nfunc TestExecute(",
 			"apply every schema and data migration and invite nobody",
 			"func TestRetirementProblem(",
 		} {
@@ -175,7 +149,7 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 		if got := skippedLine(ch, integrationHarness+" and "+migrateTest+": the google registration is made only where its client ID is set"); len(got) != 0 {
 			t.Errorf("the change hands on the settings of a method, and the tests it wrote already give them: %q", got)
 		}
-		if got := linesWith(ch.Did, migrateTest+": the cases that invite or reinvite a first administrator were taken out", []string{"two cases prove that a release invites nobody and that the command has no flag for a fresh invitation"}); len(got) != 1 {
+		if got := linesWith(ch.Did, migrateTest+": the cases that invite or reinvite a first administrator were taken out", []string{"a case proves that a release invites nobody"}); len(got) != 1 {
 			t.Errorf("the change does not say once what became of the migrate command's test: %q", ch.Did)
 		}
 		got := start.MeaningIn(a)
@@ -203,9 +177,9 @@ func TestDirectoryStart_Apply_directoryRolesSuitesMicrosoft(t *testing.T) {
 
 	checkWritten(t, a, directoryRolesWritten)
 	for rel, wants := range map[string][]string{
-		"test/integration/harness_test.go":          {"Azure: staff.AzureSettings{ClientID: \"solo-test\", TenantID: directoryTenant, RedirectURL:", "directoryTenant = "},
-		"test/integration/sign_in_skipauth_test.go": {`"APP_AZURE_USERNAME"`, `"APP_AZURE_ROLES"`, `"/api/user/azure/login?returnUrl="`},
-		migrateTest: {`t.Setenv("APP_STAFF_AZURE_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_AZURE_TENANT_ID", `, `t.Setenv("APP_STAFF_AZURE_REDIRECT_URL", "http://solo.test/api/user/azure/callback")`},
+		"test/integration/harness_test.go": {"Azure: staff.AzureSettings{ClientID: \"solo-test\", TenantID: directoryTenant, RedirectURL:", "directoryTenant = "},
+		"test/integration/login_test.go":   {`b.DirectoryRoundTrip(ctx, "azure", tt.user, landing, tt.roles...)`},
+		migrateTest:                        {`t.Setenv("APP_STAFF_AZURE_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_AZURE_TENANT_ID", `, `t.Setenv("APP_STAFF_AZURE_REDIRECT_URL", "http://solo.test/api/user/azure/callback")`},
 	} {
 		src := read(t, a, rel)
 		for _, want := range wants {
@@ -232,9 +206,9 @@ func TestDirectoryStart_Apply_directoryRolesSuitesProvider(t *testing.T) {
 
 	checkWritten(t, a, directoryRolesWritten)
 	for rel, wants := range map[string][]string{
-		"test/integration/harness_test.go":          {"Okta: staff.OktaSettings{ClientID: \"solo-test\", Issuer: directoryIssuer, RedirectURL:", "directoryIssuer = \"https://id.fleet.example\""},
-		"test/integration/sign_in_skipauth_test.go": {`"APP_OKTA_USERNAME"`, `"APP_OKTA_ROLES"`, `"/api/user/okta/login?returnUrl="`},
-		migrateTest: {`t.Setenv("APP_STAFF_OKTA_ISSUER", "https://id.fleet.example")`, `t.Setenv("APP_STAFF_OKTA_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_OKTA_REDIRECT_URL", "http://solo.test/api/user/okta/callback")`},
+		"test/integration/harness_test.go": {"Okta: staff.OktaSettings{ClientID: \"solo-test\", Issuer: directoryIssuer, RedirectURL:", "directoryIssuer = \"https://id.fleet.example\""},
+		"test/integration/login_test.go":   {`b.DirectoryRoundTrip(ctx, "okta", tt.user, landing, tt.roles...)`},
+		migrateTest:                        {`t.Setenv("APP_STAFF_OKTA_ISSUER", "https://id.fleet.example")`, `t.Setenv("APP_STAFF_OKTA_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_OKTA_REDIRECT_URL", "http://solo.test/api/user/okta/callback")`},
 	} {
 		src := read(t, a, rel)
 		for _, want := range wants {
@@ -268,14 +242,10 @@ func TestDirectoryStart_Apply_byDirectorySuites(t *testing.T) {
 			name:    "one tenant for each person",
 			tenants: Tenancy{Table: "Tenants", OneTenantPerPerson: true},
 			wants: map[string][]string{
-				"test/authz/harness_test.go":                     {"app.NewTenantMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", "app.NewTenantRoster(resource.NewSpannerClient(db.Client))"},
-				"test/integration/harness_test.go":               {"Google:  members.GoogleSettings{ClientID: \"solo-test\", RedirectURL:", "Azure:   members.AzureSettings{ClientID: \"solo-test\", RedirectURL:", "func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
-				"test/integration/sign_in_skipauth_test.go":      {"//go:build skipAuth\n", `"APP_"+strings.ToUpper(registration)+"_USERNAME"`},
-				"test/integration/login_test.go":                 {"members.PersonaRegistration", "members.GoogleRegistration", "members.AzureRegistration", "RefusedNotInvited", "func TestLoginMethods(t *testing.T) {", "stack: newDeployed"},
-				"test/integration/invited_administrator_test.go": {"func TestFirstAdministrator_invitedThroughADirectory(t *testing.T) {"},
-				"test/integration/groups_test.go":                {"s.auth.SeedCastFile(ctx, io.Discard,"},
-				"test/integration/grants_test.go":                {"unconditionalRows(accesstypes.DomainScope(north), config.Roles.Domain)"},
-				"test/integration/founded_tenant_test.go":        {"func TestFoundedTenant_takesItsFoundersDirectory(t *testing.T) {", `"/api/invite-members-tenant"`, `"tenantName": f.tenant`, `"/api/tenants?limit=200"`, `"/api/tenants/"+id+"/tenant-directories"`, "members.GoogleRegistration", "members.AzureRegistration"},
+				"test/authz/harness_test.go":       {"app.NewTenantMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", "app.NewTenantRoster(resource.NewSpannerClient(db.Client))"},
+				"test/integration/harness_test.go": {"Google:  members.GoogleSettings{ClientID: \"solo-test\", RedirectURL:", "Azure:   members.AzureSettings{ClientID: \"solo-test\", RedirectURL:", "func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
+				"test/integration/login_test.go":   {"members.PersonaRegistration", "members.GoogleRegistration", "members.AzureRegistration", "RefusedNotInvited", "func TestLoginMethods(t *testing.T) {", "stack: newDeployed"},
+				"test/integration/grants_test.go":  {"accesstest.ServesUnconditionalGrants(ctx, t, tt.engine, tt.roles, north)"},
 			},
 			never: []string{"staff.", "pkg/auth/staff", "has no tenants"},
 		},
@@ -283,9 +253,8 @@ func TestDirectoryStart_Apply_byDirectorySuites(t *testing.T) {
 			name:    "a record of another name, and a person in several tenants",
 			tenants: Tenancy{Table: "ServiceAreas"},
 			wants: map[string][]string{
-				"test/authz/harness_test.go":              {"app.NewServiceAreaMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators))", "app.NewServiceAreaRoster("},
-				"test/integration/harness_test.go":        {"app.NewServiceAreaRoster(", "app.NewServiceAreaDeclarationReader()", "app.NewServiceAreaDirectoryReader()", "app.NewServiceAreaMaker(roster, svc)"},
-				"test/integration/founded_tenant_test.go": {`"/api/invite-members-service-area"`, `"serviceAreaName": f.tenant`, `"/api/service-areas?limit=200"`, `"/api/service-areas/"+id+"/service-area-directories"`},
+				"test/authz/harness_test.go":       {"app.NewServiceAreaMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators))", "app.NewServiceAreaRoster("},
+				"test/integration/harness_test.go": {"app.NewServiceAreaRoster(", "app.NewServiceAreaDeclarationReader()", "app.NewServiceAreaDirectoryReader()", "app.NewServiceAreaMaker(roster, svc)"},
 			},
 			never: []string{"WithOneTenantPerPerson", "NewTenantRoster", "A person\n// belongs to one tenant"},
 		},
@@ -313,11 +282,6 @@ func TestDirectoryStart_Apply_byDirectorySuites(t *testing.T) {
 					if strings.Contains(src, never) {
 						t.Errorf("%s contains %q", rel, never)
 					}
-				}
-			}
-			for _, suite := range byDirectoryRemoved {
-				if exists(a, suite.file) {
-					t.Errorf("%s is still there", suite.file)
 				}
 			}
 			for _, suite := range passwordSuites {
@@ -503,8 +467,8 @@ func TestDirectoryStart_Apply_loginPageSpec(t *testing.T) {
 		if got := linesWith(ch.Did, loginPageSpec+": ", nil); len(got) != 0 {
 			t.Errorf("the change says it wrote the login page's spec: %q", got)
 		}
-		if !exists(a, simulatedSignIn) {
-			t.Errorf("%s was not written, and the application's Go tests are the base's", simulatedSignIn)
+		if src := read(t, a, "test/integration/login_test.go"); !strings.Contains(src, "SignInThroughDirectory(") {
+			t.Errorf("test/integration/login_test.go was not written, and the application's Go tests are the base's")
 		}
 	})
 }
@@ -735,6 +699,59 @@ func TestDirectoryStart_Apply_dialogsSpec(t *testing.T) {
 	})
 }
 
+// TestDirectoryStart_Apply_takesNoTestOut holds each start to deleting no file of the
+// application's served suites: every test the base and the author put in test/integration
+// before the start is there after it, written again or as it was, and the change says of
+// none that it was taken out.
+func TestDirectoryStart_Apply_takesNoTestOut(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		start   func() DirectoryStart
+		removes []string
+	}{
+		"roles from one directory": {start: func() DirectoryStart {
+			return directoryRolesStart(app.MethodGoogle, "fleet.example")
+		}},
+		"tenants by their directories": {start: func() DirectoryStart {
+			start := byDirectoryStart("members")
+			start.Tenants = &Tenancy{Table: "Tenants", OneTenantPerPerson: true}
+
+			return start
+		}, removes: []string{"send_members_user_password_reset_link"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := tt.start()
+			var before []string
+			a, ch := startedOver(t, &d, func(a *app.App) {
+				if err := os.WriteFile(a.Abs("test/integration/own_test.go"), []byte("package integration\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				entries, err := os.ReadDir(a.Abs("test/integration"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range entries {
+					before = append(before, path.Join("test/integration", entry.Name()))
+				}
+			}, tt.removes...)
+			if len(before) < 2 {
+				t.Fatalf("the base holds %q in test/integration, want its tests and the author's", before)
+			}
+			for _, rel := range before {
+				if !exists(a, rel) {
+					t.Errorf("%s was taken out", rel)
+				}
+			}
+			if got := linesWith(ch.Did, "the base's tests of what", nil); len(got) != 0 {
+				t.Errorf("the change says a test was taken out: %q", got)
+			}
+		})
+	}
+}
+
 // TestDirectoryStart_Apply_suitesNotWritten holds the start to leaving the tests as they
 // are, each named with what becomes of it, where it does not know them whole: no tenants
 // told, tenants without directories, or tests that are not the base's.
@@ -784,7 +801,6 @@ func TestDirectoryStart_Apply_suitesNotWritten(t *testing.T) {
 			wantLeft: map[string]string{
 				deployTest:  "staff.FirstAdministratorRoles, staff.AdministratorRoles",
 				migrateTest: "staff.AdministratorVariable, which the auth no longer has",
-				"test/integration/first_administrator_test.go": "nobody is invited to this auth, whose directory gives every role, so remove it",
 			},
 			wantSkipped: integrationHarness + " and " + migrateTest + ": the google registration is made only where its client ID is set, and then validates its organization slot and its role groups' prefix",
 			wantTaken:   true,
@@ -807,11 +823,8 @@ func TestDirectoryStart_Apply_suitesNotWritten(t *testing.T) {
 			if read(t, a, "test/integration/login_test.go") != before {
 				t.Error("the base's login test was written again")
 			}
-			if exists(a, "test/integration/sign_in_skipauth_test.go") {
+			if strings.Contains(read(t, a, "test/integration/login_test.go"), "SignInThroughDirectory(") {
 				t.Error("a sign-in through the simulated directory was written")
-			}
-			if !exists(a, "test/integration/password_reset_test.go") {
-				t.Error("a test of the base was taken out")
 			}
 			if got := leftLine(ch, "test/integration/login_test.go "); len(got) != 1 {
 				t.Errorf("the login test is not named once among what the change leaves: %q", got)
@@ -867,6 +880,34 @@ func TestDirectoryStart_Apply_deploymentTestNotTheBases(t *testing.T) {
 	}
 }
 
+// TestDirectoryStart_Apply_migrateTestNotTheBases holds the start to leaving a migrate
+// test somebody changed: the file is as it was, the change says why, and it is named
+// among what is left.
+func TestDirectoryStart_Apply_migrateTestNotTheBases(t *testing.T) {
+	t.Parallel()
+
+	start := directoryRolesStart(app.MethodGoogle, "fleet.example")
+	var own string
+	a, ch := startedOver(t, &start, func(a *app.App) {
+		own = strings.Replace(read(t, a, migrateTest), "func TestExecute(", "// TestExecute is the author's now.\nfunc TestExecute(", 1)
+		if err := os.WriteFile(a.Abs(migrateTest), []byte(own), 0o644); err != nil {
+			t.Fatalf("os.WriteFile() error = %v", err)
+		}
+	})
+	if read(t, a, migrateTest) != own {
+		t.Errorf("%s was changed", migrateTest)
+	}
+	if got := skippedLine(ch, migrateTest+": not as the base writes it, so it was left as it is; it is listed among what is left"); len(got) != 1 {
+		t.Errorf("the change does not say once why %s was left: %q", migrateTest, ch.Skipped)
+	}
+	if got := leftLine(ch, migrateTest+" "); len(got) != 1 {
+		t.Errorf("%s is not named once among what the change leaves: %q", migrateTest, got)
+	}
+	if got := linesWith(ch.Did, migrateTest+":", nil); len(got) != 0 {
+		t.Errorf("the change says it wrote %s: %q", migrateTest, got)
+	}
+}
+
 // Test_cutSource holds the cut to refusing a file that is not what it was written for,
 // and to cutting what it names with the comment above it.
 func Test_cutSource(t *testing.T) {
@@ -874,62 +915,35 @@ func Test_cutSource(t *testing.T) {
 
 	const src = `package p
 
-import "testing"
-
 // kept stays.
 const kept = 1
 
 // gone goes, with this comment.
 const gone = 2
 
-func TestTable(t *testing.T) {
-	tests := []struct {
-		name string
-		n    int
-	}{
-		{
-			name: "keeps",
-			n:    kept,
-		},
-		{
-			name: "goes",
-			n:    gone,
-		},
-	}
-	for _, tt := range tests {
-		t.Log(tt.name, tt.n)
-	}
-}
-
-func TestPlain(t *testing.T) {
-	t.Log(kept)
-}
+// TestGone goes too.
+func TestGone() {}
 `
 	tests := []struct {
 		name     string
 		gone     []string
-		fn       string
 		wantErr  string
 		wants    []string
 		wantsNot []string
 	}{
 		{
-			name:     "a declaration and the cases that name it are cut, and a case is put in",
-			gone:     []string{"gone"},
-			fn:       "TestTable",
-			wants:    []string{"const kept = 1", `name: "keeps"`, `name: "added"`},
-			wantsNot: []string{"gone", `name: "goes"`},
+			name:     "the declarations are cut with their comments",
+			gone:     []string{"gone", "TestGone"},
+			wants:    []string{"// kept stays.\nconst kept = 1\n"},
+			wantsNot: []string{"gone", "TestGone"},
 		},
-		{name: "a name the file does not declare is refused", gone: []string{"absent"}, fn: "TestTable", wantErr: "absent"},
-		{name: "a function the file does not declare is refused", gone: []string{"gone"}, fn: "TestOther", wantErr: "it declares no TestOther"},
-		{name: "a function that assigns no table is refused", gone: []string{"gone"}, fn: "TestPlain", wantErr: "TestPlain assigns no table to tests"},
-		{name: "a table that goes with its own function is refused", gone: []string{"TestTable"}, fn: "TestTable", wantErr: "TestTable's table is declared inside what is taken out"},
+		{name: "a name the file does not declare is refused", gone: []string{"gone", "absent"}, wantErr: "it declares no absent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			out, err := cutSource("p_test.go", []byte(src), tt.gone, tt.fn, regexp.MustCompile(`\bgone\b`), "\t\t{\n\t\t\tname: \"added\",\n\t\t},\n")
+			out, err := cutSource("p_test.go", []byte(src), tt.gone)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("cutSource() error = %v, want one naming %q", err, tt.wantErr)

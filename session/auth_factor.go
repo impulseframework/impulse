@@ -70,14 +70,17 @@ import (
 type factorSettings struct {
 	// codeTimeout is how long a mailed code is accepted.
 	codeTimeout time.Duration
-	// trustedCookie names the cookie that carries the trusted device's token.
-	trustedCookie string
+	// trustedCookie names the cookie that carries the trusted device's token, and
+	// trustedCookieNamed is whether the application named it
+	// (WithTrustedDeviceCookieName); NewAuth names it after the session cookie
+	// otherwise.
+	trustedCookie      string
+	trustedCookieNamed bool
 }
 
 // The defaults of the second factor.
 const (
-	defaultEmailCodeTimeout    = 10 * time.Minute
-	defaultTrustedDeviceCookie = "auth-trusted"
+	defaultEmailCodeTimeout = 10 * time.Minute
 	// emailCodeLength is the digits of a code: six, a million codes, guessed at most
 	// emailCodeAttempts times before the code dies.
 	emailCodeLength = 6
@@ -88,7 +91,7 @@ const (
 	trustedTokenSize = 32
 )
 
-var defaultFactorSettings = factorSettings{codeTimeout: defaultEmailCodeTimeout, trustedCookie: defaultTrustedDeviceCookie}
+var defaultFactorSettings = factorSettings{codeTimeout: defaultEmailCodeTimeout}
 
 // validate refuses settings the factor cannot run with.
 func (f *factorSettings) validate() error {
@@ -105,9 +108,13 @@ func WithEmailCodeTimeout(d time.Duration) AuthOption {
 }
 
 // WithTrustedDeviceCookieName sets the name of the cookie that carries a trusted
-// device's token. (default: "auth-trusted")
+// device's token. (default: "auth-trusted", or "staff-trusted" for one whose
+// WithCookieName is "staff")
 func WithTrustedDeviceCookieName(name string) AuthOption {
-	return authOption{apply: func(s *authSettings) { s.factors.trustedCookie = name }}
+	return authOption{apply: func(s *authSettings) {
+		s.factors.trustedCookie = name
+		s.factors.trustedCookieNamed = true
+	}}
 }
 
 // offersEmailCode reports whether a RequireMFA answer naming factors takes the

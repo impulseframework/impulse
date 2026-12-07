@@ -67,8 +67,10 @@ func holdsModule(abs string) bool {
 }
 
 var (
-	emulatorImageRE   = regexp.MustCompile(`cloud-spanner-emulator/emulator:(\d[A-Za-z0-9.\-]*)`)
-	emulatorHarnessRE = regexp.MustCompile(`NewSpannerContainer\(\s*[^,()]+,\s*"([^"]+)"`)
+	emulatorImageRE = regexp.MustCompile(`cloud-spanner-emulator/emulator:(\d[A-Za-z0-9.\-]*)`)
+	// emulatorHarnessRE matches the version a test harness starts the Spanner emulator at:
+	// the db package's container itself, or the test-support package's TestMain.
+	emulatorHarnessRE = regexp.MustCompile(`(?:NewSpannerContainer|dbtest\.Main)\(\s*[^,()]+,\s*"([^"]+)"`)
 	// firestoreImageRE matches the Cloud SDK emulators image tag the Firestore emulator
 	// runs from, in a process file's command or a test harness's image constant.
 	firestoreImageRE = regexp.MustCompile(`cloudsdktool/google-cloud-cli:(\d[A-Za-z0-9.]*)-emulators`)
@@ -143,6 +145,9 @@ func (a *App) scan() error {
 		g.ReadsWarnings = a.readsWarnings(g)
 	}
 
+	if err := a.resolveOpenings(); err != nil {
+		return err
+	}
 	a.attachPackageMethods()
 
 	return a.authPackages()
@@ -182,7 +187,7 @@ func (a *App) scanFile(abs, name string) error {
 			}
 			a.RoleValidations = append(a.RoleValidations, validations...)
 		}
-		if bytes.Contains(data, []byte(ProvesGrantFunc)) {
+		if bytes.Contains(data, []byte(ProvesGrantFunc)) || bytes.Contains(data, []byte(ProvesGrantLibraryFunc)) {
 			proofs, err := parseGrantProofs(rel, data)
 			if err != nil {
 				return err
@@ -358,13 +363,10 @@ func (a *App) scanGoFile(abs, rel string) error {
 		}
 	}
 
-	if bytes.Contains(data, []byte(sessionImportPath)) {
-		auths, unattached, err := parseAuths(rel, data, a.packagePath(path.Dir(rel)))
-		if err != nil {
-			return err
-		}
-		a.Auths = append(a.Auths, auths...)
-		a.unattached = append(a.unattached, unattached...)
+	// A generated opening is read where an auth package's New calls it, as part of that
+	// auth (resolveOpenings), never as a construction of its own.
+	if opening, err := a.scanAuths(rel, data); err != nil || opening {
+		return err
 	}
 
 	a.goFiles = append(a.goFiles, rel)
@@ -374,6 +376,42 @@ func (a *App) scanGoFile(abs, rel string) error {
 	}
 
 	return a.scanAccess(rel, data)
+}
+
+// scanAuths records one Go file's session Auth constructions, and the calls of a
+// generated opening that stand for one, with the methods registered in the file. It
+// answers true for a generated opening itself, which it keeps for the auth whose New
+// calls it (resolveOpenings) and which the rest of the scan does not read.
+func (a *App) scanAuths(rel string, data []byte) (opening bool, err error) {
+	if isGeneratedOpening(rel, data) {
+		if a.openings == nil {
+			a.openings = map[string]generatedOpening{}
+		}
+		a.openings[a.packagePath(path.Dir(rel))] = generatedOpening{File: rel, Source: data}
+		a.goFiles = append(a.goFiles, rel)
+
+		return true, nil
+	}
+	if !bytes.Contains(data, []byte(sessionImportPath)) {
+		return false, nil
+	}
+	auths, unattached, err := parseAuths(rel, data, a.packagePath(path.Dir(rel)))
+	if err != nil {
+		return false, err
+	}
+	a.Auths = append(a.Auths, auths...)
+	a.unattached = append(a.unattached, unattached...)
+	for i := range auths {
+		if auths[i].Opening == "" {
+			continue
+		}
+		if a.openingCalls == nil {
+			a.openingCalls = map[string][]byte{}
+		}
+		a.openingCalls[rel] = data
+	}
+
+	return false, nil
 }
 
 // The retirement of a version of the application secret, as the scan reads it: the
@@ -401,15 +439,103 @@ func (a *App) scanSecretRetirement(rel string, data []byte, generated bool) erro
 	switch {
 	case filepath.Base(rel) == generatedHoldersFile:
 		a.SecretHolders = append(a.SecretHolders, SecretHolders{File: rel, Package: a.packagePath(path.Dir(rel)), Stored: bytes.Contains(data, []byte(secretHolderOfFunc+"["))})
-	case !generated && bytes.Contains(data, []byte(retireSecretFunc)):
-		retirements, err := parseSecretRetirements(rel, data, a.packagePath(path.Dir(rel)))
-		if err != nil {
-			return err
+	case !generated:
+		if bytes.Contains(data, []byte(retireSecretFunc)) {
+			retirements, err := parseSecretRetirements(rel, data, a.packagePath(path.Dir(rel)))
+			if err != nil {
+				return err
+			}
+			a.SecretRetirements = append(a.SecretRetirements, retirements...)
 		}
-		a.SecretRetirements = append(a.SecretRetirements, retirements...)
+		if bytes.Contains(data, []byte(deploymentImportPath)) && bytes.Contains(data, []byte(commandHoldersKey)) {
+			declared, err := parseCommandSecretHolders(rel, data, a.packagePath(path.Dir(rel)))
+			if err != nil {
+				return err
+			}
+			a.SecretRetirements = append(a.SecretRetirements, declared...)
+		}
 	}
 
 	return nil
+}
+
+// The deployment library an application's migrate command is built from, and the key of
+// its Command that names the secret holders a retirement reads.
+const (
+	deploymentImportPath = "github.com/impulseframework/impulse/deployment"
+	commandHoldersKey    = "SecretHolders"
+)
+
+// parseCommandSecretHolders returns the SecretHolders key of every composite literal of
+// the deployment library's Command in the file (the type Command, with or without its
+// type argument, behind & or not), each with the packages whose generated SecretHolders()
+// it names, read as a retirement call's holders are: a package's SecretHolders(), several
+// joined by slices.Concat or append, or a variable of the enclosing function assigned
+// from those; anything else is unread.
+func parseCommandSecretHolders(rel string, src []byte, ownPkg string) ([]SecretRetirement, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := localImportName(f, deploymentImportPath)
+	if pkg == "" {
+		return nil, nil
+	}
+
+	var declared []SecretRetirement
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok || !isDeploymentType(lit.Type, pkg, commandType) {
+				return true
+			}
+			for _, elt := range lit.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != commandHoldersKey {
+					continue
+				}
+				r := holdersReader{imports: fileImports(f), slices: localImportName(f, slicesImportPath), ownPkg: ownPkg, body: fn.Body, followed: map[string]bool{}, packages: map[string]bool{}, unread: false}
+				r.read(kv.Value)
+				retirement := SecretRetirement{File: rel, Line: fset.Position(kv.Pos()).Line, Packages: nil, Unread: r.unread, Command: true}
+				for p := range r.packages {
+					retirement.Packages = append(retirement.Packages, p)
+				}
+				slices.Sort(retirement.Packages)
+				declared = append(declared, retirement)
+			}
+
+			return true
+		})
+	}
+
+	return declared, nil
+}
+
+// commandType is the deployment library's type of an application's migrate command.
+const commandType = "Command"
+
+// isDeploymentType reports a composite literal's type written as the deployment library's
+// type of the name, with or without its type argument, qualified by the name the file
+// imports the library as.
+func isDeploymentType(expr ast.Expr, pkg, name string) bool {
+	if index, ok := expr.(*ast.IndexExpr); ok {
+		expr = index.X
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+
+	return ok && id.Name == pkg
 }
 
 // parseSecretRetirements returns every resource.RetireSecretVersion call in the file,
@@ -444,7 +570,7 @@ func parseSecretRetirements(rel string, src []byte, ownPkg string) ([]SecretReti
 					r.read(arg)
 				}
 			}
-			retirement := SecretRetirement{File: rel, Line: fset.Position(call.Pos()).Line, Packages: nil, Unread: r.unread}
+			retirement := SecretRetirement{File: rel, Line: fset.Position(call.Pos()).Line, Packages: nil, Unread: r.unread, Command: false}
 			for p := range r.packages {
 				retirement.Packages = append(retirement.Packages, p)
 			}
@@ -589,7 +715,7 @@ func parseEngines(rel string, src []byte) ([]Engine, error) {
 			return true
 		}
 		e := Engine{File: rel, Line: fset.Position(call.Pos()).Line, Package: path.Dir(rel), OptionsForwarded: call.Ellipsis.IsValid()}
-		for _, arg := range call.Args {
+		for _, arg := range appendedArgs(call.Args) {
 			if option, ok := arg.(*ast.CallExpr); ok && isQualified(option.Fun, pkg, changeSignalFunc) {
 				e.ChangeSignal = true
 			}

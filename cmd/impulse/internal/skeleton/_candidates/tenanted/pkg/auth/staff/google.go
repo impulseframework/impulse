@@ -1,8 +1,6 @@
 package staff
 
 import (
-	"net/http"
-
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/session/google"
 )
@@ -32,26 +30,12 @@ type GoogleSettings struct {
 	RedirectURL string
 }
 
-// GoogleLogin sends the browser to Google, to sign in with an account the
-// registration admits. Nil where the method is not registered: the generated router
-// mounts the route and tells the login page of the method only where it is.
-func (h *Handlers) GoogleLogin() http.HandlerFunc {
-	return h.google.Login()
-}
-
-// GoogleCallback receives the browser back from Google, resolves the identity,
-// applies the account rule and starts the session. Google has no directory-initiated
-// logout, so there is no front-channel route: the session's own logout route ends it. Nil
-// where the method is not registered.
-func (h *Handlers) GoogleCallback() http.HandlerFunc {
-	return h.google.Callback()
-}
-
-// registerGoogle hands the google registration's settings to the session
+// RegisterGoogle hands the google registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
-// the registration has a client and answers nil where it has none (google.SignIn, on an
-// empty ClientID), and a nil method's handlers are nil, so an environment whose
-// deployment gives the registration no client never offers it. The library reads the
+// the registration has a client and registers nothing where it has none (google.SignIn,
+// on an empty ClientID), and the Auth answers nil handlers under a name nothing is
+// registered under (session.Auth.SignInHandlers), so an environment whose deployment
+// gives the registration no client never offers it. The library reads the
 // registration's other settings only for a registration it makes, so that environment
 // starts whatever they hold. The rule is the library's: nothing here checks for a
 // client.
@@ -68,17 +52,17 @@ func (h *Handlers) GoogleCallback() http.HandlerFunc {
 // account's identity then carries its Workspace's domain as its connection, which is
 // what a tenant's declaration names a Google directory by, and an account outside a
 // Workspace carries the provider itself (google.AnyAccountConnection).
-func registerGoogle(authSession *Session, accessClient *access.Client, settings *Settings) *google.Method {
-	workspaces := googleSlot(settings)
+func (s *Settings) RegisterGoogle(authSession *Session, accessClient *access.Client) {
+	workspaces := googleSlot(s)
 	_ = accessClient
 
-	return google.SignIn(authSession, GoogleRegistration, nil, &google.Config{
-		ClientID:     settings.Google.ClientID,
-		ClientSecret: settings.Google.ClientSecret,
-		RedirectURL:  settings.Google.RedirectURL,
+	google.SignIn(authSession, GoogleRegistration, nil, &google.Config{
+		ClientID:     s.Google.ClientID,
+		ClientSecret: s.Google.ClientSecret,
+		RedirectURL:  s.Google.RedirectURL,
 		Workspaces:   workspaces,
 		RoleSync:     google.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
+		LoginURL:     s.LoginURL,
 	})
 }
 

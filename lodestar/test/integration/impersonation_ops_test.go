@@ -35,7 +35,7 @@ const watchDeskListChanged = "list|CrewSessionImpersonations|||false"
 func watchDeskRow(ctx context.Context, t *testing.T, operator *browser, sessionID string) map[string]any {
 	t.Helper()
 
-	status, body := operator.do(ctx, http.MethodGet, watchDeskList+"?limit=200", nil)
+	status, body := operator.Do(ctx, http.MethodGet, watchDeskList+"?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		if cell[string](t, row, "sessionId") == sessionID {
@@ -121,7 +121,7 @@ func TestImpersonationOperator(t *testing.T) {
 			{username: "cadet", want: true},
 			{username: "marshal", want: false},
 		} {
-			status, body := greer.do(ctx, http.MethodPost, watchDeskList+"?limit=200", []byte(postedFilter(t, "principalUsername:eq:"+tt.username)))
+			status, body := greer.Do(ctx, http.MethodPost, watchDeskList+"?limit=200", []byte(postedFilter(t, "principalUsername:eq:"+tt.username)))
 			assertStatus(t, status, http.StatusOK, body)
 			held := false
 			for _, row := range decodeRows(t, body) {
@@ -136,13 +136,13 @@ func TestImpersonationOperator(t *testing.T) {
 	})
 
 	t.Run("a forged write on the read-only session is stopped by the middleware", func(t *testing.T) {
-		status, body := maren.do(ctx, http.MethodPost, sectorPath(anvil, "claim-mission"), fmt.Appendf(nil, `{"missionId":%q,"squadronId":%q}`, missionHaulerID, squadronTongsID))
+		status, body := maren.Do(ctx, http.MethodPost, sectorPath(anvil, "claim-mission"), fmt.Appendf(nil, `{"missionId":%q,"squadronId":%q}`, missionHaulerID, squadronTongsID))
 		assertStatus(t, status, http.StatusForbidden, body)
 		if want := "You are acting as someone else, and this session cannot change anything."; !strings.Contains(string(body), want) {
 			t.Errorf("refusal = %s, want the backstop's %q", body, want)
 		}
 		// The read-only session still reads.
-		status, body = maren.do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil)
+		status, body = maren.Do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil)
 		assertStatus(t, status, http.StatusOK, body)
 	})
 
@@ -162,7 +162,7 @@ func TestImpersonationOperator(t *testing.T) {
 		if username := cell[string](t, found, "principalUsername"); username != "cadet" {
 			t.Errorf("principalUsername = %q, want the cadet's username", username)
 		}
-		status, body := mara.do(ctx, http.MethodGet, consoleAPI+"/crew-session-users?limit=200", nil)
+		status, body := mara.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-users?limit=200", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		for _, row := range decodeRows(t, body) {
 			for field := range row {
@@ -178,12 +178,12 @@ func TestImpersonationOperator(t *testing.T) {
 		cass.signIn(ctx, "cadet")
 		// Each refusal is one plain sentence, as every refusal of a permission is: the
 		// list by its name in words, the method by none.
-		status, body := cass.do(ctx, http.MethodGet, watchDeskList, nil)
+		status, body := cass.Do(ctx, http.MethodGet, watchDeskList, nil)
 		assertStatus(t, status, http.StatusForbidden, body)
 		if want := "You may not list crew session impersonations here."; !strings.Contains(string(body), want) {
 			t.Errorf("refusal of the desk's list = %s, want %q", body, want)
 		}
-		status, body = cass.do(ctx, http.MethodPost, watchDeskRevoke, revoke)
+		status, body = cass.Do(ctx, http.MethodPost, watchDeskRevoke, revoke)
 		assertStatus(t, status, http.StatusForbidden, body)
 		if want := "You may not do this here."; !strings.Contains(string(body), want) {
 			t.Errorf("refusal of the revoke = %s, want %q", body, want)
@@ -191,10 +191,10 @@ func TestImpersonationOperator(t *testing.T) {
 	})
 
 	t.Run("revocation refuses the revoked console's next request", func(t *testing.T) {
-		status, body := greer.do(ctx, http.MethodPost, watchDeskRevoke, revoke)
+		status, body := greer.Do(ctx, http.MethodPost, watchDeskRevoke, revoke)
 		assertStatus(t, status, http.StatusNoContent, body)
 
-		status, body = maren.do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil)
+		status, body = maren.Do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil)
 		assertStatus(t, status, http.StatusUnauthorized, body)
 
 		// The desk keeps the record, now with its end: the page offers Revoke on a row
@@ -238,12 +238,12 @@ func TestWatchDesk_revokeReachesAnOpenDesk(t *testing.T) {
 
 	mara := newBrowser(t, s, consoleAPI)
 	mara.signIn(ctx, "marshal")
-	status, body = mara.do(ctx, http.MethodPost, watchDeskRevoke, fmt.Appendf(nil, `{"sessionId":%q}`, minted))
+	status, body = mara.Do(ctx, http.MethodPost, watchDeskRevoke, fmt.Appendf(nil, `{"sessionId":%q}`, minted))
 	assertStatus(t, status, http.StatusNoContent, body)
 
 	if got := changeNames(s.live.Changes(principalID("governor"))); !slices.Contains(got, watchDeskListChanged) {
 		t.Errorf("the governor's change set after the marshal's revoke = %v, want it to hold %s", got, watchDeskListChanged)
 	}
-	status, body = maren.do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil)
+	status, body = maren.Do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil)
 	assertStatus(t, status, http.StatusUnauthorized, body)
 }

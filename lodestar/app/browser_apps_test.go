@@ -152,9 +152,9 @@ func stringAt(object map[string]any, key string) string {
 // name, the id the mount path with a trailing slash, scope and start_url relative,
 // standalone display, the app's own colors and three icons whose files exist with the
 // declared PNG dimensions; the entry document linking the manifest, the theme color and
-// the touch icon under the app's base href; and the app config providing the service
-// worker (off in dev mode, registering when stable or after thirty seconds) and the
-// library's update notice beside it. Needs no emulator.
+// the touch icon under the app's base href; and the app config calling provideApplication,
+// which provides the service worker (off in dev mode, registering when stable or after
+// thirty seconds) and the library's update notice beside it. Needs no emulator.
 //
 // Demonstrates: webapp.installable, webapp.update-notice.
 func TestBrowserAppsInstallable(t *testing.T) {
@@ -253,10 +253,8 @@ func TestBrowserAppsInstallable(t *testing.T) {
 
 			config := readText(t, filepath.Join(project, "src", "app", "app.config.ts"))
 			for _, want := range []string{
-				"import { provideServiceWorker } from '@angular/service-worker';",
-				"import { provideAppUpdate } from '@impulseframework/resource-angular/ui-app-update';",
-				"provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' }),",
-				"provideAppUpdate(),",
+				"import { provideApplication } from '@impulseframework/resource-angular/application';",
+				"provideApplication({",
 			} {
 				if !strings.Contains(config, want) {
 					t.Errorf("app.config.ts: missing %q", want)

@@ -85,6 +85,19 @@ func TestParseGeneratorProblems(t *testing.T) {
 			options: `generation.WithTypes("pkg/telemetry"), generation.WithTypes("pkg/cms"),`,
 		},
 		{
+			name:    "another program's machine outlet named for an auth's opening",
+			options: `generation.IssuesTokensFor("example.com/acme/pkg/auth/staff", "devices"),`,
+		},
+		{
+			name:    "two of another program's machine outlets named",
+			options: `generation.IssuesTokensFor("example.com/acme/pkg/auth/staff", "devices", "kiosk"),`,
+		},
+		{
+			name:         "a number where an outlet's name goes",
+			options:      `generation.IssuesTokensFor("example.com/acme/pkg/auth/staff", 7),`,
+			wantProblems: []string{`IssuesTokensFor argument 7 is not a literal`},
+		},
+		{
 			name:         "wrong literal kind",
 			options:      `generation.WithConsolidatedHandlers("resources", "yes"),`,
 			wantProblems: []string{`WithConsolidatedHandlers argument "yes" should be a bool literal`},

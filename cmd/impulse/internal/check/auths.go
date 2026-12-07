@@ -152,9 +152,10 @@ func validated(a *app.App, p *app.AuthPackage) bool {
 // skeletonValidationTest is where the skeletons keep the roles validation test.
 const skeletonValidationTest = "pkg/deploy/deploy_test.go"
 
-// ValidationTestFile is where the roles validation test lives: beside the library file
-// that calls CheckPolicy on the engine (the deploy package), named after its package, or
-// the skeletons' file when only a main package does.
+// ValidationTestFile is where the roles validation test lives: beside a library file of
+// the application's that calls CheckPolicy on the engine, named after its package, or the
+// skeletons' file in pkg/deploy, which declares the auths whose roles the library's migrate
+// command checks, when none does or only a main package does.
 func ValidationTestFile(a *app.App) string {
 	for _, c := range a.PolicyChecks {
 		dir := path.Dir(c.File)
@@ -381,11 +382,13 @@ func stringLiteral(value ast.Expr) (string, bool) {
 	return s, true
 }
 
-// The session library's cookie names when a construction leaves them unset.
+// The session library's cookie names when a construction leaves them unset: the trusted
+// device cookie is named after the session cookie (<name>-trusted), auth-trusted where
+// the session cookie is unnamed too.
 const (
-	defaultSessionCookie       = "auth"
-	defaultXSRFCookie          = "XSRF-TOKEN"
-	defaultTrustedDeviceCookie = "auth-trusted"
+	defaultSessionCookie      = "auth"
+	defaultXSRFCookie         = "XSRF-TOKEN"
+	trustedDeviceCookieSuffix = "-trusted"
 )
 
 // cookieCollisions finds two auth packages issuing the same cookie: the session cookie or
@@ -410,7 +413,7 @@ func cookieCollisions(auths []app.Auth) []string {
 			xsrf = defaultXSRFCookie
 		}
 		if trusted == "" {
-			trusted = defaultTrustedDeviceCookie
+			trusted = session + trustedDeviceCookieSuffix
 		}
 		for _, c := range []cookie{{"session", session}, {"xsrf", xsrf}, {"trusted", trusted}} {
 			if !slices.Contains(holders[c], pkg) {

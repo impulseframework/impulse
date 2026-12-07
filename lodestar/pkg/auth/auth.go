@@ -1,5 +1,6 @@
-// Package auth holds what the auths share: the policy signal both permission engines take
-// (PolicySignal, over the live service) and how an auth sends mail (Mail). Each auth is its
+// Package auth holds what the auths share: how an auth sends mail (Mail). The policy signal
+// both permission engines take is the library's (identity.PolicySignal, over the live
+// service), which the configuration builds once and hands to both. Each auth is its
 // own package beneath this one (crew, members), owning its session manager, its permission
 // store, and its roles file. The generated router binds a request to an auth in the session
 // group that authenticated it (resource.BindAuth), and everything that answers for that

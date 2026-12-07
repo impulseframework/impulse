@@ -83,7 +83,7 @@ func freshConsole(ctx context.Context, t *testing.T, s *served) *browser {
 	t.Helper()
 
 	b := newBrowser(t, s, consoleAPI)
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session on a fresh browser: status %d: %s", status, body)
 	}
 
@@ -190,14 +190,14 @@ func TestSignInLive_invitationMakesASector(t *testing.T) {
 	_, token := lastMailTo(t, s, email, "invitation")
 	b := newBrowser(t, s, consoleAPI)
 	openInvitation(ctx, t, b, token)
-	if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": founder, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": founder, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation that makes Dune: status %d: %s", status, body)
 	}
 
 	sectors := signInWatcher(crew.Name, "sectors")
 	watching(ctx, t, s, live.Subscription{Principal: sectors, Resource: "Sectors"})
 
-	b.secondFactor(ctx, founder)
+	b.SecondFactor(ctx, founder, false)
 	dune := sectorNamed(ctx, t, hq, "Dune")
 	if dune == nil {
 		t.Fatal("no sector Dune after its invitation was accepted")
@@ -218,7 +218,7 @@ func TestSignInLive_invitationMakesASector(t *testing.T) {
 	}); differs != "" {
 		t.Errorf("Dune's first change record: %s", differs)
 	}
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/sectors/"+duneID+"/changes", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/sectors/"+duneID+"/changes", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var page changeHistoryPage
 	if err := json.Unmarshal(body, &page); err != nil {
@@ -280,7 +280,7 @@ func TestSignInLive_portalSignIn(t *testing.T) {
 	ctx := t.Context()
 	s := newServed(ctx, t)
 	b := newBrowser(t, s, portalAPI)
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the portal login: status %d: %s", status, body)
 	}
 

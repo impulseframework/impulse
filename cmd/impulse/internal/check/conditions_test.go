@@ -45,6 +45,38 @@ func TestConditions(t *testing.T) {
 	provesGrant(t, staff.Roles(), "Cadet", "List", "Missions", cadetRule)
 }
 `
+	// libraryProven names both conditional grants through the library's helper, as the
+	// harnesses call it.
+	libraryProven = `package integration
+
+import (
+	"testing"
+
+	"example.com/harbor/pkg/auth/staff"
+	"github.com/impulseframework/impulse/access/accesstest"
+)
+
+func TestConditions(t *testing.T) {
+	accesstest.ProvesGrant(t, staff.Roles(), "Auditor", "List", "Clients", "trusted = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")
+}
+`
+	// otherHelper names both conditional grants through a helper of the name in a package
+	// other than the library's, which the check does not count.
+	otherHelper = `package integration
+
+import (
+	"testing"
+
+	"example.com/harbor/pkg/auth/staff"
+	"example.com/harbor/test/accesstest"
+)
+
+func TestConditions(t *testing.T) {
+	accesstest.ProvesGrant(t, staff.Roles(), "Auditor", "List", "Clients", "trusted = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")
+}
+`
 	// pinsPlain names both conditional grants and pins the one unconditional grant with an
 	// empty condition, as a suite that depends on it does.
 	pinsPlain = `package integration
@@ -168,8 +200,8 @@ func TestConditionsProven(t *testing.T) {
 		return files
 	}
 	const (
-		unprovenAuditor = `pkg/auth/staff/roles.json: Auditor List Clients under "trusted = true" is proven by no test case; write one over seeded rows and name the grant in it: provesGrant(t, staff.Roles(), "Auditor", "List", "Clients", "trusted = true")`
-		unprovenCadet   = `pkg/auth/staff/roles.json: Cadet List Missions under "hazard IN (1, 2)" is proven by no test case; write one over seeded rows and name the grant in it: provesGrant(t, staff.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")`
+		unprovenAuditor = `pkg/auth/staff/roles.json: Auditor List Clients under "trusted = true" is proven by no test case; write one over seeded rows and name the grant in it: accesstest.ProvesGrant(t, staff.Roles(), "Auditor", "List", "Clients", "trusted = true")`
+		unprovenCadet   = `pkg/auth/staff/roles.json: Cadet List Missions under "hazard IN (1, 2)" is proven by no test case; write one over seeded rows and name the grant in it: accesstest.ProvesGrant(t, staff.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")`
 	)
 
 	tests := []struct {
@@ -185,11 +217,21 @@ func TestConditionsProven(t *testing.T) {
 			wantDetails: []string{"pkg/auth/staff/roles.json: 2 conditional grant(s) proven"},
 		},
 		{
+			name: "every conditional grant has a naming case through the library's helper", files: with(map[string]string{"test/integration/conditions_test.go": libraryProven}),
+			wantStatus: Pass, wantSummary: "2 conditional grant(s) across 1 role file(s), each proven by a test case",
+			wantDetails: []string{"pkg/auth/staff/roles.json: 2 conditional grant(s) proven"},
+		},
+		{
+			name: "the cases call a helper of the name from another package", files: with(map[string]string{"test/integration/conditions_test.go": otherHelper}),
+			wantStatus: Fail, wantSummary: "2 conditional grant(s) proven by no test case",
+			wantDetails: []string{unprovenAuditor, unprovenCadet},
+		},
+		{
 			name: "the cases name a package whose role file the engine does not take", files: with(map[string]string{"test/integration/conditions_test.go": otherPackage}),
-			wantStatus: Fail, wantSummary: "2 conditional grant(s) proven by no test case; 2 provesGrant call(s) or role file(s) the check cannot read",
+			wantStatus: Fail, wantSummary: "2 conditional grant(s) proven by no test case; 2 accesstest.ProvesGrant call(s) or role file(s) the check cannot read",
 			wantDetails: []string{
-				"test/integration/conditions_test.go:10: provesGrant names the Roles() of example.com/harbor/pkg/auth/crew, which is not an auth package whose role file reaches the permission engine",
-				"test/integration/conditions_test.go:11: provesGrant names the Roles() of example.com/harbor/pkg/auth/crew, which is not an auth package whose role file reaches the permission engine",
+				"test/integration/conditions_test.go:10: accesstest.ProvesGrant names the Roles() of example.com/harbor/pkg/auth/crew, which is not an auth package whose role file reaches the permission engine",
+				"test/integration/conditions_test.go:11: accesstest.ProvesGrant names the Roles() of example.com/harbor/pkg/auth/crew, which is not an auth package whose role file reaches the permission engine",
 				unprovenAuditor,
 				unprovenCadet,
 			},
@@ -209,18 +251,18 @@ func TestConditionsProven(t *testing.T) {
 		},
 		{
 			name: "a call the check cannot read", files: with(map[string]string{"test/integration/conditions_test.go": unreadable}),
-			wantStatus: Fail, wantSummary: "1 conditional grant(s) proven by no test case; 1 provesGrant call(s) or role file(s) the check cannot read",
+			wantStatus: Fail, wantSummary: "1 conditional grant(s) proven by no test case; 1 accesstest.ProvesGrant call(s) or role file(s) the check cannot read",
 			wantDetails: []string{
-				"test/integration/conditions_test.go:12: provesGrant argument condition is not a literal or a constant of the file, so the check cannot read which grant the case proves",
+				"test/integration/conditions_test.go:12: accesstest.ProvesGrant argument condition is not a literal or a constant of the file, so the check cannot read which grant the case proves",
 				unprovenCadet,
 			},
 		},
 		{
 			name: "a call naming a grant the file does not carry", files: with(map[string]string{"test/integration/conditions_test.go": stale}),
-			wantStatus: Fail, wantSummary: "1 conditional grant(s) proven by no test case; 1 provesGrant call(s) or role file(s) the check cannot read",
+			wantStatus: Fail, wantSummary: "1 conditional grant(s) proven by no test case; 1 accesstest.ProvesGrant call(s) or role file(s) the check cannot read",
 			wantDetails: []string{
 				unprovenCadet,
-				`test/integration/conditions_test.go:11: provesGrant names a grant pkg/auth/staff/roles.json does not carry (Cadet List Missions under "hazard IN (1, 2, 3)"); the case fails at test time until the call matches the file`,
+				`test/integration/conditions_test.go:11: accesstest.ProvesGrant names a grant pkg/auth/staff/roles.json does not carry (Cadet List Missions under "hazard IN (1, 2, 3)"); the case fails at test time until the call matches the file`,
 			},
 		},
 		{
@@ -230,10 +272,10 @@ func TestConditionsProven(t *testing.T) {
 		},
 		{
 			name: "a case pins with no condition a grant the file carries under one, and one it does not carry", files: with(map[string]string{"test/integration/conditions_test.go": pinsPlainWrongly}),
-			wantStatus: Fail, wantSummary: "0 conditional grant(s) proven by no test case; 2 provesGrant call(s) or role file(s) the check cannot read",
+			wantStatus: Fail, wantSummary: "0 conditional grant(s) proven by no test case; 2 accesstest.ProvesGrant call(s) or role file(s) the check cannot read",
 			wantDetails: []string{
-				`test/integration/conditions_test.go:12: provesGrant names a grant pkg/auth/staff/roles.json does not carry (Cadet List Missions with no condition); the case fails at test time until the call matches the file`,
-				`test/integration/conditions_test.go:13: provesGrant names a grant pkg/auth/staff/roles.json does not carry (Cadet Read Hangars with no condition); the case fails at test time until the call matches the file`,
+				`test/integration/conditions_test.go:12: accesstest.ProvesGrant names a grant pkg/auth/staff/roles.json does not carry (Cadet List Missions with no condition); the case fails at test time until the call matches the file`,
+				`test/integration/conditions_test.go:13: accesstest.ProvesGrant names a grant pkg/auth/staff/roles.json does not carry (Cadet Read Hangars with no condition); the case fails at test time until the call matches the file`,
 			},
 		},
 		{
@@ -243,7 +285,7 @@ func TestConditionsProven(t *testing.T) {
 		},
 		{
 			name: "the role file is missing", files: without(with(nil), "pkg/auth/staff/roles.json"),
-			wantStatus: Fail, wantSummary: "0 conditional grant(s) proven by no test case; 1 provesGrant call(s) or role file(s) the check cannot read",
+			wantStatus: Fail, wantSummary: "0 conditional grant(s) proven by no test case; 1 accesstest.ProvesGrant call(s) or role file(s) the check cannot read",
 			wantDetails: []string{"pkg/auth/staff/roles.json: cannot be read: no such file or directory"},
 		},
 		{

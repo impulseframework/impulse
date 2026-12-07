@@ -40,7 +40,7 @@ func TestPortal_theDirectoryDecidesWhoIsASuperAdministrator(t *testing.T) {
 	signsIn := func(user string, groups ...string) {
 		t.Helper()
 		b := newBrowser(t, s, portalAPI)
-		if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the login of %s: status %d: %s", user, status, body)
 		}
 		if status, location := b.loginPortal(ctx, user, groups...); status != http.StatusFound || location != portalPage {
@@ -49,7 +49,7 @@ func TestPortal_theDirectoryDecidesWhoIsASuperAdministrator(t *testing.T) {
 		if sess := b.session(ctx); sess["authenticated"] != true || sess["username"] != user {
 			t.Fatalf("the session after the portal login of %s in %v = %v, want the person signed in, held for nothing", user, groups, sess)
 		}
-		if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user-domains", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user-domains", nil); status != http.StatusOK {
 			t.Errorf("GET user-domains as %s, signed in in %v: status %d, want 200: %s", user, groups, status, body)
 		}
 	}

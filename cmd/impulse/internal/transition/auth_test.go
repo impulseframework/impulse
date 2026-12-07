@@ -2,10 +2,12 @@ package transition
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +16,6 @@ import (
 
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 
-	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
@@ -35,6 +36,36 @@ func staffPackage(t *testing.T, file string) string {
 	}
 
 	return string(data)
+}
+
+// leavesNew holds the auth file a command changed to the base's New, word for word: the
+// auth opens through its generated opening, which the regeneration writes from the
+// generate program's declarations, so no command edits New.
+func leavesNew(t *testing.T, src string) {
+	t.Helper()
+
+	if got, want := funcSource(t, src, "New"), funcSource(t, staffPackage(t, "staff.go"), "New"); got != want {
+		t.Errorf("New changed; want the base's, which no command edits:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// funcSource is the source of the file's top-level function of that name, read on its
+// syntax tree, empty where it declares none.
+func funcSource(t *testing.T, src, name string) string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "auth.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parser.ParseFile() error = %v", err)
+	}
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name {
+			return src[fset.Position(fn.Pos()).Offset:fset.Position(fn.End()).Offset]
+		}
+	}
+
+	return ""
 }
 
 // authConfig is a data level constructing the staff auth.
@@ -502,9 +533,9 @@ func TestAuthApply(t *testing.T) {
 		invited    = "pkg/auth/partners/foothold.go: the first administrator the migrate command invites while nobody of the auth holds the Super Administrator role, by an invitation mailed to the address the placement names (APP_PARTNERS_ADMINISTRATOR) that gives the Super Administrator role and the first administrator's roles; no account and no password are made ahead of the person, who signs in from the link by a method of the auth. Author AdministratorRoles (the roles whose holder can give a role back) and FirstAdministratorRoles (what the invitation gives) with the role file"
 		notInvited = "pkg/auth/partners/foothold.go: AdministratorRoles, the roles whose holder can give a role back, to author with the role file. The deployment invites no first administrator for the partners auth: the application generates no management of the auth's people, so nothing would give an accepted invitation its roles. impulse check refuses the auth as it stands (first-administrator), since nobody can be invited as its first administrator and an account seeded by hand is refused too: have the program generate the management (generation.GenerateIdentity), build the auth's identity client from it in New, and invite the first administrator as the tool writes foothold.go for such an auth"
 	)
-	const handed = "pkg/config/data.go: DataConfiguration keeps no environment struct (a field env *T) to read the address into, so nothing that invites the partners auth's first administrator was written outside its package, and no release invites one. Read the address on the data level (APP_PARTNERS_ADMINISTRATOR, a setting with no secret tag, behind a PartnersAdministrator() accessor), name the auth in the deployment package's AdministratorAuths and administratorOf, and have the migrate command call deploy.InviteAdministrators after its role check and deploy.ReinviteAdministrator from a -reinvite-administrator flag, as impulse new writes them for the auth an application starts with"
+	const handed = "pkg/config/data.go: DataConfiguration keeps no environment struct (a field env *T) to read the address into, so nothing that invites the partners auth's first administrator was written outside its package, and no release invites one. Read the address on the data level (APP_PARTNERS_ADMINISTRATOR, a setting with no secret tag, behind a PartnersAdministrator() accessor) and name the auth with its Administrator in the Auths of pkg/deploy's Command, as impulse new writes them for the auth an application starts with"
 	const packageDid = "pkg/auth/partners: the partners auth package (foothold.go, partners.go, password.go), rendered from the skeleton's auth source: the Auth session over tables prefixed Partners, the partners permission store, and the methods password, each in its own file"
-	const migrationsDid = "schema/migrations: 000005_PartnersAccess, 000006_PartnersSessionUsers, 000007_PartnersSessions, the partners auth's tables: the access tables copied from the staff auth's under the Partners prefix, and the Auth session tables (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)"
+	const migrationsDid = "schema/migrations: 000005_PartnersAccess, 000006_PartnersSessionUsers, 000007_PartnersSessions, the partners auth's tables under the Partners prefix: the access tables as the permission store declares them, and the Auth session tables as the session library declares them (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)"
 	const rolesDid = "pkg/auth/partners/roles.json: the partners auth's role file, empty: author its roles when its surfaces are bound"
 	const configDid = "pkg/config/data.go: the partners auth constructed on DataConfiguration beside the staff auth (field, construction, import), its settings in the construction's literal as the staff auth's are (an application composed before the staffSettings method); pkg/config/partners.go: its accessor Partners()"
 	const configSettingsDid = "pkg/config/data.go: the partners auth constructed on DataConfiguration beside the staff auth (field, construction, import), its settings built by dataConfig.partnersSettings, copied from staffSettings; pkg/config/partners.go: its accessor Partners()"
@@ -554,7 +585,7 @@ func TestAuthApply(t *testing.T) {
 					t.Errorf("pkg/auth/partners/roles.json = %q, want %q: the new auth's empty file, carrying its name", got, want)
 				}
 				pkg := read(t, a, "pkg/auth/partners/partners.go")
-				for _, want := range []string{"package partners", `Name = "partners"`, `TablePrefix = "Partners"`, "session.NewAuth[session.NoCustomData, session.NoCustomData](", `sessionsTable       = "PartnersSessions"`, "handlers.password = registerPassword(authSession)"} {
+				for _, want := range []string{"package partners", `Name = "partners"`, `TablePrefix = "Partners"`, "session.NewAuth[session.NoCustomData, session.NoCustomData](", "\t\tsession.WithTablePrefix(TablePrefix),\n", "\thandlers := &Handlers{Session: authSession}\n\tregisterPassword(authSession)\n"} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("partners.go lacks %q", want)
 					}
@@ -562,7 +593,7 @@ func TestAuthApply(t *testing.T) {
 				if strings.Contains(pkg, "staff") || strings.Contains(pkg, "Staff") {
 					t.Error("partners.go still mentions staff")
 				}
-				if got := read(t, a, "pkg/auth/partners/password.go"); !strings.Contains(got, "func registerPassword(authSession *Session) *session.PasswordMethod") {
+				if got := read(t, a, "pkg/auth/partners/password.go"); !strings.Contains(got, "func registerPassword(authSession *Session) {\n\tsession.PasswordSignIn(authSession)\n}") {
 					t.Errorf("password.go = %q", got)
 				}
 				if diff := cmp.Diff(wantConfig, read(t, a, "pkg/config/data.go")); diff != "" {
@@ -588,7 +619,7 @@ func TestAuthApply(t *testing.T) {
 			name:    "a migration of the application's own beside staff is not copied",
 			auth:    Auth{Name: "partners", Outlet: "default"},
 			extra:   map[string]string{"schema/migrations/000005_StaffNotes.up.sql": "CREATE TABLE StaffNotes (\n  Id STRING(36) NOT NULL,\n) PRIMARY KEY (Id);\n\nCREATE TABLE StaffingRoles (\n  Role STRING(128) NOT NULL,\n) PRIMARY KEY (Role);\n"},
-			wantDid: []string{"schema/migrations: 000006_PartnersAccess, 000007_PartnersSessionUsers, 000008_PartnersSessions, the partners auth's tables: the access tables copied from the staff auth's under the Partners prefix, and the Auth session tables (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)"},
+			wantDid: []string{"schema/migrations: 000006_PartnersAccess, 000007_PartnersSessionUsers, 000008_PartnersSessions, the partners auth's tables under the Partners prefix: the access tables as the permission store declares them, and the Auth session tables as the session library declares them (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)"},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				entries, err := os.ReadDir(a.Abs("schema/migrations"))
@@ -686,13 +717,13 @@ func TestAuthApply(t *testing.T) {
 		{
 			name: "a password auth serving a tenanted site sets the sign-in rule over the record's declaration",
 			auth: Auth{Name: "partners", Outlet: "default"},
-			// The program generates each auth's management, so the auth builds its identity
-			// client in New and sets the hooks a sign-in gives roles through from it. The
-			// site has tenant directories, so the auth carries the directory reader and sets
-			// the directory admission.
+			// The program generates each auth's management, so the auth opens through its
+			// generated opening, which builds its identity client and sets the hooks a sign-in
+			// gives roles through from it. The site has tenant directories, so the opening
+			// sets the directory admission over the directory reader the settings carry.
 			extra: map[string]string{"pkg/config/data.go": declaredConfig, "pkg/resources/tenants.go": tenantRecord, "pkg/resources/tenant_directories.go": tenantDirectoriesRecord, programFile: strings.Replace(authRouterProgram, "\t\tgeneration.GenerateRouter(),\n", "\t\tgeneration.GenerateRouter(),\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1)},
 			wantDid: []string{
-				packageDid + ", and the sign-in rule over the Tenant record's declaration (signin.TenantPolicy through the reader its settings carry, app.NewTenantDeclarationReader), admitting a person who holds no tenant yet (signin.AdmitWithoutTenant), since a person who signs up through a method an administrator opened creates their own, and the directory admission over the record's directory rows (session.Auth.SetDirectoryAdmission through the directory reader its settings carry, app.NewTenantDirectoryReader: a stranger from a declared directory gets the row's default seat or is refused by invitation only), and what makes a tenant from an accepted invitation (TenantMaker in its settings, app.NewTenantMaker, which New refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person)",
+				packageDid + ", and the sign-in rule over the Tenant record's declaration (signin.TenantPolicy through the reader its settings carry, app.NewTenantDeclarationReader), admitting a person who holds no tenant yet (signin.AdmitWithoutTenant), since a person who signs up through a method an administrator opened creates their own, and the directory admission over the record's directory rows (session.Auth.SetDirectoryAdmission through the directory reader its settings carry, app.NewTenantDirectoryReader: a stranger from a declared directory gets the row's default seat or is refused by invitation only), and what makes a tenant from an accepted invitation (TenantMaker in its settings, app.NewTenantMaker, which the opening refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person); New opens the auth through its generated opening (partnersidentity.Open), which the regeneration writes from the program's declarations and which sets the rule and the hooks",
 				migrationsDid, rolesDid, configDid, "ran go generate ./...",
 			},
 			// The default outlet serves the tenant record, so a tenant is made through the
@@ -703,35 +734,26 @@ func TestAuthApply(t *testing.T) {
 			},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
+				// The facts are the generated opening's, which the regeneration writes from the
+				// program's declarations: New hands it the settings, which carry the readers and
+				// the maker.
 				pkg := read(t, a, "pkg/auth/partners/partners.go")
 				for _, want := range []string{
 					"\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
 					"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
 					"\tTenantMaker identity.TenantMaker\n}",
-					"\tif settings.TenantMaker == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the Tenant record (app.NewTenantMaker), which the data level hands in\")\n\t}\n\tstore, err := spannerstore.New(",
-					"\tif settings.TenantDeclarations == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantDeclarations is nil: the sign-in rule reads what each tenant declares about who may enter it through the generated reader (app.NewTenantDeclarationReader), which the data level hands in\")\n\t}\n",
-					"\tif settings.TenantDirectories == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantDirectories is nil: the directory admission reads what the tenants declare about one directory, its default seat included, through the generated reader (app.NewTenantDirectoryReader), which the data level hands in\")\n\t}\n\tif settings.TenantMaker == nil {",
-					"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))\n" + passwordDisabledCheck + "\n\t// The auth's identity client (pkg/identity, generated)",
-					"\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n\t\tsession.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},\n\t\tsession.WithSessionTableName(sessionsTable),\n",
-					"\t_, tenantAdministrators := AdministratorRoles()\n\taccessClient, err := access.New(store, settings.Collection,\n\t\taccess.WithDefaultRoles(Roles(), Name),\n",
-					"\t\taccess.WithSuperAdministratorMethods(partnersidentity.SuperAdministratorMethods()...),\n",
-					"\t\t// its directory has a problem; the sign-in rule and each request ask the engine.\n\t\taccess.WithTenantAdministratorRoles(tenantAdministrators...),\n\t)",
-					"\tidentityClient, err := partnersidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators))\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"partnersidentity.NewClient()\")\n\t}\n\n\t// A role, a place in a group and a group's role may each be given for a period",
-					// What a sign-in clears is set before what a sign-in gives: the identity
-					// client's hook for a sign-in that stands, over the application's database.
-					"\tauthSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))\n\n\t// A person's own tenants, on their account page",
-					"\tauthSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))\n\n\t// The directory admission",
-					"\tauthSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n\n\t// An accepted invitation gives its roles",
-					"\tauthSession.SetInvitationAccepted(identityClient.InvitationAccepted())\n",
-					// The hook that gives a person who signs up their place: here they create a
-					// tenant of their own, so the comment says an open method names no role.
-					"\t// Here a person who signs up holds no role of the whole application: they create a\n\t// Tenant of their own, and an open method names no default role.\n\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil\n",
+					"\topened, err := partnersidentity.Open(ctx, db, &partnersidentity.Opening{\n",
+					"\t\tTenantDeclarations: settings.TenantDeclarations,\n\t\tTenantDirectories:  settings.TenantDirectories,\n\t\tTenantMaker:        settings.TenantMaker,\n",
+					"\t\tEngine:             engineOptions(),\n\t\tClient:             clientOptions(),\n",
 					"func (a *Auth) Identity() *partnersidentity.Client {\n\treturn a.identity\n}\n",
 					"\t\"github.com/impulseframework/impulse/session/signin\"\n",
 				} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("partners.go lacks %q:\n%s", want, pkg)
 					}
+				}
+				if foothold := read(t, a, "pkg/auth/partners/foothold.go"); !strings.Contains(foothold, "\treturn []access.Option{access.WithTenantAdministratorRoles(tenantAdministrators...)}\n") || !strings.Contains(foothold, "\treturn []identity.Option{identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators)}\n") {
+					t.Errorf("foothold.go answers no engine and client options:\n%s", foothold)
 				}
 				if got := read(t, a, "pkg/config/data.go"); !strings.Contains(got, "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader()})\n") {
 					t.Errorf("data.go = %q", got)
@@ -745,7 +767,7 @@ func TestAuthApply(t *testing.T) {
 			// application is one of the invite-only shapes, whatever methods its auths have.
 			extra: map[string]string{"pkg/config/data.go": declaredConfig, "pkg/resources/tenants.go": tenantRecord, programFile: strings.Replace(authRouterProgram, "\t\tgeneration.GenerateRouter(),\n", "\t\tgeneration.GenerateRouter(),\n\t\tgeneration.GenerateIdentity(\"pkg/identity\"),\n", 1)},
 			wantDid: []string{
-				packageDid + ", and the sign-in rule over the Tenant record's declaration (signin.TenantPolicy through the reader its settings carry, app.NewTenantDeclarationReader), admitting a person who holds no tenant yet (signin.AdmitWithoutTenant), since a person who signs up through a method an administrator opened creates their own, and what makes a tenant from an accepted invitation (TenantMaker in its settings, app.NewTenantMaker, which New refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person)",
+				packageDid + ", and the sign-in rule over the Tenant record's declaration (signin.TenantPolicy through the reader its settings carry, app.NewTenantDeclarationReader), admitting a person who holds no tenant yet (signin.AdmitWithoutTenant), since a person who signs up through a method an administrator opened creates their own, and what makes a tenant from an accepted invitation (TenantMaker in its settings, app.NewTenantMaker, which the opening refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person); New opens the auth through its generated opening (partnersidentity.Open), which the regeneration writes from the program's declarations and which sets the rule and the hooks",
 				migrationsDid, rolesDid, configDid, "ran go generate ./...",
 			},
 			wantSkipped: []string{
@@ -758,20 +780,15 @@ func TestAuthApply(t *testing.T) {
 					"\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
 					"\t// (app.NewTenantDeclarationReader), which reads whether each tenant is disabled and\n\t// nothing else, since the application has no tenant directories. Required; New\n\t// refuses nil.\n",
 					"\tTenantMaker identity.TenantMaker\n}",
-					"\tif settings.TenantDeclarations == nil {\n",
-					"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))\n" + passwordDisabledCheck + "\n\t// The auth's identity client (pkg/identity, generated)",
-					"\tidentityClient, err := partnersidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators))\n",
-					// With no directory admission between them, what a sign-in clears is followed
-					// at once by what an accepted invitation gives.
-					"\tauthSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))\n\n\t// A person's own tenants, on their account page",
-					"\tauthSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))\n\n\t// An accepted invitation gives its roles",
-					"\tauthSession.SetInvitationAccepted(identityClient.InvitationAccepted())\n",
+					"\topened, err := partnersidentity.Open(ctx, db, &partnersidentity.Opening{\n",
 				} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("partners.go lacks %q:\n%s", want, pkg)
 					}
 				}
-				for _, unwanted := range []string{"TenantDirectories", "SetDirectoryAdmission", "DirectoryReader", "DirectorySeated"} {
+				// The settings carry a directory reader in every application, empty here, and
+				// the opening sets no admission: nothing of the auth's own names one.
+				for _, unwanted := range []string{"SetDirectoryAdmission", "DirectorySeated"} {
 					if strings.Contains(pkg, unwanted) {
 						t.Errorf("partners.go names %s in an application whose tenants have no directories", unwanted)
 					}
@@ -815,19 +832,21 @@ func TestAuthApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				pkg := read(t, a, "pkg/auth/partners/directory.go")
-				for _, want := range []string{`const DirectoryRegistration = "directory"`, "type DirectorySettings struct", "azure.Tenant(settings.Directory.TenantID)", "signin.DisableRoleSync()", "the method is invite only until an administrator opens it to sign-up", "func (h *Handlers) DirectoryFrontChannelLogout()"} {
+				for _, want := range []string{`const DirectoryRegistration = "directory"`, "type DirectorySettings struct", "azure.Tenant(settings.Directory.TenantID)", "signin.DisableRoleSync()", "the method is invite only until an administrator opens it to sign-up", "func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) {\n"} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("directory.go lacks %q", want)
 					}
 				}
 				main := read(t, a, "pkg/auth/partners/partners.go")
-				for _, want := range []string{"\tdirectory *azure.Method\n", "handlers.directory = registerDirectory(authSession, accessClient, settings)", "\tLoginURL string\n", "\tDirectory DirectorySettings\n"} {
+				for _, want := range []string{"\tregisterDirectory(authSession, accessClient, settings)\n", "\tLoginURL string\n", "\tDirectory DirectorySettings\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("partners.go lacks %q", want)
 					}
 				}
-				if strings.Contains(main, "handlers.directory, err = registerDirectory(") {
-					t.Errorf("partners.go takes an error from registerDirectory, which returns the method alone")
+				for _, unwanted := range []string{"handlers.directory", "*azure.Method", "session/azure"} {
+					if strings.Contains(main, unwanted) {
+						t.Errorf("partners.go holds %q: the method keeps no handle, its handlers read from the Auth by the registration's name", unwanted)
+					}
 				}
 				got := read(t, a, "pkg/config/data.go")
 				for _, want := range []string{
@@ -1237,7 +1256,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	// A provider of the site's own in its application configuration, and a page of the
 	// site's own among its routes: the files are no longer the skeleton's.
 	provider := func(text string) string {
-		return strings.Replace(text, "    provideNativeDateAdapter(),\n", "    provideNativeDateAdapter(),\n    providePortalTheme(),\n", 1)
+		return strings.Replace(text, "\n  ],\n};\n", "\n    providePortalTheme(),\n  ],\n};\n", 1)
 	}
 	page := func(text string) string {
 		return strings.Replace(text, "      { path: '**', redirectTo: 'dashboard' },\n", "      { path: 'orders', loadComponent: () => import('./orders').then((comp) => comp.Orders) },\n      { path: '**', redirectTo: 'dashboard' },\n", 1)
@@ -1279,7 +1298,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 			wantText: map[string][]string{
 				portalProgram:                 {"\t\tgeneration.GenerateHandlers(\"apps/portal/app\"),\n\t\t// The management of the members auth's people is generated into apps/portal/pkg/identity, a tree this\n", "\t\tgeneration.GenerateIdentity(\"apps/portal/pkg/identity\"),\n"},
 				portalConfig:                  {"withXsrfConfiguration({ cookieName: 'members-xsrf' })", "the members auth's (pkg/auth/members, XSRFCookie)"},
-				"pkg/auth/members/members.go": {`"example.com/acme/beacon/apps/portal/pkg/identity/membersidentity"`, "identityClient, err := membersidentity.NewClient("},
+				"pkg/auth/members/members.go": {`"example.com/acme/beacon/apps/portal/pkg/identity/membersidentity"`, "opened, err := membersidentity.Open(ctx, db, &membersidentity.Opening{"},
 				consoleRoutes:                 {staffPages},
 				consoleConfig:                 {"cookieName: 'staff-xsrf'"},
 				// Pages are asked for, not taken out: the menu test stays as it was.
@@ -1753,71 +1772,31 @@ func TestWithoutMaker(t *testing.T) {
 	}
 }
 
-// Test_withStorePrefix holds the copy of an auth's access tables to the permission
-// store's own names: an identifier that is, or begins with, one of the source auth's ten
-// table names has its leading prefix renamed, and nothing else is, not the same word
-// inside a store name, a column, a type or a literal.
-func Test_withStorePrefix(t *testing.T) {
+// TestAuthApply_accessTablesAsTheStoreDeclares adds an auth beside one whose access
+// migration carries a comment an author added: the new auth's access migration is the
+// permission store's statements under its prefix, as the base renders it for an auth of
+// that name, and carries nothing of the first auth's file.
+func TestAuthApply_accessTablesAsTheStoreDeclares(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		source string
-		in     string
-		want   string
-	}{
-		{source: "members", in: "MembersGroupMembers", want: "PartnersGroupMembers"},
-		{source: "members", in: "MembersGroupMembersGroup", want: "PartnersGroupMembersGroup"},
-		{source: "members", in: "MembersGroupMembersByUserId", want: "PartnersGroupMembersByUserId"},
-		{source: "members", in: "REFERENCES MembersGroups (Id)", want: "REFERENCES PartnersGroups (Id)"},
-		{source: "members", in: "MembersDomainUsersByGroupId", want: "PartnersDomainUsersByGroupId"},
-		{source: "user", in: "CREATE TABLE UserUserRoles (\n  UserId STRING(320) NOT NULL,\n", want: "CREATE TABLE PartnersUserRoles (\n  UserId STRING(320) NOT NULL,\n"},
-		{source: "group", in: "GroupGroupRoles GroupGroups GroupId", want: "PartnersGroupRoles PartnersGroups GroupId"},
-		{source: "domain", in: "DomainDomainUsers (DomainId) Kind IN ('domain')", want: "PartnersDomainUsers (DomainId) Kind IN ('domain')"},
-		{source: "role", in: "RoleRoles RoleRoleGrants (Role)", want: "PartnersRoles PartnersRoleGrants (Role)"},
-		{source: "s", in: "CREATE TABLE SRoles (Role STRING(128)) STORING (Role)", want: "CREATE TABLE PartnersRoles (Role STRING(128)) STORING (Role)"},
-		{source: "staff", in: "CREATE TABLE StaffNotes; CREATE TABLE StaffingRoles;", want: "CREATE TABLE StaffNotes; CREATE TABLE StaffingRoles;"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.source+" "+tt.in, func(t *testing.T) {
-			t.Parallel()
+	const comment = "-- The staff's roles are audited every quarter.\n"
+	a := newBase(t, "staff")
+	rewriteOnce(t, a, "schema/migrations/000002_StaffAccess.up.sql", "CREATE TABLE StaffRoles (", comment+"CREATE TABLE StaffRoles (")
+	added(t, withDeskOutlet(t, a), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
 
-			from := names.Pascal(tt.source)
-			tables, err := storeTables(from)
-			if err != nil {
-				t.Fatalf("storeTables(%q) error = %v", from, err)
-			}
-			if got := withStorePrefix(tt.in, tables, from, "Partners"); got != tt.want {
-				t.Errorf("withStorePrefix(%q) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
+	written, err := filepath.Glob(a.Abs("schema/migrations/*_PartnersAccess.up.sql"))
+	if err != nil || len(written) != 1 {
+		t.Fatalf("the migrations named _PartnersAccess written: %v (%v), want one", written, err)
 	}
-}
-
-// Test_storeTables holds the copy's list to the library's: every name of a policy store's
-// tables and indexes begins with one of the ten, so a table the library gains that the
-// copy does not know fails here.
-func Test_storeTables(t *testing.T) {
-	t.Parallel()
-
-	tables, err := storeTables("X")
-	if err != nil {
-		t.Fatalf("storeTables() error = %v", err)
-	}
-	if len(tables) != 10 {
-		t.Errorf("storeTables() = %d names, want 10: %v", len(tables), tables)
-	}
-	lib, err := access.TablesWithPrefix("X", "")
-	if err != nil {
-		t.Fatalf("access.TablesWithPrefix() error = %v", err)
-	}
-	v := reflect.ValueOf(lib)
-	for i := range v.NumField() {
-		if v.Field(i).Kind() != reflect.String {
-			continue
+	stem := strings.TrimSuffix(filepath.Base(written[0]), ".up.sql")
+	want := newBase(t, "partners")
+	for _, suffix := range []string{".up.sql", ".down.sql"} {
+		got := read(t, a, "schema/migrations/"+stem+suffix)
+		if diff := cmp.Diff(read(t, want, "schema/migrations/000002_PartnersAccess"+suffix), got); diff != "" {
+			t.Errorf("%s%s mismatch (-want +got):\n%s", stem, suffix, diff)
 		}
-		name := v.Field(i).String()
-		if !slices.ContainsFunc(tables, func(table string) bool { return strings.HasPrefix(name, table) }) {
-			t.Errorf("access.Tables.%s = %q begins with none of storeTables() %v", v.Type().Field(i).Name, name, tables)
+		if strings.Contains(got, "audited") {
+			t.Errorf("%s%s carries the first auth's comment", stem, suffix)
 		}
 	}
 }

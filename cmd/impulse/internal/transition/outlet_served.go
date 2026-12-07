@@ -356,6 +356,63 @@ func (o Outlet) documentDist(a *app.App, dist string, ch *Change) error {
 	return nil
 }
 
+// answerNoDist writes the accessor into the configurer's file, answering no directory: on
+// one line after the configurer's last accessor that answers a bundle's directory
+// with none on one line, and at the end of the file, with a doc comment, where it has none.
+// The file is read and edited on its syntax tree.
+func answerNoDist(h harness, src []byte, accessor string) ([]byte, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, h.file, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrapf(err, "parser.ParseFile(): %s", h.file)
+	}
+	at, text := -1, "\n\nfunc ("+h.receiver+") "+accessor+"() string { return \"\" }"
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && answersNoDirectory(fset, fd, h.typeName) {
+			at = fset.Position(fd.End()).Offset
+		}
+	}
+	if at < 0 {
+		at = fset.Position(f.FileEnd).Offset
+		text = "\n\n// " + accessor + " is empty: no suite serves a built bundle.\nfunc (" + h.receiver + ") " + accessor + "() string {\n\treturn \"\"\n}\n"
+	}
+	var b bytes.Buffer
+	b.Write(src[:at])
+	b.WriteString(text)
+	b.Write(src[at:])
+	out, err := format.Source(b.Bytes())
+	if err != nil {
+		return nil, errors.Wrapf(err, "format.Source(): %s after the edit", h.file)
+	}
+
+	return out, nil
+}
+
+// answersNoDirectory reports a method of the configurer that answers a bundle's directory
+// with none, written on one line: func (c config) ConsoleDist() string { return "" }.
+func answersNoDirectory(fset *token.FileSet, fd *ast.FuncDecl, typeName string) bool {
+	if fd.Recv == nil || len(fd.Recv.List) != 1 || receiverTypeName(fd.Recv.List[0].Type) != typeName {
+		return false
+	}
+	if !strings.HasSuffix(fd.Name.Name, "Dist") || fd.Name.Name == "Dist" || fd.Type.Params.NumFields() != 0 || fd.Body == nil || len(fd.Body.List) != 1 {
+		return false
+	}
+	results := fd.Type.Results
+	if results == nil || len(results.List) != 1 || len(results.List[0].Names) != 0 {
+		return false
+	}
+	if id, ok := results.List[0].Type.(*ast.Ident); !ok || id.Name != "string" {
+		return false
+	}
+	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return false
+	}
+	lit, ok := ret.Results[0].(*ast.BasicLit)
+
+	return ok && lit.Kind == token.STRING && lit.Value == `""` && fset.Position(fd.Pos()).Line == fset.Position(fd.End()).Line
+}
+
 // answerDistInHarnesses gives every test configurer the accessor the Configurer gained,
 // answering no directory as it answers the console's, since no suite serves a built
 // bundle: beside the configurer's other empty directory where it has one, written as that
@@ -375,15 +432,11 @@ func (o Outlet) answerDistInHarnesses(a *app.App, ch *Change) error {
 		if err != nil {
 			return err
 		}
-		text := string(src)
-		beside := regexp.MustCompile(`(?m)^func \(` + regexp.QuoteMeta(h.receiver) + `\) \w+Dist\(\) string \{ return "" \}\n`)
-		if all := beside.FindAllStringIndex(text, -1); len(all) > 0 {
-			at := all[len(all)-1][1]
-			text = text[:at] + "\nfunc (" + h.receiver + ") " + accessor + "() string { return \"\" }\n" + text[at:]
-		} else {
-			text = strings.TrimRight(text, "\n") + "\n\n// " + accessor + " is empty: no suite serves a built bundle.\nfunc (" + h.receiver + ") " + accessor + "() string {\n\treturn \"\"\n}\n"
+		out, err := answerNoDist(h, src, accessor)
+		if err != nil {
+			return err
 		}
-		if err := os.WriteFile(a.Abs(h.file), []byte(text), mode); err != nil {
+		if err := os.WriteFile(a.Abs(h.file), out, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		edited = append(edited, fmt.Sprintf("%s (%s)", h.file, h.typeName))
@@ -467,44 +520,13 @@ func parameterOfType(rel string, src []byte, funcName, typeName string) (string,
 	return "", nil
 }
 
-// The anchors of an auth file as the tool renders it (authpkg's template), which a
-// machine outlet's registration goes by, as a sign-in method's goes by New's last
-// statement. A file that has lost one is left there, and the brief says what to write.
-var (
-	// tableNamesEndRE ends at the last of the names the auth file's const block gives
-	// the Auth: the trusted devices' table, and the machine outlets declared after it.
-	tableNamesEndRE = regexp.MustCompile(`(?m)^\ttrustedDevicesTable\s*=\s*"[^"\n]*"\n(?:\n(?:\t//.*\n)*\t\w+Outlet\s*=\s*"[^"\n]*"\n)*`)
-	// mailLoginFieldRE matches the setting the device page is declared after.
-	mailLoginFieldRE = regexp.MustCompile(`(?m)^\tMailLoginURL\s+string\n`)
-	// devicePageFieldRE matches the device page among the settings.
-	devicePageFieldRE = regexp.MustCompile(`(?m)^\tDevicePage\s+string\b`)
-	// handlersTypeRE ends after the Handlers struct and the token checks declared on it.
-	handlersTypeRE = regexp.MustCompile(`(?m)^type Handlers struct \{\n(?:[\t ].*\n|\n)*\}\n(?:\n(?://.*\n)*func \(h \*Handlers\) \w+Tokens\(\) \*session\.MachineOutlet \{\n\treturn h\.\w+\n\}\n)*`)
-	// newAuthEndRE ends with the parenthesis closing the Auth's construction, whose
-	// options are written one to a line.
-	newAuthEndRE = regexp.MustCompile(`(?s)session\.NewAuth\[.*?\n\t\)\n`)
-	// registrationsRE ends after the last registration New makes on the Auth, and
-	// captures the Auth's variable.
-	registrationsRE = regexp.MustCompile(`(?m)^\thandlers := &Handlers\{Session: (\w+)\}\n(?:(?:\t//.*\n)*\thandlers\.\w+(?:, err)? = .*\n(?:\tif err != nil \{\n\t\treturn nil, err\n\t\}\n)?)*`)
-)
-
-// The auth file's text for a machine outlet, as authpkg's template renders it: the
-// outlet's name (1) in Pascal case and (2) as the program declares it, and (3) the Auth's
-// variable.
-const (
-	outletNameText     = "\n\t// %[1]sOutlet is a machine outlet whose tokens the auth issues: the generator\n\t// program declares it with Tokens of this package, so the generated router composes\n\t// the auth's token check in front of the outlet's routes, mounts the device flow's\n\t// endpoints under it, and serves the token routes on the auth's session outlet. A\n\t// request there carries a bearer token the auth issued: an application token a person\n\t// issued, or one a command-line client obtained with a person's approval. New\n\t// registers the outlet on the Auth before the first request, as it registers the\n\t// sign-in methods.\n\t%[1]sOutlet = %[2]q\n"
-	devicePageText     = "// DevicePage is the console page where a signed-in person approves a command-line\n// client's request to act as them, which a device authorization tells the client\n// (verification_uri): a path in the application, the mount path of the surface that\n// binds to this auth joined with /device (\"/console/device\"), where the console\n// mounts the library's device approval page.\nDevicePage string"
-	checkMethodText    = "\n// %[1]sTokens returns the %[2]s outlet's token check (router.%[1]sTokens): the\n// machine outlet registered on the Auth under %[1]sOutlet, whose ValidateToken binds\n// each request under the outlet's prefix to the person its bearer token acts for.\nfunc (h *Handlers) %[1]sTokens() *session.MachineOutlet {\n\treturn h.%[2]s\n}\n"
-	registrationText   = "\t// The %[2]s outlet, registered before the first request as the methods are: its\n\t// token check is what the generated router composes in front of the outlet's routes.\n\t// Registration closes with the first use of the Auth, so it happens here rather than\n\t// where the App is built, which a bootstrap or a test harness may reach after\n\t// creating users through the API.\n\thandlers.%[2]s = session.RegisterMachineOutlet(%[3]s, %[1]sOutlet)\n"
-	verificationOption = "\t\tsession.WithDeviceVerificationURL(settings.DevicePage),\n"
-	handlersDocEnd     = "// (in the method's own file).\n"
-	handlersDocChecks  = "// (in the method's own file), and the token check of each machine outlet whose tokens\n// the auth issues.\n"
-)
-
 // issueTokens wires a machine outlet into the application: the auth whose tokens the
-// outlet carries registers it on its Auth and names the device page, every construction
-// of the auth's settings sets that page, the console mounts it, and a new file of the
-// App's package declares the token check the generated Handlers requires.
+// outlet carries registers it on its Auth and passes the device page to it, in its
+// generated opening, from the outlet's Tokens declaration, once go generate has run;
+// every construction of the auth's settings sets that page, the console mounts it, and a
+// new file of the App's package declares the token check the generated Handlers
+// requires. The auth's package is left as it is; an auth that opens itself is told what
+// to write by hand.
 func (o Outlet) issueTokens(a *app.App, site *app.Site, auth *app.OutletAuth, ch *Change) error {
 	pkg, file := authFileAt(a, auth.ImportPath)
 	if file == "" {
@@ -512,8 +534,10 @@ func (o Outlet) issueTokens(a *app.App, site *app.Site, auth *app.OutletAuth, ch
 
 		return nil
 	}
-	if err := o.registerOnAuth(a, file, ch); err != nil {
-		return err
+	if opening := authOpening(a, pkg); opening == "" {
+		ch.skipf("%s: New opens the %s auth itself (it calls no generated opening, <name>identity.Open), so the %s outlet is not registered on it: register it once, before the first request (session.RegisterMachineOutlet over the Auth, under the outlet's name %q), give its Settings a DevicePage and pass it to the Auth's construction (session.WithDeviceVerificationURL), and return the registered outlet from a %sTokens() method of its handlers", file, o.Auth, o.Name, o.Name, o.pascal())
+	} else {
+		ch.didf("%s: the %s auth's package is left as it is: its generated opening (%s.Open) registers the %s outlet on the Auth, passes the auth's DevicePage as the device verification path, and answers the outlet's token check from %sTokens(), from the outlet's Tokens declaration, once go generate has run", file, o.Auth, path.Base(opening), o.Name, o.pascal())
 	}
 	if err := o.nameDevicePage(a, site, pkg, ch); err != nil {
 		return err
@@ -523,6 +547,18 @@ func (o Outlet) issueTokens(a *app.App, site *app.Site, auth *app.OutletAuth, ch
 	}
 
 	return o.declareTokenCheck(a, site, auth, ch)
+}
+
+// authOpening is the import path of the generated identity package whose Open the auth
+// package's New calls, empty for an auth that opens itself.
+func authOpening(a *app.App, pkg *app.AuthPackage) string {
+	for j := range a.Auths {
+		if path.Dir(a.Auths[j].File) == pkg.Dir {
+			return a.Auths[j].Opening
+		}
+	}
+
+	return ""
 }
 
 // authFileAt finds the auth package at an import path and the file that constructs its
@@ -543,138 +579,6 @@ func authFileAt(a *app.App, importPath string) (pkg *app.AuthPackage, file strin
 	}
 
 	return nil, ""
-}
-
-// holderFree refuses a machine outlet whose name the auth's Handlers holds something else
-// under: the outlet's token check is held in a field of the outlet's name, beside the
-// sign-in methods' handles, so an outlet named as a method's field is cannot be held.
-func (o Outlet) holderFree(a *app.App, auth *app.OutletAuth) error {
-	_, file := authFileAt(a, auth.ImportPath)
-	if file == "" {
-		return nil
-	}
-	src, _, err := readFile(a, file)
-	if err != nil {
-		return err
-	}
-	if bytes.Contains(src, []byte(") "+o.pascal()+"Tokens() ")) {
-		return nil
-	}
-	with, err := app.AddStructField(file, src, "Handlers", o.Name+" *session.MachineOutlet")
-	switch {
-	case errors.Is(err, app.ErrNoAnchor):
-		// A file without the struct has nothing to clash with: it is the author's, and
-		// the change says what to write in it.
-		return nil
-	case err != nil:
-		return err
-	case !bytes.Equal(with, src):
-		return nil
-	}
-
-	return errors.Newf("outlet name %q: %s holds something else under that name in its Handlers (a sign-in method's handle), where the outlet's token check would be held; name the outlet otherwise", o.Name, file)
-}
-
-// registerOnAuth registers the outlet in the auth file as the tool renders one for an
-// auth that issues a machine outlet's tokens: the outlet's name beside the Auth's table
-// names, the device page among the settings and passed to the Auth's construction, the
-// outlet's handle on Handlers with the method returning it, and the registration in New
-// after the sign-in methods'.
-func (o Outlet) registerOnAuth(a *app.App, rel string, ch *Change) error {
-	src, mode, err := readFile(a, rel)
-	if err != nil {
-		return err
-	}
-	e := &sourceEdit{rel: rel, src: src}
-	if err := o.declareOnAuth(e); err != nil {
-		return err
-	}
-	if err := o.holdOnAuth(e); err != nil {
-		return err
-	}
-	if len(e.gained) > 0 {
-		if err := os.WriteFile(a.Abs(rel), e.src, mode); err != nil {
-			return errors.Wrap(err, "os.WriteFile()")
-		}
-		ch.didf("%s: the %s auth issues the %s outlet's tokens: the file %s", rel, o.Auth, o.Name, joinAnd(e.gained))
-	}
-	e.report(ch)
-
-	return nil
-}
-
-// declareOnAuth gives the auth file what the outlet is declared by: its name beside the
-// Auth's table names, and the device page, a setting New passes to the Auth's
-// construction as the device verification path.
-func (o Outlet) declareOnAuth(e *sourceEdit) error {
-	pascal := o.pascal()
-	if !regexp.MustCompile(`(?m)^\t?(?:const )?` + pascal + `Outlet\s*=`).Match(e.src) {
-		out, err := insertAfter(e.rel, e.src, tableNamesEndRE, 0, fmt.Sprintf(outletNameText, pascal, o.Name))
-		if err := e.gain(out, err, "names the outlet ("+pascal+"Outlet)", fmt.Sprintf("the const block does not end with the Auth's table names as the tool writes them, so the outlet's name is not declared; declare %sOutlet = %q", pascal, o.Name)); err != nil {
-			return err
-		}
-	}
-	if !devicePageFieldRE.Match(e.src) {
-		out, err := insertAfter(e.rel, e.src, mailLoginFieldRE, 0, devicePageText+"\n")
-		if errors.Is(err, app.ErrNoAnchor) {
-			out, err = app.AddStructField(e.rel, e.src, "Settings", devicePageText)
-		}
-		if err := e.gain(out, err, "Settings carries DevicePage", "no Settings struct to carry the device page in; declare DevicePage string on the auth's settings"); err != nil {
-			return err
-		}
-	}
-	if bytes.Contains(e.src, []byte("WithDeviceVerificationURL(")) {
-		return nil
-	}
-	var out []byte
-	err := error(errors.Wrapf(app.ErrNoAnchor, "%s: New takes no settings *Settings", e.rel))
-	if bytes.Contains(e.src, []byte("settings *Settings")) {
-		out, err = insertAfter(e.rel, e.src, newAuthEndRE, len("\t)\n"), verificationOption)
-	}
-
-	return e.gain(out, err, "New passes it as the device verification path (session.WithDeviceVerificationURL)", "the Auth's construction is not written as the tool writes it (session.NewAuth[...] in New(..., settings *Settings), one option to a line), so the device page is not passed to it; add session.WithDeviceVerificationURL(<the settings' DevicePage>) to its options")
-}
-
-// holdOnAuth gives the auth file the registered outlet: the handle on Handlers, the method
-// the App reads it through, and the registration in New after the sign-in methods'.
-func (o Outlet) holdOnAuth(e *sourceEdit) error {
-	pascal := o.pascal()
-	e.src = bytes.Replace(e.src, []byte(handlersDocEnd), []byte(handlersDocChecks), 1)
-	out, err := app.AddStructField(e.rel, e.src, "Handlers", o.Name+" *session.MachineOutlet")
-	if err := e.gain(out, err, "Handlers holds the outlet ("+o.Name+" *session.MachineOutlet)", fmt.Sprintf("no Handlers struct to hold the outlet in; hold the *session.MachineOutlet that session.RegisterMachineOutlet returns and return it from a %sTokens() method", pascal)); err != nil {
-		return err
-	}
-	if !bytes.Contains(e.src, []byte(") "+pascal+"Tokens() ")) {
-		out, err := insertAfter(e.rel, e.src, handlersTypeRE, 0, fmt.Sprintf(checkMethodText, pascal, o.Name))
-		if err := e.gain(out, err, pascal+"Tokens() returns it", fmt.Sprintf("Handlers is not declared as the tool writes it, so %[1]sTokens() is not declared; declare func (h *Handlers) %[1]sTokens() *session.MachineOutlet returning the outlet registered under %[1]sOutlet", pascal)); err != nil {
-			return err
-		}
-	}
-	if bytes.Contains(e.src, []byte(", "+pascal+"Outlet)")) {
-		return nil
-	}
-	out, err = nil, error(errors.Wrapf(app.ErrNoAnchor, "%s: New builds no handlers", e.rel))
-	if m := registrationsRE.FindSubmatch(e.src); m != nil {
-		out, err = insertAfter(e.rel, e.src, registrationsRE, 0, fmt.Sprintf(registrationText, pascal, o.Name, string(m[1])))
-	}
-
-	return e.gain(out, err, "New registers it (session.RegisterMachineOutlet)", fmt.Sprintf("New does not build its handlers as the tool writes it (handlers := &Handlers{Session: <the Auth>} and the sign-in methods' registrations after it), so the outlet is not registered; register it there, before the first request: handlers.%s = session.RegisterMachineOutlet(<the Auth>, %sOutlet)", o.Name, pascal))
-}
-
-// insertAfter puts text in where the first match of the pattern ends, or back bytes
-// before that, and formats the file. A file the pattern does not match has no anchor.
-func insertAfter(rel string, src []byte, re *regexp.Regexp, back int, text string) ([]byte, error) {
-	loc := re.FindIndex(src)
-	if loc == nil {
-		return nil, errors.Wrapf(app.ErrNoAnchor, "%s has nothing matching %s", rel, re)
-	}
-	at := loc[1] - back
-	out, err := format.Source(slices.Concat(src[:at], []byte(text), src[at:]))
-	if err != nil {
-		return nil, errors.Wrapf(err, "format.Source(): %s after the edit", rel)
-	}
-
-	return out, nil
 }
 
 // nameDevicePage sets the device page in every construction of the auth's settings the
@@ -776,7 +680,7 @@ func (o Outlet) declareTokenCheck(a *app.App, site *app.Site, auth *app.OutletAu
 	}
 	router, routerPath := routerQualifier(a, site.Generator, dir)
 	file := &appMethods{imports: routerPath}
-	file.declare(pascal+"()", fmt.Sprintf("\n// %[1]s returns the %[2]s outlet's token check (%[5]s%[1]sTokens): the machine outlet the\n// %[3]s auth registered under its %[1]sOutlet, whose check requires \"Authorization: Bearer\n// <token>\", answers a request without one with the challenge naming the outlet, and binds\n// the request to the person the token acts for, the way the session middleware binds a\n// browser request to its user, so the handlers behind it run the same fail-closed\n// permission checks. A person signed in through the %[3]s auth issues an application token\n// for the outlet, or approves a command-line client's device authorization; the token\n// holds that person's roles. There is no configured key: the application issues every\n// token.\nfunc (a *%[6]s) %[1]s() %[5]s%[1]sTokens {\n\tif a.%[4]s == nil {\n\t\treturn nil\n\t}\n\n\treturn %[7]s\n}\n", pascal, o.Name, o.Auth, holder, router, appType, tokens))
+	file.declare(pascal+"()", fmt.Sprintf("\n// %[1]s returns the %[2]s outlet's token check (%[5]s%[1]sTokens): the machine outlet the\n// %[3]s auth registered under the outlet's name, whose check requires \"Authorization: Bearer\n// <token>\", answers a request without one with the challenge naming the outlet, and binds\n// the request to the person the token acts for, the way the session middleware binds a\n// browser request to its user, so the handlers behind it run the same fail-closed\n// permission checks. A person signed in through the %[3]s auth issues an application token\n// for the outlet, or approves a command-line client's device authorization; the token\n// holds that person's roles. There is no configured key: the application issues every\n// token.\nfunc (a *%[6]s) %[1]s() %[5]s%[1]sTokens {\n\tif a.%[4]s == nil {\n\t\treturn nil\n\t}\n\n\treturn %[7]s\n}\n", pascal, o.Name, o.Auth, holder, router, appType, tokens))
 
 	return o.writeAppMethods(a, &sourceEdit{rel: rel, src: src}, file, ch)
 }

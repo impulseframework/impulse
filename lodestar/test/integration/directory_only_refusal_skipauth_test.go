@@ -100,10 +100,10 @@ func TestDirectoryOnlyRefusal_saysHowThePersonSignedIn(t *testing.T) {
 		t.Parallel()
 
 		bosun := newBrowser(t, s, consoleAPI)
-		if status, body := bosun.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := bosun.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the bosun's login: status %d: %s", status, body)
 		}
-		status, body := bosun.login(ctx, "bosun", personaPassword)
+		status, body := bosun.PasswordLogin(ctx, "bosun", personaPassword)
 		if status != http.StatusUnauthorized {
 			t.Fatalf("the bosun's password sign-in: status %d, want 401: %s", status, body)
 		}
@@ -125,14 +125,14 @@ func TestDirectoryOnlyRefusal_saysHowThePersonSignedIn(t *testing.T) {
 		const drifter = "drifter"
 		openCrewSignUp(ctx, t, hq, crew.SignUpRegistration)
 		first := newBrowser(t, s, consoleAPI)
-		if status, body := first.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := first.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the drifter's sign-up: status %d: %s", status, body)
 		}
 		held := consoleLogin + "?pending=mfa&returnUrl=" + url.QueryEscape(consolePage)
 		if status, location := first.loginConsoleSignUp(ctx, drifter); status != http.StatusFound || location != held {
 			t.Fatalf("the drifter's sign-up with a personal Google account: status %d to %q, want %d to %q", status, location, http.StatusFound, held)
 		}
-		first.secondFactor(ctx, drifter)
+		first.SecondFactor(ctx, drifter, false)
 		if got := first.domains(ctx); len(got) != 0 {
 			t.Fatalf("the drifter's sectors after the sign-up = %v, want none", got)
 		}
@@ -142,12 +142,12 @@ func TestDirectoryOnlyRefusal_saysHowThePersonSignedIn(t *testing.T) {
 
 		// The governor seats the drifter at Bastion alone, which is directory only.
 		seat := jsonBody(t, map[string]string{"userId": crewAccountID(ctx, t, hq, drifter), "role": "SectorCrew", "domain": bastion})
-		if status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), seat); status != http.StatusNoContent {
+		if status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), seat); status != http.StatusNoContent {
 			t.Fatalf("seating the drifter at Bastion: status %d: %s", status, body)
 		}
 
 		again := newBrowser(t, s, consoleAPI)
-		if status, body := again.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := again.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the drifter's next sign-in: status %d: %s", status, body)
 		}
 		status, location := again.loginConsoleSignUp(ctx, drifter)

@@ -42,7 +42,7 @@ func TestResetDevelopmentData(t *testing.T) {
 		SessionTimeout: time.Minute,
 		Collection:     router.Collection(),
 		Directory:      auth.Directory{Connection: "example", HostedDomain: "example.com", GroupPrefix: "crew-"},
-		ChangeSignal:   auth.PolicySignal(live.NewFake()),
+		Signals:        live.NewFake(),
 		// Required by the auth, though this suite signs nobody in, mails nothing,
 		// approves no program and makes no sector.
 		TenantDeclarations: app.NewSectorDeclarationReader(),

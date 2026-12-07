@@ -13,8 +13,8 @@ func TestPortalSite(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	b := newBrowser(t, s, s.portal)
-	b.signIn(ctx, clientUser)
+	b := s.portalOutlet.NewBrowser(t)
+	b.SignInWithPassword(ctx, clientUser, adminPassword)
 
 	tests := []struct {
 		name   string
@@ -29,7 +29,7 @@ func TestPortalSite(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, body := b.do(ctx, http.MethodGet, tt.target, nil)
+			status, body := b.Do(ctx, http.MethodGet, tt.target, nil)
 			if status != tt.want {
 				t.Errorf("GET %s: status %d, want %d: %s", tt.target, status, tt.want, body)
 			}

@@ -22,8 +22,8 @@ import (
 // each resource's row word (every list's create opens in a dialog, with nothing for its
 // config to ask); and the leave-page
 // confirmation, which the library's resourceRoutes attaches to every config-driven list
-// and row route under the FRONTEND_LOGIN_PATH the console provides, so the console adds
-// no guard of its own. No browser spec loads the application's config or measures where a
+// and row route under FRONTEND_LOGIN_PATH (the token's own /login, which the console
+// keeps), so the console adds no guard of its own. No browser spec loads the application's config or measures where a
 // stylesheet puts a thing, and the walkthrough is curl, so the committed sources are the
 // proof the wiring is present; the dialogs are driven by hand in the browser (README,
 // "Running it"). Needs no emulator.
@@ -52,7 +52,6 @@ func TestConsoleCarriesLibrarySurface(t *testing.T) {
 				"{ provide: IDLE_WARNING_DURATION, useValue: environment.idle.warningSeconds }",
 				"{ provide: IDLE_KEEPALIVE_DURATION, useValue: environment.idle.keepAliveSeconds }",
 				"provide: IDLE_LOGOUT_ACTION,",
-				"{ provide: FRONTEND_LOGIN_PATH, useValue: '/login' }",
 			},
 			absent: []string{"IDLE_TIMEOUT_REQUIRE_CONFIRMATION"},
 		},
@@ -238,13 +237,14 @@ func TestConsoleNamesItsRowsInWords(t *testing.T) {
 // TestConsoleHandsTheClientItsHooks pins how both browser applications render the
 // client's judgment, where the library's HTTP interceptor used to judge responses one
 // layer below the client and toast every in-place refusal a second time: each
-// app.config.ts spreads the options provideResourceClient hands its factory (the
-// transport that counts activity, the error hook that returns the browser to the login
-// page on a 401) into the generated createApi and registers no interceptor, HttpClient
-// keeps the XSRF echo and the release header alone (apiVersionInterceptor, the library's
-// one functional interceptor, which judges nothing), no provider after it re-provides
-// ErrorHandler (the BrowserAnimationsModule import that did is the standalone
-// provideAnimationsAsync), each login page composes the library's login component, which
+// app.config.ts hands provideApplication a client factory that spreads the options the
+// library hands it (the transport that counts activity, the error hook that returns the
+// browser to the login page on a 401) into the generated createApi and registers no
+// interceptor, HttpClient keeps the XSRF echo the application hands in and the release
+// header alone (apiVersionInterceptor, the library's one functional interceptor, which
+// judges nothing), no provider after it re-provides ErrorHandler (the BrowserAnimationsModule
+// import that did is the standalone provideAnimationsAsync, in provideApplication), each
+// login page composes the library's login component, which
 // reads AuthService.redirectUrl once and clears it, names no path of its own and posts
 // nothing through HttpClient, and the flight deck reports its refusals in place (the
 // declared 409 answer, the 403 on an edit) so they reach no notice. The committed
@@ -272,15 +272,14 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 		absent []string
 	}{
 		{
-			name: "the console spreads the adapter's options into createApi and registers the release-header interceptor alone",
+			name: "the console spreads the adapter's options into createApi and hands provideApplication its XSRF cookie alone",
 			file: "console/src/app/app.config.ts",
 			want: []string{
-				"provideResourceClient((options) => createApi({ baseUrl: environment.apiUrl, ...options }))",
-				"provideHttpClient(withInterceptors([apiVersionInterceptor]), withXsrfConfiguration({ cookieName: 'crew-xsrf' }))",
-				"{ provide: API_VERSION, useValue: APP_VERSION }",
-				"provideAnimationsAsync(),",
-				"{ provide: FRONTEND_LOGIN_PATH, useValue: '/login' }",
-				"{ provide: BASE_URL, useValue: environment.baseUrl }",
+				"provideApplication({",
+				"client: (options) => createApi({ baseUrl: environment.apiUrl, ...options }),",
+				"httpFeatures: [withXsrfConfiguration({ cookieName: 'crew-xsrf' })],",
+				"version: APP_VERSION,",
+				"baseUrl: environment.baseUrl,",
 			},
 			absent: noInterceptor,
 		},
@@ -288,10 +287,10 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 			name: "the portal the same, over its own cookie",
 			file: "portal/src/app/app.config.ts",
 			want: []string{
-				"provideResourceClient((options) => createApi({ baseUrl: environment.apiUrl, ...options }))",
-				"provideHttpClient(withInterceptors([apiVersionInterceptor]), withXsrfConfiguration({ cookieName: 'members-xsrf' }))",
-				"{ provide: API_VERSION, useValue: APP_VERSION }",
-				"provideAnimationsAsync(),",
+				"provideApplication({",
+				"client: (options) => createApi({ baseUrl: environment.apiUrl, ...options }),",
+				"httpFeatures: [withXsrfConfiguration({ cookieName: 'members-xsrf' })],",
+				"version: APP_VERSION,",
 			},
 			absent: noInterceptor,
 		},
@@ -302,8 +301,6 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 				"import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';",
 				"import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';",
 				"imports: [LoginMethodsComponent, MatCardModule, MatIconModule, ReleaseComponent],",
-				"this.idle.stop();",
-				"this.idle.start();",
 				"void this.router.navigateByUrl(page);",
 			},
 			absent: []string{"HttpClient", "/user/", "user/methods", "redirectUrl", "location.assign", "logout()"},
@@ -324,7 +321,6 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 			want: []string{
 				"import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';",
 				"export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'your company directory' };",
-				"this.idle.stop();",
 				"void this.router.navigateByUrl(page);",
 			},
 			absent: []string{"HttpClient", "/user/", "user/methods", "redirectUrl", "location.assign", "logout()"},
