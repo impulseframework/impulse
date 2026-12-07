@@ -10,6 +10,7 @@ import { provideFrame, tenantGuard, TenantService } from '@impulseframework/reso
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
+import { API_URL } from '@impulseframework/resource-angular/types';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { environment } from '@env';
 import { firstValueFrom } from 'rxjs';
@@ -91,6 +92,9 @@ describe('DashboardComponent', () => {
       providers: [
         provideResourceTesting({ transport, client: (t) => createApi({ baseUrl: environment.apiUrl, transport: t }) }),
         provideFrame({ home: 'dashboard', menus: [] }),
+        // The application's API address, which provideApplication gives the library: the
+        // offer asks its route under it.
+        { provide: API_URL, useValue: environment.apiUrl },
         provideHttpClient(),
         provideHttpClientTesting(),
       ],
@@ -199,6 +203,9 @@ describe('DashboardComponent, opened by its address under a tenant', () => {
           },
         ]),
         provideFrame({ home: 'dashboard', menus: [] }),
+        // The application's API address, which provideApplication gives the library: the
+        // offer asks its route under it.
+        { provide: API_URL, useValue: environment.apiUrl },
         provideHttpClient(),
         provideHttpClientTesting(),
       ],
