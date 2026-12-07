@@ -184,10 +184,10 @@ func newAuthFixtureWith(t *testing.T, ctrl *gomock.Controller, passwordOptions [
 
 // newAuthFixtureWithoutPassword is the fixture with no password method registered: the
 // Auth a registration that synchronizes roles stands alone on (f.password is nil).
-func newAuthFixtureWithoutPassword(t *testing.T, ctrl *gomock.Controller, options ...AuthOption) *authFixture {
+func newAuthFixtureWithoutPassword(t *testing.T, ctrl *gomock.Controller) *authFixture {
 	t.Helper()
 
-	return newAuthFixtureOf(t, ctrl, &mail.Recorder{}, false, nil, options...).withNoMailLinks()
+	return newAuthFixtureOf(t, ctrl, &mail.Recorder{}, false, nil).withNoMailLinks()
 }
 
 // newAuthFixtureOf builds the fixture whose Auth sends its mail through sender: a
