@@ -20,6 +20,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // Outlet adds a router outlet to a flat application: a second URL space on the same
@@ -672,36 +673,67 @@ func (o Outlet) registerProcess(a *app.App, from string, ch *Change) {
 
 		return
 	}
-	var out strings.Builder
+	procfile := lines.ReadProcfile(string(data))
+	script := "start:" + from
 	added := false
-	for line := range strings.Lines(string(data)) {
-		out.WriteString(line)
-		trimmed := strings.TrimSpace(line)
-		if added || strings.HasPrefix(trimmed, "#") || !strings.Contains(trimmed, "start:"+from) {
+	for _, entry := range procfile.Entries() {
+		if entry.Name != from || !slices.Contains(lines.CommandWords(entry.Command), script) {
 			continue
 		}
-		name, command, ok := strings.Cut(trimmed, ":")
-		if !ok || strings.TrimSpace(name) != from {
-			continue
-		}
-		process := o.Name + ":" + strings.ReplaceAll(command, "start:"+from, "start:"+o.Name)
-		if !strings.HasSuffix(line, "\n") {
-			out.WriteString("\n")
-		}
-		out.WriteString(process + "\n")
+		procfile.InsertAfter(entry.Index, o.Name, commandWithWord(entry.Command, script, "start:"+o.Name))
 		added = true
+
+		break
 	}
 	if !added {
 		ch.skipf("Procfile: no %s process running start:%s to copy; add a process running the %s dev server", from, from, o.Name)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(out.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
 	}
 	ch.didf("Procfile: added the %s process, a copy of %s running start:%s", o.Name, from, o.Name)
+}
+
+// commandWithWord is a process's command with each of its words that is word written as
+// replacement, where it stands, and every other byte kept. The words are split where
+// lines.CommandWords splits them.
+func commandWithWord(command, word, replacement string) string {
+	var b strings.Builder
+	for i := 0; i < len(command); {
+		if commandSeparator(command[i]) {
+			b.WriteByte(command[i])
+			i++
+
+			continue
+		}
+		end := i
+		for end < len(command) && !commandSeparator(command[end]) {
+			end++
+		}
+		if command[i:end] == word {
+			b.WriteString(replacement)
+		} else {
+			b.WriteString(command[i:end])
+		}
+		i = end
+	}
+
+	return b.String()
+}
+
+// commandSeparator reports whether the byte ends a word of a process's command: a blank, a
+// quote, ";", "&", "|", "(" or ")", as lines.CommandWords reads them.
+func commandSeparator(c byte) bool {
+	switch c {
+	case ' ', '\t', '\'', '"', ';', '&', '|', '(', ')':
+		return true
+	}
+
+	return false
 }
 
 // consoleName is the name the default outlet's browser application takes when no

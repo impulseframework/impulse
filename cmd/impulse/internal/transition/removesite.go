@@ -15,6 +15,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // RemoveSite removes a site from an application in the sites layout: its tree under
@@ -307,30 +308,48 @@ func (r RemoveSite) removeProcesses(a *app.App, siteDir string, ch *Change) {
 
 		return
 	}
-	mention := regexp.MustCompile(`(\./|\bcd )` + regexp.QuoteMeta(siteDir) + `([^A-Za-z0-9_-]|$)`)
-	var out strings.Builder
+	procfile := lines.ReadProcfile(string(data))
+	entries := procfile.Entries()
 	var removed []string
-	for line := range strings.Lines(string(data)) {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") && mention.MatchString(trimmed) {
-			name, _, _ := strings.Cut(trimmed, ":")
-			removed = append(removed, strings.TrimSpace(name))
-
-			continue
+	for _, entry := range entries {
+		if runsSite(entry.Command, siteDir) {
+			removed = append(removed, entry.Name)
 		}
-		out.WriteString(line)
+	}
+	// Taken out from the last, so the lines before keep their places.
+	for i := len(entries) - 1; i >= 0; i-- {
+		if runsSite(entries[i].Command, siteDir) {
+			procfile.Remove(entries[i].Index)
+		}
 	}
 	if len(removed) == 0 {
 		ch.skipf("Procfile: no process runs %s; remove the %s site's processes if they exist under another shape, and the comments that describe them", siteDir, r.Name)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(out.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
 	}
 	ch.didf("Procfile: removed the %s process(es); the comments that describe them are still there", strings.Join(removed, " and "))
+}
+
+// runsSite reports whether a process's command runs the site in the directory: one of its
+// words is ./<directory> or a path under it, or the word after a cd is the directory or a
+// path under it.
+func runsSite(command, siteDir string) bool {
+	words := lines.CommandWords(command)
+	for i, word := range words {
+		if word == "./"+siteDir || strings.HasPrefix(word, "./"+siteDir+"/") {
+			return true
+		}
+		if i > 0 && words[i-1] == "cd" && (word == siteDir || strings.HasPrefix(word, siteDir+"/")) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // noteImports records the Go files, tests included, that still import the site's

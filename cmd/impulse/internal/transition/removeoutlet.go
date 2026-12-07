@@ -18,6 +18,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // RemoveOutlet removes a router outlet: its declaration and, for a session outlet, its
@@ -295,24 +296,26 @@ func (r RemoveOutlet) unregisterProcess(a *app.App, project string, ch *Change) 
 
 		return
 	}
-	var out strings.Builder
+	procfile := lines.ReadProcfile(string(data))
+	entries := procfile.Entries()
 	removed := []string{}
-	for line := range strings.Lines(string(data)) {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "start:"+project) && !strings.Contains(trimmed, "start:"+project+"-") {
-			name, _, _ := strings.Cut(trimmed, ":")
-			removed = append(removed, strings.TrimSpace(name))
-
-			continue
+	for _, entry := range entries {
+		if slices.Contains(lines.CommandWords(entry.Command), "start:"+project) {
+			removed = append(removed, entry.Name)
 		}
-		out.WriteString(line)
+	}
+	// Taken out from the last, so the lines before keep their places.
+	for i := len(entries) - 1; i >= 0; i-- {
+		if slices.Contains(lines.CommandWords(entries[i].Command), "start:"+project) {
+			procfile.Remove(entries[i].Index)
+		}
 	}
 	if len(removed) == 0 {
 		ch.skipf("Procfile: no process runs start:%s; remove the %s outlet's process if one exists under another name, and the comments that describe it", project, r.Name)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(out.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
