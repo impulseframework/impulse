@@ -492,3 +492,101 @@ func run() {
 		})
 	}
 }
+
+func TestRewriteImports(t *testing.T) {
+	t.Parallel()
+
+	const src = `package app
+
+import (
+	cfg "example.com/acme/beacon/pkg/config"
+	. "example.com/acme/beacon/pkg/router"
+	"example.com/acme/beacon/pkg/routerx"
+	"example.com/acme/other/pkg/router"
+)
+
+// The site used to import "example.com/acme/beacon/pkg/router".
+var help = "example.com/acme/beacon/pkg/config"
+`
+	moved := func(importPath string) (string, bool) {
+		for _, dir := range []string{"pkg/config", "pkg/router"} {
+			old := "example.com/acme/beacon/" + dir
+			if importPath == old || strings.HasPrefix(importPath, old+"/") {
+				return "example.com/acme/beacon/apps/console/" + dir + strings.TrimPrefix(importPath, old), true
+			}
+		}
+
+		return "", false
+	}
+	out, changed, err := RewriteImports("app.go", []byte(src), moved)
+	if err != nil {
+		t.Fatalf("RewriteImports() error = %v", err)
+	}
+	want := `package app
+
+import (
+	cfg "example.com/acme/beacon/apps/console/pkg/config"
+	. "example.com/acme/beacon/apps/console/pkg/router"
+	"example.com/acme/beacon/pkg/routerx"
+	"example.com/acme/other/pkg/router"
+)
+
+// The site used to import "example.com/acme/beacon/pkg/router".
+var help = "example.com/acme/beacon/pkg/config"
+`
+	if changed != 2 || string(out) != want {
+		t.Errorf("RewriteImports() = %d,\n%s\nwant 2,\n%s", changed, out, want)
+	}
+}
+
+func TestMoveGeneratorDirs(t *testing.T) {
+	t.Parallel()
+
+	const src = `package main
+
+import "github.com/impulseframework/impulse/generation"
+
+func main() {
+	generation.NewResourceGenerator(ctx, "pkg/resources", "schema/migrations",
+		generation.GenerateHandlers("app"),
+		generation.GenerateHandlerTests("app"),
+		generation.GenerateIdentity("pkg/identity"),
+		generation.GenerateRoutes("pkg/router", "app/api"),
+		generation.GenerateTypescript("web/console/src/app/core/service"),
+		generation.WithVirtualResources("pkg/resources/virtual"),
+		generation.WithComputedResources("pkg/resources/computed"),
+		generation.WithRPC("pkg/rpc"),
+		generation.WithTypes("pkg/types"),
+		generation.WithRouterOutlet("app", "app/api"),
+	)
+}
+`
+	move := func(dir string) (string, bool) {
+		for _, moved := range []string{"app", "pkg", "web"} {
+			if dir == moved || strings.HasPrefix(dir, moved+"/") {
+				return "apps/console/" + dir, true
+			}
+		}
+
+		return "", false
+	}
+	out, moved, err := MoveGeneratorDirs("main.go", []byte(src), move)
+	if err != nil {
+		t.Fatalf("MoveGeneratorDirs() error = %v", err)
+	}
+	want := strings.NewReplacer(
+		`"pkg/resources", "schema`, `"apps/console/pkg/resources", "schema`,
+		`Handlers("app")`, `Handlers("apps/console/app")`,
+		`HandlerTests("app")`, `HandlerTests("apps/console/app")`,
+		`("pkg/identity")`, `("apps/console/pkg/identity")`,
+		`Routes("pkg/router", "app/api")`, `Routes("apps/console/pkg/router", "app/api")`,
+		`("web/console`, `("apps/console/web/console`,
+		`("pkg/resources/virtual")`, `("apps/console/pkg/resources/virtual")`,
+		`("pkg/resources/computed")`, `("apps/console/pkg/resources/computed")`,
+		`("pkg/rpc")`, `("apps/console/pkg/rpc")`,
+		`("pkg/types")`, `("apps/console/pkg/types")`,
+	).Replace(src)
+	if moved != 10 || string(out) != want {
+		t.Errorf("MoveGeneratorDirs() = %d,\n%s\nwant 10,\n%s", moved, out, want)
+	}
+}

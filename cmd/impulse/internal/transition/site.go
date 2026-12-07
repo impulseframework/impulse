@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -263,17 +264,21 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	ch.didf("%s: the %s site, moved from the root: %s%s", base, s.Existing, strings.Join(moved, ", "), mainsNote(mains))
 
 	// Every import of a moved package follows it.
-	rewrites := []rewrite{}
-	for _, dir := range dirs {
-		if dir == webDir {
-			continue
+	movedImport := func(importPath string) (string, bool) {
+		for _, dir := range dirs {
+			old := modulePath + "/" + dir
+			if dir != webDir && (importPath == old || strings.HasPrefix(importPath, old+"/")) {
+				return modulePath + "/" + path.Join(base, dir) + strings.TrimPrefix(importPath, old), true
+			}
 		}
-		rewrites = append(rewrites,
-			rewrite{`"` + modulePath + "/" + dir + `"`, `"` + modulePath + "/" + path.Join(base, dir) + `"`},
-			rewrite{`"` + modulePath + "/" + dir + "/", `"` + modulePath + "/" + path.Join(base, dir) + "/"},
-		)
+
+		return "", false
 	}
-	rewritten, err := rewriteGoFiles(a, rewrites)
+	rewritten, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
+		out, _, err := app.RewriteImports(rel, data, movedImport)
+
+		return out, err
+	})
 	if err != nil {
 		return err
 	}
@@ -343,9 +348,9 @@ func rootMainFiles(a *app.App) ([]string, error) {
 	return files, nil
 }
 
-// rewriteGoFiles applies the textual rewrites to every Go file of the application, and
-// returns how many changed.
-func rewriteGoFiles(a *app.App, rewrites []rewrite) (int, error) {
+// eachGoFile hands every Go file of the application to edit and writes back the ones it
+// changed, returning how many.
+func eachGoFile(a *app.App, edit func(rel string, data []byte) ([]byte, error)) (int, error) {
 	root, err := os.OpenRoot(a.Root)
 	if err != nil {
 		return 0, errors.Wrap(err, "os.OpenRoot()")
@@ -371,23 +376,18 @@ func rewriteGoFiles(a *app.App, rewrites []rewrite) (int, error) {
 		if err != nil {
 			return errors.Wrap(err, "os.Root.ReadFile()")
 		}
-		text := string(data)
-		edited := text
-		for _, r := range rewrites {
-			edited = strings.ReplaceAll(edited, r.old, r.new)
+		edited, err := edit(p, data)
+		if err != nil {
+			return err
 		}
-		if edited == text {
+		if bytes.Equal(edited, data) {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return errors.Wrap(err, "fs.DirEntry.Info()")
 		}
-		formatted, err := formatRewritten(p, edited)
-		if err != nil {
-			return err
-		}
-		if err := root.WriteFile(name, formatted, info.Mode()); err != nil {
+		if err := root.WriteFile(name, edited, info.Mode()); err != nil {
 			return errors.Wrap(err, "os.Root.WriteFile()")
 		}
 		changed++
@@ -399,6 +399,110 @@ func rewriteGoFiles(a *app.App, rewrites []rewrite) (int, error) {
 	}
 
 	return changed, nil
+}
+
+// consoleDistTags are the tags of the file's struct fields whose env tag is the console's
+// bundle variable with the base's default.
+func consoleDistTags(rel string, src []byte) []*ast.BasicLit {
+	file, err := parser.ParseFile(token.NewFileSet(), rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	var tags []*ast.BasicLit
+	ast.Inspect(file, func(n ast.Node) bool {
+		field, ok := n.(*ast.Field)
+		if !ok || field.Tag == nil {
+			return true
+		}
+		if tag, err := strconv.Unquote(field.Tag.Value); err == nil && reflect.StructTag(tag).Get("env") == consoleDistTag {
+			tags = append(tags, field.Tag)
+		}
+
+		return true
+	})
+
+	return tags
+}
+
+// renamedDist is the file with the console's bundle field tagged per site and every
+// identifier of the console's bundle name renamed the site's, and whether a comment still
+// spells the old name. A file that does not parse comes back as it is.
+func renamedDist(rel string, src []byte) (out []byte, commented bool) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return src, false
+	}
+	type span struct {
+		start, end int
+		text       string
+	}
+	var spans []span
+	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	tags := consoleDistTags(rel, src)
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			if to, ok := siteDistNames[n.Name]; ok {
+				spans = append(spans, span{off(n.Pos()), off(n.End()), to})
+			}
+		case *ast.BasicLit:
+			for _, tag := range tags {
+				if off(n.Pos()) == off(tag.Pos()) {
+					spans = append(spans, span{off(n.Pos()), off(n.End()), siteDistTag})
+				}
+			}
+		}
+
+		return true
+	})
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			if commentNames(c.Text, "ConsoleDist") || commentNames(c.Text, "consoleDist") {
+				commented = true
+			}
+		}
+	}
+	if len(spans) == 0 {
+		return src, commented
+	}
+	slices.SortFunc(spans, func(x, y span) int { return x.start - y.start })
+	var b bytes.Buffer
+	at := 0
+	for _, s := range spans {
+		b.Write(src[at:s.start])
+		b.WriteString(s.text)
+		at = s.end
+	}
+	b.Write(src[at:])
+	formatted, err := formatRewritten(rel, b.String())
+	if err != nil {
+		return src, commented
+	}
+
+	return formatted, commented
+}
+
+// commentNames reports whether a comment holds the name as a word of its own: no letter,
+// digit or "_" on either side of it.
+func commentNames(text, name string) bool {
+	for from := 0; ; {
+		at := strings.Index(text[from:], name)
+		if at < 0 {
+			return false
+		}
+		at += from
+		end := at + len(name)
+		if (at == 0 || !wordChar(text[at-1])) && (end == len(text) || !wordChar(text[end])) {
+			return true
+		}
+		from = at + 1
+	}
+}
+
+// wordChar reports whether the byte is a letter, a digit or "_".
+func wordChar(c byte) bool {
+	return c == '_' || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
 }
 
 // formatRewritten formats a Go file whose import paths were rewritten textually, so it
@@ -473,12 +577,15 @@ func (s Site) moveGenerator(a *app.App, g *app.Generator, base string, dirs []st
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	for _, dir := range dirs {
-		text = strings.ReplaceAll(text, `"`+dir+`"`, `"`+path.Join(base, dir)+`"`)
-		text = strings.ReplaceAll(text, `"`+dir+`/`, `"`+path.Join(base, dir)+`/`)
-	}
-	formatted, err := formatRewritten(file, text)
+	formatted, _, err := app.MoveGeneratorDirs(file, data, func(dir string) (string, bool) {
+		for _, moved := range dirs {
+			if dir == moved || strings.HasPrefix(dir, moved+"/") {
+				return path.Join(base, dir), true
+			}
+		}
+
+		return "", false
+	})
 	if err != nil {
 		return err
 	}
@@ -489,45 +596,105 @@ func (s Site) moveGenerator(a *app.App, g *app.Generator, base string, dirs []st
 
 	// The directive follows the directory.
 	if oldDir != newDir {
-		for _, d := range a.GoGenerate {
-			if !strings.Contains(d.Command, path.Base(oldDir)) {
-				continue
-			}
-			src, mode, err := readFile(a, d.File)
-			if err != nil {
-				return err
-			}
-			edited := strings.ReplaceAll(string(src), "./"+path.Base(oldDir), "./"+path.Base(newDir))
-			if err := os.WriteFile(a.Abs(d.File), []byte(edited), mode); err != nil {
-				return errors.Wrap(err, "os.WriteFile()")
-			}
-			ch.didf("%s: runs ./%s", d.File, path.Base(newDir))
-		}
+		return moveDirectives(a, "./"+path.Base(oldDir), "./"+path.Base(newDir), ch)
 	}
 
 	return nil
+}
+
+// moveDirectives points the go:generate directives the scanner found running the old
+// directory at the new one: in each file that holds one, on each line that is a
+// go:generate directive, the word that is the old directory, between blanks, is the new
+// one. A line that is no directive is not read.
+func moveDirectives(a *app.App, old, moved string, ch *Change) error {
+	done := map[string]bool{}
+	for _, d := range a.GoGenerate {
+		if done[d.File] || !slices.Contains(strings.Fields(d.Command), old) {
+			continue
+		}
+		done[d.File] = true
+		src, mode, err := readFile(a, d.File)
+		if err != nil {
+			return err
+		}
+		lines := strings.SplitAfter(string(src), "\n")
+		for i, line := range lines {
+			if strings.HasPrefix(strings.TrimLeft(line, " \t"), "//go:generate ") {
+				lines[i] = withBlankWord(line, old, moved)
+			}
+		}
+		if err := os.WriteFile(a.Abs(d.File), []byte(strings.Join(lines, "")), mode); err != nil {
+			return errors.Wrap(err, "os.WriteFile()")
+		}
+		ch.didf("%s: runs %s", d.File, moved)
+	}
+
+	return nil
+}
+
+// withBlankWord is the line with each word between blanks that is old written as new.
+func withBlankWord(line, old, replacement string) string {
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		if line[i] == ' ' || line[i] == '\t' || line[i] == '\n' || line[i] == '\r' {
+			b.WriteByte(line[i])
+			i++
+
+			continue
+		}
+		end := i
+		for end < len(line) && line[end] != ' ' && line[end] != '\t' && line[end] != '\n' && line[end] != '\r' {
+			end++
+		}
+		if line[i:end] == old {
+			b.WriteString(replacement)
+		} else {
+			b.WriteString(line[i:end])
+		}
+		i = end
+	}
+
+	return b.String()
 }
 
 // The site level's bundle variable in the base and in the sites layout. The level is
 // SiteConfiguration in both; the base names the console's bundle (APP_CONSOLE_DIST, with a
 // default under web/), and a site names its own (APP_DIST, required), since the level is
 // declared once and every site's process supplies its own values.
-var siteDistRewrites = []rewrite{
-	{"ConsoleDist", "Dist"},
-	{"consoleDist", "dist"},
-	{`env:"APP_CONSOLE_DIST,default=web/dist/console"`, `env:"APP_DIST,required"`},
-}
+const (
+	consoleDistTag = "APP_CONSOLE_DIST,default=web/dist/console"
+	siteDistTag    = "`env:\"APP_DIST,required\"`"
+)
 
-// siteDist makes the site level's bundle variable the per-site APP_DIST across the Go files.
+// siteDistNames are the names the bundle's field and its accessor's variable take: the
+// console's, and the site's.
+var siteDistNames = map[string]string{"ConsoleDist": "Dist", "consoleDist": "dist"}
+
+// siteDist makes the site level's bundle variable the per-site APP_DIST across the Go files:
+// the field whose env tag reads APP_CONSOLE_DIST with the base's default takes the per-site
+// tag, and every identifier that is the console's name for the bundle takes the site's. A
+// comment that spells the old name is handed to the agent.
 func (Site) siteDist(a *app.App, ch *Change) {
-	changed, err := rewriteGoFiles(a, siteDistRewrites)
-	if err != nil {
-		ch.skipf("the site level's bundle variable could not be rewritten (%v); make SiteConfiguration read the bundle from APP_DIST, required per site process, in place of APP_CONSOLE_DIST", err)
+	tagged := 0
+	if _, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
+		tagged += len(consoleDistTags(rel, data))
+
+		return data, nil
+	}); err != nil || tagged == 0 {
+		ch.skipf("no field reads APP_CONSOLE_DIST with the default web/dist/console, so the bundle's variable was left as it is; make SiteConfiguration read the bundle from APP_DIST, required per site process, and name the field and its accessor Dist")
 
 		return
 	}
-	if changed == 0 {
-		ch.skipf("no file reads APP_CONSOLE_DIST; make SiteConfiguration read the bundle from APP_DIST, required per site process")
+	changed, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
+		out, commented := renamedDist(rel, data)
+		if commented {
+			ch.hand(rel, "", "a comment still says `ConsoleDist` (or `consoleDist`): the field and its accessor are `Dist` (`dist`) now, read from APP_DIST; reword the comment.")
+		}
+
+		return out, nil
+	})
+	if err != nil {
+		ch.skipf("the site level's bundle variable could not be rewritten (%v); make SiteConfiguration read the bundle from APP_DIST, required per site process, in place of APP_CONSOLE_DIST", err)
 
 		return
 	}
@@ -731,25 +898,36 @@ const resourceImport = "github.com/impulseframework/impulse/resource"
 // collection on. The construction is looked for outside the sites: a site's App reads its
 // own router's collection for its session masks, and that use is the site's.
 func (s Site) union(a *app.App, modulePath, first string, ch *Change) error {
-	rel, data, mode, err := findFileCallingOutside(a, unionAnchor, sitesDir)
+	routerPath := modulePath + "/" + path.Join(sitesDir, first, "pkg/router")
+	rel, data, mode, err := goFileWhere(a, sitesDir, func(rel string, data []byte) (bool, error) {
+		return len(routerCollectionCalls(rel, data, routerPath).calls) > 0, nil
+	})
 	if err != nil {
 		return err
 	}
 	if rel == "" {
+		// Which line to say is read from the text: a file that passes the expression and
+		// imports no router at the moved path.
+		if rel, _, _, err = findFileCallingOutside(a, unionAnchor, sitesDir); err != nil {
+			return err
+		}
+		if rel != "" {
+			ch.skipf("%s: does not import %s, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel, strconv.Quote(routerPath))
+
+			return nil
+		}
 		ch.skipf("no package passes router.Collection() to an auth, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection, as the reference's pkg/config does")
 
 		return nil
 	}
-	text := string(data)
-	firstImport := `"` + modulePath + "/" + path.Join(sitesDir, first, "pkg/router") + `"`
-	if !strings.Contains(text, firstImport) {
-		ch.skipf("%s: does not import %s, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel, firstImport)
+	found := routerCollectionCalls(rel, data, routerPath)
+	if found.functions > 1 {
+		ch.skipf("%s: more than one function reads router.Collection(), so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel)
 
 		return nil
 	}
 	alias := first + "router"
-	text = strings.Replace(text, "\t"+firstImport, "\t"+alias+" "+firstImport, 1)
-	text, ok, err := readCollectionBefore(rel, text, unionAnchor)
+	text, ok, err := readCollectionBefore(rel, data, found, alias)
 	if err != nil {
 		return err
 	}
@@ -758,14 +936,12 @@ func (s Site) union(a *app.App, modulePath, first string, ch *Change) error {
 
 		return nil
 	}
-	var missing []string
 	for _, importPath := range []string{accessImport, errorsImport} {
-		var imported bool
-		if text, imported = ensureImport(text, importPath); !imported {
-			missing = append(missing, strconv.Quote(importPath))
+		if text, err = app.AddImport(rel, text, importPath); err != nil {
+			return err
 		}
 	}
-	text = strings.TrimRight(text, "\n") + fmt.Sprintf(`
+	text = []byte(strings.TrimRight(string(text), "\n") + fmt.Sprintf(`
 
 // Collection is the application's whole permission registry: the union of every site's
 // generated collection. The sites share one policy store, so the permission engine holds
@@ -780,49 +956,97 @@ func Collection() (access.PermissionCollection, error) {
 
 	return collection, nil
 }
-`, alias)
-	formatted, err := format.Source([]byte(text))
+`, alias))
+	formatted, err := format.Source(text)
 	if err != nil {
 		return errors.Wrap(err, "format.Source()")
 	}
 	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	if len(missing) > 0 {
-		ch.skipf("%s: has no import block to add %s to; import them for Collection()", rel, strings.Join(missing, " and "))
-	}
 	ch.didf("%s: the auths take Collection(), access.UnionCollection over every site's router collection (the %s site's to start)", rel, first)
 
 	return nil
 }
 
-// readCollectionBefore rewrites the statement using the anchored expression to read
-// Collection() first: the statement is preceded by the read and its error check at the
-// same indentation, returning the enclosing function's zero results with the error, and
-// the expression becomes the read's result, there and in every later use in the function:
-// the data level hands the expression to each auth it constructs, and each takes the
-// union. ok is false when the function enclosing the expression returns no error to hand
-// Collection()'s to.
-func readCollectionBefore(rel, text, anchor string) (edited string, ok bool, err error) {
-	at := strings.Index(text, anchor)
-	if at < 0 {
-		return text, true, nil
-	}
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, text, parser.SkipObjectResolution)
+// collectionCalls are a file's calls of Collection on the name the file imports a router
+// under, in code: the import's spec, the calls, and how many functions hold one.
+type collectionCalls struct {
+	fset      *token.FileSet
+	file      *ast.File
+	spec      *ast.ImportSpec
+	calls     []*ast.CallExpr
+	functions int
+}
+
+// routerCollectionCalls parses the file and finds its calls of Collection() on the name it
+// imports the router path under; none where it does not import the path or does not parse.
+func routerCollectionCalls(rel string, src []byte, routerPath string) collectionCalls {
+	found := collectionCalls{fset: token.NewFileSet()}
+	file, err := parser.ParseFile(found.fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
-		return "", false, errors.Wrap(err, "parser.ParseFile()")
+		return found
 	}
-	pos := fset.File(f.Pos()).Pos(at)
-	fn, stmt := enclosingStatement(f, pos)
+	found.file = file
+	local := ""
+	for _, spec := range file.Imports {
+		if p, err := strconv.Unquote(spec.Path.Value); err == nil && p == routerPath {
+			found.spec, local = spec, path.Base(p)
+			if spec.Name != nil {
+				local = spec.Name.Name
+			}
+		}
+	}
+	if found.spec == nil {
+		return found
+	}
+	for _, d := range file.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
+		}
+		before := len(found.calls)
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) != 0 {
+				return true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Collection" {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == local {
+					found.calls = append(found.calls, call)
+				}
+			}
+
+			return true
+		})
+		if len(found.calls) > before {
+			found.functions++
+		}
+	}
+
+	return found
+}
+
+// readCollectionBefore rewrites the statement holding the first call of the router's
+// Collection() to read Collection() first: the statement is preceded by the read and its
+// error check at the same indentation, below any comment over it, returning the enclosing
+// function's zero results with the error, and every call of the router's Collection() from
+// that statement to the end of its function becomes the read's result: the data level
+// hands it to each auth it constructs, and each takes the union. The router's import takes
+// the alias. ok is false when the function returns no error to hand Collection()'s to.
+func readCollectionBefore(rel string, src []byte, found collectionCalls, alias string) (edited []byte, ok bool, err error) {
+	fset := found.fset
+	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	fn, stmt := enclosingStatement(found.file, found.calls[0].Pos())
 	if fn == nil || stmt == nil {
-		return text, true, nil
+		return src, true, nil
 	}
 	results := zeroResults(fn.Type.Results)
 	if results == "" {
-		return text, false, nil
+		return src, false, nil
 	}
-	offset := fset.Position(stmt.Pos()).Offset
+	text := string(src)
+	offset := off(stmt.Pos())
 	lineStart := strings.LastIndex(text[:offset], "\n") + 1
 	line := text[lineStart:]
 	indent := line[:len(line)-len(strings.TrimLeft(line, "\t "))]
@@ -830,10 +1054,26 @@ func readCollectionBefore(rel, text, anchor string) (edited string, ok bool, err
 		indent + "if err != nil {\n" +
 		indent + "\treturn " + results + "\n" +
 		indent + "}\n\n"
-	end := fset.Position(fn.End()).Offset
-	rest := strings.ReplaceAll(text[lineStart:end], anchor, "collection")
+	type span struct {
+		start, end int
+		text       string
+	}
+	spans := []span{{off(found.spec.Pos()), off(found.spec.End()), alias + " " + found.spec.Path.Value}, {lineStart, lineStart, read}}
+	for _, call := range found.calls {
+		if call.Pos() >= stmt.Pos() && call.End() <= fn.End() {
+			spans = append(spans, span{off(call.Pos()), off(call.End()), "collection"})
+		}
+	}
+	var b strings.Builder
+	at := 0
+	for _, s := range spans {
+		b.WriteString(text[at:s.start])
+		b.WriteString(s.text)
+		at = s.end
+	}
+	b.WriteString(text[at:])
 
-	return text[:lineStart] + read + rest + text[end:], true, nil
+	return []byte(b.String()), true, nil
 }
 
 // enclosingStatement finds the function declaration and the innermost statement of a
@@ -915,22 +1155,6 @@ func zeroValue(expr ast.Expr) string {
 	default:
 		return nilValue
 	}
-}
-
-// ensureImport adds importPath to the file's first import block when no import of it is
-// there; ok is false when the file has no import block to add to.
-func ensureImport(text, importPath string) (edited string, ok bool) {
-	quoted := fmt.Sprintf("%q", importPath)
-	if strings.Contains(text, quoted) {
-		return text, true
-	}
-	i := strings.Index(text, "import (\n")
-	if i < 0 {
-		return text, false
-	}
-	at := i + len("import (\n")
-
-	return text[:at] + "\t" + quoted + "\n" + text[at:], true
 }
 
 // unionArguments locates the arguments of the access.UnionCollection call in text: the
