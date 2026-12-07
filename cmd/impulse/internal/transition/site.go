@@ -1552,7 +1552,7 @@ func (s Site) copyWorkspace(a *app.App, from, to string, managed bool, ch *Chang
 	// The project takes the site's name: its directory, and its name in the workspace
 	// configuration (not in the sources, where the word may mean something else).
 	project = old.Name
-	if old.Name != s.Name && old.Root != "" && old.Root != "." && s.renameProject(a, to, &old, port) {
+	if old.Name != s.Name && old.Root != "" && old.Root != "." && s.renameProject(a, to, &old, port, ch) {
 		project = s.Name
 	}
 	still := "its titles and API prefix"
@@ -1795,25 +1795,28 @@ func workspaceName(pkg []byte) string {
 
 // renameProject moves the copied project's directory to the site's name and renames the
 // project where the workspace configuration spells it, with the next dev port in
-// angular.json, and reports whether the move succeeded. The lockfile spells the workspace
-// name too, and only there does the word mean the workspace (a dependency named like the
-// site keeps its name), so it follows package.json's name rather than the word.
-func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port int) bool {
+// angular.json, and reports whether the move succeeded; an angular.json it could not edit
+// is listed. The lockfile spells the workspace name too, and only there does the word mean
+// the workspace (a dependency named like the site keeps its name), so it follows
+// package.json's name rather than the word.
+func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port int, ch *Change) bool {
 	if err := moveTree(a, path.Join(to, old.Root), path.Join(to, s.Name)); err != nil {
 		return false
 	}
 	pkgBefore, _, _ := readFile(a, path.Join(to, "package.json"))
+	if rel := path.Join(to, "angular.json"); exists(a, rel) {
+		if err := s.renameInAngular(a, rel, old, port); err != nil {
+			ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, err)
+		}
+	}
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(old.Name) + `\b`)
-	for _, name := range []string{"angular.json", "package.json", "tsconfig.json", "eslint.config.js", ".prettierignore"} {
+	for _, name := range []string{"package.json", "tsconfig.json", "eslint.config.js", ".prettierignore"} {
 		rel := path.Join(to, name)
 		data, mode, err := readFile(a, rel)
 		if err != nil {
 			continue
 		}
 		edited := word.ReplaceAllString(string(data), s.Name)
-		if name == "angular.json" && old.DevPort > 0 && port > 0 {
-			edited = strings.Replace(edited, fmt.Sprintf(`"port": %d`, old.DevPort), fmt.Sprintf(`"port": %d`, port), 1)
-		}
 		if edited != string(data) {
 			_ = os.WriteFile(a.Abs(rel), []byte(edited), mode)
 		}
@@ -1829,6 +1832,24 @@ func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port
 	}
 
 	return true
+}
+
+// renameInAngular renames the project in the copied workspace's angular.json, with its
+// development server on the next port.
+func (s Site) renameInAngular(a *app.App, rel string, old *app.AngularProject, port int) error {
+	data, mode, err := readFile(a, rel)
+	if err != nil {
+		return err
+	}
+	edited, err := renameAngularProject(data, old.Name, s.Name, old.DevPort, port)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return nil
 }
 
 // copyGenerator writes the new site's generator program as a copy of the first site's

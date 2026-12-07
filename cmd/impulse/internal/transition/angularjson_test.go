@@ -2,10 +2,14 @@ package transition
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/impulseframework/impulse/app"
 )
 
 const smallAngular = `{
@@ -299,5 +303,106 @@ func TestMountAngularProject(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAngularProjectRightWhereWrong holds the edits of angular.json to the values they mean:
+// a copy keeps its components' selector prefix and moves only its development server's
+// port, a removal cuts the project's member alone where it shares a line with another, and
+// a site's renamed project moves its development port however the file spaces it.
+func TestAngularProjectRightWhereWrong(t *testing.T) {
+	t.Parallel()
+
+	const prefixed = `{
+  "projects": {
+    "console": {
+      "root": "console",
+      "prefix": "console",
+      "architect": {
+        "serve": {
+          "options": {
+            "servePath": "/",
+            "proxyConfig": "console/proxy.conf.js"
+          },
+          "configurations": {
+            "development": {
+              "port": 4300
+            }
+          }
+        },
+        "test": {
+          "options": {
+            "port": 9876
+          }
+        }
+      }
+    }
+  }
+}
+`
+	got, err := cloneAngularProject([]byte(prefixed), "console", "portal", 4302)
+	if err != nil {
+		t.Fatalf("cloneAngularProject() error = %v", err)
+	}
+	_, clone, _ := strings.Cut(string(got), `"portal": {`)
+	for _, want := range []string{`"prefix": "console"`, `"port": 4302`, `"port": 9876`, `"root": "portal"`} {
+		if !strings.Contains(clone, want) {
+			t.Errorf("the copy does not hold %s:\n%s", want, clone)
+		}
+	}
+
+	const shared = "{\n  \"projects\": {\n    \"console\": {\"root\": \"console\"}, \"portal\": {\"root\": \"portal\"}\n  }\n}\n"
+	got, err = removeAngularProject([]byte(shared), "portal")
+	if err != nil {
+		t.Fatalf("removeAngularProject() error = %v", err)
+	}
+	if want := "{\n  \"projects\": {\n    \"console\": {\"root\": \"console\"}\n  }\n}\n"; string(got) != want {
+		t.Errorf("removeAngularProject() = %q, want %q", got, want)
+	}
+
+	root := t.TempDir()
+	web := filepath.Join(root, "apps", "portal", "web")
+	if err := os.MkdirAll(filepath.Join(web, "console"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spaced := strings.ReplaceAll(strings.Replace(prefixed, `"port": 4300`, `"port":4300`, 1), `"prefix": "console",`+"\n", "")
+	if err := os.WriteFile(filepath.Join(web, "angular.json"), []byte(spaced), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Root: root}
+	var ch Change
+	if !(Site{Name: "portal"}).renameProject(a, "apps/portal/web", &app.AngularProject{Name: "console", Root: "console", DevPort: 4300}, 4305, &ch) {
+		t.Fatal("renameProject() did not move the project")
+	}
+	renamed := read(t, a, "apps/portal/web/angular.json")
+	for _, want := range []string{`"portal": {`, `"root": "portal"`, `"port":4305`} {
+		if !strings.Contains(renamed, want) {
+			t.Errorf("the site's angular.json does not hold %s:\n%s", want, renamed)
+		}
+	}
+}
+
+// TestRenameProjectListsAFileItCannotEdit holds a site's angular.json that is not strict
+// JSON to a line for the developer, and the file to what it was.
+func TestRenameProjectListsAFileItCannotEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	web := filepath.Join(root, "apps", "portal", "web")
+	if err := os.MkdirAll(filepath.Join(web, "console"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const commented = "{\n  // the projects\n  \"projects\": {\"console\": {\"root\": \"console\"}}\n}\n"
+	if err := os.WriteFile(filepath.Join(web, "angular.json"), []byte(commented), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Root: root}
+	var ch Change
+	(Site{Name: "portal"}).renameProject(a, "apps/portal/web", &app.AngularProject{Name: "console", Root: "console"}, 0, &ch)
+	if len(ch.Skipped) != 1 || !strings.HasPrefix(ch.Skipped[0], "apps/portal/web/angular.json: the console project was not renamed portal there (") || !strings.HasSuffix(ch.Skipped[0], "); rename it by hand") {
+		t.Errorf("Skipped = %q, want the line for the developer", ch.Skipped)
+	}
+	if got := read(t, a, "apps/portal/web/angular.json"); got != commented {
+		t.Errorf("angular.json changed:\n%s", got)
 	}
 }

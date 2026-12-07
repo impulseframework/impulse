@@ -3,65 +3,147 @@ package transition
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
+
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 )
 
 // cloneAngularProject returns angular.json with the project named to added as a copy of
-// the project named from: every path and target reference to the source project is
-// rewritten, the dev server takes the port and serves under /to, and the build gets the
-// matching base href. The edit is textual so the file keeps its layout.
+// the project named from: every string that names the source project names the copy, the
+// dev server takes the port and serves under /to, and the build gets the matching base
+// href. The edits are made where the values stand, so the file keeps its layout.
 func cloneAngularProject(data []byte, from, to string, port int) ([]byte, error) {
-	start, end, indent, err := projectRange(data, from)
+	doc, projects, source, err := angularProject(data, from)
 	if err != nil {
 		return nil, err
 	}
-	if _, _, _, err := projectRange(data, to); err == nil {
+	if projects.Member(to) != nil {
 		return nil, errors.Newf("project %q already exists", to)
 	}
 
-	clone := string(data[start:end])
-	bounded := regexp.MustCompile(`(["/:])` + regexp.QuoteMeta(from) + `(["/:])`)
-	clone = bounded.ReplaceAllString(clone, "${1}"+to+"${2}")
-	if port > 0 {
-		clone = regexp.MustCompile(`"port":\s*\d+`).ReplaceAllString(clone, fmt.Sprintf(`"port": %d`, port))
+	// The copy is the source's object with the edits made inside it.
+	entry, err := jsonedit.Parse(data[source.Value.Start:source.Value.End])
+	if err != nil {
+		return nil, err
 	}
-	clone = mountEntry(clone, "/"+to)
-
-	var b bytes.Buffer
-	b.Write(data[:end])
-	fmt.Fprintf(&b, ",\n%s%q: %s", indent, to, clone)
-	b.Write(data[end:])
-
-	return b.Bytes(), nil
-}
-
-// mountEntry returns a project's angular.json entry served under the mount path: the dev
-// server's servePath and the build's baseHref (the mount path with a trailing slash), set
-// where they appear or inserted beside proxyConfig and outputPath.
-func mountEntry(entry, mount string) string {
-	entry = setOrInsert(entry, "servePath", fmt.Sprintf("%q", mount), "proxyConfig")
-
-	return setOrInsert(entry, "baseHref", fmt.Sprintf("%q", basePath(mount)), "outputPath")
-}
-
-// mountAngularProject returns angular.json with the named project served under the mount
-// path. The edit is textual so the file keeps its layout.
-func mountAngularProject(data []byte, name, mount string) ([]byte, error) {
-	start, end, _, err := projectRange(data, name)
+	set := renamedStrings(entry.Root, from, to)
+	if serve := entry.At("architect", "serve"); serve != nil && port > 0 {
+		for _, n := range numbersAt(serve, "port") {
+			set[n] = strconv.Itoa(port)
+		}
+	}
+	inserts := mountEdits(entry.Root, "/"+to, set)
+	clone, err := entry.Apply(append(setEdits(set), inserts...)...)
 	if err != nil {
 		return nil, err
 	}
 
-	var b bytes.Buffer
-	b.Write(data[:start])
-	b.WriteString(mountEntry(string(data[start:end]), mount))
-	b.Write(data[end:])
+	return doc.Apply(jsonedit.InsertMemberAfter(projects, source, to, string(clone)))
+}
 
-	return b.Bytes(), nil
+// renameAngularProject returns angular.json with the project named from renamed to: its
+// member of projects, the strings in its entry that name it, a defaultProject that names
+// it, and, where both ports are known, each port of its development server that is the old
+// one, set to the new. The edits are made where the values stand, so the file keeps its
+// layout.
+func renameAngularProject(data []byte, from, to string, oldPort, port int) ([]byte, error) {
+	doc, _, project, err := angularProject(data, from)
+	if err != nil {
+		return nil, err
+	}
+	set := renamedStrings(project.Value, from, to)
+	if def := doc.Root.Member("defaultProject"); def != nil && def.Value.Kind == jsonedit.String && def.Value.Str == from {
+		set[def.Value] = to
+	}
+	if architect := project.Value.Member("architect"); architect != nil && oldPort > 0 && port > 0 {
+		if serve := architect.Value.Member("serve"); serve != nil {
+			for _, n := range numbersAt(serve.Value, "port") {
+				if string(data[n.Start:n.End]) == strconv.Itoa(oldPort) {
+					set[n] = strconv.Itoa(port)
+				}
+			}
+		}
+	}
+
+	return doc.Apply(append(setEdits(set), jsonedit.RenameKey(project, to))...)
+}
+
+// mountAngularProject returns angular.json with the named project served under the mount
+// path. The edits are made where the values stand, so the file keeps its layout.
+func mountAngularProject(data []byte, name, mount string) ([]byte, error) {
+	doc, _, project, err := angularProject(data, name)
+	if err != nil {
+		return nil, err
+	}
+	set := map[*jsonedit.Node]string{}
+	inserts := mountEdits(project.Value, mount, set)
+
+	return doc.Apply(append(setEdits(set), inserts...)...)
+}
+
+// removeAngularProject returns angular.json without the named project's entry, the comma
+// that joined it to its neighbor included.
+func removeAngularProject(data []byte, name string) ([]byte, error) {
+	doc, projects, project, err := angularProject(data, name)
+	if err != nil {
+		return nil, err
+	}
+
+	return doc.Apply(jsonedit.RemoveMember(projects, project))
+}
+
+// angularProject reads angular.json and finds the named project's member of its projects.
+func angularProject(data []byte, name string) (*jsonedit.Doc, *jsonedit.Node, *jsonedit.Member, error) {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	projects := doc.At("projects")
+	if projects == nil || projects.Kind != jsonedit.Object {
+		return nil, nil, nil, errors.Newf("project %q not found in angular.json", name)
+	}
+	project := projects.Member(name)
+	if project == nil {
+		return nil, nil, nil, errors.Newf("project %q not found in angular.json", name)
+	}
+	if project.Value.Kind != jsonedit.Object {
+		return nil, nil, nil, errors.Newf("project %q is not an object", name)
+	}
+
+	return doc, projects, project, nil
+}
+
+// mountEdits serves the project's entry under the mount path: every string member named
+// servePath is set to the path, and the build's baseHref to the path with a trailing slash,
+// each in set; where the entry has none, the member is inserted before the first proxyConfig
+// (servePath) or outputPath (baseHref) in the file's order, and the insertions are returned.
+// Where neither the member nor its neighbor is there, nothing is set.
+func mountEdits(project *jsonedit.Node, mount string, set map[*jsonedit.Node]string) []jsonedit.Edit {
+	var inserts []jsonedit.Edit
+	for _, m := range []struct{ key, value, neighbor string }{
+		{key: "servePath", value: mount, neighbor: "proxyConfig"},
+		{key: "baseHref", value: basePath(mount), neighbor: "outputPath"},
+	} {
+		found := false
+		var neighbor *placedMember
+		for _, member := range membersOf(project) {
+			switch {
+			case member.m.Key == m.key && member.m.Value.Kind == jsonedit.String:
+				set[member.m.Value] = m.value
+				found = true
+			case member.m.Key == m.neighbor && neighbor == nil:
+				neighbor = &member
+			}
+		}
+		if !found && neighbor != nil {
+			inserts = append(inserts, jsonedit.InsertMemberBefore(neighbor.obj, neighbor.m, m.key, quoteJSON(m.value)))
+		}
+	}
+
+	return inserts
 }
 
 // basePath is the browser base path of an application at the mount path: the path with a
@@ -75,128 +157,123 @@ func basePath(mount string) string {
 	return "/" + trimmed + "/"
 }
 
-// setOrInsert sets the string value of key where it appears, or inserts the key before
-// the line holding anchor with the same indentation. Missing both, the text is returned
-// unchanged.
-func setOrInsert(text, key, value, anchor string) string {
-	keyRE := regexp.MustCompile(`"` + key + `":\s*"[^"]*"`)
-	if keyRE.MatchString(text) {
-		return keyRE.ReplaceAllString(text, fmt.Sprintf("%q: %s", key, value))
-	}
-	anchorRE := regexp.MustCompile(`(?m)^([ \t]*)"` + anchor + `":`)
-	m := anchorRE.FindStringSubmatchIndex(text)
-	if m == nil {
-		return text
-	}
-	indent := text[m[2]:m[3]]
-
-	return text[:m[0]] + fmt.Sprintf("%s%q: %s,\n", indent, key, value) + text[m[0]:]
+// placedMember is a member of an object in a subtree, with the object it stands in.
+type placedMember struct {
+	obj *jsonedit.Node
+	m   *jsonedit.Member
 }
 
-// projectRange finds the byte range of the named project's object under "projects", and
-// the indentation of its key.
-func projectRange(data []byte, name string) (start, end int, indent string, err error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	depth := 0
-	inProjects := false
-	var lastKey string
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return 0, 0, "", errors.Newf("project %q not found in angular.json", name)
+// membersOf lists every member of every object under the node, the node's own included, in
+// the file's order.
+func membersOf(n *jsonedit.Node) []placedMember {
+	var members []placedMember
+	switch n.Kind {
+	case jsonedit.Object:
+		for i := range n.Members {
+			members = append(members, placedMember{obj: n, m: &n.Members[i]})
+			members = append(members, membersOf(n.Members[i].Value)...)
 		}
-		switch t := tok.(type) {
-		case json.Delim:
-			switch t {
-			case '{', '[':
-				depth++
-			case '}', ']':
-				depth--
-				if depth == 1 {
-					inProjects = false
-				}
-			}
-		case string:
-			if depth == 1 && !inProjects {
-				if t == "projects" {
-					inProjects = true
-					// Enter the projects object.
-					if _, err := dec.Token(); err != nil {
-						return 0, 0, "", errors.Wrap(err, "json.Decoder.Token()")
-					}
-					depth++
-				} else {
-					skipValue(dec)
-				}
+	case jsonedit.Array:
+		for _, e := range n.Elems {
+			members = append(members, membersOf(e)...)
+		}
+	default:
+	}
 
-				continue
-			}
-			if depth == 2 && inProjects {
-				lastKey = t
-				keyEnd := int(dec.InputOffset())
-				if lastKey != name {
-					skipValue(dec)
+	return members
+}
 
+// numbersAt lists the numbers under the node at the key.
+func numbersAt(n *jsonedit.Node, key string) []*jsonedit.Node {
+	var numbers []*jsonedit.Node
+	for _, member := range membersOf(n) {
+		if member.m.Key == key && member.m.Value.Kind == jsonedit.Number {
+			numbers = append(numbers, member.m.Value)
+		}
+	}
+
+	return numbers
+}
+
+// renamedStrings finds the strings of a project's entry that name the project: every string
+// value under it (no key) in which the name stands as a whole segment, a segment ending at
+// the string's start or end, "/" or ":". It returns each with the segments renamed. The
+// project's own prefix, the selector prefix of its components, is no name of the project.
+func renamedStrings(project *jsonedit.Node, from, to string) map[*jsonedit.Node]string {
+	set := map[*jsonedit.Node]string{}
+	var walk func(n *jsonedit.Node)
+	walk = func(n *jsonedit.Node) {
+		switch n.Kind {
+		case jsonedit.Object:
+			for i := range n.Members {
+				if n == project && n.Members[i].Key == "prefix" {
 					continue
 				}
-				brace := bytes.IndexByte(data[keyEnd:], '{')
-				if brace < 0 {
-					return 0, 0, "", errors.Newf("project %q is not an object", name)
-				}
-				start = keyEnd + brace
-				var raw json.RawMessage
-				if err := dec.Decode(&raw); err != nil {
-					return 0, 0, "", errors.Wrap(err, "json.Decoder.Decode()")
-				}
-				end = int(dec.InputOffset())
-				keyStart := keyEnd - len(name) - 2
-				lineStart := bytes.LastIndexByte(data[:keyStart], '\n') + 1
-				indent = strings.TrimRight(string(data[lineStart:keyStart]), "\"")
-
-				return start, end, indent, nil
+				walk(n.Members[i].Value)
+			}
+		case jsonedit.Array:
+			for _, e := range n.Elems {
+				walk(e)
+			}
+		case jsonedit.String:
+			if renamed := renameSegments(n.Str, from, to); renamed != n.Str {
+				set[n] = renamed
 			}
 		default:
 		}
 	}
+	walk(project)
+
+	return set
 }
 
-// skipValue consumes the value following a key.
-func skipValue(dec *json.Decoder) {
-	var raw json.RawMessage
-	_ = dec.Decode(&raw)
+// renameSegments writes each segment of the value that is from as to, a segment being what
+// stands between the value's start or end, "/" and ":".
+func renameSegments(value, from, to string) string {
+	var b strings.Builder
+	segment := 0
+	for i := 0; i <= len(value); i++ {
+		if i < len(value) && value[i] != '/' && value[i] != ':' {
+			continue
+		}
+		if value[segment:i] == from {
+			b.WriteString(to)
+		} else {
+			b.WriteString(value[segment:i])
+		}
+		if i < len(value) {
+			b.WriteByte(value[i])
+		}
+		segment = i + 1
+	}
+
+	return b.String()
 }
 
-// removeAngularProject returns angular.json without the named project's entry, the
-// comma that joined it to its neighbor included. The edit is textual so the file keeps
-// its layout.
-func removeAngularProject(data []byte, name string) ([]byte, error) {
-	start, end, _, err := projectRange(data, name)
-	if err != nil {
-		return nil, err
-	}
-	key := bytes.LastIndex(data[:start], []byte(`"`+name+`"`))
-	if key < 0 {
-		return nil, errors.Newf("project %q: its key was not found before its object", name)
-	}
-	from := bytes.LastIndexByte(data[:key], '\n') + 1
-	to := end
-	if rest := bytes.TrimLeft(data[end:], " \t\r\n"); len(rest) > 0 && rest[0] == ',' {
-		// Not the last project: the entry and its comma go, up to the next key's line.
-		to = len(data) - len(rest) + 1
-		if rest := bytes.TrimLeft(data[to:], " \t\r"); len(rest) > 0 && rest[0] == '\n' {
-			to = len(data) - len(rest) + 1
+// setEdits are the edits that write each node's new value: a number's digits as they are, a
+// string's quoted.
+func setEdits(set map[*jsonedit.Node]string) []jsonedit.Edit {
+	edits := make([]jsonedit.Edit, 0, len(set))
+	for n, value := range set {
+		if n.Kind == jsonedit.Number {
+			edits = append(edits, jsonedit.SetRaw(n, value))
+
+			continue
 		}
-	} else {
-		// The last project: the comma that joined it to the one before goes too.
-		head := bytes.TrimRight(data[:from], " \t\r\n")
-		if len(head) > 0 && head[len(head)-1] == ',' {
-			from = len(head) - 1
-		}
+		edits = append(edits, jsonedit.SetString(n, value))
 	}
 
+	return edits
+}
+
+// quoteJSON writes the value as a JSON string, with "<", ">" and "&" as they are, as
+// jsonedit.SetString writes one.
+func quoteJSON(value string) string {
 	var b bytes.Buffer
-	b.Write(data[:from])
-	b.Write(data[to:])
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	// A string always encodes.
+	_ = enc.Encode(value)
 
-	return b.Bytes(), nil
+	return strings.TrimSuffix(b.String(), "\n")
 }
