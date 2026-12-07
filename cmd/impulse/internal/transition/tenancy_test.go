@@ -1203,3 +1203,23 @@ func TestTenancyApply_oneTenantPerPerson(t *testing.T) {
 		}
 	})
 }
+
+// TestTenancy_testsItem holds the brief's item for the integration tests to one sentence,
+// whether a tenant can have a directory or not: the application's own pass brought to its
+// tenants, and no test of what the framework proves.
+func TestTenancy_testsItem(t *testing.T) {
+	t.Parallel()
+
+	withDirectories := Tenancy{Table: "Tenants"}.testsItem()
+	if without := (Tenancy{Table: "Tenants", NoDirectories: true}).testsItem(); without != withDirectories {
+		t.Errorf("testsItem() differs with no directories:\n%s\nwant\n%s", without, withDirectories)
+	}
+	for _, want := range []string{"bring the application's pass (`test/integration/login_test.go`) to its tenants", "the application writes no test of it"} {
+		if !strings.Contains(withDirectories, want) {
+			t.Errorf("testsItem() does not say %q:\n%s", want, withDirectories)
+		}
+	}
+	if strings.Contains(withDirectories, "invited_tenant_test.go") || strings.Contains(withDirectories, "an invitation (the generated") {
+		t.Errorf("testsItem() still asks for a test of a tenant's invitation:\n%s", withDirectories)
+	}
+}
