@@ -842,7 +842,7 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 	report := newHandoffReport(brief, ag, isTerminal(out))
 	report.committed, report.refused = run.committed, run.refused
 
-	return handOver(ctx, out, f.appDir, run.env, repo, brief, report, f.agent)
+	return handOver(ctx, out, f.appDir, run.env, repo, brief, report, f.agent, runner.checks)
 }
 
 // commitRun commits what the run staged, before its brief is written: the subject is the

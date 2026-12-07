@@ -289,7 +289,7 @@ func (c *creation) run(cmd *cobra.Command) error {
 		}
 		report.writeComposed(out)
 		if ready != nil && c.flags.agent {
-			launched = launchHandoff(cmd.Context(), out, c.base.dir, ready.env, ready.repo, ready.brief, report.composed.handoff)
+			launched = launchHandoff(cmd.Context(), out, c.base.dir, ready.env, ready.repo, ready.brief, report.composed.handoff, c.deps.checks)
 			report.composed.verified = launched == nil
 		}
 	}

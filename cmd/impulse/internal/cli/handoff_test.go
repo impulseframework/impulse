@@ -72,7 +72,11 @@ func TestHandoff(t *testing.T) {
 		staged  string
 		answers map[string]string
 		lint    string
-		results []check.Result
+		// standing writes a brief before the command runs; verified are the check's results
+		// after an agent returns, where they differ from results.
+		standing bool
+		results  []check.Result
+		verified []check.Result
 		// wantOut are fragments of the output in order, wantNoOut fragments it must not
 		// hold; wantBrief whether the brief exists after, wantInBrief a fragment of it;
 		// wantCalls the git command lines run, in order among themselves; wantErr the error.
@@ -81,6 +85,7 @@ func TestHandoff(t *testing.T) {
 		wantBrief   bool
 		wantInBrief string
 		wantCalls   []string
+		wantNoCall  string
 		wantErr     string
 	}{
 		{
@@ -117,20 +122,33 @@ func TestHandoff(t *testing.T) {
 			wantCalls:   []string{cleared},
 		},
 		{
-			name:  "--verify with the mark compares with its commit: the work committed",
+			name:  "--verify with the mark compares with its commit: the head one commit on, the work committed",
 			flags: handoffFlags{verify: true},
 			// The index holds another configuration: a comparison with it would fail.
-			answers:   map[string]string{marked: "abc123def4567890\n", "git show abc123def4567890:.golangci.yml": lint, "git show :.golangci.yml": "version: '1'\n"},
+			answers:   map[string]string{marked: "abc123def4567890\n", "git rev-parse HEAD": "fedcba9876543210\n", "git show abc123def4567890:.golangci.yml": lint, "git show :.golangci.yml": "version: '1'\n"},
 			lint:      lint,
 			results:   passing,
 			wantOut:   []string{"Clean, and nothing is left uncommitted. Review the commits and open the pull request."},
 			wantCalls: []string{marked, "git show abc123def4567890:.golangci.yml", "git status --porcelain --untracked-files=all", cleared},
 		},
 		{
-			name:    "--verify with the mark: paths left uncommitted",
+			name:       "--verify with the mark at the head and nothing changed: the brief stays and its work is said to be still to do",
+			flags:      handoffFlags{verify: true},
+			answers:    map[string]string{marked: "abc123def4567890\n", "git rev-parse HEAD": "abc123def4567890\n", "git show abc123def4567890:.golangci.yml": lint},
+			lint:       lint,
+			standing:   true,
+			results:    passing,
+			wantOut:    []string{"Nothing has changed since the handoff began: the check is clean, and what the brief lists for you under \"What changed\" is still to do. .impulse-handoff.md stays in place. Do that work, or remove the brief yourself if none of it is wanted, and verify again."},
+			wantNoOut:  []string{"Clean"},
+			wantBrief:  true,
+			wantNoCall: cleared,
+			wantErr:    "exit",
+		},
+		{
+			name:    "--verify with the mark at the head: paths left uncommitted",
 			flags:   handoffFlags{verify: true},
 			status:  " M pkg/a.go\n?? pkg/b.go\n",
-			answers: map[string]string{marked: "abc123def4567890\n", "git show abc123def4567890:.golangci.yml": lint},
+			answers: map[string]string{marked: "abc123def4567890\n", "git rev-parse HEAD": "abc123def4567890\n", "git show abc123def4567890:.golangci.yml": lint},
 			lint:    lint,
 			results: passing,
 			wantOut: []string{"Clean. 2 path(s) are not committed: commit them in a commit of their own (an agent's with a subject that begins `impulse handoff (agent): `), then open the pull request."},
@@ -196,6 +214,17 @@ func TestHandoff(t *testing.T) {
 			wantNoOut: []string{"PASS  pins  ok"},
 		},
 		{
+			name:      "an agent that returns having changed nothing is not reported as verified",
+			flags:     handoffFlags{transitionFlags: transitionFlags{agent: true}},
+			answers:   map[string]string{"git rev-parse HEAD": "abc123def4567890\n"},
+			results:   failing,
+			verified:  passing,
+			wantOut:   []string{"The agent returned. Verifying.", "Nothing has changed since the handoff began"},
+			wantNoOut: []string{"Clean"},
+			wantBrief: true,
+			wantErr:   "exit",
+		},
+		{
 			name:      "a warned check beside a failing one and a passing one: the warned and the failed are printed",
 			results:   mixed,
 			wantOut:   []string{"WARN  brand   the default palette", "FAIL  paging  1 offset", "      pkg/x.go:3: Offset", "Wrote the brief"},
@@ -223,16 +252,33 @@ func TestHandoff(t *testing.T) {
 			for line, out := range tt.answers {
 				answers[line] = out
 			}
+			if tt.standing {
+				if err := os.WriteFile(filepath.Join(root, handoff.File), []byte("# brief\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var calls []string
 			exec := handoffExec{answers: answers, calls: &calls}
 			var out, errOut strings.Builder
+			ran := 0
 			h := &handoffer{
-				exec:   exec,
-				checks: func(context.Context, *check.Env) []check.Result { return tt.results },
-				out:    &out, err: &errOut,
+				exec: exec,
+				checks: func(context.Context, *check.Env) []check.Result {
+					ran++
+					if ran > 1 && tt.verified != nil {
+						return tt.verified
+					}
+
+					return tt.results
+				},
+				out: &out, err: &errOut,
 			}
 			f := tt.flags
 			f.appDir, f.agentCommand = root, handoff.DefaultCommand
+			if f.agent {
+				// An agent that changes nothing: true takes the arguments and exits clean.
+				f.agentCommand = "true"
+			}
 			err := h.run(t.Context(), &f)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -253,6 +299,9 @@ func TestHandoff(t *testing.T) {
 			}
 			if tt.wantInBrief != "" && !strings.Contains(string(brief), tt.wantInBrief) {
 				t.Errorf("brief lacks %q:\n%s", tt.wantInBrief, brief)
+			}
+			if tt.wantNoCall != "" && slices.Contains(calls, tt.wantNoCall) {
+				t.Errorf("git ran %q:\n%s", tt.wantNoCall, strings.Join(calls, "\n"))
 			}
 			at := 0
 			for _, want := range tt.wantCalls {

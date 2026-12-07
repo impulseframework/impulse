@@ -41,7 +41,10 @@ to the release that added it: the walk stages the step and runs go tool impulse 
 the brief, the agent and the verification are that release's.
 
 The brief is written to ` + handoff.File + ` at the application root. It is transient:
-the verification removes it when everything is clean, and it is never committed. A
+the verification removes it when everything is clean, and it is never committed. Where
+nothing at all has changed since the handoff began (the latest commit is the one it started
+from and nothing is uncommitted), the verification keeps the brief and says its work is
+still to do, since the check cannot see an edit the brief hands over. A
 command that changes the application (impulse add, impulse remove, impulse new with
 options) commits its own change before it writes the brief, and the agent commits its work
 in a commit of its own after it, so each commit says where it came from. With --staged
@@ -150,7 +153,7 @@ func (h *handoffer) run(ctx context.Context, f *handoffFlags) error {
 	}
 	ag := &handoff.Agent{Command: f.agentCommand, ExtraArgs: f.agentArgs}
 
-	return completeHandoff(ctx, h.out, f.appDir, env, repo, brief, ag, f.agent)
+	return handOver(ctx, h.out, f.appDir, env, repo, brief, newHandoffReport(brief, ag, isTerminal(h.out)), f.agent, h.checks)
 }
 
 // refuseDirty holds the tree to the handoff's premise, that the index is the tree at the
@@ -183,12 +186,13 @@ func refuseDirty(ctx context.Context, repo handoff.Repo, staged bool) error {
 func completeHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, ag *handoff.Agent, launch bool) error {
 	report := newHandoffReport(brief, ag, isTerminal(out))
 
-	return handOver(ctx, out, appDir, env, repo, brief, report, launch)
+	return handOver(ctx, out, appDir, env, repo, brief, report, launch, runAllChecks)
 }
 
 // handOver is completeHandoff with the report given, for a caller that adds to it what it
-// did before the brief (the commit a transition made, or git's refusal of it).
-func handOver(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport, launch bool) error {
+// did before the brief (the commit a transition made, or git's refusal of it), and the
+// checks a launched agent's work is verified with.
+func handOver(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport, launch bool, checks func(ctx context.Context, env *check.Env) []check.Result) error {
 	if err := writeBrief(ctx, repo, env.App, brief); err != nil {
 		return err
 	}
@@ -198,7 +202,7 @@ func handOver(ctx context.Context, out io.Writer, appDir string, env *check.Env,
 		return nil
 	}
 
-	return launchHandoff(ctx, out, appDir, env, repo, brief, report)
+	return launchHandoff(ctx, out, appDir, env, repo, brief, report, checks)
 }
 
 // writeBrief writes the brief's file at the application's root, and marks the commit the
@@ -226,7 +230,7 @@ func clearMark(ctx context.Context, repo handoff.Repo) error {
 
 // launchHandoff records the baseline the agent's work is compared with, launches the agent
 // on the brief with its stream to out, and verifies the tree it returns.
-func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport) error {
+func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport, checks func(ctx context.Context, env *check.Env) []check.Result) error {
 	base, err := handoff.Record(ctx, repo)
 	if err != nil {
 		return err
@@ -243,7 +247,7 @@ func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check
 		return err
 	}
 
-	return verifyHandoff(ctx, env, repo, base, runAllChecks, out)
+	return verifyHandoff(ctx, env, repo, base, checks, out)
 }
 
 // verifyHandoff re-runs the check (checks, every check in production) and the guardrail
@@ -263,9 +267,20 @@ func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base 
 		return exitError{code: failedExit}
 	}
 	if base != nil && base.Committed {
+		head, err := repo.Head(ctx)
+		if err != nil {
+			return err
+		}
 		dirty, err := repo.Dirty(ctx)
 		if err != nil {
 			return err
+		}
+		if head == base.Head && len(dirty) == 0 {
+			// Nothing at all changed since the handoff began: the check cannot see an edit
+			// the brief hands over, so its work is still to do.
+			fmt.Fprintf(out, "\nNothing has changed since the handoff began: the check is clean, and what the brief lists for you under \"What changed\" is still to do. %s stays in place. Do that work, or remove the brief yourself if none of it is wanted, and verify again.\n", handoff.File)
+
+			return exitError{code: failedExit}
 		}
 		if len(dirty) > 0 {
 			fmt.Fprintf(out, "\nClean. %d path(s) are not committed: commit them in a commit of their own (an agent's with a subject that begins `impulse handoff (agent): `), then open the pull request.\n", len(dirty))

@@ -1196,7 +1196,10 @@ configuration of each browser app) must read the same as the commit the handoff 
 from holds them (the git index with `--staged`), and with `--agent` and `--staged` the
 commit and the staged paths must not have moved. A weakened check is a failure, not a
 pass. A clean verification removes the brief; the pull request is the review, and there is
-no gate before it.
+no gate before it. Where nothing at all has changed since the handoff began (the latest
+commit is the one it started from and nothing is uncommitted), the verification keeps the
+brief and says its work is still to do, since the check cannot see an edit the brief hands
+over.
 
 A command that changes the application (`impulse add`, `impulse remove`, `impulse new`
 with options) commits its own change before it writes the brief, and the agent commits its
