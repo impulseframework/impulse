@@ -776,17 +776,70 @@ func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
 		edited = siteBrowserStart(edited, port)
 		edited = strings.ReplaceAll(edited, "/dev/tcp/127.0.0.1/${PORT})", fmt.Sprintf("/dev/tcp/127.0.0.1/%d)", port))
 	}
-	if edited == text {
-		ch.skipf("Procfile: no `go run .` to make the %s site's process; run go run ./%s with PORT=%d, APP_DIST=%s, and APP_SERVICE_NAME=%s", s.Existing, base, port, dist, s.Existing)
+	if edited != text {
+		if err := os.WriteFile(a.Abs("Procfile"), []byte(edited), mode); err != nil {
+			ch.skipf("Procfile: not written (%v)", err)
+
+			return
+		}
+	}
+	s.reportPromotedProcfile(edited, base, webDir, dist, port, ch)
+}
+
+// reportPromotedProcfile holds the Procfile, as promoteProcfile left it, to what the
+// promotion means to write: the serve process is the existing site's (named for it, running
+// ./<base> with its APP_SERVICE_NAME and PORT), and, where the site has a browser
+// workspace, the browser process is the site's (named <site>-web, changing into the moved
+// workspace). What holds is said done; what does not is handed to the agent.
+func (s Site) reportPromotedProcfile(procfile, base, webDir, dist string, port int, ch *Change) {
+	served := fmt.Sprintf("the %s process runs ./%s with PORT=%d, APP_DIST=%s, and APP_SERVICE_NAME=%s inline", s.Existing, base, port, dist, s.Existing)
+	serveHalf := fmt.Sprintf("name the process `server` `%s`; in the serve process, `go run .` (with its flags) becomes `APP_SERVICE_NAME=%s PORT=%d APP_DIST=%s go run ./%s`", s.Existing, s.Existing, port, dist, base)
+	opening := fmt.Sprintf("the application is in the sites layout now and the Procfile still runs it from the root. Make its processes the %s site's: ", s.Existing)
+	serveHeld, webHeld := false, false
+	for _, entry := range lines.ReadProcfile(procfile).Entries() {
+		words := lines.CommandWords(entry.Command)
+		switch entry.Name {
+		case s.Existing:
+			serveHeld = serveHeld || (slices.Contains(words, "./"+base) && slices.Contains(words, "APP_SERVICE_NAME="+s.Existing) && slices.Contains(words, fmt.Sprintf("PORT=%d", port)))
+		case s.Existing + "-web":
+			webHeld = webHeld || followedBy(words, "cd", path.Join(base, webDir))
+		}
+	}
+	if webDir == "" {
+		if serveHeld {
+			ch.didf("Procfile: %s", served)
+
+			return
+		}
+		ch.handf("Procfile", "", "%s%s. A comment that describes the processes follows them.", opening, serveHalf)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(edited), mode); err != nil {
-		ch.skipf("Procfile: not written (%v)", err)
-
-		return
+	moved := path.Join(base, webDir)
+	webHalf := fmt.Sprintf("name the process `console` `%s-web`; in the browser process, `cd %s` becomes `cd %s`, `API_PORT=${PORT}` becomes `API_PORT=%d`, and the wait on `/dev/tcp/127.0.0.1/${PORT}` waits on `%d`", s.Existing, webDir, moved, port, port)
+	switch {
+	case serveHeld && webHeld:
+		ch.didf("Procfile: %s; the browser process, %s-web, changes into %s", served, s.Existing, moved)
+	case serveHeld:
+		ch.didf("Procfile: %s", served)
+		ch.handf("Procfile", "", "%s.", webHalf)
+	case webHeld:
+		ch.didf("Procfile: the browser process, %s-web, changes into %s", s.Existing, moved)
+		ch.handf("Procfile", "", "%s.", serveHalf)
+	default:
+		ch.handf("Procfile", "", "%sname the process `server` `%s` and the process `console` `%s-web`; in the serve process, `go run .` (with its flags) becomes `APP_SERVICE_NAME=%s PORT=%d APP_DIST=%s go run ./%s`; in the browser process, `cd %s` becomes `cd %s`, `API_PORT=${PORT}` becomes `API_PORT=%d`, and the wait on `/dev/tcp/127.0.0.1/${PORT}` waits on `%d`. A comment that describes the processes follows them.", opening, s.Existing, s.Existing, s.Existing, port, dist, base, webDir, moved, port, port)
 	}
-	ch.didf("Procfile: the %s process runs ./%s with PORT=%d, APP_DIST=%s, and APP_SERVICE_NAME=%s inline; the browser process, %s-web, changes into %s", s.Existing, base, port, dist, s.Existing, s.Existing, path.Join(base, webDir))
+}
+
+// followedBy reports whether a word of the command is first directly followed by second.
+func followedBy(words []string, first, second string) bool {
+	for i := 0; i+1 < len(words); i++ {
+		if words[i] == first && words[i+1] == second {
+			return true
+		}
+	}
+
+	return false
 }
 
 // templatePort reads the flat PORT from the environment template, or the base's default.
@@ -2264,22 +2317,31 @@ func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(old.Name) + `\b`)
 	for _, name := range []string{"tsconfig.json", "eslint.config.js"} {
 		rel := path.Join(to, name)
-		data, mode, err := readFile(a, rel)
-		if err != nil {
+		data, _, err := readFile(a, rel)
+		if err != nil || !word.Match(data) {
 			continue
 		}
-		edited := word.ReplaceAllString(string(data), s.Name)
-		if edited != string(data) {
-			_ = os.WriteFile(a.Abs(rel), []byte(edited), mode)
+		if name == "tsconfig.json" {
+			ch.skipf("%s: it names the %s project, and the command does not edit a file of this kind; rename it to %s where it means the project", rel, old.Name, s.Name)
+
+			continue
 		}
+		ch.skipf("%s: it names the %s project, and the command does not edit a file of this kind; rename it to %s where it means the project, yourself: the handoff's verification refuses an agent's change of a lint configuration", rel, old.Name, s.Name)
 	}
 	pkgAfter, _, err := readFile(a, path.Join(to, "package.json"))
 	if err != nil {
 		return true
 	}
 	if wsFrom, wsTo := workspaceName(pkgBefore), workspaceName(pkgAfter); wsFrom != "" && wsFrom != wsTo {
-		if lock, mode, err := readFile(a, path.Join(to, "bun.lock")); err == nil {
-			_ = os.WriteFile(a.Abs(path.Join(to, "bun.lock")), []byte(names.RenameWorkspace(string(lock), wsFrom, wsTo)), mode)
+		rel := path.Join(to, "bun.lock")
+		if lock, mode, err := readFile(a, rel); err == nil {
+			edited := names.RenameWorkspace(string(lock), wsFrom, wsTo)
+			switch err := os.WriteFile(a.Abs(rel), []byte(edited), mode); {
+			case err != nil:
+				ch.skipf("%s: not written (%v); name the workspace %s", rel, err, wsTo)
+			case !regexp.MustCompile(`"name":\s*"` + regexp.QuoteMeta(wsTo) + `"`).MatchString(edited):
+				ch.handf(rel, "", "it records the workspace under the name `%s`, and `package.json` now names it `%s`: run `bun install` in `%s`, which writes the lock again.", wsFrom, wsTo, to)
+			}
 		}
 	}
 
@@ -2383,23 +2445,35 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 		return
 	}
 	serve, web, firstPort, port := firstSiteProcesses(processes, from, webDir)
+	newWebDir := strings.Replace(webDir, from, to, 1)
+	dist := path.Join(to, strings.TrimPrefix(webDir, from+"/"), "dist", project)
+	wanted := siteProcesses{site: s.Name, first: first.Name, from: from, to: to, webDir: newWebDir, project: project, dist: dist, port: port, webPort: webPort, namesScript: web == "" || startScriptRE.MatchString(web)}
 	if serve == "" {
-		ch.skipf("Procfile: no process runs go run ./%s to copy; add one running go run ./%s with its own PORT, APP_DIST, APP_SERVICE_NAME, and APP_PUBLIC_URL (the address the links it mails open)", from, to)
+		ch.handf("Procfile", "", "%s", wanted.sentence(webDir != ""))
 
 		return
 	}
 	newServe := strings.Replace(serve, "./"+from, "./"+to, 1)
 	newServe = strings.Replace(newServe, "APP_SERVICE_NAME="+first.Name, "APP_SERVICE_NAME="+s.Name, 1)
 	newServe = portOnLineRE.ReplaceAllString(newServe, fmt.Sprintf("PORT=%d", port))
-	newServe = distAssignRE.ReplaceAllString(newServe, "APP_DIST="+path.Join(to, strings.TrimPrefix(webDir, from+"/"), "dist", project))
+	newServe = distAssignRE.ReplaceAllString(newServe, "APP_DIST="+dist)
 	newServe = withPublicURL(newServe, webPort)
 	newServe = strings.Replace(newServe, "go run ./cmd/bootstrap && ", "", 1)
 	newServe = strings.Replace(newServe, "${SPANNER_EMULATOR_PORT}", strconv.Itoa(firstPort), 1)
 	name, _, _ := strings.Cut(newServe, ":")
 	newServe = s.Name + strings.TrimPrefix(newServe, strings.TrimSpace(name))
+	if firstPort <= 0 || !wanted.serveRight(newServe) {
+		ch.handf("Procfile", "", "%s", wanted.sentence(webDir != ""))
+
+		return
+	}
 	added := []string{newServe}
+	webAdded := false
 	if web != "" {
-		added = append(added, s.webProcess(web, webDir, from, to, project, firstPort, port))
+		if newWeb := s.webProcess(web, webDir, from, to, project, firstPort, port); wanted.webRight(newWeb) {
+			added = append(added, newWeb)
+			webAdded = true
+		}
 	}
 	text := strings.TrimRight(string(data), "\n") + "\n" + strings.Join(added, "\n") + "\n"
 	if err := os.WriteFile(a.Abs("Procfile"), []byte(text), mode); err != nil {
@@ -2407,12 +2481,110 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 
 		return
 	}
+	did := fmt.Sprintf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up", s.Name, to, port, first.Name)
 	if webPort > 0 {
-		ch.didf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up, with APP_PUBLIC_URL=http://127.0.0.1:%d, the address the links it mails open, and %s-web serves its browser application on %d", s.Name, to, port, first.Name, webPort, s.Name, webPort)
-
-		return
+		did += fmt.Sprintf(", with APP_PUBLIC_URL=http://127.0.0.1:%d, the address the links it mails open", webPort)
 	}
-	ch.didf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up, and %s-web serves its browser application on %d", s.Name, to, port, first.Name, s.Name, webPort)
+	if webAdded {
+		did += fmt.Sprintf(", and %s-web serves its browser application on %d", s.Name, webPort)
+	}
+	ch.didf("%s", did)
+	if webDir != "" && !webAdded {
+		ch.handf("Procfile", "", "%s", wanted.webSentence())
+	}
+}
+
+// siteProcesses is what a new site's two processes are to be, as addProcesses copies them
+// from the first site's: the site, the first site, their directories, the new site's
+// browser workspace, project and bundle, its port and its browser application's.
+type siteProcesses struct {
+	site, first, from, to, webDir, project, dist string
+	port, webPort                                int
+	// namesScript says the first site's browser process starts a script named for its
+	// project (start:<project>), as a flat application's promoted process does, where one
+	// that runs the workspace's own start script names none.
+	namesScript bool
+}
+
+// serveRight reports whether the new serve process line is the new site's: named for it,
+// its last go run running ./<to>, no word naming the first site's directory, and its PORT
+// and APP_SERVICE_NAME the new site's.
+func (p *siteProcesses) serveRight(line string) bool {
+	entries := lines.ReadProcfile(line).Entries()
+	if len(entries) != 1 || entries[0].Name != p.site {
+		return false
+	}
+	words := lines.CommandWords(entries[0].Command)
+	target := ""
+	for i := 0; i+1 < len(words); i++ {
+		if words[i] != "go" || words[i+1] != "run" {
+			continue
+		}
+		j := i + 2
+		for j < len(words) && strings.HasPrefix(words[j], "-") {
+			j++
+		}
+		if j < len(words) {
+			target = words[j]
+		}
+	}
+	if target != "./"+p.to {
+		return false
+	}
+	for _, word := range words {
+		if word == "./"+p.from || strings.HasPrefix(word, "./"+p.from+"/") {
+			return false
+		}
+		if _, value, ok := strings.Cut(word, "="); ok && strings.Contains(value, p.from+"/") {
+			return false
+		}
+	}
+
+	return slices.Contains(words, fmt.Sprintf("PORT=%d", p.port)) && slices.Contains(words, "APP_SERVICE_NAME="+p.site)
+}
+
+// webRight reports whether the new browser process line is the new site's: named
+// <site>-web, changing into the new site's workspace, and starting its project where the
+// project is known and the first site's process names its own.
+func (p *siteProcesses) webRight(line string) bool {
+	entries := lines.ReadProcfile(line).Entries()
+	if len(entries) != 1 || entries[0].Name != p.site+"-web" {
+		return false
+	}
+	words := lines.CommandWords(entries[0].Command)
+
+	return followedBy(words, "cd", p.webDir) && (p.startScript() == "" || slices.Contains(words, "start:"+p.project))
+}
+
+// sentence is the edit of the new site's processes handed whole: the serve process, and
+// the browser process where the site has a browser workspace.
+func (p *siteProcesses) sentence(web bool) string {
+	address := ""
+	if p.webPort > 0 {
+		address = fmt.Sprintf(", `APP_PUBLIC_URL=http://127.0.0.1:%d` (the address the links it mails open), set or added after `PORT`", p.webPort)
+	}
+	serve := fmt.Sprintf("`%[1]s` is the `%[2]s` site's serve process with `./%[3]s` written `./%[4]s`, `APP_SERVICE_NAME=%[1]s`, a `PORT` no other process uses (the first above the %[2]s site's), `APP_DIST=%[5]s`%[6]s, without `go run ./cmd/bootstrap &&`, and waiting on the %[2]s site's port where the copy waits on `${SPANNER_EMULATOR_PORT}`.", p.site, p.first, p.from, p.to, p.dist, address)
+	if !web {
+		return fmt.Sprintf("add the %s site's process after the others. %s", p.site, serve)
+	}
+
+	return fmt.Sprintf("add the %s site's two processes after the others. %s `%s-web` is the `%s-web` process with `cd %s`, the same port as its `PORT`, its `API_PORT` and the port it waits on%s.", p.site, serve, p.site, p.first, p.webDir, p.startScript())
+}
+
+// webSentence is the edit of the new site's browser process handed alone, once its serve
+// process is written.
+func (p *siteProcesses) webSentence() string {
+	return fmt.Sprintf("add the %[1]s site's browser process after the others. `%[1]s-web` is the `%[2]s-web` process with `cd %[3]s`, the %[1]s process's port, %[4]d, as its `PORT`, its `API_PORT` and the port it waits on%[5]s.", p.site, p.first, p.webDir, p.port, p.startScript())
+}
+
+// startScript is the clause naming the script the browser process starts, where the
+// project is known and the first site's process names its own.
+func (p *siteProcesses) startScript() string {
+	if p.project == "" || !p.namesScript {
+		return ""
+	}
+
+	return fmt.Sprintf(", and `start:%s`", p.project)
 }
 
 // markFirstSiteAddress says in the environment template whose address its APP_PUBLIC_URL
