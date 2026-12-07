@@ -649,7 +649,6 @@ auth, err := session.NewAuth[MyData, session.NoCustomData](store, cookieKey, sup
     session.WithIdentityLinked(notifyLinked), // called after every identity link
     session.WithPendingHook(onPending),       // called when a sign-in becomes pending
     session.WithPendingTimeout(10*time.Minute),
-    session.WithPendingCookieName("auth-pending"),
 )
 auth.SetSignInPolicy(signInPolicy) // optional: without it the library's checks decide
 auth.SetSignUpSeated(giveDefaultRole) // gives a person who signs up through an open method its default role
@@ -661,6 +660,18 @@ sso := azure.SignIn(auth, "entra", entraAccountRule, &azure.Config{ // *azure.Me
     RedirectURL: cfg.SSORedirectURL, RoleSync: signin.DisableRoleSync(), LoginURL: "/login",
 })
 ```
+
+The cookies of a pending sign-in and of an opened invitation are named after the
+session cookie. The `Auth` above, whose session cookie is `partner_auth`, keeps a
+pending sign-in in `partner_auth-pending` and an opened invitation in
+`partner_auth-invitation`, as it keeps each registration's login state in
+`OIDC-partner_auth-<registration>`; an `Auth` that names no session cookie uses `auth`,
+`auth-pending` and `auth-invitation`. `WithPendingCookieName` and
+`WithInvitationCookieName` name the two outright. So two `Auth`s on one host that name
+their session cookies never replace each other's pending sign-in or opened invitation
+in a browser. The XSRF cookie (`XSRF-TOKEN`) and the trusted device cookie
+(`auth-trusted`) do not follow the session cookie's name, so two `Auth`s on one host
+name those as well (`WithXSRFCookieName`, `WithTrustedDeviceCookieName`).
 
 ### The audit log
 
@@ -1449,7 +1460,8 @@ row of the `SessionPendingSignIns` table (the auth set creates it) holding
 everything the sign-in carried: the identity and its claims, the registration it came
 through, the user it waits on, the steps so far, the role names the method asserted, the
 factors the policy accepts, the return path and when it expires. The browser holds only
-the `auth-pending` cookie, encrypted and authenticated with the cookie key, carrying an
+the pending cookie (`auth-pending`, or `<name>-pending` on an `Auth` whose session
+cookie is named `<name>`), encrypted and authenticated with the cookie key, carrying an
 opaque 32-byte token; the row keeps the token's SHA-256. A pending identity is accepted
 only while its row is live: not expired and not consumed. Completing, canceling or
 replacing it consumes the row by a conditional update, before the completion signs in,
@@ -2606,17 +2618,18 @@ one it sends.
   made, and no later read does. The acceptance (a
   sign-in that accepts the invitation, one that waits for a step first, or
   `Invitation().Accept()`) sets an encrypted, HttpOnly cookie named after the
-  invitation cookie with `-seated` after it (`auth-invitation-seated`), holding the
-  tenant and the user; it stands for `WithPendingTimeout`. The first session read of
-  that user's own session answers the tenant and deletes the cookie. A read of another
-  user's session deletes it and is told nothing, and an impersonated session reads
-  none. The browser library lands the person there (`PlaceService`); an application
-  with pages of its own reads the field. An invitation that makes a tenant names none,
-  since the tenant does not exist until the acceptance: the acceptance hook tells the
-  library the key of the tenant it made (`Invitation.MadeTenantID`, which the generated
-  user management sets), and a hook of the application's own that leaves it empty
-  lands the person as any sign-in does. An invitation into the application names no
-  tenant, and lands the same way. `NewAuth` refuses another cookie of the Auth
+  invitation cookie with `-seated` after it (`auth-invitation-seated`, or
+  `<name>-invitation-seated` on an `Auth` whose session cookie is named `<name>`),
+  holding the tenant and the user; it stands for `WithPendingTimeout`. The first session
+  read of that user's own session answers the tenant and deletes the cookie. A read of
+  another user's session deletes it and is told nothing, and an impersonated session
+  reads none. The browser library lands the person there (`PlaceService`); an
+  application with pages of its own reads the field. An invitation that makes a tenant
+  names none, since the tenant does not exist until the acceptance: the acceptance hook
+  tells the library the key of the tenant it made (`Invitation.MadeTenantID`, which the
+  generated user management sets), and a hook of the application's own that leaves it
+  empty lands the person as any sign-in does. An invitation into the application names
+  no tenant, and lands the same way. `NewAuth` refuses another cookie of the Auth
   configured under the name.
 - **An invitation that makes a tenant**: staff bring an organization into a tenanted
   application by inviting one person, and that person's first sign-in makes the tenant.

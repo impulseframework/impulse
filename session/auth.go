@@ -32,6 +32,9 @@ type authSettings struct {
 	pendingHook    PendingHook
 	pendingTimeout time.Duration
 	pendingCookie  string
+	// pendingCookieNamed is whether the application named the pending cookie
+	// (WithPendingCookieName); NewAuth names it after the session cookie otherwise.
+	pendingCookieNamed bool
 	// identitiesTable, pendingSignInsTable, signInAttemptsTable, mailLinksTable,
 	// signInMethodsTable, signInSettingsTable and auditRecordsTable name the group's
 	// tables; nil keeps the store's defaults.
@@ -50,6 +53,9 @@ type authSettings struct {
 	// invitationCookie names the cookie that carries an opened invitation into the
 	// sign-in.
 	invitationCookie string
+	// invitationCookieNamed is whether the application named the invitation cookie
+	// (WithInvitationCookieName); NewAuth names it after the session cookie otherwise.
+	invitationCookieNamed bool
 	// tokens are the settings of the machine outlets' tokens and the device flow.
 	tokens tokenSettings
 	// tokensTable and deviceCodesTable name the group's tables; nil keeps the store's
@@ -73,12 +79,17 @@ type authOption struct {
 
 // Default pending-identity settings.
 const (
-	defaultPendingTimeout    = 10 * time.Minute
-	defaultPendingCookieName = "auth-pending"
+	defaultPendingTimeout = 10 * time.Minute
 )
 
-// defaultInvitationCookieName names the cookie that carries an opened invitation.
-const defaultInvitationCookieName = "auth-invitation"
+// pendingCookieSuffix and invitationCookieSuffix end the names of the pending and
+// invitation cookies an application did not name: the session cookie's name with the
+// suffix after it. So two Auths on one host that name their session cookies keep a
+// pending sign-in and an opened invitation apart, as they keep their state cookies.
+const (
+	pendingCookieSuffix    = "-pending"
+	invitationCookieSuffix = "-invitation"
+)
 
 // IdentityLinkedHook is called after an external identity is linked to a user,
 // for example to notify the user.
@@ -121,9 +132,14 @@ func WithPendingTimeout(d time.Duration) AuthOption {
 }
 
 // WithPendingCookieName sets the name of the pending cookie, which carries the opaque
-// token of the browser's pending sign-in. (default: "auth-pending")
+// token of the browser's pending sign-in. (default: the session cookie's name followed
+// by "-pending": "auth-pending" for an Auth that names no session cookie,
+// "staff-pending" for one whose WithCookieName is "staff")
 func WithPendingCookieName(name string) AuthOption {
-	return authOption{apply: func(s *authSettings) { s.pendingCookie = name }}
+	return authOption{apply: func(s *authSettings) {
+		s.pendingCookie = name
+		s.pendingCookieNamed = true
+	}}
 }
 
 // WithIdentitiesTableName sets the name of the group's identities table, beside
@@ -180,9 +196,14 @@ func KeepAuditRecords(period auditlog.Period) AuthOption {
 }
 
 // WithInvitationCookieName sets the name of the cookie that carries an invitation the
-// browser opened into the sign-in. (default: auth-invitation)
+// browser opened into the sign-in. (default: the session cookie's name followed by
+// "-invitation": "auth-invitation" for an Auth that names no session cookie,
+// "staff-invitation" for one whose WithCookieName is "staff")
 func WithInvitationCookieName(name string) AuthOption {
-	return authOption{apply: func(s *authSettings) { s.invitationCookie = name }}
+	return authOption{apply: func(s *authSettings) {
+		s.invitationCookie = name
+		s.invitationCookieNamed = true
+	}}
 }
 
 // WithFactorCodesTableName sets the name of the group's factor codes table. (default:
@@ -415,8 +436,7 @@ func NewAuth[SessionData, UserData, Tx any](
 	}
 
 	settings := authSettings{
-		pendingTimeout: defaultPendingTimeout, pendingCookie: defaultPendingCookieName, invitationCookie: defaultInvitationCookieName, tokens: defaultTokenSettings(),
-		factors: defaultFactorSettings,
+		pendingTimeout: defaultPendingTimeout, tokens: defaultTokenSettings(), factors: defaultFactorSettings,
 	}
 	var cookieOpts []internalcookie.Option
 	for _, opt := range options {
@@ -455,6 +475,15 @@ func NewAuth[SessionData, UserData, Tx any](
 	baseSession, cookieClient, err := sessioncore.NewBaseSession(storage, cookieKey, options)
 	if err != nil {
 		return nil, err
+	}
+	// A pending or invitation cookie the application did not name is named after the
+	// session cookie, so two Auths on one host that name their session cookies share
+	// neither.
+	if !settings.pendingCookieNamed {
+		settings.pendingCookie = cookieClient.CookieName + pendingCookieSuffix
+	}
+	if !settings.invitationCookieNamed {
+		settings.invitationCookie = cookieClient.CookieName + invitationCookieSuffix
 	}
 	cookies, err := newAuthCookies(cookieKey, cookieClient.CookieName, cookieOpts, &settings)
 	if err != nil {
