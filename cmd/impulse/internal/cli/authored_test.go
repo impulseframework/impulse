@@ -329,14 +329,15 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 	}
 
 	// What the commands say of the application is true of it. An application without
-	// tenants has no sign-in rule of its own; one with tenants sets the tenant policy, and
-	// a second call would panic when the auth opens.
+	// tenants has no sign-in rule of its own; one with tenants sets the tenant policy, in
+	// the auth's generated opening, and a second call would panic when the auth opens.
 	rules := 0
 	if startsFrom.HasTenants() {
 		rules = 1
 	}
-	if n := strings.Count(made.read(t, "pkg/auth/staff/staff.go"), ".SetSignInPolicy("); n != rules {
-		t.Errorf("pkg/auth/staff/staff.go sets the sign-in rule %d time(s), want %d: an application without tenants sets none, and one with tenants sets the tenant policy once, since a second call panics when the auth opens", n, rules)
+	const opening = "pkg/identity/staffidentity/open.go"
+	if n := strings.Count(made.read(t, opening), ".SetSignInPolicy("); n != rules {
+		t.Errorf("%s sets the sign-in rule %d time(s), want %d: an application without tenants sets none, and one with tenants sets the tenant policy once, since a second call panics when the auth opens", opening, n, rules)
 	}
 	if !startsFrom.HasTenants() {
 		return made
@@ -877,7 +878,7 @@ func TestAuthoredApplication(t *testing.T) {
 		if env, want := made.read(t, ".envrc.template"), "\nexport APP_PERSONA_USERNAME=admin\n"; !strings.Contains(env, want) {
 			t.Errorf(".envrc.template does not name the development administrator's persona (%q)", want)
 		}
-		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, os.Stdout)"; !strings.Contains(bootstrap, want) {
+		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, out)"; !strings.Contains(bootstrap, want) {
 			t.Errorf("cmd/bootstrap/main.go does not seed the cast (%s)", want)
 		}
 		// The brief says the application is registered with a provider before it deploys to
