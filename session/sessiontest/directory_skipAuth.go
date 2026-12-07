@@ -16,7 +16,7 @@ import (
 
 // simulatedDirectory lets one round trip at a time set who the simulated directory signs
 // in: the variables it reads are the process's.
-var simulatedDirectory sync.Mutex //nolint:gochecknoglobals // the simulated directory reads the process's environment, which every browser of the test binary shares
+var simulatedDirectory sync.Mutex
 
 // DirectoryRoundTrip sends the browser through a registration of the outlet's auth as
 // user: the login route, then the callback the simulated directory sends the browser

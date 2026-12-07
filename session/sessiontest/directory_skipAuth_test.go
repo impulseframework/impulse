@@ -5,7 +5,6 @@ package sessiontest_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -18,7 +17,7 @@ import (
 // browser to the callback, and the callback finds the person and the roles named, and
 // with no role named none, even where the shared APP_ROLES names one. It sets the
 // process's variables, so it does not run in parallel.
-func TestBrowser_DirectoryRoundTrip(t *testing.T) { //nolint:paralleltest // it sets the process's environment
+func TestBrowser_DirectoryRoundTrip(t *testing.T) {
 	t.Setenv("APP_ROLES", "Navigator")
 	t.Setenv(simulated.UsernameVariable("lakeside-entra"), "")
 	t.Setenv(simulated.RolesVariable("lakeside-entra"), "")
@@ -27,11 +26,13 @@ func TestBrowser_DirectoryRoundTrip(t *testing.T) { //nolint:paralleltest // it 
 	var roles []string
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/user/lakeside-entra/login", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/api/user/lakeside-entra/callback?returnUrl="+url.QueryEscape(r.URL.Query().Get("returnUrl")), http.StatusFound)
+		http.Redirect(w, r, "/api/user/lakeside-entra/callback", http.StatusFound)
 	})
+	// The callback sends the browser on to the page the test names, as a real one sends it
+	// to the page the login named.
 	mux.HandleFunc("GET /api/user/lakeside-entra/callback", func(w http.ResponseWriter, r *http.Request) {
 		user, roles = simulated.Username("lakeside-entra"), simulated.Roles("lakeside-entra")
-		http.Redirect(w, r, r.URL.Query().Get("returnUrl"), http.StatusFound)
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)

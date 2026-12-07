@@ -127,6 +127,9 @@ func TestProvesGrant_failsAGrantTheFileLacks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			// The command is the test's own binary, run again for one case: nothing from outside
+			// the test reaches it.
+			// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestProvesGrant_failsAGrantTheFileLacks$", "-test.count=1") //nolint:gosec // the test's own binary, run again for one case
 			cmd.Env = append(os.Environ(), provesGrantChild+"="+name)
 			out, err := cmd.CombinedOutput()
