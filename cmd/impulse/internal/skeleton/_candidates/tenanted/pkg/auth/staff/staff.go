@@ -196,9 +196,10 @@ type Handlers = staffidentity.Handlers
 // New opens the auth through its generated opening (staffidentity.Open), handing it
 // what the application alone knows: its settings, its role file, the words its mail says
 // and the registrations of its sign-in methods. The opening is written by the generator
-// from the generate program's declarations and is rewritten on every run. A sign-in rule
-// of the application's own is set after the call (SetSignInPolicy on the handlers), where
-// it replaces the opening's.
+// from the generate program's declarations and is rewritten on every run. An Auth has one
+// sign-in rule: where the opening sets none (an application without tenants), a rule of
+// the application's own is set after the call (SetSignInPolicy on the handlers); where the
+// opening sets the tenant rule, a second call panics when the auth opens.
 func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
 	opened, err := staffidentity.Open(ctx, db, &staffidentity.Opening{
 		Collection:         settings.Collection,

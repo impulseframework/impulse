@@ -341,9 +341,9 @@ func (h *Handlers) SeedToken(ctx context.Context, username, outlet, secret strin
 // New opens the auth through its generated opening (crewidentity.Open), handing it what
 // the application alone knows: its settings, its role file, the words its mail says and
 // the registrations of its sign-in methods. The opening is written by the generator from
-// the generate program's declarations and is rewritten on every run. A sign-in rule of
-// the application's own is set after the call (SetSignInPolicy on the handlers), where it
-// replaces the opening's; the crew sets none.
+// the generate program's declarations and is rewritten on every run. An Auth has one
+// sign-in rule, and the opening sets it here, the tenant rule: the crew sets none of its
+// own, and a second SetSignInPolicy call would panic when the auth opens.
 //
 // The opening validates the role file against the collection and refuses to start on a
 // file that does not parse or grants what the release does not declare, then blocks
