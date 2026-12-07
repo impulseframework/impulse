@@ -720,8 +720,6 @@ var (
 	startScriptRE = regexp.MustCompile(`start:\w+`)
 	// publicURLAssignRE is the address a process line hands the links its site mails.
 	publicURLAssignRE = regexp.MustCompile(`\bAPP_PUBLIC_URL=[^ ]+`)
-	// siteRouterImportRE is an aliased site router import in the deploy package.
-	siteRouterImportRE = regexp.MustCompile(`(?m)^\t\w+router "[^"]+"\n`)
 )
 
 // flatBrowserStart is how a flat application's browser process starts its development
@@ -871,10 +869,6 @@ func digits(value string) bool {
 // expression the auths' settings take the collection they hand the permission engine
 // from.
 const unionAnchor = "router.Collection()"
-
-// unionNeedle is the call every data level in the sites layout makes: the union of the
-// sites' router collections, with one element per site.
-const unionNeedle = "access.UnionCollection("
 
 // secretRetirementNeedle is the call an application made before the library's migrate
 // command retires a version of the application secret through, handed the secret holders
@@ -1157,72 +1151,130 @@ func zeroValue(expr ast.Expr) string {
 	}
 }
 
-// unionArguments locates the arguments of the access.UnionCollection call in text: the
-// indexes just inside its parentheses.
-func unionArguments(text string) (start, end int, ok bool) {
-	i := strings.Index(text, unionNeedle)
-	if i < 0 {
-		return 0, 0, false
+// unionCall is the access.UnionCollection call of a file, as its parse holds it.
+type unionCall struct {
+	fset *token.FileSet
+	file *ast.File
+	call *ast.CallExpr
+}
+
+// unionCallOf parses the file and finds its first call of UnionCollection on the name it
+// imports the access package under, in code; nil where it has none or does not parse.
+func unionCallOf(rel string, src []byte) *unionCall {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil
 	}
-	start = i + len(unionNeedle)
-	depth := 1
-	for j := start; j < len(text); j++ {
-		switch text[j] {
-		case '(':
-			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				return start, j, true
+	local := ""
+	for _, spec := range file.Imports {
+		if p, err := strconv.Unquote(spec.Path.Value); err == nil && p == accessImport {
+			local = path.Base(p)
+			if spec.Name != nil {
+				local = spec.Name.Name
 			}
 		}
 	}
+	if local == "" {
+		return nil
+	}
+	var found *ast.CallExpr
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || found != nil {
+			return found == nil
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "UnionCollection" {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == local {
+				found = call
+			}
+		}
 
-	return 0, 0, false
+		return found == nil
+	})
+	if found == nil {
+		return nil
+	}
+
+	return &unionCall{fset: fset, file: file, call: found}
 }
 
-// addUnionElement appends element to the access.UnionCollection call's arguments.
-func addUnionElement(text, element string) (edited string, ok bool) {
-	start, end, ok := unionArguments(text)
-	if !ok {
-		return text, false
-	}
-	arguments := strings.TrimSpace(text[start:end])
-	if arguments != "" {
-		arguments += ", "
+// findUnionFile finds the first hand-written Go file that calls access.UnionCollection in
+// code, with its contents, its mode and the call.
+func findUnionFile(a *app.App) (rel string, data []byte, mode os.FileMode, union *unionCall, err error) {
+	rel, data, mode, err = goFileWhere(a, "", func(rel string, data []byte) (bool, error) {
+		return unionCallOf(rel, data) != nil, nil
+	})
+	if err != nil || rel == "" {
+		return rel, data, mode, nil, err
 	}
 
-	return text[:start] + arguments + element + text[end:], true
+	return rel, data, mode, unionCallOf(rel, data), nil
 }
 
-// removeUnionElement takes element out of the access.UnionCollection call's arguments;
-// ok is false when the call or the element is not there.
-func removeUnionElement(text, element string) (edited string, ok bool) {
-	start, end, ok := unionArguments(text)
-	if !ok {
-		return text, false
-	}
-	var kept []string
-	found := false
-	for _, argument := range strings.Split(text[start:end], ",") {
-		switch argument = strings.TrimSpace(argument); argument {
-		case "":
-		case element:
-			found = true
-		default:
-			kept = append(kept, argument)
+// appendedArgument is the file with the argument appended to the call's arguments, after
+// the last one, a call written an argument a line included.
+func (u *unionCall) appendedArgument(src []byte, argument string) []byte {
+	rparen := u.fset.Position(u.call.Rparen).Offset
+	text := argument
+	if n := len(u.call.Args); n > 0 {
+		text = ", " + argument
+		if bytes.Contains(src[u.fset.Position(u.call.Args[n-1].End()).Offset:rparen], []byte(",")) {
+			text = argument + ",\n"
 		}
 	}
-	if !found {
-		return text, false
+
+	return slices.Concat(src[:rparen], []byte(text), src[rparen:])
+}
+
+// withoutArgument is the file with the call's argument that is a call of Collection() on
+// the alias cut, with the comma that joined it, the other arguments left on the lines they
+// stand on; false where the call has no such argument.
+func (u *unionCall) withoutArgument(src []byte, alias string) ([]byte, bool) {
+	args := u.call.Args
+	i := slices.IndexFunc(args, func(arg ast.Expr) bool {
+		call, ok := arg.(*ast.CallExpr)
+		if !ok || len(call.Args) != 0 {
+			return false
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Collection" {
+			return false
+		}
+		x, ok := sel.X.(*ast.Ident)
+
+		return ok && x.Name == alias
+	})
+	if i < 0 {
+		return src, false
+	}
+	off := func(pos token.Pos) int { return u.fset.Position(pos).Offset }
+	from, to := off(args[i].Pos()), off(args[i].End())
+	switch {
+	case i < len(args)-1:
+		to = off(args[i+1].Pos())
+	case i > 0:
+		from = off(args[i-1].End())
 	}
 
-	return text[:start] + strings.Join(kept, ", ") + text[end:], true
+	return slices.Concat(src[:from], src[to:]), true
+}
+
+// aliasesSiteRouter reports whether the file imports a site's router under an alias.
+func aliasesSiteRouter(file *ast.File) bool {
+	for _, spec := range file.Imports {
+		p, err := strconv.Unquote(spec.Path.Value)
+		if err == nil && spec.Name != nil && strings.HasSuffix(spec.Name.Name, "router") && strings.HasSuffix(p, "/pkg/router") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // extendUnion adds a site's router collection to an existing union.
 func (s Site) extendUnion(a *app.App, modulePath string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, unionNeedle)
+	rel, data, mode, union, err := findUnionFile(a)
 	if err != nil {
 		return err
 	}
@@ -1231,43 +1283,69 @@ func (s Site) extendUnion(a *app.App, modulePath string, ch *Change) error {
 
 		return nil
 	}
-	text := string(data)
 	alias := s.Name + "router"
-	importLine := fmt.Sprintf("\t%s %q\n", alias, modulePath+"/"+path.Join(sitesDir, s.Name, "pkg/router"))
-	all := siteRouterImportRE.FindAllStringIndex(text, -1)
-	if all == nil {
+	if !aliasesSiteRouter(union.file) {
 		ch.skipf("%s: no aliased site router import to add %s beside; import %s/%s/pkg/router and add its Collection() to the union", rel, alias, sitesDir, s.Name)
 
 		return nil
 	}
-	last := all[len(all)-1]
-	text = text[:last[1]] + importLine + text[last[1]:]
-	text, ok := addUnionElement(text, alias+".Collection()")
-	if !ok {
+	edited, unformed := app.AddNamedImport(rel, union.appendedArgument(data, alias+".Collection()"), alias, modulePath+"/"+path.Join(sitesDir, s.Name, "pkg/router"))
+	switch {
+	case unformed != nil:
 		ch.skipf("%s: the access.UnionCollection call is not in the shape the tool edits; add %s.Collection() to it by hand", rel, alias)
-
-		return nil
+	default:
+		if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+			return errors.Wrap(err, "os.WriteFile()")
+		}
+		ch.didf("%s: the %s site's router collection joins the union", rel, s.Name)
 	}
-	formatted, err := format.Source([]byte(text))
-	if err != nil {
-		return errors.Wrap(err, "format.Source()")
-	}
-	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
-		return errors.Wrap(err, "os.WriteFile()")
-	}
-	ch.didf("%s: the %s site's router collection joins the union", rel, s.Name)
 
 	return nil
 }
 
-// findFileCalling finds the first non-test, non-generated Go file whose text contains
-// needle, with its contents and mode.
-func findFileCalling(a *app.App, needle string) (rel string, data []byte, mode os.FileMode, err error) {
-	return findFileCallingOutside(a, needle, "")
+// directiveLine is one go:generate directive of a file: its words after the directive, and
+// the byte range of its line, the line end included.
+type directiveLine struct {
+	words      []string
+	start, end int
 }
 
-// findFileCallingOutside is findFileCalling over the files that do not lie under the
-// root-relative directory dir; an empty dir leaves none out.
+// runs reports whether the directive is "go run ./<dir>".
+func (d directiveLine) runs(dir string) bool {
+	return len(d.words) == 3 && d.words[0] == "go" && d.words[1] == "run" && d.words[2] == "./"+dir
+}
+
+// goGenerateLines reads a Go file's go:generate directives from the comments its parse
+// holds.
+func goGenerateLines(rel string, src []byte) ([]directiveLine, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrap(err, "parser.ParseFile()")
+	}
+	var lines []directiveLine
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			command, ok := strings.CutPrefix(c.Text, "//go:generate ")
+			if !ok {
+				continue
+			}
+			start := fset.Position(c.Pos()).Offset
+			start = bytes.LastIndexByte(src[:start], '\n') + 1
+			end := fset.Position(c.End()).Offset
+			if end < len(src) && src[end] == '\n' {
+				end++
+			}
+			lines = append(lines, directiveLine{words: strings.Fields(command), start: start, end: end})
+		}
+	}
+
+	return lines, nil
+}
+
+// findFileCallingOutside finds the first non-test, non-generated Go file, not under the
+// root-relative directory dir (an empty dir leaves none out), whose text contains needle,
+// with its contents and mode: a read that decides what a line says.
 func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []byte, mode os.FileMode, err error) {
 	return goFileWhere(a, dir, func(_ string, data []byte) (bool, error) {
 		return strings.Contains(string(data), needle), nil
@@ -1509,16 +1587,18 @@ func (s Site) addDirective(a *app.App, genDir string, ch *Change) error {
 		return err
 	}
 	line := "//go:generate go run ./" + genDir
-	text := string(data)
-	if strings.Contains(text, line) {
+	directives, err := goGenerateLines(rel, data)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(directives, func(d directiveLine) bool { return d.runs(genDir) }) {
 		return nil
 	}
 	// The shared generator runs last; a site's generator goes before it.
-	shared := "//go:generate go run ./" + sharedGenName
-	if genDir != sharedGenName && strings.Contains(text, shared) {
-		text = strings.Replace(text, shared, line+"\n"+shared, 1)
-	} else {
-		text = strings.TrimRight(text, "\n") + "\n" + line + "\n"
+	text := strings.TrimRight(string(data), "\n") + "\n" + line + "\n"
+	if i := slices.IndexFunc(directives, func(d directiveLine) bool { return d.runs(sharedGenName) }); genDir != sharedGenName && i >= 0 {
+		at := directives[i].start
+		text = string(data[:at]) + line + "\n" + string(data[at:])
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
