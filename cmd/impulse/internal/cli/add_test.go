@@ -192,6 +192,55 @@ func Test_writeTransitionReport(t *testing.T) {
 	}
 }
 
+// Test_writeLeft holds what the terminal says a change left: the edits it could not make,
+// then the edits it hands to the agent by design with their file and place (their text
+// is the brief's alone), then the uses that are the author's.
+func Test_writeLeft(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		change transition_.Change
+		want   string
+	}{
+		{
+			name:   "nothing left",
+			change: transition_.Change{Did: []string{"a"}},
+		},
+		{
+			name:   "an edit handed alone",
+			change: transition_.Change{Handed: []transition_.Handed{{File: "Procfile", What: "After the console's line, add the portal's.", Text: "portal: run"}}},
+			want:   "Handed to the agent:\n  - Procfile: After the console's line, add the portal's.\n",
+		},
+		{
+			name: "skipped, handed and yours, in that order",
+			change: transition_.Change{
+				Skipped: []string{"README.md describes the application as it was rendered"},
+				Handed: []transition_.Handed{
+					{File: "web/console/src/app/app.menus.ts", What: "In the menu list, add the Tenants entry.", Text: "{ label: 'Tenants', route: 'tenants' },"},
+					{File: "README.md", What: "In the opening paragraph, say the application is tenanted."},
+				},
+				Left:     []string{"web/console/src/app/app.ts:12: names the removed flag"},
+				LeftNote: "the uses of the removed flag",
+			},
+			want: "Left to the agent:\n  - README.md describes the application as it was rendered\n" +
+				"Handed to the agent:\n  - web/console/src/app/app.menus.ts: In the menu list, add the Tenants entry.\n  - README.md: In the opening paragraph, say the application is tenanted.\n" +
+				"Yours (the uses of the removed flag):\n  - web/console/src/app/app.ts:12: names the removed flag\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+			writeLeft(&out, &tt.change)
+			if diff := cmp.Diff(tt.want, out.String()); diff != "" {
+				t.Errorf("writeLeft() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // Test_parseMethods reads add auth's --method flags: the password method when none is
 // given, a registration named after its kind when a Microsoft, Google or persona method
 // gives none, and an identity provider under the name the application gives it, which has

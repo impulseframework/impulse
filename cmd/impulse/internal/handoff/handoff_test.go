@@ -117,6 +117,31 @@ func TestBriefWrite(t *testing.T) {
 				"\n## Done when\n\n`impulse check` reports no FAIL.\n",
 		},
 		{
+			name: "a change that hands an edit to the agent, with a clean check",
+			brief: Brief{
+				Change: "`impulse add tenancy` made these changes and staged them:\n\n- annotated the Tenant record @tenant\n\n" +
+					"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+					"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n  ```\n  { label: 'Tenants', route: 'tenants' },\n  ```\n\n",
+				Results: []check.Result{optionsPass},
+				Guard:   guard,
+				Left:    1,
+			},
+			want: preamble +
+				"## What changed\n\n`impulse add tenancy` made these changes and staged them:\n\n- annotated the Tenant record @tenant\n\n" +
+				"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+				"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n  ```\n  { label: 'Tenants', route: 'tenants' },\n  ```\n\n" +
+				"## The option set in force\n\nflat layout, 1 site(s); tenanted (record Tenant); no outlets\n- beacon (cmd/generate/main.go): resources pkg/resources, handlers app\n\n" +
+				"This is read from the generator programs, never from a record. It must read the same when you are done.\n\n" +
+				"## The failing checks\n\n`impulse check` reports no FAIL. The obligations are the lines listed under \"What changed\", which the check cannot see.\n\n" +
+				"## Rules\n\n" +
+				"1. Run `impulse check` from the application root until it reports no FAIL. The regen check runs go generate, which needs the Spanner emulator through podman or docker; if neither is available, run `impulse check --skip-generate` and say so in your final message.\n" +
+				"2. Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.\n" +
+				"3. Do not edit the generator program(s): `cmd/generate/main.go`, beyond an edit this brief lists as yours in one of them. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
+				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
+				rulesTail +
+				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
+		},
+		{
 			name:  "the staged change under review, a pin bump alone",
 			brief: Brief{Results: []check.Result{tenancy}, Staged: []string{"go.mod", "go.sum"}},
 			want: preamble +

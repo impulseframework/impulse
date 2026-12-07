@@ -172,7 +172,11 @@ func (b *Brief) rules() []string {
 		"Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.",
 	}
 	if programs := b.Guard.programFiles(); len(programs) > 0 {
-		rules = append(rules, fmt.Sprintf("Do not edit the generator program(s): %s. Do not add or remove generator options; the option set was recorded and is compared when you finish.", codeList(programs)))
+		beyond := ""
+		if b.Left > 0 {
+			beyond = ", beyond an edit this brief lists as yours in one of them"
+		}
+		rules = append(rules, fmt.Sprintf("Do not edit the generator program(s): %s%s. Do not add or remove generator options; the option set was recorded and is compared when you finish.", codeList(programs), beyond))
 	}
 	if configs := b.Guard.configFiles(); len(configs) > 0 {
 		rules = append(rules, fmt.Sprintf("Do not edit the lint configuration: %s. Fix the findings in the code.", codeList(configs)))

@@ -864,6 +864,38 @@ func TestChangeText(t *testing.T) {
 			change: Change{Command: "impulse new", Did: []string{"a"}, Skipped: []string{"s"}, Committed: true},
 			want:   "`impulse new` made these changes and committed them:\n\n- a\n\nIt could not make these; they are yours:\n\n- s\n",
 		},
+		{
+			name: "handed edits stand after the skipped and before the left, a text fenced under its item",
+			change: Change{
+				Command: "impulse add tenancy",
+				Did:     []string{"a"},
+				Skipped: []string{"s"},
+				Handed: []Handed{
+					{File: "web/console/src/app/app.menus.ts", What: "In the menu list, add the Tenants entry after the Users entry:", Text: "{ label: 'Tenants', route: 'tenants' },\n{ label: 'Plans', route: 'plans' },"},
+					{File: "README.md", What: "In the opening paragraph, say the application is tenanted."},
+				},
+				Left:     []string{"u"},
+				LeftNote: "The uses are yours.",
+			},
+			want: "`impulse add tenancy` made these changes and staged them:\n\n- a\n\n" +
+				"It could not make these; they are yours:\n\n- s\n\n" +
+				"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+				"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n" +
+				"  ```\n  { label: 'Tenants', route: 'tenants' },\n  { label: 'Plans', route: 'plans' },\n  ```\n\n" +
+				"- `README.md`: In the opening paragraph, say the application is tenanted.\n\n" +
+				"The uses are yours.\n\n- u\n",
+		},
+		{
+			name: "a handed text's empty line is written empty",
+			change: Change{
+				Command: "impulse add site portal",
+				Handed:  []Handed{{File: "Procfile", What: "After the console's line, add:", Text: "portal: run\n\nportal-web: run\n"}},
+			},
+			want: "`impulse add site portal` made these changes and staged them:\n\n\n" +
+				"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+				"- `Procfile`: After the console's line, add:\n\n" +
+				"  ```\n  portal: run\n\n  portal-web: run\n  ```\n\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

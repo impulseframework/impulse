@@ -28,6 +28,10 @@ type Change struct {
 	// (a README that still describes the base, a grant the command did not write), so a
 	// change with any is handed to the agent even when the check is clean.
 	Skipped []string
+	// Handed lists the edits the command leaves to the agent by design, each with its file,
+	// its place and its text. The check may pass with every one of them undone, so a change
+	// with any is handed to the agent even when the check is clean.
+	Handed []Handed
 	// Warnings are the schema warnings the regeneration printed (its "Warning: " lines),
 	// so they reach the command's output and the brief instead of ending in a swallowed
 	// clean run.
@@ -51,12 +55,26 @@ type Change struct {
 	Committed bool
 }
 
+// Handed is one edit of the application's own files the command leaves to the agent by
+// design: the file is of a kind the command has no reader for, so it names the file, the
+// place and the text, and does not edit.
+type Handed struct {
+	// File is the file, from the application root; where the edit is in several files,
+	// the directory or the first of them, the others named in What.
+	File string
+	// What is the place and the change, in sentences.
+	What string
+	// Text is the exact text to write there, "" where the sentences hold all of it.
+	Text string
+}
+
 // Obligations counts what the change itself lists for the agent, outside the checks:
-// the edits it could not make (Skipped) and what it leaves that the check cannot see
-// (Left). A change with any is handed to the agent even when the check is clean: the
-// brief is where the agent reads them.
+// the edits it could not make (Skipped), the edits it leaves to the agent by design
+// (Handed) and what it leaves that the check cannot see (Left). A change with any is
+// handed to the agent even when the check is clean: the brief is where the agent reads
+// them.
 func (c *Change) Obligations() int {
-	return len(c.Skipped) + len(c.Left)
+	return len(c.Skipped) + len(c.Handed) + len(c.Left)
 }
 
 func (c *Change) didf(format string, args ...any) {
@@ -65,6 +83,13 @@ func (c *Change) didf(format string, args ...any) {
 
 func (c *Change) skipf(format string, args ...any) {
 	c.Skipped = append(c.Skipped, fmt.Sprintf(format, args...))
+}
+
+// hand leaves one edit of file to the agent: What is the formatted sentence that says the
+// place and the change, and text the exact text to write there, "" where the sentence
+// holds all of it.
+func (c *Change) hand(file, text, format string, args ...any) {
+	c.Handed = append(c.Handed, Handed{File: file, What: fmt.Sprintf(format, args...), Text: text})
 }
 
 // Text renders the change for the brief's "what changed" section.
@@ -84,6 +109,12 @@ func (c *Change) Text() string {
 			fmt.Fprintf(&b, "- %s\n", s)
 		}
 	}
+	if len(c.Handed) > 0 {
+		b.WriteString("\nIt does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n")
+		for _, h := range c.Handed {
+			h.write(&b)
+		}
+	}
 	if len(c.Left) > 0 {
 		fmt.Fprintf(&b, "\n%s\n\n", c.LeftNote)
 		for _, u := range c.Left {
@@ -98,6 +129,25 @@ func (c *Change) Text() string {
 	}
 
 	return b.String()
+}
+
+// write renders the handed edit as an item of the brief's list: the file and the
+// sentences, and the text, where there is one, in a fenced block under the item.
+func (h Handed) write(b *strings.Builder) {
+	fmt.Fprintf(b, "- `%s`: %s\n", h.File, h.What)
+	if h.Text == "" {
+		return
+	}
+	b.WriteString("\n  ```\n")
+	for line := range strings.SplitSeq(strings.TrimSuffix(h.Text, "\n"), "\n") {
+		if line == "" {
+			b.WriteString("\n")
+
+			continue
+		}
+		fmt.Fprintf(b, "  %s\n", line)
+	}
+	b.WriteString("  ```\n\n")
 }
 
 // listed joins names for a message, or says there are none.

@@ -998,13 +998,20 @@ func writeDid(w io.Writer, change *transition_.Change) {
 	}
 }
 
-// writeLeft writes what the transition left: to the agent, and to the author where the
-// change names uses of theirs.
+// writeLeft writes what the transition left: to the agent (what it could not make, then
+// what it hands over by design, by file and place, its text being the brief's), and to the
+// author where the change names uses of theirs.
 func writeLeft(w io.Writer, change *transition_.Change) {
 	if len(change.Skipped) > 0 {
 		fmt.Fprintf(w, "Left to the agent:\n")
 		for _, s := range change.Skipped {
 			fmt.Fprintf(w, "  - %s\n", s)
+		}
+	}
+	if len(change.Handed) > 0 {
+		fmt.Fprintf(w, "Handed to the agent:\n")
+		for _, h := range change.Handed {
+			fmt.Fprintf(w, "  - %s: %s\n", h.File, h.What)
 		}
 	}
 	if len(change.Left) > 0 {
