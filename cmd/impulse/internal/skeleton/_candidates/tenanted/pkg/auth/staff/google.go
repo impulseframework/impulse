@@ -2,7 +2,6 @@ package staff
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/session/google"
@@ -37,10 +36,6 @@ type GoogleSettings struct {
 // registration admits. Nil where the method is not registered: the generated router
 // mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) GoogleLogin() http.HandlerFunc {
-	if h.google == nil {
-		return nil
-	}
-
 	return h.google.Login()
 }
 
@@ -49,17 +44,17 @@ func (h *Handlers) GoogleLogin() http.HandlerFunc {
 // logout, so there is no front-channel route: the session's own logout route ends it. Nil
 // where the method is not registered.
 func (h *Handlers) GoogleCallback() http.HandlerFunc {
-	if h.google == nil {
-		return nil
-	}
-
 	return h.google.Callback()
 }
 
-// registerGoogle registers the google registration on the Auth, before the first
-// request, where the registration has a client, and answers nil where it has none: an
-// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
-// environment whose deployment gives it no client never offers it.
+// registerGoogle hands the google registration's settings to the session
+// library, before the first request. The library registers the method on the Auth where
+// the registration has a client and answers nil where it has none (google.SignIn, on an
+// empty ClientID), and a nil method's handlers are nil, so an environment whose
+// deployment gives the registration no client never offers it. The library reads the
+// registration's other settings only for a registration it makes, so that environment
+// starts whatever they hold. The rule is the library's: nothing here checks for a
+// client.
 // The application is the authority for role membership (google.DisableRoleSync): Google
 // proves who someone is and the application decides what they may do, so a sign-in
 // neither reads nor changes the person's roles.
@@ -74,10 +69,6 @@ func (h *Handlers) GoogleCallback() http.HandlerFunc {
 // what a tenant's declaration names a Google directory by, and an account outside a
 // Workspace carries the provider itself (google.AnyAccountConnection).
 func registerGoogle(authSession *Session, accessClient *access.Client, settings *Settings) *google.Method {
-	if settings.Google.ClientID == "" {
-		return nil
-	}
-
 	workspaces := googleSlot(settings)
 	_ = accessClient
 
@@ -94,29 +85,10 @@ func registerGoogle(authSession *Session, accessClient *access.Client, settings 
 // googleSlot is the registration's organization slot, any Google account, with the
 // Workspaces the deployment administers declared as attesting (AdministeredWorkspaces):
 // a sign-in from one carries the Workspace's own second factor, which the deployment
-// vouches for, and is not asked for the sign-in code.
+// vouches for, and is not asked for the sign-in code. The session library reads the
+// settings as the environment spells them and refuses one it cannot read when it makes
+// the registration, so an environment that gives the registration no client is stopped
+// by neither.
 func googleSlot(settings *Settings) google.WorkspaceSet {
-	administered := parseGoogleAdministered(settings.Google.AdministeredWorkspaces)
-	sets := make([]google.WorkspaceSet, 0, len(administered)+2)
-	sets = append(sets, google.AnyWorkspace(), google.AnyGoogleAccount())
-	for _, domain := range administered {
-		// Named by its domain: the connection a Workspace account's link carries under the
-		// open entry, so the links made before the Workspace was declared keep theirs.
-		sets = append(sets, google.Workspace(domain, domain).Attesting())
-	}
-
-	return google.Workspaces(sets...)
-}
-
-// parseGoogleAdministered reads the administered Workspaces from their setting: the
-// domains, comma-separated, lower-cased; none for an empty setting.
-func parseGoogleAdministered(value string) []string {
-	var domains []string
-	for _, domain := range strings.Split(value, ",") {
-		if domain = strings.ToLower(strings.TrimSpace(domain)); domain != "" {
-			domains = append(domains, domain)
-		}
-	}
-
-	return domains
+	return google.Workspaces(google.AnyWorkspace(), google.AnyGoogleAccount()).Administered(settings.Google.AdministeredWorkspaces)
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/spf13/cobra"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
@@ -510,10 +511,12 @@ func menuSpecsNameRoutedPages(t *testing.T, made *authoredApplication) {
 // author and its CI run on it, each step leaving the tree as it is committed: go
 // generate writes nothing new, so the application is committed as its generators write
 // it; it builds under the simulated directory's tag as it does under none; impulse
-// check, run as the author runs it, reports no failing check, says each of the lines
-// wanted of the options the start composed, and fixes nothing; and its tests pass under
-// no tag as well, the other way its CI runs them. With what author holds every
-// application to, that is every step.
+// check, run as the author runs it, reports no failing check and fixes nothing; the
+// checks of the options the start composed (checksSaidOfAStart), run by name with
+// --only, since a run of every check prints no line of a check that passed or was
+// skipped, say each of the lines wanted of them; and its tests pass under no tag as
+// well, the other way its CI runs them. With what author holds every application to,
+// that is every step.
 func everyStepAsMade(t *testing.T, made *authoredApplication, wantChecks []string) {
 	t.Helper()
 
@@ -532,16 +535,30 @@ func everyStepAsMade(t *testing.T, made *authoredApplication, wantChecks []strin
 	if err := check.Execute(); err != nil {
 		t.Errorf("impulse check error = %v: the application passes its own check as impulse new made it\n%s", err, said.String())
 	}
+	made.unchanged(t, "impulse check")
+	var named bytes.Buffer
+	check = newCheck()
+	check.SetOut(&named)
+	check.SetErr(&named)
+	check.SetArgs([]string{"--app", made.dir, "--only", strings.Join(checksSaidOfAStart, ",")})
+	if err := check.Execute(); err != nil {
+		t.Errorf("impulse check --only %s error = %v\n%s", strings.Join(checksSaidOfAStart, ","), err, named.String())
+	}
 	for _, want := range wantChecks {
-		if !strings.Contains(said.String(), want) {
-			t.Errorf("impulse check does not say %q of the application:\n%s", want, said.String())
+		if !strings.Contains(named.String(), want) {
+			t.Errorf("impulse check --only %s does not say %q of the application:\n%s", strings.Join(checksSaidOfAStart, ","), want, named.String())
 		}
 	}
-	made.unchanged(t, "impulse check")
 	if out, err := made.run(t, "go", "test", "-count=1", "./..."); err != nil {
 		t.Errorf("go test ./...: %v: an application passes its own tests as impulse new made it\n%s", err, out)
 	}
 }
+
+// checksSaidOfAStart are the checks whose lines everyStepAsMade's callers want of the
+// options a start composed: the layout and the sites, the outlets mounted, the browser
+// applications bound, the tenant records' directories, the first administrator, and the
+// directory methods.
+var checksSaidOfAStart = []string{"options", "outlet-wired", "web-wired", "directory-admission", "first-administrator", "skipauth"}
 
 // holdsNoPassword holds an application that started from a shape with no password
 // sign-in to that: impulse audit reads the staff auth's methods as wanted, each as
@@ -643,7 +660,7 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 	}
 }
 
-// TestAuthoredApplication makes eleven applications the way their author does, with the
+// TestAuthoredApplication makes twelve applications the way their author does, with the
 // commands and nothing else, and holds what the commands left to each application's own
 // formatting and lint and to the brief (author). The commands leave obligations, and
 // the brief is where each is named, so the test holds that nothing else is left. Each
@@ -731,6 +748,13 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // passes go vet and its tests as the command left it and is held to every step
 // (everyStepAsMade), its check reading the two sites, the outlet mounted in each, the
 // two browser applications and the administrator invited into each auth.
+//
+// The eleventh is an application whose first auth a tenant is made through, and whose
+// second browser application is given an auth of its own: impulse new with the shape
+// Global users, each tenant chooses, then impulse add outlet for the staff auth and
+// impulse add auth for the outlet. No tenant is made through the added auth, so the
+// test configurers build its identity client without the maker of a tenant the staff
+// auth's takes, and the application passes go vet as the commands left it.
 //
 // It costs about forty-five minutes and up to eleven gigabytes on a machine whose Go caches
 // and emulator image are warm: each command regenerates against the emulator (about
@@ -948,6 +972,36 @@ func TestAuthoredApplication(t *testing.T) {
 		everyStepAsMade(t, made, []string{
 			"3 browser application(s) bound to their outlets' auths",
 		})
+	})
+
+	t.Run("an auth added beside one a tenant is made through", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
+		made := author(t, checkout, "slip", "global-users-each-tenant-chooses", nil, nil)
+		// A tenant is made through the staff auth, so its identity client takes the maker
+		// of a tenant and the test configurers build it with one. The author lays in an
+		// outlet for the staff auth and gives it an auth of its own, through which no
+		// tenant is made: the configurers build that auth's client without the maker, so
+		// the application vets as the commands left it.
+		for _, step := range []struct {
+			add  *cobra.Command
+			args []string
+		}{
+			{add: newAddOutlet(), args: []string{"portal", "--prefix", "portal/api", "--auth", "staff", "--app", made.dir}},
+			{add: newAddAuth(), args: []string{"members", "--outlet", "portal", "--app", made.dir}},
+		} {
+			var said bytes.Buffer
+			step.add.SetOut(&said)
+			step.add.SetErr(&said)
+			step.add.SetArgs(step.args)
+			if err := step.add.Execute(); err != nil {
+				t.Fatalf("impulse add %s %s error = %v\n%s", step.add.Name(), strings.Join(step.args, " "), err, said.String())
+			}
+			for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "checkpoint: impulse add " + step.add.Name()}} {
+				if out, err := made.run(t, "git", args...); err != nil {
+					t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+				}
+			}
+		}
+		vetsAsMade(t, made)
 	})
 
 	t.Run("an auth added to the second site", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says

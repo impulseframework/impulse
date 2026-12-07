@@ -526,10 +526,6 @@ func (h *Handlers) PasswordResetComplete() http.HandlerFunc {
 // not registered: the generated router mounts the route and tells the login page of the
 // method only where it is.
 func (h *Handlers) GoogleLogin() http.HandlerFunc {
-	if h.google == nil {
-		return nil
-	}
-
 	return h.google.Login()
 }
 
@@ -537,10 +533,6 @@ func (h *Handlers) GoogleLogin() http.HandlerFunc {
 // person, reconciles their roles and starts the session. Nil where the method is not
 // registered.
 func (h *Handlers) GoogleCallback() http.HandlerFunc {
-	if h.google == nil {
-		return nil
-	}
-
 	return h.google.Callback()
 }
 
@@ -549,10 +541,6 @@ func (h *Handlers) GoogleCallback() http.HandlerFunc {
 // where the method is not registered: the generated router mounts the route and tells
 // the login page of the method only where it is.
 func (h *Handlers) SignUpLogin() http.HandlerFunc {
-	if h.signUp == nil {
-		return nil
-	}
-
 	return h.signUp.Login()
 }
 
@@ -560,10 +548,6 @@ func (h *Handlers) SignUpLogin() http.HandlerFunc {
 // it has never seen (open sign-up) holding no role, and starts the session. Nil where
 // the method is not registered.
 func (h *Handlers) SignUpCallback() http.HandlerFunc {
-	if h.signUp == nil {
-		return nil
-	}
-
 	return h.signUp.Callback()
 }
 
@@ -575,10 +559,6 @@ func (h *Handlers) SignUpCallback() http.HandlerFunc {
 //
 // Demonstrates: auth.persona.
 func (h *Handlers) PersonaLogin() http.HandlerFunc {
-	if h.persona == nil {
-		return nil
-	}
-
 	return h.persona.Login()
 }
 
@@ -586,10 +566,6 @@ func (h *Handlers) PersonaLogin() http.HandlerFunc {
 // persona's identity to the crew login of the same name (the cast's seeded account) and
 // starts the session. Nil where the method is not registered.
 func (h *Handlers) PersonaCallback() http.HandlerFunc {
-	if h.persona == nil {
-		return nil
-	}
-
 	return h.persona.Callback()
 }
 
@@ -810,14 +786,11 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// does. The router mounts the sign-up routes whatever was chosen, and they answer
 	// 404 while the method is invite only.
 	password := session.PasswordSignIn(crewSession)
-	// The two Google registrations share one client and are made only where the
-	// deployment gives it: an empty client ID leaves both unregistered, whatever the
-	// directory's other settings hold, so an environment with no client offers neither and
-	// nothing in the build differs.
-	var googleMethod, signUpMethod *google.Method
-	if settings.Directory.ClientID != "" {
-		googleMethod, signUpMethod = registerGoogle(crewSession, settings)
-	}
+	// The two Google registrations share one client (registerGoogle). The session library
+	// makes each only where the deployment gives that client: an empty client ID leaves
+	// both unregistered, so an environment with no client offers neither and nothing in the
+	// build differs. Nothing here checks for the client.
+	googleMethod, signUpMethod := registerGoogle(crewSession, settings)
 
 	// The persona method, under PersonaRegistration, where the provider is configured
 	// (registerPersona): the sign-in of the test environments.
@@ -968,8 +941,8 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 
 // registerGoogle registers the crew's two Google registrations on the Auth, which share
 // the directory's client: the directory's own under GoogleRegistration and the sign-up
-// registration under SignUpRegistration. New calls it only where the deployment gives
-// the directory a client.
+// registration under SignUpRegistration. Where the deployment gives the directory no
+// client the session library makes neither, and both are nil.
 func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, signUpMethod *google.Method) {
 	googleMethod = google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
 		ClientID:     settings.Directory.ClientID,
@@ -1014,16 +987,13 @@ func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, sig
 // and has never signed in, so nothing but its name ties it to a sign-in, and a sector's
 // directory asserts the names it likes: without the declaration such a login is linked
 // only through the directory of the one sector it belongs to, or with its own
-// invitation, and the cast holds its roles in every sector or in none. An empty issuer
-// registers nothing, so a later environment never offers the method and nothing in the
-// build differs.
+// invitation, and the cast holds its roles in every sector or in none. The library
+// registers nothing for a registration that declares seeded users where its issuer is
+// empty, and answers nil, so a later environment never offers the method and nothing in
+// the build differs. Nothing here checks for the issuer.
 //
 // Demonstrates: auth.persona.
 func registerPersona(crewSession *Session, settings *Settings) *oidc.Method {
-	if settings.Persona.Issuer == "" {
-		return nil
-	}
-
 	return oidc.SignIn(crewSession, PersonaRegistration, nil, &oidc.Config{
 		Issuer:      settings.Persona.Issuer,
 		ClientID:    settings.Persona.ClientID,

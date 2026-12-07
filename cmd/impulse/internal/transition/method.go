@@ -307,10 +307,7 @@ func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *
 		}
 	}
 	registration := fmt.Sprintf("\thandlers.%s = register%s(authSession)\n", field, spec.Pascal())
-	switch {
-	case spec.Fallible():
-		registration = fmt.Sprintf("\thandlers.%s, err = register%s(authSession, accessClient, settings)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n", field, spec.Pascal())
-	case spec.Directory():
+	if spec.Directory() {
 		registration = fmt.Sprintf("\thandlers.%s = register%s(authSession, accessClient, settings)\n", field, spec.Pascal())
 	}
 	listed := ""
@@ -706,7 +703,7 @@ func (m *Method) Meaning() string {
 		} else {
 			b.WriteString("Role membership stays the application's: the directory proves who someone is and the application decides what they may do. ")
 		}
-		b.WriteString("The method is registered only where its client ID is set (an empty client ID leaves it unregistered, whatever its other settings hold), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. ")
+		b.WriteString("The method is registered only where its client ID is set (the session library registers nothing for an empty client ID, whatever the registration's other settings hold, and the method file holds no check of its own), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. ")
 		fmt.Fprintf(&b, "The data level reads its settings from the environment under the registration's variables (%s), the convention bedrock supplies them under per environment, and the Procfile builds with the session library's `skipAuth` tag, which simulates the directory in development: a sign-in through this registration is `APP_%s_USERNAME`, or `APP_USERNAME` when that is unset. ", strings.Join(methodVariables(m.Auth, spec), ", "), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
 		b.WriteString("The environment template sets a placeholder client ID, since the rule holds under the tag too. ")
 	}

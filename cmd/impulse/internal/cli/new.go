@@ -282,8 +282,7 @@ func (c *creation) run(cmd *cobra.Command) error {
 	report.writeMade(out)
 	var launched error
 	if len(c.transitions) > 0 {
-		report.composed = &composition{options: c.opts.parts(), start: c.flags.start, launch: c.flags.agent}
-		report.writeComposing(out)
+		report.composed = &composition{start: c.flags.start, launch: c.flags.agent}
 		ready, err := composeOptions(cmd, c.deps, c.flags, c.base.dir, c.opts, c.transitions, report)
 		if err != nil {
 			return err
@@ -357,11 +356,15 @@ func renderBase(cmd *cobra.Command, run check.Execer, s *scaffold) (*renderRepor
 	if s.composing && !committed {
 		return nil, errors.Newf("the base was rendered but not committed (%s), so the options were not added; commit it and add them with impulse add", gitNote)
 	}
+	// A first commit that was made is git's to show; the note is kept where it was not.
+	if committed {
+		gitNote = ""
+	}
 
 	return &renderReport{
 		headline: fmt.Sprintf("Created %s at %s with the %s auth (%d files).", s.modulePath, s.dir, s.authName, got.Files),
-		gitNote:  gitNote, options: !s.composing, pin: s.pins.resolved(),
-		candidate: skeleton.Base, dir: s.dir, modulePath: s.modulePath, name: s.name, devRoot: s.devRoot,
+		gitNote:  gitNote, options: !s.composing,
+		candidate: skeleton.Base, dir: s.dir, modulePath: s.modulePath, devRoot: s.devRoot,
 		rendered: got, installed: installed, formatted: formatted, signIn: s.signIn, styled: isTerminal(cmd.OutOrStdout()),
 	}, nil
 }
@@ -430,16 +433,6 @@ const goModFile = "go.mod"
 type frameworkPin struct {
 	version, web string
 	resolve      bool
-}
-
-// resolved is the version the report names as pinned: the version when the pin was
-// resolved through the proxy, "" for a rendering that builds against a checkout.
-func (p frameworkPin) resolved() string {
-	if !p.resolve {
-		return ""
-	}
-
-	return p.version
 }
 
 // frameworkPins is what a new application pins the framework at: the version of the impulse

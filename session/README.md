@@ -649,7 +649,6 @@ auth, err := session.NewAuth[MyData, session.NoCustomData](store, cookieKey, sup
     session.WithIdentityLinked(notifyLinked), // called after every identity link
     session.WithPendingHook(onPending),       // called when a sign-in becomes pending
     session.WithPendingTimeout(10*time.Minute),
-    session.WithPendingCookieName("auth-pending"),
 )
 auth.SetSignInPolicy(signInPolicy) // optional: without it the library's checks decide
 auth.SetSignUpSeated(giveDefaultRole) // gives a person who signs up through an open method its default role
@@ -661,6 +660,18 @@ sso := azure.SignIn(auth, "entra", entraAccountRule, &azure.Config{ // *azure.Me
     RedirectURL: cfg.SSORedirectURL, RoleSync: signin.DisableRoleSync(), LoginURL: "/login",
 })
 ```
+
+The cookies of a pending sign-in and of an opened invitation are named after the
+session cookie. The `Auth` above, whose session cookie is `partner_auth`, keeps a
+pending sign-in in `partner_auth-pending` and an opened invitation in
+`partner_auth-invitation`, as it keeps each registration's login state in
+`OIDC-partner_auth-<registration>`; an `Auth` that names no session cookie uses `auth`,
+`auth-pending` and `auth-invitation`. `WithPendingCookieName` and
+`WithInvitationCookieName` name the two outright. So two `Auth`s on one host that name
+their session cookies never replace each other's pending sign-in or opened invitation
+in a browser. The XSRF cookie (`XSRF-TOKEN`) and the trusted device cookie
+(`auth-trusted`) do not follow the session cookie's name, so two `Auth`s on one host
+name those as well (`WithXSRFCookieName`, `WithTrustedDeviceCookieName`).
 
 ### The audit log
 
@@ -1066,6 +1077,21 @@ is its own type, so a handler exists only on the method it belongs to
 (`FrontChannelLogout` only on `*azure.Method`). A registered method with no route is
 harmless.
 
+A Google, Microsoft or generic OpenID Connect method is registered only where the
+deployment configures it. `google.SignIn`, `azure.SignIn` and `oidc.SignIn` register
+nothing and return nil where the configuration's `ClientID` is empty. For a provider the
+deployment runs for the accounts it seeds (`oidc.Config.SeededUsers`, the persona
+provider of the test environments), `oidc.SignIn` reads the `Issuer` in its place: that
+provider is in an environment only where its issuer is. Nothing else of the
+configuration is read or checked for a registration that is not made. A nil method's
+`Login`, `Callback` and `FrontChannelLogout` return nil, so a router mounts the method's
+routes, and lists the method in `Methods`, only where its `Login` is not nil; the
+generated router does. The same build then offers the method in the environments that
+configure it and nowhere else, with no button and no route. The rule is the same under
+the `skipAuth` build tag, where no client is used, so a development environment and a
+test give the registration a placeholder client ID. A configuration that carries its own
+`Authenticator` is registered whatever it names.
+
 Registration is refused, with a panic, in one place, the way `http.ServeMux` refuses a
 duplicate pattern: these are wiring mistakes, found when the application starts.
 
@@ -1110,7 +1136,13 @@ duplicate pattern: these are wiring mistakes, found when the application starts.
   twice or a domain in two Workspaces; role synchronization with other than one tenant
   or one Workspace; a generic OpenID Connect registration without an `Issuer`, with
   one that is not an absolute URL, or without its role sync slot; cookie or session
-  options passed to `PasswordSignIn` instead of `NewAuth`.
+  options passed to `PasswordSignIn` instead of `NewAuth`. A setting an Azure or Google
+  registration was handed as the deployment wrote it and could not read (a list of
+  tenants or Workspaces that names none or has an entry out of shape, an administered
+  tenant or Workspace the registration does not name, a group lookup that is neither
+  `direct` nor `nested`) is refused the same way, in a sentence that names the
+  registration. None of this is checked for a registration that is not made for want of
+  its client (above).
 
 ### Routes
 
@@ -1449,7 +1481,8 @@ row of the `SessionPendingSignIns` table (the auth set creates it) holding
 everything the sign-in carried: the identity and its claims, the registration it came
 through, the user it waits on, the steps so far, the role names the method asserted, the
 factors the policy accepts, the return path and when it expires. The browser holds only
-the `auth-pending` cookie, encrypted and authenticated with the cookie key, carrying an
+the pending cookie (`auth-pending`, or `<name>-pending` on an `Auth` whose session
+cookie is named `<name>`), encrypted and authenticated with the cookie key, carrying an
 opaque 32-byte token; the row keeps the token's SHA-256. A pending identity is accepted
 only while its row is live: not expired and not consumed. Completing, canceling or
 replacing it consumes the row by a conditional update, before the completion signs in,
@@ -2606,17 +2639,18 @@ one it sends.
   made, and no later read does. The acceptance (a
   sign-in that accepts the invitation, one that waits for a step first, or
   `Invitation().Accept()`) sets an encrypted, HttpOnly cookie named after the
-  invitation cookie with `-seated` after it (`auth-invitation-seated`), holding the
-  tenant and the user; it stands for `WithPendingTimeout`. The first session read of
-  that user's own session answers the tenant and deletes the cookie. A read of another
-  user's session deletes it and is told nothing, and an impersonated session reads
-  none. The browser library lands the person there (`PlaceService`); an application
-  with pages of its own reads the field. An invitation that makes a tenant names none,
-  since the tenant does not exist until the acceptance: the acceptance hook tells the
-  library the key of the tenant it made (`Invitation.MadeTenantID`, which the generated
-  user management sets), and a hook of the application's own that leaves it empty
-  lands the person as any sign-in does. An invitation into the application names no
-  tenant, and lands the same way. `NewAuth` refuses another cookie of the Auth
+  invitation cookie with `-seated` after it (`auth-invitation-seated`, or
+  `<name>-invitation-seated` on an `Auth` whose session cookie is named `<name>`),
+  holding the tenant and the user; it stands for `WithPendingTimeout`. The first session
+  read of that user's own session answers the tenant and deletes the cookie. A read of
+  another user's session deletes it and is told nothing, and an impersonated session
+  reads none. The browser library lands the person there (`PlaceService`); an
+  application with pages of its own reads the field. An invitation that makes a tenant
+  names none, since the tenant does not exist until the acceptance: the acceptance hook
+  tells the library the key of the tenant it made (`Invitation.MadeTenantID`, which the
+  generated user management sets), and a hook of the application's own that leaves it
+  empty lands the person as any sign-in does. An invitation into the application names
+  no tenant, and lands the same way. `NewAuth` refuses another cookie of the Auth
   configured under the name.
 - **An invitation that makes a tenant**: staff bring an organization into a tenanted
   application by inviting one person, and that person's first sign-in makes the tenant.
@@ -3330,6 +3364,17 @@ standard rule stores as the tenant key of the links it makes
   sign-in, so a sign-in through it carries the attestation by declaration and is never
   held for the library's code; a token whose `amr` names `mfa` attests by evidence
   under every shape. The declaration is for listed tenants; see "The second factor".
+- **From the deployment's settings**, `azure.ListedTenants(list)` and
+  `.Administered(list)`: an application whose tenants are the deployment's to name
+  hands the library the settings as they are written. `azure.ListedTenants` reads
+  `<name>=<tenant id>`, comma-separated (`lab-a=<guid>,lab-b=<guid>`), each entry a
+  named tenant. `Administered`, on any set, reads the tenant ids the deployment
+  administers, comma-separated, and declares each attesting: a tenant the set lists,
+  or, beside `azure.AnyTenant()`, a tenant it then lists beside the open entry by its
+  id. Nothing is refused where the text is read: a list that names no tenant, an entry
+  that is not `<name>=<tenant id>` and an administered tenant the set does not name are
+  refused when the registration is made, in a sentence that names the registration, so
+  a registration that is not made for want of its client is stopped by none of them.
 
 Several tenants, any tenant and personal accounts are served through Microsoft's shared
 endpoints (`organizations`, `consumers` or `common`, as the shape calls for), whose
@@ -3456,6 +3501,18 @@ connection written on the identity link:
   Google puts no evidence of a second factor in its tokens, so the declaration is the
   only way a Google sign-in attests; it is for named Workspaces, and the one to name
   beside an open entry. See "The second factor".
+- **From the deployment's settings**, `google.ListedWorkspaces(list)` and
+  `.Administered(list)`: `google.ListedWorkspaces` reads `<name>=<domain>[+<domain>]`,
+  comma-separated (`lab=example.com,second=other.org+other.net`), each entry a named
+  Workspace. `Administered`, on any set, reads the domains of the Workspaces the
+  deployment administers, comma-separated, and declares each attesting: the named
+  Workspace that has the domain, or, beside `google.AnyWorkspace()`, a Workspace it then
+  names by the domain itself, which is the connection that Workspace's links carry under
+  the open entry already. Nothing is refused where the text is read: a list that names
+  no Workspace, an entry that is not `<name>=<domain>[+<domain>]` and an administered
+  domain no named Workspace has are refused when the registration is made, in a
+  sentence that names the registration, so a registration that is not made for want of
+  its client is stopped by none of them.
 
 The entry is also how wide the registration is, which is whom an administrator admits
 by opening it to sign-up (see "Open to sign-up, or invite only"): anyone with an
@@ -3550,6 +3607,11 @@ the lookup reaches. It has two values:
 `DirectGroups`. Any other value is an error, so a misspelled setting stops the
 application when it constructs its auth.
 
+`google.GroupLookupSetting(value)` reads the same names and refuses nothing itself: a
+value that is neither is refused when the registration is made, in a sentence that
+names the registration, so a registration that is not made for want of its client is
+not stopped by a misspelled lookup.
+
 Google returns only the groups whose member list the person may view. A group whose
 member list the person may not view is hidden: Google leaves it out, so that one
 membership does not count. A hidden group never fails the lookup; the login goes ahead
@@ -3575,7 +3637,9 @@ outside letters and digits written as an underscore (`lakeside-entra` reads
 `APP_LAKESIDE_ENTRA_USERNAME`), and the shared pair when its own is unset. An
 application with one registration sets the shared pair alone; one with several in one
 process (a console's `google` beside a portal's `directory`) gives each its own person.
-The tag is for development: a `skipAuth` binary admits whoever the environment names.
+A registration with an empty `ClientID` is not made under the tag either (see
+"Registering sign-in methods"), so the environment gives each registration a placeholder
+client ID, which nothing reads. The tag is for development: a `skipAuth` binary admits whoever the environment names.
 
 ## Login refusal codes
 

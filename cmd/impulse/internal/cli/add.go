@@ -254,9 +254,12 @@ type transitionFlags struct {
 	agentArgs    []string
 	skipGenerate bool
 	// start is the starting point of a command given --shape, nil without one: what it
-	// says is written after the change, and again after the check where the check
-	// refuses what the shape wrote into this application.
+	// says is printed after the check's lines (writeTransitionReport), and written into
+	// the account of the change where impulse new keeps that account.
 	start *startingPoint
+	// removing is set by the remove subcommands, whose clean run says the option is
+	// removed rather than wired.
+	removing bool
 }
 
 func (f *transitionFlags) bind(cmd *cobra.Command) {
@@ -813,21 +816,16 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	runner := &transitionRunner{exec: check.OSExec{}, checks: runAllChecks}
-	run, err := runner.apply(ctx, f, ts, out)
+	// The account of the change is not printed: git shows what changed, and the brief,
+	// where one is written, holds the account.
+	run, err := runner.apply(ctx, f, ts, io.Discard)
 	if err != nil {
 		return err
 	}
-	if err := runner.settle(ctx, f, repo, run, out, cmd.ErrOrStderr()); err != nil {
+	if err := runner.settle(ctx, f, repo, run, io.Discard, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
-	check.Report(out, run.results)
-	if !check.Failed(run.results) && run.left == 0 {
-		if len(ts) == 1 {
-			fmt.Fprintf(out, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
-		} else {
-			fmt.Fprintf(out, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", len(ts))
-		}
-
+	if writeTransitionReport(out, f, run, len(ts)) {
 		return nil
 	}
 	brief, ag, err := run.brief(f, reference, cmd.ErrOrStderr())
@@ -836,6 +834,42 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 	}
 
 	return completeHandoff(ctx, out, f.appDir, run.env, repo, brief, ag, f.agent)
+}
+
+// writeTransitionReport writes what add and remove say of a run: the checks that failed
+// or warned, the starting point where the command was given one, what the changes wrote
+// without reading the code (under "To read:"), and, where no check failed and the changes
+// left nothing, the sentence that says the command is done. It answers whether it wrote
+// that sentence; where it did not, the brief and the next steps follow.
+func writeTransitionReport(out io.Writer, f *transitionFlags, run *transitionRun, steps int) (done bool) {
+	check.ReportProblems(out, run.results)
+	if f.start != nil {
+		fmt.Fprintln(out)
+		f.start.writeLines(out)
+	}
+	var toRead []string
+	for _, change := range run.changes {
+		toRead = append(toRead, change.ToRead...)
+	}
+	if len(toRead) > 0 {
+		fmt.Fprintf(out, "\nTo read:\n")
+		for _, line := range toRead {
+			fmt.Fprintf(out, "  - %s\n", line)
+		}
+	}
+	if check.Failed(run.results) || run.left > 0 {
+		return false
+	}
+	switch {
+	case f.removing:
+		fmt.Fprintf(out, "\nThe check is clean: the option is removed. Review the diff and open the pull request.\n")
+	case steps == 1:
+		fmt.Fprintf(out, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
+	default:
+		fmt.Fprintf(out, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", steps)
+	}
+
+	return true
 }
 
 // runAllChecks runs every check, as a run of transitions does in production.

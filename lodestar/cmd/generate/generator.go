@@ -62,12 +62,13 @@ func NewGenerator(ctx context.Context) (generation.Generator, error) {
 			// directory under the registration name the auth
 			// package gives it (crew.GoogleRegistration), which the router mounts at
 			// /console/api/user/google/login and tells the login page about where the
-			// directory's client ID is set: crew.go makes the two Google registrations only
-			// there, so an environment with no client for the directory offers neither. The
-			// crew's roles are the application's on every method (crew.go registers the
-			// directory with DisableRoleSync): a registration whose directory writes the
-			// roles stands alone on its auth, which the members auth below shows; the
-			// management the generator writes for the crew gives every role by hand.
+			// directory's client ID is set: the session library makes the two Google
+			// registrations only there, so an environment with no client for the directory
+			// offers neither. The crew's roles are the application's on every method
+			// (crew.go registers the directory with DisableRoleSync): a registration whose
+			// directory writes the roles stands alone on its auth, which the members auth
+			// below shows; the management the generator writes for the crew gives every role
+			// by hand.
 			//
 			// The third method is the sign-up registration (crew.SignUpRegistration):
 			// any Google account, the wide method a fleet administrator opens to sign-up

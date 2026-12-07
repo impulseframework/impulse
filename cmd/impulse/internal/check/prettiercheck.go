@@ -21,8 +21,8 @@ import (
 // again only where the web root's packages are installed, since the formatter comes with
 // them: impulse new installs them and runs this check's fix before the first commit, and
 // a command run where a root is not installed cannot wrap its lines. So a web root
-// whose packages are not installed is said to be not checked and never fails, and one
-// whose packages are installed is held to its own prettier (node_modules/.bin/prettier),
+// whose packages are not installed is not checked, which the check warns of, and never
+// fails, and one whose packages are installed is held to its own prettier (node_modules/.bin/prettier),
 // run over the whole root with the root's .prettierrc, .prettierignore and .gitignore, so
 // the generated client and the build's output stay out of it.
 type prettierCheck struct{}
@@ -106,7 +106,9 @@ func (c prettierCheck) Run(ctx context.Context, env *Env) Result {
 	case len(unformatted) > 0:
 		return fail(c.Name(), fmt.Sprintf("%d browser file(s) not formatted as the web root's prettier formats them (--fix formats them)", len(unformatted)), append(unformatted, notRun...)...)
 	case checked == 0 && uninstalled > 0:
-		return Result{Name: c.Name(), Status: Skip, Summary: "not run: the web roots' packages are not installed, and prettier comes with them; install them, then run impulse check --only prettier --fix once", Details: notRun}
+		return warn(c.Name(), "not run: the web roots' packages are not installed, and prettier comes with them; install them, then run impulse check --only prettier --fix once", notRun...)
+	case uninstalled > 0:
+		return warn(c.Name(), fmt.Sprintf("%d of %d web root(s) not checked: the packages are not installed there, and prettier comes with them; install them, then run impulse check --only prettier --fix once", uninstalled, len(dirs)), append(fixed, notRun...)...)
 	case checked == 0:
 		return Result{Name: c.Name(), Status: Skip, Summary: "not run: no web root pins a prettier to hold its files to", Details: notRun}
 	case len(fixed) > 0:

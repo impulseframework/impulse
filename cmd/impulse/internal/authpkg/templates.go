@@ -534,12 +534,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 
 	handlers := &Handlers{Session: authSession}
 {{- range .Methods}}
-{{- if .Fallible}}
-	handlers.{{.Field}}, err = register{{.Pascal}}(authSession, accessClient, settings)
-	if err != nil {
-		return nil, err
-	}
-{{- else if .Directory}}
+{{- if .Directory}}
 	handlers.{{.Field}} = register{{.Pascal}}(authSession, accessClient, settings)
 {{- else}}
 	handlers.{{.Field}} = register{{.Pascal}}(authSession)
@@ -1180,10 +1175,6 @@ type {{.SettingsType}} struct {
 // registration admits. Nil where the method is not registered: the generated router
 // mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Login()
 }
 
@@ -1191,10 +1182,6 @@ func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
 // applies the account rule and starts the session. Nil where the method is not
 // registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Callback()
 }
 
@@ -1202,17 +1189,17 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // front-channel logout the app registration names. Nil where the method is not
 // registered.
 func (h *Handlers) {{.Pascal}}FrontChannelLogout() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.FrontChannelLogout()
 }
 
-// register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request, where the registration has a client, and answers nil where it has none: an
-// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
-// environment whose deployment gives it no client never offers it.
+// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// library, before the first request. The library registers the method on the Auth where
+// the registration has a client and answers nil where it has none (azure.SignIn, on an
+// empty ClientID), and a nil method's handlers are nil, so an environment whose
+// deployment gives the registration no client never offers it. The library reads the
+// registration's other settings only for a registration it makes, so that environment
+// starts whatever they hold. The rule is the library's: nothing here checks for a
+// client.
 {{- if eq .Authority "directory"}}
 // The directory is the authority for role membership: every sign-in reconciles the
 // person's roles to the token's application roles (signin.RoleSync), removing any it does
@@ -1249,16 +1236,8 @@ func (h *Handlers) {{.Pascal}}FrontChannelLogout() http.HandlerFunc {
 // the directory's immutable tenant and object ids so a renamed account stays the same
 // person; a user created beforehand under that name is linked and signed in.
 {{- end}}
-func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) (*azure.Method{{if .Fallible}}, error{{end}}) {
-	if settings.{{.Pascal}}.ClientID == "" {
-		return nil{{if .Fallible}}, nil{{end}}
-	}
-{{if .SlotFallible}}
-	tenants, err := {{.Field}}Slot(settings)
-	if err != nil {
-		return nil, err
-	}
-{{- else if .Administered}}
+func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *azure.Method {
+{{- if .Administered}}
 	tenants := {{.Field}}Slot(settings)
 {{- else}}
 	tenants := {{.Field}}Slot()
@@ -1272,55 +1251,30 @@ func register{{.Pascal}}(authSession *Session, accessClient *access.Client, sett
 		RedirectURL:  settings.{{.Pascal}}.RedirectURL,
 		RoleSync:     {{.RoleSyncExpr}},
 		LoginURL:     settings.LoginURL,
-	}){{if .Fallible}}, nil{{end}}
+	})
 }
 {{- if .Administered}}
 
 // {{.Field}}Slot is the registration's organization slot, {{.SlotWords}}, with the
 // tenants the deployment administers declared as attesting (AdministeredTenants): a
 // sign-in from one carries the tenant's own second factor, which the deployment vouches
-// for, and is not asked for the sign-in code. bedrock reads the registration's tenant
-// shape from this function, for the app registration's supported account types.
-{{- if eq .SlotKind "one" "one-personal"}}
-func {{.Field}}Slot(settings *Settings) (azure.TenantSet, error) {
-	tenant := azure.Tenant(settings.{{.Pascal}}.TenantID)
-	for _, id := range parse{{.Pascal}}Administered(settings.{{.Pascal}}.AdministeredTenants) {
-		if !strings.EqualFold(id, settings.{{.Pascal}}.TenantID) {
-			return azure.TenantSet{}, errors.Newf("{{.Registration}}: the administered tenant %q is not the tenant admitted, %s", id, settings.{{.Pascal}}.TenantID)
-		}
-		tenant = tenant.Attesting()
-	}
-
-	return {{if eq .SlotKind "one"}}tenant{{else}}azure.Tenants(tenant, azure.PersonalAccounts()){{end}}, nil
-}
-{{- else if eq .SlotKind "listed"}}
-func {{.Field}}Slot(settings *Settings) (azure.TenantSet, error) {
-	return parse{{.Pascal}}Tenants(settings.{{.Pascal}}.Tenants, parse{{.Pascal}}Administered(settings.{{.Pascal}}.AdministeredTenants))
-}
-{{- else}}
+// for, and is not asked for the sign-in code. The session library reads the settings as
+// the environment spells them and refuses one it cannot read when it makes the
+// registration, so an environment that gives the registration no client is stopped by
+// neither. bedrock reads the registration's tenant shape from this function, for the app
+// registration's supported account types.
 func {{.Field}}Slot(settings *Settings) azure.TenantSet {
-	administered := parse{{.Pascal}}Administered(settings.{{.Pascal}}.AdministeredTenants)
-	sets := make([]azure.TenantSet, 0, len(administered)+{{if eq .SlotKind "any-personal"}}2{{else}}1{{end}})
-	sets = append(sets, azure.AnyTenant(){{if eq .SlotKind "any-personal"}}, azure.PersonalAccounts(){{end}})
-	for _, id := range administered {
-		sets = append(sets, azure.Tenant(id).Attesting())
-	}
-
-	return azure.Tenants(sets...)
-}
+{{- if eq .SlotKind "one"}}
+	return azure.Tenant(settings.{{.Pascal}}.TenantID).Administered(settings.{{.Pascal}}.AdministeredTenants)
+{{- else if eq .SlotKind "one-personal"}}
+	return azure.Tenants(azure.Tenant(settings.{{.Pascal}}.TenantID), azure.PersonalAccounts()).Administered(settings.{{.Pascal}}.AdministeredTenants)
+{{- else if eq .SlotKind "listed"}}
+	return azure.ListedTenants(settings.{{.Pascal}}.Tenants).Administered(settings.{{.Pascal}}.AdministeredTenants)
+{{- else if eq .SlotKind "any-personal"}}
+	return azure.Tenants(azure.AnyTenant(), azure.PersonalAccounts()).Administered(settings.{{.Pascal}}.AdministeredTenants)
+{{- else}}
+	return azure.AnyTenant().Administered(settings.{{.Pascal}}.AdministeredTenants)
 {{- end}}
-
-// parse{{.Pascal}}Administered reads the administered tenants from their setting: the
-// tenant ids, comma-separated, lower-cased; none for an empty setting.
-func parse{{.Pascal}}Administered(value string) []string {
-	var ids []string
-	for _, id := range strings.Split(value, ",") {
-		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
-			ids = append(ids, id)
-		}
-	}
-
-	return ids
 }
 {{- else}}
 
@@ -1329,45 +1283,6 @@ func parse{{.Pascal}}Administered(value string) []string {
 // tenant shape from this function, as it does from every registration's slot function.
 func {{.Field}}Slot() azure.TenantSet {
 	return azure.PersonalAccounts()
-}
-{{- end}}
-{{- if eq .SlotKind "listed"}}
-
-// parse{{.Pascal}}Tenants reads the listed tenants from their setting: <name>=<tenant id>,
-// comma-separated, each declared attesting when its id is among the administered. The
-// name is the tenant key every link made through the tenant carries, so it is never
-// changed once people have signed in. An administered tenant that is not listed is
-// refused.
-func parse{{.Pascal}}Tenants(value string, administered []string) (azure.TenantSet, error) {
-	var sets []azure.TenantSet
-	attesting := map[string]bool{}
-	for _, entry := range strings.Split(value, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		name, id, ok := strings.Cut(entry, "=")
-		if !ok || name == "" || id == "" {
-			return azure.TenantSet{}, errors.Newf("{{.Registration}}: tenant %q is not <name>=<tenant id>", entry)
-		}
-		id = strings.TrimSpace(id)
-		tenant := azure.NamedTenant(id, strings.TrimSpace(name))
-		if slices.Contains(administered, strings.ToLower(id)) {
-			tenant = tenant.Attesting()
-			attesting[strings.ToLower(id)] = true
-		}
-		sets = append(sets, tenant)
-	}
-	if len(sets) == 0 {
-		return azure.TenantSet{}, errors.New("{{.Registration}}: no tenant listed; set the tenants as <name>=<tenant id>, comma-separated")
-	}
-	for _, id := range administered {
-		if !attesting[id] {
-			return azure.TenantSet{}, errors.Newf("{{.Registration}}: the administered tenant %q is not among the tenants listed", id)
-		}
-	}
-
-	return azure.Tenants(sets...), nil
 }
 {{- end}}
 `
@@ -1409,10 +1324,6 @@ type {{.SettingsType}} struct {
 // registration admits. Nil where the method is not registered: the generated router
 // mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Login()
 }
 
@@ -1421,17 +1332,17 @@ func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
 // logout, so there is no front-channel route: the session's own logout route ends it. Nil
 // where the method is not registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Callback()
 }
 
-// register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request, where the registration has a client, and answers nil where it has none: an
-// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
-// environment whose deployment gives it no client never offers it.
+// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// library, before the first request. The library registers the method on the Auth where
+// the registration has a client and answers nil where it has none (google.SignIn, on an
+// empty ClientID), and a nil method's handlers are nil, so an environment whose
+// deployment gives the registration no client never offers it. The library reads the
+// registration's other settings only for a registration it makes, so that environment
+// starts whatever they hold. The rule is the library's: nothing here checks for a
+// client.
 {{- if eq .Authority "directory"}}
 // The directory's groups are the authority for role membership (google.RoleSync): every
 // sign-in reconciles the person's roles to the Google Groups the directory places them in,
@@ -1477,24 +1388,8 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // what a tenant's declaration names a Google directory by, and an account outside a
 // Workspace carries the provider itself (google.AnyAccountConnection).
 {{- end}}
-func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) (*google.Method{{if .Fallible}}, error{{end}}) {
-	if settings.{{.Pascal}}.ClientID == "" {
-		return nil{{if .Fallible}}, nil{{end}}
-	}
-{{if .SlotFallible}}
-	workspaces, err := {{.Field}}Slot(settings)
-	if err != nil {
-		return nil, err
-	}
-{{- else}}
+func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *google.Method {
 	workspaces := {{.Field}}Slot(settings)
-{{- end}}
-{{- if eq .Authority "directory"}}
-	lookup, err := google.ParseGroupLookup(settings.{{.Pascal}}.GroupLookup)
-	if err != nil {
-		return nil, errors.Wrap(err, "google.ParseGroupLookup()")
-	}
-{{- end}}
 	_ = accessClient
 
 	return google.SignIn(authSession, {{.Registration}}, nil, &google.Config{
@@ -1504,96 +1399,29 @@ func register{{.Pascal}}(authSession *Session, accessClient *access.Client, sett
 		Workspaces:   workspaces,
 		RoleSync:     {{.RoleSyncExpr}},
 		LoginURL:     settings.LoginURL,
-	}){{if .Fallible}}, nil{{end}}
+	})
 }
 
 // {{.Field}}Slot is the registration's organization slot, {{.SlotWords}}, with the
 // Workspaces the deployment administers declared as attesting (AdministeredWorkspaces):
 // a sign-in from one carries the Workspace's own second factor, which the deployment
-// vouches for, and is not asked for the sign-in code.
-{{- if eq .SlotKind "one" "mixed"}}
-func {{.Field}}Slot(settings *Settings) (google.WorkspaceSet, error) {
-	workspace := google.Workspace({{.Registration}}, settings.{{.Pascal}}.HostedDomain)
-	for _, domain := range parse{{.Pascal}}Administered(settings.{{.Pascal}}.AdministeredWorkspaces) {
-		if !strings.EqualFold(domain, settings.{{.Pascal}}.HostedDomain) {
-			return google.WorkspaceSet{}, errors.Newf("{{.Registration}}: the administered Workspace %q is not the Workspace admitted, %s", domain, settings.{{.Pascal}}.HostedDomain)
-		}
-		workspace = workspace.Attesting()
-	}
-
-	return {{if eq .SlotKind "one"}}workspace{{else}}google.Workspaces(workspace, google.AnyGoogleAccount()){{end}}, nil
-}
-{{- else if eq .SlotKind "listed"}}
-func {{.Field}}Slot(settings *Settings) (google.WorkspaceSet, error) {
-	return parse{{.Pascal}}Workspaces(settings.{{.Pascal}}.Workspaces, parse{{.Pascal}}Administered(settings.{{.Pascal}}.AdministeredWorkspaces))
-}
-{{- else}}
+// vouches for, and is not asked for the sign-in code. The session library reads the
+// settings as the environment spells them and refuses one it cannot read when it makes
+// the registration, so an environment that gives the registration no client is stopped
+// by neither.
 func {{.Field}}Slot(settings *Settings) google.WorkspaceSet {
-	administered := parse{{.Pascal}}Administered(settings.{{.Pascal}}.AdministeredWorkspaces)
-	sets := make([]google.WorkspaceSet, 0, len(administered)+{{if eq .SlotKind "any"}}2{{else}}1{{end}})
-	sets = append(sets, google.AnyWorkspace(){{if eq .SlotKind "any"}}, google.AnyGoogleAccount(){{end}})
-	for _, domain := range administered {
-		// Named by its domain: the connection a Workspace account's link carries under the
-		// open entry, so the links made before the Workspace was declared keep theirs.
-		sets = append(sets, google.Workspace(domain, domain).Attesting())
-	}
-
-	return google.Workspaces(sets...)
-}
+{{- if eq .SlotKind "one"}}
+	return google.Workspace({{.Registration}}, settings.{{.Pascal}}.HostedDomain).Administered(settings.{{.Pascal}}.AdministeredWorkspaces)
+{{- else if eq .SlotKind "mixed"}}
+	return google.Workspaces(google.Workspace({{.Registration}}, settings.{{.Pascal}}.HostedDomain), google.AnyGoogleAccount()).Administered(settings.{{.Pascal}}.AdministeredWorkspaces)
+{{- else if eq .SlotKind "listed"}}
+	return google.ListedWorkspaces(settings.{{.Pascal}}.Workspaces).Administered(settings.{{.Pascal}}.AdministeredWorkspaces)
+{{- else if eq .SlotKind "any"}}
+	return google.Workspaces(google.AnyWorkspace(), google.AnyGoogleAccount()).Administered(settings.{{.Pascal}}.AdministeredWorkspaces)
+{{- else}}
+	return google.AnyWorkspace().Administered(settings.{{.Pascal}}.AdministeredWorkspaces)
 {{- end}}
-
-// parse{{.Pascal}}Administered reads the administered Workspaces from their setting: the
-// domains, comma-separated, lower-cased; none for an empty setting.
-func parse{{.Pascal}}Administered(value string) []string {
-	var domains []string
-	for _, domain := range strings.Split(value, ",") {
-		if domain = strings.ToLower(strings.TrimSpace(domain)); domain != "" {
-			domains = append(domains, domain)
-		}
-	}
-
-	return domains
 }
-{{- if eq .SlotKind "listed"}}
-
-// parse{{.Pascal}}Workspaces reads the listed Workspaces from their setting:
-// <name>=<domain>[+<domain>], comma-separated, each declared attesting when one of its
-// domains is among the administered. The name is the connection every link made through
-// the Workspace carries, so it is never changed once people have signed in. An
-// administered Workspace that is not listed is refused.
-func parse{{.Pascal}}Workspaces(value string, administered []string) (google.WorkspaceSet, error) {
-	var sets []google.WorkspaceSet
-	attesting := map[string]bool{}
-	for _, entry := range strings.Split(value, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		name, domains, ok := strings.Cut(entry, "=")
-		if !ok || name == "" || domains == "" {
-			return google.WorkspaceSet{}, errors.Newf("{{.Registration}}: Workspace %q is not <name>=<domain>[+<domain>]", entry)
-		}
-		workspace := google.Workspace(strings.TrimSpace(name), strings.Split(domains, "+")...)
-		for _, domain := range strings.Split(domains, "+") {
-			if slices.Contains(administered, strings.ToLower(domain)) {
-				workspace = workspace.Attesting()
-				attesting[strings.ToLower(domain)] = true
-			}
-		}
-		sets = append(sets, workspace)
-	}
-	if len(sets) == 0 {
-		return google.WorkspaceSet{}, errors.New("{{.Registration}}: no Workspace listed; set the Workspaces as <name>=<domain>[+<domain>], comma-separated")
-	}
-	for _, domain := range administered {
-		if !attesting[domain] {
-			return google.WorkspaceSet{}, errors.Newf("{{.Registration}}: the administered Workspace %q is not among the Workspaces listed", domain)
-		}
-	}
-
-	return google.Workspaces(sets...), nil
-}
-{{- end}}
 `
 
 // oidcTemplate renders the file of a method that signs in through an organization's own
@@ -1637,10 +1465,6 @@ type {{.SettingsType}} struct {
 // method is not registered: the generated router mounts the route and tells the login
 // page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Login()
 }
 
@@ -1649,18 +1473,16 @@ func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
 // starts, so there is no front-channel route: the session's own logout route ends it. Nil
 // where the method is not registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Callback()
 }
 
-// register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request, where the registration has a client, and answers nil where it has none: an
-// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
-// environment whose deployment gives it no client never offers it. The provider is a
-// standard OpenID Connect issuer: its configuration is read at
+// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// library, before the first request. The library registers the method on the Auth where
+// the registration has a client and answers nil where it has none (oidc.SignIn, on an
+// empty ClientID), and a nil method's handlers are nil, so an environment whose
+// deployment gives the registration no client never offers it. The rule is the
+// library's: nothing here checks for a client. The provider is a standard OpenID
+// Connect issuer: its configuration is read at
 // <Issuer>/.well-known/openid-configuration, and every sign-in's token must carry the
 // issuer. The configuration names the client's secret, which is also how impulse reads
 // this registration as an identity provider's and not the persona method's, a public
@@ -1706,10 +1528,6 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // A sign-in whose token says a second factor was used (its amr claim names mfa) carries
 // that proof; any other is asked for the sign-in code the Auth mails.
 func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method {
-	if settings.{{.Pascal}}.ClientID == "" {
-		return nil
-	}
-
 	_ = accessClient
 
 	return oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{
@@ -1763,10 +1581,6 @@ type {{.SettingsType}} struct {
 // login_hint query parameter names. Nil where the method is not registered: the generated
 // router mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Login()
 }
 
@@ -1774,36 +1588,33 @@ func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
 // identity, links it to the seeded account of the same login and starts the session. Nil
 // where the method is not registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	if h.{{.Field}} == nil {
-		return nil
-	}
-
 	return h.{{.Field}}.Callback()
 }
 
-// register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request, where the provider is configured, and answers nil where it is not: the issuer
-// is a placement value of the first environment and its pull requests, so a later
-// environment never registers the method. The provider is a standard OpenID Connect
-// issuer and the application a public client: no secret, and PKCE binds the code to the
-// login that asked for it. The application is the authority for role membership
-// (signin.DisableRoleSync): the provider says which persona signed in, and the cast the
-// migrate command seeded says what the persona may do. The provider attests (Attesting): the person signed in to the provider's host to
-// pick a persona, which is the whole proof in a test environment, so a persona sign-in is
-// never asked for the sign-in code. The method is left invite only, and declares seeded
-// users (SeededUsers):
-// the persona's identity (its login as the subject) is linked to the account seeded
-// under that login (cast.json, SeedCast), and a persona the seed does not know is refused.
-// The declaration takes the provider's names for the application's own: a seeded account
-// has no password and has never signed in, so nothing but its login ties it to a sign-in,
-// and without it an application whose tenants have directories links such an account
-// only through the directory of the one tenant it belongs to, or with its own
-// invitation, and a persona holds its roles in every tenant or in none.
+// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// library, before the first request. The library registers the method on the Auth where
+// the provider is configured and answers nil where it is not (oidc.SignIn, on an empty
+// Issuer for a registration that declares seeded users), and a nil method's handlers
+// are nil: the issuer is a placement value of the first environment and its pull
+// requests, so a later environment never registers the method. The rule is the
+// library's: nothing here checks for the issuer. The provider is a standard OpenID
+// Connect issuer and the application a public client: no secret, and PKCE binds the
+// code to the login that asked for it. The application is the authority for role
+// membership (signin.DisableRoleSync): the provider says which persona signed in, and
+// the cast the migrate command seeded says what the persona may do. The provider
+// attests (Attesting): the person signed in to the provider's host to pick a persona,
+// which is the whole proof in a test environment, so a persona sign-in is never asked
+// for the sign-in code. The method is left invite only, and declares seeded users
+// (SeededUsers): the persona's identity (its login as the subject) is linked to the
+// account seeded under that login (cast.json, SeedCast), and a persona the seed does
+// not know is refused. The declaration takes the provider's names for the application's
+// own: a seeded account has no password and has never signed in, so nothing but its
+// login ties it to a sign-in, and without it an application whose tenants have
+// directories links such an account only through the directory of the one tenant it
+// belongs to, or with its own invitation, and a persona holds its roles in every tenant
+// or in none.
 func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method {
 	_ = accessClient
-	if settings.{{.Pascal}}.Issuer == "" {
-		return nil
-	}
 
 	return oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{
 		Issuer:      settings.{{.Pascal}}.Issuer,

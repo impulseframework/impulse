@@ -1,6 +1,8 @@
 package transition
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"regexp"
 	"slices"
@@ -723,6 +725,174 @@ func TestAuth_Apply_siteHarnessWithNoDonor(t *testing.T) {
 
 	holds(t, rel, read(t, a, rel), "func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\treturn nil\n}\n")
 	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers no identity client for the partners auth: no test configurer of the application builds one without an auth for the command to copy. A route of the partners auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (partnersidentity.NewClient over the suite's engine and a stand-in for the session manager)"
+	if !slices.Contains(ch.Skipped, want) {
+		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	}
+}
+
+// The first auth's identity client as a harness builds it where a tenant is made through
+// the first auth: its NewClient takes the maker of a tenant, whose arguments are calls.
+const (
+	staffBuiltPlain = "staffidentity.NewClient(c.Access(), noSessionAPI{})"
+	staffBuiltMaker = "staffidentity.NewClient(c.Access(), noSessionAPI{}, app.NewCustomerMaker(c.TenantRoster(), c.Live()))"
+	// partnersBuiltWithoutMaker is the doc comment and the opening of the partners auth's
+	// copy of the builder where the maker was taken out.
+	partnersBuiltWithoutMaker = "// PartnersIdentity is the partners auth's identity client, built as StaffIdentity builds the\n// staff auth's but without what makes a tenant: no tenant is made through the partners auth.\nfunc (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\tclient, err := partnersidentity.NewClient(c.Access(), noSessionAPI{})\n"
+)
+
+// withMakerIn rewrites the harness's builder of the staff auth's identity client to hand
+// NewClient the maker of a tenant, as a harness of an application whose tenants are made
+// through the staff auth builds it.
+func withMakerIn(t *testing.T, a *app.App, rel string) {
+	t.Helper()
+
+	before := read(t, a, rel)
+	if !strings.Contains(before, staffBuiltPlain) {
+		t.Fatalf("%s does not build the staff auth's identity client as the base writes it:\n%s", rel, before)
+	}
+	if err := os.WriteFile(a.Abs(rel), []byte(strings.Replace(before, staffBuiltPlain, staffBuiltMaker, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAuth_Apply_harnessBuildsTheIdentityClientWithoutTheMaker holds a test configurer
+// whose own file builds the first auth's identity client with the maker of a tenant,
+// where no tenant is made through the added auth: the added auth's client takes no
+// maker, so the copy calls NewClient with the other arguments in their order, its doc
+// comment says why, and the first auth's builder is as it was.
+func TestAuth_Apply_harnessBuildsTheIdentityClientWithoutTheMaker(t *testing.T) {
+	t.Parallel()
+
+	const rel = "test/authz/harness_test.go"
+	a := newBase(t, "staff")
+	withMakerIn(t, a, rel)
+	a, _ = partnersOutletOver(t, mustDiscover(t, a.Root))
+
+	text := read(t, a, rel)
+	holds(t, rel, text, partnersBuiltWithoutMaker, "func (c *testConfigurer) StaffIdentity() *staffidentity.Client {\n\tclient, err := "+staffBuiltMaker+"\n")
+	if got := strings.Count(text, "NewCustomerMaker"); got != 1 {
+		t.Errorf("%s names NewCustomerMaker %d times, want once, in the staff auth's builder:\n%s", rel, got, text)
+	}
+	wellFormed(t, a, rel)
+}
+
+// TestAuth_Apply_siteHarnessBuildsTheIdentityClientWithoutTheMaker holds the same through
+// a donor: the site's harness, which builds no identity client of its own, copies the
+// first site's builder without the maker, and gains no import for the maker's sake.
+func TestAuth_Apply_siteHarnessBuildsTheIdentityClientWithoutTheMaker(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	const donor, rel = "apps/console/test/authz/harness_test.go", "apps/portal/test/authz/harness_test.go"
+	withMakerIn(t, a, donor)
+	imports := func(text string) []string {
+		t.Helper()
+
+		f, err := parser.ParseFile(token.NewFileSet(), rel, text, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s does not parse: %v", rel, err)
+		}
+		var paths []string
+		for _, spec := range f.Imports {
+			paths = append(paths, spec.Path.Value)
+		}
+
+		return paths
+	}
+	before := imports(read(t, a, rel))
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	text := read(t, a, rel)
+	holds(t, rel, text, partnersBuiltWithoutMaker)
+	if strings.Contains(text, "NewCustomerMaker") {
+		t.Errorf("%s names NewCustomerMaker:\n%s", rel, text)
+	}
+	// The maker's package is the console's app, which the donor imports as app; the
+	// portal's harness imports its own app under that name.
+	const makers = `"example.com/acme/depot/apps/console/app"`
+	if !strings.Contains(read(t, a, donor), "\t"+makers+"\n") {
+		t.Fatalf("%s does not import %s, the maker's package", donor, makers)
+	}
+	if after := imports(text); !slices.Contains(before, makers) && slices.Contains(after, makers) {
+		t.Errorf("%s gained the import %s, the maker's package", rel, makers)
+	}
+	wellFormed(t, a, rel)
+	want := "apps/portal/test/authz/harness_test.go (testConfigurer): answers Partners() with none, and builds the partners auth's identity client as apps/console/test/authz/harness_test.go builds the staff auth's, over the scripted engine (noSessionAPI copied with it), so the authorization matrix drives the routes of the partners auth's generated management"
+	if !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+}
+
+// tenantMakingWiring is the wiring of a partners auth through which a tenant is made,
+// whose identity client takes the maker, beside the base's staff auth, with the authz
+// harness's configurer and its edit.
+func tenantMakingWiring(t *testing.T, a *app.App) (*authWiring, *harness, *sourceEdit) {
+	t.Helper()
+
+	const rel = "test/authz/harness_test.go"
+	harnesses, err := starterWiring{}.harnessFiles(a)
+	if err != nil {
+		t.Fatalf("harnessFiles() error = %v", err)
+	}
+	at := slices.IndexFunc(harnesses, func(h harness) bool {
+		return h.file == rel
+	})
+	if at < 0 {
+		t.Fatalf("no test configurer in %s", rel)
+	}
+	w := &authWiring{
+		au: Auth{Name: "partners", Outlet: "partners"}, src: &authSource{Name: "staff", Pascal: "Staff", Dir: "pkg/auth/staff", AuthDir: "pkg/auth"},
+		authPath: "example.com/acme/depot/pkg/auth/partners", srcPath: "example.com/acme/depot/pkg/auth/staff", appPath: "example.com/acme/depot/app",
+		identityDir: "pkg/identity", identityPath: "example.com/acme/depot/pkg/identity/partnersidentity",
+		tenantSettings: []string{"TenantDeclarations", "TenantMaker"},
+	}
+
+	return w, &harnesses[at], &sourceEdit{rel: rel, src: []byte(read(t, a, rel))}
+}
+
+// TestAuthWiring_answerNone_keepsTheMaker holds a configurer whose builder hands the maker,
+// where a tenant is made through the added auth too: the copy keeps it.
+func TestAuthWiring_answerNone_keepsTheMaker(t *testing.T) {
+	t.Parallel()
+
+	a := newBase(t, "staff")
+	withMakerIn(t, a, "test/authz/harness_test.go")
+	w, h, e := tenantMakingWiring(t, a)
+
+	built, err := w.answerNone(h, e, nil)
+	if err != nil {
+		t.Fatalf("answerNone() error = %v", err)
+	}
+	if built != nil {
+		t.Errorf("answerNone() = %+v, want the configurer's own builder copied", built)
+	}
+	holds(t, h.file, string(e.src), "func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\tclient, err := partnersidentity.NewClient(c.Access(), noSessionAPI{}, app.NewCustomerMaker(c.TenantRoster(), c.Live()))\n")
+	if strings.Contains(string(e.src), "without what makes a tenant") {
+		t.Errorf("%s says the copy is built without what makes a tenant:\n%s", h.file, e.src)
+	}
+}
+
+// TestAuthWiring_answerNone_noMakerToCopy holds a configurer whose builder hands no maker,
+// where a tenant is made through the added auth, whose client is not built without one:
+// no builder is copied, the configurer answers no identity client, and the change says
+// why.
+func TestAuthWiring_answerNone_noMakerToCopy(t *testing.T) {
+	t.Parallel()
+
+	a := newBase(t, "staff")
+	w, h, e := tenantMakingWiring(t, a)
+
+	built, err := w.answerNone(h, e, nil)
+	if err != nil {
+		t.Fatalf("answerNone() error = %v", err)
+	}
+	holds(t, h.file, string(e.src), "func (c *testConfigurer) PartnersIdentity() *partnersidentity.Client {\n\treturn nil\n}\n")
+	if strings.Contains(string(e.src), "partnersidentity.NewClient(") {
+		t.Errorf("%s builds the partners auth's identity client:\n%s", h.file, e.src)
+	}
+	var ch Change
+	w.reportHarness(h, false, false, built, "Partners() and PartnersIdentity()", &ch)
+	want := "test/authz/harness_test.go (testConfigurer): answers no identity client for the partners auth: a tenant is made through the partners auth, so its client is not built without what makes a tenant, and no test configurer of the application builds one with it for the command to copy. A route of the partners auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (partnersidentity.NewClient over the suite's engine, a stand-in for the session manager and the maker of a tenant)"
 	if !slices.Contains(ch.Skipped, want) {
 		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
 	}

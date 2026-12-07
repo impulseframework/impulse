@@ -75,7 +75,8 @@ func (f *fakePrettier) Run(_ context.Context, dir string, _ []string, name strin
 // a root is checked only where its package.json pins a prettier and the install has put
 // it there, the files prettier lists fail by name under their root, --fix writes those
 // files and no others, a run that could not read the root fails in prettier's words, and
-// an application none of whose roots is installed is said to be not checked.
+// a root that pins a prettier and is not installed is not checked, which the check warns
+// of.
 func TestPrettier(t *testing.T) {
 	t.Parallel()
 
@@ -118,20 +119,41 @@ func TestPrettier(t *testing.T) {
 			wantCalls: []string{"web: prettier --list-different ."},
 		},
 		{
-			name:        "a root whose packages are not installed is said to be not checked, and nothing fails",
+			name:        "a root whose packages are not installed is not checked, which the check warns of, and nothing fails",
 			roots:       map[string]string{"web": pinned},
-			wantStatus:  Skip,
+			wantStatus:  Warn,
 			wantSummary: "not run: the web roots' packages are not installed, and prettier comes with them; install them, then run impulse check --only prettier --fix once",
 			wantDetails: []string{"web: not checked, its packages are not installed (no node_modules/.bin/prettier)"},
 		},
 		{
-			name:        "an installed root is checked beside one that is not, which is named",
+			name:        "an installed root is checked beside one that is not, which the check warns of by name",
 			roots:       map[string]string{"apps/console/web": pinned, "apps/portal/web": pinned},
+			installed:   []string{"apps/console/web"},
+			runs:        map[string]prettierRun{"apps/console/web": {}},
+			wantStatus:  Warn,
+			wantSummary: "1 of 2 web root(s) not checked: the packages are not installed there, and prettier comes with them; install them, then run impulse check --only prettier --fix once",
+			wantDetails: []string{"apps/portal/web: not checked, its packages are not installed (no node_modules/.bin/prettier)"},
+			wantCalls:   []string{"apps/console/web: prettier --list-different ."},
+		},
+		{
+			name:        "--fix in an installed root beside one that is not: the files formatted, then the root not checked",
+			roots:       map[string]string{"apps/console/web": pinned, "apps/portal/web": pinned},
+			installed:   []string{"apps/console/web"},
+			runs:        map[string]prettierRun{"apps/console/web": {listing: "console/src/app/app.routes.ts\n", status: 1, writeOut: "console/src/app/app.routes.ts 12ms\n"}},
+			fix:         true,
+			wantStatus:  Warn,
+			wantSummary: "1 of 2 web root(s) not checked: the packages are not installed there, and prettier comes with them; install them, then run impulse check --only prettier --fix once",
+			wantDetails: []string{"apps/console/web/console/src/app/app.routes.ts", "apps/portal/web: not checked, its packages are not installed (no node_modules/.bin/prettier)"},
+			wantCalls:   []string{"apps/console/web: prettier --list-different .", "apps/console/web: prettier --write console/src/app/app.routes.ts"},
+		},
+		{
+			name:        "an installed root beside one that pins no prettier passes, the other named",
+			roots:       map[string]string{"apps/console/web": pinned, "apps/portal/web": unpinned},
 			installed:   []string{"apps/console/web"},
 			runs:        map[string]prettierRun{"apps/console/web": {}},
 			wantStatus:  Pass,
 			wantSummary: "the browser files of 1 web root(s) are formatted as its prettier formats them",
-			wantDetails: []string{"apps/portal/web: not checked, its packages are not installed (no node_modules/.bin/prettier)"},
+			wantDetails: []string{"apps/portal/web: not checked, its package.json pins no prettier (the skeletons pin one in devDependencies)"},
 			wantCalls:   []string{"apps/console/web: prettier --list-different ."},
 		},
 		{

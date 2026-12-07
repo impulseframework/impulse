@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/advise"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
 	"golang.org/x/mod/modfile"
@@ -39,10 +40,12 @@ func TestCandidates(t *testing.T) {
 	}
 }
 
-// TestCandidatesIgnoreTheHandoffBrief holds every candidate's .gitignore to the brief a
-// handoff writes at the application root. The brief is transient: an application that
-// did not ignore it showed it as a change to commit after every impulse add.
-func TestCandidatesIgnoreTheHandoffBrief(t *testing.T) {
+// TestCandidatesIgnoreTheBriefs holds every candidate's .gitignore to the briefs the
+// commands write at the application root: the handoff's (handoff.File) and the advice's
+// (advise.File), each on a line of its own. Both briefs are transient: an application that
+// did not ignore one showed it as a change to commit, and the next impulse add, handoff
+// or upgrade refused the tree until it was deleted.
+func TestCandidatesIgnoreTheBriefs(t *testing.T) {
 	t.Parallel()
 
 	candidates, err := Candidates()
@@ -58,14 +61,16 @@ func TestCandidatesIgnoreTheHandoffBrief(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: reading .gitignore: %v", candidate.Name, err)
 		}
-		found := false
-		for line := range strings.Lines(string(ignored)) {
-			if strings.TrimSpace(line) == handoff.File {
-				found = true
+		for _, brief := range []string{handoff.File, advise.File} {
+			found := false
+			for line := range strings.Lines(string(ignored)) {
+				if strings.TrimSpace(line) == brief {
+					found = true
+				}
 			}
-		}
-		if !found {
-			t.Errorf("%s: .gitignore does not ignore %s, the brief a handoff writes at the application root:\n%s", candidate.Name, handoff.File, ignored)
+			if !found {
+				t.Errorf("%s: .gitignore does not ignore %s, a brief a command writes at the application root:\n%s", candidate.Name, brief, ignored)
+			}
 		}
 	}
 }

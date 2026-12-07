@@ -85,6 +85,11 @@ func TestReadTenants(t *testing.T) {
 	return azure.Tenants(sets...)
 }`
 		// The listed slot function and the parser of its setting.
+		// The slot function as impulse writes it now: one statement of the library's
+		// blocks, the settings handed to the library as they are written.
+		settingsSlot = `func directorySlot(settings *Settings) azure.TenantSet {
+	return BODY
+}`
 		listedTenants = `func directorySlot(settings *Settings) (azure.TenantSet, error) {
 	return parseDirectoryTenants(settings.Directory.Tenants, parseDirectoryAdministered(settings.Directory.AdministeredTenants))
 }
@@ -147,6 +152,58 @@ func parseDirectoryTenants(value string, administered []string) (azure.TenantSet
 			name:          "any tenant and personal accounts",
 			statements:    infallible,
 			decls:         []string{strings.Replace(anyTenant, "OPEN", "azure.AnyTenant(), azure.PersonalAccounts()", 1), parseAdministered},
+			wantTenants:   TenantsAny,
+			wantPersonal:  true,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "one tenant, its administered tenants handed to the library",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.Tenant(settings.Directory.TenantID).Administered(settings.Directory.AdministeredTenants)", 1)},
+			wantTenants:   TenantsOne,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "one tenant and personal accounts, its administered tenants handed to the library",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.Tenants(azure.Tenant(settings.Directory.TenantID), azure.PersonalAccounts()).Administered(settings.Directory.AdministeredTenants)", 1)},
+			wantTenants:   TenantsOne,
+			wantPersonal:  true,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "listed tenants the library reads from their setting",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.ListedTenants(settings.Directory.Tenants).Administered(settings.Directory.AdministeredTenants)", 1)},
+			wantTenants:   TenantsListed,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "listed tenants the library reads from their setting, and personal accounts",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.Tenants(azure.ListedTenants(settings.Directory.Tenants), azure.PersonalAccounts())", 1)},
+			wantTenants:   TenantsListed,
+			wantPersonal:  true,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "listed tenants the library reads from their setting, beside any tenant",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.Tenants(azure.ListedTenants(settings.Directory.Tenants), azure.AnyTenant())", 1)},
+			wantTenants:   TenantsAny,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "any tenant, its administered tenants handed to the library",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.AnyTenant().Administered(settings.Directory.AdministeredTenants)", 1)},
+			wantTenants:   TenantsAny,
+			wantAuthority: AuthorityApplication,
+		},
+		{
+			name:          "any tenant and personal accounts, their administered tenants handed to the library",
+			statements:    infallible,
+			decls:         []string{strings.Replace(settingsSlot, "BODY", "azure.Tenants(azure.AnyTenant(), azure.PersonalAccounts()).Administered(settings.Directory.AdministeredTenants)", 1)},
 			wantTenants:   TenantsAny,
 			wantPersonal:  true,
 			wantAuthority: AuthorityApplication,
@@ -291,6 +348,11 @@ func TestReadWorkspaces(t *testing.T) {
 
 	return google.Workspaces(sets...)
 }`
+		// The slot function as impulse writes it now: one statement of the library's
+		// blocks, the settings handed to the library as they are written.
+		settingsSlot = `func workspaceSlot(settings *Settings) google.WorkspaceSet {
+	return BODY
+}`
 		// The listed slot function and the parser of its setting.
 		listedWorkspaces = `func workspaceSlot(settings *Settings) (google.WorkspaceSet, error) {
 	return parseWorkspaceWorkspaces(settings.Workspace.Workspaces)
@@ -333,6 +395,43 @@ func parseWorkspaceWorkspaces(value string) (google.WorkspaceSet, error) {
 			name:           "listed Workspaces parsed out of their setting, each given the domains its entry names",
 			statements:     fallible,
 			decls:          []string{listedWorkspaces},
+			wantWorkspaces: WorkspacesListed,
+		},
+		{
+			name:           "one Workspace, its administered Workspaces handed to the library",
+			statements:     infallible,
+			decls:          []string{strings.Replace(settingsSlot, "BODY", "google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain).Administered(settings.Workspace.AdministeredWorkspaces)", 1)},
+			wantWorkspaces: WorkspacesOne,
+		},
+		{
+			name:           "one Workspace and any Google account, its administered Workspaces handed to the library",
+			statements:     infallible,
+			decls:          []string{strings.Replace(settingsSlot, "BODY", "google.Workspaces(google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain), google.AnyGoogleAccount()).Administered(settings.Workspace.AdministeredWorkspaces)", 1)},
+			wantWorkspaces: WorkspacesOne,
+			wantAccounts:   true,
+		},
+		{
+			name:           "listed Workspaces the library reads from their setting",
+			statements:     infallible,
+			decls:          []string{strings.Replace(settingsSlot, "BODY", "google.ListedWorkspaces(settings.Workspace.Workspaces).Administered(settings.Workspace.AdministeredWorkspaces)", 1)},
+			wantWorkspaces: WorkspacesListed,
+		},
+		{
+			name:           "any Workspace and any Google account, their administered Workspaces handed to the library",
+			statements:     infallible,
+			decls:          []string{strings.Replace(settingsSlot, "BODY", "google.Workspaces(google.AnyWorkspace(), google.AnyGoogleAccount()).Administered(settings.Workspace.AdministeredWorkspaces)", 1)},
+			wantWorkspaces: WorkspacesAny,
+			wantAccounts:   true,
+		},
+		{
+			name:           "any Workspace, its administered Workspaces handed to the library",
+			statements:     infallible,
+			decls:          []string{strings.Replace(settingsSlot, "BODY", "google.AnyWorkspace().Administered(settings.Workspace.AdministeredWorkspaces)", 1)},
+			wantWorkspaces: WorkspacesAny,
+		},
+		{
+			name:           "listed Workspaces the library reads from their setting, in the configuration itself",
+			statements:     `	_, _ = google.SignIn(authSession, "workspace", nil, &google.Config{Workspaces: google.ListedWorkspaces(settings.Workspace.Workspaces), RoleSync: google.DisableRoleSync()})`,
 			wantWorkspaces: WorkspacesListed,
 		},
 		{

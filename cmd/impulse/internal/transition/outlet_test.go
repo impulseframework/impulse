@@ -342,8 +342,10 @@ func TestOutletApply(t *testing.T) {
 		"\t\tgeneration.GenerateRoutes(\"pkg/router\", \"api\"),\n\t\tgeneration.WithRouterOutlet(\"machines\", \"machines\"),\n", 1)
 
 	tests := []struct {
-		name         string
-		outlet       Outlet
+		name   string
+		outlet Outlet
+		// files are further files of the fixture, by path.
+		files        map[string]string
 		generateErr  error
 		wantErr      string
 		generateOut  string
@@ -351,8 +353,25 @@ func TestOutletApply(t *testing.T) {
 		wantProgram  string
 		wantDid      []string
 		wantSkipped  []string
+		wantToRead   []string
 		check        func(t *testing.T, a *app.App)
 	}{
+		{
+			name:        "a session outlet whose console declares a brand: the copy's brand declaration is to be read too",
+			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
+			files:       map[string]string{"web/console/brand.json": "{\n  \"name\": \"Beacon\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#005cbb\"\n}\n"},
+			wantProgram: sessionsProgram,
+			wantDid: []string{
+				`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.ServesSessions())`,
+				`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/portal/src/app/core/service", ForOutlet("portal"), ...) with the default target's options`,
+				"copied the console browser project to web/portal, rewriting its API prefix (/api to /portal/api), base path (/portal/), and output paths; its titles and its brand declaration (brand.json) still say console",
+				"web/angular.json: added the portal project as a copy of console, serving under /portal on port 4301",
+				"web/package.json: added start:portal and extended build, lint, and test to the portal project",
+				"Procfile: added the portal process, a copy of console running start:portal",
+				"ran go generate ./..., which emitted the portal outlet's routes and handlers and its browser client",
+			},
+			wantToRead: []string{"web/portal is a copy of the console browser project: its titles and its brand declaration (brand.json) still say console"},
+		},
 		{
 			name:        "a session outlet",
 			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
@@ -366,6 +385,7 @@ func TestOutletApply(t *testing.T) {
 				"Procfile: added the portal process, a copy of console running start:portal",
 				"ran go generate ./..., which emitted the portal outlet's routes and handlers and its browser client",
 			},
+			wantToRead: []string{"web/portal is a copy of the console browser project: its titles still say console"},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				if got := read(t, a, "web/portal/proxy.conf.js"); !strings.Contains(got, "'/portal/api/': {") {
@@ -514,7 +534,7 @@ func TestOutletApply(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			a := beacon(t, nil)
+			a := beacon(t, tt.files)
 			exec := &fakeExec{err: tt.generateErr, out: tt.generateOut}
 			ch, err := tt.outlet.Apply(t.Context(), a, exec)
 			if diff := cmp.Diff(regenerated, exec.calls); diff != "" {
@@ -545,6 +565,9 @@ func TestOutletApply(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantSkipped, ch.Skipped); diff != "" {
 				t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantToRead, ch.ToRead); diff != "" {
+				t.Errorf("ToRead mismatch (-want +got):\n%s", diff)
 			}
 			if diff := cmp.Diff(tt.wantProgram, read(t, a, program)); diff != "" {
 				t.Errorf("program mismatch (-want +got):\n%s", diff)
@@ -580,6 +603,12 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 		`app/assets.go:11: the App builds the console's served browser app under /console, where the generated router mounts it now: NewBrowserApp(..., "/console") in place of "/"`,
 		"the console's API was under /api and is under /console/api, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: Procfile:2; README.md:3, 5; test/integration/login_test.go:5, 9",
 	}
+	// What a move wrote without reading the code: the portal, a copy of the console that
+	// still carries its titles, and the lines that named the old prefix, rewritten as text.
+	moveToRead := []string{
+		"web/portal is a copy of the console browser project: its titles still say console",
+		"5 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md; test/integration/login_test.go",
+	}
 	// What the fixture leaves for the agent: a login page named outside the settings of
 	// the console's auth, which the command does not read, and an App that is not the
 	// base's, so the command has no Configurer to ask for the outlet's bundle on and no
@@ -600,8 +629,10 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 		// wantMoved pins the console's move: the Did lines after the project copy, the
 		// application's own sources rewritten after it, and the program.
 		wantMoved bool
-		// wantSkipped is what the fixture, which is not the base, leaves for the agent.
+		// wantSkipped is what the fixture, which is not the base, leaves for the agent;
+		// wantToRead what the change wrote without reading the code.
 		wantSkipped []string
+		wantToRead  []string
 		wantProgram []string
 		wantAbsent  []string
 		wantCookie  string
@@ -618,6 +649,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 				"\t\tgeneration.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\", generation.PasswordMethod()),\n\t\t\tgeneration.WebApp(\"/portal\"),\n\t\t),\n",
 			},
 			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "staff")},
+			wantToRead:  moveToRead,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
 			wantCookie:  "cookieName: 'staff-xsrf'",
 		},
@@ -632,6 +664,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 				"\t\tgeneration.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/members\", generation.PasswordMethod()),\n\t\t\tgeneration.WebApp(\"/portal\"),\n\t\t),\n",
 			},
 			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "members")},
+			wantToRead:  moveToRead,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
 			wantCookie:  "cookieName: 'members-xsrf'",
 		},
@@ -711,6 +744,9 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantSkipped, ch.Skipped); diff != "" {
 				t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantToRead, ch.ToRead); diff != "" {
+				t.Errorf("ToRead mismatch (-want +got):\n%s", diff)
 			}
 			// The application's own sources after the move: the App's bundle, the tests and
 			// the prose name the console's new place; a longer path, another module's and
@@ -883,6 +919,11 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	wantSkipped := []string{`no file declares a Configurer interface, so the App does not serve the kiosk outlet yet: the generated router's Handlers requires Kiosk() returning the staff auth's session handlers (router.KioskSession), and KioskDeepLink and KioskAssets serving the outlet's built bundle from a directory the configuration names (resource.NewBrowserApp(<directory>, "/kiosk"), with web/dist/kiosk as the directory by default)`}
 	if diff := cmp.Diff(wantSkipped, ch.Skipped); diff != "" {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
+	}
+	// The console does not move, so the copy alone is to be read.
+	wantToRead := []string{"web/kiosk is a copy of the console browser project: its titles and its brand declaration (brand.json) still say console"}
+	if diff := cmp.Diff(wantToRead, ch.ToRead); diff != "" {
+		t.Errorf("ToRead mismatch (-want +got):\n%s", diff)
 	}
 	for rel, want := range map[string]string{
 		"web/kiosk/proxy.conf.js":                     "'/kiosk/api/': {",

@@ -2,9 +2,7 @@ package members
 
 import (
 	"net/http"
-	"strings"
 
-	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/session/azure"
 	"github.com/impulseframework/impulse/session/signin"
@@ -41,10 +39,6 @@ type DirectorySettings struct {
 // registration admits. Nil where the method is not registered: the generated router
 // mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) DirectoryLogin() http.HandlerFunc {
-	if h.directory == nil {
-		return nil
-	}
-
 	return h.directory.Login()
 }
 
@@ -52,10 +46,6 @@ func (h *Handlers) DirectoryLogin() http.HandlerFunc {
 // applies the account rule and starts the session. Nil where the method is not
 // registered.
 func (h *Handlers) DirectoryCallback() http.HandlerFunc {
-	if h.directory == nil {
-		return nil
-	}
-
 	return h.directory.Callback()
 }
 
@@ -63,17 +53,17 @@ func (h *Handlers) DirectoryCallback() http.HandlerFunc {
 // front-channel logout the app registration names. Nil where the method is not
 // registered.
 func (h *Handlers) DirectoryFrontChannelLogout() http.HandlerFunc {
-	if h.directory == nil {
-		return nil
-	}
-
 	return h.directory.FrontChannelLogout()
 }
 
-// registerDirectory registers the directory registration on the Auth, before the first
-// request, where the registration has a client, and answers nil where it has none: an
-// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
-// environment whose deployment gives it no client never offers it.
+// registerDirectory hands the directory registration's settings to the session
+// library, before the first request. The library registers the method on the Auth where
+// the registration has a client and answers nil where it has none (azure.SignIn, on an
+// empty ClientID), and a nil method's handlers are nil, so an environment whose
+// deployment gives the registration no client never offers it. The library reads the
+// registration's other settings only for a registration it makes, so that environment
+// starts whatever they hold. The rule is the library's: nothing here checks for a
+// client.
 // The application is the authority for role membership (signin.DisableRoleSync): the
 // directory proves who someone is and the application decides what they may do, so a
 // sign-in neither reads nor changes the person's roles.
@@ -84,15 +74,8 @@ func (h *Handlers) DirectoryFrontChannelLogout() http.HandlerFunc {
 // admitted becomes a user under their user principal name, with no password, linked by
 // the directory's immutable tenant and object ids so a renamed account stays the same
 // person; a user created beforehand under that name is linked and signed in.
-func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) (*azure.Method, error) {
-	if settings.Directory.ClientID == "" {
-		return nil, nil
-	}
-
-	tenants, err := directorySlot(settings)
-	if err != nil {
-		return nil, err
-	}
+func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) *azure.Method {
+	tenants := directorySlot(settings)
 	_ = accessClient
 
 	return azure.SignIn(authSession, DirectoryRegistration, nil, &azure.Config{
@@ -102,35 +85,17 @@ func registerDirectory(authSession *Session, accessClient *access.Client, settin
 		RedirectURL:  settings.Directory.RedirectURL,
 		RoleSync:     signin.DisableRoleSync(),
 		LoginURL:     settings.LoginURL,
-	}), nil
+	})
 }
 
 // directorySlot is the registration's organization slot, one tenant (TenantID), with the
 // tenants the deployment administers declared as attesting (AdministeredTenants): a
 // sign-in from one carries the tenant's own second factor, which the deployment vouches
-// for, and is not asked for the sign-in code. bedrock reads the registration's tenant
-// shape from this function, for the app registration's supported account types.
-func directorySlot(settings *Settings) (azure.TenantSet, error) {
-	tenant := azure.Tenant(settings.Directory.TenantID)
-	for _, id := range parseDirectoryAdministered(settings.Directory.AdministeredTenants) {
-		if !strings.EqualFold(id, settings.Directory.TenantID) {
-			return azure.TenantSet{}, errors.Newf("DirectoryRegistration: the administered tenant %q is not the tenant admitted, %s", id, settings.Directory.TenantID)
-		}
-		tenant = tenant.Attesting()
-	}
-
-	return tenant, nil
-}
-
-// parseDirectoryAdministered reads the administered tenants from their setting: the
-// tenant ids, comma-separated, lower-cased; none for an empty setting.
-func parseDirectoryAdministered(value string) []string {
-	var ids []string
-	for _, id := range strings.Split(value, ",") {
-		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
-			ids = append(ids, id)
-		}
-	}
-
-	return ids
+// for, and is not asked for the sign-in code. The session library reads the settings as
+// the environment spells them and refuses one it cannot read when it makes the
+// registration, so an environment that gives the registration no client is stopped by
+// neither. bedrock reads the registration's tenant shape from this function, for the app
+// registration's supported account types.
+func directorySlot(settings *Settings) azure.TenantSet {
+	return azure.Tenant(settings.Directory.TenantID).Administered(settings.Directory.AdministeredTenants)
 }

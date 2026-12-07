@@ -16,7 +16,9 @@ import (
 
 // Config configures the Google Workspace sign-in method.
 type Config struct {
-	// ClientID and ClientSecret are the OAuth client's.
+	// ClientID and ClientSecret are the OAuth client's. An empty ClientID leaves the
+	// method unregistered (see SignIn), so an environment whose deployment gives the
+	// registration no client never offers it.
 	ClientID     string
 	ClientSecret string
 	// RedirectURL is where Google sends the browser back: the Callback route.
@@ -30,7 +32,9 @@ type Config struct {
 	// does not admit never reaches a row (not_workspace_member). With one domain the
 	// login hints it to Google's account chooser; with several or any Workspace it
 	// hints any Workspace account; with any Google account it hints nothing, and a
-	// login hint (see Method.Login) picks the account outright.
+	// login hint (see Method.Login) picks the account outright. ListedWorkspaces and
+	// WorkspaceSet.Administered build the slot from a deployment's settings, which
+	// SignIn reads only for a registration it makes.
 	Workspaces WorkspaceSet
 	// RoleSync is required: RoleSync(manager, groupPrefix, lookup) reconciles the
 	// user's roles to the person's groups whenever a Google sign-in establishes a
@@ -106,19 +110,41 @@ type Method struct {
 // until an administrator opens the registration to sign-up in the running application:
 // how wide the registration is (cfg.Workspaces) is whom that opens it to.
 //
-// It panics when name is empty or already used on auth, when auth has served a
+// A registration the deployment gives no client is not made: where cfg.ClientID is
+// empty, SignIn registers nothing and returns nil, before it reads or checks anything
+// else of cfg. A nil *Method answers nil for every handler, so a router mounts the
+// method's routes and lists it for the login page only where Login is not nil, and the
+// same build offers the method only in the environments that configure it. The rule is
+// the same under the skipAuth build tag, where no client is used, so a development
+// environment and a test give the registration a placeholder client ID. A cfg that
+// carries its own Authenticator is registered whatever its ClientID.
+//
+// Otherwise it panics when name is empty or already used on auth, when auth has served a
 // request, when cfg.RoleSync or cfg.Workspaces is missing or malformed, and when role
-// synchronization is asked for with other than one Workspace.
+// synchronization is asked for with other than one Workspace. A setting cfg.Workspaces
+// or cfg.RoleSync was built from and could not be read (ListedWorkspaces,
+// Administered, GroupLookupSetting) is refused first, in a sentence that names the
+// registration.
 func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg *Config) *Method {
 	if cfg == nil {
 		cfg = &Config{}
+	}
+	if cfg.ClientID == "" && cfg.Authenticator == nil {
+		return nil
+	}
+	misuse := cfg.Workspaces.settingsFailure(name)
+	if misuse == nil {
+		misuse = lookupSettingsFailure(cfg.RoleSync, name)
+	}
+	if misuse == nil {
+		misuse = refuseShape(cfg.Workspaces, cfg.RoleSync)
 	}
 	reg := &signin.Registration[Tx]{
 		Name:        name,
 		Method:      sessioninfo.MethodGoogle,
 		AccountRule: accountRule(rule),
 		Issuers:     signin.IssuerList(IssuerURL),
-		Err:         refuseShape(cfg.Workspaces, cfg.RoleSync),
+		Err:         misuse,
 		Build: func(cookies signin.StateCookies) (*signin.Method, error) {
 			groups, err := groupSyncOf(cfg.RoleSync)
 			if err != nil {
@@ -174,12 +200,25 @@ func refuseShape(workspaces WorkspaceSet, roleSync RoleSyncConfig) error {
 // account chooser even when it holds one signed-in account it would otherwise take
 // without asking: a login page sends it after a refusal, so a person refused with the
 // wrong account can pick another instead of being sent round the same loop, and under
-// "Use a different account". Any other prompt value is refused with 400.
-func (m *Method) Login() http.HandlerFunc { return m.login }
+// "Use a different account". Any other prompt value is refused with 400. It is nil on a
+// nil Method, which is what SignIn returns for a registration it did not make.
+func (m *Method) Login() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.login
+}
 
 // Callback completes the provider round trip and redirects as the Azure method's
-// Callback does.
-func (m *Method) Callback() http.HandlerFunc { return m.callback }
+// Callback does. It is nil on a nil Method.
+func (m *Method) Callback() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.callback
+}
 
 // claims are the ID token's claims the method reads.
 type claims struct {
