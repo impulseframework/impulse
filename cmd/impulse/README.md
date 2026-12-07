@@ -1047,6 +1047,10 @@ declaration under its own name, the skeleton's colors and the skeleton's logo;
 `impulse check` (`brand`) reminds, without failing, while a browser application still
 carries that logo or the icons cut from it.
 
+`brand` prints one line for each browser application, the brand as it read it from the
+declaration, and under it only a file it could not write, with what to do. What it wrote is
+not listed: `git status` shows it.
+
 ## impulse upgrade
 
 `upgrade` moves an application through the steps the ledger records after the one its

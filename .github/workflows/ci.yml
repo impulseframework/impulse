@@ -888,9 +888,12 @@ jobs:
         # run over the same declarations changes nothing.
         if: ${{ env.RUN == 'true' && matrix.framework == 'head' && env.BROWSER_PART == 'true' }}
         run: |
+          palette_files() { find app -path '*/node_modules' -prune -o -name '_theme-colors.scss' -print | wc -l; }
+          tree_digest() { (cd app && find . \( -name node_modules -o -name .angular -o -name dist \) -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
+          had=$(palette_files)
           "$RUNNER_TEMP/impulse" brand --app app | tee "$RUNNER_TEMP/brand-report"
           apps=$(grep -c '^[^ ].*(primary #' "$RUNNER_TEMP/brand-report" || true)
-          palettes=$(grep -c '^  written    .*/_theme-colors\.scss$' "$RUNNER_TEMP/brand-report" || true)
+          palettes=$(( $(palette_files) - had ))
           if [ "$apps" -eq 0 ] || [ "$apps" != "$palettes" ]; then
             echo "::error::impulse brand wrote $palettes palette(s) for $apps browser application(s)"
             exit 1
@@ -900,9 +903,10 @@ jobs:
           done
           "$RUNNER_TEMP/impulse" check --app app --only prettier | tee "$RUNNER_TEMP/prettier-report"
           grep -q '^PASS  prettier' "$RUNNER_TEMP/prettier-report" || { echo "::error::what impulse brand wrote is not formatted as the web root's prettier formats it"; exit 1; }
+          before=$(tree_digest)
           "$RUNNER_TEMP/impulse" brand --app app | tee "$RUNNER_TEMP/brand-again"
-          if grep -q '^  \(written\|removed\|left\) ' "$RUNNER_TEMP/brand-again"; then
-            echo "::error::a second run of impulse brand over the same declarations changed files"
+          if [ "$(tree_digest)" != "$before" ] || grep -q '^  left ' "$RUNNER_TEMP/brand-again"; then
+            echo "::error::a second run of impulse brand over the same declarations changed files, or left one unwritten"
             exit 1
           fi
       - name: Save the Go caches
