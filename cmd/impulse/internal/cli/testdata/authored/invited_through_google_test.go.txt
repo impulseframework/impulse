@@ -3,15 +3,11 @@
 package integration
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/url"
-	"os"
+	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"example.com/ci/yard/pkg/auth/staff"
@@ -34,10 +30,8 @@ const (
 	googleCodeStep  = "/login?pending=mfa"
 )
 
-// googleLogin lets one sign-in through the simulated Google run at a time: under the
-// session library's skipAuth build tag the callback takes the person from
-// APP_<REGISTRATION>_USERNAME, which each round trip sets.
-var googleLogin sync.Mutex
+// invitationLink finds an invitation's token in the link the auth mails.
+var invitationLink = regexp.MustCompile(`/login#invitation=([A-Za-z0-9_-]+)`)
 
 // TestInvitedThroughGoogle_seatedByInvitationAlone proves that in an application whose
 // tenants have no directories the Google method is a way for an invited person to sign in
@@ -56,8 +50,8 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 	api := s.auth.Session().API()
 
 	// The invitation, sent by the application's administrator into the tenant.
-	admin := newBrowser(t, s)
-	admin.signIn(ctx, adminUser)
+	admin := s.console.NewBrowser(t)
+	admin.SignInWithPassword(ctx, adminUser, adminPassword)
 	before := len(s.mail.Messages())
 	invite, err := json.Marshal(map[string]any{"email": googleInvited, "name": "Ada", "domain": north, "roles": []string{"TenantAdministrator"}})
 	if err != nil {
@@ -75,13 +69,13 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 	if links != 1 {
 		t.Fatalf("the invitation mailed %d invitation link(s), want 1", links)
 	}
-	token := mailedToken(t, s, before, "invitation")
+	token := invitationToken(t, s, before)
 
 	// A person of the same Workspace with no link: refused as not invited, no account is
 	// made, and the invitation stands.
-	stranger := newBrowser(t, s)
-	stranger.prime(ctx)
-	if status, location := stranger.googleRoundTrip(ctx, googleStranger); status != http.StatusFound || location != "/login?code="+string(sessioninfo.RefusedNotInvited) {
+	stranger := s.console.NewBrowser(t)
+	stranger.Prime(ctx)
+	if status, location := stranger.DirectoryRoundTrip(ctx, staff.GoogleRegistration, googleStranger, googleReturnURL); status != http.StatusFound || location != "/login?code="+string(sessioninfo.RefusedNotInvited) {
 		t.Errorf("a person of the same Workspace signing in through Google with no invitation: status %d to %q, want %d to the login page naming %s", status, location, http.StatusFound, sessioninfo.RefusedNotInvited)
 	}
 	users, err := api.Users(ctx)
@@ -99,19 +93,19 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 
 	// The invited person: the link, the sign-in through Google, and the second factor
 	// where the sign-in is held for it.
-	b := newBrowser(t, s)
-	b.prime(ctx)
+	b := s.console.NewBrowser(t)
+	b.Prime(ctx)
 	if status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
 		t.Fatalf("POST /api/user/invitation as %s: status %d: %s", googleInvited, status, body)
 	}
-	switch status, location := b.googleRoundTrip(ctx, googleInvited); {
+	switch status, location := b.DirectoryRoundTrip(ctx, staff.GoogleRegistration, googleInvited, googleReturnURL); {
 	case status == http.StatusFound && location == googleReturnURL:
 	case status == http.StatusFound && location == googleCodeStep:
-		b.secondFactor(ctx, googleInvited, false)
+		b.SecondFactor(ctx, googleInvited, false)
 	default:
 		t.Fatalf("the invited person's sign-in through Google: status %d to %q, want %d to %q or to the login page's code step %q", status, location, http.StatusFound, googleReturnURL, googleCodeStep)
 	}
-	if sess := b.session(ctx); !sess.Authenticated || sess.Username != googleInvited {
+	if sess := b.Session(ctx); !sess.Authenticated || sess.Username != googleInvited {
 		t.Fatalf("the session after the invited person's sign-in = %+v, want authenticated as %s", sess, googleInvited)
 	}
 	if standing, err := api.Invitations(ctx); err != nil || len(standing) != 0 {
@@ -160,46 +154,17 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 	}
 }
 
-// googleRoundTrip sends the browser through the staff auth's Google registration as user:
-// the login route, then the callback the simulated Google would send the browser to,
-// whose status and destination it returns. The callback is asked for by its path: the
-// served stack tells the registration no callback address.
-func (b *browser) googleRoundTrip(ctx context.Context, user string) (status int, location string) {
-	b.t.Helper()
+// invitationToken finds the token of the invitation link among the messages the auth
+// sent since before.
+func invitationToken(t *testing.T, s *served, before int) string {
+	t.Helper()
 
-	googleLogin.Lock()
-	defer googleLogin.Unlock()
-	if err := os.Setenv("APP_"+strings.ToUpper(staff.GoogleRegistration)+"_USERNAME", user); err != nil {
-		b.t.Fatal(err)
+	for _, m := range s.mail.Messages()[before:] {
+		if match := invitationLink.FindStringSubmatch(m.Text); match != nil {
+			return match[1]
+		}
 	}
-	login := "/api/user/" + staff.GoogleRegistration + "/login?returnUrl=" + url.QueryEscape(googleReturnURL)
-	if status, _ := b.googleRedirect(ctx, login); status != http.StatusFound {
-		b.t.Fatalf("GET %s: status %d, want %d to Google", login, status, http.StatusFound)
-	}
+	t.Fatalf("no invitation link was mailed (%d messages before)", before)
 
-	return b.googleRedirect(ctx, "/api/user/"+staff.GoogleRegistration+"/callback")
-}
-
-// googleRedirect issues one GET as this browser without following the redirect it
-// answers with, and returns the status and where it points.
-func (b *browser) googleRedirect(ctx context.Context, path string) (status int, location string) {
-	b.t.Helper()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.base+path, http.NoBody)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	client := &http.Client{Jar: b.Client().Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Do(req)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		b.t.Fatal(err)
-	}
-
-	return resp.StatusCode, resp.Header.Get("Location")
+	return ""
 }

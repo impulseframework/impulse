@@ -163,18 +163,28 @@ func noTenantDirectory(t *testing.T, made *authoredApplication) {
 func invitedThroughGoogle(t *testing.T, made *authoredApplication) {
 	t.Helper()
 
-	// The handoff's client ID, which nothing reads under the simulated directory; the
-	// proof calls the callback itself, so the served callback is not given.
+	// The handoff's client ID, which nothing reads under the simulated directory, and the
+	// callback, where the simulated directory sends the browser straight back: by its path,
+	// since the served stack's address is not known when the auth is built, and the
+	// library's browser takes a path as the application's. The served stack keeps the
+	// recorder its auth mails to, which the proof reads the invitation's link from: the
+	// application's own suites read only codes, through the outlet.
 	harness := filepath.Join(made.dir, "test", "integration", "harness_test.go")
 	text, err := os.ReadFile(harness)
 	if err != nil {
 		t.Fatal(err)
 	}
-	given := bytes.ReplaceAll(text, []byte("&staff.Settings{"), []byte(`&staff.Settings{Google: staff.GoogleSettings{ClientID: "staff-dev"}, `))
-	if bytes.Equal(given, text) {
-		t.Fatalf("%s builds no staff.Settings literal to give the Google registration its client ID", harness)
+	for _, edit := range []struct{ old, new string }{
+		{"&staff.Settings{", `&staff.Settings{Google: staff.GoogleSettings{ClientID: "staff-dev", RedirectURL: "/api/user/" + staff.GoogleRegistration + "/callback"}, `},
+		{"\tconsole *sessiontest.Outlet\n}", "\tconsole *sessiontest.Outlet\n\t// mail is the recorder the staff auth mails to.\n\tmail *mail.Recorder\n}"},
+		{"Codes: sessiontest.NewCodes(sent)}}", "Codes: sessiontest.NewCodes(sent)}, mail: sent}"},
+	} {
+		if bytes.Count(text, []byte(edit.old)) != 1 {
+			t.Fatalf("%s does not hold %q once, where the proof of the Google method gives the harness what it reads", harness, edit.old)
+		}
+		text = bytes.Replace(text, []byte(edit.old), []byte(edit.new), 1)
 	}
-	if err := os.WriteFile(harness, given, 0o600); err != nil {
+	if err := os.WriteFile(harness, text, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
