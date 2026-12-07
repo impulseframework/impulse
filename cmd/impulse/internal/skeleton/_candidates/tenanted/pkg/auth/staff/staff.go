@@ -200,11 +200,8 @@ type Settings struct {
 // Signals is the channel the auth's permission engine signals a policy change on and
 // follows policy changes from: the application's live service, which carries one signals
 // document per application with a field per kind of change (resource.SignalKind; the
-// engine's kind is resource.KindPolicy).
-type Signals interface {
-	resource.Signaler
-	resource.SignalSubscriber
-}
+// engine's kind is resource.KindPolicy), as identity.PolicySignal asks of it.
+type Signals = identity.PolicySignals
 
 // Session is the auth's session manager: one Auth session over the Spanner store, whose
 // hooks are typed to the store's transaction.
@@ -265,7 +262,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	_, tenantAdministrators := AdministratorRoles()
 	accessClient, err := access.New(store, settings.Collection,
 		access.WithDefaultRoles(Roles(), Name),
-		access.WithChangeSignal(access.ChangeSignalFunc(announcePolicy(settings.Signals), watchPolicy(settings.Signals))),
+		access.WithChangeSignal(identity.PolicySignal(settings.Signals)),
 		// What no role file takes from a super administrator: the methods that give and
 		// take the auth's roles, as the generated management names them.
 		access.WithSuperAdministratorMethods(staffidentity.SuperAdministratorMethods()...),
@@ -485,34 +482,4 @@ func (a *Auth) Close() error {
 	}
 
 	return nil
-}
-
-// announcePolicy is the sending half of the engine's change signal: after a policy write
-// (a role, a grant, a membership) the engine signals the policy kind on the live service,
-// and every instance subscribed to the kind rereads its snapshot. A failure is the
-// engine's to log and never fails the write, since every instance also rereads at its
-// heartbeat.
-func announcePolicy(signals Signals) func(ctx context.Context) error {
-	return func(ctx context.Context) error {
-		if err := signals.Signal(ctx, resource.KindPolicy); err != nil {
-			return errors.Wrap(err, "resource.Signaler.Signal()")
-		}
-
-		return nil
-	}
-}
-
-// watchPolicy is the receiving half: it subscribes to the policy kind, runs onChange on
-// every signal of it until ctx ends, and ends the subscription on return.
-func watchPolicy(signals Signals) func(ctx context.Context, onChange func()) error {
-	return func(ctx context.Context, onChange func()) error {
-		stop, err := signals.Subscribe(resource.KindPolicy, onChange)
-		if err != nil {
-			return errors.Wrap(err, "resource.SignalSubscriber.Subscribe()")
-		}
-		defer stop()
-		<-ctx.Done()
-
-		return nil
-	}
 }

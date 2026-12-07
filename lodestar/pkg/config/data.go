@@ -175,9 +175,14 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		return nil, errors.Wrap(err, "liveservice.Open()")
 	}
 
-	// The one change signal both engines take: a policy write on any instance reaches
-	// every engine on every instance through the policy kind of the signals document.
-	policySignal := auth.PolicySignal(liveService)
+	// The one change signal both engines take, the library's over the live service
+	// (identity.PolicySignal): a policy write on any instance reaches every engine on
+	// every instance through the policy kind of the signals document, and both auths'
+	// engines ride the one listener on the one document the feature flags and the tenant
+	// roster ride.
+	//
+	// Demonstrates: live.signals.
+	policySignal := identity.PolicySignal(liveService)
 
 	// The one mail driver both auths send through: the invitations the crew's generated
 	// management mails, the verification of an address a person adds, and the crew's

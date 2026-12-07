@@ -174,9 +174,9 @@ func newView(spec *Spec) *view {
 		v.IdentityPackage = path.Join(spec.Module, spec.IdentityDir, spec.Name+"identity")
 		v.Imports = append(v.Imports, v.IdentityPackage)
 	}
-	if v.IdentityPackage != "" && (v.Foothold || spec.MakesTenants()) {
-		v.Imports = append(v.Imports, "github.com/impulseframework/impulse/identity")
-	}
+	// The engine's change signal over the live service (identity.PolicySignal), and the
+	// identity client's options naming the administrator roles.
+	v.Imports = append(v.Imports, "github.com/impulseframework/impulse/identity")
 
 	return v
 }

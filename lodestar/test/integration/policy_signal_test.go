@@ -28,8 +28,8 @@ import (
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/lodestar/app"
-	"github.com/impulseframework/impulse/lodestar/pkg/auth"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
 	"github.com/impulseframework/impulse/resource/live"
@@ -147,7 +147,7 @@ func TestPolicySignal_roleReachesSecondInstance(t *testing.T) {
 	// One live service, one policy signal over it, two crew engines over one store: the
 	// shape two instances of the application have.
 	fake := live.NewFake()
-	policySignal := auth.PolicySignal(fake)
+	policySignal := identity.PolicySignal(fake)
 	writer := newPolicyEngine(ctx, t, db, policySignal)
 	follower := newPolicyEngine(ctx, t, db, policySignal)
 	waitForSubscribers(t, fake, live.KindPolicy, 2)

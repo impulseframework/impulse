@@ -643,12 +643,12 @@ relays under it ([`distressCalls.config.ts`](web/console/src/app/configs/distres
 
 How it is wired:
 
-- The adapter. [`pkg/auth/signal.go`](pkg/auth/signal.go) builds the engines' change
-  signal with `access.ChangeSignalFunc` over the live service's `Signal` and `Subscribe`
-  on `resource.KindPolicy`: announce signals the kind after a policy write (the engine
-  logs a failed announce and the write stands), watch subscribes and blocks until the
-  engine's context ends. `pkg/config/data.go` builds it once over the live service and
-  hands it to both auths (`crew.Settings.ChangeSignal` and `members.Settings.ChangeSignal`,
+- The adapter. The library's `identity.PolicySignal` builds the engines' change signal
+  with `access.ChangeSignalFunc` over the live service's `Signal` and `Subscribe` on
+  `resource.KindPolicy`: announce signals the kind after a policy write (the engine logs
+  a failed announce and the write stands), watch subscribes and blocks until the
+  engine's context ends. [`pkg/config/data.go`](pkg/config/data.go) builds it once over
+  the live service and hands it to both auths (`crew.Settings.ChangeSignal` and `members.Settings.ChangeSignal`,
   both required), so the crew store and the members store ride one listener.
 - The route. A role is given and taken away in a sector through two methods of the
   management the generator writes for the crew
@@ -1488,8 +1488,8 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
   and `DistressCall.Position` writes no JSON methods of its own any more
   ([`typescript.generated-json-methods`](pkg/resources/distress_calls.go)).
 - `pkg/auth/crew` and `pkg/auth/members`: the two populations, each with its
-  `roles.json`, every grant in §7 per auth, embedded in the binary; `pkg/auth/signal.go`:
-  the policy signal both engines take, over the live service;
+  `roles.json`, every grant in §7 per auth, embedded in the binary; `pkg/config/data.go`:
+  the policy signal both engines take, the library's over the live service;
   `cmd/bootstrap/users.json`: the cast, each with the fixed `id` its account is created
   under: the personas (`users`, with their passwords and roles), the clients the demo
   world's rows name (`members`, who sign in through the directory and so carry neither),

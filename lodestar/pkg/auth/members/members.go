@@ -152,7 +152,7 @@ type Settings struct {
 	// pointer of a collection's type included (access.IsNilCollection).
 	Collection access.PermissionCollection
 	// ChangeSignal carries the engine's policy-change hints between the application's
-	// instances (auth.PolicySignal over the live service): the engine announces after
+	// instances (identity.PolicySignal over the live service): the engine announces after
 	// every policy write it makes (the directory sync's at login) and rereads on every
 	// hint it receives, the heartbeat left as the backstop. Required.
 	ChangeSignal access.ChangeSignal
