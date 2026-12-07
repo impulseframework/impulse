@@ -33,9 +33,15 @@ import (
 // and seedFoothold, the two an earlier impulse add auth wrote the seed in) and nowhere
 // else, so a user the package creates elsewhere, for some other account, is not taken
 // for the first administrator's. It refuses a package that still seeds an account
-// (SeedAdministrator), and one that creates a user where it invites. What the invitation
-// asks of the session library is the identity library's (identity.FirstAdministrator),
-// which the package calls.
+// (SeedAdministrator), one that creates a user where it invites, and one whose
+// InviteAdministrator or ReinviteAdministrator does not ask the identity library for the
+// invitation: Invite or Reinvite of an identity.FirstAdministrator the package builds,
+// which is what stops once somebody holds the Super Administrator role, withdraws an
+// invitation the placement no longer names and refuses to write the link to a log. An
+// invitation of another kind written there, the session library's ordinary Invite or the
+// identity client's, is refused for it. The session library's own
+// InviteFirstAdministrator and ReinviteFirstAdministrator, which the identity library
+// asks, pass where a package asks them directly.
 //
 // It refuses, too, an auth whose roles the application gives (a role file, and no method
 // whose directory writes the roles) whose package imports no generated identity client:
@@ -79,6 +85,15 @@ const (
 	seedFootholdFunc          = "seedFoothold"
 	createSessionUserFunc     = "CreateSessionUser"
 	createUserRequestType     = "CreateUserRequest"
+	// What asks for the first administrator's invitation: the identity library's two
+	// methods on the FirstAdministrator the package builds, and the session library's
+	// two, which those ask and an older package asks directly.
+	identityImportPath     = "github.com/impulseframework/impulse/identity"
+	firstAdministratorType = "FirstAdministrator"
+	inviteMethod           = "Invite"
+	reinviteMethod         = "Reinvite"
+	inviteFirstFunc        = "InviteFirstAdministrator"
+	reinviteFirstFunc      = "ReinviteFirstAdministrator"
 	// The two calls that seed an auth's cast: the package's own cast file, and a cast
 	// file the caller hands.
 	seedCastFunc     = "SeedCast"
@@ -361,9 +376,13 @@ type foothold struct {
 	// invites is where the package declares InviteAdministrator (file:line), empty where
 	// it declares none.
 	invites string
+	// asks reports that InviteAdministrator asks for the invitation (askers).
+	asks bool
 	// reinvites is where the package declares ReinviteAdministrator (file:line), empty
 	// where it declares none.
 	reinvites string
+	// reasks reports that ReinviteAdministrator asks for the fresh invitation (askers).
+	reasks bool
 	// creates is where InviteAdministrator or ReinviteAdministrator creates a user
 	// (file:line): a call to CreateSessionUser or a session.CreateUserRequest it builds;
 	// empty where neither does.
@@ -412,11 +431,42 @@ func noIdentityClient(p *app.AuthPackage) string {
 // invitation's two functions do, and whether the package builds the auth's generated
 // identity client and sets the acceptance hook.
 func readFoothold(a *app.App, dir string) (*foothold, error) {
+	files, err := parseHandWritten(a, dir)
+	if err != nil {
+		return nil, err
+	}
+	// The functions of the package that build the identity library's FirstAdministrator,
+	// which a call in any of its files may receive Invite or Reinvite on.
+	builders := map[string]bool{}
+	for _, pf := range files {
+		for name := range firstAdministratorBuilders(pf.file) {
+			builders[name] = true
+		}
+	}
+	found := &foothold{}
+	for _, pf := range files {
+		found.readWiring(pf.file, path.Base(dir))
+		found.readFunctions(pf, builders)
+	}
+
+	return found, nil
+}
+
+// parsedFile is one hand-written file of an auth package, parsed.
+type parsedFile struct {
+	rel  string
+	fset *token.FileSet
+	file *ast.File
+}
+
+// parseHandWritten parses the files of an auth package the check reads: its hand-written
+// Go, neither a test nor a generated file.
+func parseHandWritten(a *app.App, dir string) ([]parsedFile, error) {
 	entries, err := os.ReadDir(a.Abs(dir))
 	if err != nil {
 		return nil, errors.Wrap(err, "os.ReadDir()")
 	}
-	found := &foothold{}
+	var files []parsedFile
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !app.GoToolReads(name) || isTestFile(name) || strings.HasPrefix(name, "zz_gen_") {
@@ -432,39 +482,95 @@ func readFoothold(a *app.App, dir string) (*foothold, error) {
 		if err != nil {
 			return nil, errors.Wrap(err, "parser.ParseFile()")
 		}
-		found.readWiring(f, path.Base(dir))
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
+		files = append(files, parsedFile{rel: rel, fset: fset, file: f})
+	}
+
+	return files, nil
+}
+
+// readFunctions reads one file's functions a first administrator is brought in by: where
+// the seed and the two invitations are declared, whether each invitation asks for it
+// (over the package's builders of a FirstAdministrator), and where either creates a user.
+func (f *foothold) readFunctions(pf parsedFile, builders map[string]bool) {
+	identityName := importName(pf.file, identityImportPath)
+	at := func(pos token.Pos) string {
+		return fmt.Sprintf("%s:%d", pf.rel, pf.fset.Position(pos).Line)
+	}
+	for _, decl := range pf.file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		var by askers
+		switch fn.Name.Name {
+		case seedAdministratorFunc, seedFootholdFunc:
+			if f.seeds == "" {
+				f.seeds = at(fn.Pos())
 			}
-			at := func(pos token.Pos) string {
-				return fmt.Sprintf("%s:%d", rel, fset.Position(pos).Line)
+
+			continue
+		case inviteAdministratorFunc:
+			if f.invites == "" {
+				f.invites = at(fn.Pos())
 			}
-			switch fn.Name.Name {
-			case seedAdministratorFunc, seedFootholdFunc:
-				if found.seeds == "" {
-					found.seeds = at(fn.Pos())
-				}
-			case inviteAdministratorFunc:
-				if found.invites == "" {
-					found.invites = at(fn.Pos())
-				}
-				if creates := readInvitation(fn); creates.IsValid() && found.creates == "" {
-					found.creates = at(creates)
-				}
-			case reinviteAdministratorFunc:
-				if found.reinvites == "" {
-					found.reinvites = at(fn.Pos())
-				}
-				if creates := readInvitation(fn); creates.IsValid() && found.creates == "" {
-					found.creates = at(creates)
-				}
+			by = askers{session: inviteFirstFunc, identity: inviteMethod, identityName: identityName, builders: builders}
+		case reinviteAdministratorFunc:
+			if f.reinvites == "" {
+				f.reinvites = at(fn.Pos())
 			}
+			by = askers{session: reinviteFirstFunc, identity: reinviteMethod, identityName: identityName, builders: builders}
+		default:
+			continue
+		}
+		asks, creates := readInvitation(fn, by)
+		if fn.Name.Name == inviteAdministratorFunc {
+			f.asks = f.asks || asks
+		} else {
+			f.reasks = f.reasks || asks
+		}
+		if creates.IsValid() && f.creates == "" {
+			f.creates = at(creates)
+		}
+	}
+}
+
+// firstAdministratorBuilders are the functions a file declares, with no receiver, whose
+// one result is the identity library's FirstAdministrator or a pointer to one, written
+// with the name the file imports the library by: what impulse add auth writes as
+// firstAdministrator() in foothold.go. A file that does not import the library declares
+// none.
+func firstAdministratorBuilders(file *ast.File) map[string]bool {
+	identityName := importName(file, identityImportPath)
+	builders := map[string]bool{}
+	if identityName == "" {
+		return builders
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Type.Results == nil || len(fn.Type.Results.List) != 1 || len(fn.Type.Results.List[0].Names) > 1 {
+			continue
+		}
+		result := fn.Type.Results.List[0].Type
+		if star, ok := result.(*ast.StarExpr); ok {
+			result = star.X
+		}
+		if isQualified(result, identityName, firstAdministratorType) {
+			builders[fn.Name.Name] = true
 		}
 	}
 
-	return found, nil
+	return builders
+}
+
+// isQualified reports an expression written pkg.name.
+func isQualified(expr ast.Expr, pkg, name string) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+
+	return ok && id.Name == pkg
 }
 
 // readWiring reads one file of the package of the auth named for what gives an accepted
@@ -481,21 +587,67 @@ func (f *foothold) readWiring(file *ast.File, auth string) {
 	}
 }
 
-// readInvitation reads one of the invitation's two functions for where it creates a
-// user, by a call to CreateSessionUser or a CreateUserRequest it builds (token.NoPos
-// where it creates none).
-func readInvitation(fn *ast.FuncDecl) (creates token.Pos) {
+// askers are the calls that ask for one of the first administrator's invitations: the
+// session library's method of the name, on whatever it is called, and the identity
+// library's method of the name on a FirstAdministrator the package builds, written as a
+// literal of the type (identityName, the name the function's file imports the library
+// by) or a call of one of the package's functions that return one (builders).
+type askers struct {
+	session, identity, identityName string
+	builders                        map[string]bool
+}
+
+// asks reports a call that asks for the invitation.
+func (k askers) asks(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	switch sel.Sel.Name {
+	case k.session:
+		return true
+	case k.identity:
+		return k.isFirstAdministrator(sel.X)
+	default:
+		return false
+	}
+}
+
+// isFirstAdministrator reports a receiver written as a FirstAdministrator the package
+// builds: a literal of the identity library's type, & of one, or a call of a function of
+// the package that returns one, with any parentheses around it.
+func (k askers) isFirstAdministrator(expr ast.Expr) bool {
+	expr = ast.Unparen(expr)
+	if unary, ok := expr.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expr = ast.Unparen(unary.X)
+	}
+	switch x := expr.(type) {
+	case *ast.CompositeLit:
+		return k.identityName != "" && isQualified(x.Type, k.identityName, firstAdministratorType)
+	case *ast.CallExpr:
+		fn, ok := x.Fun.(*ast.Ident)
+
+		return ok && k.builders[fn.Name]
+	default:
+		return false
+	}
+}
+
+// readInvitation reads one of the invitation's two functions: whether it asks for the
+// first administrator's invitation (by), and where it creates a user, by a call to
+// CreateSessionUser or a CreateUserRequest it builds (token.NoPos where it creates none).
+func readInvitation(fn *ast.FuncDecl, by askers) (asks bool, creates token.Pos) {
 	if fn.Body == nil {
-		return token.NoPos
+		return false, token.NoPos
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
-			sel, ok := node.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
+			if by.asks(node) {
+				asks = true
 			}
-			if sel.Sel.Name == createSessionUserFunc && !creates.IsValid() {
+			sel, ok := node.Fun.(*ast.SelectorExpr)
+			if ok && sel.Sel.Name == createSessionUserFunc && !creates.IsValid() {
 				creates = node.Pos()
 			}
 		case *ast.CompositeLit:
@@ -507,7 +659,7 @@ func readInvitation(fn *ast.FuncDecl) (creates token.Pos) {
 		return true
 	})
 
-	return creates
+	return asks, creates
 }
 
 // namesType reports a composite literal's type written as the named type, qualified by
@@ -536,11 +688,19 @@ func (f *foothold) findings(auth string) []string {
 		findings = append(findings, fmt.Sprintf("%s: the %s auth creates a user where it invites its first administrator (session.AuthAPI.%s or a session.%s): the person's account is made by their own first sign-in from the mailed link, and none is created ahead of them, with a password or without; remove the user it creates",
 			f.creates, auth, createSessionUserFunc, createUserRequestType))
 	}
+	if f.invites != "" && !f.asks {
+		findings = append(findings, fmt.Sprintf("%s: the %s auth's %s does not ask the identity library for the invitation (identity.FirstAdministrator.Invite), which is what stops once somebody holds the Super Administrator role, withdraws an invitation the placement no longer names, and refuses to write the link to a log; invite through it, as impulse add auth writes foothold.go (firstAdministrator().Invite)",
+			f.invites, auth, inviteAdministratorFunc))
+	}
+	if f.reinvites != "" && !f.reasks {
+		findings = append(findings, fmt.Sprintf("%s: the %s auth's %s does not ask the identity library for the fresh invitation (identity.FirstAdministrator.Reinvite), which is what refuses once somebody holds the Super Administrator role, withdraws the standing invitation so its link no longer opens, and refuses to write the new link to a log; invite again through it, as impulse add auth writes foothold.go (firstAdministrator().Reinvite)",
+			f.reinvites, auth, reinviteAdministratorFunc))
+	}
 
 	return findings
 }
 
 // Meaning explains the invariant for the brief.
 func (firstAdministrator) Meaning() string {
-	return "The first administrator of a deployed application comes in by an invitation mailed to the address the placement names, for each environment, in `APP_<AUTH>_ADMINISTRATOR`: while nobody of the auth holds the Super Administrator role, the migrate command asks for it (`InviteAdministrator` in `pkg/auth/<name>/foothold.go`, over `identity.FirstAdministrator.Invite`), and the person opens the link and signs in by a method of the auth, with a password they choose there or through a directory, however many organizations the directory method admits. The invitation gives the Super Administrator role and the roles `FirstAdministratorRoles` names. No account is created ahead of the person and no password is generated: nobody can read a generated password, and an account that has never signed in is tied to whoever signs in first by its name alone. A release leaves an invitation that stands as it is, replaces one that ran out, and withdraws one for an address the placement no longer names, which it does even once somebody holds the Super Administrator role, when nobody is invited any more; an account that holds no such role stops no invitation; `ReinviteAdministrator` (the migrate command's `-reinvite-administrator <auth>`) withdraws the standing one and mails a fresh one while nobody holds the role; and both refuse while nobody holds it and the application has no mailbox to send as, since an invitation's link is never written to a log. The check refuses an auth package that still seeds an account (`SeedAdministrator`), and one that creates a user where it invites. It refuses, too, an auth whose roles the application gives whose package imports no generated identity client (`<name>identity`, from the tree `generation.GenerateIdentity` names): the client's acceptance hook gives an accepted invitation its roles, so without it nobody can be invited as the auth's first administrator, and the auth has no way in until the application generates the management of its people; and an auth that invites from a package that never sets the hook (`SetInvitationAccepted`), which the session library refuses to invite without; an auth whose New opens it through its generated opening (`<auth>identity.Open`) has the hook set there, and passes. It refuses an auth that declares the invitation (`InviteAdministrator`) where the application's migrate command (`deployment.Command` in `pkg/deploy`) names it with no `Administrator` in its `Auths`: no release would invite one. And it refuses a function that seeds a cast of personas (`SeedCast`, or `SeedCastFile`, the same seed over a cast file handed to it) after it invites for the cast's own auth (`InviteAdministrator` on the same receiver): a persona may hold the Super Administrator role, so an auth's cast is seeded before its invitation, and an environment whose cast holds the role invites nobody and needs no mailbox. An auth whose directory writes the roles brings in nobody: the directory decides who its administrators are."
+	return "The first administrator of a deployed application comes in by an invitation mailed to the address the placement names, for each environment, in `APP_<AUTH>_ADMINISTRATOR`: while nobody of the auth holds the Super Administrator role, the migrate command asks for it (`InviteAdministrator` in `pkg/auth/<name>/foothold.go`, over `identity.FirstAdministrator.Invite`), and the person opens the link and signs in by a method of the auth, with a password they choose there or through a directory, however many organizations the directory method admits. The invitation gives the Super Administrator role and the roles `FirstAdministratorRoles` names. No account is created ahead of the person and no password is generated: nobody can read a generated password, and an account that has never signed in is tied to whoever signs in first by its name alone. A release leaves an invitation that stands as it is, replaces one that ran out, and withdraws one for an address the placement no longer names, which it does even once somebody holds the Super Administrator role, when nobody is invited any more; an account that holds no such role stops no invitation; `ReinviteAdministrator` (the migrate command's `-reinvite-administrator <auth>`) withdraws the standing one and mails a fresh one while nobody holds the role; and both refuse while nobody holds it and the application has no mailbox to send as, since an invitation's link is never written to a log. The check refuses an auth package that still seeds an account (`SeedAdministrator`), one that creates a user where it invites, and one whose `InviteAdministrator` or `ReinviteAdministrator` does not ask the identity library for the invitation (`Invite` and `Reinvite` of an `identity.FirstAdministrator`): an ordinary invitation written there would be mailed at every release, whoever already holds the Super Administrator role. It refuses, too, an auth whose roles the application gives whose package imports no generated identity client (`<name>identity`, from the tree `generation.GenerateIdentity` names): the client's acceptance hook gives an accepted invitation its roles, so without it nobody can be invited as the auth's first administrator, and the auth has no way in until the application generates the management of its people; and an auth that invites from a package that never sets the hook (`SetInvitationAccepted`), which the session library refuses to invite without; an auth whose New opens it through its generated opening (`<auth>identity.Open`) has the hook set there, and passes. It refuses an auth that declares the invitation (`InviteAdministrator`) where the application's migrate command (`deployment.Command` in `pkg/deploy`) names it with no `Administrator` in its `Auths`: no release would invite one. And it refuses a function that seeds a cast of personas (`SeedCast`, or `SeedCastFile`, the same seed over a cast file handed to it) after it invites for the cast's own auth (`InviteAdministrator` on the same receiver): a persona may hold the Super Administrator role, so an auth's cast is seeded before its invitation, and an environment whose cast holds the role invites nobody and needs no mailbox. An auth whose directory writes the roles brings in nobody: the directory decides who its administrators are."
 }
