@@ -224,8 +224,8 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		"\tConsoleDist() string\n\tPortalDist() string\n}\n",
 		"\t// console serves the console's built bundle under /console: the resource package's served\n",
 		"\t// portalApp serves the portal's built bundle under /portal, as the console's is served: the\n\t// resource package's served browser app holds the deep-link rewrite, the prefix strip,\n\t// and the two cache classes a service worker needs.\n\tportalApp *resource.BrowserApp\n}\n",
-		"\t\tconsole:        resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
-		"\t\tportalApp:      resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
+		"\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
+		"\t\tportalApp:     resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
 	)
 	wantHolds(t, a, "pkg/config/site.go",
 		"// PortalDist returns the directory the portal's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",

@@ -225,7 +225,7 @@ func TestFilesApply(t *testing.T) {
 		"pkg/config/files.go":                   {"package config", "Default string `env:\"APP_FILE_STORE\"`", "func LoadFileStoreSettings(", "func openFileStore(", "func fileStoreOptions("},
 		"pkg/config/site.go":                    {"scheduler *scheduled.Guard", "jobs *jobstarter.Driver", "scheduler, err := scheduled.FromEnvironment(ctx)", "starter, err := jobstarter.Open(ctx, env.Settings, data.AppVersion())", "scheduler:         scheduler,", "jobs:              starter,", "\tjobstarter.Settings\n}", `jobstarter "github.com/impulseframework/impulse/resource/jobs/cloudrun"`},
 		"pkg/config/scheduled.go":               {"func (c *SiteConfiguration) Scheduler() *scheduled.Guard", "func (c *SiteConfiguration) Jobs() jobs.Starter", "func (c *SiteConfiguration) Close() {\n\tc.jobs.Close()\n\tc.DataConfiguration.Close()\n}"},
-		"app/app.go":                            {"Scheduler() *scheduled.Guard", "Jobs() jobs.Starter", "scheduler   *scheduled.Guard", "rpcClient   *rpc.Client", "scheduler:      cfg.Scheduler(),", "rpcClient:      rpc.NewClient(cfg.Jobs()),", `"example.com/acme/beacon/pkg/rpc"`},
+		"app/app.go":                            {"Scheduler() *scheduled.Guard", "Jobs() jobs.Starter", "scheduler *scheduled.Guard", "rpcClient *rpc.Client", "scheduler:     cfg.Scheduler(),", "rpcClient:     rpc.NewClient(cfg.Jobs()),", `"example.com/acme/beacon/pkg/rpc"`},
 		"app/scheduled.go":                      {"import (\n\t\"net/http\"\n\n\t\"example.com/acme/beacon/pkg/rpc\"\n)", "func (a *App) SchedulerAuth(next http.Handler) http.Handler", "return a.scheduler.Middleware(next)", "func (a *App) RPCClient() *rpc.Client", "(pkg/rpc)"},
 		"cmd/bootstrap/main.go":                 {"\t\t// The file store is emptied before the seed (files.go): no row holds a file yet.\n\t\tFileStores: fileStores,\n\t})\n}\n"},
 		"cmd/bootstrap/files.go":                {"func fileStores(ctx context.Context) ([]string, error) {", "settings, err := config.LoadFileStoreSettings(ctx)", "return []string{settings.Default}, nil", "(deployment.Bootstrap.FileStores)"},
@@ -373,8 +373,8 @@ func scheduledFiles(t *testing.T) map[string]string {
 
 	application := files["app/app.go"]
 	application = replaceOnce(t, application, "\tConsoleDist() string\n}", "\tConsoleDist() string\n\tScheduler() *scheduled.Guard\n}")
-	application = replaceOnce(t, application, "\tcsp         string\n}", "\tcsp         string\n\tscheduler   *scheduled.Guard\n}")
-	application = replaceOnce(t, application, "\t\tcsp:            cspPolicy(cfg.LiveOrigins()),\n", "\t\tcsp:            cspPolicy(cfg.LiveOrigins()),\n\t\tscheduler:      cfg.Scheduler(),\n")
+	application = replaceOnce(t, application, "\tconsole *resource.BrowserApp\n}", "\tconsole   *resource.BrowserApp\n\tscheduler *scheduled.Guard\n}")
+	application = replaceOnce(t, application, "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/\"),\n", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/\"),\n\t\tscheduler:     cfg.Scheduler(),\n")
 	application += "\n// SchedulerAuth admits Cloud Scheduler's calls to the scheduled routes.\nfunc (a *App) SchedulerAuth(next http.Handler) http.Handler {\n\treturn a.scheduler.Middleware(next)\n}\n"
 	files["app/app.go"] = withImport(t, "app/app.go", application, scheduledImportPath)
 
@@ -453,12 +453,12 @@ func TestFilesApplyScheduled(t *testing.T) {
 			"scheduled":                                       0,
 		},
 		"app/app.go": {
-			"Scheduler() *scheduled.Guard":              1,
-			"Jobs() jobs.Starter":                       1,
-			"scheduler   *scheduled.Guard":              1,
-			"scheduler:      cfg.Scheduler()":           1,
-			"rpcClient:      rpc.NewClient(cfg.Jobs())": 1,
-			"func (a *App) SchedulerAuth(":              1,
+			"Scheduler() *scheduled.Guard":             1,
+			"Jobs() jobs.Starter":                      1,
+			"scheduler *scheduled.Guard":               1,
+			"scheduler:     cfg.Scheduler()":           1,
+			"rpcClient:     rpc.NewClient(cfg.Jobs())": 1,
+			"func (a *App) SchedulerAuth(":             1,
 		},
 		"app/scheduled.go": {
 			"func (a *App) RPCClient() *rpc.Client": 1,
