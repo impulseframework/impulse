@@ -3,6 +3,7 @@ package staff
 import (
 	"context"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/identity"
@@ -42,7 +43,12 @@ const AdministratorVariable = "APP_STAFF_ADMINISTRATOR"
 // application's own roles for the first administrator (FirstAdministratorRoles). See
 // identity.FirstAdministrator.Invite.
 func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	invited, err := firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	if err != nil {
+		return nil, errors.Wrap(err, "identity.FirstAdministrator.Invite()")
+	}
+
+	return invited, nil
 }
 
 // ReinviteAdministrator withdraws the first administrator's standing invitation and
@@ -52,7 +58,12 @@ func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.
 // role, since somebody is then there to invite the others, and is InviteAdministrator
 // in every other respect. See identity.FirstAdministrator.Reinvite.
 func (a *Auth) ReinviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	return firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	invited, err := firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	if err != nil {
+		return nil, errors.Wrap(err, "identity.FirstAdministrator.Reinvite()")
+	}
+
+	return invited, nil
 }
 
 // firstAdministrator is what the auth's first administrator's invitation is made from:

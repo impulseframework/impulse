@@ -207,8 +207,8 @@ func TestFiles_firstAdministratorInvited(t *testing.T) {
 	t.Parallel()
 
 	const (
-		invites   = "return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
-		reinvites = "return firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)"
+		invites   = "invited, err := firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"identity.FirstAdministrator.Invite()\")\n\t}"
+		reinvites = "invited, err := firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"identity.FirstAdministrator.Reinvite()\")\n\t}"
 		variable  = `const AdministratorVariable = "APP_MEMBERS_ADMINISTRATOR"`
 		nobody    = "The deployment invites no first administrator for this auth."
 	)
@@ -355,8 +355,8 @@ func TestFiles_superAdministrator(t *testing.T) {
 	const (
 		told    = "\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n"
 		methods = "access.WithSuperAdministratorMethods(%sidentity.SuperAdministratorMethods()...),"
-		invited = "return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
-		seated  = "return (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)"
+		invited = "invited, err := firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
+		seated  = "created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)"
 		// What a package that opens itself says of the holder's sign-in: the library's
 		// factor where the application gives the roles.
 		factor = "signs in with a second factor whatever"
@@ -464,7 +464,7 @@ func TestFiles_castSeed(t *testing.T) {
 	}{
 		{name: "the seed takes the writer it says each role on", want: "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)"},
 		{name: "the seed of the package's own cast is the seed of a cast file", want: "return a.SeedCastFile(ctx, out, castFile)"},
-		{name: "a cast file is seeded by the identity library over the auth's own", want: "func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {\n\treturn (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)\n}"},
+		{name: "a cast file is seeded by the identity library over the auth's own", want: "func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {\n\tcreated, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)\n\tif err != nil {\n\t\treturn created, errors.Wrap(err, \"identity.CastSeed.Seed()\")\n\t}\n\n\treturn created, nil\n}"},
 	} {
 		if !strings.Contains(seed, tt.want) {
 			t.Errorf("%s: %s lacks %q", tt.name, CastGoFile, tt.want)

@@ -767,6 +767,7 @@ const footholdTemplate = `package {{.Name}}
 import (
 	"context"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/identity"
@@ -819,7 +820,12 @@ const AdministratorVariable = "{{.AdministratorVariable}}"
 // application's own roles for the first administrator (FirstAdministratorRoles). See
 // identity.FirstAdministrator.Invite.
 func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	invited, err := firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	if err != nil {
+		return nil, errors.Wrap(err, "identity.FirstAdministrator.Invite()")
+	}
+
+	return invited, nil
 }
 
 // ReinviteAdministrator withdraws the first administrator's standing invitation and
@@ -829,7 +835,12 @@ func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.
 // role, since somebody is then there to invite the others, and is InviteAdministrator
 // in every other respect. See identity.FirstAdministrator.Reinvite.
 func (a *Auth) ReinviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	return firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	invited, err := firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)
+	if err != nil {
+		return nil, errors.Wrap(err, "identity.FirstAdministrator.Reinvite()")
+	}
+
+	return invited, nil
 }
 
 // firstAdministrator is what the auth's first administrator's invitation is made from:
@@ -1359,6 +1370,11 @@ func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error) {
 // roles are; a persona its entry names a super administrator holds the framework's role
 // (accesstypes.SuperAdministrator) in the global partition. See identity.CastSeed.Seed.
 func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {
-	return (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
+	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
+	if err != nil {
+		return created, errors.Wrap(err, "identity.CastSeed.Seed()")
+	}
+
+	return created, nil
 }
 `
