@@ -522,7 +522,7 @@ func (d *DirectoryStart) deriveDeploymentTests(a *app.App, ch *Change, settled m
 		did    string
 	}{
 		{deployTest, d.derivedDeployTest, "the two tests that hold the first administrator's roles to the role file were taken out, since the auth has no foothold; the test that validates the role file stands"},
-		{migrateTest, d.derivedMigrateTest, "the cases that invite or reinvite a first administrator were taken out, two cases prove that a release invites nobody and that the command has no flag for a fresh invitation, and the run is given the method's settings, which the registration validates as the data level opens"},
+		{migrateTest, d.derivedMigrateTest, "the cases that invite or reinvite a first administrator were taken out, a case proves that a release invites nobody, and the run is given the method's settings, which the registration validates as the data level opens"},
 	}
 	for _, one := range derivations {
 		src, mode, err := readFile(a, one.rel)
@@ -572,13 +572,6 @@ func (d *DirectoryStart) derivedMigrateTest(src []byte) ([]byte, error) {
 			args:      []string{"-seed"},
 			wantAfter: fmt.Sprintf("schema: version %%d\ndata: %%s\n", last, seededData(t)),
 			after:     nobodyInvited,
-		},
-		{
-			name:     "a fresh invitation is no flag of the command: nobody is invited to the %[1]s auth",
-			missing:  true,
-			args:     []string{"-reinvite-administrator", %[1]s.Name},
-			wantCode: exitRefused,
-			wantErr:  "flag provided but not defined: -reinvite-administrator",
 		},`, d.Auth)
 	out, err := cutSource(migrateTest, src, migrateFoothold, "TestExecute", migrateFootholdCases, cases)
 	if err != nil {
@@ -609,7 +602,7 @@ func (d *DirectoryStart) derivedMigrateTest(src []byte) ([]byte, error) {
 	if from < 0 || to < from {
 		return nil, errors.New("TestExecute's account of the first administrator is not there")
 	}
-	text = text[:from] + fmt.Sprintf("// The %[1]s auth's directory gives every role, the Super Administrator's included, so a\n// release invites no first administrator and asks for no mailbox on that account, and\n// the command has no -reinvite-administrator flag. Whatever a case does, no invitation's\n// link is in what the command wrote: its output, its errors and its log are read for one\n// after every run.\n", d.Auth) + text[to:]
+	text = text[:from] + fmt.Sprintf("// The %[1]s auth's directory gives every role, the Super Administrator's included, so a\n// release invites no first administrator and asks for no mailbox on that account.\n// Whatever a case does, no invitation's link is in what the command wrote: its output,\n// its errors and its log are read for one after every run.\n", d.Auth) + text[to:]
 
 	return finishSource(migrateTest, src, []byte(text))
 }

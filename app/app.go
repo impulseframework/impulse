@@ -498,11 +498,16 @@ type SecretHolders struct {
 	Stored bool
 }
 
-// SecretRetirement is one call to resource.RetireSecretVersion outside tests: where a
-// version of the application secret is retired, and what it reads.
+// SecretRetirement is one place outside tests that names what a retirement of a version
+// of the application secret reads: the SecretHolders of the migrate command an
+// application declares (deployment.Command in pkg/deploy), or a call to
+// resource.RetireSecretVersion of an application's own.
 type SecretRetirement struct {
 	File string
 	Line int
+	// Command reports the SecretHolders key of a deployment.Command literal, which Line
+	// is the line of; false for a call.
+	Command bool
 	// Packages are the import paths of the packages whose SecretHolders() the call is
 	// handed, in the call or through a variable of its function, sorted.
 	Packages []string

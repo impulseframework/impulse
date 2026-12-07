@@ -81,7 +81,7 @@ const (
 	appConstructor       = "New"
 	closeMethod          = "Close"
 	bootstrapRun         = "run"
-	seedCall             = "deploy.SeedDevelopmentData"
+	seedCall             = "deployment.SeedDevelopmentData"
 	spannerClientCall    = "resource.NewSpannerClient"
 	jobDriverAlias       = "jobstarter"
 	rpcClientType        = "Client"

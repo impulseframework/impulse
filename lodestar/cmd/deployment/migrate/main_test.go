@@ -6,12 +6,15 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
@@ -19,6 +22,7 @@ import (
 	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/lodestar/pkg/config"
+	"github.com/impulseframework/impulse/lodestar/pkg/deploy"
 	"github.com/impulseframework/impulse/lodestar/pkg/resources"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -34,6 +38,9 @@ const (
 	migrationsDir       = "schema/migrations"
 	seedDir             = "schema/devseed"
 )
+
+// exitFailed is the command's exit code for a run that failed.
+const exitFailed = 1
 
 // serviceName is the service name the migration run's core level reads
 // (APP_SERVICE_NAME); any name serves the emulators.
@@ -99,12 +106,13 @@ func stopFirestore(ctx context.Context, f *initiator.FirestoreContainer) {
 	}
 }
 
-// TestExecute runs the command's flags against the emulators, each case on a database of
-// its own: the migrations with the seed, the report on a fresh, a migrated and a dirty
-// database, the forces with the row before and after, the refusals before the database is
-// touched, and the exit codes. The command reads its target from the environment, so the
-// cases run one at a time, from the module root, where the migrations are read from as
-// they are in the image.
+// TestExecute runs the application's migrate command (deploy.Command, which the
+// framework's command runs over) against the emulators, each case on a database of its
+// own: the migrations with the seed and the persona cast, the report on a fresh, a
+// migrated and a dirty database, and the exit codes. The flags' refusals and the forces
+// are the framework's, and its own tests prove them (deployment). The command reads its
+// target from the environment, so the cases run one at a time, from the module root,
+// where the migrations are read from as they are in the image.
 func TestExecute(t *testing.T) {
 	commandEnvironment(t)
 	last := lastMigration(t)
@@ -138,7 +146,7 @@ func TestExecute(t *testing.T) {
 				t.Helper()
 				t.Setenv("GOOGLE_CLOUD_SPANNER_DATABASE_NAME", path.Base(db.DatabaseName()))
 				var stdout, stderr bytes.Buffer
-				if code := execute(t.Context(), []string{"-seed"}, &stdout, &stderr); code != 0 || stdout.String() != castSeeded {
+				if code := deploy.Command().Execute(t.Context(), []string{"-seed"}, &stdout, &stderr); code != 0 || stdout.String() != castSeeded {
 					t.Fatalf("the first run with the seed = %d, said %q; stderr:\n%s", code, stdout.String(), stderr.String())
 				}
 			},
@@ -167,101 +175,17 @@ func TestExecute(t *testing.T) {
 			wantOut: fmt.Sprintf("schema: version %d, dirty: 2 statements applied\ndata: no version\n", last),
 		},
 		{
-			name:      "a force sets the schema version and prints the row before and after",
-			prepare:   dirty,
-			args:      []string{"-force", strconv.Itoa(last - 1)},
-			wantOut:   fmt.Sprintf("schema: version %d, dirty: 2 statements applied\nforced schema to version %d\nschema: version %d\n", last, last-1, last-1),
-			wantAfter: fmt.Sprintf("schema: version %d\ndata: no version\n", last-1),
-		},
-		{
-			name:      "a force to -1 leaves no version",
-			prepare:   migrated,
-			args:      []string{"-force", "-1"},
-			wantOut:   fmt.Sprintf("schema: version %d\nforced schema to no version\nschema: no version\n", last),
-			wantAfter: "schema: no version\ndata: no version\n",
-		},
-		{
 			name:      "a data force sets the data version",
 			args:      []string{"-force-data", "1"},
 			wantOut:   "data: no version\nforced data to version 1\ndata: version 1\n",
 			wantAfter: "schema: no version\ndata: version 1\n",
 		},
 		{
-			name:      "both forces together, the schema first",
-			prepare:   migrated,
-			args:      []string{"-force-data", "2", "-force", strconv.Itoa(last - 1)},
-			wantOut:   fmt.Sprintf("schema: version %d\nforced schema to version %d\nschema: version %d\ndata: no version\nforced data to version 2\ndata: version 2\n", last, last-1, last-1),
-			wantAfter: fmt.Sprintf("schema: version %d\ndata: version 2\n", last-1),
-		},
-		{
-			name:     "a force with the seed is refused before the database is touched",
-			missing:  true,
-			args:     []string{"-force", "40", "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-force and -force-data apply no migration: -seed cannot go with them",
-		},
-		{
-			name:     "a force with the report is refused",
-			missing:  true,
-			args:     []string{"-force-data", "1", "-version"},
-			wantCode: exitRefused,
-			wantErr:  "-version reports and -force changes: give one or the other",
-		},
-		{
-			name:     "the report with the seed is refused",
-			missing:  true,
-			args:     []string{"-version", "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-version applies no migration: -seed cannot go with it",
-		},
-		{
-			name:     "a force without a value is refused",
-			missing:  true,
-			args:     []string{"-force"},
-			wantCode: exitRefused,
-			wantErr:  "flag needs an argument: -force",
-		},
-		{
-			name:     "a force with a non-integer is refused",
-			missing:  true,
-			args:     []string{"-force", "forty"},
-			wantCode: exitRefused,
-			wantErr:  `"forty" is not a version: an integer 0 or above, or -1 for no version`,
-		},
-		{
-			name:     "a force below -1 is refused",
-			missing:  true,
-			args:     []string{"-force", "-2"},
-			wantCode: exitRefused,
-			wantErr:  `"-2" is not a version`,
-		},
-		{
-			name:     "a retirement with another flag is refused before the database is touched",
-			missing:  true,
-			args:     []string{"-retire-secret", "APP_SECRET_KEY_1", "-seed"},
-			wantCode: exitRefused,
-			wantErr:  "-retire-secret applies no migration and reports no version: it goes with no other flag",
-		},
-		{
-			name:     "a retirement without its variable is refused",
-			missing:  true,
-			args:     []string{"-retire-secret"},
-			wantCode: exitRefused,
-			wantErr:  "flag needs an argument: -retire-secret",
-		},
-		{
-			name:     "a stray argument is refused",
-			missing:  true,
-			args:     []string{"-version", "extra"},
-			wantCode: exitRefused,
-			wantErr:  `the command takes no argument: "extra"`,
-		},
-		{
 			name:     "a database that does not exist fails the run",
 			missing:  true,
 			args:     []string{"-version"},
 			wantCode: exitFailed,
-			wantErr:  "deploy.Versions()",
+			wantErr:  "deployment.Versions()",
 		},
 	}
 	for _, tt := range tests {
@@ -277,9 +201,9 @@ func TestExecute(t *testing.T) {
 			t.Setenv("GOOGLE_CLOUD_SPANNER_DATABASE_NAME", name)
 
 			var stdout, stderr bytes.Buffer
-			code := execute(t.Context(), tt.args, &stdout, &stderr)
+			code := deploy.Command().Execute(t.Context(), tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
-				t.Fatalf("execute(%v) = %d, want %d; stdout:\n%s\nstderr:\n%s", tt.args, code, tt.wantCode, stdout.String(), stderr.String())
+				t.Fatalf("Execute(%v) = %d, want %d; stdout:\n%s\nstderr:\n%s", tt.args, code, tt.wantCode, stdout.String(), stderr.String())
 			}
 			if stdout.String() != tt.wantOut {
 				t.Errorf("stdout = %q, want %q", stdout.String(), tt.wantOut)
@@ -297,14 +221,88 @@ func TestExecute(t *testing.T) {
 				return
 			}
 			var after bytes.Buffer
-			if code := execute(t.Context(), []string{"-version"}, &after, &stderr); code != 0 {
-				t.Fatalf("execute(-version) after the run = %d; stderr:\n%s", code, stderr.String())
+			if code := deploy.Command().Execute(t.Context(), []string{"-version"}, &after, &stderr); code != 0 {
+				t.Fatalf("Execute(-version) after the run = %d; stderr:\n%s", code, stderr.String())
 			}
 			if after.String() != tt.wantAfter {
 				t.Errorf("the report after the run = %q, want %q", after.String(), tt.wantAfter)
 			}
 		})
 	}
+}
+
+// TestExecute_deadline holds a run that opens the data level to the minute the command
+// gives the database to answer: a retirement against a database server that takes the
+// connection and never answers stops within the minute and fails, where before the
+// library's command it had no limit of its own. The data level's tenant roster gives up
+// waiting for a session first (a wait of its own, shorter than the minute); where the
+// minute runs out first, the run stops with the sentence that names the database and its
+// instance.
+func TestExecute_deadline(t *testing.T) {
+	commandEnvironment(t)
+	t.Setenv("SPANNER_EMULATOR_HOST", silentServer(t))
+	t.Setenv("GOOGLE_CLOUD_SPANNER_DATABASE_NAME", "nothing-here")
+	// One version of the application secret: 32 bytes the data level opens with.
+	t.Setenv("APP_SECRET_KEY_1", base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "%032d", 1)))
+
+	var stdout, stderr bytes.Buffer
+	done := make(chan int, 1)
+	started := time.Now()
+	go func() {
+		done <- deploy.Command().Execute(t.Context(), []string{"-retire-secret", "APP_SECRET_KEY_1"}, &stdout, &stderr)
+	}()
+	select {
+	case code := <-done:
+		if code != exitFailed {
+			t.Errorf("Execute() = %d, want %d; stdout:\n%s", code, exitFailed, stdout.String())
+		}
+	case <-time.After(90 * time.Second):
+		t.Fatal("Execute() was still running after ninety seconds: the command waits on a database that does not answer with no limit of its own")
+	}
+	if took := time.Since(started); took >= time.Minute {
+		if want := "the database nothing-here on the instance " + containerInstanceID + " could not be opened within one minute"; !strings.Contains(stderr.String(), want) {
+			t.Errorf("the run took %s, and stderr = %q, want it to say %q", took, stderr.String(), want)
+		}
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing: no value was written again", stdout.String())
+	}
+}
+
+// silentServer is the address of a server that takes every connection and says nothing on
+// it, until the test ends: a database that does not answer.
+func silentServer(t *testing.T) string {
+	t.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.ListenConfig.Listen() error = %v", err)
+	}
+	var (
+		mu    sync.Mutex
+		taken []net.Conn
+	)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			taken = append(taken, conn)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, conn := range taken {
+			_ = conn.Close()
+		}
+	})
+
+	return listener.Addr().String()
 }
 
 // TestExecute_retireSecret runs a retirement of a version of the application secret as
@@ -331,8 +329,8 @@ func TestExecute_retireSecret(t *testing.T) {
 		t.Helper()
 
 		var out, errs bytes.Buffer
-		if code := execute(ctx, args, &out, &errs); code != wantCode {
-			t.Fatalf("execute(%v) = %d, want %d; stdout:\n%s\nstderr:\n%s", args, code, wantCode, out.String(), errs.String())
+		if code := deploy.Command().Execute(ctx, args, &out, &errs); code != wantCode {
+			t.Fatalf("Execute(%v) = %d, want %d; stdout:\n%s\nstderr:\n%s", args, code, wantCode, out.String(), errs.String())
 		}
 
 		return out.String(), errs.String()

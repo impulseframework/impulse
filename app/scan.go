@@ -401,15 +401,100 @@ func (a *App) scanSecretRetirement(rel string, data []byte, generated bool) erro
 	switch {
 	case filepath.Base(rel) == generatedHoldersFile:
 		a.SecretHolders = append(a.SecretHolders, SecretHolders{File: rel, Package: a.packagePath(path.Dir(rel)), Stored: bytes.Contains(data, []byte(secretHolderOfFunc+"["))})
-	case !generated && bytes.Contains(data, []byte(retireSecretFunc)):
-		retirements, err := parseSecretRetirements(rel, data, a.packagePath(path.Dir(rel)))
-		if err != nil {
-			return err
+	case !generated:
+		if bytes.Contains(data, []byte(retireSecretFunc)) {
+			retirements, err := parseSecretRetirements(rel, data, a.packagePath(path.Dir(rel)))
+			if err != nil {
+				return err
+			}
+			a.SecretRetirements = append(a.SecretRetirements, retirements...)
 		}
-		a.SecretRetirements = append(a.SecretRetirements, retirements...)
+		if bytes.Contains(data, []byte(deploymentImportPath)) && bytes.Contains(data, []byte(commandHoldersKey)) {
+			declared, err := parseCommandSecretHolders(rel, data, a.packagePath(path.Dir(rel)))
+			if err != nil {
+				return err
+			}
+			a.SecretRetirements = append(a.SecretRetirements, declared...)
+		}
 	}
 
 	return nil
+}
+
+// The deployment library an application's migrate command is built from, and the key of
+// its Command that names the secret holders a retirement reads.
+const (
+	deploymentImportPath = "github.com/impulseframework/impulse/deployment"
+	commandHoldersKey    = "SecretHolders"
+)
+
+// parseCommandSecretHolders returns the SecretHolders key of every composite literal of
+// the deployment library's Command in the file (the type Command, with or without its
+// type argument, behind & or not), each with the packages whose generated SecretHolders()
+// it names, read as a retirement call's holders are: a package's SecretHolders(), several
+// joined by slices.Concat or append, or a variable of the enclosing function assigned
+// from those; anything else is unread.
+func parseCommandSecretHolders(rel string, src []byte, ownPkg string) ([]SecretRetirement, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := localImportName(f, deploymentImportPath)
+	if pkg == "" {
+		return nil, nil
+	}
+
+	var declared []SecretRetirement
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok || !isCommandType(lit.Type, pkg) {
+				return true
+			}
+			for _, elt := range lit.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != commandHoldersKey {
+					continue
+				}
+				r := holdersReader{imports: fileImports(f), slices: localImportName(f, slicesImportPath), ownPkg: ownPkg, body: fn.Body, followed: map[string]bool{}, packages: map[string]bool{}, unread: false}
+				r.read(kv.Value)
+				retirement := SecretRetirement{File: rel, Line: fset.Position(kv.Pos()).Line, Packages: nil, Unread: r.unread, Command: true}
+				for p := range r.packages {
+					retirement.Packages = append(retirement.Packages, p)
+				}
+				slices.Sort(retirement.Packages)
+				declared = append(declared, retirement)
+			}
+
+			return true
+		})
+	}
+
+	return declared, nil
+}
+
+// isCommandType reports a composite literal's type written as the deployment library's
+// Command, with or without its type argument, qualified by the name the file imports the
+// library as.
+func isCommandType(expr ast.Expr, pkg string) bool {
+	if index, ok := expr.(*ast.IndexExpr); ok {
+		expr = index.X
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Command" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+
+	return ok && id.Name == pkg
 }
 
 // parseSecretRetirements returns every resource.RetireSecretVersion call in the file,
@@ -444,7 +529,7 @@ func parseSecretRetirements(rel string, src []byte, ownPkg string) ([]SecretReti
 					r.read(arg)
 				}
 			}
-			retirement := SecretRetirement{File: rel, Line: fset.Position(call.Pos()).Line, Packages: nil, Unread: r.unread}
+			retirement := SecretRetirement{File: rel, Line: fset.Position(call.Pos()).Line, Packages: nil, Unread: r.unread, Command: false}
 			for p := range r.packages {
 				retirement.Packages = append(retirement.Packages, p)
 			}

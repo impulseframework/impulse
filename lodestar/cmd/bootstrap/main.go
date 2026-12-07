@@ -44,6 +44,7 @@ import (
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/deployment"
 	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -231,8 +232,8 @@ func run(ctx context.Context, reset bool) error {
 	}
 
 	// From here the bootstrap runs the deployment's own steps.
-	if err := deploy.MigrateSchema(ctx, settings); err != nil {
-		return errors.Wrap(err, "deploy.MigrateSchema()")
+	if err := deployment.MigrateSchema(ctx, settings.Settings); err != nil {
+		return errors.Wrap(err, "deployment.MigrateSchema()")
 	}
 	fmt.Println("Applied the schema migrations")
 
@@ -248,10 +249,10 @@ func run(ctx context.Context, reset bool) error {
 		return err
 	}
 
-	if err := deploy.SeedDevelopmentData(ctx, settings); err != nil {
-		return errors.Wrap(err, "deploy.SeedDevelopmentData()")
+	if err := deployment.SeedDevelopmentData(ctx, settings.Settings); err != nil {
+		return errors.Wrap(err, "deployment.SeedDevelopmentData()")
 	}
-	fmt.Printf("Seeded the demo world from %s\n", deploy.DevSeedSource)
+	fmt.Printf("Seeded the demo world from %s\n", deployment.DevSeedSource)
 
 	data, err := config.NewDataConfiguration(ctx)
 	if err != nil {
@@ -264,17 +265,17 @@ func run(ctx context.Context, reset bool) error {
 	// release cannot use. The members roles say what a client may do; who holds them is
 	// the directory's business (RoleSync), so no member's role is seeded here, and in
 	// development APP_ROLES names the groups every simulated login is in.
-	if err := deploy.CheckRoles(ctx, data.Crew().Access(), crew.Name); err != nil {
-		return errors.Wrap(err, "deploy.CheckRoles(crew)")
+	if err := deployment.CheckRoles(ctx, data.Crew().Access(), crew.Name); err != nil {
+		return errors.Wrap(err, "deployment.CheckRoles(crew)")
 	}
-	if err := deploy.CheckRoles(ctx, data.Members().Access(), members.Name); err != nil {
-		return errors.Wrap(err, "deploy.CheckRoles(members)")
+	if err := deployment.CheckRoles(ctx, data.Members().Access(), members.Name); err != nil {
+		return errors.Wrap(err, "deployment.CheckRoles(members)")
 	}
 
 	// The feature flags the binary declares, written off where the table has no row
 	// for them, as the deploy writes them.
-	if err := deploy.MigrateFeatures(ctx, data.ResourceClient()); err != nil {
-		return errors.Wrap(err, "deploy.MigrateFeatures()")
+	if err := deployment.MigrateFeatures(ctx, data.ResourceClient(), deploy.Command().Features); err != nil {
+		return errors.Wrap(err, "deployment.MigrateFeatures()")
 	}
 
 	if err := seedIdentities(ctx, data); err != nil {
@@ -370,7 +371,7 @@ func resetData(ctx context.Context, settings config.DatabaseSettings) error {
 	}
 	defer client.Close()
 
-	if err := deploy.ResetDevelopmentData(ctx, client, deploy.MigrationsSource); err != nil {
+	if err := deploy.ResetDevelopmentData(ctx, client, deployment.MigrationsSource); err != nil {
 		return errors.Wrap(err, "deploy.ResetDevelopmentData()")
 	}
 

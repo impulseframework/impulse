@@ -9,8 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -271,42 +269,31 @@ func (r RemoveSite) leaveUnion(a *app.App, modulePath, siteDir string, ch *Chang
 }
 
 // leaveSecretHolders takes the site's resources package, in dir, out of the retirement of
-// a secret version: its element of the slices.Concat the call is handed, and its import
-// when nothing else in the file refers to it. In any other shape the file is left, and
+// a secret version: its SecretHolders() out of the slices.Concat the SecretHolders of the
+// application's Command is, and its import when no selector of the file reads from it any
+// more, each on the file's syntax tree. In any other shape the file is left, and
 // noteImports names it as still importing the site.
 func (r RemoveSite) leaveSecretHolders(a *app.App, modulePath, dir string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, secretRetirementNeedle)
-	if err != nil {
-		return err
-	}
-	if rel == "" {
-		return nil
-	}
-	text := string(data)
-	retirement, ok, err := readSecretRetirement(rel, text)
-	if err != nil {
+	command, mode, err := commandHoldersFile(a)
+	if err != nil || command == nil {
 		return err
 	}
 	importPath := modulePath + "/" + dir
-	name, imported := retirement.imports[importPath]
-	element := name + ".SecretHolders()"
-	if !ok || !retirement.joined || !imported || !slices.Contains(retirement.elements, element) {
+	name := importedAs(command.file, importPath)
+	if name == "" {
 		return nil
 	}
-	kept := slices.DeleteFunc(slices.Clone(retirement.elements), func(e string) bool { return e == element })
-	text = text[:retirement.concatOpen] + strings.Join(kept, ", ") + text[retirement.concatClose:]
-	if !regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\.`).MatchString(text) {
-		importRE := regexp.MustCompile(`(?m)^\t(?:\w+ )?` + regexp.QuoteMeta(strconv.Quote(importPath)) + `\n`)
-		text = importRE.ReplaceAllString(text, "")
-	}
-	formatted, err := format.Source([]byte(text))
+	edited, ok, err := command.leaveHolders(name + ".SecretHolders()")
 	if err != nil {
-		return errors.Wrap(err, "format.Source()")
+		return err
 	}
-	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
+	if !ok {
+		return nil
+	}
+	if err := os.WriteFile(a.Abs(command.rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: the %s site's resources are out of the retirement of a secret version", rel, r.Name)
+	ch.didf("%s: the %s site's resources are out of the retirement of a secret version", command.rel, r.Name)
 
 	return nil
 }

@@ -1134,11 +1134,13 @@ as, since the link is never written to a log. Once somebody holds the Super Admi
 role nobody is invited, and an account that holds no such role stops no invitation. The
 command writes the invitation outside the package too, as impulse new writes it for the
 auth an application starts with: the address on the data level with its accessor, the
-variable in the environment template, and the auth among those pkg/deploy invites; in an
-application that holds nothing that invites a first administrator (one started with
---shape directory-roles) it writes that whole, with the migrate command's invitation and
-its -reinvite-administrator flag. It is all written or none of it, and the change says
-which file stopped it. The foothold's roles and the migrate command's test are handed to
+variable in the environment template, and the auth's element in the Auths of the Command
+pkg/deploy declares, with its Administrator, so a release invites after its role check and
+the migrate command's -reinvite-administrator takes the auth's name; an auth that invites
+nobody is named there without one, so a release checks its roles. pkg/deploy is edited in
+the shape impulse new writes it (deploy.Command, a deployment.Command literal); an
+application made by an earlier release takes that shape by hand first. It is all written
+or none of it, and the change says which file stopped it. The foothold's roles and the migrate command's test are handed to
 the agent; impulse check holds the package to inviting (first-administrator). An auth the
 application generates no management for (generation.GenerateIdentity) invites nobody,
 since nothing there would give an accepted invitation its roles, and impulse check

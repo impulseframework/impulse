@@ -26,6 +26,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/config"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/deploy"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/deployment"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
 )
@@ -115,8 +116,8 @@ func run(ctx context.Context) error {
 	fmt.Printf("Created database %s\n", settings.DatabaseName)
 
 	// From here the bootstrap runs the deployment's own steps.
-	if err := deploy.MigrateSchema(ctx, settings); err != nil {
-		return errors.Wrap(err, "deploy.MigrateSchema()")
+	if err := deployment.MigrateSchema(ctx, settings.Settings); err != nil {
+		return errors.Wrap(err, "deployment.MigrateSchema()")
 	}
 
 	fmt.Println("Applied the schema migrations")
@@ -125,10 +126,10 @@ func run(ctx context.Context) error {
 	// -seed in test environments, so development and a pull-request environment start
 	// from the same data. Before the data level opens, since its tenant roster reads the
 	// table at its start.
-	if err := deploy.SeedDevelopmentData(ctx, settings); err != nil {
-		return errors.Wrap(err, "deploy.SeedDevelopmentData()")
+	if err := deployment.SeedDevelopmentData(ctx, settings.Settings); err != nil {
+		return errors.Wrap(err, "deployment.SeedDevelopmentData()")
 	}
-	fmt.Printf("Seeded the development tenants from %s\n", deploy.DevSeedSource)
+	fmt.Printf("Seeded the development tenants from %s\n", deployment.DevSeedSource)
 
 	data, err := config.NewDataConfiguration(ctx)
 	if err != nil {
@@ -139,21 +140,21 @@ func run(ctx context.Context) error {
 	// The default roles travel with the release: opening the data level validated each
 	// auth's role file against the collection, so nothing provisions them. The deploy's
 	// check prints what each store holds that this release cannot use as written.
-	if err := deploy.CheckRoles(ctx, data.Staff().Access(), staff.Name); err != nil {
-		return errors.Wrap(err, "deploy.CheckRoles(staff)")
+	if err := deployment.CheckRoles(ctx, data.Staff().Access(), staff.Name); err != nil {
+		return errors.Wrap(err, "deployment.CheckRoles(staff)")
 	}
 	fmt.Printf("Checked the %s auth's role policy\n", staff.Name)
 
-	if err := deploy.CheckRoles(ctx, data.Members().Access(), members.Name); err != nil {
-		return errors.Wrap(err, "deploy.CheckRoles(members)")
+	if err := deployment.CheckRoles(ctx, data.Members().Access(), members.Name); err != nil {
+		return errors.Wrap(err, "deployment.CheckRoles(members)")
 	}
 	fmt.Printf("Checked the %s auth's role policy\n", members.Name)
 
 	// The feature flags the release declares, written off where the table has no row for
 	// them (the development seed's rows, applied above, keep their state), as the deploy
 	// writes them.
-	if err := deploy.MigrateFeatures(ctx, data.ResourceClient()); err != nil {
-		return errors.Wrap(err, "deploy.MigrateFeatures()")
+	if err := deployment.MigrateFeatures(ctx, data.ResourceClient(), deploy.Command().Features); err != nil {
+		return errors.Wrap(err, "deployment.MigrateFeatures()")
 	}
 
 	if err := seedIdentities(ctx, data); err != nil {

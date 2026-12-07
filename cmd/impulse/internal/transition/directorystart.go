@@ -829,7 +829,7 @@ func (d *DirectoryStart) meaning(set string) string {
 		)
 	} else if d.persona() {
 		items = append(items,
-			fmt.Sprintf("Seed the cast where a deployment takes the seed: in `cmd/deployment/migrate`, under `-seed`, once the data level is open and before `InviteAdministrators`, call `data.%s().SeedCast(ctx, out)`. `impulse check` refuses a cast seeded after the invitation (`first-administrator`).", names.Pascal(d.Auth)),
+			fmt.Sprintf("Seed the cast where a deployment takes the seed: in `pkg/deploy/deploy.go`, set `Seeded` on the command to a function that calls `data.%s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, before it invites a first administrator.", names.Pascal(d.Auth)),
 			"Name the persona provider in `placement.json` (a `persona` block with `issuer` and `clientId`) for the environments that sign in as a persona, or leave it out: the method is then registered nowhere but a development run.",
 		)
 	}

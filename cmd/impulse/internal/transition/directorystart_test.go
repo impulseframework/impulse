@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
@@ -523,8 +524,8 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 		t.Parallel()
 
 		deploy := read(t, a, deployFile)
-		if !strings.Contains(deploy, "\treturn []string{members.Name}\n") {
-			t.Errorf("%s no longer names the members auth among the auths that invite a first administrator; the application gives the roles, so its first administrator is invited", deployFile)
+		if !strings.Contains(deploy, "\t\t\t\tName: members.Name,\n") || !strings.Contains(deploy, "Email: data.MembersAdministrator(), Invite: data.Members().InviteAdministrator") {
+			t.Errorf("%s no longer names the members auth with its Administrator in the Auths of its Command; the application gives the roles, so its first administrator is invited:\n%s", deployFile, deploy)
 		}
 	})
 
@@ -608,8 +609,7 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 		t.Parallel()
 
 		taken := map[string][]string{
-			deployFile:      {"Administrator", "staff.", `"example.com/acme/depot/pkg/auth/staff"`, `"time"`, "/session\""},
-			migrateCommand:  {"reinvite", "InviteAdministrators", "first administrator", `"slices"`, `"strings"`, "invitation"},
+			deployFile:      {"Administrator:", "deployment.Administrator", "StaffAdministrator", "InviteAdministrator"},
 			baseDataLevel:   {"StaffAdministrator", "APP_STAFF_ADMINISTRATOR", "first administrator", "The log is no mailbox", "invite its first"},
 			baseEnvTemplate: {"APP_STAFF_ADMINISTRATOR", "first administrator"},
 		}
@@ -630,27 +630,13 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 				t.Errorf("%s is not as gofmt writes it (error %v)", rel, err)
 			}
 		}
-		if exists(a, deployAdministratorsTest) {
-			t.Errorf("%s is still there, and what it tests was taken out", deployAdministratorsTest)
-		}
 		for rel, kept := range map[string][]string{
 			deployFile: {
-				"// Package deploy holds the database steps a deployment runs and the development\n// bootstrap reuses: applying the schema migrations, checking the release's role policy\n// against what the permission engine's store holds, and bringing the feature\n// flags to the release's declarations.\npackage deploy\n",
-				"func CheckRoles(", "func MigrateFeatures(", "func RetireSecret(",
-				"import (\n\t\"context\"\n\t\"fmt\"\n\t\"io\"\n\t\"path/filepath\"\n\t\"strings\"\n\n\t\"example.com/acme/depot/pkg/config\"\n\t\"example.com/acme/depot/pkg/resources\"\n\t\"github.com/go-playground/errors/v5\"\n\t\"github.com/impulseframework/impulse/access\"\n\tinitiator \"github.com/impulseframework/impulse/db\"\n\t\"github.com/impulseframework/impulse/resource\"\n)\n",
-			},
-			migrateCommand: {
-				// The application's own imports sort before the libraries' under this module
-				// path, and stay: what is taken out of the block is the standard library's.
-				"import (\n\t\"context\"\n\t\"flag\"\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n\t\"os/signal\"\n\t\"strconv\"\n\t\"time\"\n\n\t\"example.com/acme/depot/pkg/auth/staff\"\n\t\"example.com/acme/depot/pkg/config\"\n\t\"example.com/acme/depot/pkg/deploy\"\n\t\"github.com/go-playground/errors/v5\"\n)\n",
-				"// Package main is the deployment's migration step: it applies the schema migrations and\n// checks the release's role policy against what the permission engine's store holds. It\n// reads the core and data configuration levels and nothing above them.\n",
-				"// being retired among them. It applies no migration and goes with no other flag.\npackage main\n",
-				"so -seed does not go with it; a retirement goes\n// alone.\nfunc parse(",
-				"// run does what the flags ask: the report, the force, the retirement, or the\n// migrations.\nfunc run(",
-				"\tcase o.retireSecret != \"\":\n\t\treturn retireSecret(ctx, settings, o.retireSecret, out)\n\t}\n\n\treturn migrate(ctx, settings, o.seed)\n}\n",
-				"// migrate is the deployment's migration step itself.\nfunc migrate(ctx context.Context, settings config.DatabaseSettings, seed bool) error {\n",
-				"\t\treturn errors.Wrap(err, \"deploy.CheckRoles()\")\n\t}\n\n\t// The feature flags the release declares",
-				"deploy.CheckRoles(ctx, data.Staff().Access(), staff.Name)",
+				// The staff auth stays among the command's Auths, so a release checks its
+				// roles; only its Administrator went.
+				"\t\tAuths: []deployment.Auth[*config.DataConfiguration]{\n\t\t\t{\n\t\t\t\tName: staff.Name,\n\t\t\t\tEngine: func(data *config.DataConfiguration) *access.Client {\n\t\t\t\t\treturn data.Staff().Access()\n\t\t\t\t},\n\t\t\t},\n\t\t},\n",
+				"\t\"example.com/acme/depot/pkg/auth/staff\"\n",
+				"\t\tSecretHolders: resources.SecretHolders(),\n",
 			},
 			baseDataLevel: {
 				"MailAppPassword string `env:\"APP_MAIL_APP_PASSWORD\" secret:\"true\"`\n", "StaffGoogleHostedDomain", "func (c *DataConfiguration) Staff() *staff.Auth {",
@@ -664,12 +650,17 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 				}
 			}
 		}
-		files := strings.Join([]string{deployFile, migrateCommand, baseDataLevel, deployAdministratorsTest, baseEnvTemplate}, ", ")
+		base, err := baseRendering(migrateCommandFile, "example.com/acme/depot", "staff")
+		if err != nil {
+			t.Fatalf("baseRendering() error = %v", err)
+		}
+		if got := read(t, a, migrateCommandFile); got != string(base) {
+			t.Errorf("%s is not the base's, and the start has nothing to take out of the library's command (-want +got):\n%s", migrateCommandFile, cmp.Diff(string(base), got))
+		}
+		files := strings.Join([]string{deployFile, baseDataLevel, baseEnvTemplate}, ", ")
 		if got := linesWith(ch.Did, files+": what invites a first administrator was taken out, since the staff auth's directory gives every role", []string{
-			"AdministratorAuths, InviteAdministrators and ReinviteAdministrator with what they stand on",
-			"the migrate command's invitation after the role check and its -reinvite-administrator flag",
+			"the staff auth's Administrator in the Auths of pkg/deploy's Command",
 			"the data level's address setting (APP_STAFF_ADMINISTRATOR) with its accessor, and what its comment on the mail sender says of an invitation",
-			"the test of what the deployment writes about an invitation",
 			"the environment template's variable",
 			"impulse add auth writes the invitation for an auth added later that invites a first administrator",
 		}); len(got) != 1 {

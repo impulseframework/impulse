@@ -143,10 +143,8 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 			"\t// The staff auth's google registration is made only where its client ID is set, and then validates\n\t// its settings as the data level opens, so the run names them, as a deployment's environment does.\n",
 			`t.Setenv("APP_STAFF_GOOGLE_REDIRECT_URL", "http://solo.test/api/user/google/callback")`,
 			`t.Setenv("APP_STAFF_GOOGLE_GROUP_PREFIX", "staff-")`,
-			`name:     "a fresh invitation is no flag of the command: nobody is invited to the staff auth",`,
-			`wantErr:  "flag provided but not defined: -reinvite-administrator",`,
 			"the migrations with the seed, the report on a fresh, a migrated and a dirty\n",
-			"// release invites no first administrator and asks for no mailbox on that account, and\n// the command has no -reinvite-administrator flag.",
+			"// release invites no first administrator and asks for no mailbox on that account.\n// Whatever a case does,",
 			"apply every schema and data migration and invite nobody",
 			"func TestRetirementProblem(",
 		} {
@@ -175,7 +173,7 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 		if got := skippedLine(ch, integrationHarness+" and "+migrateTest+": the google registration is made only where its client ID is set"); len(got) != 0 {
 			t.Errorf("the change hands on the settings of a method, and the tests it wrote already give them: %q", got)
 		}
-		if got := linesWith(ch.Did, migrateTest+": the cases that invite or reinvite a first administrator were taken out", []string{"two cases prove that a release invites nobody and that the command has no flag for a fresh invitation"}); len(got) != 1 {
+		if got := linesWith(ch.Did, migrateTest+": the cases that invite or reinvite a first administrator were taken out", []string{"a case proves that a release invites nobody"}); len(got) != 1 {
 			t.Errorf("the change does not say once what became of the migrate command's test: %q", ch.Did)
 		}
 		got := start.MeaningIn(a)

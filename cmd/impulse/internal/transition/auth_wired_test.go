@@ -447,7 +447,7 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		}
 	})
 
-	t.Run("beside an auth whose directory gives every role, the two cases say what a release and the flag now do", func(t *testing.T) {
+	t.Run("beside an auth whose directory gives every role, the case says what a release now does", func(t *testing.T) {
 		t.Parallel()
 
 		a := directoryRoles(t)
@@ -456,9 +456,8 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		text := read(t, a, migrateTest)
 		holds(t, migrateTest, text,
 			"and the release stops for the partners auth's first administrator, whom nobody names\",\n\t\t\targs:      []string{\"-seed\"},\n\t\t\twantCode:  exitFailed,\n\t\t\twantErr:   \"no first administrator is named\",\n\t\t\twantAlso:  []string{partners.AdministratorVariable},\n",
-			"\t\t\targs:     []string{\"-reinvite-administrator\", staff.Name},\n\t\t\twantCode: exitRefused,\n\t\t\twantErr:  \"no auth of that name invites a first administrator; name one of partners\",\n",
 			`"example.com/acme/depot/pkg/auth/partners"`,
-			"// and -reinvite-administrator takes that auth's name alone.",
+			"// until an address is named for it or somebody of it holds the Super Administrator role.\n",
 		)
 		for _, gone := range []string{"flag provided but not defined: -reinvite-administrator", "the command has no -reinvite-administrator flag"} {
 			if strings.Contains(text, gone) {

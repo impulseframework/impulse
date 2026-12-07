@@ -901,25 +901,27 @@ func TestSiteApplyMarksTheFirstSitesAddress(t *testing.T) {
 	}
 }
 
-// secretDeploy is the base's deploy package, minimal: the retirement of a secret version
-// handed the first site's resources package's holders, as the base writes the call.
+// secretDeploy is the base's deploy package, minimal: the migrate command's declaration,
+// whose SecretHolders names the first site's resources package's holders, as the base
+// writes it.
 const secretDeploy = `package deploy
 
 import (
-	"context"
-
+	"example.com/acme/beacon/pkg/config"
 	"example.com/acme/beacon/pkg/resources"
-	"github.com/impulseframework/impulse/resource"
+	"github.com/impulseframework/impulse/deployment"
 )
 
-func RetireSecret(ctx context.Context, client resource.Client, variable string) error {
-	_, err := resource.RetireSecretVersion(ctx, client, variable, resources.SecretHolders()...)
-
-	return err
+// Command is the application's migrate command.
+func Command() *deployment.Command[*config.DataConfiguration] {
+	return &deployment.Command[*config.DataConfiguration]{
+		Open:          config.NewDataConfiguration,
+		SecretHolders: resources.SecretHolders(),
+	}
 }
 `
 
-// secretSite is the flat site whose deploy package retires a secret version.
+// secretSite is the flat site whose deploy package declares the migrate command.
 func secretSite(t *testing.T) *app.App {
 	t.Helper()
 
@@ -931,17 +933,18 @@ func secretSite(t *testing.T) *app.App {
 
 // secretHoldersDid is the line add site writes for each package it hands the retirement.
 func secretHoldersDid(dir, name string) string {
-	return "pkg/deploy/deploy.go: the retirement of a secret version reads the " + dir + " package too (" + name + ".SecretHolders() joins the call), so a secret a resource of that package comes to store is written again when a version is retired"
+	return "pkg/deploy/deploy.go: the retirement of a secret version reads the " + dir + " package too (" + name + ".SecretHolders() joins the command's SecretHolders), so a secret a resource of that package comes to store is written again when a version is retired"
 }
 
-// retirementPackages answers the packages the application's one retirement call is
-// handed, as impulse check reads them, failing on holders it cannot read.
+// retirementPackages answers the packages the application's one declaration of the
+// holders a retirement reads names, as impulse check reads them, failing on holders it
+// cannot read.
 func retirementPackages(t *testing.T, a *app.App) []string {
 	t.Helper()
 
 	retirements := mustDiscover(t, a.Root).SecretRetirements
 	if len(retirements) != 1 {
-		t.Fatalf("SecretRetirements = %+v, want the one call", retirements)
+		t.Fatalf("SecretRetirements = %+v, want the one declaration", retirements)
 	}
 	if retirements[0].Unread {
 		t.Errorf("the retirement at %s:%d takes holders the check cannot read", retirements[0].File, retirements[0].Line)
@@ -950,9 +953,9 @@ func retirementPackages(t *testing.T, a *app.App) []string {
 	return retirements[0].Packages
 }
 
-// TestSiteApplyHandsSecretHolders: the promotion hands the retirement of a secret version
-// the shared package and the new site's resources package, and a site added later appends
-// its own, so the made application passes secret-holders.
+// TestSiteApplyHandsSecretHolders: the promotion joins the shared package and the new
+// site's resources package to the SecretHolders of the migrate command's declaration, and
+// a site added later appends its own, so the made application passes secret-holders.
 func TestSiteApplyHandsSecretHolders(t *testing.T) {
 	t.Parallel()
 
@@ -971,8 +974,8 @@ func TestSiteApplyHandsSecretHolders(t *testing.T) {
 	}
 	deploy := read(t, a, "pkg/deploy/deploy.go")
 	for _, want := range []string{
-		"resource.RetireSecretVersion(ctx, client, variable, slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), portalresources.SecretHolders())...)",
-		"\t\"slices\"\n",
+		"\t\tSecretHolders: slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), portalresources.SecretHolders()),\n",
+		"import (\n\t\"slices\"\n\n",
 		"\t\"example.com/acme/beacon/pkg/sharedresources\"\n",
 		"\tportalresources \"example.com/acme/beacon/apps/portal/pkg/resources\"\n",
 		"\t\"example.com/acme/beacon/apps/console/pkg/resources\"\n",
@@ -999,7 +1002,7 @@ func TestSiteApplyHandsSecretHolders(t *testing.T) {
 		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
 	}
 	deploy = read(t, a, "pkg/deploy/deploy.go")
-	if want := "slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), portalresources.SecretHolders(), kioskresources.SecretHolders())...)"; !strings.Contains(deploy, want) {
+	if want := "\t\tSecretHolders: slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), portalresources.SecretHolders(), kioskresources.SecretHolders()),\n"; !strings.Contains(deploy, want) {
 		t.Errorf("pkg/deploy/deploy.go lacks %q:\n%s", want, deploy)
 	}
 	if !strings.Contains(deploy, "\tkioskresources \"example.com/acme/beacon/apps/kiosk/pkg/resources\"\n") {
@@ -1011,16 +1014,42 @@ func TestSiteApplyHandsSecretHolders(t *testing.T) {
 	}
 }
 
-// TestSiteApplyLeavesSecretHoldersInAnotherShape: a retirement handed its holders in a
-// shape the base does not write is left as it is, with the line that says what to add.
+// TestSiteApplyLeavesSecretHoldersInAnotherShape: a declaration whose SecretHolders the
+// base does not write in that shape, and an application made before the library's migrate
+// command that retires a version itself, are left as they are, each with the line that
+// says what to add.
 func TestSiteApplyLeavesSecretHoldersInAnotherShape(t *testing.T) {
 	t.Parallel()
 
-	a := secretSite(t)
-	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
-		t.Fatalf("promotion: %v", err)
+	tests := []struct {
+		name string
+		held string
+		want string
+	}{
+		{
+			name: "the command's SecretHolders is a variable",
+			held: `package deploy
+
+import (
+	"example.com/acme/beacon/apps/console/pkg/resources"
+	"example.com/acme/beacon/pkg/config"
+	"github.com/impulseframework/impulse/deployment"
+)
+
+// Command is the application's migrate command.
+func Command() *deployment.Command[*config.DataConfiguration] {
+	holders := resources.SecretHolders()
+
+	return &deployment.Command[*config.DataConfiguration]{
+		SecretHolders: holders,
 	}
-	const held = `package deploy
+}
+`,
+			want: "pkg/deploy/deploy.go: the command's SecretHolders is not written as the base writes it (one package's SecretHolders(), or several joined by slices.Concat), so apps/kiosk/pkg/resources was not added; join kioskresources.SecretHolders() to it, which impulse check holds it to (secret-holders)",
+		},
+		{
+			name: "the application retires a version itself and declares no command",
+			held: `package deploy
 
 import (
 	"context"
@@ -1030,30 +1059,41 @@ import (
 )
 
 func RetireSecret(ctx context.Context, client resource.Client, variable string) error {
-	holders := resources.SecretHolders()
-	_, err := resource.RetireSecretVersion(ctx, client, variable, holders...)
+	_, err := resource.RetireSecretVersion(ctx, client, variable, resources.SecretHolders()...)
 
 	return err
 }
-`
-	if err := os.WriteFile(a.Abs("pkg/deploy/deploy.go"), []byte(held), 0o644); err != nil {
-		t.Fatal(err)
+`,
+			want: "pkg/deploy/deploy.go: the application retires a secret version itself (resource.RetireSecretVersion) and declares no deployment.Command, so apps/kiosk/pkg/resources was not added; hand the call kioskresources.SecretHolders() too, which impulse check holds it to (secret-holders)",
+		},
 	}
-	ch, err := Site{Name: "kiosk"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
-	if err != nil {
-		t.Fatalf("Apply() error = %v", err)
-	}
-	if got := read(t, a, "pkg/deploy/deploy.go"); got != held {
-		t.Errorf("pkg/deploy/deploy.go changed:\n%s", got)
-	}
-	want := "pkg/deploy/deploy.go: resource.RetireSecretVersion is not handed its holders as the base writes the call (one package's SecretHolders()..., or several joined by slices.Concat), so apps/kiosk/pkg/resources was not added; hand the call kioskresources.SecretHolders() too, which impulse check holds it to (secret-holders)"
-	if !slices.Contains(ch.Skipped, want) {
-		t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
-	}
-	for _, did := range ch.Did {
-		if strings.HasPrefix(did, "pkg/deploy/deploy.go") {
-			t.Errorf("Did carries %q", did)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := secretSite(t)
+			if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+				t.Fatalf("promotion: %v", err)
+			}
+			if err := os.WriteFile(a.Abs("pkg/deploy/deploy.go"), []byte(tt.held), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ch, err := Site{Name: "kiosk"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			if got := read(t, a, "pkg/deploy/deploy.go"); got != tt.held {
+				t.Errorf("pkg/deploy/deploy.go changed:\n%s", got)
+			}
+			if !slices.Contains(ch.Skipped, tt.want) {
+				t.Errorf("Skipped lacks %q; got:\n%s", tt.want, strings.Join(ch.Skipped, "\n"))
+			}
+			for _, did := range ch.Did {
+				if strings.HasPrefix(did, "pkg/deploy/deploy.go") {
+					t.Errorf("Did carries %q", did)
+				}
+			}
+		})
 	}
 }
 

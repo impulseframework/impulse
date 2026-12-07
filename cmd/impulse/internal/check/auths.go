@@ -152,9 +152,10 @@ func validated(a *app.App, p *app.AuthPackage) bool {
 // skeletonValidationTest is where the skeletons keep the roles validation test.
 const skeletonValidationTest = "pkg/deploy/deploy_test.go"
 
-// ValidationTestFile is where the roles validation test lives: beside the library file
-// that calls CheckPolicy on the engine (the deploy package), named after its package, or
-// the skeletons' file when only a main package does.
+// ValidationTestFile is where the roles validation test lives: beside a library file of
+// the application's that calls CheckPolicy on the engine, named after its package, or the
+// skeletons' file in pkg/deploy, which declares the auths whose roles the library's migrate
+// command checks, when none does or only a main package does.
 func ValidationTestFile(a *app.App) string {
 	for _, c := range a.PolicyChecks {
 		dir := path.Dir(c.File)

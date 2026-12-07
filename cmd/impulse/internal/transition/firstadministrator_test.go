@@ -58,7 +58,7 @@ func leftStart(t *testing.T, edit func(t *testing.T, a *app.App)) (a *app.App, c
 	start := directoryRolesStart(app.MethodGoogle, "fleet.example")
 	a, ch = startedOver(t, &start, func(a *app.App) {
 		edit(t, a)
-		for _, rel := range []string{deployFile, migrateCommand, baseDataLevel, deployAdministratorsTest, baseEnvTemplate} {
+		for _, rel := range []string{deployFile, migrateCommandFile, baseDataLevel, baseEnvTemplate} {
 			if exists(a, rel) {
 				before[rel] = read(t, a, rel)
 			}
@@ -69,52 +69,43 @@ func leftStart(t *testing.T, edit func(t *testing.T, a *app.App)) (a *app.App, c
 }
 
 // TestDirectoryStart_Apply_administratorLeft holds the all or nothing of what a start
-// whose directory gives every role takes out: where the deployment package, the migrate
-// command or the data level is not as the base writes it, none of what invites a first
-// administrator is taken out of any of them, and the change says which file stopped it
-// and what to take out by hand.
+// whose directory gives every role takes out: where pkg/deploy's Command or the data
+// level is not as the base writes it, none of what invites a first administrator is taken
+// out of either, and the change says which file stopped it and what to take out by hand.
 func TestDirectoryStart_Apply_administratorLeft(t *testing.T) {
 	t.Parallel()
 
-	const handStep = ", so what invites a first administrator was left as it is. The staff auth invites nobody, since its directory gives every role, the Super Administrator's included, and the application does not compile while its deployment invites one: take what invites one out of the deployment package (AdministratorAuths, firstAdministrator, administratorOf, InviteAdministrators, ReinviteAdministrator, invitationRefused, reportAdministrator), of the migrate command (the call of InviteAdministrators and the -reinvite-administrator flag) and of the data level (the APP_STAFF_ADMINISTRATOR setting and its accessor)"
+	const handStep = ", so what invites a first administrator was left as it is. The staff auth invites nobody, since its directory gives every role, the Super Administrator's included, and the application does not compile while its deployment invites one: take the staff auth's Administrator out of the Auths of pkg/deploy's Command, and the APP_STAFF_ADMINISTRATOR setting and its accessor out of the data level"
 	tests := []struct {
 		name    string
 		edit    func(t *testing.T, a *app.App)
 		wantWhy string
 	}{
 		{
-			name: "the deployment package declares one of the names no more",
+			name: "the command's Auths name the auth some other way",
 			edit: func(t *testing.T, a *app.App) {
 				t.Helper()
-				rewriteOnce(t, a, deployFile, "func invitationRefused(err error, auth, method string) error {", "func refused(err error, auth, method string) error {")
+				rewriteOnce(t, a, deployFile, "\t\t\t\tName: staff.Name,\n", "\t\t\t\tName: \"staff\",\n")
 			},
-			wantWhy: "pkg/deploy/deploy.go is not as the base writes it (it declares no invitationRefused)",
+			wantWhy: "pkg/deploy/deploy.go is not as the base writes it (its Command names no auth staff.Name in its Auths)",
 		},
 		{
-			name: "the deployment package's comment says something else of the invitation",
+			name: "the deployment package declares no command",
 			edit: func(t *testing.T, a *app.App) {
 				t.Helper()
-				rewriteOnce(t, a, deployFile, "against what the permission engine's store holds, inviting", "against what the store of the permission engine holds, inviting")
+				rewriteOnce(t, a, deployFile, "\treturn &deployment.Command[*config.DataConfiguration]{\n", "\treturn &command{\n")
 			},
-			wantWhy: `pkg/deploy/deploy.go is not as the base writes it ("applying the schema migrations, checking the release's role policy\n// against what the permission engine's store holds," is not there once)`,
+			wantWhy: "pkg/deploy/deploy.go is not as the base writes it (its Command names no auth staff.Name in its Auths)",
 		},
 		{
-			name: "the migrate command says something else of what it runs",
+			name: "the deployment package is not there",
 			edit: func(t *testing.T, a *app.App) {
 				t.Helper()
-				rewriteOnce(t, a, migrateCommand, "// run does what the flags ask: the report, the force, the retirement,", "// run does what the flags ask of it: the report, the force, the retirement,")
-			},
-			wantWhy: `cmd/deployment/migrate/main.go is not as the base writes it ("// run does what the flags ask: the report, the force, the retirement," is not there once)`,
-		},
-		{
-			name: "the migrate command is not there",
-			edit: func(t *testing.T, a *app.App) {
-				t.Helper()
-				if err := os.Remove(a.Abs(migrateCommand)); err != nil {
+				if err := os.Remove(a.Abs(deployFile)); err != nil {
 					t.Fatalf("os.Remove() error = %v", err)
 				}
 			},
-			wantWhy: "cmd/deployment/migrate/main.go is not there",
+			wantWhy: "pkg/deploy/deploy.go is not there",
 		},
 		{
 			name: "the data level has no accessor of the name",
@@ -148,7 +139,7 @@ func TestDirectoryStart_Apply_administratorLeft(t *testing.T) {
 			a, ch, before := leftStart(t, tt.edit)
 
 			once(t, ch.Skipped, tt.wantWhy+handStep)
-			for _, rel := range []string{deployFile, migrateCommand, deployAdministratorsTest} {
+			for _, rel := range []string{deployFile, migrateCommandFile} {
 				held, had := before[rel]
 				if !had {
 					continue
@@ -180,7 +171,7 @@ func TestDirectoryStart_Apply_administratorLeft(t *testing.T) {
 func TestDirectoryStart_Apply_administratorNotTheBases(t *testing.T) {
 	t.Parallel()
 
-	const taken = "pkg/deploy/deploy.go, cmd/deployment/migrate/main.go, pkg/config/data.go"
+	const taken = "pkg/deploy/deploy.go, pkg/config/data.go"
 
 	t.Run("an environment template that names the variable another way", func(t *testing.T) {
 		t.Parallel()
@@ -194,7 +185,7 @@ func TestDirectoryStart_Apply_administratorNotTheBases(t *testing.T) {
 			t.Errorf("%s lost a variable somebody had set:\n%s", baseEnvTemplate, template)
 		}
 		once(t, ch.Skipped, ".envrc.template: it names APP_STAFF_ADMINISTRATOR, which nothing reads now, and not as the base writes it, so it was left as it is; take the variable out")
-		if got := linesWith(ch.Did, taken+", "+deployAdministratorsTest+": what invites a first administrator was taken out", nil); len(got) != 1 {
+		if got := linesWith(ch.Did, taken+": what invites a first administrator was taken out", nil); len(got) != 1 {
 			t.Errorf("the change does not say once that it took the rest out, the template not among the files: %q", ch.Did)
 		}
 		if got := linesWith(ch.Did, "", []string{"the environment template's variable"}); len(got) != 0 {
@@ -204,64 +195,17 @@ func TestDirectoryStart_Apply_administratorNotTheBases(t *testing.T) {
 			t.Errorf("%s reads the address still", baseDataLevel)
 		}
 	})
-
-	t.Run("a test of the deployment's report that somebody changed", func(t *testing.T) {
-		t.Parallel()
-
-		const own = "package deploy\n\nimport \"testing\"\n\nfunc TestOwn(t *testing.T) {\n\tt.Parallel()\n}\n"
-		a, ch, _ := leftStart(t, func(t *testing.T, a *app.App) {
-			t.Helper()
-			if err := os.WriteFile(a.Abs(deployAdministratorsTest), []byte(own), 0o644); err != nil {
-				t.Fatalf("os.WriteFile() error = %v", err)
-			}
-		})
-
-		if got := read(t, a, deployAdministratorsTest); got != own {
-			t.Errorf("%s was changed, and it is somebody's own:\n%s", deployAdministratorsTest, got)
-		}
-		once(t, ch.Skipped, "pkg/deploy/administrators_test.go: it tests what the deployment writes about a first administrator's invitation, which was taken out, and it is not as the base writes it, so it was left as it is; take those tests out of it")
-		if got := linesWith(ch.Did, taken+", "+baseEnvTemplate+": what invites a first administrator was taken out", nil); len(got) != 1 {
-			t.Errorf("the change does not say once that it took the rest out, the test not among the files: %q", ch.Did)
-		}
-		if got := linesWith(ch.Did, "", []string{"the test of what the deployment writes about an invitation"}); len(got) != 0 {
-			t.Errorf("the change says it took the test out, which it left: %q", got)
-		}
-	})
-
-	t.Run("no test of the deployment's report", func(t *testing.T) {
-		t.Parallel()
-
-		a, ch, _ := leftStart(t, func(t *testing.T, a *app.App) {
-			t.Helper()
-			if err := os.Remove(a.Abs(deployAdministratorsTest)); err != nil {
-				t.Fatalf("os.Remove() error = %v", err)
-			}
-		})
-
-		if exists(a, deployAdministratorsTest) {
-			t.Errorf("%s was written, and the application had none", deployAdministratorsTest)
-		}
-		if got := linesWith(ch.Did, taken+", "+baseEnvTemplate+": what invites a first administrator was taken out", nil); len(got) != 1 {
-			t.Errorf("the change does not say once what it took out, the test not among the files: %q", ch.Did)
-		}
-		if got := linesWith(ch.Skipped, deployAdministratorsTest, nil); len(got) != 0 {
-			t.Errorf("the change speaks of a test the application does not have: %q", got)
-		}
-	})
 }
 
 // TestPieces_roundTrip holds the two directions to one account of where the first
-// administrator stands: what a start takes out of the base's migrate command, deployment
-// package and data level is what impulse add auth puts back, byte for byte, whatever the
-// application's module path sorts before or after among the imports and whatever its
-// auth is called.
+// administrator stands: what a start takes out of the base's data level is what impulse
+// add auth puts back, byte for byte, whatever the application's module path sorts before
+// or after among the imports and whatever its auth is called.
 func TestPieces_roundTrip(t *testing.T) {
 	t.Parallel()
 
 	files := map[string][]piece{
-		migrateCommand: migratePieces,
-		deployFile:     {deployDocPiece},
-		baseDataLevel:  {dataLevelDocPiece},
+		baseDataLevel: {dataLevelDocPiece},
 	}
 	for _, module := range []string{"example.com/acme/depot", "github.com/acme/depot", "github.com/zeta/depot", "gitlab.example/acme/depot"} {
 		for _, auth := range []string{"staff", "partners"} {
