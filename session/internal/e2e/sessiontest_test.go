@@ -125,18 +125,32 @@ func TestSessiontest_signsInAsTheLoginPageDoes(t *testing.T) {
 	t.Run("the same login's next browser is the remembered one and is not asked", func(t *testing.T) {
 		t.Parallel()
 
+		// Only what is mailed to sam counts: the subtest beside this one signs pat in on the
+		// same stack at the same time, and pat's code may be mailed while this one runs.
 		first := console.NewBrowser(t)
 		first.SignInWithPassword(ctx, "sam", seedPassword)
-		mailed := len(s.mail.Messages())
+		mailed := mailedTo(s.mail, "sam@mail.example")
 		next := console.NewBrowser(t)
 		next.SignInWithPassword(ctx, "sam", seedPassword)
 		if sess := next.Session(ctx); !sess.Authenticated || sess.Username != "sam" {
 			t.Fatalf("Session() of the next browser = %+v, want sam", sess)
 		}
-		if got := len(s.mail.Messages()); got != mailed {
-			t.Errorf("the next browser's sign-in mailed %d message(s), want none: it carries the remembered browser", got-mailed)
+		if got := mailedTo(s.mail, "sam@mail.example"); got != mailed {
+			t.Errorf("the next browser's sign-in mailed sam %d message(s), want none: it carries the remembered browser", got-mailed)
 		}
 	})
+}
+
+// mailedTo counts the messages the recorder holds that were sent to address.
+func mailedTo(sent *mail.Recorder, address string) int {
+	n := 0
+	for _, m := range sent.Messages() {
+		if m.To == address {
+			n++
+		}
+	}
+
+	return n
 }
 
 // TestSessiontest_theOutletsAddress holds EnterCode to the address the outlet gives for a
