@@ -554,7 +554,7 @@ func TestAuthApply(t *testing.T) {
 					t.Errorf("pkg/auth/partners/roles.json = %q, want %q: the new auth's empty file, carrying its name", got, want)
 				}
 				pkg := read(t, a, "pkg/auth/partners/partners.go")
-				for _, want := range []string{"package partners", `Name = "partners"`, `TablePrefix = "Partners"`, "session.NewAuth[session.NoCustomData, session.NoCustomData](", `sessionsTable       = "PartnersSessions"`, "\thandlers := &Handlers{Session: authSession}\n\tregisterPassword(authSession)\n"} {
+				for _, want := range []string{"package partners", `Name = "partners"`, `TablePrefix = "Partners"`, "session.NewAuth[session.NoCustomData, session.NoCustomData](", "\t\tsession.WithTablePrefix(TablePrefix),\n", "\thandlers := &Handlers{Session: authSession}\n\tregisterPassword(authSession)\n"} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("partners.go lacks %q", want)
 					}
@@ -708,11 +708,11 @@ func TestAuthApply(t *testing.T) {
 					"\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
 					"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
 					"\tTenantMaker identity.TenantMaker\n}",
-					"\tif settings.TenantMaker == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the Tenant record (app.NewTenantMaker), which the data level hands in\")\n\t}\n\tstore, err := spannerstore.New(",
+					"\tif settings.TenantMaker == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the Tenant record (app.NewTenantMaker), which the data level hands in\")\n\t}\n\t// The auth's tables, named from its prefix: the Auth names its own from it\n",
 					"\tif settings.TenantDeclarations == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantDeclarations is nil: the sign-in rule reads what each tenant declares about who may enter it through the generated reader (app.NewTenantDeclarationReader), which the data level hands in\")\n\t}\n",
 					"\tif settings.TenantDirectories == nil {\n\t\treturn nil, errors.New(\"partners.Settings.TenantDirectories is nil: the directory admission reads what the tenants declare about one directory, its default seat included, through the generated reader (app.NewTenantDirectoryReader), which the data level hands in\")\n\t}\n\tif settings.TenantMaker == nil {",
 					"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))\n" + passwordDisabledCheck + "\n\t// The auth's identity client (pkg/identity, generated)",
-					"\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n\t\tsession.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},\n\t\tsession.WithSessionTableName(sessionsTable),\n",
+					"\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n\t\tsession.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},\n\t\tsession.WithTablePrefix(TablePrefix),\n",
 					"\t_, tenantAdministrators := AdministratorRoles()\n\taccessClient, err := access.New(store, settings.Collection,\n\t\taccess.WithDefaultRoles(Roles(), Name),\n",
 					"\t\taccess.WithSuperAdministratorMethods(partnersidentity.SuperAdministratorMethods()...),\n",
 					"\t\t// its directory has a problem; the sign-in rule and each request ask the engine.\n\t\taccess.WithTenantAdministratorRoles(tenantAdministrators...),\n\t)",

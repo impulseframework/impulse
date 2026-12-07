@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -167,6 +168,7 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 		if fn, ok := decl.(*ast.FuncDecl); ok {
 			body = fn.Body
 		}
+		consts := withPrefixedTables(consts, body, pkg)
 		ast.Inspect(decl, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -191,6 +193,9 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 					SignInSettingsTable: DefaultSignInSettingsTable, AuditRecordsTable: DefaultAuditRecordsTable, MailLinksTable: DefaultMailLinksTable,
 					TokensTable: DefaultTokensTable, DeviceCodesTable: DefaultDeviceCodesTable,
 					FactorCodesTable: DefaultFactorCodesTable, TrustedDevicesTable: DefaultTrustedDevicesTable, OptionsForwarded: call.Ellipsis.IsValid(),
+				}
+				if prefix, ok := tablePrefixArg(call.Args, pkg, consts, body); ok {
+					auth.prefixTables(prefix)
 				}
 				for _, arg := range call.Args {
 					readAuthArg(&auth, arg, pkg, storage, consts, body)
@@ -834,6 +839,93 @@ func readAuthArg(auth *Auth, arg ast.Expr, pkg, storage string, consts map[strin
 	readStorageArg(auth, call, storage, consts, body, 0)
 }
 
+// tablePrefixArg reads the prefix an Auth's construction names its tables from
+// (session.WithTablePrefix), written in the call or assigned to an identifier the call
+// takes, when it is a literal or a constant of the file.
+func tablePrefixArg(args []ast.Expr, pkg string, consts map[string]string, body *ast.BlockStmt) (string, bool) {
+	for _, arg := range args {
+		if id, ok := arg.(*ast.Ident); ok {
+			arg = assignedValue(id, body)
+		}
+		call, ok := arg.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			continue
+		}
+		if name, ok := qualifiedName(call.Fun, pkg); ok && name == "WithTablePrefix" {
+			return constString(call.Args[0], consts)
+		}
+	}
+
+	return "", false
+}
+
+// prefixTables names every table an Auth reads under its table prefix as the session
+// library does (session.WithTablePrefix): the library's own name led by the prefix. A
+// table-name option in the same call names its one table over it, as it does in the
+// library, so the options are read after this.
+func (a *Auth) prefixTables(prefix string) {
+	for _, table := range []struct {
+		name *string
+		def  string
+	}{
+		{&a.SessionTable, DefaultSessionTable}, {&a.UserTable, DefaultUserTable}, {&a.IdentitiesTable, DefaultIdentitiesTable},
+		{&a.PendingTable, DefaultPendingTable}, {&a.AttemptsTable, DefaultAttemptsTable}, {&a.SignInMethodsTable, DefaultSignInMethodsTable},
+		{&a.SignInSettingsTable, DefaultSignInSettingsTable}, {&a.AuditRecordsTable, DefaultAuditRecordsTable}, {&a.MailLinksTable, DefaultMailLinksTable},
+		{&a.TokensTable, DefaultTokensTable}, {&a.DeviceCodesTable, DefaultDeviceCodesTable}, {&a.FactorCodesTable, DefaultFactorCodesTable},
+		{&a.TrustedDevicesTable, DefaultTrustedDevicesTable},
+	} {
+		*table.name = prefix + table.def
+	}
+}
+
+// tablesFields are the fields of the session library's Tables, by the library's default
+// name of the table each names.
+var tablesFields = map[string]string{
+	"Sessions": DefaultSessionTable, "Users": DefaultUserTable, "Identities": DefaultIdentitiesTable,
+	"PendingSignIns": DefaultPendingTable, "SignInAttempts": DefaultAttemptsTable, "SignInMethods": DefaultSignInMethodsTable,
+	"SignInSettings": DefaultSignInSettingsTable, "MailLinks": DefaultMailLinksTable, "FactorCodes": DefaultFactorCodesTable,
+	"TrustedDevices": DefaultTrustedDevicesTable, "Tokens": DefaultTokensTable, "DeviceCodes": DefaultDeviceCodesTable,
+	"AuthEvents": DefaultAuthEventsTable, "Impersonations": DefaultImpersonationTable, "AuditRecords": DefaultAuditRecordsTable,
+}
+
+// withPrefixedTables answers the file's constants with the table names a function body
+// reads from the session library's TablesWithPrefix, under the field that names each
+// (tables.AuthEvents after tables, err := session.TablesWithPrefix(TablePrefix)), where
+// the prefix is a literal or a constant of the file; consts itself where the body asks
+// for none.
+func withPrefixedTables(consts map[string]string, body *ast.BlockStmt, pkg string) map[string]string {
+	if body == nil || pkg == "" {
+		return consts
+	}
+	with := consts
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) == 0 {
+			return true
+		}
+		id, isIdent := assign.Lhs[0].(*ast.Ident)
+		call, isCall := assign.Rhs[0].(*ast.CallExpr)
+		if !isIdent || !isCall || len(call.Args) != 1 {
+			return true
+		}
+		if name, ok := qualifiedName(call.Fun, pkg); !ok || name != "TablesWithPrefix" {
+			return true
+		}
+		prefix, ok := constString(call.Args[0], consts)
+		if !ok {
+			return true
+		}
+		with = maps.Clone(with)
+		for field, def := range tablesFields {
+			with[id.Name+"."+field] = prefix + def
+		}
+
+		return true
+	})
+
+	return with
+}
+
 // maxStorageSteps bounds how many assignments the reader follows from a storage to the
 // names it was built from.
 const maxStorageSteps = 8
@@ -995,6 +1087,14 @@ func foldString(expr ast.Expr, specs map[string]ast.Expr, visiting map[string]bo
 		return evalConst(e.Name, specs, visiting)
 	case *ast.ParenExpr:
 		return foldString(e.X, specs, visiting)
+	case *ast.SelectorExpr:
+		// A field of the tables a function read from the session library under a prefix
+		// (withPrefixedTables), held under its dotted name.
+		if x, ok := e.X.(*ast.Ident); ok {
+			return evalConst(x.Name+"."+e.Sel.Name, specs, visiting)
+		}
+
+		return "", false
 	case *ast.BinaryExpr:
 		if e.Op != token.ADD {
 			return "", false

@@ -66,7 +66,12 @@ const (
 	// role file that carries another name, refuses to open, so renaming the auth
 	// renames the directory, this constant and the role file's "auth" together.
 	Name = "staff"
-	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns.
+	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns
+	// (session.TablesWithPrefix): the sessions and users of the Auth session, the
+	// identities its directories verified, the pending sign-ins, the sign-in attempts, the
+	// sign-in methods and settings, the mail links, the tokens and device codes, the
+	// second factor's codes and remembered browsers, the auth events and the audit
+	// records, which schema/migrations creates.
 	TablePrefix = "Staff"
 	// Application is the application's name as the mail the auth sends says it: the
 	// subject and the first line of an invitation name it.
@@ -76,42 +81,6 @@ const (
 	// so two auths on one host never overwrite each other's token; the browser echoes it in
 	// the X-XSRF-TOKEN header, so the web app that binds to this auth names the same cookie.
 	XSRFCookie = Name + "-xsrf"
-	// TrustedDeviceCookie is the cookie a browser the person asked to be remembered after a
-	// sign-in code carries its token in; it carries the auth's name as XSRFCookie does.
-	TrustedDeviceCookie = Name + "-trusted"
-
-	// The auth's tables, which schema/migrations creates: the sessions and users of the
-	// Auth session (a person is one user whichever way they sign in; an identity the
-	// directory verifies links to its user through the identities table), the auth events
-	// each session records, the pending sign-ins that wait for a confirmation, the
-	// sign-in attempts the password method's attempt limiter counts per sign-in name, the
-	// sign-in methods (what an administrator chose for each: open to sign-up, or invite
-	// only, which a method with no row is), the sign-in settings (whether everyone is asked
-	// for a second factor, and how long a browser is remembered: with no row, required and
-	// 30 days), the audit records (the auth's audit log: one row for each act that changes
-	// an account, who holds what, or how people sign in), and the mail links: the
-	// invitations, address verifications and sign-ups the auth mails, each a single-use
-	// token its follower proves; the tokens: the bearer credentials of the machine outlets
-	// whose tokens this auth issues (the application tokens its people issue and the access
-	// and refresh tokens of the device grants they approve); the device codes: the device
-	// authorizations command-line clients wait on; and the second factor's tables: the
-	// sign-in codes mailed to people and the browsers they asked to be remembered. The names
-	// are spelled out in full so the tool's session-tables check, which reads the literals,
-	// finds their migrations.
-	sessionsTable       = "StaffSessions"
-	usersTable          = "StaffSessionUsers"
-	identitiesTable     = "StaffSessionIdentities"
-	eventsTable         = "StaffSessionAuthEvents"
-	pendingTable        = "StaffSessionPendingSignIns"
-	attemptsTable       = "StaffSessionSignInAttempts"
-	methodsTable        = "StaffSessionSignInMethods"
-	signInSettingsTable = "StaffSessionSignInSettings"
-	auditRecordsTable   = "StaffSessionAuditRecords"
-	mailLinksTable      = "StaffSessionMailLinks"
-	tokensTable         = "StaffSessionTokens"
-	deviceCodesTable    = "StaffSessionDeviceCodes"
-	factorCodesTable    = "StaffSessionFactorCodes"
-	trustedDevicesTable = "StaffSessionTrustedDevices"
 )
 
 // roleFile is the auth's default roles: the role file beside this package, embedded in the
@@ -217,7 +186,14 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	if settings.Mail == nil {
 		return nil, errors.New("staff.Settings.Mail is nil: the auth mails its invitations and address verifications and its sign-up links through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
 	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(auditRecordsTable))
+	// The auth's tables, named from its prefix: the Auth names its own from it
+	// (session.WithTablePrefix), and the auth events and the permission store's audit
+	// records take theirs from here.
+	tables, err := session.TablesWithPrefix(TablePrefix)
+	if err != nil {
+		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
+	}
+	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(tables.AuditRecords))
 	if err != nil {
 		return nil, errors.Wrap(err, "spannerstore.New()")
 	}
@@ -242,7 +218,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.Wrap(err, "access.Client.WaitReady()")
 	}
 
-	events, err := sessionstorage.NewAuthEventsTable(eventsTable)
+	events, err := sessionstorage.NewAuthEventsTable(tables.AuthEvents)
 	if err != nil {
 		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
 	}
@@ -259,20 +235,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		settings.CookieKey,
 		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
 		session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
-		session.WithSessionTableName(sessionsTable),
-		session.WithUserTableName(usersTable),
-		session.WithIdentitiesTableName(identitiesTable),
-		session.WithPendingSignInsTableName(pendingTable),
-		session.WithSignInAttemptsTableName(attemptsTable),
-		session.WithSignInMethodsTableName(methodsTable),
-		session.WithSignInSettingsTableName(signInSettingsTable),
-		session.WithAuditRecordsTableName(auditRecordsTable),
-		session.WithMailLinksTableName(mailLinksTable),
-		session.WithTokensTableName(tokensTable),
-		session.WithDeviceCodesTableName(deviceCodesTable),
-		session.WithFactorCodesTableName(factorCodesTable),
-		session.WithTrustedDevicesTableName(trustedDevicesTable),
-		session.WithTrustedDeviceCookieName(TrustedDeviceCookie),
+		session.WithTablePrefix(TablePrefix),
 		session.WithCookieName(Name),
 		session.WithXSRFCookieName(XSRFCookie),
 		session.WithSessionTimeout(settings.SessionTimeout),

@@ -381,11 +381,13 @@ func stringLiteral(value ast.Expr) (string, bool) {
 	return s, true
 }
 
-// The session library's cookie names when a construction leaves them unset.
+// The session library's cookie names when a construction leaves them unset: the trusted
+// device cookie is named after the session cookie (<name>-trusted), auth-trusted where
+// the session cookie is unnamed too.
 const (
-	defaultSessionCookie       = "auth"
-	defaultXSRFCookie          = "XSRF-TOKEN"
-	defaultTrustedDeviceCookie = "auth-trusted"
+	defaultSessionCookie      = "auth"
+	defaultXSRFCookie         = "XSRF-TOKEN"
+	trustedDeviceCookieSuffix = "-trusted"
 )
 
 // cookieCollisions finds two auth packages issuing the same cookie: the session cookie or
@@ -410,7 +412,7 @@ func cookieCollisions(auths []app.Auth) []string {
 			xsrf = defaultXSRFCookie
 		}
 		if trusted == "" {
-			trusted = defaultTrustedDeviceCookie
+			trusted = session + trustedDeviceCookieSuffix
 		}
 		for _, c := range []cookie{{"session", session}, {"xsrf", xsrf}, {"trusted", trusted}} {
 			if !slices.Contains(holders[c], pkg) {

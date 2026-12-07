@@ -399,10 +399,11 @@ var outletXSRF = map[string]string{
 }
 
 // outletTrusted names the cookie a remembered browser carries its trusted-device token
-// in, per session-serving outlet.
+// in, per session-serving outlet: the auth's session cookie's name followed by -trusted,
+// as the session library names it.
 var outletTrusted = map[string]string{
-	consoleAPI: staff.TrustedDeviceCookie,
-	portalAPI:  members.TrustedDeviceCookie,
+	consoleAPI: staff.Name + "-trusted",
+	portalAPI:  members.Name + "-trusted",
 }
 
 // browser is one browser's view of the served application on one session-serving

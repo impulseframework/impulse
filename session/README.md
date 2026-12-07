@@ -661,17 +661,18 @@ sso := azure.SignIn(auth, "entra", entraAccountRule, &azure.Config{ // *azure.Me
 })
 ```
 
-The cookies of a pending sign-in and of an opened invitation are named after the
-session cookie. The `Auth` above, whose session cookie is `partner_auth`, keeps a
-pending sign-in in `partner_auth-pending` and an opened invitation in
-`partner_auth-invitation`, as it keeps each registration's login state in
-`OIDC-partner_auth-<registration>`; an `Auth` that names no session cookie uses `auth`,
-`auth-pending` and `auth-invitation`. `WithPendingCookieName` and
-`WithInvitationCookieName` name the two outright. So two `Auth`s on one host that name
-their session cookies never replace each other's pending sign-in or opened invitation
-in a browser. The XSRF cookie (`XSRF-TOKEN`) and the trusted device cookie
-(`auth-trusted`) do not follow the session cookie's name, so two `Auth`s on one host
-name those as well (`WithXSRFCookieName`, `WithTrustedDeviceCookieName`).
+The cookies of a pending sign-in, of an opened invitation and of a remembered browser
+are named after the session cookie. The `Auth` above, whose session cookie is
+`partner_auth`, keeps a pending sign-in in `partner_auth-pending`, an opened invitation
+in `partner_auth-invitation` and the browsers it remembers in `partner_auth-trusted`, as
+it keeps each registration's login state in `OIDC-partner_auth-<registration>`; an
+`Auth` that names no session cookie uses `auth`, `auth-pending`, `auth-invitation` and
+`auth-trusted`. `WithPendingCookieName`, `WithInvitationCookieName` and
+`WithTrustedDeviceCookieName` name the three outright. So two `Auth`s on one host that
+name their session cookies never replace each other's pending sign-in, opened
+invitation or remembered browser in a browser. The XSRF cookie (`XSRF-TOKEN`) does not
+follow the session cookie's name, so two `Auth`s on one host name that as well
+(`WithXSRFCookieName`).
 
 ### The audit log
 
@@ -1555,7 +1556,8 @@ whatever a tenant says.
 2. **The browser is a trusted device.** A person who entered the code may ask for the
    browser to be remembered (`rememberDevice`): the Auth keeps a row in the trusted
    devices table with the hash of an opaque token, and the browser the encrypted
-   `auth-trusted` cookie with the token, for the days the sign-in settings say when the
+   `auth-trusted` cookie (`<name>-trusted` for an `Auth` whose session cookie is
+   `<name>`) with the token, for the days the sign-in settings say when the
    browser is remembered (`RememberBrowserDays`, 30 until an administrator changes it
    with `AuthAPI.SetRememberedBrowserDays` or on the Sign-in page). The period is read
    again at every sign-in: a browser stands in only while it is inside the end date

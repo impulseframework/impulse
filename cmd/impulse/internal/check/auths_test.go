@@ -912,6 +912,24 @@ func TestCookieCollisions(t *testing.T) {
 			},
 		},
 		{
+			name: "two auths naming their session cookies and leaving the trusted-device cookie to follow them",
+			auths: []app.Auth{
+				{File: "pkg/auth/staff/staff.go", CookieName: "staff", XSRFCookieName: "staff-xsrf"},
+				{File: "pkg/auth/members/members.go", CookieName: "members", XSRFCookieName: "members-xsrf"},
+			},
+		},
+		{
+			name: "two auths naming the same session cookie, the trusted-device cookie following it",
+			auths: []app.Auth{
+				{File: "pkg/auth/staff/staff.go", CookieName: "people", XSRFCookieName: "staff-xsrf"},
+				{File: "pkg/auth/members/members.go", CookieName: "people", XSRFCookieName: "members-xsrf"},
+			},
+			want: []string{
+				"pkg/auth/members, pkg/auth/staff: both remember a browser in the cookie people-trusted, so a browser one auth remembers after a sign-in code forgets the other's remembered browsers; name each auth's cookie (session.WithTrustedDeviceCookieName, the skeletons' <name>-trusted)",
+				"pkg/auth/members, pkg/auth/staff: both ride their sessions in the cookie people, so a login to one ends the other's session in the browser; name each auth's cookie (session.WithCookieName)",
+			},
+		},
+		{
 			name:  "a construction forwarding its options is not judged",
 			auths: []app.Auth{auth("pkg/auth/staff/staff.go", "", ""), {File: "pkg/auth/members/members.go", OptionsForwarded: true}},
 		},

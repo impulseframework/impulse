@@ -88,18 +88,21 @@ const (
 	// role file that carries another name, refuses to open, so renaming the auth
 	// renames the directory, this constant and the role file's "auth" together.
 	Name = "crew"
-	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns.
+	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns
+	// (session.TablesWithPrefix), which schema/migrations creates: the sessions and users
+	// of the Auth session, the identity links of its Google sign-ins, the auth events each
+	// session records, the pending sign-ins that wait for a confirmation or an MFA step,
+	// the impersonation record the library joins into every session read, so a view-as
+	// or act-as-role session carries who established it, the sign-in attempts the
+	// password method's attempt limiter counts per sign-in name, the mail links, the audit
+	// records, the second factor's codes and remembered browsers, and the bearer tokens
+	// and device authorizations of the droids' outlet.
 	TablePrefix = "Crew"
 
 	// XSRFCookie is the cookie the auth issues its XSRF token in. It carries the auth's name
 	// so two auths on one host never overwrite each other's token; the browser echoes it in
 	// the X-XSRF-TOKEN header, so the web app that binds to this auth names the same cookie.
 	XSRFCookie = Name + "-xsrf"
-	// TrustedDeviceCookie is the cookie a browser a crew member asked to be remembered
-	// after the sign-in code holds its token in, for the trusted-device period; it
-	// carries the auth's name for the same reason, since the members' cookie lives on
-	// the same host.
-	TrustedDeviceCookie = Name + "-trusted"
 
 	// GoogleRegistration is the name the Google method is registered under on the Auth:
 	// the segment of its login and callback routes (user/google/login) and, in
@@ -115,39 +118,6 @@ const (
 	// in as it with its roles; the connection every persona identity's link carries; and
 	// in development the registration whose simulated person APP_PERSONA_USERNAME names.
 	PersonaRegistration = "persona"
-
-	// The auth's tables, which schema/migrations creates: the sessions and users of the
-	// Auth session, the identity links of its Google sign-ins, the auth events each
-	// session records, the pending sign-ins that wait for a confirmation or an MFA step,
-	// and the impersonation record the library joins into every session read, so a
-	// view-as or act-as-role session carries who established it, the sign-in attempts
-	// the password method's attempt limiter counts per sign-in name, the mail links
-	// (the invitations, verifications and sign-ups the auth mails, each a single-use
-	// token), the audit records (the auth's audit log: one row for each act that changes
-	// an account, who holds what, or how people sign in), and the second factor's: the
-	// sign-in codes mailed for a pending sign-in and the browsers people asked to be
-	// remembered. The names are spelled out in full (not TablePrefix + "SessionUsers") so
-	// the tool's session-tables check, which reads the literals, finds their migrations.
-	sessionsTable       = "CrewSessions"
-	usersTable          = "CrewSessionUsers"
-	identitiesTable     = "CrewSessionIdentities"
-	eventsTable         = "CrewSessionAuthEvents"
-	pendingTable        = "CrewSessionPendingSignIns"
-	attemptsTable       = "CrewSessionSignInAttempts"
-	methodsTable        = "CrewSessionSignInMethods"
-	signInSettingsTable = "CrewSessionSignInSettings"
-	auditRecordsTable   = "CrewSessionAuditRecords"
-	mailLinksTable      = "CrewSessionMailLinks"
-	factorCodesTable    = "CrewSessionFactorCodes"
-	trustedDevicesTable = "CrewSessionTrustedDevices"
-	// The bearer tokens the auth issues for its machine outlet and the device
-	// authorizations command-line clients start, which the token page and the device
-	// flow keep.
-	tokensTable      = "CrewSessionTokens"
-	deviceCodesTable = "CrewSessionDeviceCodes"
-	// The records of the sessions held as someone else, which the watch desk lists
-	// through the auth's generated resource.
-	impersonationsTable = "CrewSessionImpersonations"
 
 	// DroidsOutlet is the machine outlet the auth issues tokens for: the droids'
 	// telemetry channel (/droids), which the generator program declares Tokens of this
@@ -406,7 +376,14 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	if err := settings.required(); err != nil {
 		return nil, err
 	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(auditRecordsTable))
+	// The auth's tables, named from its prefix: the Auth names its own from it
+	// (session.WithTablePrefix), and the impersonation record, the auth events and the
+	// permission store's audit records take theirs from here.
+	tables, err := session.TablesWithPrefix(TablePrefix)
+	if err != nil {
+		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
+	}
+	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(tables.AuditRecords))
 	if err != nil {
 		return nil, errors.Wrap(err, "spannerstore.New()")
 	}
@@ -440,11 +417,11 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// The impersonation record rides beside the sessions, so StartImpersonatedSession
 	// can mint view-as and act-as-role sessions, and the auth events table records how
 	// each session was authenticated.
-	impersonation, err := sessionstorage.NewImpersonationTable(impersonationsTable)
+	impersonation, err := sessionstorage.NewImpersonationTable(tables.Impersonations)
 	if err != nil {
 		return nil, errors.Wrap(err, "sessionstorage.NewImpersonationTable()")
 	}
-	events, err := sessionstorage.NewAuthEventsTable(eventsTable)
+	events, err := sessionstorage.NewAuthEventsTable(tables.AuthEvents)
 	if err != nil {
 		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
 	}
@@ -467,20 +444,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		settings.CookieKey,
 		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
 		session.MailSettings{Sender: settings.Mail.Sender, Application: Application, LoginURL: settings.Mail.LoginURL},
-		session.WithSessionTableName(sessionsTable),
-		session.WithUserTableName(usersTable),
-		session.WithIdentitiesTableName(identitiesTable),
-		session.WithPendingSignInsTableName(pendingTable),
-		session.WithSignInAttemptsTableName(attemptsTable),
-		session.WithSignInMethodsTableName(methodsTable),
-		session.WithSignInSettingsTableName(signInSettingsTable),
-		session.WithAuditRecordsTableName(auditRecordsTable),
-		session.WithMailLinksTableName(mailLinksTable),
-		session.WithTokensTableName(tokensTable),
-		session.WithDeviceCodesTableName(deviceCodesTable),
-		session.WithFactorCodesTableName(factorCodesTable),
-		session.WithTrustedDevicesTableName(trustedDevicesTable),
-		session.WithTrustedDeviceCookieName(TrustedDeviceCookie),
+		session.WithTablePrefix(TablePrefix),
 		session.WithCookieName(Name),
 		session.WithXSRFCookieName(XSRFCookie),
 		session.WithSessionTimeout(settings.SessionTimeout),

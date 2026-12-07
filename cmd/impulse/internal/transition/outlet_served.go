@@ -472,8 +472,8 @@ func parameterOfType(rel string, src []byte, funcName, typeName string) (string,
 // statement. A file that has lost one is left there, and the brief says what to write.
 var (
 	// tableNamesEndRE ends at the last of the names the auth file's const block gives
-	// the Auth: the trusted devices' table, and the machine outlets declared after it.
-	tableNamesEndRE = regexp.MustCompile(`(?m)^\ttrustedDevicesTable\s*=\s*"[^"\n]*"\n(?:\n(?:\t//.*\n)*\t\w+Outlet\s*=\s*"[^"\n]*"\n)*`)
+	// the Auth: its XSRF cookie, and the machine outlets declared after it.
+	tableNamesEndRE = regexp.MustCompile(`(?m)^\tXSRFCookie\s*=\s*Name \+ "-xsrf"\n(?:\n(?:\t//.*\n)*\t\w+Outlet\s*=\s*"[^"\n]*"\n)*`)
 	// mailLoginFieldRE matches the setting the device page is declared after.
 	mailLoginFieldRE = regexp.MustCompile(`(?m)^\tMailLoginURL\s+string\n`)
 	// devicePageFieldRE matches the device page among the settings.
@@ -611,7 +611,7 @@ func (o Outlet) declareOnAuth(e *sourceEdit) error {
 	pascal := o.pascal()
 	if !regexp.MustCompile(`(?m)^\t?(?:const )?` + pascal + `Outlet\s*=`).Match(e.src) {
 		out, err := insertAfter(e.rel, e.src, tableNamesEndRE, 0, fmt.Sprintf(outletNameText, pascal, o.Name))
-		if err := e.gain(out, err, "names the outlet ("+pascal+"Outlet)", fmt.Sprintf("the const block does not end with the Auth's table names as the tool writes them, so the outlet's name is not declared; declare %sOutlet = %q", pascal, o.Name)); err != nil {
+		if err := e.gain(out, err, "names the outlet ("+pascal+"Outlet)", fmt.Sprintf("the const block does not end with the Auth's XSRF cookie as the tool writes it, so the outlet's name is not declared; declare %sOutlet = %q", pascal, o.Name)); err != nil {
 			return err
 		}
 	}

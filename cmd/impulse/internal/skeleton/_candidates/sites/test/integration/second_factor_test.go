@@ -87,7 +87,7 @@ func (b *browser) trustedCookie() *http.Cookie {
 		b.t.Fatal(err)
 	}
 	for _, cookie := range b.client.Jar.Cookies(req.URL) {
-		if cookie.Name == staff.TrustedDeviceCookie {
+		if cookie.Name == staff.Name+"-trusted" {
 			return cookie
 		}
 	}

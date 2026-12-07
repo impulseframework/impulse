@@ -30,12 +30,13 @@ type CookieOption = sessioncore.CookieOption
 
 // WithCookieName sets the cookie name for the session cookie. (default: "auth")
 //
-// An Auth names three kinds of cookie after its session cookie: each sign-in
+// An Auth names four kinds of cookie after its session cookie: each sign-in
 // registration's state cookie (OIDC-<name>-<registration>), the pending cookie
-// (<name>-pending) and the invitation cookie (<name>-invitation), the last two unless
-// WithPendingCookieName or WithInvitationCookieName names them. Its XSRF cookie and its
-// trusted device cookie do not follow the session cookie's name, so two Auths on one
-// host each set WithCookieName, WithXSRFCookieName and WithTrustedDeviceCookieName.
+// (<name>-pending), the invitation cookie (<name>-invitation) and the trusted device
+// cookie (<name>-trusted), the last three unless WithPendingCookieName,
+// WithInvitationCookieName or WithTrustedDeviceCookieName names them. Its XSRF cookie
+// does not follow the session cookie's name, so two Auths on one host each set
+// WithCookieName and WithXSRFCookieName.
 func WithCookieName(name string) CookieOption {
 	return CookieOption(cookie.WithCookieName(name))
 }

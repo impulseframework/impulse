@@ -68,48 +68,26 @@ const (
 	// role file that carries another name, refuses to open, so renaming the auth
 	// renames the directory, this constant and the role file's "auth" together.
 	Name = "members"
-	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns.
+	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns
+	// (session.TablesWithPrefix), which schema/migrations creates: the sessions and users
+	// of the Auth session (a user keyed by the directory's immutable subject through the
+	// identities table, so a renamed account stays the same person), the auth events each
+	// session records, the pending sign-ins that wait for a confirmation or an MFA step,
+	// the sign-in attempts the library counts per name (the mail it sends is counted there
+	// too, under the address), the mail links, the audit records, and the second factor's
+	// codes and remembered browsers.
 	TablePrefix = "Members"
 
 	// XSRFCookie is the cookie the auth issues its XSRF token in. It carries the auth's name
 	// so two auths on one host never overwrite each other's token; the browser echoes it in
 	// the X-XSRF-TOKEN header, so the web app that binds to this auth names the same cookie.
 	XSRFCookie = Name + "-xsrf"
-	// TrustedDeviceCookie is the cookie a browser a member asked to be remembered after
-	// the sign-in code holds its token in; it carries the auth's name, since the crew's
-	// cookie lives on the same host.
-	TrustedDeviceCookie = Name + "-trusted"
 
 	// DirectoryRegistration is the name the directory is registered under on the Auth:
 	// the segment of its login and callback routes (user/directory/login). In
 	// development the simulated person is the shared APP_USERNAME, since the
 	// registration sets no pair of its own.
 	DirectoryRegistration = "directory"
-
-	// The auth's tables, which schema/migrations creates: the sessions and users of the
-	// Auth session (a user keyed by the directory's immutable subject through the
-	// identities table, so a renamed account stays the same person), the auth events
-	// each session records, the pending sign-ins that wait for a confirmation or an
-	// MFA step, the sign-in attempts the library counts per name (the mail it sends is
-	// counted there too, under the address), the mail links (the invitations and
-	// address verifications the auth mails, each a single-use token), the audit records
-	// (the auth's audit log: one row for each act that changes an account, who holds
-	// what, or how people sign in), and the second factor's: the sign-in codes mailed for
-	// a pending sign-in and the browsers people asked to be remembered. The names are
-	// spelled out in full so the tool's session-tables check, which reads the literals,
-	// finds their migrations.
-	sessionsTable       = "MembersSessions"
-	usersTable          = "MembersSessionUsers"
-	identitiesTable     = "MembersSessionIdentities"
-	eventsTable         = "MembersSessionAuthEvents"
-	pendingTable        = "MembersSessionPendingSignIns"
-	attemptsTable       = "MembersSessionSignInAttempts"
-	methodsTable        = "MembersSessionSignInMethods"
-	signInSettingsTable = "MembersSessionSignInSettings"
-	auditRecordsTable   = "MembersSessionAuditRecords"
-	mailLinksTable      = "MembersSessionMailLinks"
-	factorCodesTable    = "MembersSessionFactorCodes"
-	trustedDevicesTable = "MembersSessionTrustedDevices"
 
 	// Application is the portal's name as the mail the auth sends says it: the name the
 	// portal's brand declares (web/portal/brand.json), which impulse brand writes here.
@@ -208,7 +186,14 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	if settings.Mail.Sender == nil {
 		return nil, errors.New("members.Settings.Mail.Sender is required: the auth mails its invitations and address verifications through it (the configuration's driver, or mail.Log in development)")
 	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(auditRecordsTable))
+	// The auth's tables, named from its prefix: the Auth names its own from it
+	// (session.WithTablePrefix), and the auth events and the permission store's audit
+	// records take theirs from here.
+	tables, err := session.TablesWithPrefix(TablePrefix)
+	if err != nil {
+		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
+	}
+	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(tables.AuditRecords))
 	if err != nil {
 		return nil, errors.Wrap(err, "spannerstore.New()")
 	}
@@ -230,7 +215,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.Wrap(err, "access.Client.WaitReady()")
 	}
 
-	events, err := sessionstorage.NewAuthEventsTable(eventsTable)
+	events, err := sessionstorage.NewAuthEventsTable(tables.AuthEvents)
 	if err != nil {
 		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
 	}
@@ -248,18 +233,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		settings.CookieKey,
 		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
 		session.MailSettings{Sender: settings.Mail.Sender, Application: Application, LoginURL: settings.Mail.LoginURL},
-		session.WithSessionTableName(sessionsTable),
-		session.WithUserTableName(usersTable),
-		session.WithIdentitiesTableName(identitiesTable),
-		session.WithPendingSignInsTableName(pendingTable),
-		session.WithSignInAttemptsTableName(attemptsTable),
-		session.WithSignInMethodsTableName(methodsTable),
-		session.WithSignInSettingsTableName(signInSettingsTable),
-		session.WithAuditRecordsTableName(auditRecordsTable),
-		session.WithMailLinksTableName(mailLinksTable),
-		session.WithFactorCodesTableName(factorCodesTable),
-		session.WithTrustedDevicesTableName(trustedDevicesTable),
-		session.WithTrustedDeviceCookieName(TrustedDeviceCookie),
+		session.WithTablePrefix(TablePrefix),
 		session.WithCookieName(Name),
 		session.WithXSRFCookieName(XSRFCookie),
 		session.WithSessionTimeout(settings.SessionTimeout),
