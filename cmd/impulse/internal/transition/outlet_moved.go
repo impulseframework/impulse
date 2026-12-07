@@ -234,7 +234,7 @@ func (mv *consoleMove) report(a *app.App, ch *Change) error {
 		count += len(m.lines)
 	}
 	ch.didf("the console's API was under /%s and is under /%s, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: %s", mv.oldPrefix, mv.prefix, strings.Join(lines, "; "))
-	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%d line(s) that named /%s were rewritten as text to name /%s; read them (git diff --staged): %s", count, mv.oldPrefix, mv.prefix, strings.Join(files, "; ")))
+	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%d line(s) that named /%s were rewritten as text to name /%s; read them (git show): %s", count, mv.oldPrefix, mv.prefix, strings.Join(files, "; ")))
 
 	return nil
 }

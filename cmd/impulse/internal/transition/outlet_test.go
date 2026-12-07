@@ -608,7 +608,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 	// still carries its titles, and the lines that named the old prefix, rewritten as text.
 	moveToRead := []string{
 		"web/portal is a copy of the console browser project: its titles still say console",
-		"5 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md; test/integration/login_test.go",
+		"5 line(s) that named /api were rewritten as text to name /console/api; read them (git show): Procfile; README.md; test/integration/login_test.go",
 	}
 	// What the fixture leaves for the agent: a login page named outside the settings of
 	// the console's auth, which the command does not read, and an App that is not the

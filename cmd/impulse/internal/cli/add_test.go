@@ -80,13 +80,13 @@ func Test_writeTransitionReport(t *testing.T) {
 		warned  = check.Result{Name: "brand", Status: check.Warn, Summary: "the default palette", Details: []string{"web/console: logo.png"}}
 		failed  = check.Result{Name: "feature-flags", Status: check.Fail, Summary: "1 feature flag problem(s)", Details: []string{"pkg/resources/features.go:13: Reports"}}
 		start   = &startingPoint{shape: *methodsShape(t, "open-sign-up"), says: []string{"The google method admits any Google account."}}
-		blind   = []*transition_.Change{{Did: []string{"copied the console browser project to web/portal"}, ToRead: []string{"web/portal is a copy of the console browser project: its titles still say console", "2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md"}}}
+		blind   = []*transition_.Change{{Did: []string{"copied the console browser project to web/portal"}, ToRead: []string{"web/portal is a copy of the console browser project: its titles still say console", "2 line(s) that named /api were rewritten as text to name /console/api; read them (git show): Procfile; README.md"}}}
 	)
 	const (
 		warnLines  = "WARN  brand  the default palette\n      web/console: logo.png\n"
 		startLines = "Starting point: 4 Open sign-up.\n  - The google method admits any Google account.\n"
 		wired      = "The check is clean: the option is wired.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n"
-		toRead     = "To read:\n  - web/portal is a copy of the console browser project: its titles still say console\n  - 2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md\n"
+		toRead     = "To read:\n  - web/portal is a copy of the console browser project: its titles still say console\n  - 2 line(s) that named /api were rewritten as text to name /console/api; read them (git show): Procfile; README.md\n"
 	)
 	tests := []struct {
 		name     string
