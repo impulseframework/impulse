@@ -20,6 +20,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/htmledit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
@@ -469,7 +470,7 @@ func moveRewrites(oldPrefix, oldMount, newPrefix, newMount string) []rewrite {
 	rewrites := []rewrite{
 		{"'/" + oldPrefix + "/'", "'/" + newPrefix + "/'"},
 		{"'/" + oldPrefix + "'", "'/" + newPrefix + "'"},
-		{`<base href="` + oldBase + `" />`, `<base href="` + newBase + `" />`},
+		baseElementRewrite(oldMount, newMount),
 		manifestIDRewrite(oldMount, newMount),
 		{"baseUrl: '" + oldBase + "'", "baseUrl: '" + newBase + "'"},
 	}
@@ -481,6 +482,45 @@ func moveRewrites(oldPrefix, oldMount, newPrefix, newMount string) []rewrite {
 }
 
 type rewrite struct{ old, new string }
+
+// baseElementRewrite is the rewrite of moveRewrites that moves a page's base element, which a
+// project moved in place has made on the page's own reader (moveBaseElement).
+func baseElementRewrite(oldMount, newMount string) rewrite {
+	return rewrite{`<base href="` + basePath(oldMount) + `" />`, `<base href="` + basePath(newMount) + `" />`}
+}
+
+// indexFile is a browser project's entry page, from the project's root.
+const indexFile = "src/index.html"
+
+// moveBaseElement sets the href of the page's first base element at the old mount's base
+// path to the new mount's, however the element is written. It reports whether it did; a
+// page without one is left as it is.
+func moveBaseElement(a *app.App, rel, oldMount, newMount string) (bool, error) {
+	data, mode, err := readFile(a, rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	doc := htmledit.Parse(data)
+	for _, t := range doc.Tokens() {
+		if (t.Kind != htmledit.Start && t.Kind != htmledit.SelfClosing) || t.Name != "base" {
+			continue
+		}
+		i := slices.IndexFunc(t.Attrs, func(attr htmledit.Attr) bool { return attr.Name == "href" && attr.Value == basePath(oldMount) })
+		if i < 0 {
+			continue
+		}
+		if err := os.WriteFile(a.Abs(rel), doc.Apply(htmledit.SetAttr(t, &t.Attrs[i], basePath(newMount))), mode); err != nil {
+			return false, errors.Wrap(err, "os.WriteFile()")
+		}
+
+		return true, nil
+	}
+
+	return false, nil
+}
 
 // manifestIDRewrite is the rewrite of moveRewrites that moves a web app manifest's id, which
 // a project moved in place has made on the manifest's own reader (moveManifest).
@@ -947,15 +987,23 @@ func (o Outlet) mountProject(a *app.App, webDir string, project *app.AngularProj
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	dir := a.Abs(path.Join(webDir, project.Root))
-	manifest := manifestIDRewrite("/", mount)
-	inPlace := slices.DeleteFunc(moveRewrites(oldPrefix, "/", prefix, mount), func(r rewrite) bool { return r == manifest })
+	manifest, base := manifestIDRewrite("/", mount), baseElementRewrite("/", mount)
+	inPlace := slices.DeleteFunc(moveRewrites(oldPrefix, "/", prefix, mount), func(r rewrite) bool { return r == manifest || r == base })
 	if err := copyProject(dir, dir, inPlace); err != nil {
 		return err
 	}
 	if err := moveManifest(a, path.Join(webDir, project.Root, manifestFile), "/", mount); err != nil {
 		return err
 	}
-	ch.didf("%s/%s: the %s project serves under %s/ with its API at /%s (angular.json baseHref and servePath, the proxy, the environments, the base element)", webDir, project.Root, project.Name, mount, prefix)
+	moved, err := moveBaseElement(a, path.Join(webDir, project.Root, indexFile), "/", mount)
+	if err != nil {
+		return err
+	}
+	places := "angular.json baseHref and servePath, the proxy, the environments"
+	if moved {
+		places += ", the base element"
+	}
+	ch.didf("%s/%s: the %s project serves under %s/ with its API at /%s (%s)", webDir, project.Root, project.Name, mount, prefix, places)
 
 	return nil
 }

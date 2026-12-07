@@ -9,11 +9,13 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/htmledit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 )
 
@@ -309,26 +311,24 @@ func setManifest(text string, d *Declaration) (written string, notes []string) {
 	return string(out), notes
 }
 
-// The places of an entry document the brand is written in: the title, the theme-color
-// meta, and the icon links, each a line of its own.
-var (
-	titleSlot      = regexp.MustCompile(`(<title>)[^<]*(</title>)`)
-	themeColorSlot = regexp.MustCompile(`(<meta\s+name="theme-color"\s+content=")[^"]*(")`)
-	iconLinkLine   = regexp.MustCompile(`(?m)^([ \t]*)<link\s+rel="icon"[^>]*>[ \t]*\n`)
-)
-
 // setIndex writes the brand into an entry document: the name as the title, the primary
 // color as the theme-color, and the icon links for the favicons the command wrote, the
 // PNG first and the SVG after it where the brand has one, since a browser that reads
-// both takes the last it can draw.
+// both takes the last it can draw. Each place is found among the page's tags, however
+// their attributes are ordered: the first title outside a comment, the first meta named
+// theme-color with a content, and every icon link that stands alone on its line, which goes
+// with its line, the brand's links written where the first stood.
 func setIndex(text string, d *Declaration, svg bool) (written string, notes []string) {
-	if titleSlot.MatchString(text) {
-		text = replaceFirst(titleSlot, text, "${1}"+dollars(html.EscapeString(d.Name))+"${2}")
+	doc := htmledit.Parse([]byte(text))
+	tokens := doc.Tokens()
+	var edits []htmledit.Edit
+	if start, end := titleTags(tokens); end != nil {
+		edits = append(edits, htmledit.SetText(start, end, html.EscapeString(d.Name)))
 	} else {
 		notes = append(notes, fmt.Sprintf("it has no <title> to write the name in; add <title>%s</title> to its head", html.EscapeString(d.Name)))
 	}
-	if themeColorSlot.MatchString(text) {
-		text = replaceFirst(themeColorSlot, text, "${1}"+d.PrimaryColor+"${2}")
+	if meta, content := themeColor(tokens); content != nil {
+		edits = append(edits, htmledit.SetAttr(meta, content, d.PrimaryColor))
 	} else {
 		notes = append(notes, fmt.Sprintf("it has no theme-color to write the primary color in; add <meta name=\"theme-color\" content=%q /> to its head", d.PrimaryColor))
 	}
@@ -337,27 +337,87 @@ func setIndex(text string, d *Declaration, svg bool) (written string, notes []st
 	if svg {
 		links = append(links, fmt.Sprintf(`<link rel="icon" type="image/svg+xml" href="%s" />`, faviconSVG))
 	}
-	lines := iconLinkLine.FindAllStringSubmatchIndex(text, -1)
-	if lines == nil {
-		return text, append(notes, "it links no icon (no <link rel=\"icon\"> on a line of its own); add to its head: "+strings.Join(links, " "))
-	}
-	indent := text[lines[0][2]:lines[0][3]]
-	var block strings.Builder
-	for _, link := range links {
-		block.WriteString(indent + link + "\n")
-	}
-	var b strings.Builder
-	last := 0
-	for i, line := range lines {
-		b.WriteString(text[last:line[0]])
-		if i == 0 {
-			b.WriteString(block.String())
+	first := true
+	for _, t := range tokens {
+		if (t.Kind != htmledit.Start && t.Kind != htmledit.SelfClosing) || t.Name != "link" || attrValue(t, "rel") != "icon" {
+			continue
 		}
-		last = line[1]
+		from, to, indent, alone := ownLine(text, t)
+		if !alone {
+			continue
+		}
+		block := ""
+		if first {
+			var b strings.Builder
+			for _, link := range links {
+				b.WriteString(indent + link + "\n")
+			}
+			block, first = b.String(), false
+		}
+		edits = append(edits, htmledit.Edit{Start: from, End: to, Text: block})
 	}
-	b.WriteString(text[last:])
+	if first {
+		notes = append(notes, "it links no icon (no <link rel=\"icon\"> on a line of its own); add to its head: "+strings.Join(links, " "))
+	}
 
-	return b.String(), notes
+	return string(doc.Apply(edits...)), notes
+}
+
+// titleTags are the page's first title start tag outside a comment and the end tag after
+// it, nil where the page has none.
+func titleTags(tokens []*htmledit.Token) (start, end *htmledit.Token) {
+	for i, t := range tokens {
+		if t.Kind != htmledit.Start || t.Name != "title" {
+			continue
+		}
+		for _, after := range tokens[i+1:] {
+			if after.Kind == htmledit.End && after.Name == "title" {
+				return t, after
+			}
+		}
+
+		return nil, nil
+	}
+
+	return nil, nil
+}
+
+// themeColor is the page's first meta named theme-color that has a content, and that
+// content, whichever attribute is written first; nil where the page has none.
+func themeColor(tokens []*htmledit.Token) (*htmledit.Token, *htmledit.Attr) {
+	for _, t := range tokens {
+		if (t.Kind != htmledit.Start && t.Kind != htmledit.SelfClosing) || t.Name != "meta" || attrValue(t, "name") != "theme-color" {
+			continue
+		}
+		if i := slices.IndexFunc(t.Attrs, func(a htmledit.Attr) bool { return a.Name == "content" && a.HasValue }); i >= 0 {
+			return t, &t.Attrs[i]
+		}
+	}
+
+	return nil, nil
+}
+
+// attrValue is the value of the tag's attribute of the name, "" where it has none.
+func attrValue(t *htmledit.Token, name string) string {
+	if i := slices.IndexFunc(t.Attrs, func(a htmledit.Attr) bool { return a.Name == name }); i >= 0 {
+		return t.Attrs[i].Value
+	}
+
+	return ""
+}
+
+// ownLine reads the line a tag stands on: from the line's start to the start of the next
+// line, the blanks before the tag, and whether nothing but blanks stands beside it there.
+func ownLine(text string, t *htmledit.Token) (from, to int, indent string, alone bool) {
+	from = strings.LastIndexByte(text[:t.Start], '\n') + 1
+	indent = text[from:t.Start]
+	rest := text[t.End:]
+	next := strings.IndexByte(rest, '\n')
+	if next < 0 || strings.Trim(indent, " \t") != "" || strings.Trim(rest[:next], " \t") != "" {
+		return 0, 0, "", false
+	}
+
+	return from, t.End + next + 1, indent, true
 }
 
 // replaceFirst replaces the first match of the expression with the template.

@@ -12,6 +12,7 @@ import (
 	"github.com/ettle/strcase"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/htmledit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 	"github.com/impulseframework/impulse/internal/words"
@@ -989,12 +990,8 @@ func (tn Tenancy) editRoutes(a *app.App, source, auth string, ch *Change) error 
 // loginPageFile is the application's sign-in page, where the skeletons render it.
 const loginPageFile = "app/components/login/login.component.html"
 
-// The library's sign-in component on a sign-in page, and the page it is handed as where a
-// sign-in lands.
-var (
-	loginMethodsRE = regexp.MustCompile(`<impulse-login-methods\b[^>]*>`)
-	loginHomeRE    = regexp.MustCompile(`\s\[?home\]?="([^"]*)"`)
-)
+// loginMethodsTag is the library's sign-in component on a sign-in page.
+const loginMethodsTag = "impulse-login-methods"
 
 // rootLanding is what a sign-in page is told to do where add tenancy leaves it as it is.
 const rootLanding = `have a sign-in arrive at the root (home="/" on impulse-login-methods), where the home guard sends the person to the place they last worked in`
@@ -1004,7 +1001,7 @@ const rootLanding = `have a sign-in arrive at the root (home="/" on impulse-logi
 // tenants the dashboard at the root is a page of the place outside every tenant, so
 // everyone who holds something there would land on it, wherever they last worked; at the
 // root the home guard the routes put there sends each person to the place they last
-// worked in. The component is written as the reference's page has it. A page that
+// worked in. The component's landing is set to the root, as the reference's page has it. A page that
 // arrives at the root already is left without a word; one that names another landing, or
 // draws no sign-in component, is left and told what to change.
 func (tn Tenancy) editSignIn(a *app.App, source string, ch *Change) error {
@@ -1020,27 +1017,24 @@ func (tn Tenancy) editSignIn(a *app.App, source string, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	reference, err := signInComponent(TenancyReferenceCandidate)
-	if err != nil {
-		return err
-	}
-	text := string(data)
-	component := loginMethodsRE.FindString(text)
-	if component == "" {
+	doc := htmledit.Parse(data)
+	component := loginMethods(doc)
+	if component == nil {
 		ch.skipf("%s draws no impulse-login-methods, so it was left as it is: %s", rel, rootLanding)
 
 		return nil
 	}
-	home := loginHomeRE.FindStringSubmatch(component)
-	if len(home) < 2 || home[1] == "/" {
+	i := slices.IndexFunc(component.Attrs, func(attr htmledit.Attr) bool { return attr.Name == "home" || attr.Name == "[home]" })
+	if i < 0 || component.Attrs[i].Value == "/" {
 		return nil
 	}
-	if component != rendered {
-		ch.skipf("%s hands the sign-in component another landing than the skeleton rendered (%s), so it was left as it is: %s", rel, strings.TrimSpace(home[0]), rootLanding)
+	home := &component.Attrs[i]
+	if component.Raw() != rendered {
+		ch.skipf("%s hands the sign-in component another landing than the skeleton rendered (%s), so it was left as it is: %s", rel, home.Name+`="`+home.Value+`"`, rootLanding)
 
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(strings.Replace(text, component, reference, 1)), mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), doc.Apply(htmledit.SetAttr(component, home, "/")), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: a sign-in arrives at the root (home=\"/\"), where the home guard sends the person to the place they last worked in; the dashboard it named is now a page of the place outside every %s", rel, tn.oneLower())
@@ -1054,10 +1048,21 @@ func signInComponent(candidate string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	component := loginMethodsRE.FindString(page)
-	if component == "" {
+	component := loginMethods(htmledit.Parse([]byte(page)))
+	if component == nil {
 		return "", errors.Newf("the %s skeleton's sign-in page (%s) draws no impulse-login-methods", candidate, loginPageFile)
 	}
 
-	return component, nil
+	return component.Raw(), nil
+}
+
+// loginMethods is a page's first impulse-login-methods start tag, nil where it draws none.
+func loginMethods(doc *htmledit.Doc) *htmledit.Token {
+	for _, t := range doc.Tokens() {
+		if (t.Kind == htmledit.Start || t.Kind == htmledit.SelfClosing) && t.Name == loginMethodsTag {
+			return t
+		}
+	}
+
+	return nil
 }

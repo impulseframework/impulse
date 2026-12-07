@@ -46,6 +46,12 @@ func TestEdits(t *testing.T) {
 			want: "<head>\n  <title>Joe&#39;s &#34;Harbor&#34;</title>\n  <meta name=\"theme-color\" content=\"#b3261e\" />\n  <link rel=\"icon\" type=\"image/png\" sizes=\"96x96\" href=\"favicon.png\" />\n  <link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\" />\n  <link rel=\"manifest\" href=\"manifest.webmanifest\" />\n</head>\n",
 		},
 		{
+			name: "an entry document: a title in a comment is left, and the theme color and an icon link are found whichever attribute comes first",
+			edit: func(text string) (string, []string) { return setIndex(text, d, false) },
+			text: "<head>\n  <!-- <title>Old</title> -->\n  <title>Solo</title>\n  <meta content=\"#005cbb\" name=\"theme-color\" />\n  <link type=\"image/x-icon\" rel=\"icon\" href=\"favicon.ico\" />\n</head>\n",
+			want: "<head>\n  <!-- <title>Old</title> -->\n  <title>Joe&#39;s &#34;Harbor&#34;</title>\n  <meta content=\"#b3261e\" name=\"theme-color\" />\n  <link rel=\"icon\" type=\"image/png\" sizes=\"96x96\" href=\"favicon.png\" />\n</head>\n",
+		},
+		{
 			name: "an entry document with none of the places is told each",
 			edit: func(text string) (string, []string) { return setIndex(text, d, false) },
 			text: "<head>\n</head>\n",
