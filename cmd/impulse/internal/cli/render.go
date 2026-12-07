@@ -16,7 +16,6 @@ import (
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
-	"github.com/impulseframework/impulse/cmd/impulse/internal/ledger"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 	transition_ "github.com/impulseframework/impulse/cmd/impulse/internal/transition"
@@ -93,7 +92,7 @@ serves, renders only this way. The replace line is not for committing.`,
 				return err
 			}
 			report := renderReport{
-				candidate: args[0], dir: args[1], modulePath: modulePath, name: appName, devRoot: devRoot, pin: pins.resolved(),
+				candidate: args[0], dir: args[1], modulePath: modulePath, devRoot: devRoot,
 				rendered: got, port: port, emulator: emulator, firestore: firestore, web: web,
 				styled: isTerminal(cmd.OutOrStdout()),
 			}
@@ -166,25 +165,21 @@ func templatePorts(dir string) (port, emulator, firestore string) {
 }
 
 // renderReport is what the render command and impulse new tell the user: what was made
-// in a few lines, what impulse new composed on top of it, and then the numbered steps to a
-// running application. The steps are the part a reader acts on, so they carry the emphasis
-// when the output is a terminal, and they are the last thing written. Every line either
-// command prints after its flags are settled is written by the four methods below
-// (writeMade, writeComposing, writeComposed, writeSteps), so the form of the output lives
-// here and its test is TestRenderReport.
+// in one line, what of impulse new's composed options needs the developer, and then the
+// numbered steps to a running application. The steps are the part a reader acts on, so
+// they carry the emphasis when the output is a terminal, and they are the last thing
+// written. Every line either command prints after its flags are settled is written by the
+// three methods below (writeMade, writeComposed, writeSteps), so the form of the output
+// lives here and its test is TestRenderReport.
 type renderReport struct {
-	// headline replaces the "Rendered ..." line when set (impulse new); gitNote reports
-	// the first commit; options adds the step that names the options to add next.
+	// headline replaces the "Rendered ..." line when set (impulse new); gitNote says why
+	// the first commit was not made, empty where it was; options adds the step that names
+	// the options to add next.
 	headline, gitNote string
 	options           bool
-	// pin is the version the rendering pinned the framework at and resolved through the
-	// module proxy; "" for a rendering against a checkout.
-	pin string
 
 	candidate, dir, modulePath, devRoot string
-	// name is the application's name when the rendering set one.
-	name     string
-	rendered *skeleton.Rendered
+	rendered                            *skeleton.Rendered
 	// port, emulator and firestore are the server's, the Spanner emulator's and the
 	// Firestore emulator's ports from the environment template; firestore is empty for
 	// a template that starts no Firestore emulator.
@@ -209,8 +204,6 @@ type renderReport struct {
 
 // composition is what impulse new's composed options came to, as the report says it.
 type composition struct {
-	// options names each composed option, one line each.
-	options []string
 	// start is the starting point the command was given with --shape, nil without one.
 	start *startingPoint
 	// launch says the agent is launched on the brief once the report has said what was
@@ -220,7 +213,7 @@ type composition struct {
 	installs []string
 	// results are the check's, run once over the options as composed.
 	results []check.Result
-	// changes are the options' changes, for what each left to the agent.
+	// changes are the options' changes, counted by the clean sentence.
 	changes []*transition_.Change
 	// handoff is the report of the brief written for the agent; nil where the check was
 	// clean and the changes listed nothing, so no brief was written.
@@ -263,25 +256,15 @@ func (r *renderReport) write(w io.Writer) {
 	r.writeSteps(w)
 }
 
-// writeMade writes what was made: the application, its name, its pin, the install and
-// the formatting the tool did, the first commit, and the checkout it builds against.
+// writeMade writes what was made, in one line, and what of it needs the developer: why
+// the first commit was not made, where it was not, and the checkout the application builds
+// against. What git and the files show (the name, the pins, the install, the commit) is
+// not written.
 func (r *renderReport) writeMade(w io.Writer) {
 	if r.headline != "" {
 		fmt.Fprintln(w, r.headline)
 	} else {
 		fmt.Fprintf(w, "Rendered %s into %s as %s (%d files).\n", r.candidate, r.dir, r.modulePath, r.rendered.Files)
-	}
-	if r.name != "" {
-		fmt.Fprintf(w, "Named %s: the web package, APP_SERVICE_NAME, and the development database carry it.\n", r.name)
-	}
-	if r.pin != "" {
-		fmt.Fprintf(w, "Pinned the framework in go.mod at %s, the impulse that rendered the application, so CI's go tool impulse check runs the same code; %s.\n", r.pin, r.webPins())
-	}
-	switch {
-	case len(r.installed) > 0 && r.formatted:
-		fmt.Fprintf(w, "Installed the browser packages in %s (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.\n", strings.Join(r.installed, ", "))
-	case len(r.installed) > 0:
-		fmt.Fprintf(w, "Installed the browser packages in %s (bun install, which wrote bun.lock).\n", strings.Join(r.installed, ", "))
 	}
 	if r.gitNote != "" {
 		fmt.Fprintln(w, r.gitNote)
@@ -291,43 +274,24 @@ func (r *renderReport) writeMade(w io.Writer) {
 	}
 }
 
-// writeComposing writes the options impulse new composes on top of the first commit, one
-// line each, before it composes them.
-func (r *renderReport) writeComposing(w io.Writer) {
-	fmt.Fprintf(w, "\nComposing on top of the first commit:\n")
-	for _, option := range r.composed.options {
-		fmt.Fprintf(w, "  - %s\n", option)
-	}
-}
-
 // writeComposed writes what composing the options came to, only what needs the
-// developer: where the options stand (committed, or staged where git refused), a second
-// install that failed, the checks that failed or warned (impulse check lists them all),
-// and either the clean sentence or what the options left to the agent and the brief
-// written for it, then the starting point. What each option changed is the brief's and
-// the second commit's message.
+// developer: the sentence of a second commit git refused, a second install that failed,
+// the checks that failed or warned (impulse check --only prints any other), the starting
+// point, and then either the clean sentence or the line of the brief written for the
+// agent, which is not written where the agent is launched on it. What each option changed
+// and left is the brief's and the second commit's message.
 func (r *renderReport) writeComposed(w io.Writer) {
 	c := r.composed
-	switch {
-	case c.committed:
-		fmt.Fprintf(w, "Committed the composed options as the second commit; its message says what each one changed and why.\n")
-	case c.refused != "":
+	if c.refused != "" {
 		fmt.Fprintln(w, c.refused)
-	default:
-		fmt.Fprintf(w, "The composed options are staged on top of the first commit.\n")
 	}
 	for _, failed := range c.installs {
 		fmt.Fprintln(w, failed)
 	}
-	var shown []check.Result
-	for _, res := range c.results {
-		if res.Status == check.Fail || res.Status == check.Warn {
-			shown = append(shown, res)
-		}
-	}
-	if len(shown) > 0 {
-		fmt.Fprintf(w, "\nimpulse check, the checks that failed or warned:\n")
-		check.Report(w, shown)
+	check.ReportProblems(w, c.results)
+	if c.start != nil {
+		fmt.Fprintln(w)
+		c.start.writeLines(w)
 	}
 	switch {
 	case c.handoff == nil && c.committed && len(c.changes) == 1:
@@ -338,32 +302,17 @@ func (r *renderReport) writeComposed(w io.Writer) {
 		fmt.Fprintf(w, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
 	case c.handoff == nil:
 		fmt.Fprintf(w, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", len(c.changes))
-	default:
-		var left strings.Builder
-		for _, change := range c.changes {
-			writeLeft(&left, change)
-		}
-		if !c.launch {
-			fmt.Fprintf(&left, "Wrote the brief to %s: %s.\n", handoff.File, c.handoff.obligations())
-		}
-		if left.Len() > 0 {
-			fmt.Fprintf(w, "\n%s", left.String())
-		}
-	}
-	if c.start != nil {
-		fmt.Fprintln(w)
-		c.start.writeLines(w)
+	case !c.launch:
+		fmt.Fprintf(w, "\nWrote the brief to %s: %s.\n", handoff.File, c.handoff.obligations())
 	}
 }
 
-// writeSteps writes the ports and the one list of next steps: the steps that finish the
-// creation (the agent on a brief that stands, its verification, and the commit of the
-// agent's work on top of the two impulse new made) before the steps that run the
-// application, since some shapes do not start until the brief's work is done.
+// writeSteps writes the one list of next steps: the steps that finish the creation (the
+// agent on a brief that stands, its verification, and the commit of the agent's work on
+// top of the two impulse new made) before the steps that run the application, since some
+// shapes do not start until the brief's work is done.
 func (r *renderReport) writeSteps(w io.Writer) {
 	list := &stepList{w: w, styled: r.styled}
-	r.writePorts(w, list.bold)
-
 	list.heading()
 	next, note := list.nextf, list.notef
 	next("cd %s", r.dir)
@@ -383,6 +332,9 @@ func (r *renderReport) writeSteps(w io.Writer) {
 		}
 	}
 	next("cp .envrc.template .envrc && direnv allow")
+	if ports := r.portsNote(); ports != "" {
+		note("%s", ports)
+	}
 	if len(r.web) > 0 && len(r.installed) == 0 {
 		r.installSteps(next, note)
 	}
@@ -410,7 +362,7 @@ func (r *renderReport) writeSteps(w io.Writer) {
 	}
 	note("The first run compiles and bootstraps before it listens. Wait for \"Starting Server\",")
 	r.signInNotes(note, where)
-	r.optionsStep(next, note)
+	r.optionsStep(next)
 }
 
 // signInNotes ends the note of the step that starts the application with how a person
@@ -429,29 +381,19 @@ func (r *renderReport) signInNotes(note func(format string, args ...any), where 
 	note("A development run answers that sign-in as %s.", r.signIn.as)
 }
 
-// writePorts states the development ports the environment template names: the server's
-// and the Spanner emulator's, and the Firestore emulator's when the template starts one.
-// Nothing is written for a template that names no server port.
-func (r *renderReport) writePorts(w io.Writer, bold func(string) string) {
+// portsNote says the development ports the environment template names, under the step
+// that copies it: the server's and the Spanner emulator's, and the Firestore emulator's
+// when the template starts one. It answers nothing for a template that names no server
+// port.
+func (r *renderReport) portsNote() string {
 	switch {
 	case r.port != "" && r.firestore != "":
-		fmt.Fprintf(w, "\n%s the server listens on :%s, the Spanner emulator on :%s and the Firestore emulator on :%s.\n", bold("Ports:"), r.port, r.emulator, r.firestore)
-		fmt.Fprintf(w, "       All three are set in .envrc.template; change them there if one is taken.\n")
+		return fmt.Sprintf("Sets the server on :%s, the Spanner emulator on :%s and the Firestore emulator on :%s; change a port that is taken in .envrc.template first.", r.port, r.emulator, r.firestore)
 	case r.port != "":
-		fmt.Fprintf(w, "\n%s the server listens on :%s and the Spanner emulator on :%s.\n", bold("Ports:"), r.port, r.emulator)
-		fmt.Fprintf(w, "       Both are set in .envrc.template; change them there if either is taken.\n")
+		return fmt.Sprintf("Sets the server on :%s and the Spanner emulator on :%s; change a port that is taken in .envrc.template first.", r.port, r.emulator)
+	default:
+		return ""
 	}
-}
-
-// webPins says what the web roots pin beside a framework pin resolved through the proxy:
-// a release's own browser packages, or, under a commit, which publishes none, those of the
-// release the upgrade ledger's last step names (ledger.Latest, as frameworkPins takes it).
-func (r *renderReport) webPins() string {
-	if ledger.IsRelease(r.pin) {
-		return "the web roots pin the browser packages to match"
-	}
-
-	return "a commit publishes no browser packages, so the web roots pin them at the release the upgrade ledger's last step names, and weblib.sh local attaches a framework checkout's own"
 }
 
 // installSteps says how the browser apps' packages are installed, once, in each web
@@ -500,13 +442,11 @@ func (r *renderReport) formatStep(next, note func(format string, args ...any)) {
 
 // optionsStep names the options an application takes on afterwards, when the report is
 // for a new application.
-func (r *renderReport) optionsStep(next, note func(format string, args ...any)) {
+func (r *renderReport) optionsStep(next func(format string, args ...any)) {
 	if !r.options {
 		return
 	}
 	next("impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>")
-	note("Options are added one at a time from a clean tree; each ends in a handoff brief for the")
-	note("wiring the tool cannot do and a check that says when it is done.")
 }
 
 // stepList writes a numbered list of next steps: the heading, each step numbered from 1,

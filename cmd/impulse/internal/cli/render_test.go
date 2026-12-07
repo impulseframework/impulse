@@ -43,30 +43,23 @@ func TestRenderReport(t *testing.T) {
 	// options composed on top of its first commit.
 	composedReport := func(c *composition) renderReport {
 		return renderReport{
-			headline: "Created example.com/acme/beacon at ../beacon with the members auth (90 files).",
-			gitNote:  "Committed the tree as the application's first commit.", pin: "v0.4.0",
-			candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
+			headline:  "Created example.com/acme/beacon at ../beacon with the members auth (90 files).",
+			candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon",
 			rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014", firestore: "9024",
 			web:       []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
 			installed: []string{"web"}, formatted: true, composed: c,
 		}
 	}
-	const made = `Created example.com/acme/beacon at ../beacon with the members auth (90 files).
-Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
-Pinned the framework in go.mod at v0.4.0, the impulse that rendered the application, so CI's go tool impulse check runs the same code; the web roots pin the browser packages to match.
-Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.
-Committed the tree as the application's first commit.
-`
-	const ports = `
-Ports: the server listens on :8090, the Spanner emulator on :9014 and the Firestore emulator on :9024.
-       All three are set in .envrc.template; change them there if one is taken.
-`
-	const checked = `
-impulse check, the checks that failed or warned:
-FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
+	const made = "Created example.com/acme/beacon at ../beacon with the members auth (90 files).\n"
+	const checked = `FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
       pkg/auth/members/roles.json: Update on Customers
 WARN  brand              1 of 1 browser application(s) still carry the skeleton's icon
       web/console: logo.png is the skeleton's
+`
+	// envrc is the step that copies the environment template, with the note of its three
+	// ports.
+	const envrc = `cp .envrc.template .envrc && direnv allow
+     Sets the server on :8090, the Spanner emulator on :9014 and the Firestore emulator on :9024; change a port that is taken in .envrc.template first.
 `
 	const running = `     Everything, with ng serve for the console at http://127.0.0.1:4300/.
      The first run compiles and bootstraps before it listens. Wait for "Starting Server",
@@ -81,20 +74,15 @@ WARN  brand              1 of 1 browser application(s) still carry the skeleton'
 		{
 			name: "one workspace, plain",
 			report: renderReport{
-				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
+				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon",
 				rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014", firestore: "9024",
 				web: []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
 			},
 			want: `Rendered solo into ../beacon as example.com/acme/beacon (90 files).
-Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
-
-Ports: the server listens on :8090, the Spanner emulator on :9014 and the Firestore emulator on :9024.
-       All three are set in .envrc.template; change them there if one is taken.
 
 Next steps
   1. cd ../beacon
-  2. cp .envrc.template .envrc && direnv allow
-  3. (cd web && bun install)
+  2. ` + envrc + `  3. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
      which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
      while a web root has none.
@@ -111,7 +99,7 @@ Next steps
 		{
 			name: "two sites, built against a framework checkout, styled",
 			report: renderReport{
-				candidate: "sites", dir: "/w/harbor", modulePath: "github.com/impulseframework/harbor", name: "harbor", devRoot: "/w/impulse",
+				candidate: "sites", dir: "/w/harbor", modulePath: "github.com/impulseframework/harbor", devRoot: "/w/impulse",
 				rendered: &skeleton.Rendered{Files: 200, Replace: "../impulse"},
 				port:     "8094", emulator: "9017", styled: true,
 				web: []webWorkspace{
@@ -120,13 +108,11 @@ Next steps
 				},
 			},
 			want: "Rendered sites into /w/harbor as github.com/impulseframework/harbor (200 files).\n" +
-				"Named harbor: the web package, APP_SERVICE_NAME, and the development database carry it.\n" +
 				"go.mod replaces the framework module with the checkout at ../impulse, so the application builds against it; that line is not for committing.\n" +
-				"\n\x1b[1mPorts:\x1b[0m the server listens on :8094 and the Spanner emulator on :9017.\n" +
-				"       Both are set in .envrc.template; change them there if either is taken.\n" +
 				"\n\x1b[1mNext steps\x1b[0m\n" +
 				"  \x1b[1m1.\x1b[0m cd /w/harbor\n" +
 				"  \x1b[1m2.\x1b[0m cp .envrc.template .envrc && direnv allow\n" +
+				"     Sets the server on :8094 and the Spanner emulator on :9017; change a port that is taken in .envrc.template first.\n" +
 				"  \x1b[1m3.\x1b[0m (cd apps/console/web && ./weblib.sh local)\n" +
 				"  \x1b[1m4.\x1b[0m (cd apps/portal/web && ./weblib.sh local)\n" +
 				"     Once, for the browser apps: builds the framework's web packages, publishes them to the local\n" +
@@ -142,24 +128,21 @@ Next steps
 				"     then sign in on the console's login page as admin with the password \"open-the-console-first\".\n",
 		},
 		{
-			name: "a new application: headline, first commit, and the options step",
+			name: "a new application whose first commit was not made: headline, the git note, and the options step",
 			report: renderReport{
 				headline: "Created example.com/acme/beacon at ../beacon with the members auth (90 files).",
-				gitNote:  "Committed the tree as the application's first commit.", options: true,
-				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
+				gitNote:  "git commit failed (exit status 128): Author identity unknown. Commit the tree yourself before impulse add.", options: true,
+				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon",
 				rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014",
 				web: []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
 			},
 			want: `Created example.com/acme/beacon at ../beacon with the members auth (90 files).
-Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
-Committed the tree as the application's first commit.
-
-Ports: the server listens on :8090 and the Spanner emulator on :9014.
-       Both are set in .envrc.template; change them there if either is taken.
+git commit failed (exit status 128): Author identity unknown. Commit the tree yourself before impulse add.
 
 Next steps
   1. cd ../beacon
   2. cp .envrc.template .envrc && direnv allow
+     Sets the server on :8090 and the Spanner emulator on :9014; change a port that is taken in .envrc.template first.
   3. (cd web && bun install)
      Once, for the browser apps: installs the packages each web root pins and writes its bun.lock,
      which the workflows install from (bun ci, with bun 1.4.4). Commit bun.lock: impulse check fails
@@ -173,39 +156,28 @@ Next steps
      The first run compiles and bootstraps before it listens. Wait for "Starting Server",
      then sign in on the console's login page as admin with the password "open-the-console-first".
   6. impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>
-     Options are added one at a time from a clean tree; each ends in a handoff brief for the
-     wiring the tool cannot do and a check that says when it is done.
 `,
 		},
 		{
 			name: "a new application the tool installed and formatted: no install step and no format step",
 			report: renderReport{
 				headline: "Created example.com/acme/beacon at ../beacon with the members auth (90 files).",
-				gitNote:  "Committed the tree as the application's first commit.", options: true, pin: "v0.4.0",
-				candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon", name: "beacon",
+				options:  true, candidate: "solo", dir: "../beacon", modulePath: "example.com/acme/beacon",
 				rendered: &skeleton.Rendered{Files: 90}, port: "8090", emulator: "9014",
 				web:       []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
 				installed: []string{"web"}, formatted: true,
 			},
 			want: `Created example.com/acme/beacon at ../beacon with the members auth (90 files).
-Named beacon: the web package, APP_SERVICE_NAME, and the development database carry it.
-Pinned the framework in go.mod at v0.4.0, the impulse that rendered the application, so CI's go tool impulse check runs the same code; the web roots pin the browser packages to match.
-Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.
-Committed the tree as the application's first commit.
-
-Ports: the server listens on :8090 and the Spanner emulator on :9014.
-       Both are set in .envrc.template; change them there if either is taken.
 
 Next steps
   1. cd ../beacon
   2. cp .envrc.template .envrc && direnv allow
+     Sets the server on :8090 and the Spanner emulator on :9014; change a port that is taken in .envrc.template first.
   3. overmind start
      Everything, with ng serve for the console at http://127.0.0.1:4300/.
      The first run compiles and bootstraps before it listens. Wait for "Starting Server",
      then sign in on the console's login page as admin with the password "open-the-console-first".
   4. impulse add tenancy | impulse add outlet <name> --prefix <p> --auth <auth> | impulse add auth <name> --outlet <outlet>
-     Options are added one at a time from a clean tree; each ends in a handoff brief for the
-     wiring the tool cannot do and a check that says when it is done.
 `,
 		},
 		{
@@ -217,7 +189,6 @@ Next steps
 				installed: []string{"apps/console/web", "apps/portal/web"},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
-Installed the browser packages in apps/console/web, apps/portal/web (bun install, which wrote bun.lock).
 
 Next steps
   1. cd x
@@ -322,22 +293,16 @@ Next steps
 		{
 			name: "composed, a check failed and one warned, a line left to the agent, a starting point and the brief written",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)"}, committed: true,
-				start:   &startingPoint{shape: everyTenant, says: []string{"A person can be in several tenants."}},
-				results: results, changes: []*transition_.Change{leftChange}, handoff: brief,
+				committed: true,
+				start:     &startingPoint{shape: everyTenant, says: []string{"A person can be in several tenants."}},
+				results:   results, changes: []*transition_.Change{leftChange}, handoff: brief,
 			}),
-			want: made + `
-Composing on top of the first commit:
-  - tenancy (Customers)
-Committed the composed options as the second commit; its message says what each one changed and why.
-` + checked + `
-Left to the agent:
-  - README.md describes the application as it was rendered
-Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s), and 1 listed by the change.
-
+			want: made + checked + `
 Starting point: 8 Global users, each tenant chooses.
   - A person can be in several tenants.
-` + ports + `
+
+Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s), and 1 listed by the change.
+
 Next steps
   1. cd ../beacon
   2. ` + agent.CommandLine() + `
@@ -348,87 +313,61 @@ Next steps
   4. git add -A && git commit
      Once the verification is clean: the agent's work is a commit of its own, on top of the two
      impulse new made.
-  5. cp .envrc.template .envrc && direnv allow
-  6. overmind start
+  5. ` + envrc + `  6. overmind start
 ` + running,
 		},
 		{
 			name: "composed and clean, nothing left: no checks, the clean sentence, and no handoff step",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)", "the session outlet partners=partners/api"}, committed: true,
-				results: []check.Result{pass, skipped}, changes: []*transition_.Change{cleanChange, cleanChange},
+				committed: true,
+				results:   []check.Result{pass, skipped}, changes: []*transition_.Change{cleanChange, cleanChange},
 			}),
 			want: made + `
-Composing on top of the first commit:
-  - tenancy (Customers)
-  - the session outlet partners=partners/api
-Committed the composed options as the second commit; its message says what each one changed and why.
-
 The check is clean: the 2 options are wired.
-` + ports + `
+
 Next steps
   1. cd ../beacon
-  2. cp .envrc.template .envrc && direnv allow
-  3. overmind start
+  2. ` + envrc + `  3. overmind start
 ` + running,
 		},
 		{
 			name: "composed, warnings only and nothing left: the warnings, then the clean sentence",
 			report: composedReport(&composition{
-				options: []string{"the file store"}, committed: true,
-				results: []check.Result{pass, warned, skipped}, changes: []*transition_.Change{cleanChange},
+				committed: true,
+				results:   []check.Result{pass, warned, skipped}, changes: []*transition_.Change{cleanChange},
 			}),
-			want: made + `
-Composing on top of the first commit:
-  - the file store
-Committed the composed options as the second commit; its message says what each one changed and why.
-
-impulse check, the checks that failed or warned:
-WARN  brand  1 of 1 browser application(s) still carry the skeleton's icon
+			want: made + `WARN  brand  1 of 1 browser application(s) still carry the skeleton's icon
       web/console: logo.png is the skeleton's
 
 The check is clean: the option is wired.
-` + ports + `
+
 Next steps
   1. cd ../beacon
-  2. cp .envrc.template .envrc && direnv allow
-  3. overmind start
+  2. ` + envrc + `  3. overmind start
 ` + running,
 		},
 		{
 			name: "composed, the agent launched and its work verified clean: no brief line, and the commit step in the handoff's place",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)"}, committed: true, launch: true, verified: true,
+				committed: true, launch: true, verified: true,
 				results: results, changes: []*transition_.Change{leftChange}, handoff: brief,
 			}),
-			want: made + `
-Composing on top of the first commit:
-  - tenancy (Customers)
-Committed the composed options as the second commit; its message says what each one changed and why.
-` + checked + `
-Left to the agent:
-  - README.md describes the application as it was rendered
-` + ports + `
+			want: made + checked + `
 Next steps
   1. cd ../beacon
   2. git add -A && git commit
      The agent's work verified clean and is in the working tree: review the diff, then commit
      it on top of the two impulse new made.
-  3. cp .envrc.template .envrc && direnv allow
-  4. overmind start
+  3. ` + envrc + `  4. overmind start
 ` + running,
 		},
 		{
 			name: "composed, the agent launched and its work not verified: the handoff's steps stay, then the commit step",
 			report: composedReport(&composition{
-				options: []string{"tenancy (Customers)"}, committed: true, launch: true,
+				committed: true, launch: true,
 				results: results, changes: []*transition_.Change{cleanChange}, handoff: brief,
 			}),
-			want: made + `
-Composing on top of the first commit:
-  - tenancy (Customers)
-Committed the composed options as the second commit; its message says what each one changed and why.
-` + checked + ports + `
+			want: made + checked + `
 Next steps
   1. cd ../beacon
   2. ` + agent.CommandLine() + `
@@ -439,55 +378,41 @@ Next steps
   4. git add -A && git commit
      Once the verification is clean: the agent's work is a commit of its own, on top of the two
      impulse new made.
-  5. cp .envrc.template .envrc && direnv allow
-  6. overmind start
+  5. ` + envrc + `  6. overmind start
 ` + running,
 		},
 		{
-			name: "composed, a second install that failed: its sentence under the committed line",
+			name: "composed, a second install that failed: its sentence first",
 			report: composedReport(&composition{
-				options: []string{"the sites console, portal (the base site becomes console)"}, committed: true,
-				installs: []string{"bun install in apps/portal/web failed (exit status 1): error: lockfile had changes. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix."},
-				results:  []check.Result{pass}, changes: []*transition_.Change{cleanChange},
+				committed: true,
+				installs:  []string{"bun install in apps/portal/web failed (exit status 1): error: lockfile had changes. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix."},
+				results:   []check.Result{pass}, changes: []*transition_.Change{cleanChange},
 			}),
-			want: made + `
-Composing on top of the first commit:
-  - the sites console, portal (the base site becomes console)
-Committed the composed options as the second commit; its message says what each one changed and why.
-bun install in apps/portal/web failed (exit status 1): error: lockfile had changes. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix.
+			want: made + `bun install in apps/portal/web failed (exit status 1): error: lockfile had changes. Its browser files were not formatted: run bun install there, then impulse check --only prettier --fix.
 
 The check is clean: the option is wired.
-` + ports + `
+
 Next steps
   1. cd ../beacon
-  2. cp .envrc.template .envrc && direnv allow
-  3. overmind start
+  2. ` + envrc + `  3. overmind start
 ` + running,
 		},
 		{
 			name: "composed, styled",
 			report: func() renderReport {
 				r := composedReport(&composition{
-					options: []string{"tenancy (Customers)"}, committed: true,
-					results: []check.Result{pass, failed}, changes: []*transition_.Change{cleanChange}, handoff: &handoffReport{results: []check.Result{pass, failed}, agent: agent},
+					committed: true,
+					results:   []check.Result{pass, failed}, changes: []*transition_.Change{cleanChange}, handoff: &handoffReport{results: []check.Result{pass, failed}, agent: agent},
 				})
 				r.styled = true
 
 				return r
 			}(),
-			want: made + `
-Composing on top of the first commit:
-  - tenancy (Customers)
-Committed the composed options as the second commit; its message says what each one changed and why.
-
-impulse check, the checks that failed or warned:
-FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
+			want: made + `FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
       pkg/auth/members/roles.json: Update on Customers
 
 Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s).
 ` +
-				"\n\x1b[1mPorts:\x1b[0m the server listens on :8090, the Spanner emulator on :9014 and the Firestore emulator on :9024.\n" +
-				"       All three are set in .envrc.template; change them there if one is taken.\n" +
 				"\n\x1b[1mNext steps\x1b[0m\n" +
 				"  \x1b[1m1.\x1b[0m cd ../beacon\n" +
 				"  \x1b[1m2.\x1b[0m " + agent.CommandLine() + "\n" +
@@ -497,51 +422,40 @@ Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s)
 				"  \x1b[1m4.\x1b[0m git add -A && git commit\n" +
 				"     Once the verification is clean: the agent's work is a commit of its own, on top of the two\n" +
 				"     impulse new made.\n" +
-				"  \x1b[1m5.\x1b[0m cp .envrc.template .envrc && direnv allow\n" +
+				"  \x1b[1m5.\x1b[0m " + envrc +
 				"  \x1b[1m6.\x1b[0m overmind start\n" + running,
 		},
 		{
-			name: "composed, git refused the second commit: the refusal where the committed line stands, and the options staged",
+			name: "composed, git refused the second commit: the refusal first, and the options staged",
 			report: composedReport(&composition{
-				options: []string{"the file store"},
 				refused: "git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.",
 				results: []check.Result{pass}, changes: []*transition_.Change{cleanChange},
 			}),
-			want: made + `
-Composing on top of the first commit:
-  - the file store
-git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.
+			want: made + `git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.
 
 The check is clean: the option is wired. Review the diff and open the pull request.
-` + ports + `
+
 Next steps
   1. cd ../beacon
-  2. cp .envrc.template .envrc && direnv allow
-  3. overmind start
+  2. ` + envrc + `  3. overmind start
 ` + running,
 		},
 		{
 			name: "composed against a checkout: attaching its packages and the format step come after the steps that finish the creation",
 			report: func() renderReport {
 				r := composedReport(&composition{
-					options: []string{"tenancy (Customers)"}, committed: true,
-					results: []check.Result{pass, failed}, changes: []*transition_.Change{cleanChange}, handoff: &handoffReport{results: []check.Result{pass, failed}, agent: agent},
+					committed: true,
+					results:   []check.Result{pass, failed}, changes: []*transition_.Change{cleanChange}, handoff: &handoffReport{results: []check.Result{pass, failed}, agent: agent},
 				})
 				r.devRoot, r.installed, r.formatted = "/w/impulse", nil, false
 
 				return r
 			}(),
-			want: strings.Replace(made, "Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.\n", "", 1) + `
-Composing on top of the first commit:
-  - tenancy (Customers)
-Committed the composed options as the second commit; its message says what each one changed and why.
-
-impulse check, the checks that failed or warned:
-FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
+			want: made + `FAIL  conditions-proven  1 conditional grant(s) with no test that proves it
       pkg/auth/members/roles.json: Update on Customers
 
 Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s).
-` + ports + `
+
 Next steps
   1. cd ../beacon
   2. ` + agent.CommandLine() + `
@@ -551,8 +465,7 @@ Next steps
   4. git add -A && git commit
      Once the verification is clean: the agent's work is a commit of its own, on top of the two
      impulse new made.
-  5. cp .envrc.template .envrc && direnv allow
-  6. (cd web && ./weblib.sh local)
+  5. ` + envrc + `  6. (cd web && ./weblib.sh local)
      Once, for the browser apps: builds the framework's web packages, publishes them to the local
      yalc store, links them, and runs bun install. weblib.sh expects the framework checkout beside
      this application as impulse; set IMPULSE otherwise.
@@ -574,7 +487,6 @@ Next steps
 				tt.report.write(&b)
 			} else {
 				tt.report.writeMade(&b)
-				tt.report.writeComposing(&b)
 				tt.report.writeComposed(&b)
 				tt.report.writeSteps(&b)
 				// One list, the last thing written: nothing but its steps and their

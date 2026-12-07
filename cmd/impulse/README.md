@@ -333,13 +333,13 @@ leaves is the agent's work, which goes in a commit of its own after it; the brie
 reference is the `sites` skeleton when sites are composed, `outlets` when
 an outlet is, else `tenanted`.
 
-What `new` prints ends in one list of next steps. With composed options it names each
-option in one line, then prints only the checks that failed or warned (`impulse check`
-lists them all), what the options left to the agent, the starting point where `--shape`
-named one, and the list: the agent on the brief and `impulse handoff --verify` first, since
-some shapes do not start until the brief's work is done, then the environment and
-`overmind start`. What each option changed, sentence by sentence, is in the brief under
-"What changed" and in the second commit's message.
+What `new` prints ends in one list of next steps: first the line that says the
+application was made, then, with composed options, the checks that failed or warned
+(`impulse check --only <name>` prints any other), the starting point where `--shape` named
+one, the brief's line, and the list: the agent on the brief and `impulse handoff --verify`
+first, since some shapes do not start until the brief's work is done, then the environment
+and `overmind start`. What each option changed and what it left, sentence by sentence, is
+in the brief under "What changed" and in the second commit's message.
 
 The first auth signs in with a password; a directory method joins it afterwards with
 `impulse add method` (section add auth), registered beside the password method on the
