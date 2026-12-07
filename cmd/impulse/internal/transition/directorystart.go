@@ -3,7 +3,6 @@ package transition
 import (
 	"context"
 	"fmt"
-	"go/format"
 	"net/url"
 	"os"
 	"path"
@@ -343,15 +342,12 @@ func developmentCast(spec *authpkg.Spec) string {
 	return fmt.Sprintf("{\n  \"personas\": [\n    {\"login\": %q, \"name\": \"Development Administrator\", \"email\": \"%s@example.com\", \"roles\": [%s]}\n  ]\n}\n", DevelopmentPersona, DevelopmentPersona, strings.Join(quoted, ", "))
 }
 
-// passwordDeclarationRE matches the password method's declaration on an Auth option of
-// a generator program, with whatever it chains, and the comma that follows it.
-var passwordDeclarationRE = regexp.MustCompile(`generation\.PasswordMethod\(\)(?:\.\w+\([^()]*\))*,\s*`)
-
 // declare puts the methods' declarations in the password's place on every outlet bound
 // to the auth in the generator programs, so the generated router mounts their routes
 // and the auth's generated management serves nothing of a password.
 func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg.Spec, ch *Change) error {
 	var files []string
+	declaredIn := 0
 	declared := make([]string, 0, len(spec.Methods))
 	for i := range spec.Methods {
 		declared = append(declared, spec.Methods[i].Declaration())
@@ -373,21 +369,29 @@ func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg
 		if edited == 0 {
 			continue
 		}
-		out = passwordDeclarationRE.ReplaceAll(out, nil)
-		if out, err = format.Source(out); err != nil {
-			return errors.Wrapf(err, "format.Source(): %s without the password method's declaration", g.File)
+		var removed int
+		if out, removed, err = app.RemoveAuthMethod(g.File, out, pkg.Path, app.PasswordRegistration); err != nil {
+			return err
 		}
 		if err := os.WriteFile(a.Abs(g.File), out, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
+		declaredIn++
+		if removed == 0 {
+			ch.skipf("%s: generation.PasswordMethod() is still declared on the %s auth's outlet; take it out", g.File, d.Auth)
+
+			continue
+		}
 		files = append(files, g.File)
 	}
-	if len(files) == 0 {
+	if declaredIn == 0 {
 		ch.skipf("no outlet declares Auth(%q, ...), so the methods' routes are mounted nowhere; declare %s on the Auth option of the outlet that serves the %s auth, in the password method's place", pkg.Path, strings.Join(declared, ", "), d.Auth)
 
 		return nil
 	}
-	ch.didf("%s: the %s auth's outlets declare %s in the place of generation.PasswordMethod(), so the generated router mounts each method's login and callback and the methods route offers them", strings.Join(files, ", "), d.Auth, strings.Join(declared, ", "))
+	if len(files) > 0 {
+		ch.didf("%s: the %s auth's outlets declare %s in the place of generation.PasswordMethod(), so the generated router mounts each method's login and callback and the methods route offers them", strings.Join(files, ", "), d.Auth, strings.Join(declared, ", "))
+	}
 
 	return nil
 }

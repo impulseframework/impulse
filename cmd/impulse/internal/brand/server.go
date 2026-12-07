@@ -3,12 +3,15 @@ package brand
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -149,10 +152,6 @@ func identifier(project string) string {
 	return b.String()
 }
 
-// applicationConst matches an auth package's Application constant: the application's
-// name as the mail the auth sends says it.
-var applicationConst = regexp.MustCompile(`(?m)^(\s*Application\s*=\s*)` + doubleQuoted)
-
 // mailNames writes each auth's name for the application, the Application constant of its
 // package, from the brand of the browser application the auth's people sign in to: the
 // one of the first browser outlet declaring the auth, in the generator programs' order.
@@ -199,15 +198,48 @@ func (w *writer) mailName(pkg *app.AuthPackage, r *declared) error {
 		if err != nil {
 			return errors.Wrap(err, "os.ReadFile()")
 		}
-		if !applicationConst.Match(data) {
+		start, end, ok := applicationLiteral(file, data)
+		if !ok {
 			continue
 		}
 
-		return w.put(file, []byte(replaceFirst(applicationConst, string(data), "${1}"+dollars(name))))
+		return w.put(file, slices.Concat(data[:start], []byte(name), data[end:]))
 	}
 	w.left(pkg.Dir, fmt.Sprintf("the %s auth declares no Application constant (Application = \"...\") for the name its mail says, so it was left as it is; hand session.MailSettings the brand's name there (%s.%sName)", pkg.Name, path.Base(ServerPackage), identifier(r.Project)))
 
 	return nil
+}
+
+// applicationLiteral finds an auth package's Application constant, the application's name as
+// the mail the auth sends says it, by its declaration: the byte range of its string literal.
+func applicationLiteral(rel string, src []byte) (start, end int, ok bool) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, d := range file.Decls {
+		gd, isGen := d.(*ast.GenDecl)
+		if !isGen || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, isValue := spec.(*ast.ValueSpec)
+			if !isValue {
+				continue
+			}
+			for i, name := range vs.Names {
+				if name.Name != "Application" || i >= len(vs.Values) {
+					continue
+				}
+				if lit, isLit := vs.Values[i].(*ast.BasicLit); isLit && lit.Kind == token.STRING {
+					return fset.Position(lit.Pos()).Offset, fset.Position(lit.End()).Offset, true
+				}
+			}
+		}
+	}
+
+	return 0, 0, false
 }
 
 // authApps maps each auth package, by its import path, to the branded browser application

@@ -275,6 +275,55 @@ func AddAuthMethod(rel string, src []byte, importPath, name, declaration string)
 	return out, len(inserts), nil
 }
 
+// RemoveAuthMethod returns the program's source without the declaration of the named
+// sign-in method (PasswordMethod() for password, with whatever is chained on it) in every
+// Auth option naming importPath, each cut with the comma that joined it to the arguments
+// beside it, and how many went. The result is formatted where any went.
+func RemoveAuthMethod(rel string, src []byte, importPath, name string) (out []byte, removed int, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := generationLocalName(f)
+	call := findGeneratorCall(f, pkg)
+	if pkg == "" || call == nil {
+		return src, 0, nil
+	}
+	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	var spans []stringSpan
+	ast.Inspect(call, func(n ast.Node) bool {
+		ce, ok := n.(*ast.CallExpr)
+		if !ok || !isQualified(ce.Fun, pkg, optAuth) || len(ce.Args) < 1 {
+			return true
+		}
+		if s, ok := stringLit(ce.Args[0]); !ok || s != importPath {
+			return true
+		}
+		for i := 1; i < len(ce.Args); i++ {
+			if !declaresMethod(ce.Args[i], pkg, name) {
+				continue
+			}
+			from, to := offset(ce.Args[i-1].End()), offset(ce.Args[i].End())
+			if i < len(ce.Args)-1 {
+				from, to = offset(ce.Args[i].Pos()), offset(ce.Args[i+1].Pos())
+			}
+			spans = append(spans, stringSpan{start: from, end: to})
+		}
+
+		return true
+	})
+	if len(spans) == 0 {
+		return src, 0, nil
+	}
+	out, err = format.Source(spliceSpans(src, spans))
+	if err != nil {
+		return nil, 0, errors.Wrapf(err, "format.Source(): %s after removing the %s method", rel, name)
+	}
+
+	return out, len(spans), nil
+}
+
 // declaresMethod reports whether an Auth option's argument declares the registration
 // name: a method constructor taking it as its name, or PasswordMethod() for password,
 // whatever label and flags are chained on it.

@@ -5,11 +5,14 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -547,19 +550,50 @@ func (au Auth) bindOutlet(a *app.App, choice *OutletChoice, spec *authpkg.Spec, 
 // empty for the rendering's default (the module path's last element) where the source
 // auth predates the constant.
 func applicationName(a *app.App, src *authSource) string {
-	data, err := os.ReadFile(a.Abs(path.Join(src.Dir, src.Name+".go")))
+	rel := path.Join(src.Dir, src.Name+".go")
+	data, err := os.ReadFile(a.Abs(rel))
 	if err != nil {
 		return ""
 	}
-	if m := applicationRE.FindSubmatch(data); m != nil {
-		return string(m[1])
+	if lit := applicationConstant(rel, data); lit != nil {
+		if value, err := strconv.Unquote(lit.Value); err == nil {
+			return value
+		}
 	}
 
 	return ""
 }
 
-// applicationRE matches an auth package's Application constant.
-var applicationRE = regexp.MustCompile(`(?m)^\s*Application\s*=\s*"([^"]*)"`)
+// applicationConstant is the string literal of an auth package's const named Application,
+// found by its declaration; nil where the file declares none or does not parse.
+func applicationConstant(rel string, src []byte) *ast.BasicLit {
+	file, err := parser.ParseFile(token.NewFileSet(), rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	for _, d := range file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range vs.Names {
+				if name.Name != "Application" || i >= len(vs.Values) {
+					continue
+				}
+				if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					return lit
+				}
+			}
+		}
+	}
+
+	return nil
+}
 
 // modulePath is the application's module path, or empty.
 func modulePath(a *app.App) string {

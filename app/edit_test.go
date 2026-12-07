@@ -615,3 +615,28 @@ func TestCloneTypescriptOption(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveAuthMethod(t *testing.T) {
+	t.Parallel()
+
+	const program = "package main\n\nimport \"github.com/impulseframework/impulse/generation\"\n\nfunc main() {\n\tgeneration.NewResourceGenerator(ctx, \"pkg/resources\", \"schema\",\n\t\tgeneration.GenerateRoutes(\"pkg/router\", \"api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\", %s),\n\t\t),\n\t)\n}\n"
+	tests := []struct {
+		name, args, want string
+	}{
+		{name: "the last argument", args: "generation.GoogleMethod(\"google\"), generation.PasswordMethod()", want: "generation.GoogleMethod(\"google\")"},
+		{name: "a chained call that takes a call", args: "generation.PasswordMethod().Labeled(label(\"Password\")), generation.GoogleMethod(\"google\")", want: "generation.GoogleMethod(\"google\")"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			out, removed, err := RemoveAuthMethod("main.go", []byte(fmt.Sprintf(program, tt.args)), "example.com/acme/beacon/pkg/auth/staff", PasswordRegistration)
+			if err != nil {
+				t.Fatalf("RemoveAuthMethod() error = %v", err)
+			}
+			if want := fmt.Sprintf(program, tt.want); removed != 1 || string(out) != want {
+				t.Errorf("RemoveAuthMethod() = %d,\n%s\nwant 1,\n%s", removed, out, want)
+			}
+		})
+	}
+}

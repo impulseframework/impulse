@@ -410,21 +410,11 @@ func (r RemoveOutlet) detachMembers(a *app.App, ch *Change) error {
 		if err != nil {
 			return err
 		}
-		edited := outletListRE.ReplaceAllStringFunc(string(data), func(m string) string {
-			sm := outletListRE.FindStringSubmatch(m)
-			var kept []string
-			for _, name := range strings.Split(sm[1], ",") {
-				if name = strings.TrimSpace(name); name != "" && name != r.Name {
-					kept = append(kept, name)
-				}
-			}
-			if len(kept) == 0 {
-				return m
-			}
-
-			return "@outlet(" + strings.Join(kept, ", ") + ")"
-		})
-		if err := os.WriteFile(a.Abs(f), []byte(edited), mode); err != nil {
+		edited := r.detachedOutletLists(f, data)
+		if bytes.Equal(edited, data) {
+			continue
+		}
+		if err := os.WriteFile(a.Abs(f), edited, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		names := make([]string, 0, len(byFile[f]))
@@ -438,6 +428,82 @@ func (r RemoveOutlet) detachMembers(a *app.App, ch *Change) error {
 	}
 
 	return nil
+}
+
+// detachedOutletLists is the file with the outlet out of every @outlet list the scanner
+// reads, in the comment of a type declaration or of a struct's field: a list of the outlet
+// alone is left. No other comment and no string of the file is read. A file that does not
+// parse comes back as it is.
+func (r RemoveOutlet) detachedOutletLists(rel string, data []byte) []byte {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, data, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return data
+	}
+	out := data
+	comments := annotatedComments(file)
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		text := outletListRE.ReplaceAllStringFunc(c.Text, func(m string) string {
+			sm := outletListRE.FindStringSubmatch(m)
+			var kept []string
+			for _, name := range strings.Split(sm[1], ",") {
+				if name = strings.TrimSpace(name); name != "" && name != r.Name {
+					kept = append(kept, name)
+				}
+			}
+			if len(kept) == 0 {
+				return m
+			}
+
+			return "@outlet(" + strings.Join(kept, ", ") + ")"
+		})
+		if text != c.Text {
+			start, end := fset.Position(c.Pos()).Offset, fset.Position(c.End()).Offset
+			out = slices.Concat(out[:start], []byte(text), out[end:])
+		}
+	}
+
+	return out
+}
+
+// annotatedComments are the comments of a file the scanner reads annotations from: those of
+// a type declaration, and those of a struct's field, its line comment too, in the file's
+// order.
+func annotatedComments(f *ast.File) []*ast.Comment {
+	var groups []*ast.CommentGroup
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.GenDecl:
+			if n.Tok == token.TYPE {
+				groups = append(groups, n.Doc)
+			}
+		case *ast.TypeSpec:
+			groups = append(groups, n.Doc, n.Comment)
+		case *ast.StructType:
+			for _, field := range n.Fields.List {
+				groups = append(groups, field.Doc, field.Comment)
+			}
+		}
+
+		return true
+	})
+	seen := map[*ast.Comment]bool{}
+	var comments []*ast.Comment
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		for _, c := range g.List {
+			if !seen[c] {
+				seen[c] = true
+				comments = append(comments, c)
+			}
+		}
+	}
+	slices.SortFunc(comments, func(x, y *ast.Comment) int { return int(x.Pos() - y.Pos()) })
+
+	return comments
 }
 
 // generatedFile reports whether the Go file carries Go's marker of a generated file before

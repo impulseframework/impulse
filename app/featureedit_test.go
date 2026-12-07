@@ -168,3 +168,20 @@ func TestRemoveFeatureAnnotations(t *testing.T) {
 		})
 	}
 }
+
+// TestRemoveFeatureAnnotationsWhereTheScannerReads holds the removal to the comments the
+// scanner reads annotations from: a struct's and a field's. A function's comment and a
+// string that mention the annotation are left.
+func TestRemoveFeatureAnnotationsWhereTheScannerReads(t *testing.T) {
+	t.Parallel()
+
+	const src = "package resources\n\n// Debrief is gated.\n//\n// @resource\n// @feature(Debriefs)\ntype Debrief struct {\n\tID string `spanner:\"Id\"`\n\t// Notes are the crew's. @feature(Debriefs)\n\tNotes string\n}\n\n// help says to write @feature(Debriefs) on a gated struct.\nfunc help() string {\n\treturn \"@feature(Debriefs)\"\n}\n"
+	out, removed, err := RemoveFeatureAnnotations("debriefs.go", []byte(src), "Debriefs")
+	if err != nil {
+		t.Fatalf("RemoveFeatureAnnotations() error = %v", err)
+	}
+	want := "package resources\n\n// Debrief is gated.\n//\n// @resource\ntype Debrief struct {\n\tID string `spanner:\"Id\"`\n\t// Notes are the crew's.\n\tNotes string\n}\n\n// help says to write @feature(Debriefs) on a gated struct.\nfunc help() string {\n\treturn \"@feature(Debriefs)\"\n}\n"
+	if removed != 2 || string(out) != want {
+		t.Errorf("RemoveFeatureAnnotations() = %d,\n%s\nwant 2,\n%s", removed, out, want)
+	}
+}
