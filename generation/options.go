@@ -775,7 +775,9 @@ func Tokens(importPath string) OutletOption {
 // program declares it under. The opening then registers each on the Auth
 // (session.RegisterMachineOutlet), passes the auth's device page to the Auth's
 // construction and answers the outlet's token check from its Handlers (<Outlet>Tokens),
-// as it does for a machine outlet of the program itself.
+// as it does for a machine outlet of the program itself. The auth's settings then name
+// its device page (DevicePage, the page where a signed-in person approves a command-line
+// client): the Auth does not open on an empty one.
 //
 // The declaration changes nothing else the program generates: its router mounts no such
 // outlet, and its pages list a person's tokens only where a machine outlet of its own

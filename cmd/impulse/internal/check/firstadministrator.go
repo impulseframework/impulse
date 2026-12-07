@@ -689,11 +689,11 @@ func (f *foothold) findings(auth string) []string {
 			f.creates, auth, createSessionUserFunc, createUserRequestType))
 	}
 	if f.invites != "" && !f.asks {
-		findings = append(findings, fmt.Sprintf("%s: the %s auth's %s does not ask the identity library for the invitation (identity.FirstAdministrator.Invite), which is what stops once somebody holds the Super Administrator role, withdraws an invitation the placement no longer names, and refuses to write the link to a log; invite through it, as impulse add auth writes foothold.go (firstAdministrator().Invite)",
+		findings = append(findings, fmt.Sprintf("%s: the check does not find the %s auth's %s asking the identity library for the invitation (identity.FirstAdministrator.Invite), which is what stops once somebody holds the Super Administrator role, withdraws an invitation the placement no longer names, and refuses to write the link to a log. It reads Invite called on a FirstAdministrator built in the call itself, by a literal or by a function of the package that returns one, and nothing held in a variable; invite through it that way, as impulse add auth writes foothold.go (firstAdministrator().Invite)",
 			f.invites, auth, inviteAdministratorFunc))
 	}
 	if f.reinvites != "" && !f.reasks {
-		findings = append(findings, fmt.Sprintf("%s: the %s auth's %s does not ask the identity library for the fresh invitation (identity.FirstAdministrator.Reinvite), which is what refuses once somebody holds the Super Administrator role, withdraws the standing invitation so its link no longer opens, and refuses to write the new link to a log; invite again through it, as impulse add auth writes foothold.go (firstAdministrator().Reinvite)",
+		findings = append(findings, fmt.Sprintf("%s: the check does not find the %s auth's %s asking the identity library for the fresh invitation (identity.FirstAdministrator.Reinvite), which is what refuses once somebody holds the Super Administrator role, withdraws the standing invitation so its link no longer opens, and refuses to write the new link to a log. It reads Reinvite called on a FirstAdministrator built in the call itself, by a literal or by a function of the package that returns one, and nothing held in a variable; invite again through it that way, as impulse add auth writes foothold.go (firstAdministrator().Reinvite)",
 			f.reinvites, auth, reinviteAdministratorFunc))
 	}
 
