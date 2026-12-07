@@ -195,6 +195,9 @@ func TestTenancy_Apply_writesTheTests(t *testing.T) {
 					t.Errorf("%s was taken out", rel)
 				}
 			}
+			if grants := read(t, a, "test/integration/grants_test.go"); !strings.Contains(grants, "accesstest.ServesUnconditionalGrants(ctx, t, tt.engine, tt.roles, north)") {
+				t.Errorf("test/integration/grants_test.go does not hand the library's proof of the role files a tenant of the seed:\n%s", grants)
+			}
 
 			if got := linesWith(ch.Did, strings.Join(passwordTenantsWritten, ", ")+": the base's tests written again for an application with ", nil); len(got) != 1 {
 				t.Errorf("the change does not say once that it wrote the tests; it made:\n%s", strings.Join(ch.Did, "\n"))
@@ -255,7 +258,7 @@ func TestTenancy_Apply_testsNotTheBases(t *testing.T) {
 			prepare:     appended(grants),
 			wantKept:    []string{grants},
 			wantWritten: true,
-			wantSkipped: []string{grants + ": not as the base writes it, so it was left as it is: where it refuses a role held in a tenant, hold that role's grants to the engine in a tenant of the development seed"},
+			wantSkipped: []string{grants + ": not as the base writes it, so it was left as it is: where it hands accesstest.ServesUnconditionalGrants no tenant, hand it a tenant of the development seed"},
 		},
 	}
 	for _, tt := range tests {

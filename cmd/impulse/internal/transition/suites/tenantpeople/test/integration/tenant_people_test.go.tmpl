@@ -664,7 +664,7 @@ func tenantAdministrators(ctx context.Context, t *testing.T, s *served) (admin, 
 		}
 	}
 	for _, h := range holders {
-		if d := decisionFor(ctx, t, s.access.ForUser(accesstypes.User(h.user)), accesstypes.DomainScope(north), accesstypes.List, "Staff[[.Record]]UserRoles", time.Now().Add(15*time.Second)); !d.IsGranted() {
+		if d := accesstest.Decision(ctx, t, s.access.ForUser(accesstypes.User(h.user)), accesstypes.DomainScope(north), accesstypes.List, "Staff[[.Record]]UserRoles", time.Now().Add(15*time.Second)); !d.IsGranted() {
 			t.Fatalf("List on Staff[[.Record]]UserRoles in north for %s = %s, want granted before anybody signs in", h.user, d)
 		}
 	}

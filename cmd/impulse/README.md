@@ -1433,8 +1433,8 @@ so it runs under `-tags skipAuth` and is skipped, saying so, under the default b
 The test names each grant it proves through `accesstest.ProvesGrant`, and the harness
 stays as the command wrote it. The
 command writes the test only where it holds as the application is: where a test of that
-name is there already, where the harness or `grants_test.go` it
-stands on is no longer as the command writes it, where another test of the package
+name is there already, where the harness it stands on is
+no longer as the command writes it, where another test of the package
 declares one of its names, or where the conditional grants the application serves are not
 the ones the test proves, the role is written with the grants that hold under no
 condition, and a line under what the command could not make names each grant left out

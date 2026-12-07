@@ -577,7 +577,7 @@ func TestGeneratedIdentityGroupDeleteRefusals(t *testing.T) {
 		if err := manager.AddUserRoles(ctx, global, user, role); err != nil {
 			t.Fatalf("access.UserManager.AddUserRoles(%s, %s) error = %v", name, role, err)
 		}
-		if d := decisionFor(ctx, t, w.engine.ForUser(user), accesstypes.GlobalScope(), accesstypes.Execute, "DeleteCrewGroup", time.Now().Add(15*time.Second)); !d.IsGranted() {
+		if d := accesstest.Decision(ctx, t, w.engine.ForUser(user), accesstypes.GlobalScope(), accesstypes.Execute, "DeleteCrewGroup", time.Now().Add(15*time.Second)); !d.IsGranted() {
 			t.Fatalf("Execute on DeleteCrewGroup for %s holding %s = %s, want granted", name, role, d)
 		}
 	}

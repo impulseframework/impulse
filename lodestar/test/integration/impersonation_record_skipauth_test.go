@@ -36,6 +36,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"google.golang.org/api/iterator"
 )
@@ -426,7 +427,7 @@ func TestImpersonation_sectorDeletedActingAsAPerson(t *testing.T) {
 	if err := manager.AddUserRoles(ctx, global, governor, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governor), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governor), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 	forge := foundSector(ctx, t, s, hq, "Forge", "Far frontier", "2226-11-20", "forge-founder")

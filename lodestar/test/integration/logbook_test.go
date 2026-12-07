@@ -14,6 +14,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -246,7 +247,7 @@ func (w *tenantListsWorld) giveLogbookRole(ctx context.Context, t *testing.T, na
 	if err := manager.AddUserRoles(ctx, global, user, role); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(%s, %s) error = %v", name, role, err)
 	}
-	if d := decisionFor(ctx, t, w.engine.ForUser(user), accesstypes.GlobalScope(), accesstypes.Read, logbookTable, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(user), accesstypes.GlobalScope(), accesstypes.Read, logbookTable, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Read on %s for %s holding %s = %s, want granted", logbookTable, name, role, d)
 	}
 }

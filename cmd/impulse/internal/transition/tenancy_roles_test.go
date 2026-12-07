@@ -1259,7 +1259,6 @@ func TestTenancy_Apply_stopsOnAFileItCannotRead(t *testing.T) {
 		wantWritten bool
 	}{
 		{name: "the foothold", file: foothold},
-		{name: "a test the proof of the role's conditions stands on", file: grantsSuite},
 		{name: "the deployment test", file: deployTest, wantWritten: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

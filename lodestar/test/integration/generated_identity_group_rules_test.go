@@ -293,7 +293,7 @@ func TestGeneratedIdentityGroupChangesReadThePersonsRow(t *testing.T) {
 	}
 	// The store writes signal a reload and the swap is asynchronous: once the grant with
 	// no condition shows, every answer below reads a policy that holds the whole role.
-	if d := decisionFor(ctx, t, w.engine.ForUser(ada), accesstypes.DomainScope(anvil), accesstypes.Execute, "AddCrewSectorGroupMember", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(ada), accesstypes.DomainScope(anvil), accesstypes.Execute, "AddCrewSectorGroupMember", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Execute on AddCrewSectorGroupMember for ada, who holds %s = %s, want granted before the cases run", seater, d)
 	}
 

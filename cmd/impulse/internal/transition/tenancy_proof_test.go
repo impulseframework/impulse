@@ -86,17 +86,6 @@ func TestTenancy_Apply_leavesTheConditionsWhereNoTestProvesThem(t *testing.T) {
 			wantProof: mine,
 		},
 		{
-			name: "the test whose helper waits for the engine is not the command's",
-			prepare: func(t *testing.T, a *app.App) {
-				t.Helper()
-				src := read(t, a, grantsSuite)
-				if err := os.WriteFile(a.Abs(grantsSuite), []byte(src+"\n// The author's own.\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantWhy: grantsSuite + " is not as the command writes it for the staff auth",
-		},
-		{
 			name: "another test of the package declares one of its names",
 			prepare: func(t *testing.T, a *app.App) {
 				t.Helper()
@@ -628,8 +617,30 @@ func TestTenancy_proofStands(t *testing.T) {
 		if err != nil {
 			t.Fatalf("proofStands() error = %v", err)
 		}
-		if !strings.Contains(why, " is not as the command writes it for the members auth") {
-			t.Errorf("proofStands(password = %v) = %q, want the first test that is not the command's", password, why)
+		if !strings.HasPrefix(why, integrationHarness+" is not as the command writes it for the members auth") {
+			t.Errorf("proofStands(password = %v) = %q, want the harness, the one test the proof stands on", password, why)
 		}
+	}
+}
+
+// TestTenancy_Apply_provesTheConditionsBesideTheAuthorsGrantsTest holds the proof to
+// standing on the harness alone: an application whose author changed grants_test.go is
+// written the test that proves the conditions all the same, since the engine is waited
+// for through the access library and nothing of grants_test.go is read.
+func TestTenancy_Apply_provesTheConditionsBesideTheAuthorsGrantsTest(t *testing.T) {
+	t.Parallel()
+
+	const grants = "test/integration/grants_test.go"
+	a := newBase(t, "staff")
+	src := read(t, a, grants)
+	if err := os.WriteFile(a.Abs(grants), []byte(src+"\n// The author's own.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ch := tenantedOn(t, a, Tenancy{Table: "Tenants"}, "staff", referenceCollection(t))
+	if !exists(a, tenantPeopleTest) {
+		t.Fatalf("%s was not written beside the author's %s; the change skipped %q", tenantPeopleTest, grants, ch.Skipped)
+	}
+	if got := read(t, a, grants); got != src+"\n// The author's own.\n" {
+		t.Errorf("%s was written over; it is the author's", grants)
 	}
 }

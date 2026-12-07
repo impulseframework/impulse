@@ -67,7 +67,7 @@ func (tn Tenancy) writeHarnesses(a *app.App, ch *Change) error {
 	written := make([]string, 0, len(files))
 	for rel := range files {
 		if !slices.Contains(tenancyHarnesses, rel) && !asTheBaseRenders(a, rel, auth) {
-			ch.skipf("%s: not as the base writes it, so it was left as it is: where it refuses a role held in a %s, hold that role's grants to the engine in a %s of the development seed instead, as the tenanted skeleton's test of the same name does", rel, tn.oneLower(), tn.oneLower())
+			ch.skipf("%s: not as the base writes it, so it was left as it is: where it hands accesstest.ServesUnconditionalGrants no tenant, hand it a %s of the development seed, in which a role held in a %s is asked about, as the tenanted skeleton's test of the same name does", rel, tn.oneLower(), tn.oneLower())
 
 			continue
 		}

@@ -594,7 +594,7 @@ func TestRecordRoles_aRowAWriteNames(t *testing.T) {
 	if err := w.engine.UserManager().AddUserRoles(ctx, accesstypes.DomainPolicyScope(anvil), accesstypes.User(pilot), "MusterClerk"); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(rex, MusterClerk, Anvil) error = %v", err)
 	}
-	if d := decisionFor(ctx, t, w.engine.ForUser(accesstypes.User(pilot)), accesstypes.DomainScope(anvil), accesstypes.List, "CrewSectorUsers", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(accesstypes.User(pilot)), accesstypes.DomainScope(anvil), accesstypes.List, "CrewSectorUsers", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("List on CrewSectorUsers for the second lead, given MusterClerk = %s, want granted before the case runs", d)
 	}
 	status, body = patch("rex", "add", "sorties", sortieOn(first.id, pilot))
@@ -728,7 +728,7 @@ func TestRecordRoles_aGroupsPlaces(t *testing.T) {
 	}
 	// The store writes signal a reload and the swap is asynchronous: once ida's grant shows,
 	// every answer below reads a policy that holds the roles for all three.
-	if d := decisionFor(ctx, t, w.engine.ForUser(accesstypes.User(w.ids["ida"])), accesstypes.DomainScope(anvil), accesstypes.Execute, "AddCrewSectorGroupMember", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, w.engine.ForUser(accesstypes.User(w.ids["ida"])), accesstypes.DomainScope(anvil), accesstypes.Execute, "AddCrewSectorGroupMember", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Execute on AddCrewSectorGroupMember for ida, who holds %s = %s, want granted before the cases run", seater, d)
 	}
 	var none time.Time
@@ -971,7 +971,7 @@ func TestRecordRoles_aLeadSharesWithHerOwnGroup(t *testing.T) {
 	clerk := fmt.Sprintf(`{"userId":%q,"role":"MusterClerk"}`, w.ids["lyn"])
 	w.done("marshal", "assign-crew-sector-role", clerk)
 	for _, res := range []accesstypes.Resource{"CrewSectorUsers", "CrewSectorGroups"} {
-		if d := decisionFor(ctx, t, lyn, accesstypes.DomainScope(anvil), accesstypes.List, res, time.Now().Add(15*time.Second)); !d.IsGranted() {
+		if d := accesstest.Decision(ctx, t, lyn, accesstypes.DomainScope(anvil), accesstypes.List, res, time.Now().Add(15*time.Second)); !d.IsGranted() {
 			t.Fatalf("List on %s for the lead, given MusterClerk = %s, want granted before the cases run", res, d)
 		}
 	}
@@ -988,7 +988,7 @@ func TestRecordRoles_aLeadSharesWithHerOwnGroup(t *testing.T) {
 	}
 	w.done("marshal", "remove-crew-sector-role", clerk)
 	deadline := time.Now().Add(15 * time.Second)
-	for decisionFor(ctx, t, lyn, accesstypes.DomainScope(anvil), accesstypes.List, "CrewSectorUsers", time.Now()).IsGranted() {
+	for accesstest.Decision(ctx, t, lyn, accesstypes.DomainScope(anvil), accesstypes.List, "CrewSectorUsers", time.Now()).IsGranted() {
 		if time.Now().After(deadline) {
 			t.Fatalf("List on CrewSectorUsers for the lead is still granted after MusterClerk was taken back, want denied before the case runs")
 		}

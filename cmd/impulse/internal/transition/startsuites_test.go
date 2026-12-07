@@ -244,7 +244,7 @@ func TestDirectoryStart_Apply_byDirectorySuites(t *testing.T) {
 				"test/authz/harness_test.go":       {"app.NewTenantMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", "app.NewTenantRoster(resource.NewSpannerClient(db.Client))"},
 				"test/integration/harness_test.go": {"Google:  members.GoogleSettings{ClientID: \"solo-test\", RedirectURL:", "Azure:   members.AzureSettings{ClientID: \"solo-test\", RedirectURL:", "func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
 				"test/integration/login_test.go":   {"members.PersonaRegistration", "members.GoogleRegistration", "members.AzureRegistration", "RefusedNotInvited", "func TestLoginMethods(t *testing.T) {", "stack: newDeployed"},
-				"test/integration/grants_test.go":  {"unconditionalRows(accesstypes.DomainScope(north), config.Roles.Domain)"},
+				"test/integration/grants_test.go":  {"accesstest.ServesUnconditionalGrants(ctx, t, tt.engine, tt.roles, north)"},
 			},
 			never: []string{"staff.", "pkg/auth/staff", "has no tenants"},
 		},

@@ -14,6 +14,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session"
 )
@@ -205,7 +206,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	if err := manager.AddUserRoles(ctx, global, adjutant, remover); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(adjutant, %s) error = %v", remover, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(adjutant), accesstypes.GlobalScope(), accesstypes.Delete, sectors, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(adjutant), accesstypes.GlobalScope(), accesstypes.Delete, sectors, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the adjutant holding %s = %s, want granted", remover, d)
 	}
 	drift := foundSector(ctx, t, s, governor, "Drift", "Far frontier", "2226-12-01", "drift-founder")
