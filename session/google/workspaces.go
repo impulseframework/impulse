@@ -206,10 +206,11 @@ func ListedWorkspaces(list string) WorkspaceSet {
 // declaration. A domain of a Workspace the set names marks that Workspace. Beside
 // AnyWorkspace, a domain no named Workspace has is named beside the open entry by the
 // domain itself, which is the connection its accounts' links carry under the open
-// entry already, and marked. In a set that does not admit any Workspace, a domain no
-// named Workspace has is refused when the registration is made, in a sentence that
-// names the registration; a registration SignIn does not make for want of its client is
-// not stopped by it.
+// entry already, and marked. In a set without AnyWorkspace, a domain no named Workspace
+// has is refused when the registration is made, in a sentence that names the
+// registration: AnyGoogleAccount does not stand in for it, since a link made under it
+// carries AnyAccountConnection and not the account's domain. A registration SignIn
+// does not make for want of its client is not stopped by the refusal.
 func (s WorkspaceSet) Administered(list string) WorkspaceSet {
 	if s.failure != "" {
 		return s
