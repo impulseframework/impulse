@@ -959,7 +959,7 @@ type servedRoute struct {
 // Mount is the expression the router mounts the route with, read from the surface at
 // receiver: a field of the redirect sign-in's handlers read by its registration's name,
 // or the call of the surface's handler.
-func (r servedRoute) Mount(receiver string) string {
+func (r *servedRoute) Mount(receiver string) string {
 	if r.Registration != "" {
 		return fmt.Sprintf("%s.SignInHandlers(%q).%s", receiver, r.Registration, r.Field)
 	}
@@ -1372,10 +1372,10 @@ func servedRedirectMethodOf(sm *servedMethod, m *AuthMethod, prefix string, rout
 		signIn(http.MethodGet, "/login", "Login"),
 		signIn(http.MethodGet, "/callback", "Callback"),
 	}
-	switch m.kind {
-	case methodWorkOS:
+	if m.kind == methodWorkOS {
 		return routes
-	case methodAzure:
+	}
+	if m.kind == methodAzure {
 		routes = append(routes, signIn(http.MethodGet, "/logout", "FrontChannelLogout"))
 	}
 	for i := range routes {

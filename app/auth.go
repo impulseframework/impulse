@@ -868,10 +868,18 @@ func (a *Auth) prefixTables(prefix string) {
 		name *string
 		def  string
 	}{
-		{&a.SessionTable, DefaultSessionTable}, {&a.UserTable, DefaultUserTable}, {&a.IdentitiesTable, DefaultIdentitiesTable},
-		{&a.PendingTable, DefaultPendingTable}, {&a.AttemptsTable, DefaultAttemptsTable}, {&a.SignInMethodsTable, DefaultSignInMethodsTable},
-		{&a.SignInSettingsTable, DefaultSignInSettingsTable}, {&a.AuditRecordsTable, DefaultAuditRecordsTable}, {&a.MailLinksTable, DefaultMailLinksTable},
-		{&a.TokensTable, DefaultTokensTable}, {&a.DeviceCodesTable, DefaultDeviceCodesTable}, {&a.FactorCodesTable, DefaultFactorCodesTable},
+		{&a.SessionTable, DefaultSessionTable},
+		{&a.UserTable, DefaultUserTable},
+		{&a.IdentitiesTable, DefaultIdentitiesTable},
+		{&a.PendingTable, DefaultPendingTable},
+		{&a.AttemptsTable, DefaultAttemptsTable},
+		{&a.SignInMethodsTable, DefaultSignInMethodsTable},
+		{&a.SignInSettingsTable, DefaultSignInSettingsTable},
+		{&a.AuditRecordsTable, DefaultAuditRecordsTable},
+		{&a.MailLinksTable, DefaultMailLinksTable},
+		{&a.TokensTable, DefaultTokensTable},
+		{&a.DeviceCodesTable, DefaultDeviceCodesTable},
+		{&a.FactorCodesTable, DefaultFactorCodesTable},
 		{&a.TrustedDevicesTable, DefaultTrustedDevicesTable},
 	} {
 		*table.name = prefix + table.def

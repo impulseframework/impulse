@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,7 +39,7 @@ func servedOutcome(h http.HandlerFunc) (outcome string) {
 		}
 	}()
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/user/handler", strings.NewReader("{}"))
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/user/handler", strings.NewReader("{}"))
 	r.Header.Set("Content-Type", "application/json")
 	h(w, r)
 

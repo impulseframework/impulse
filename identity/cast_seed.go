@@ -20,15 +20,20 @@ import (
 // three methods of session.AuthAPI that read an account by its id and by its login and
 // create one.
 type CastAccounts interface {
+	// User reads the account under an id.
 	User(ctx context.Context, userID impulse.UUID) (*sessionstorage.SessionUser, error)
+	// UserByUsername reads the account under a login.
 	UserByUsername(ctx context.Context, username string) (*sessionstorage.SessionUser, error)
+	// CreateSessionUser creates an account.
 	CreateSessionUser(ctx context.Context, req *session.CreateUserRequest, customData ...*session.NoCustomData) (impulse.UUID, error)
 }
 
 // CastRoles is what seeding a persona cast asks of the auth's user manager
 // (access.UserManager): the roles an account holds, and the roles given to it.
 type CastRoles interface {
+	// UserRoles answers the roles an account holds in each place asked.
 	UserRoles(ctx context.Context, user accesstypes.User, scopes ...accesstypes.PolicyScope) (accesstypes.RoleCollection, error)
+	// AddUserRoles gives an account roles in one place.
 	AddUserRoles(ctx context.Context, scope accesstypes.PolicyScope, user accesstypes.User, roles ...accesstypes.Role) error
 }
 
@@ -101,12 +106,9 @@ func (s *CastSeed) Seed(ctx context.Context, out io.Writer, file []byte) (create
 		if seeded {
 			continue
 		}
-		req := &session.CreateUserRequest{ID: impulse.NullUUIDFromUUID(id), Username: p.Login}
-		if p.Email != "" {
-			req.Email = &p.Email
-		}
-		if p.Name != "" {
-			req.Name = &p.Name
+		req := &session.CreateUserRequest{
+			ID: impulse.NullUUIDFromUUID(id), Username: p.Login, Password: nil, Disabled: false,
+			Email: optional(p.Email), Name: optional(p.Name),
 		}
 		if _, err := s.Accounts.CreateSessionUser(ctx, req); err != nil {
 			return created, errors.Wrapf(err, "session.AuthAPI.CreateSessionUser(): %s", p.Login)
@@ -189,6 +191,16 @@ func (s *CastSeed) givePersona(ctx context.Context, out io.Writer, login string,
 	}
 
 	return nil
+}
+
+// optional is a value of a persona's entry as an account takes it: nil where the entry
+// leaves it empty.
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+
+	return &value
 }
 
 // definesRole reports whether the role file defines the role at the scope.

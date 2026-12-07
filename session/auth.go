@@ -313,11 +313,16 @@ func namePrefixedTables[Tx any](storage sessionstorage.AuthStore[Tx], settings *
 		name  **string
 		value string
 	}{
-		{&settings.identitiesTable, tables.Identities}, {&settings.pendingSignInsTable, tables.PendingSignIns},
-		{&settings.signInAttemptsTable, tables.SignInAttempts}, {&settings.mailLinksTable, tables.MailLinks},
-		{&settings.signInMethodsTable, tables.SignInMethods}, {&settings.signInSettingsTable, tables.SignInSettings},
-		{&settings.auditRecordsTable, tables.AuditRecords}, {&settings.tokensTable, tables.Tokens},
-		{&settings.deviceCodesTable, tables.DeviceCodes}, {&settings.factorCodesTable, tables.FactorCodes},
+		{&settings.identitiesTable, tables.Identities},
+		{&settings.pendingSignInsTable, tables.PendingSignIns},
+		{&settings.signInAttemptsTable, tables.SignInAttempts},
+		{&settings.mailLinksTable, tables.MailLinks},
+		{&settings.signInMethodsTable, tables.SignInMethods},
+		{&settings.signInSettingsTable, tables.SignInSettings},
+		{&settings.auditRecordsTable, tables.AuditRecords},
+		{&settings.tokensTable, tables.Tokens},
+		{&settings.deviceCodesTable, tables.DeviceCodes},
+		{&settings.factorCodesTable, tables.FactorCodes},
 		{&settings.trustedDevicesTable, tables.TrustedDevices},
 	} {
 		if *table.name == nil {

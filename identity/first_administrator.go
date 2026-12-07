@@ -15,7 +15,10 @@ import (
 // (InviteFirstAdministrator) and mail a fresh one for a message that was lost
 // (ReinviteFirstAdministrator).
 type FirstAdministratorInviter interface {
+	// InviteFirstAdministrator mails the first administrator's invitation while nobody
+	// holds the Super Administrator role.
 	InviteFirstAdministrator(ctx context.Context, roles session.RoleHolders, req *session.FirstAdministratorRequest) (*session.FirstAdministrator, error)
+	// ReinviteFirstAdministrator withdraws the standing invitation and mails a fresh one.
 	ReinviteFirstAdministrator(ctx context.Context, roles session.RoleHolders, req *session.FirstAdministratorRequest) (*session.FirstAdministrator, error)
 }
 
@@ -52,13 +55,15 @@ func (f *FirstAdministrator) RoleNames() ([]string, error) {
 	names := []string{string(accesstypes.SuperAdministrator)}
 	for _, role := range f.Global {
 		if !defines(defined.Roles.Global, role) {
-			return nil, errors.Newf("the %s auth's first administrator is given the role %q for the whole application (FirstAdministratorRoles), which the auth's role file does not define as a global role: name a role roles.json defines there", f.Auth, role)
+			return nil, errors.Newf("the %s auth's first administrator is given the role %q for the whole application (FirstAdministratorRoles), "+
+				"which the auth's role file does not define as a global role: name a role roles.json defines there", f.Auth, role)
 		}
 		names = append(names, string(role))
 	}
 	for _, role := range f.EveryDomain {
 		if !defines(defined.Roles.Domain, role) || defines(defined.Roles.Global, role) {
-			return nil, errors.Newf("the %s auth's first administrator is given the role %q in every tenant (FirstAdministratorRoles), which the auth's role file does not define as a domain role alone: name a role roles.json defines there", f.Auth, role)
+			return nil, errors.Newf("the %s auth's first administrator is given the role %q in every tenant (FirstAdministratorRoles), "+
+				"which the auth's role file does not define as a domain role alone: name a role roles.json defines there", f.Auth, role)
 		}
 		names = append(names, string(role))
 	}

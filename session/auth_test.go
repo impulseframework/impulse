@@ -623,7 +623,8 @@ func TestNewAuth(t *testing.T) {
 			name: "a table prefix names every table of the Auth on the store as TablesWithPrefix does",
 			storage: func(ctrl *gomock.Controller) sessionstorage.AuthStore[mockTx] {
 				s := newAuthStoreMock(ctrl)
-				expectTablesNamed(s, mustTablesWithPrefix("Crew"))
+				tables := mustTablesWithPrefix("Crew")
+				expectTablesNamed(s, &tables)
 				s.EXPECT().SetSessionTableName("CrewSessions").Return(nil)
 
 				return s
@@ -636,7 +637,7 @@ func TestNewAuth(t *testing.T) {
 				s := newAuthStoreMock(ctrl)
 				tables := mustTablesWithPrefix("Crew")
 				tables.Identities, tables.MailLinks = "CrewLinks", "CrewLetters"
-				expectTablesNamed(s, tables)
+				expectTablesNamed(s, &tables)
 				// The sessions table is named from the prefix, then by its own option,
 				// which the base session applies after.
 				gomock.InOrder(
@@ -708,7 +709,7 @@ func mustTablesWithPrefix(prefix string) Tables {
 
 // expectTablesNamed expects the store to be told each table of tables an Auth names on
 // it but the sessions table, which a case expects itself, once each.
-func expectTablesNamed(s *mockstore.AuthStore[mockTx], tables Tables) {
+func expectTablesNamed(s *mockstore.AuthStore[mockTx], tables *Tables) {
 	s.EXPECT().SetUserTableName(tables.Users).Return(nil)
 	s.EXPECT().SetIdentitiesTableName(tables.Identities).Return(nil)
 	s.EXPECT().SetPendingSignInsTableName(tables.PendingSignIns).Return(nil)
