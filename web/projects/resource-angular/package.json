@@ -83,6 +83,7 @@
     "./tokens": "./tokens/index.ts",
     "./types": "./types/index.ts",
     "./ui-alert": "./ui-alert/index.ts",
+    "./application": "./application/index.ts",
     "./ui-app-update": "./ui-app-update/index.ts",
     "./ui-core-service": "./ui-core-service/index.ts",
     "./ui-notification-service": "./ui-notification-service/index.ts",

@@ -239,6 +239,17 @@ func TestWebWired(t *testing.T) {
 			wantDetails: []string{consoleLine, portalLine},
 		},
 		{
+			name:  "two sites whose configurations name the cookie in provideApplication's features",
+			files: bound(),
+			edit: func(files map[string]string) {
+				files[portalConfig] = "import { withXsrfConfiguration } from '@angular/common/http';\nimport { provideApplication } from '@impulseframework/resource-angular/application';\n\n" +
+					"export const appConfig = {\n  providers: [\n    provideApplication({\n      httpFeatures: [withXsrfConfiguration({ cookieName: 'members-xsrf' })],\n    }),\n  ],\n};\n"
+			},
+			wantStatus:  Pass,
+			wantSummary: "2 browser application(s) bound to their outlets' auths",
+			wantDetails: []string{consoleLine, portalLine},
+		},
+		{
 			name:        "a site's copy of the console's browser application still names the console's auth",
 			files:       stale(),
 			wantStatus:  Fail,

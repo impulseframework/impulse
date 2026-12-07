@@ -1237,7 +1237,7 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	// A provider of the site's own in its application configuration, and a page of the
 	// site's own among its routes: the files are no longer the skeleton's.
 	provider := func(text string) string {
-		return strings.Replace(text, "    provideNativeDateAdapter(),\n", "    provideNativeDateAdapter(),\n    providePortalTheme(),\n", 1)
+		return strings.Replace(text, "\n  ],\n};\n", "\n    providePortalTheme(),\n  ],\n};\n", 1)
 	}
 	page := func(text string) string {
 		return strings.Replace(text, "      { path: '**', redirectTo: 'dashboard' },\n", "      { path: 'orders', loadComponent: () => import('./orders').then((comp) => comp.Orders) },\n      { path: '**', redirectTo: 'dashboard' },\n", 1)

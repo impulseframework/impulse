@@ -164,8 +164,8 @@ with a strong ETag, revalidated on each use, so no cache between the browser and
 server can hand the worker a stale build.
 
 When a new build is ready, the app says so. `provideAppUpdate()` from
-`@impulseframework/resource-angular/ui-app-update`, provided in each app config beside
-`provideServiceWorker`, raises one persistent notice, "A new version of this application
+`@impulseframework/resource-angular/ui-app-update`, which each app config's
+`provideApplication` provides beside the service worker, raises one persistent notice, "A new version of this application
 is ready.", with a Reload action in the alert area the shell renders; the app reloads only
 when the person chooses. It checks for a new build hourly while the tab is visible and
 once when the tab becomes visible again, and the worker itself checks after every page
@@ -334,8 +334,9 @@ How it is wired:
   console. So
   [`ships.config.ts`](web/console/src/app/configs/ships.config.ts) says nothing about it
   and the fleet board and its row page are live, while the pickers and the edit form on
-  them stay plain; [`app.config.ts`](web/console/src/app/app.config.ts) provides
-  `CHANGE_FEED` with the Firestore feed from `@impulseframework/resource-firestore`, and the
+  them stay plain; [`app.config.ts`](web/console/src/app/app.config.ts) hands
+  `provideApplication` the Firestore feed from `@impulseframework/resource-firestore` as its
+  change feed (`CHANGE_FEED`), and the
   library's `AuthService`
   starts the feed after login with the identity `live/token` answers and stops it at
   logout, unsubscribing everything first. The environments carry nothing
