@@ -854,7 +854,7 @@ func invitationCookies(t *testing.T, f *authFixture, links *mailLinks, token str
 	if rr.Code != http.StatusOK {
 		t.Fatalf("Open() = %d %s, want 200", rr.Code, rr.Body.String())
 	}
-	if cookieNamed(rr, defaultInvitationCookieName) == nil {
+	if cookieNamed(rr, f.auth.settings.invitationCookie) == nil {
 		t.Fatal("Open() set no invitation cookie")
 	}
 	_ = links
