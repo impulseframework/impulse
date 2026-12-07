@@ -27,12 +27,20 @@ func deployFile(imports, body string) string {
 		"func RetireSecret(ctx context.Context, client resource.Client, variable string, handed ...resource.SecretHolder) error {\n" + body + "\n\treturn err\n}\n"
 }
 
+// commandFile is a deploy package that declares the application's migrate command, with
+// the given imports beside the library's, the given parameters of the function that
+// declares it, and the given value of its SecretHolders.
+func commandFile(imports, params, holders string) string {
+	return "package deploy\n\nimport (\n\t\"github.com/impulseframework/impulse/deployment\"\n" + imports + ")\n\n" +
+		"// Command is the application's migrate command.\nfunc Command(" + params + ") *deployment.Command[*Data] {\n\treturn &deployment.Command[*Data]{\n\t\tSecretHolders: " + holders + ",\n\t}\n}\n\n// Data is the data level.\ntype Data struct{}\n"
+}
+
 // TestSecretHolders runs the check on an application with two resources packages that
 // carry generated secret holders, one storing a secret and one storing none, and a deploy
-// package that retires a version. The retirement reads only the packages its call is
-// handed, so the check passes when the call names both, however it joins them, and fails
-// naming the package left out, a call whose holders it cannot read, and an application
-// no code retires.
+// package that declares the migrate command's SecretHolders or retires a version itself.
+// The retirement reads only the packages the field or the call names, so the check passes
+// when both are named, however they are joined, and fails naming the package left out,
+// holders it cannot read, and an application where no code hands a retirement its holders.
 func TestSecretHolders(t *testing.T) {
 	t.Parallel()
 
@@ -41,12 +49,18 @@ func TestSecretHolders(t *testing.T) {
 		shared    = "\t\"example.com/lighthouse/pkg/sharedresources\"\n"
 		aliased   = "\tkept \"example.com/lighthouse/pkg/sharedresources\"\n"
 		slicesPkg = "\t\"slices\"\n"
-		argument  = "slices.Concat(pkg/resources.SecretHolders(), pkg/sharedresources.SecretHolders())..."
+		field     = "slices.Concat(pkg/resources.SecretHolders(), pkg/sharedresources.SecretHolders())"
+		argument  = field + "..."
 		// The package that stores a secret left out, and the one that stores none.
 		notHanded = "pkg/deploy/deploy.go:<call>: resource.RetireSecretVersion is not handed example.com/lighthouse/pkg/resources.SecretHolders(), so a retirement never reads the secrets that package stores and still reports the version retired; pass every resources package's generated list in the call: " + argument
 		notEmpty  = "pkg/deploy/deploy.go:<call>: resource.RetireSecretVersion is not handed example.com/lighthouse/pkg/sharedresources.SecretHolders(), so a secret that package comes to store would never be read by a retirement (its list is empty today); pass every resources package's generated list in the call: " + argument
 		unread    = "pkg/deploy/deploy.go:<call>: resource.RetireSecretVersion takes holders from where they cannot be read here (a parameter, a function of the application's own, or a list written by hand), so whether every package is among them is not known; name each package's generated SecretHolders() in the call: " + argument
 		passed    = "2 package(s) with generated secret holders, each handed to the retirement at pkg/deploy/deploy.go:<call>"
+		// The same findings on the command's field.
+		notNamed      = "pkg/deploy/deploy.go:<call>: the command's SecretHolders does not name example.com/lighthouse/pkg/resources.SecretHolders(), so a retirement never reads the secrets that package stores and still reports the version retired; name every resources package's generated list there: " + field
+		notNamedEmpty = "pkg/deploy/deploy.go:<call>: the command's SecretHolders does not name example.com/lighthouse/pkg/sharedresources.SecretHolders(), so a secret that package comes to store would never be read by a retirement (its list is empty today); name every resources package's generated list there: " + field
+		fieldUnread   = "pkg/deploy/deploy.go:<call>: the command's SecretHolders takes holders from where they cannot be read here (a parameter, a function of the application's own, or a list written by hand), so whether every package is among them is not known; name every resources package's generated list there: " + field
+		handedNowhere = "neither a deployment.Command sets SecretHolders nor is resource.RetireSecretVersion called outside tests, so the stored secrets of example.com/lighthouse/pkg/resources, example.com/lighthouse/pkg/sharedresources are never written under a new version and no version can be disabled: set SecretHolders on the command pkg/deploy declares to " + field + ", as a skeleton's pkg/deploy does"
 	)
 	name := secretHolders{}.Name()
 	tests := []struct {
@@ -60,6 +74,31 @@ func TestSecretHolders(t *testing.T) {
 		// want is the result, with <call> for the line of the retirement call.
 		want Result
 	}{
+		{
+			name:   "both packages joined in the command's SecretHolders, as the sites skeleton joins its packages",
+			deploy: commandFile(resources+shared+slicesPkg, "", "slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders())"),
+			want:   pass(name, passed),
+		},
+		{
+			name:   "both packages through a variable of the function that declares the command",
+			deploy: strings.Replace(commandFile(resources+aliased, "", "holders"), "\treturn &", "\tholders := append(resources.SecretHolders(), kept.SecretHolders()...)\n\n\treturn &", 1),
+			want:   pass(name, passed),
+		},
+		{
+			name:   "a package the command's SecretHolders does not name is named",
+			deploy: commandFile(shared, "", "sharedresources.SecretHolders()"),
+			want:   fail(name, "1 problem(s) with the secret holders a retirement is handed", notNamed),
+		},
+		{
+			name:   "an empty package the command's SecretHolders does not name is named",
+			deploy: commandFile(resources, "", "resources.SecretHolders()"),
+			want:   fail(name, "1 problem(s) with the secret holders a retirement is handed", notNamedEmpty),
+		},
+		{
+			name:   "the command's SecretHolders from a parameter cannot be read",
+			deploy: commandFile("\t\"github.com/impulseframework/impulse/resource\"\n", "held []resource.SecretHolder", "held"),
+			want:   fail(name, "3 problem(s) with the secret holders a retirement is handed", notNamed, notNamedEmpty, fieldUnread),
+		},
 		{
 			name:   "both packages joined in the call",
 			deploy: deployFile(resources+shared+slicesPkg, "\t_, err := resource.RetireSecretVersion(ctx, client, variable, slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders())...)"),
@@ -91,13 +130,13 @@ func TestSecretHolders(t *testing.T) {
 			want:   fail(name, "2 problem(s) with the secret holders a retirement is handed", notHanded, unread),
 		},
 		{
-			name: "no code retires a version",
-			want: fail(name, "no code retires a version of the application secret", "resource.RetireSecretVersion is called nowhere outside tests, so the stored secrets of example.com/lighthouse/pkg/resources, example.com/lighthouse/pkg/sharedresources are never written under a new version and no version can be disabled: call it from the deploy package with "+argument+", and run it from the migrate command's -retire-secret flag, as a skeleton's pkg/deploy and cmd/deployment/migrate do"),
+			name: "no code hands a retirement the holders",
+			want: fail(name, "no code hands a retirement the application's secret holders", handedNowhere),
 		},
 		{
 			name: "a call in a test retires nothing",
 			test: "package deploy\n\nimport (\n\t\"context\"\n\t\"testing\"\n\n\t\"example.com/lighthouse/pkg/resources\"\n\t\"github.com/impulseframework/impulse/resource\"\n)\n\nfunc TestRetire(t *testing.T) {\n\t_, _ = resource.RetireSecretVersion(context.Background(), nil, \"\", resources.SecretHolders()...)\n}\n",
-			want: fail(name, "no code retires a version of the application secret", "resource.RetireSecretVersion is called nowhere outside tests, so the stored secrets of example.com/lighthouse/pkg/resources, example.com/lighthouse/pkg/sharedresources are never written under a new version and no version can be disabled: call it from the deploy package with "+argument+", and run it from the migrate command's -retire-secret flag, as a skeleton's pkg/deploy and cmd/deployment/migrate do"),
+			want: fail(name, "no code hands a retirement the application's secret holders", handedNowhere),
 		},
 		{
 			name:      "an application with no generated holders is not judged",
@@ -140,7 +179,11 @@ func TestSecretHolders(t *testing.T) {
 			}
 			want := tt.want
 			if tt.deploy != "" {
-				line := strconv.Itoa(sourceLine(t, tt.deploy, "resource.RetireSecretVersion("))
+				needle := "resource.RetireSecretVersion("
+				if strings.Contains(tt.deploy, "deployment.Command[") {
+					needle = "SecretHolders: "
+				}
+				line := strconv.Itoa(sourceLine(t, tt.deploy, needle))
 				want.Summary = strings.ReplaceAll(want.Summary, "<call>", line)
 				for i, d := range want.Details {
 					want.Details[i] = strings.ReplaceAll(d, "<call>", line)

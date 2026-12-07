@@ -14,7 +14,7 @@ import (
 )
 
 // invitingFoothold is the foothold impulse add auth writes for an auth that brings in a
-// first administrator: the invitation and the fresh one, both asked of the session
+// first administrator: the invitation and the fresh one, both asked of the identity
 // library. InviteAdministrator is declared on line 9, its call into the library is on
 // line 10; ReinviteAdministrator is declared on line 13.
 const invitingFoothold = `package staff
@@ -26,11 +26,11 @@ import (
 )
 
 func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	return a.handlers.API().InviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: []string{"SuperAdministrator"}})
+	return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)
 }
 
 func (a *Auth) ReinviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	return a.handlers.API().ReinviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: []string{"SuperAdministrator"}})
+	return firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)
 }
 `
 
@@ -97,32 +97,61 @@ const (
 	seededLate     = ": the cast is seeded (SeedCast) after the first administrator is invited (line 6): a release invites while nobody of the auth holds the Super Administrator role, and a persona of the cast may hold it, so an environment whose cast holds the role is asked for an address and a mailbox it has no use for, or mails an invitation nobody wants. Seed the cast first: move the SeedCast call above the invitation, so the invitation is decided with the personas in place"
 )
 
+// deployCommand is a deploy package that declares the application's migrate command, its
+// one Auths element the staff auth's, with what a case gives after its Engine;
+// deployStaffAdministrator is the Administrator impulse add auth writes for it, and
+// notInvited the finding for an auth that invites and is named without one.
+const (
+	deployGoFile  = "pkg/deploy/deploy.go"
+	deployCommand = `package deploy
+
+import (
+	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/deployment"
+)
+
+func Command() *deployment.Command[*config.DataConfiguration] {
+	return &deployment.Command[*config.DataConfiguration]{
+		Auths: []deployment.Auth[*config.DataConfiguration]{
+			{
+				Name: staff.Name,
+				Engine: func(data *config.DataConfiguration) *access.Client {
+					return data.Staff().Access()
+				},%s
+			},
+		},
+	}
+}
+`
+	deployStaffAdministrator = `
+				Administrator: func(data *config.DataConfiguration) *deployment.Administrator {
+					return &deployment.Administrator{Email: data.StaffAdministrator(), Invite: data.Staff().InviteAdministrator, Reinvite: data.Staff().ReinviteAdministrator}
+				},`
+	notInvited = ": the staff auth declares the invitation of its first administrator (InviteAdministrator) and the application's migrate command (pkg/deploy/deploy.go:9) names no Administrator for it in its Auths, so no release invites one and the auth has no way in; give the staff auth's element Administrator, answering the address the placement names and the auth's InviteAdministrator and ReinviteAdministrator, as impulse add auth writes it"
+)
+
 // The parts of invitingFoothold the cases replace: each function's one statement.
 const (
-	inviteCall   = `return a.handlers.API().InviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: []string{"SuperAdministrator"}})`
-	reinviteCall = `return a.handlers.API().ReinviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: []string{"SuperAdministrator"}})`
+	inviteCall   = `return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)`
+	reinviteCall = `return firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)`
 )
 
 // The findings the check writes, by what the package does in place of inviting; each
 // opens with where it is.
 const (
-	seedsAnAccount  = ": the staff auth seeds its first administrator as an account (SeedAdministrator), under a password the deployment generates or a sign-in name the placement names. Nobody can read a generated password, and an account made ahead of its person is tied to whoever signs in first by its name alone, so the first administrator is invited instead: replace SeedAdministrator and seedFoothold with InviteAdministrator and ReinviteAdministrator as impulse add auth writes foothold.go (session.AuthAPI.InviteFirstAdministrator and ReinviteFirstAdministrator, mailed to the address the placement names in APP_STAFF_ADMINISTRATOR), read that address in the data level in place of the password (the APP_STAFF_ADMINISTRATOR_PASSWORD declaration and its secret:\"generated\" tag go), and call the two from pkg/deploy and the migrate command"
-	createsAUser    = ": the staff auth creates a user where it invites its first administrator (session.AuthAPI.CreateSessionUser or a session.CreateUserRequest): the person's account is made by their own first sign-in from the mailed link, and none is created ahead of them, with a password or without; remove the user it creates"
-	invitesItself   = ": the staff auth's InviteAdministrator does not ask the session library for the invitation (session.AuthAPI.InviteFirstAdministrator), which is what stops once somebody holds the Super Administrator role, withdraws an invitation the placement no longer names, and refuses to write the link to a log; invite through it, as impulse add auth writes foothold.go"
-	noHook          = ": the staff auth invites its first administrator and no file of its package sets the acceptance hook (SetInvitationAccepted), so an accepted invitation would give its person no role and nobody would come to hold the Super Administrator role; the session library refuses to invite for such an Auth. Set the hook where the Auth is built, in New, with the generated identity client's: SetInvitationAccepted(identityClient.InvitationAccepted())"
-	noIdentity      = "pkg/auth/staff: the staff auth gives its roles itself (it holds a role file, and no method is registered with RoleSync) and no file of its package imports a generated identity client (staffidentity), so nothing gives an accepted invitation its roles: nobody can be invited as the auth's first administrator, and an account seeded by hand is refused too, which leaves a deployed auth with no way in. Generate its identity client: add generation.GenerateIdentity with a tree of the program's own to the generator program of the outlet that declares the auth and regenerate, build the client from that tree in the auth's New (staffidentity.NewClient) and set its acceptance hook (SetInvitationAccepted(identityClient.InvitationAccepted())), then invite the first administrator from foothold.go (InviteAdministrator and ReinviteAdministrator, as impulse add auth writes them for an auth whose management the application generates)"
-	reinvitesItself = ": the staff auth's ReinviteAdministrator does not ask the session library for the fresh invitation (session.AuthAPI.ReinviteFirstAdministrator), which is what refuses once somebody holds the Super Administrator role, withdraws the standing invitation so its link no longer opens, and refuses to write the new link to a log; invite again through it, as impulse add auth writes foothold.go"
+	seedsAnAccount = ": the staff auth seeds its first administrator as an account (SeedAdministrator), under a password the deployment generates or a sign-in name the placement names. Nobody can read a generated password, and an account made ahead of its person is tied to whoever signs in first by its name alone, so the first administrator is invited instead: replace SeedAdministrator and seedFoothold with InviteAdministrator and ReinviteAdministrator as impulse add auth writes foothold.go (identity.FirstAdministrator's Invite and Reinvite, mailed to the address the placement names in APP_STAFF_ADMINISTRATOR), read that address in the data level in place of the password (the APP_STAFF_ADMINISTRATOR_PASSWORD declaration and its secret:\"generated\" tag go), and name the auth's Administrator, answering the two, in the Auths of pkg/deploy's Command"
+	createsAUser   = ": the staff auth creates a user where it invites its first administrator (session.AuthAPI.CreateSessionUser or a session.CreateUserRequest): the person's account is made by their own first sign-in from the mailed link, and none is created ahead of them, with a password or without; remove the user it creates"
+	noHook         = ": the staff auth invites its first administrator and no file of its package sets the acceptance hook (SetInvitationAccepted), so an accepted invitation would give its person no role and nobody would come to hold the Super Administrator role; the session library refuses to invite for such an Auth. Set the hook where the Auth is built, in New, with the generated identity client's: SetInvitationAccepted(identityClient.InvitationAccepted())"
+	noIdentity     = "pkg/auth/staff: the staff auth gives its roles itself (it holds a role file, and no method is registered with RoleSync) and no file of its package imports a generated identity client (staffidentity), so nothing gives an accepted invitation its roles: nobody can be invited as the auth's first administrator, and an account seeded by hand is refused too, which leaves a deployed auth with no way in. Generate its identity client: add generation.GenerateIdentity with a tree of the program's own to the generator program of the outlet that declares the auth and regenerate, build the client from that tree in the auth's New (staffidentity.NewClient) and set its acceptance hook (SetInvitationAccepted(identityClient.InvitationAccepted())), then invite the first administrator from foothold.go (InviteAdministrator and ReinviteAdministrator, as impulse add auth writes them for an auth whose management the application generates)"
 )
 
 // TestFirstAdministrator pins the rule on the first administrator an auth brings in: it
-// is invited, through the session library, and no account is made ahead of the person.
+// is invited, through the identity library, and no account is made ahead of the person.
 // The refusals are the cases the rule exists for. A package that still seeds an account
 // deploys one nobody can sign in to (nobody reads a generated password) or one whoever
-// signs in first takes; an invitation written by hand beside the library's skips what
-// the library holds, the stop once somebody holds the Super Administrator role and the
-// refusal to write the link to a log. What the package does outside the functions a first administrator is
-// brought in by, for some other account, is not taken for theirs, and neither is what
-// its tests and generated files do.
+// signs in first takes. What the package does outside the functions a first
+// administrator is brought in by, for some other account, is not taken for theirs, and
+// neither is what its tests and generated files do.
 //
 // An auth whose roles the application gives is held to building its generated identity
 // client, whatever its foothold holds: the client's acceptance hook gives an accepted
@@ -151,7 +180,7 @@ func TestFirstAdministrator(t *testing.T) {
 		wantDetails []string
 	}{
 		{
-			name: "an auth that invites its first administrator through the session library",
+			name: "an auth that invites its first administrator through the identity library",
 			edit: func(_ *testing.T, files map[string]string) {
 				files[foothold] = invitingFoothold
 			},
@@ -217,44 +246,6 @@ func TestFirstAdministrator(t *testing.T) {
 			wantDetails: []string{foothold + ":14" + createsAUser},
 		},
 		{
-			name: "an invitation written by hand, beside the session library's",
-			edit: func(_ *testing.T, files map[string]string) {
-				files[foothold] = strings.Replace(invitingFoothold, inviteCall,
-					`return nil, a.handlers.API().Invite(ctx, &session.InviteRequest{Email: email, RoleNames: []string{"SuperAdministrator"}})`, 1)
-			},
-			wantStatus:  Fail,
-			wantSummary: "1 finding(s) on how a first administrator is brought in",
-			wantDetails: []string{foothold + ":9" + invitesItself},
-		},
-		{
-			name: "an invitation that asks for the fresh one, which a release would mail again each time",
-			edit: func(_ *testing.T, files map[string]string) {
-				files[foothold] = strings.Replace(invitingFoothold, inviteCall, reinviteCall, 1)
-			},
-			wantStatus:  Fail,
-			wantSummary: "1 finding(s) on how a first administrator is brought in",
-			wantDetails: []string{foothold + ":9" + invitesItself},
-		},
-		{
-			name: "a fresh invitation written by hand, beside the session library's",
-			edit: func(_ *testing.T, files map[string]string) {
-				files[foothold] = strings.Replace(invitingFoothold, reinviteCall,
-					`return nil, a.handlers.API().Invite(ctx, &session.InviteRequest{Email: email, RoleNames: []string{"SuperAdministrator"}})`, 1)
-			},
-			wantStatus:  Fail,
-			wantSummary: "1 finding(s) on how a first administrator is brought in",
-			wantDetails: []string{foothold + ":13" + reinvitesItself},
-		},
-		{
-			name: "a fresh invitation alone, with no invitation a release sends",
-			edit: func(_ *testing.T, files map[string]string) {
-				files[foothold] = "package staff\n\nfunc (a *Auth) ReinviteAdministrator(ctx context.Context, email string) error {\n\treturn a.mailAgain(ctx, email)\n}\n"
-			},
-			wantStatus:  Fail,
-			wantSummary: "1 finding(s) on how a first administrator is brought in",
-			wantDetails: []string{foothold + ":3" + reinvitesItself},
-		},
-		{
 			name: "every finding of a package is reported",
 			edit: func(_ *testing.T, files map[string]string) {
 				files[foothold] = strings.Replace(invitingFoothold, inviteCall,
@@ -262,11 +253,10 @@ func TestFirstAdministrator(t *testing.T) {
 				files["pkg/auth/staff/seed.go"] = seedingFoothold
 			},
 			wantStatus:  Fail,
-			wantSummary: "3 finding(s) on how a first administrator is brought in",
+			wantSummary: "2 finding(s) on how a first administrator is brought in",
 			wantDetails: []string{
 				"pkg/auth/staff/seed.go:11" + seedsAnAccount,
 				foothold + ":10" + createsAUser,
-				foothold + ":9" + invitesItself,
 			},
 		},
 		{
@@ -391,6 +381,17 @@ func TestFirstAdministrator(t *testing.T) {
 			wantDetails: []string{foothold + ":9" + noHook},
 		},
 		{
+			// The generated opening sets the hook for an auth its New opens through it:
+			// nothing of the package sets it, and the auth invites all the same.
+			name: "an auth opened through its generated opening invites with the hook the opening sets",
+			edit: func(_ *testing.T, files map[string]string) {
+				files[authFile] = openedAuth
+				files[foothold] = invitingFoothold
+			},
+			wantStatus:  Pass,
+			wantSummary: "the first administrator is invited: staff",
+		},
+		{
 			name: "an auth that brings in nobody is not held to the acceptance hook",
 			edit: func(_ *testing.T, files map[string]string) {
 				files[authFile] = strings.Replace(files[authFile], acceptanceHook, "", 1)
@@ -417,14 +418,32 @@ func TestFirstAdministrator(t *testing.T) {
 			wantSummary: "the first administrator is invited: staff",
 		},
 		{
-			name: "a migrate command that seeds the cast after it invites is refused: a persona may hold the Super Administrator role, so the cast goes first",
+			name: "a migrate command of its own that invites every auth (InviteAdministrators) is not read: the deployment library's command seeds before it invites",
 			edit: func(_ *testing.T, files map[string]string) {
 				files[foothold] = invitingFoothold
 				files[migrateFile] = fmt.Sprintf(migrateCommand, invitesStep+seedsStep)
 			},
+			wantStatus:  Pass,
+			wantSummary: "the first administrator is invited: staff",
+		},
+		{
+			name: "an auth that invites, named with its Administrator in the command's Auths",
+			edit: func(_ *testing.T, files map[string]string) {
+				files[foothold] = invitingFoothold
+				files[deployGoFile] = fmt.Sprintf(deployCommand, deployStaffAdministrator)
+			},
+			wantStatus:  Pass,
+			wantSummary: "the first administrator is invited: staff",
+		},
+		{
+			name: "an auth that invites, named with no Administrator in the command's Auths, is refused: no release would invite one",
+			edit: func(_ *testing.T, files map[string]string) {
+				files[foothold] = invitingFoothold
+				files[deployGoFile] = fmt.Sprintf(deployCommand, "")
+			},
 			wantStatus:  Fail,
 			wantSummary: "1 finding(s) on how a first administrator is brought in",
-			wantDetails: []string{migrateFile + ":10" + seededLate},
+			wantDetails: []string{foothold + ":9" + notInvited},
 		},
 		{
 			name: "a migrate command that invites through the auth's own function and seeds that auth's cast after is refused the same",
@@ -440,7 +459,7 @@ func TestFirstAdministrator(t *testing.T) {
 			name: "a migrate command that seeds a cast file it hands the seed itself after it invites is refused the same",
 			edit: func(_ *testing.T, files map[string]string) {
 				files[foothold] = invitingFoothold
-				files[migrateFile] = fmt.Sprintf(migrateCommand, invitesStep+strings.Replace(seedsStep, "SeedCast(ctx, os.Stdout)", "SeedCastFile(ctx, os.Stdout, file)", 1))
+				files[migrateFile] = fmt.Sprintf(migrateCommand, ownInvitation+strings.Replace(seedsStep, "SeedCast(ctx, os.Stdout)", "SeedCastFile(ctx, os.Stdout, file)", 1))
 			},
 			wantStatus:  Fail,
 			wantSummary: "1 finding(s) on how a first administrator is brought in",

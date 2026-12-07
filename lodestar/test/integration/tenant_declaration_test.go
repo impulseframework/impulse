@@ -50,8 +50,8 @@ import (
 // seated there. The
 // roles a directory gave stand once it is removed. Every edit leaves a change event.
 // The directory sign-in sets a process variable, so the test does not run in parallel
-// with the other directory sign-ins (simulatedLogin). The rules of turning directory
-// only on, and what it does to the people it keeps out, are
+// with the other directory sign-ins (the library's round trip holds one lock for them).
+// The rules of turning directory only on, and what it does to the people it keeps out, are
 // TestDirectoryOnly_theSwitchIsHeldToItsRules's.
 //
 // Demonstrates: tenancy.declaration, tenancy.directory-only, tenancy.default-seat.
@@ -76,19 +76,19 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	if got := rigger.unavailable(ctx); !maps.Equal(got, byPassword) {
 		t.Errorf("the sectors the rigger's chart lists as not available = %v, want %v", got, byPassword)
 	}
-	if status, body := rigger.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
+	if status, body := rigger.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
 		t.Errorf("GET Bastion's wings as the rigger: status %d, want 404: %s", status, body)
 	}
-	if status, body := rigger.do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
+	if status, body := rigger.Do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
 		t.Errorf("GET Anvil's wings as the rigger: status %d, want 200: %s", status, body)
 	}
 
 	// The bosun: every sector of hers is directory only, so the password is refused.
 	bosun := newBrowser(t, s, consoleAPI)
-	if status, body := bosun.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := bosun.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the bosun's login: status %d: %s", status, body)
 	}
-	status, body := bosun.login(ctx, "bosun", personaPassword)
+	status, body := bosun.PasswordLogin(ctx, "bosun", personaPassword)
 	if status != http.StatusUnauthorized {
 		t.Fatalf("the bosun's password sign-in: status %d, want 401: %s", status, body)
 	}
@@ -123,7 +123,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// the application's, so his first sign-in creates him with the default role of the
 	// sector whose directory he came through: Cinder's SectorCrew.
 	navigator := newBrowser(t, s, consoleAPI)
-	if status, body := navigator.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the navigator's login: status %d: %s", status, body)
 	}
 	if status, location := navigator.loginConsoleGoogle(ctx, navigatorUser); status != http.StatusFound || location != consolePage {
@@ -152,13 +152,13 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// record that names a method and a connection is refused, as its every create is.
 	// Neither writes.
 	takeDirectoryOf := func(b *browser, sector string) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(sector, "take-sector-directory"), []byte(`{}`))
+		return b.Do(ctx, http.MethodPost, sectorPath(sector, "take-sector-directory"), []byte(`{}`))
 	}
 	if status, body := takeDirectoryOf(governor, anvil); status != http.StatusConflict || !strings.Contains(string(body), "You are signed in with a password. A directory is set by signing in through it") {
 		t.Errorf("setting Anvil's directory from a password session: status %d, want 409 saying how a directory is set: %s", status, body)
 	}
 	typed := `[{"op":"add","path":"/sectors/` + anvil + `/sector-directories","value":{"method":"google","connection":"typed.example"}}]`
-	if status, body := governor.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(typed)); status != http.StatusBadRequest {
+	if status, body := governor.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(typed)); status != http.StatusBadRequest {
 		t.Errorf("typing a directory in: status %d, want 400: %s", status, body)
 	}
 	if rows := directories(ctx, t, governor, anvil); len(rows) != 0 {
@@ -178,7 +178,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// another sector's directory, and his chart says so.
 	navigatorID := crewAccountID(ctx, t, governor, navigatorUser)
 	marshalEverywhere := map[string]any{"userId": navigatorID, "role": "SectorMarshal", "everyDomain": true}
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, marshalEverywhere)); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, marshalEverywhere)); status != http.StatusNoContent {
 		t.Fatalf("making the navigator a marshal in every sector: status %d: %s", status, body)
 	}
 	if got, want := navigator.domains(ctx), []string{anvil, cinder}; !slices.Equal(got, want) {
@@ -188,7 +188,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	if got := navigator.unavailable(ctx); !maps.Equal(got, throughTheWorkspace) {
 		t.Fatalf("the sectors the navigator's chart lists as not available = %v, want %v", got, throughTheWorkspace)
 	}
-	if status, body := navigator.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
+	if status, body := navigator.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusNotFound {
 		t.Errorf("GET Bastion's wings as the navigator, a marshal in every sector: status %d, want 404: %s", status, body)
 	}
 
@@ -210,7 +210,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// which the governor, who is one, makes the navigator: his chart lights Bastion.
 	// Bastion has its directory, so a second is refused, naming the one it has.
 	superAdministrator := map[string]any{"userId": navigatorID, "role": "SuperAdministrator"}
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, superAdministrator)); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, superAdministrator)); status != http.StatusNoContent {
 		t.Fatalf("making the navigator a super administrator: status %d: %s", status, body)
 	}
 	// Giving the role ends nothing: the session the navigator holds, through the fleet's
@@ -233,7 +233,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// Workspace is free for another sector. The navigator makes it Anvil's, and the row
 	// carries the directory his session came through, which the request never named.
 	removeCinders := `[{"op":"remove","path":"/sectors/` + cinder + `/sector-directories/` + cinderRows[0].ID + `"}]`
-	if status, body := navigator.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(removeCinders)); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(removeCinders)); status != http.StatusOK {
 		t.Fatalf("removing Cinder's directory: status %d: %s", status, body)
 	}
 	if held := rolesHeldInSector(ctx, t, governor, cinder, navigatorUser); !slices.Contains(held, "SectorCrew") {
@@ -250,7 +250,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 
 	// Bastion is directory only: its people enter through its directory alone, so the
 	// directory is not removed, and the refusal says to turn directory only off first.
-	if status, body := navigator.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"`+bastionRow+`"}]`)); status != http.StatusConflict || !strings.Contains(string(body), "This sector is directory only") || !strings.Contains(string(body), "Turn directory only off first, then remove the directory.") {
+	if status, body := navigator.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"`+bastionRow+`"}]`)); status != http.StatusConflict || !strings.Contains(string(body), "This sector is directory only") || !strings.Contains(string(body), "Turn directory only off first, then remove the directory.") {
 		t.Errorf("removing the directory of a sector that is directory only: status %d, want 409 saying what to do first: %s", status, body)
 	}
 	if rows := directories(ctx, t, governor, bastion); len(rows) != 1 {
@@ -264,7 +264,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// invitation only: the browser lands on the login page with the code, no session
 	// opens, and no account is created.
 	drifter := newBrowser(t, s, consoleAPI)
-	if status, body := drifter.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := drifter.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the drifter's login: status %d: %s", status, body)
 	}
 	status, location := drifter.loginConsoleGoogle(ctx, drifterUser)
@@ -280,7 +280,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 
 	// Anvil's row names SectorCrew, and the drifter's next sign-in creates her seated
 	// there: her chart lights Anvil, the sector whose directory she came through.
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(anvil, "open-sector-to-directory"), []byte(`{"role":"SectorCrew"}`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(anvil, "open-sector-to-directory"), []byte(`{"role":"SectorCrew"}`)); status != http.StatusOK {
 		t.Fatalf("opening Anvil to its directory with SectorCrew: status %d: %s", status, body)
 	}
 	if status, location := drifter.loginConsoleGoogle(ctx, drifterUser); status != http.StatusFound || location != consolePage {
@@ -294,12 +294,12 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	}
 	// The drifter reaches Anvil and holds no Delete on the record: her removal is
 	// refused by her grants, as on any record.
-	if status, body := drifter.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"`+anvilRow+`"}]`)); status != http.StatusForbidden {
+	if status, body := drifter.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"`+anvilRow+`"}]`)); status != http.StatusForbidden {
 		t.Errorf("removing Anvil's directory as the drifter, who holds no grant on the record: status %d, want 403: %s", status, body)
 	}
 	// Made invite only, the way the Sign-in page does it, the row names no default role
 	// again.
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(anvil, "make-sector-invite-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(anvil, "make-sector-invite-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("making Anvil invite only: status %d: %s", status, body)
 	}
 	if rows := directories(ctx, t, governor, anvil); len(rows) != 1 || rows[0].DefaultSeat != nil {
@@ -310,7 +310,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	// plain: the governor, a super administrator, whom no sector's sign-in settings
 	// shut out, does it signed in with a password. The rigger's chart lights Bastion,
 	// with nothing listed as not available, and the bosun signs in. The directory may be removed now.
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("turning Bastion's directory only off: status %d: %s", status, body)
 	}
 	if got, want := rigger.domains(ctx), []string{anvil, bastion}; !slices.Equal(got, want) {
@@ -319,15 +319,15 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 	if got := rigger.unavailable(ctx); len(got) != 0 {
 		t.Errorf("the sectors the rigger's chart lists as not available once Bastion is not directory only = %v, want none", got)
 	}
-	if status, body := bosun.login(ctx, "bosun", personaPassword); status != http.StatusOK {
+	if status, body := bosun.PasswordLogin(ctx, "bosun", personaPassword); status != http.StatusOK {
 		t.Errorf("the bosun's password sign-in once Bastion is not directory only: status %d, want 200: %s", status, body)
 	}
-	if status, body := navigator.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"`+bastionRow+`"}]`)); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"`+bastionRow+`"}]`)); status != http.StatusOK {
 		t.Errorf("removing Bastion's directory once it is not directory only: status %d: %s", status, body)
 	}
 	// With no directory there is nothing to be only of: turning directory only on is
 	// refused, saying what to do first, and Bastion stays as it is.
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(bastion, "make-sector-directory-only"), []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "This sector has no directory, so it cannot be directory only: nobody could enter it. Set its directory first") {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "make-sector-directory-only"), []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "This sector has no directory, so it cannot be directory only: nobody could enter it. Set its directory first") {
 		t.Errorf("turning directory only on for a sector with no directory: status %d, want 409 saying to set its directory first: %s", status, body)
 	}
 	if got, want := rigger.domains(ctx), []string{anvil, bastion}; !slices.Equal(got, want) {
@@ -393,7 +393,7 @@ func describeWord(word *bool) string {
 func directories(ctx context.Context, t *testing.T, b *browser, sector string) []sectorDirectory {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, sectorPath(sector, "sector-directories"), nil)
+	status, body := b.Do(ctx, http.MethodGet, sectorPath(sector, "sector-directories"), nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's directories: status %d: %s", sector, status, body)
 	}

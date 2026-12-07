@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -105,7 +106,7 @@ func TestCustomRole_undeclaredGrantIsSkipped(t *testing.T) {
 	// grant shows, every answer below reads a policy that holds the whole role.
 	checker := client.ForUser(login)
 	scope := accesstypes.DomainScope(anvil)
-	if d := decisionFor(ctx, t, checker, scope, accesstypes.List, declared, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, checker, scope, accesstypes.List, declared, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("List %s for a login holding %s = %s, want granted before the cases run", declared, role, d)
 	}
 
@@ -241,7 +242,7 @@ func TestCustomRole_storedConditionOnAnUndeclaredAttributeGrantsNothing(t *testi
 		time.Sleep(50 * time.Millisecond)
 	}
 	for _, username := range []accesstypes.User{completedReader, charterReader, bothReader} {
-		if d := decisionFor(ctx, t, w.engine.ForUser(people[username]), scope, accesstypes.List, squadrons, deadline); !d.IsGranted() {
+		if d := accesstest.Decision(ctx, t, w.engine.ForUser(people[username]), scope, accesstypes.List, squadrons, deadline); !d.IsGranted() {
 			t.Fatalf("List %s for %s = %s, want granted before the cases run", squadrons, username, d)
 		}
 	}

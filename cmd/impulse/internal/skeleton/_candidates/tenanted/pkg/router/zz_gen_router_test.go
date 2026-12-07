@@ -20,6 +20,7 @@ import (
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 )
 
 // routerRootChain is the middleware every request passes, in order.
@@ -852,14 +853,6 @@ func (s *routerDefaultSessionStub) OwnTenants() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "OwnTenants")
 }
 
-func (s *routerDefaultSessionStub) GoogleLogin() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "GoogleLogin")
-}
-
-func (s *routerDefaultSessionStub) GoogleCallback() http.HandlerFunc {
-	return s.rec.RecordHandlerCall(s.prefix + "GoogleCallback")
-}
-
 func (s *routerDefaultSessionStub) PasswordLogin() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "PasswordLogin")
 }
@@ -986,6 +979,20 @@ func (s *routerDefaultSessionStub) FirstPasswordSendCode() http.HandlerFunc {
 
 func (s *routerDefaultSessionStub) FirstPasswordSet() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "FirstPasswordSet")
+}
+
+// SignInHandlers answers each redirect sign-in of the outlet with handlers that record
+// under the route's handler name, and nil handlers for any other name.
+func (s *routerDefaultSessionStub) SignInHandlers(name string) signin.Handlers {
+	switch name {
+	case "google":
+		return signin.Handlers{
+			Login:    s.rec.RecordHandlerCall(s.prefix + "GoogleLogin"),
+			Callback: s.rec.RecordHandlerCall(s.prefix + "GoogleCallback"),
+		}
+	}
+
+	return signin.Handlers{}
 }
 
 func (s *routerDefaultSessionStub) StartSession(next http.Handler) http.Handler {

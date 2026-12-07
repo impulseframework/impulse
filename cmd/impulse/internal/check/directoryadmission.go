@@ -24,7 +24,8 @@ import (
 // invitation only; every auth whose roles the application
 // assigns (one registering no method with RoleSync, whose directory would write them)
 // sets the directory admission on its session Auth (SetDirectoryAdmission, over the
-// generated directory reader), so a stranger from a declared directory is created seated
+// generated directory reader; the generated opening sets it for an auth opened through
+// it), so a stranger from a declared directory is created seated
 // with the row's role or refused with no account; and a role in a role file handed to the
 // permission engine grants Execute on the two generated methods that say how a tenant
 // admits its directory's people (Open<Record>ToDirectory, which names the role behind
@@ -40,7 +41,7 @@ func (directoryAdmission) Name() string {
 }
 
 func (directoryAdmission) Describe() string {
-	return "an application whose tenant record declares directories (@tenantDirectory) has a column annotated @directoryDefaultSeat on the directories record, every auth whose roles the application assigns (one registering no method with RoleSync) calls SetDirectoryAdmission, and a role in a role file handed to the permission engine grants Execute on the methods that open a tenant to its directory and make it invite only (Open<Record>ToDirectory, Make<Record>InviteOnly)"
+	return "an application whose tenant record declares directories (@tenantDirectory) has a column annotated @directoryDefaultSeat on the directories record, every auth whose roles the application assigns (one registering no method with RoleSync) calls SetDirectoryAdmission (the generated opening calls it for an auth its New opens through <auth>identity.Open), and a role in a role file handed to the permission engine grants Execute on the methods that open a tenant to its directory and make it invite only (Open<Record>ToDirectory, Make<Record>InviteOnly)"
 }
 
 // The directory admission's shape as the application wires it: the method set on the
@@ -135,6 +136,13 @@ func admissionFindings(a *app.App, site *app.Site) (set, details []string, err e
 		if !assignsRoles(a, p) {
 			continue
 		}
+		// An auth opened by its generated opening has the admission set there, from the
+		// generate program's declarations.
+		if openedByGeneration(a, p) {
+			set = append(set, p.Name)
+
+			continue
+		}
 		calls, err := callsInPackage(a, p.Dir, admissionMethod)
 		if err != nil {
 			return nil, nil, err
@@ -167,6 +175,15 @@ func assignsRoles(a *app.App, p *app.AuthPackage) bool {
 	}
 
 	return true
+}
+
+// openedByGeneration reports an auth whose New opens it through its generated opening
+// (<name>identity.Open), which makes the calls the generate program's declarations ask
+// for: the sign-in rule, the directory admission and the hooks.
+func openedByGeneration(a *app.App, p *app.AuthPackage) bool {
+	auth := authOf(a, p)
+
+	return auth != nil && auth.Opening != ""
 }
 
 // callsInPackage reports whether a hand-written file of the package calls the named
@@ -323,5 +340,5 @@ func isVowel(b byte) bool {
 
 // Meaning explains the invariant for the brief.
 func (directoryAdmission) Meaning() string {
-	return "A tenant that has a directory decides what a person gets when they sign in through it and hold nothing in the tenant: the directories record (the struct annotated `@tenantDirectory`, the skeletons' `TenantDirectory` in `pkg/resources/tenant_directories.go`) carries a nullable default seat column (`DefaultSeat *string`, annotated `@directoryDefaultSeat`, STRING(64) in the directories table, which a migration adds), the tenant's role the person is given, or NULL, and the tenant admits the directory's people by invitation only. Every auth whose roles the application assigns (the password method, and a directory method registered with `DisableRoleSync`; an auth whose one registration carries `RoleSync` is the directory's) carries the generated directory reader in its Settings (`TenantDirectories`, built with `New<Record>DirectoryReader` on the data level) and sets the admission on its session Auth beside its sign-in policy, `authSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())`, the last argument the hook of the identity client the auth builds from its generated management (`<auth>identity.NewClient`), which gives the role in the sign-in's transaction, so a stranger from a tenant's directory is created holding the row's role, or refused with no account (`invitation_only`), before the registration's account rule, and a person whose account stood before is given the role at their next sign-in through the directory, where they hold nothing in the tenant, and again after an administrator removes it; an auth whose directory writes the roles sets none. The tenant's administrator makes the choice on the Sign-in page with two methods the generator writes in the tenant's scope, so the administrator role (`pkg/auth/<auth>/roles.json`) holds Execute on both: `Open<Record>ToDirectory`, which names the role behind a warning the person reads and confirms by typing a word, and holds the role to one the caller could give directly, and `Make<Record>InviteOnly`, which clears it. The record shows the default seat on List and Read and its own update never writes it. Each piece is taken by hand, which nothing compiles against, and this check holds them."
+	return "A tenant that has a directory decides what a person gets when they sign in through it and hold nothing in the tenant: the directories record (the struct annotated `@tenantDirectory`, the skeletons' `TenantDirectory` in `pkg/resources/tenant_directories.go`) carries a nullable default seat column (`DefaultSeat *string`, annotated `@directoryDefaultSeat`, STRING(64) in the directories table, which a migration adds), the tenant's role the person is given, or NULL, and the tenant admits the directory's people by invitation only. Every auth whose roles the application assigns (the password method, and a directory method registered with `DisableRoleSync`; an auth whose one registration carries `RoleSync` is the directory's) carries the generated directory reader in its Settings (`TenantDirectories`, built with `New<Record>DirectoryReader` on the data level) and sets the admission on its session Auth beside its sign-in policy, `authSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())`, the last argument the hook of the identity client the auth builds from its generated management (`<auth>identity.NewClient`), which gives the role in the sign-in's transaction, so a stranger from a tenant's directory is created holding the row's role, or refused with no account (`invitation_only`), before the registration's account rule, and a person whose account stood before is given the role at their next sign-in through the directory, where they hold nothing in the tenant, and again after an administrator removes it; an auth whose directory writes the roles sets none. An auth whose New opens it through its generated opening (`<auth>identity.Open`, which the generator writes from the generate program's declarations) has the admission set there, and the check passes it; an auth that opens itself is held to the call. The tenant's administrator makes the choice on the Sign-in page with two methods the generator writes in the tenant's scope, so the administrator role (`pkg/auth/<auth>/roles.json`) holds Execute on both: `Open<Record>ToDirectory`, which names the role behind a warning the person reads and confirms by typing a word, and holds the role to one the caller could give directly, and `Make<Record>InviteOnly`, which clears it. The record shows the default seat on List and Read and its own update never writes it. Each piece is taken by hand, which nothing compiles against, and this check holds them."
 }

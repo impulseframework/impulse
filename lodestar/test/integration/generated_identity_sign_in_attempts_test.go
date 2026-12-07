@@ -58,11 +58,11 @@ func TestGeneratedIdentitySignInAttemptsSayWhatEachCounts(t *testing.T) {
 		t.Helper()
 
 		b := newBrowser(t, s, consoleAPI)
-		if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("the session route before a login: status %d: %s", status, body)
 		}
 		for range times {
-			if status, body := b.login(ctx, username, "not the password"); status != http.StatusUnauthorized {
+			if status, body := b.PasswordLogin(ctx, username, "not the password"); status != http.StatusUnauthorized {
 				t.Fatalf("a wrong password for %q: status %d, want 401: %s", username, status, body)
 			}
 		}
@@ -96,7 +96,7 @@ func TestGeneratedIdentitySignInAttemptsSayWhatEachCounts(t *testing.T) {
 	// The name typed as the key, failed once after the pilot's own count was written.
 	wrong(typedAsKey, 1)
 
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSignInAttemptsPath+"?limit=200", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSignInAttemptsPath+"?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	rows := decodeRows(t, body)
 	listed := rowsByID(t, rows, "name")
@@ -165,7 +165,7 @@ func TestGeneratedIdentitySignInAttemptsSayWhatEachCounts(t *testing.T) {
 
 	// Unlock clears a listed row of a name, of an address and of an account's codes.
 	for _, name := range []string{"cadet", "MAIL:" + mailbox, "CODE-GUESS:" + marshalID} {
-		status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"`+name+`"}`))
+		status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"`+name+`"}`))
 		assertStatus(t, status, http.StatusNoContent, body)
 		if _, err := s.db.Single().ReadRow(ctx, "CrewSessionSignInAttempts", spanner.Key{name}, []string{"Failures"}); spanner.ErrCode(err) != codes.NotFound {
 			t.Errorf("the row of %q after the unlock: err = %v, want not found", name, err)

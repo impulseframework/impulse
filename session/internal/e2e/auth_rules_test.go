@@ -400,18 +400,6 @@ func (a *authApp[Tx]) assertNoRow(ctx context.Context, t *testing.T, b *browser,
 	}
 }
 
-// signedInAs fails unless b is signed in under username, and returns the session view.
-func signedInAs(ctx context.Context, t *testing.T, b *browser, username string) *sessionView {
-	t.Helper()
-
-	v := b.view(ctx)
-	if v.Username != username {
-		t.Errorf("session username = %q, want %q", v.Username, username)
-	}
-
-	return v
-}
-
 // assertOneLink fails unless links is exactly one link, of connection with tenant as
 // its tenant key.
 func assertOneLink(t *testing.T, links []*sessionstorage.SessionIdentity, connection, tenant string) {

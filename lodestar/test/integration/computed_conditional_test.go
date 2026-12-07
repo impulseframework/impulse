@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/router"
@@ -26,7 +27,7 @@ func TestComputedConditionalGrant(t *testing.T) {
 	_, h, client := sharedWorld(t)
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "HazardAnalyst", "List", "SectorHazardBoards", "now < '2099-01-01T00:00:00Z'")
+	accesstest.ProvesGrant(t, crew.Roles(), "HazardAnalyst", "List", "SectorHazardBoards", "now < '2099-01-01T00:00:00Z'")
 
 	t.Run("the board answers today", func(t *testing.T) {
 		t.Parallel()

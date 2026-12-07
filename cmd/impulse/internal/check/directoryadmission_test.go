@@ -101,6 +101,43 @@ func New(ctx context.Context, db *cloudspanner.Client, key string, collection ac
 func (a *Auth) Session() *Session { return a.session }
 `
 	admissionCall = "\ts.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n"
+	// openedAuth is the same auth opened through its generated opening: New calls
+	// staffidentity.Open with an Opening literal, and the password method registers
+	// through Settings, which the opening calls.
+	openedAuth = `package staff
+
+import (
+	"context"
+	_ "embed"
+
+	cloudspanner "cloud.google.com/go/spanner"
+	"example.com/harbor/pkg/identity/staffidentity"
+	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/session"
+)
+
+const Name = "staff"
+
+//go:embed roles.json
+var roleFile access.RoleFile
+
+// Roles is the release's default roles for the staff auth.
+func Roles() access.RoleFile { return roleFile }
+
+type Session = staffidentity.Session
+
+// Settings carries the generated directory reader.
+type Settings struct{}
+
+// RegisterPassword registers the password method.
+func (*Settings) RegisterPassword(authSession *Session, _ *access.Client) {
+	session.PasswordSignIn(authSession)
+}
+
+func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*staffidentity.Opened, error) {
+	return staffidentity.Open(ctx, db, &staffidentity.Opening{Roles: Roles(), Methods: settings})
+}
+`
 	// seatRoles grants the tenant's administrator the two methods that say how a tenant
 	// admits its directory's people; noSeatRoles grants the one that makes it invite only
 	// and not the one that opens it.
@@ -164,6 +201,16 @@ func TestDirectoryAdmission(t *testing.T) {
 			wantStatus:  Fail,
 			wantSummary: "1 directory admission wiring problem(s)",
 			wantDetails: []string{"pkg/auth/staff: " + fmt.Sprintf(noAdmission, "staff")},
+		},
+		{
+			// The generated opening sets the admission for an auth its New opens through it,
+			// from the generate program's declarations: nothing of the package calls it.
+			name: "an auth opened through its generated opening",
+			edit: func(files map[string]string) {
+				files["pkg/auth/staff/staff.go"] = openedAuth
+			},
+			wantStatus:  Pass,
+			wantSummary: "directories record TenantDirectory (default seat DefaultSeat); admission set by staff; " + fmt.Sprintf(seatGranted, "pkg/auth/staff/roles.json"),
 		},
 		{
 			name: "an auth whose directory writes the roles sets none",
@@ -337,12 +384,10 @@ func renderCandidate(t *testing.T, candidate string, edits ...candidateEdit) *ap
 func TestDirectoryAdmissionCandidates(t *testing.T) {
 	t.Parallel()
 
-	const (
-		candidateCall = "\tauthSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n"
-		// The grant of the method that opens a tenant to its directory, in the
-		// administrator role's Execute list.
-		candidateGrant = "            {\n              \"resource\": \"OpenTenantToDirectory\"\n            },\n"
-	)
+	// The grant of the method that opens a tenant to its directory, in the administrator
+	// role's Execute list. The candidates' auths open through their generated openings,
+	// which set the admission (TestDirectoryAdmission holds an auth that opens itself).
+	const candidateGrant = "            {\n              \"resource\": \"OpenTenantToDirectory\"\n            },\n"
 
 	tests := []struct {
 		name        string
@@ -373,12 +418,6 @@ func TestDirectoryAdmissionCandidates(t *testing.T) {
 			edits:      []candidateEdit{{file: "pkg/resources/tenant_directories.go", old: "\t\t// @directoryDefaultSeat\n"}},
 			wantStatus: Fail, wantSummary: "1 directory admission wiring problem(s)",
 			wantDetails: []string{"pkg/resources/tenant_directories.go:67: " + noSeatColumn},
-		},
-		{
-			name: "outlets without the members admission names the members auth", candidate: "outlets",
-			edits:      []candidateEdit{{file: "pkg/auth/members/members.go", old: candidateCall}},
-			wantStatus: Fail, wantSummary: "1 directory admission wiring problem(s)",
-			wantDetails: []string{"pkg/auth/members: " + fmt.Sprintf(noAdmission, "members")},
 		},
 		{
 			name: "tenanted without the grant of the method that opens a tenant to its directory", candidate: "tenanted",

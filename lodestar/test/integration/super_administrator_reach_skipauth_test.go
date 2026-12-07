@@ -12,6 +12,7 @@ import (
 
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // TestSuperAdministrator_entersEverySector proves the super administrator's exemption
@@ -64,7 +65,7 @@ func TestSuperAdministrator_entersEverySector(t *testing.T) {
 		if unavailable != wantUnavailable || (unavailable && !strings.HasPrefix(reason, "Bastion admits only people who sign in through its own directory. ")) {
 			t.Errorf("%s's chart lists Bastion as not available = %v (%q), want %v, with the reason", who, unavailable, reason, wantUnavailable)
 		}
-		if status, body := b.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != want {
+		if status, body := b.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != want {
 			t.Errorf("GET Bastion's wings as %s: status %d, want %d: %s", who, status, want, body)
 		}
 	}
@@ -119,12 +120,12 @@ func TestSuperAdministrator_entersEverySector(t *testing.T) {
 		t.Fatalf("the marshal acting as the Headquarters role: status %d: %s", status, body)
 	}
 	toCadet := fmt.Sprintf(`{"userId":%q,"role":"SuperAdministrator"}`, account(t, "cadet"))
-	status, body := acting.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), []byte(toCadet))
+	status, body := acting.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), []byte(toCadet))
 	if status != http.StatusForbidden || !strings.Contains(string(body), "Only a super administrator gives the Super administrator role, and you are not one.") {
 		t.Errorf("the marshal, acting as the Headquarters role, giving the cadet the role: status %d, want 403 naming the rule: %s", status, body)
 	}
 	toMarshal := fmt.Sprintf(`{"userId":%q,"role":"SuperAdministrator"}`, account(t, "marshal"))
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), []byte(toMarshal)); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), []byte(toMarshal)); status != http.StatusNoContent {
 		t.Errorf("the governor making the marshal a super administrator: status %d, want 204: %s", status, body)
 	}
 }
@@ -162,7 +163,7 @@ func TestSuperAdministrator_givingTheRoleEndsNothing(t *testing.T) {
 	answers := func(when string, sessions map[string]*browser, want int) {
 		t.Helper()
 		for name, b := range sessions {
-			if status, body := b.do(ctx, http.MethodGet, userDomains, nil); status != want {
+			if status, body := b.Do(ctx, http.MethodGet, userDomains, nil); status != want {
 				t.Errorf("%s %s: status %d, want %d: %s", name, when, status, want, body)
 			}
 		}
@@ -171,7 +172,7 @@ func TestSuperAdministrator_givingTheRoleEndsNothing(t *testing.T) {
 	remembered := newBrowser(t, s, consoleAPI)
 	remembered.signIn(ctx, "marshal")
 	remembered.logout(ctx)
-	if status, body := remembered.login(ctx, "marshal", personaPassword); status != http.StatusOK || heldForFactor(t, body) {
+	if status, body := remembered.PasswordLogin(ctx, "marshal", personaPassword); status != http.StatusOK || sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the remembered browser's sign-in before the role: status %d: %s, want 200 with no second factor asked", status, body)
 	}
 	held := map[string]*browser{
@@ -185,7 +186,7 @@ func TestSuperAdministrator_givingTheRoleEndsNothing(t *testing.T) {
 	}
 	// The marshal issues herself a token for the droids outlet; the answer is never
 	// printed, since it carries the secret.
-	status, body := own.do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"patrol script","outlet":"droids"}`))
+	status, body := own.Do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"patrol script","outlet":"droids"}`))
 	var issued struct {
 		Token string `json:"token"`
 	}
@@ -197,7 +198,7 @@ func TestSuperAdministrator_givingTheRoleEndsNothing(t *testing.T) {
 	}
 
 	toMarshal := fmt.Sprintf(`{"userId":%q,"role":"SuperAdministrator"}`, account(t, "marshal"))
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), []byte(toMarshal)); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), []byte(toMarshal)); status != http.StatusNoContent {
 		t.Fatalf("the governor making the marshal a super administrator: status %d, want 204: %s", status, body)
 	}
 	answers("after the marshal was given the role", held, http.StatusOK)
@@ -212,15 +213,15 @@ func TestSuperAdministrator_givingTheRoleEndsNothing(t *testing.T) {
 	}
 	// The browser is remembered still: her password is followed by no code.
 	remembered.logout(ctx)
-	if status, body := remembered.login(ctx, "marshal", personaPassword); status != http.StatusOK || heldForFactor(t, body) {
+	if status, body := remembered.PasswordLogin(ctx, "marshal", personaPassword); status != http.StatusOK || sessiontest.HeldForFactor(t, body) {
 		t.Errorf("the remembered browser's sign-in after the role: status %d: %s, want 200 with no second factor asked", status, body)
 	}
 	// A browser she never asked to be remembered is asked for the code.
 	fresh := newBrowser(t, s, consoleAPI)
-	if status, body := fresh.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the marshal's sign-in from another browser: status %d: %s", status, body)
 	}
-	if status, body := fresh.login(ctx, "marshal", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+	if status, body := fresh.PasswordLogin(ctx, "marshal", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Errorf("the marshal's sign-in from a browser she never asked to be remembered: status %d: %s, want 200 holding the sign-in for the second factor", status, body)
 	}
 }

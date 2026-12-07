@@ -51,7 +51,7 @@ func (installable) Describe() string {
 }
 
 func (installable) Meaning() string {
-	return "An installable application is one the browser can install, with a service worker that keeps the files of the build an open tab loaded, so a release never breaks that tab, and a web app manifest that names and identifies the application. The skeletons carry the whole shape: `@angular/service-worker` beside the other Angular packages in `package.json`; `ngsw-config.json` at the workspace root, named by every project's production configuration (`\"serviceWorker\": \"ngsw-config.json\"`), whose `navigationUrls` carry `!/api/**` so the login, callback and stored-file navigations under the mount reach the server; `provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' })` and `provideAppUpdate()` (from `@impulseframework/resource-angular/ui-app-update`) in `app.config.ts`; `public/manifest.webmanifest` with `id` the mount path with a trailing slash (`/` or `/console/`), `scope` and `start_url` `./`, and three PNG icons under `public/icons/` whose dimensions match their `sizes`; and `<link rel=\"manifest\">` in `index.html`. The release reaches the browser the same way in every skeleton: the project's build options define `APP_VERSION` as `'dev'`, the workspace's `build` script redefines it from the `VERSION` environment variable (`ng build console --define \"APP_VERSION='${VERSION:-dev}'\"`, which the image's browser stage sets), and `app.config.ts` provides it as `API_VERSION` (`{ provide: API_VERSION, useValue: APP_VERSION }`, the token from `@impulseframework/resource-angular/types`) and registers `apiVersionInterceptor` through `provideHttpClient(withInterceptors([apiVersionInterceptor]))`, so the client and the application's own HttpClient calls send `X-Api-Version` and the server can refuse a build it no longer answers; a `dev` build sends no header. On the server the App holds a `*resource.BrowserApp` per bundle, built with `resource.NewBrowserApp(dir, mount)`, and its `DeepLink` and `Assets` delegate to it one line each, which retires `github.com/jtwatson/spaassets` and the application's own cache header code. Each line under the check names the first missing piece of one project, by file."
+	return "An installable application is one the browser can install, with a service worker that keeps the files of the build an open tab loaded, so a release never breaks that tab, and a web app manifest that names and identifies the application. The skeletons carry the whole shape: `@angular/service-worker` beside the other Angular packages in `package.json`; `ngsw-config.json` at the workspace root, named by every project's production configuration (`\"serviceWorker\": \"ngsw-config.json\"`), whose `navigationUrls` carry `!/api/**` so the login, callback and stored-file navigations under the mount reach the server; `provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' })` and `provideAppUpdate()` (from `@impulseframework/resource-angular/ui-app-update`) in `app.config.ts`. `provideApplication` (`@impulseframework/resource-angular/application`) provides both, and the release and its interceptor, in one call; `public/manifest.webmanifest` with `id` the mount path with a trailing slash (`/` or `/console/`), `scope` and `start_url` `./`, and three PNG icons under `public/icons/` whose dimensions match their `sizes`; and `<link rel=\"manifest\">` in `index.html`. The release reaches the browser the same way in every skeleton: the project's build options define `APP_VERSION` as `'dev'`, the workspace's `build` script redefines it from the `VERSION` environment variable (`ng build console --define \"APP_VERSION='${VERSION:-dev}'\"`, which the image's browser stage sets), and `app.config.ts` provides it as `API_VERSION` (`{ provide: API_VERSION, useValue: APP_VERSION }`, the token from `@impulseframework/resource-angular/types`) and registers `apiVersionInterceptor` through `provideHttpClient(withInterceptors([apiVersionInterceptor]))`, so the client and the application's own HttpClient calls send `X-Api-Version` and the server can refuse a build it no longer answers; a `dev` build sends no header. On the server the App holds a `*resource.BrowserApp` per bundle, built with `resource.NewBrowserApp(dir, mount)`, and its `DeepLink` and `Assets` delegate to it one line each, which retires `github.com/jtwatson/spaassets` and the application's own cache header code. Each line under the check names the first missing piece of one project, by file."
 }
 
 // The names the check reads: the Angular package that ships the worker and the package
@@ -466,6 +466,11 @@ func (c configCalls) all() bool {
 	return c.worker && c.update && c.version && c.interceptor
 }
 
+// applicationCall is the library's call that provides the application's wiring
+// (provideApplication, @impulseframework/resource-angular/application), the four pieces
+// among it.
+const applicationCall = "provideApplication("
+
 // versionProvisionRE matches the provision of the API_VERSION token.
 var versionProvisionRE = regexp.MustCompile(`\bprovide:\s*` + versionToken + `\b`)
 
@@ -504,6 +509,13 @@ func providerCalls(abs string) (configCalls, error) {
 			return errors.Wrap(err, "fs.ReadFile()")
 		}
 		text := string(data)
+		if strings.Contains(text, applicationCall) {
+			// The library's one call provides the worker, the update provider, the release
+			// and its interceptor.
+			calls = configCalls{worker: true, update: true, version: true, interceptor: true}
+
+			return fs.SkipAll
+		}
 		calls.worker = calls.worker || strings.Contains(text, "provideServiceWorker(")
 		calls.update = calls.update || strings.Contains(text, "provideAppUpdate(")
 		calls.version = calls.version || versionProvisionRE.MatchString(text)

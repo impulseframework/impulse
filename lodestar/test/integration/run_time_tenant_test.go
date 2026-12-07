@@ -48,6 +48,7 @@ import (
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // The suite's cast, the shipped personas: the surveyor is the person invited to found
@@ -172,7 +173,7 @@ func assertDomains(want ...accesstypes.Domain) func(t *testing.T, step string, b
 		t.Helper()
 
 		var got []accesstypes.Domain
-		if err := unmarshalDomains(body, &got); err != nil {
+		if err := sessiontest.UnmarshalDomains(body, &got); err != nil {
 			t.Fatalf("%s: decoding the domains: %v: %s", step, err, body)
 		}
 		if !slices.Equal(got, want) {

@@ -137,6 +137,15 @@ func TestGeneratorProgram(t *testing.T) {
 			wantStatus: Pass, wantSummary: "1 generator program(s) read completely",
 		},
 		{
+			name: "the runner shape over the library's main reads the warnings",
+			files: map[string]string{
+				"cmd/generate/generate.go":                    "package generate\n\n//go:generate go run ./resourcegenerator\n",
+				"cmd/generate/resourcegenerator/generator.go": readingDeclaration,
+				"cmd/generate/resourcegenerator/main.go":      "package main\n\nimport \"github.com/impulseframework/impulse/generation\"\n\nfunc main() {\n\tgeneration.Main(newGenerator)\n}\n",
+			},
+			wantStatus: Pass, wantSummary: "1 generator program(s) read completely",
+		},
+		{
 			name: "a declaring package whose runner reads the warnings",
 			files: map[string]string{
 				"cmd/generate/generator.go":              declaredProgram("pkg/resources", `generation.GenerateHandlers("app"),`, `generation.GenerateRoutes("pkg/router", "api"),`),

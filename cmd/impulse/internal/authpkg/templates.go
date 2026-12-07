@@ -6,7 +6,7 @@ const authTemplate = `// Package {{.Name}} is the {{.Name}} auth: {{.Doc}}, who 
 // {{.Name}} permission store.
 //
 // An auth is a package. It owns its session manager, one Auth session with the sign-in
-// methods registered on it (here {{range $i, $m := .Methods}}{{if $i}}, {{end}}{{$m.Name}}{{end}}), with its own session, user, identity, auth
+// methods registered on it, with its own session, user, identity, auth
 // event, pending sign-in, sign-in attempt, mail link, sign-in code and trusted device
 // tables and cookies; its permission
 // store, with its own table prefix, whose engine signals policy changes to the
@@ -50,19 +50,22 @@ package {{.Name}}
 import (
 	"context"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+{{- if not .IdentityPackage}}
 	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/resource"
+{{- end}}
 	"github.com/impulseframework/impulse/session"
 {{- range .Imports}}
 	"{{.}}"
 {{- end}}
 	"github.com/impulseframework/impulse/session/mail"
+{{- if not .IdentityPackage}}
 	"github.com/impulseframework/impulse/session/sessionstorage"
+{{- end}}
 	"github.com/go-playground/errors/v5"
 )
 
@@ -75,7 +78,12 @@ const (
 	// role file that carries another name, refuses to open, so renaming the auth
 	// renames the directory, this constant and the role file's "auth" together.
 	Name = "{{.Name}}"
-	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns.
+	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns
+	// (session.TablesWithPrefix): the sessions and users of the Auth session, the
+	// identities its directories verified, the pending sign-ins, the sign-in attempts, the
+	// sign-in methods and settings, the mail links, the tokens and device codes, the
+	// second factor's codes and remembered browsers, the auth events and the audit
+	// records, which schema/migrations creates.
 	TablePrefix = "{{.Pascal}}"
 	// Application is the application's name as the mail the auth sends says it: the
 	// subject and the first line of an invitation name it.
@@ -85,42 +93,6 @@ const (
 	// so two auths on one host never overwrite each other's token; the browser echoes it in
 	// the X-XSRF-TOKEN header, so the web app that binds to this auth names the same cookie.
 	XSRFCookie = Name + "-xsrf"
-	// TrustedDeviceCookie is the cookie a browser the person asked to be remembered after a
-	// sign-in code carries its token in; it carries the auth's name as XSRFCookie does.
-	TrustedDeviceCookie = Name + "-trusted"
-
-	// The auth's tables, which schema/migrations creates: the sessions and users of the
-	// Auth session (a person is one user whichever way they sign in; an identity the
-	// directory verifies links to its user through the identities table), the auth events
-	// each session records, the pending sign-ins that wait for a confirmation, the
-	// sign-in attempts the password method's attempt limiter counts per sign-in name, the
-	// sign-in methods (what an administrator chose for each: open to sign-up, or invite
-	// only, which a method with no row is), the sign-in settings (whether everyone is asked
-	// for a second factor, and how long a browser is remembered: with no row, required and
-	// 30 days), the audit records (the auth's audit log: one row for each act that changes
-	// an account, who holds what, or how people sign in), and the mail links: the
-	// invitations, address verifications and sign-ups the auth mails, each a single-use
-	// token its follower proves; the tokens: the bearer credentials of the machine outlets
-	// whose tokens this auth issues (the application tokens its people issue and the access
-	// and refresh tokens of the device grants they approve); the device codes: the device
-	// authorizations command-line clients wait on; and the second factor's tables: the
-	// sign-in codes mailed to people and the browsers they asked to be remembered. The names
-	// are spelled out in full so the tool's session-tables check, which reads the literals,
-	// finds their migrations.
-	sessionsTable    = "{{.Pascal}}Sessions"
-	usersTable       = "{{.Pascal}}SessionUsers"
-	identitiesTable  = "{{.Pascal}}SessionIdentities"
-	eventsTable      = "{{.Pascal}}SessionAuthEvents"
-	pendingTable     = "{{.Pascal}}SessionPendingSignIns"
-	attemptsTable    = "{{.Pascal}}SessionSignInAttempts"
-	methodsTable     = "{{.Pascal}}SessionSignInMethods"
-	signInSettingsTable = "{{.Pascal}}SessionSignInSettings"
-	auditRecordsTable = "{{.Pascal}}SessionAuditRecords"
-	mailLinksTable   = "{{.Pascal}}SessionMailLinks"
-	tokensTable      = "{{.Pascal}}SessionTokens"
-	deviceCodesTable = "{{.Pascal}}SessionDeviceCodes"
-	factorCodesTable    = "{{.Pascal}}SessionFactorCodes"
-	trustedDevicesTable = "{{.Pascal}}SessionTrustedDevices"
 {{- range .Outlets}}
 
 	// {{.Pascal}}Outlet is a machine outlet whose tokens the auth issues: the generator
@@ -128,8 +100,8 @@ const (
 	// the auth's token check in front of the outlet's routes, mounts the device flow's
 	// endpoints under it, and serves the token routes on the auth's session outlet. A
 	// request there carries a bearer token the auth issued: an application token a person
-	// issued, or one a command-line client obtained with a person's approval. New
-	// registers the outlet on the Auth before the first request, as it registers the
+	// issued, or one a command-line client obtained with a person's approval. {{if $.IdentityPackage}}The
+	// opening{{else}}New{{end}} registers the outlet on the Auth before the first request, as it registers the
 	// sign-in methods.
 	{{.Pascal}}Outlet = "{{.Name}}"
 {{- end}}
@@ -196,6 +168,11 @@ type Settings struct {
 	// binds to this auth joined with /device ("/console/device"), where the console
 	// mounts the library's device approval page.
 	DevicePage string
+{{- else if .IdentityPackage}}
+	// DevicePage is the console page where a signed-in person approves a command-line
+	// client's request to act as them, which the opening reads where a machine outlet
+	// takes the auth's tokens: empty where the application has none, as here.
+	DevicePage string
 {{- end}}
 {{- if .Directory}}
 	// LoginURL is the browser page a refused or waiting sign-in returns to, with the
@@ -223,12 +200,23 @@ type Settings struct {
 	// refuses nil.
 {{- end}}
 	TenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]
+{{- else if .IdentityPackage}}
+	// TenantDeclarations reads what a tenant declares about who may enter it, which the
+	// opening's sign-in rule decides with where the application has a tenant record:
+	// empty where it has none, as here.
+	TenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]
 {{- end}}
 {{- if .DirectoryAdmission}}
 	// TenantDirectories reads every tenant's declaration of one directory with the
 	// default seat its row carries, in the sign-in's transaction, which the directory
 	// admission decides every sign-in through a tenant's directory with: the generated
 	// reader ({{.TenantPolicy.DirectoryReader}}). Required; New refuses nil.
+	TenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]
+{{- else if .IdentityPackage}}
+	// TenantDirectories reads every tenant's declaration of one directory with the
+	// default seat its row carries, which the opening's directory admission decides a
+	// sign-in through a tenant's directory with where the application's tenants take
+	// directories and it gives this auth's roles: empty where it has none, as here.
 	TenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]
 {{- end}}
 {{- if .MakesTenants}}
@@ -238,21 +226,26 @@ type Settings struct {
 	// identity client checks with the maker when the invitation is sent, and that
 	// person's first sign-in makes the tenant with it. Required; New refuses nil.
 	TenantMaker identity.TenantMaker
+{{- else if .IdentityPackage}}
+	// TenantMaker makes a tenant from an accepted invitation, which the opening hands the
+	// identity client where staff of this auth bring a tenant in by inviting one person:
+	// empty where the application has none, as here.
+	TenantMaker identity.TenantMaker
 {{- end}}
 }
 
 // Signals is the channel the auth's permission engine signals a policy change on and
 // follows policy changes from: the application's live service, which carries one signals
 // document per application with a field per kind of change (resource.SignalKind; the
-// engine's kind is resource.KindPolicy).
-type Signals interface {
-	resource.Signaler
-	resource.SignalSubscriber
-}
+// engine's kind is resource.KindPolicy), as identity.PolicySignal asks of it.
+type Signals = identity.PolicySignals
 
 // Session is the auth's session manager: one Auth session over the Spanner store, whose
-// hooks are typed to the store's transaction.
+// hooks are typed to the store's transaction{{if .IdentityPackage}}, as its generated opening builds it.
+type Session = {{.Name}}identity.Session
+{{- else}}.
 type Session = session.Auth[session.NoCustomData, session.NoCustomData, *cloudspanner.ReadWriteTransaction]
+{{- end}}
 
 // Auth is the {{.Name}} auth: its permission store and its session manager with the
 // sign-in methods registered on it.
@@ -268,14 +261,13 @@ type Auth struct {
 
 // Handlers is the auth's served surface, the shape the generated router names for the
 // outlet bound to it: the Auth's middleware and handlers, what the login page is told,
-// the pending sign-in handlers, each method's handlers under its registration name
-// (in the method's own file){{if .Outlets}}, and the token check of each machine outlet whose tokens
-// the auth issues{{end}}.
+// the pending sign-in handlers and each method's handlers, which the Auth answers under
+// the names the router asks for{{if .Outlets}}, and the token check of each machine outlet whose tokens
+// the auth issues{{end}}{{if .IdentityPackage}}, as its generated opening builds it.
+type Handlers = {{.Name}}identity.Handlers
+{{- else}}.
 type Handlers struct {
 	*Session
-{{- range .Methods}}
-	{{.Field}} {{.Type}}
-{{- end}}
 {{- range .Outlets}}
 	{{.Name}} *session.MachineOutlet
 {{- end}}
@@ -289,124 +281,56 @@ func (h *Handlers) {{.Pascal}}Tokens() *session.MachineOutlet {
 	return h.{{.Name}}
 }
 {{- end}}
+{{- end}}
+{{- if .IdentityPackage}}
 
-// PendingStatus reports the sign-in that waits for {{if .Password}}a password confirmation{{else}}the second factor{{end}}, if any.
-func (h *Handlers) PendingStatus() http.HandlerFunc {
-	return h.Pending().Status()
+// New opens the auth through its generated opening ({{.Name}}identity.Open), handing it
+// what the application alone knows: its settings, its role file, the words its mail says
+// and the registrations of its sign-in methods. The opening is written by the generator
+// from the generate program's declarations and is rewritten on every run. An Auth has one
+// sign-in rule: where the opening sets none (an application without tenants), a rule of
+// the application's own is set after the call (SetSignInPolicy on the handlers); where the
+// opening sets the tenant rule, a second call panics when the auth opens.
+func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
+	opened, err := {{.Name}}identity.Open(ctx, db, &{{.Name}}identity.Opening{
+		Collection:         settings.Collection,
+		Signals:            settings.Signals,
+		Mail:               session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
+		CookieKey:          settings.CookieKey,
+		SessionTimeout:     settings.SessionTimeout,
+		XSRFCookie:         XSRFCookie,
+		Roles:              Roles(),
+		Methods:            settings,
+		DevicePage:         settings.DevicePage,
+		TenantDeclarations: settings.TenantDeclarations,
+		TenantDirectories:  settings.TenantDirectories,
+		TenantMaker:        settings.TenantMaker,
+		Engine:             engineOptions(),
+		Client:             clientOptions(),
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "{{.Name}}identity.Open()")
+	}
+
+	return &Auth{access: opened.Access, handlers: opened.Handlers, identity: opened.Identity}, nil
 }
-{{- if .Password}}
+{{- if not .Foothold}}
 
-// PendingConfirmWithPassword completes a waiting sign-in with the user's password.
-func (h *Handlers) PendingConfirmWithPassword() http.HandlerFunc {
-	return h.Pending().ConfirmWithPassword()
+// engineOptions are the auth's own options for its permission engine, beside the
+// opening's: none, since the auth names no roles that administer a tenant (its directory
+// ranks its people).
+func engineOptions() []access.Option {
+	return nil
+}
+
+// clientOptions are the auth's own options for its identity client, beside the
+// opening's: none, since the auth names no administrator's roles and invites no first
+// administrator.
+func clientOptions() []identity.Option {
+	return nil
 }
 {{- end}}
-
-// PendingCancel discards a waiting sign-in.
-func (h *Handlers) PendingCancel() http.HandlerFunc {
-	return h.Pending().Cancel()
-}
-
-// PendingSendCode mails the sign-in code to the address of the person whose sign-in
-// waits for the second factor, and again when they ask for another.
-func (h *Handlers) PendingSendCode() http.HandlerFunc {
-	return h.Pending().SendCode()
-}
-
-// PendingVerifyCode completes a waiting sign-in with the code the person was mailed,
-// remembering the browser when they ask.
-func (h *Handlers) PendingVerifyCode() http.HandlerFunc {
-	return h.Pending().VerifyCode()
-}
-
-// PendingEnrollEmail takes the address the sign-in code goes to, from a person whose
-// sign-in waits for the second factor and who holds no address yet.
-func (h *Handlers) PendingEnrollEmail() http.HandlerFunc {
-	return h.Pending().EnrollEmail()
-}
-
-// InvitationOpen reads the invitation a mailed link carries: where it seats the invitee
-// and how they may accept it, for the login page to offer.
-func (h *Handlers) InvitationOpen() http.HandlerFunc {
-	return h.Invitation().Open()
-}
-
-// InvitationAccept accepts an invitation as the signed-in person, or as a person who
-// signs in through a registration the invitation admits: the roles it names are seated
-// once the link is consumed.
-func (h *Handlers) InvitationAccept() http.HandlerFunc {
-	return h.Invitation().Accept()
-}
-
-// EmailAdd starts an address change for the signed-in person: a verification link is
-// mailed to the address, and nothing is stored until it is followed.
-func (h *Handlers) EmailAdd() http.HandlerFunc {
-	return h.Email().Add()
-}
-
-// EmailVerify completes an address change from its link: the address is stored verified.
-func (h *Handlers) EmailVerify() http.HandlerFunc {
-	return h.Email().Verify()
-}
-
-// EmailConfirm confirms an address an administrator set for a person, from the link
-// mailed to the new address: the account holds the address it had until then. The
-// reader of the link confirms it signed in or not, since they may have lost the mailbox
-// their sign-in code goes to.
-func (h *Handlers) EmailConfirm() http.HandlerFunc {
-	return h.Email().Confirm()
-}
-
-// DeviceAuthorize starts a command-line client's device authorization ({"client_id",
-// "outlet"}, form-encoded or JSON): the client is told the code the person types and
-// the device code it polls with. The generated router mounts it under the machine
-// outlet whose tokens this auth issues, in front of the token check.
-func (h *Handlers) DeviceAuthorize() http.HandlerFunc {
-	return h.Device().Authorize()
-}
-
-// DeviceToken answers the client's polls (grant_type device_code) with its access and
-// refresh tokens once a person approved, and exchanges a refresh token for the next
-// pair (grant_type refresh_token); a rotated refresh token presented again revokes the
-// grant's family. Mounted beside DeviceAuthorize.
-func (h *Handlers) DeviceToken() http.HandlerFunc {
-	return h.Device().Token()
-}
-
-// DeviceLookup answers the approval page which client asks, for which outlet, for the
-// code the person typed (?userCode=).
-func (h *Handlers) DeviceLookup() http.HandlerFunc {
-	return h.Device().Lookup()
-}
-
-// DeviceApprove approves the device authorization the signed-in person's code names
-// ({"userCode"}), as them: the client's next poll receives tokens acting as them.
-func (h *Handlers) DeviceApprove() http.HandlerFunc {
-	return h.Device().Approve()
-}
-
-// DeviceDeny denies the device authorization the code names ({"userCode"}).
-func (h *Handlers) DeviceDeny() http.HandlerFunc {
-	return h.Device().Deny()
-}
-
-// TokensList lists the signed-in person's live tokens: the application tokens they
-// issued and the tokens of the device grants they approved, never a secret.
-func (h *Handlers) TokensList() http.HandlerFunc {
-	return h.ApplicationTokens().List()
-}
-
-// TokensCreate issues an application token for a program of the signed-in person's own
-// ({"name", "outlet", "expiresIn"}), the secret shown this once.
-func (h *Handlers) TokensCreate() http.HandlerFunc {
-	return h.ApplicationTokens().Create()
-}
-
-// TokensRevoke revokes one of the signed-in person's tokens ({"id"}), a device grant's
-// with its family.
-func (h *Handlers) TokensRevoke() http.HandlerFunc {
-	return h.ApplicationTokens().Revoke()
-}
+{{- else}}
 
 // New opens the auth's permission store and session manager over the database and
 // registers the sign-in methods. The permission engine parses and validates the role file
@@ -450,7 +374,14 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.New("{{.Name}}.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the {{.TenantPolicy.Record}} record ({{.TenantPolicy.Maker}}), which the data level hands in")
 	}
 {{- end}}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(auditRecordsTable))
+	// The auth's tables, named from its prefix: the Auth names its own from it
+	// (session.WithTablePrefix), and the auth events and the permission store's audit
+	// records take theirs from here.
+	tables, err := session.TablesWithPrefix(TablePrefix)
+	if err != nil {
+		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
+	}
+	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(tables.AuditRecords))
 	if err != nil {
 		return nil, errors.Wrap(err, "spannerstore.New()")
 	}
@@ -459,7 +390,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 {{- end}}
 	accessClient, err := access.New(store, settings.Collection,
 		access.WithDefaultRoles(Roles(), Name),
-		access.WithChangeSignal(access.ChangeSignalFunc(announcePolicy(settings.Signals), watchPolicy(settings.Signals))),
+		access.WithChangeSignal(identity.PolicySignal(settings.Signals)),
 {{- if .IdentityPackage}}
 		// What no role file takes from a super administrator: the methods that give and
 		// take the auth's roles, as the generated management names them.
@@ -481,7 +412,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.Wrap(err, "access.Client.WaitReady()")
 	}
 
-	events, err := sessionstorage.NewAuthEventsTable(eventsTable)
+	events, err := sessionstorage.NewAuthEventsTable(tables.AuthEvents)
 	if err != nil {
 		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
 	}
@@ -507,20 +438,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		settings.CookieKey,
 		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
 		session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
-		session.WithSessionTableName(sessionsTable),
-		session.WithUserTableName(usersTable),
-		session.WithIdentitiesTableName(identitiesTable),
-		session.WithPendingSignInsTableName(pendingTable),
-		session.WithSignInAttemptsTableName(attemptsTable),
-		session.WithSignInMethodsTableName(methodsTable),
-		session.WithSignInSettingsTableName(signInSettingsTable),
-		session.WithAuditRecordsTableName(auditRecordsTable),
-		session.WithMailLinksTableName(mailLinksTable),
-		session.WithTokensTableName(tokensTable),
-		session.WithDeviceCodesTableName(deviceCodesTable),
-		session.WithFactorCodesTableName(factorCodesTable),
-		session.WithTrustedDevicesTableName(trustedDevicesTable),
-		session.WithTrustedDeviceCookieName(TrustedDeviceCookie),
+		session.WithTablePrefix(TablePrefix),
 		session.WithCookieName(Name),
 		session.WithXSRFCookieName(XSRFCookie),
 		session.WithSessionTimeout(settings.SessionTimeout),
@@ -535,9 +453,9 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	handlers := &Handlers{Session: authSession}
 {{- range .Methods}}
 {{- if .Directory}}
-	handlers.{{.Field}} = register{{.Pascal}}(authSession, accessClient, settings)
+	register{{.Pascal}}(authSession, accessClient, settings)
 {{- else}}
-	handlers.{{.Field}} = register{{.Pascal}}(authSession)
+	register{{.Pascal}}(authSession)
 {{- end}}
 {{- end}}
 {{- range .Outlets}}
@@ -750,6 +668,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 
 	return &Auth{access: accessClient, handlers: handlers{{if .IdentityPackage}}, identity: identityClient{{end}}}, nil
 }
+{{- end}}
 
 // Access returns the auth's permission engine: the handlers check against it, and its
 // UserManager writes custom roles, their grants, and role memberships.
@@ -771,7 +690,7 @@ func (a *Auth) Handlers() *Handlers {
 // Identity returns the auth's identity client: what the generated methods that manage
 // the auth's people run over ({{.IdentityDir}}/{{.Name}}identity), on their routes and
 // in a transaction the application opens itself.{{if not .RolesSynced}} The roles a sign-in gives are written
-// through the same client, by the hooks New sets.{{end}}
+// through the same client, by the hooks its opening sets.{{end}}
 func (a *Auth) Identity() *{{.Name}}identity.Client {
 	return a.identity
 }
@@ -790,36 +709,6 @@ func (a *Auth) Close() error {
 
 	return nil
 }
-
-// announcePolicy is the sending half of the engine's change signal: after a policy write
-// (a role, a grant, a membership) the engine signals the policy kind on the live service,
-// and every instance subscribed to the kind rereads its snapshot. A failure is the
-// engine's to log and never fails the write, since every instance also rereads at its
-// heartbeat.
-func announcePolicy(signals Signals) func(ctx context.Context) error {
-	return func(ctx context.Context) error {
-		if err := signals.Signal(ctx, resource.KindPolicy); err != nil {
-			return errors.Wrap(err, "resource.Signaler.Signal()")
-		}
-
-		return nil
-	}
-}
-
-// watchPolicy is the receiving half: it subscribes to the policy kind, runs onChange on
-// every signal of it until ctx ends, and ends the subscription on return.
-func watchPolicy(signals Signals) func(ctx context.Context, onChange func()) error {
-	return func(ctx context.Context, onChange func()) error {
-		stop, err := signals.Subscribe(resource.KindPolicy, onChange)
-		if err != nil {
-			return errors.Wrap(err, "resource.SignalSubscriber.Subscribe()")
-		}
-		defer stop()
-		<-ctx.Done()
-
-		return nil
-	}
-}
 `
 
 // NoSignInRule is the comment an auth package of an application without tenants carries
@@ -832,13 +721,14 @@ const NoSignInRule = "\t// No sign-in rule of the application's own: the session
 // loginFormTemplate renders the password method's file: the method that signs in from the
 // login page's form.
 const loginFormTemplate = `package {{.Auth}}
-
+{{if .Opened}}
 import (
-	"net/http"
-
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/session"
 )
-
+{{else}}
+import "github.com/impulseframework/impulse/session"
+{{end}}
 // {{.Registration}} is the name the password method is registered under on the Auth,
 // always password: the segment of its login route (user/password/login). A password
 // sign-in is checked against the user's hash in the users table; the bootstrap creates
@@ -853,100 +743,7 @@ import (
 {{- end}}
 const {{.Registration}} = "password"
 
-// PasswordLogin checks a username and password and starts the session.
-func (h *Handlers) PasswordLogin() http.HandlerFunc {
-	return h.{{.Field}}.Login()
-}
-
-// PasswordChange changes the signed-in user's password, given the old one.
-func (h *Handlers) PasswordChange() http.HandlerFunc {
-	return h.{{.Field}}.ChangeUserPassword()
-}
-
-// PasswordRemove removes the signed-in user's password, given the password, once they
-// sign in through a directory; a user with no other way in keeps it.
-func (h *Handlers) PasswordRemove() http.HandlerFunc {
-	return h.{{.Field}}.RemoveUserPassword()
-}
-
-// PasswordStrength answers how strong a password is while a person types it, before it is set.
-func (h *Handlers) PasswordStrength() http.HandlerFunc {
-	return h.{{.Field}}.Strength()
-}
-
-// FirstPasswordSendCode mails the signed-in person who has no password, because they
-// have only ever signed in through a directory, the code they choose their first one
-// with, at the address their account holds confirmed. Whoever asks must read that
-// mailbox to finish, so the password is tied to it.
-func (h *Handlers) FirstPasswordSendCode() http.HandlerFunc {
-	return h.FirstPassword().SendCode()
-}
-
-// FirstPasswordSet gives the signed-in person who has no password the one they choose,
-// with the code they were mailed. An account that has a password changes it with the
-// old one (PasswordChange).
-func (h *Handlers) FirstPasswordSet() http.HandlerFunc {
-	return h.FirstPassword().Set()
-}
-
-// PasswordResetRequest takes a person's own request for a link that resets their
-// password, served while an administrator has turned that on: the answer is the same
-// whether or not the address has an account, and an address with none is mailed
-// nothing.
-func (h *Handlers) PasswordResetRequest() http.HandlerFunc {
-	return h.PasswordReset().Request()
-}
-
-// PasswordResetOpen opens a password reset link, the person's own or one an
-// administrator sent, and answers the username it resets the password of.
-func (h *Handlers) PasswordResetOpen() http.HandlerFunc {
-	return h.PasswordReset().Open()
-}
-
-// PasswordResetComplete sets the new password a reset link's reader chose: the link is
-// spent, the old password is refused from then on, every session of the person ends,
-// and they sign in with the new password.
-func (h *Handlers) PasswordResetComplete() http.HandlerFunc {
-	return h.PasswordReset().Complete()
-}
-
-// InvitationSignUp starts the acceptance of an invitation as a stranger with a new
-// password. The link only opened the invitation, so nothing is made yet: the sign-up
-// waits for the code mailed to the invited address. The code entered, the invitee
-// becomes a user under the sign-in name they give{{if .UsernameIsEmail}}, the invited address{{end}}, with the
-// address verified by the code, seated in the roles the invitation names.
-func (h *Handlers) InvitationSignUp() http.HandlerFunc {
-	return h.Invitation().SignUp()
-}
-
-
-// SignUpStart mails a sign-up link to the address a stranger gives; an address already
-// held gets a notice instead, and the caller learns neither. The three sign-up routes
-{{- if .SignUpChoice}}
-// answer 404 while the password method is invite only, which it is until an
-// administrator opens it to sign-up on the application's Sign-in page.
-{{- else}}
-// answer 404 while the password method is invite only, which it always is here: no
-// method of this auth is opened to sign-up, since nobody who signed up to it could be
-// given a tenant.
-{{- end}}
-func (h *Handlers) SignUpStart() http.HandlerFunc {
-	return h.SignUp().Start()
-}
-
-// SignUpOpen reads the sign-up a mailed link carries, for the login page to offer the
-// form.
-func (h *Handlers) SignUpOpen() http.HandlerFunc {
-	return h.SignUp().Open()
-}
-
-// SignUpComplete creates the user from the link, with the password they choose and the
-// address verified, and starts their session.
-func (h *Handlers) SignUpComplete() http.HandlerFunc {
-	return h.SignUp().Complete()
-}
-
-// register{{.Pascal}} registers the password method on the Auth, before the first request.
+// {{if .Opened}}Register{{else}}register{{end}}{{.Pascal}} registers the password method on the Auth, before the first request.
 {{- if .SignUpChoice}}
 // Whether a stranger may sign up through it is no option here: the method is invite
 // only until an administrator opens it to sign-up in the running application.
@@ -958,8 +755,8 @@ func (h *Handlers) SignUpComplete() http.HandlerFunc {
 // The sign-in name is the person's email address (session.UsernameIsEmail): the users
 // surface derives the address from it, and a verified change of address renames the user.
 {{- end}}
-func register{{.Pascal}}(authSession *Session) *session.PasswordMethod {
-	return session.PasswordSignIn(authSession{{if .UsernameIsEmail}}, session.UsernameIsEmail(){{end}})
+{{if .Opened}}func (*Settings) Register{{.Pascal}}(authSession *Session, _ *access.Client) {{else}}func register{{.Pascal}}(authSession *Session) {{end}}{
+	session.PasswordSignIn(authSession{{if .UsernameIsEmail}}, session.UsernameIsEmail(){{end}})
 }
 `
 
@@ -970,11 +767,11 @@ const footholdTemplate = `package {{.Name}}
 {{if .InvitesAdministrator}}
 import (
 	"context"
-	"slices"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/session"
 )
 {{else}}
@@ -1000,7 +797,7 @@ func AdministratorRoles() (global, everyDomain []accesstypes.Role) {
 
 // FirstAdministratorRoles are the application's roles the first administrator's
 // invitation gives, by where they are held, beside the Super Administrator role every
-// first administrator holds (firstAdministratorRoleNames):
+// first administrator holds (identity.FirstAdministrator.RoleNames):
 {{- if .AdministratorAuthored}} the administrator's roles and
 // what else the development identities hold (cmd/bootstrap/users.json), so the first
 // administrator can do what the development logins can.
@@ -1021,50 +818,12 @@ const AdministratorVariable = "{{.AdministratorVariable}}"
 // environment: while nobody of the auth holds the Super Administrator role, the migrate
 // command has an invitation mailed to email, the address the placement names
 // (AdministratorVariable), which gives the Super Administrator role and the
-// application's own roles for the first administrator (FirstAdministratorRoles). The
-// person opens the link and signs in by a method of the auth, as everyone invited after
-// them does.
-{{- if .Password}}
-// With the password method they choose a password there and enter the code mailed to
-// the address, which proves it theirs.
-{{- end}}
-{{- if .Directory}}
-// Through a directory the invitation is what ties the sign-in to the roles, whoever
-// else the directory admits and however many organizations the method is open to, and
-// the address the directory gives must be the invited one.
-{{- end}}
-// No account is created ahead of them and no password is generated, so nothing stands
-// that anybody else could sign in with. From there they invite the others. The
-// development bootstrap creates its own logins instead (cmd/bootstrap/users.json).
-//
-// Every release runs it, and it answers what it did (session.FirstAdministrator, never
-// the link): an invitation that stands for the address is left as it is and nothing is
-// mailed; one that ran out (seven days) is replaced by a new one; one that stands for an
-// address the placement no longer names, or for roles the release no longer names, is
-// withdrawn, so its link no longer opens, and the address named now is mailed. Once
-// somebody holds the Super Administrator role nobody is invited, nothing is mailed and
-// no mailbox is asked for: every person after the first comes from the administration
-// surface. An invitation of the first administrator's that still stands then, for an
-// address the placement no longer names, is withdrawn all the same.
-//
-// The role is what is asked, read from the auth's own permission engine: an account
-// that holds nothing (a person who signed up, one a directory seated, a persona who
-// holds no such role) administers nothing and stops no invitation, and a holder whose
-// account is disabled is a holder still. A persona the environment's cast seeds holding
-// the role is a holder, so the cast is seeded before this runs.
-//
-// It refuses, with nothing mailed, while nobody holds the role and the placement names
-// no address, and while nobody holds it and the application has no mailbox to send as:
-// an invitation's link is never written to a log, since whoever opens it becomes the
-// administrator, so the mailbox comes before the first release.
+// application's own roles for the first administrator (FirstAdministratorRoles). See
+// identity.FirstAdministrator.Invite.
 func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	roles, err := firstAdministratorRoleNames()
+	invited, err := firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)
 	if err != nil {
-		return nil, err
-	}
-	invited, err := a.handlers.API().InviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: roles})
-	if err != nil {
-		return nil, errors.Wrapf(err, "the %s auth's first administrator (%s)", Name, AdministratorVariable)
+		return nil, errors.Wrap(err, "identity.FirstAdministrator.Invite()")
 	}
 
 	return invited, nil
@@ -1075,55 +834,52 @@ func (a *Auth) InviteAdministrator(ctx context.Context, email string) (*session.
 // opens. It is what the migrate command's -reinvite-administrator runs, on demand from
 // the deployment's operations. It refuses once somebody holds the Super Administrator
 // role, since somebody is then there to invite the others, and is InviteAdministrator
-// in every other respect.
+// in every other respect. See identity.FirstAdministrator.Reinvite.
 func (a *Auth) ReinviteAdministrator(ctx context.Context, email string) (*session.FirstAdministrator, error) {
-	roles, err := firstAdministratorRoleNames()
+	invited, err := firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)
 	if err != nil {
-		return nil, err
-	}
-	invited, err := a.handlers.API().ReinviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: roles})
-	if err != nil {
-		return nil, errors.Wrapf(err, "the %s auth's first administrator (%s)", Name, AdministratorVariable)
+		return nil, errors.Wrap(err, "identity.FirstAdministrator.Reinvite()")
 	}
 
 	return invited, nil
 }
 
-// firstAdministratorRoleNames are the roles the first administrator's invitation
-// carries: the role the framework defines in every auth (accesstypes.SuperAdministrator),
-// held for the whole application, whose holder alone makes another, and the
-// application's own (FirstAdministratorRoles). The acceptance gives each role where
-// FirstAdministratorRoles says it is held, the first list for the whole application and
-// the second in every tenant (identity.WithFirstAdministratorRoles, which New hands the
-// two lists), so the invitation names nothing the role file does not define there: a
-// role the release does not ship there is refused here, before an invitation is mailed
-// that nobody could accept.
-func firstAdministratorRoleNames() ([]string, error) {
-	defined, err := Roles().Parse()
-	if err != nil {
-		return nil, errors.Wrap(err, "access.RoleFile.Parse()")
-	}
-	defines := func(roles []*access.Role, role accesstypes.Role) bool {
-		return slices.ContainsFunc(roles, func(r *access.Role) bool {
-			return r.Name == role
-		})
-	}
+// firstAdministrator is what the auth's first administrator's invitation is made from:
+// the auth's name, the setting that names the person's address, the role file, and the
+// roles the invitation gives (FirstAdministratorRoles).
+func firstAdministrator() *identity.FirstAdministrator {
 	global, everyDomain := FirstAdministratorRoles()
-	names := []string{string(accesstypes.SuperAdministrator)}
-	for _, role := range global {
-		if !defines(defined.Roles.Global, role) {
-			return nil, errors.Newf("the %s auth's first administrator is given the role %q for the whole application (FirstAdministratorRoles), which the auth's role file does not define as a global role: name a role roles.json defines there", Name, role)
-		}
-		names = append(names, string(role))
-	}
-	for _, role := range everyDomain {
-		if !defines(defined.Roles.Domain, role) || defines(defined.Roles.Global, role) {
-			return nil, errors.Newf("the %s auth's first administrator is given the role %q in every tenant (FirstAdministratorRoles), which the auth's role file does not define as a domain role alone: name a role roles.json defines there", Name, role)
-		}
-		names = append(names, string(role))
-	}
 
-	return names, nil
+	return &identity.FirstAdministrator{Auth: Name, Variable: AdministratorVariable, Roles: Roles(), Global: global, EveryDomain: everyDomain}
+}
+
+// engineOptions are the auth's own options for its permission engine, beside the
+// opening's (New hands them to {{.Name}}identity.Open). Who administers a tenant: a person
+// holding one of the roles AdministratorRoles names for every tenant, in the tenant
+// itself, by a membership of their own or through the tenant's own group. A tenant that
+// admits its people through its directory only still admits them, with a password and a
+// second factor, so its administrators have a way in when its directory has a problem;
+// the sign-in rule and each request ask the engine.
+func engineOptions() []access.Option {
+	_, tenantAdministrators := AdministratorRoles()
+
+	return []access.Option{access.WithTenantAdministratorRoles(tenantAdministrators...)}
+}
+
+// clientOptions are the auth's own options for its identity client, beside the
+// opening's (New hands them to {{.Name}}identity.Open). The client knows the roles that
+// count as a tenant's administrator's (identity.WithAdministratorRoles, the ones held in
+// every tenant), so a person who removes a role from themselves in a tenant is judged by
+// the rule on the tenant's last administrator. The application's last administrator is
+// its last super administrator, kept by the client's own rule. It knows where the first
+// administrator's roles are held, too (identity.WithFirstAdministratorRoles over
+// FirstAdministratorRoles): that one invitation is sent for the whole application and
+// gives each role where the foothold declares it, for the whole application or in every
+// tenant.
+func clientOptions() []identity.Option {
+	_, tenantAdministrators := AdministratorRoles()
+
+	return []identity.Option{identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators)}
 }
 {{- else}}
 
@@ -1139,7 +895,7 @@ func firstAdministratorRoleNames() ([]string, error) {
 `
 
 // azureTemplate renders a Microsoft Entra method's file.
-const azureTemplate = `package {{.Auth}}
+const azureTemplate = `{{$s := "settings"}}{{if .Opened}}{{$s = "s"}}{{end}}package {{.Auth}}
 
 import (
 {{- range .StdImports}}
@@ -1171,32 +927,12 @@ type {{.SettingsType}} struct {
 {{- end}}
 }
 
-// {{.Pascal}}Login sends the browser to Microsoft, to sign in with an account the
-// registration admits. Nil where the method is not registered: the generated router
-// mounts the route and tells the login page of the method only where it is.
-func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	return h.{{.Field}}.Login()
-}
-
-// {{.Pascal}}Callback receives the browser back from Microsoft, resolves the identity,
-// applies the account rule and starts the session. Nil where the method is not
-// registered.
-func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	return h.{{.Field}}.Callback()
-}
-
-// {{.Pascal}}FrontChannelLogout ends the session Microsoft reports signed out: the
-// front-channel logout the app registration names. Nil where the method is not
-// registered.
-func (h *Handlers) {{.Pascal}}FrontChannelLogout() http.HandlerFunc {
-	return h.{{.Field}}.FrontChannelLogout()
-}
-
-// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// {{if .Opened}}Register{{else}}register{{end}}{{.Pascal}} hands the {{.Name}} registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
-// the registration has a client and answers nil where it has none (azure.SignIn, on an
-// empty ClientID), and a nil method's handlers are nil, so an environment whose
-// deployment gives the registration no client never offers it. The library reads the
+// the registration has a client and registers nothing where it has none (azure.SignIn,
+// on an empty ClientID), and the Auth answers nil handlers under a name nothing is
+// registered under (session.Auth.SignInHandlers), so an environment whose deployment
+// gives the registration no client never offers it. The library reads the
 // registration's other settings only for a registration it makes, so that environment
 // starts whatever they hold. The rule is the library's: nothing here checks for a
 // client.
@@ -1236,21 +972,21 @@ func (h *Handlers) {{.Pascal}}FrontChannelLogout() http.HandlerFunc {
 // the directory's immutable tenant and object ids so a renamed account stays the same
 // person; a user created beforehand under that name is linked and signed in.
 {{- end}}
-func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *azure.Method {
+{{if .Opened}}func (s *Settings) Register{{.Pascal}}(authSession *Session, accessClient *access.Client) {{else}}func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) {{end}}{
 {{- if .Administered}}
-	tenants := {{.Field}}Slot(settings)
+	tenants := {{.Field}}Slot({{$s}})
 {{- else}}
 	tenants := {{.Field}}Slot()
 {{- end}}
 	_ = accessClient
 
-	return azure.SignIn(authSession, {{.Registration}}, nil, &azure.Config{
+	azure.SignIn(authSession, {{.Registration}}, nil, &azure.Config{
 		Tenants:      tenants,
-		ClientID:     settings.{{.Pascal}}.ClientID,
-		ClientSecret: settings.{{.Pascal}}.ClientSecret,
-		RedirectURL:  settings.{{.Pascal}}.RedirectURL,
+		ClientID:     {{$s}}.{{.Pascal}}.ClientID,
+		ClientSecret: {{$s}}.{{.Pascal}}.ClientSecret,
+		RedirectURL:  {{$s}}.{{.Pascal}}.RedirectURL,
 		RoleSync:     {{.RoleSyncExpr}},
-		LoginURL:     settings.LoginURL,
+		LoginURL:     {{$s}}.LoginURL,
 	})
 }
 {{- if .Administered}}
@@ -1288,7 +1024,7 @@ func {{.Field}}Slot() azure.TenantSet {
 `
 
 // googleTemplate renders a Google method's file.
-const googleTemplate = `package {{.Auth}}
+const googleTemplate = `{{$s := "settings"}}{{if .Opened}}{{$s = "s"}}{{end}}package {{.Auth}}
 
 import (
 {{- range .StdImports}}
@@ -1320,26 +1056,12 @@ type {{.SettingsType}} struct {
 {{- end}}
 }
 
-// {{.Pascal}}Login sends the browser to Google, to sign in with an account the
-// registration admits. Nil where the method is not registered: the generated router
-// mounts the route and tells the login page of the method only where it is.
-func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	return h.{{.Field}}.Login()
-}
-
-// {{.Pascal}}Callback receives the browser back from Google, resolves the identity,
-// applies the account rule and starts the session. Google has no directory-initiated
-// logout, so there is no front-channel route: the session's own logout route ends it. Nil
-// where the method is not registered.
-func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	return h.{{.Field}}.Callback()
-}
-
-// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// {{if .Opened}}Register{{else}}register{{end}}{{.Pascal}} hands the {{.Name}} registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
-// the registration has a client and answers nil where it has none (google.SignIn, on an
-// empty ClientID), and a nil method's handlers are nil, so an environment whose
-// deployment gives the registration no client never offers it. The library reads the
+// the registration has a client and registers nothing where it has none (google.SignIn,
+// on an empty ClientID), and the Auth answers nil handlers under a name nothing is
+// registered under (session.Auth.SignInHandlers), so an environment whose deployment
+// gives the registration no client never offers it. The library reads the
 // registration's other settings only for a registration it makes, so that environment
 // starts whatever they hold. The rule is the library's: nothing here checks for a
 // client.
@@ -1388,17 +1110,17 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // what a tenant's declaration names a Google directory by, and an account outside a
 // Workspace carries the provider itself (google.AnyAccountConnection).
 {{- end}}
-func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *google.Method {
-	workspaces := {{.Field}}Slot(settings)
+{{if .Opened}}func (s *Settings) Register{{.Pascal}}(authSession *Session, accessClient *access.Client) {{else}}func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) {{end}}{
+	workspaces := {{.Field}}Slot({{$s}})
 	_ = accessClient
 
-	return google.SignIn(authSession, {{.Registration}}, nil, &google.Config{
-		ClientID:     settings.{{.Pascal}}.ClientID,
-		ClientSecret: settings.{{.Pascal}}.ClientSecret,
-		RedirectURL:  settings.{{.Pascal}}.RedirectURL,
+	google.SignIn(authSession, {{.Registration}}, nil, &google.Config{
+		ClientID:     {{$s}}.{{.Pascal}}.ClientID,
+		ClientSecret: {{$s}}.{{.Pascal}}.ClientSecret,
+		RedirectURL:  {{$s}}.{{.Pascal}}.RedirectURL,
 		Workspaces:   workspaces,
 		RoleSync:     {{.RoleSyncExpr}},
-		LoginURL:     settings.LoginURL,
+		LoginURL:     {{$s}}.LoginURL,
 	})
 }
 
@@ -1427,7 +1149,7 @@ func {{.Field}}Slot(settings *Settings) google.WorkspaceSet {
 // oidcTemplate renders the file of a method that signs in through an organization's own
 // identity provider: the session library's generic OpenID Connect method, registered
 // where the registration has a client.
-const oidcTemplate = `package {{.Auth}}
+const oidcTemplate = `{{$s := "settings"}}{{if .Opened}}{{$s = "s"}}{{end}}package {{.Auth}}
 
 import (
 {{- range .StdImports}}
@@ -1461,26 +1183,12 @@ type {{.SettingsType}} struct {
 {{- end}}
 }
 
-// {{.Pascal}}Login sends the browser to the identity provider to sign in. Nil where the
-// method is not registered: the generated router mounts the route and tells the login
-// page of the method only where it is.
-func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	return h.{{.Field}}.Login()
-}
-
-// {{.Pascal}}Callback receives the browser back from the provider, resolves the identity,
-// applies the account rule and starts the session. The method has no logout the provider
-// starts, so there is no front-channel route: the session's own logout route ends it. Nil
-// where the method is not registered.
-func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	return h.{{.Field}}.Callback()
-}
-
-// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// {{if .Opened}}Register{{else}}register{{end}}{{.Pascal}} hands the {{.Name}} registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
-// the registration has a client and answers nil where it has none (oidc.SignIn, on an
-// empty ClientID), and a nil method's handlers are nil, so an environment whose
-// deployment gives the registration no client never offers it. The rule is the
+// the registration has a client and registers nothing where it has none (oidc.SignIn,
+// on an empty ClientID), and the Auth answers nil handlers under a name nothing is
+// registered under (session.Auth.SignInHandlers), so an environment whose deployment
+// gives the registration no client never offers it. The rule is the
 // library's: nothing here checks for a client. The provider is a standard OpenID
 // Connect issuer: its configuration is read at
 // <Issuer>/.well-known/openid-configuration, and every sign-in's token must carry the
@@ -1527,17 +1235,17 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 {{- end}}
 // A sign-in whose token says a second factor was used (its amr claim names mfa) carries
 // that proof; any other is asked for the sign-in code the Auth mails.
-func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method {
+{{if .Opened}}func (s *Settings) Register{{.Pascal}}(authSession *Session, accessClient *access.Client) {{else}}func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) {{end}}{
 	_ = accessClient
 
-	return oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{
-		Issuer:       settings.{{.Pascal}}.Issuer,
-		ClientID:     settings.{{.Pascal}}.ClientID,
-		ClientSecret: settings.{{.Pascal}}.ClientSecret,
-		RedirectURL:  settings.{{.Pascal}}.RedirectURL,
+	oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{
+		Issuer:       {{$s}}.{{.Pascal}}.Issuer,
+		ClientID:     {{$s}}.{{.Pascal}}.ClientID,
+		ClientSecret: {{$s}}.{{.Pascal}}.ClientSecret,
+		RedirectURL:  {{$s}}.{{.Pascal}}.RedirectURL,
 		Connection:   {{.Registration}},
 		RoleSync:     {{.RoleSyncExpr}},
-		LoginURL:     settings.LoginURL,
+		LoginURL:     {{$s}}.LoginURL,
 	})
 }
 `
@@ -1545,7 +1253,7 @@ func register{{.Pascal}}(authSession *Session, accessClient *access.Client, sett
 // personaTemplate renders the persona method's file: the session library's generic OpenID
 // Connect method against the persona provider, registered only where the provider is
 // configured.
-const personaTemplate = `package {{.Auth}}
+const personaTemplate = `{{$s := "settings"}}{{if .Opened}}{{$s = "s"}}{{end}}package {{.Auth}}
 
 import (
 {{- range .StdImports}}
@@ -1576,27 +1284,13 @@ type {{.SettingsType}} struct {
 {{- end}}
 }
 
-// {{.Pascal}}Login sends the browser to the persona provider, where the person picks a
-// persona of this deployment's cast, or is signed in straight away as the persona the
-// login_hint query parameter names. Nil where the method is not registered: the generated
-// router mounts the route and tells the login page of the method only where it is.
-func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
-	return h.{{.Field}}.Login()
-}
-
-// {{.Pascal}}Callback receives the browser back from the provider, resolves the persona's
-// identity, links it to the seeded account of the same login and starts the session. Nil
-// where the method is not registered.
-func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
-	return h.{{.Field}}.Callback()
-}
-
-// register{{.Pascal}} hands the {{.Name}} registration's settings to the session
+// {{if .Opened}}Register{{else}}register{{end}}{{.Pascal}} hands the {{.Name}} registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
-// the provider is configured and answers nil where it is not (oidc.SignIn, on an empty
-// Issuer for a registration that declares seeded users), and a nil method's handlers
-// are nil: the issuer is a placement value of the first environment and its pull
-// requests, so a later environment never registers the method. The rule is the
+// the provider is configured and registers nothing where it is not (oidc.SignIn, on an
+// empty Issuer for a registration that declares seeded users), and the Auth answers nil
+// handlers under a name nothing is registered under (session.Auth.SignInHandlers): the
+// issuer is a placement value of the first environment and its pull requests, so a
+// later environment never registers the method. The rule is the
 // library's: nothing here checks for the issuer. The provider is a standard OpenID
 // Connect issuer and the application a public client: no secret, and PKCE binds the
 // code to the login that asked for it. The application is the authority for role
@@ -1613,18 +1307,18 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // directories links such an account only through the directory of the one tenant it
 // belongs to, or with its own invitation, and a persona holds its roles in every tenant
 // or in none.
-func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method {
+{{if .Opened}}func (s *Settings) Register{{.Pascal}}(authSession *Session, accessClient *access.Client) {{else}}func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) {{end}}{
 	_ = accessClient
 
-	return oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{
-		Issuer:      settings.{{.Pascal}}.Issuer,
-		ClientID:    settings.{{.Pascal}}.ClientID,
-		RedirectURL: settings.{{.Pascal}}.RedirectURL,
+	oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{
+		Issuer:      {{$s}}.{{.Pascal}}.Issuer,
+		ClientID:    {{$s}}.{{.Pascal}}.ClientID,
+		RedirectURL: {{$s}}.{{.Pascal}}.RedirectURL,
 		Connection:  {{.Registration}},
 		Attesting:   true,
 		RoleSync:    {{.RoleSyncExpr}},
 		SeededUsers: true,
-		LoginURL:    settings.LoginURL,
+		LoginURL:    {{$s}}.LoginURL,
 	})
 }
 `
@@ -1636,17 +1330,11 @@ const castTemplate = `package {{.Auth}}
 import (
 	"context"
 	_ "embed" // the cast rides in the binary
-	"fmt"
 	"io"
-	"slices"
 
 	"github.com/go-playground/errors/v5"
-	"github.com/impulseframework/impulse"
-	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cast"
-	"github.com/impulseframework/impulse/httpio"
-	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/identity"
 )
 
 // castFile is the cast of the persona sign-in: the personas a test environment seeds and
@@ -1681,159 +1369,13 @@ func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error) {
 // name and address, holding the roles its entry names, a global role in the global
 // partition and a domain role in every tenant domain, as the first administrator's
 // roles are; a persona its entry names a super administrator holds the framework's role
-// (accesstypes.SuperAdministrator) in the global partition. A role is held by the id of
-// an account, so the seed chooses the id of a persona's account (session.SeedUserID, the
-// same on every run), writes the roles under it, and creates the user under it last: a
-// run that stops between the two is repeated at the next deploy.
-//
-// A persona seeded earlier is brought up to its entry: the account under the id the seed
-// chose, whatever login it carries now, is given every role the entry names that it does
-// not hold, so a role added to the cast reaches the environments seeded before it at the
-// next deploy, and a persona added to the cast arrives then too. Nothing is taken: a
-// role that left the cast stays on the account until somebody removes it. A role the
-// account holds now, of its own or through a group, is left as it is, the period it is
-// held for included, so a run over an unchanged cast writes nothing; a role it held for
-// a period that has ended or has not begun is not held, and is given with no period. A
-// user of another id who holds a persona's login is not the seed's: it is given nothing,
-// since the seed never gives a role to an account because of the name it carries.
-//
-// It says each role it gives on out, one line each, and nothing where there is nothing to
-// give, and answers how many users it created; with no writer it refuses before it reads
-// or writes anything (io.Discard says nothing). The persona sign-in links the provider's
-// identity to the user of the same login at the first sign-in (the method is invite
-// only, as every sign-in method starts, and declares seeded users), so a persona the
-// seed never made is refused there. SeedCast is this over the package's own cast file; a
-// suite that changes a cast between two runs hands it each.
+// (accesstypes.SuperAdministrator) in the global partition. See identity.CastSeed.Seed.
 func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {
-	if out == nil {
-		return 0, errors.New("the cast's seed was handed no writer to say the roles it gives on: hand it the command's output, or io.Discard to say nothing")
-	}
-	declared, err := cast.ReadCast(file)
+	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
 	if err != nil {
-		return 0, errors.Wrap(err, "cast.ReadCast()")
-	}
-	roles, err := Roles().Parse()
-	if err != nil {
-		return 0, errors.Wrap(err, "access.RoleFile.Parse()")
-	}
-	api := a.handlers.API()
-	created := 0
-	for i := range declared.Personas {
-		p := &declared.Personas[i]
-		id := session.SeedUserID(Name, p.Login)
-		seeded, taken, err := a.personaAccount(ctx, p.Login, id)
-		if err != nil {
-			return created, err
-		}
-		if taken {
-			continue
-		}
-		if err := a.seatPersona(ctx, out, roles, p, id); err != nil {
-			return created, err
-		}
-		if seeded {
-			continue
-		}
-		req := &session.CreateUserRequest{ID: impulse.NullUUIDFromUUID(id), Username: p.Login}
-		if p.Email != "" {
-			req.Email = &p.Email
-		}
-		if p.Name != "" {
-			req.Name = &p.Name
-		}
-		if _, err := api.CreateSessionUser(ctx, req); err != nil {
-			return created, errors.Wrapf(err, "session.AuthAPI.CreateSessionUser(): %s", p.Login)
-		}
-		created++
+		return created, errors.Wrap(err, "identity.CastSeed.Seed()")
 	}
 
 	return created, nil
-}
-
-// personaAccount reports what stands where a persona's account goes: seeded, when the
-// account the seed made for it exists, the one under the id the seed chose, under the
-// persona's login or, for a persona renamed since, under another; and taken, when there
-// is no such account and a user of another id holds the persona's login, an account the
-// seed did not make and leaves as it is.
-func (a *Auth) personaAccount(ctx context.Context, login string, id impulse.UUID) (seeded, taken bool, err error) {
-	api := a.handlers.API()
-	if _, err := api.User(ctx, id); err == nil {
-		return true, false, nil
-	} else if !httpio.HasNotFound(err) {
-		return false, false, errors.Wrapf(err, "session.AuthAPI.User(): the account the seed chose for %s", login)
-	}
-	if _, err := api.UserByUsername(ctx, login); err == nil {
-		return false, true, nil
-	} else if !httpio.HasNotFound(err) {
-		return false, false, errors.Wrapf(err, "session.AuthAPI.UserByUsername(): %s", login)
-	}
-
-	return false, false, nil
-}
-
-// seatPersona brings a persona's account up to the roles its entry names, each role
-// where the role file holds it: a global role in the global partition, a domain role in
-// every tenant domain. The Super Administrator role is the framework's, in no role file,
-// and is held in the global partition. Any other role the file does not define is
-// refused, since the seed names nothing the release does not.
-func (a *Auth) seatPersona(ctx context.Context, out io.Writer, roles *access.RoleConfig, p *cast.Persona, userID impulse.UUID) error {
-	var global, everyDomain []accesstypes.Role
-	for _, name := range p.Roles {
-		role := accesstypes.Role(name)
-		switch {
-		case role == accesstypes.SuperAdministrator, definesRole(roles.Roles.Global, role):
-			global = append(global, role)
-		case definesRole(roles.Roles.Domain, role):
-			everyDomain = append(everyDomain, role)
-		default:
-			return errors.Newf("cast.json: the persona %s holds the role %q, which the %s auth's role file does not define", p.Login, name, Name)
-		}
-	}
-	user := accesstypes.User(userID.String())
-	if err := a.givePersona(ctx, out, p.Login, user, accesstypes.GlobalPolicyScope(), global, ""); err != nil {
-		return err
-	}
-
-	return a.givePersona(ctx, out, p.Login, user, accesstypes.EveryDomainPolicyScope(), everyDomain, " in every tenant domain")
-}
-
-// givePersona gives a persona's account the roles its entry names in one place that the
-// account does not hold there now, and says each on out, a domain role with the words
-// that it is held in every tenant domain. A role the account holds, of its own or through a
-// group, is not written again, so it keeps the period it is held for; nothing the entry
-// does not name is touched.
-func (a *Auth) givePersona(ctx context.Context, out io.Writer, login string, user accesstypes.User, scope accesstypes.PolicyScope, named []accesstypes.Role, where string) error {
-	if len(named) == 0 {
-		return nil
-	}
-	manager := a.access.UserManager()
-	held, err := manager.UserRoles(ctx, user, scope)
-	if err != nil {
-		return errors.Wrapf(err, "access.UserManager.UserRoles(): %s", login)
-	}
-	holds := held[scope]
-	for _, role := range named {
-		if slices.Contains(holds, role) {
-			continue
-		}
-		if err := manager.AddUserRoles(ctx, scope, user, role); err != nil {
-			return errors.Wrapf(err, "access.UserManager.AddUserRoles(): %s, the role %s%s", login, role, where)
-		}
-		holds = append(holds, role)
-		fmt.Fprintf(out, "Gave the %s auth's persona %s the role %s%s\n", Name, login, role, where)
-	}
-
-	return nil
-}
-
-// definesRole reports whether the role file defines the role at the scope.
-func definesRole(defined []*access.Role, role accesstypes.Role) bool {
-	for _, r := range defined {
-		if r.Name == role {
-			return true
-		}
-	}
-
-	return false
 }
 `

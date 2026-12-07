@@ -96,10 +96,10 @@ func NewClient(controller access.Controller, sessions identity.SessionAPI, opts 
 
 // SuperAdministratorMethods are the methods that give and take the Members auth's
 // roles for the whole application, in the global scope, in one domain or in every
-// domain. The auth's package hands them to its permission engine where it builds it
-// (access.WithSuperAdministratorMethods), and the Super Administrator role, which the
-// framework defines in every auth, then holds Execute on each whatever the role file
-// grants: a super administrator gives and takes any role of the auth for any person.
+// domain. The auth's generated opening (Open) hands them to its permission engine where
+// it builds it (access.WithSuperAdministratorMethods), and the Super Administrator role,
+// which the framework defines in every auth, then holds Execute on each whatever the role
+// file grants: a super administrator gives and takes any role of the auth for any person.
 // The auth's roles are not given by hand here, so there are none.
 func SuperAdministratorMethods() []accesstypes.Resource {
 	return nil
@@ -255,8 +255,8 @@ func (c *Client) AnnounceThrough(svc live.Service, derivations *live.Derivations
 // session is committed and logs an error it answers, so the removal neither fails a
 // sign-in nor undoes one; a sign-in with nothing to clear costs one read. The hook then
 // announces the sign-in to the open pages, once the generated handlers have handed the
-// client a service to announce through (AnnounceThrough). The auth's package sets it
-// where it builds the auth and this client.
+// client a service to announce through (AnnounceThrough). The auth's generated opening
+// (Open) sets it where it builds this client.
 func (c *Client) SignedIn(db resource.Client) session.SignedInHook {
 	return c.manager.SignedIn("Members", db)
 }

@@ -125,6 +125,46 @@ func New(given *Settings) (*Sender, error) {
 	}, nil
 }
 
+// developmentEnvironment is the name the development template gives the environment
+// (APP_ENVIRONMENT=development): the one environment whose mail the log may take.
+const developmentEnvironment = "development"
+
+// ErrNoMailbox refuses to open the data level outside development with no mailbox to
+// send as.
+var ErrNoMailbox = errors.New("the application has no mailbox to send as, so it does not start: " +
+	"APP_MAIL_MAILBOX and APP_MAIL_APP_PASSWORD are not both set, and mail is written to the log in development alone (APP_ENVIRONMENT=development), " +
+	"since the links and codes it carries are secrets. Give this environment its mailbox and the mailbox's app password, then start it again")
+
+// Open opens the mail driver the auths send through: the Google Workspace SMTP relay as
+// the configured mailbox with its app password (the settings' Mailbox and AppPassword,
+// which an application reads from APP_MAIL_MAILBOX and APP_MAIL_APP_PASSWORD). In
+// development, and nowhere else, the session library's logging stand-in takes its place
+// where the two are not both set: it writes each message to the log, link included, and
+// sends nothing, so development follows the link from the log. Development is the
+// environment the process is told it runs in (APP_ENVIRONMENT=development, as the
+// development template sets it, handed here as environment). Anywhere else an application
+// with no mailbox, or with a mailbox and no app password yet, does not start
+// (ErrNoMailbox): the links and codes it mails are secrets, and a log is no place for
+// them. The log is no mailbox (mail.Delivers): while nobody of an auth holds the Super
+// Administrator role the migrate command refuses to invite its first administrator
+// through it, since an invitation's link is never written to a log, so the mailbox and
+// its app password come before the first release.
+func Open(settings *Settings, environment string) (mail.Sender, error) {
+	if settings == nil || settings.Mailbox == "" || settings.AppPassword == "" {
+		if environment != developmentEnvironment {
+			return nil, ErrNoMailbox
+		}
+
+		return mail.Log{}, nil
+	}
+	sender, err := New(settings)
+	if err != nil {
+		return nil, errors.Wrap(err, "workspace.New()")
+	}
+
+	return sender, nil
+}
+
 // Send submits one message to the relay: dial, introduce the mailbox's domain, STARTTLS,
 // log in as the mailbox, name the From address as the sender, and hand the message over. The relay's refusals come back in its words, after the step that
 // drew them.

@@ -225,7 +225,7 @@ Google account.
   stays invisible to every login until a role in this file is granted it. Every grant in
   it is proven live by `test/integration/grants_test.go`, which opens the auth the way
   the deployment does and asks the engine about each unconditional grant; a conditional
-  grant is proven by a test case that names it through `provesGrant`, and `impulse check`
+  grant is proven by a test case that names it through `accesstest.ProvesGrant`, and `impulse check`
   fails on one no case names.
 - `pkg/identity` holds the staff auth's management of its people, written by the
   generator (`GenerateIdentity`) as code of this application; the generator owns the
@@ -298,9 +298,6 @@ Google account.
   stored value needs it (see "Secret fields").
 - `test/authz` is the generated authorization matrix over the generated test router;
   `test/integration` drives the served stack (real router, session, engine) end to end.
-  How a tenant comes to exist is held in both: `test/integration/invited_tenant_test.go`
-  plays the invitation that makes a tenant from the sending to the first sign-in, and
-  `test/authz/invited_tenant_test.go` holds the sending to the Create grant on the record.
 - `web/` is the Angular workspace, one project per browser application (`console`).
   `web/go.mod` exists only to keep Go tooling out of `node_modules`.
 

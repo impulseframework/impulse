@@ -14,8 +14,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // The seeded contact records, matching schema/devseed: Cleo's own and another company's.
@@ -31,12 +33,12 @@ func TestClientPortal(t *testing.T) {
 	_, h, _ := sharedWorld(t)
 
 	// The portal grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, members.Roles(), "ClientAccount", "List", "ClientContacts", "userId = subject")
-	provesGrant(t, members.Roles(), "ClientAccount", "Read", "ClientContacts", "userId = subject")
-	provesGrant(t, members.Roles(), "ClientPortal", "List", "Missions", "client = subject.client")
-	provesGrant(t, members.Roles(), "ClientPortal", "Read", "Missions", "client = subject.client")
-	provesGrant(t, members.Roles(), "ClientPortal", "List", "DistressCalls", "filedBy = subject")
-	provesGrant(t, members.Roles(), "ClientPortal", "Read", "DistressCalls", "filedBy = subject")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientAccount", "List", "ClientContacts", "userId = subject")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientAccount", "Read", "ClientContacts", "userId = subject")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "List", "Missions", "client = subject.client")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "Read", "Missions", "client = subject.client")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "List", "DistressCalls", "filedBy = subject")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "Read", "DistressCalls", "filedBy = subject")
 
 	t.Run("cleo sees only Halvard's missions, with the portal width", func(t *testing.T) {
 		t.Parallel()
@@ -144,7 +146,7 @@ func TestClientPortal(t *testing.T) {
 		status, body := doRequestAs(t, h, clientUser, http.MethodGet, portalAPI+"/user-domains", "")
 		assertStatus(t, status, http.StatusOK, body)
 		var domains []accesstypes.Domain
-		if err := unmarshalDomains(body, &domains); err != nil {
+		if err := sessiontest.UnmarshalDomains(body, &domains); err != nil {
 			t.Fatalf("decoding domains: %v", err)
 		}
 		if !slices.Equal(domains, sectors) {
@@ -201,7 +203,7 @@ func TestClientPortalActions(t *testing.T) {
 	_, _, h := demoWorld(t)
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, members.Roles(), "ClientPortal", "Execute", "StandDownMission", "client = subject.client")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "Execute", "StandDownMission", "client = subject.client")
 
 	t.Run("cleo files a call with her contact: the one PII field a client writes", func(t *testing.T) {
 		t.Parallel()

@@ -25,6 +25,7 @@ import (
 	"github.com/impulseframework/impulse/lodestar/pkg/resources"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 	"github.com/impulseframework/impulse/session/signin"
 	"google.golang.org/grpc/codes"
 )
@@ -407,11 +408,11 @@ func TestGeneratedIdentityDisableEndsSession(t *testing.T) {
 	hq.signIn(ctx, "governor")
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
-	if status, body := marshal.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusOK {
+	if status, body := marshal.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusOK {
 		t.Fatalf("the marshal before the method ran: status %d: %s", status, body)
 	}
 
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-users?limit=200", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-users?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var marshalID string
 	for _, row := range decodeRows(t, body) {
@@ -422,7 +423,7 @@ func TestGeneratedIdentityDisableEndsSession(t *testing.T) {
 	if marshalID == "" {
 		t.Fatalf("the list of the crew's users does not carry the marshal: %s", body)
 	}
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-sessions?limit=200", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-sessions?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	live := 0
 	for _, row := range decodeRows(t, body) {
@@ -434,17 +435,17 @@ func TestGeneratedIdentityDisableEndsSession(t *testing.T) {
 		t.Fatalf("the marshal's live sessions before the method ran = %d, want 1: %s", live, body)
 	}
 
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/disable-crew-user", []byte(`{"userId":"`+marshalID+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/disable-crew-user", []byte(`{"userId":"`+marshalID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 
-	if status, body := marshal.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusUnauthorized {
+	if status, body := marshal.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusUnauthorized {
 		t.Errorf("the marshal's next request after the method ran: status %d, want 401: %s", status, body)
 	}
 	again := newBrowser(t, s, consoleAPI)
-	if status, body := again.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := again.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("priming the XSRF cookie: status %d: %s", status, body)
 	}
-	if status, body := again.login(ctx, "marshal", personaPassword); status != http.StatusUnauthorized {
+	if status, body := again.PasswordLogin(ctx, "marshal", personaPassword); status != http.StatusUnauthorized {
 		t.Errorf("the disabled marshal's sign-in: status %d, want 401: %s", status, body)
 	}
 }
@@ -746,11 +747,11 @@ func TestGeneratedIdentityAccounts(t *testing.T) {
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
 	post := func(method, body string) (int, []byte) {
-		return hq.do(ctx, http.MethodPost, consoleAPI+"/"+method, []byte(body))
+		return hq.Do(ctx, http.MethodPost, consoleAPI+"/"+method, []byte(body))
 	}
 
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 
@@ -772,7 +773,7 @@ func TestGeneratedIdentityAccounts(t *testing.T) {
 	}
 	status, body = post("rename-crew-user", `{"userId":"`+marshalID+`","username":"marshal-of-anvil"}`)
 	assertStatus(t, status, http.StatusNoContent, body)
-	status, body = marshal.do(ctx, http.MethodGet, userDomains, nil)
+	status, body = marshal.Do(ctx, http.MethodGet, userDomains, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if !strings.Contains(string(body), `"`+anvil+`"`) {
 		t.Errorf("the renamed marshal's sectors = %s, want Anvil among them", body)
@@ -789,13 +790,13 @@ func TestGeneratedIdentityAccounts(t *testing.T) {
 			t.Errorf("a membership under the username %s: err = %v, want not found", name, err)
 		}
 	}
-	if status, body := stranger.login(ctx, "marshal", personaPassword); status != http.StatusUnauthorized {
+	if status, body := stranger.PasswordLogin(ctx, "marshal", personaPassword); status != http.StatusUnauthorized {
 		t.Errorf("a sign-in under the old name: status %d, want 401: %s", status, body)
 	}
 
 	// The second factor's reset: the browser the marshal asked to be remembered is
 	// forgotten, and the next sign-in from it waits for the factor again.
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-trusted-devices?limit=200", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-trusted-devices?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	remembered := 0
 	for _, row := range decodeRows(t, body) {
@@ -806,16 +807,16 @@ func TestGeneratedIdentityAccounts(t *testing.T) {
 	if remembered != 1 {
 		t.Fatalf("the marshal's remembered browsers = %d, want the one the sign-in asked for: %s", remembered, body)
 	}
-	status, body = marshal.login(ctx, "marshal-of-anvil", personaPassword)
+	status, body = marshal.PasswordLogin(ctx, "marshal-of-anvil", personaPassword)
 	assertStatus(t, status, http.StatusOK, body)
-	if heldForFactor(t, body) {
+	if sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the marshal's remembered browser was asked for the factor before the reset: %s", body)
 	}
 	status, body = post("revoke-crew-user-trusted-devices", `{"userId":"`+marshalID+`"}`)
 	assertStatus(t, status, http.StatusNoContent, body)
-	status, body = marshal.login(ctx, "marshal-of-anvil", personaPassword)
+	status, body = marshal.PasswordLogin(ctx, "marshal-of-anvil", personaPassword)
 	assertStatus(t, status, http.StatusOK, body)
-	if !heldForFactor(t, body) {
+	if !sessiontest.HeldForFactor(t, body) {
 		t.Errorf("the marshal's browser after the reset was not asked for the factor: %s", body)
 	}
 
@@ -828,7 +829,7 @@ func TestGeneratedIdentityAccounts(t *testing.T) {
 	}
 	status, body = post("delete-crew-user", `{"userId":"`+marshalID+`"}`)
 	assertStatus(t, status, http.StatusNoContent, body)
-	if status, body := marshal.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
+	if status, body := marshal.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
 		t.Errorf("the deleted marshal's session: status %d, want 401: %s", status, body)
 	}
 	if _, err := s.db.Single().ReadRow(ctx, "CrewSessionUsers", spanner.Key{marshalID}, []string{"Username"}); spanner.ErrCode(err) != codes.NotFound {
@@ -837,7 +838,7 @@ func TestGeneratedIdentityAccounts(t *testing.T) {
 	if _, err := s.db.Single().ReadRow(ctx, "CrewUserRoles", membershipKey, []string{"UserId"}); spanner.ErrCode(err) != codes.NotFound {
 		t.Errorf("the marshal's membership after the delete: err = %v, want not found", err)
 	}
-	if status, body := stranger.login(ctx, "marshal-of-anvil", personaPassword); status != http.StatusUnauthorized {
+	if status, body := stranger.PasswordLogin(ctx, "marshal-of-anvil", personaPassword); status != http.StatusUnauthorized {
 		t.Errorf("a sign-in as the deleted marshal: status %d, want 401: %s", status, body)
 	}
 	status, body = post("delete-crew-user", `{"userId":"`+marshalID+`"}`)
@@ -863,25 +864,25 @@ func TestGeneratedIdentityUnlock(t *testing.T) {
 	// password alone; then the name is locked by wrong passwords from elsewhere.
 	pilot := newBrowser(t, s, consoleAPI)
 	pilot.signIn(ctx, "pilot")
-	if status, body := pilot.do(ctx, http.MethodDelete, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := pilot.Do(ctx, http.MethodDelete, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the pilot's logout: status %d: %s", status, body)
 	}
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 	const failuresToLock = 5 // the session library's default limit
 	for range failuresToLock {
-		if status, body := stranger.login(ctx, "pilot", "not the password"); status != http.StatusUnauthorized {
+		if status, body := stranger.PasswordLogin(ctx, "pilot", "not the password"); status != http.StatusUnauthorized {
 			t.Fatalf("a wrong password: status %d, want 401: %s", status, body)
 		}
 	}
-	if status, body := pilot.login(ctx, "pilot", personaPassword); status != http.StatusTooManyRequests {
+	if status, body := pilot.PasswordLogin(ctx, "pilot", personaPassword); status != http.StatusTooManyRequests {
 		t.Fatalf("the locked pilot's right password: status %d, want 429: %s", status, body)
 	}
 
 	// The list shows the lock, and the row's Execute answer offers the method.
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-sign-in-attempts?limit=200&capabilities=Execute", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-sign-in-attempts?limit=200&capabilities=Execute", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	locked := false
 	for _, row := range decodeRows(t, body) {
@@ -896,15 +897,15 @@ func TestGeneratedIdentityUnlock(t *testing.T) {
 	// A cadet holds no grant on the method; headquarters clears the lock.
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`)); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`)); status != http.StatusForbidden {
 		t.Errorf("the cadet's unlock: status %d, want 403: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	if _, err := s.db.Single().ReadRow(ctx, "CrewSessionSignInAttempts", spanner.Key{"pilot"}, []string{"Failures"}); spanner.ErrCode(err) != codes.NotFound {
 		t.Errorf("the pilot's row after the unlock: err = %v, want not found", err)
 	}
-	if status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`)); status != http.StatusNotFound {
+	if status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/unlock-crew-sign-in", []byte(`{"name":"pilot"}`)); status != http.StatusNotFound {
 		t.Errorf("an unlock of a name with no count: status %d, want 404: %s", status, body)
 	}
 
@@ -912,7 +913,7 @@ func TestGeneratedIdentityUnlock(t *testing.T) {
 	// again: within the limiter's read window of five seconds, and never at once.
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		status, body = pilot.login(ctx, "pilot", personaPassword)
+		status, body = pilot.PasswordLogin(ctx, "pilot", personaPassword)
 		if status == http.StatusOK {
 			break
 		}
@@ -924,10 +925,10 @@ func TestGeneratedIdentityUnlock(t *testing.T) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	if heldForFactor(t, body) {
+	if sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the pilot's remembered browser was asked for the factor: %s", body)
 	}
-	if status, body := pilot.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusOK {
+	if status, body := pilot.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusOK {
 		t.Errorf("the unlocked pilot's first request: status %d, want 200: %s", status, body)
 	}
 }
@@ -936,7 +937,7 @@ func TestGeneratedIdentityUnlock(t *testing.T) {
 func crewAccountID(ctx context.Context, t *testing.T, hq *browser, username string) string {
 	t.Helper()
 
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-users?limit=200", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-users?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		if cell[string](t, row, "username") == username {
@@ -953,7 +954,7 @@ func crewAccountID(ctx context.Context, t *testing.T, hq *browser, username stri
 func standingImpersonation(ctx context.Context, t *testing.T, hq *browser, actor string) string {
 	t.Helper()
 
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations?limit=200", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var sessions []string
 	for _, row := range decodeRows(t, body) {
@@ -972,7 +973,7 @@ func standingImpersonation(ctx context.Context, t *testing.T, hq *browser, actor
 func impersonationRecord(ctx context.Context, t *testing.T, hq *browser, sessionID string) map[string]any {
 	t.Helper()
 
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations/"+sessionID, nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations/"+sessionID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRow(t, body)
@@ -1002,7 +1003,7 @@ func TestGeneratedIdentityEndSessions(t *testing.T) {
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
 	for name, b := range map[string]*browser{"the marshal's own session": own, "the marshal's session as the cadet": viewing, "the cadet's own session": cadet} {
-		if status, body := b.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 			t.Fatalf("%s before anything ended: status %d: %s", name, status, body)
 		}
 	}
@@ -1011,14 +1012,14 @@ func TestGeneratedIdentityEndSessions(t *testing.T) {
 	// All of the marshal's sessions: both of their own, and the one they hold as the
 	// cadet, which is the cadet's by its user and the marshal's by its record.
 	marshalID := crewAccountID(ctx, t, hq, "marshal")
-	status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/end-crew-user-sessions", []byte(`{"userId":"`+marshalID+`"}`))
+	status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-user-sessions", []byte(`{"userId":"`+marshalID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	for name, b := range map[string]*browser{"the marshal's own session": own, "the marshal's session as the cadet": viewing} {
-		if status, body := b.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
+		if status, body := b.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
 			t.Errorf("%s after end-crew-user-sessions: status %d, want 401: %s", name, status, body)
 		}
 	}
-	if status, body := cadet.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 		t.Errorf("the cadet's own session after the marshal's ended: status %d, want 200: %s", status, body)
 	}
 	record := impersonationRecord(ctx, t, hq, heldAsCadet)
@@ -1030,7 +1031,7 @@ func TestGeneratedIdentityEndSessions(t *testing.T) {
 	// by its id.
 	again := newBrowser(t, s, consoleAPI)
 	again.signIn(ctx, "marshal")
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-sessions?limit=200", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-sessions?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var standing []string
 	for _, row := range decodeRows(t, body) {
@@ -1041,12 +1042,12 @@ func TestGeneratedIdentityEndSessions(t *testing.T) {
 	if len(standing) != 1 {
 		t.Fatalf("the marshal's standing sessions = %v, want the one just established: %s", standing, body)
 	}
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+standing[0]+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+standing[0]+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	if status, body := again.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
+	if status, body := again.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
 		t.Errorf("the marshal's session after end-crew-session: status %d, want 401: %s", status, body)
 	}
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+standing[0]+`"}`)); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+standing[0]+`"}`)); status != http.StatusForbidden {
 		t.Errorf("the cadet's end-crew-session: status %d, want 403: %s", status, body)
 	}
 
@@ -1058,19 +1059,19 @@ func TestGeneratedIdentityEndSessions(t *testing.T) {
 		t.Fatalf("the governor acting as Dispatcher: status %d: %s", status, body)
 	}
 	asDispatcher := standingImpersonation(ctx, t, hq, "governor")
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/end-crew-session-impersonation", []byte(`{"sessionId":"`+asDispatcher+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-session-impersonation", []byte(`{"sessionId":"`+asDispatcher+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	if status, body := acting.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
+	if status, body := acting.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
 		t.Errorf("the governor's session as Dispatcher after end-crew-session-impersonation: status %d, want 401: %s", status, body)
 	}
 	record = impersonationRecord(ctx, t, hq, asDispatcher)
 	if record["endedAt"] == nil || record["endReason"] != "Revoked" {
 		t.Errorf("the record of the governor's session as Dispatcher: endedAt = %v, endReason = %v, want it ended as Revoked", record["endedAt"], record["endReason"])
 	}
-	if status, body := hq.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+	if status, body := hq.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 		t.Errorf("the governor's own session after their impersonated one ended: status %d, want 200: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/end-crew-session-impersonation", []byte(`{"sessionId":"`+standing[0]+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-session-impersonation", []byte(`{"sessionId":"`+standing[0]+`"}`))
 	if status != http.StatusNotFound {
 		t.Errorf("end-crew-session-impersonation of a session that was never impersonated: status %d, want 404: %s", status, body)
 	}
@@ -1094,15 +1095,15 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
 	cadetID := crewAccountID(ctx, t, hq, "cadet")
-	status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/require-crew-password-change", []byte(`{"userId":"`+cadetID+`"}`))
+	status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/require-crew-password-change", []byte(`{"userId":"`+cadetID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	if status, body := cadet.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusForbidden || !strings.Contains(string(body), string(sessioninfo.RefusedPasswordChangeRequired)) {
+	if status, body := cadet.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusForbidden || !strings.Contains(string(body), string(sessioninfo.RefusedPasswordChangeRequired)) {
 		t.Errorf("the cadet's next request after require-crew-password-change: status %d, want 403 naming %s: %s", status, sessioninfo.RefusedPasswordChangeRequired, body)
 	}
 
 	// A person with no password cannot be required to change one.
 	directoryOnly := s.seedCrewAccount(ctx, t, "directory-only", nil).String()
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/require-crew-password-change", []byte(`{"userId":"`+directoryOnly+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/require-crew-password-change", []byte(`{"userId":"`+directoryOnly+`"}`))
 	if status != http.StatusBadRequest {
 		t.Errorf("require-crew-password-change of a person with no password: status %d, want 400: %s", status, body)
 	}
@@ -1129,7 +1130,7 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 	}
 	first, second, marshals := link(directoryOnly, "subject-1"), link(directoryOnly, "subject-2"), link(marshalID, "subject-3")
 	unlink := func(id string) (int, []byte) {
-		return hq.do(ctx, http.MethodPost, consoleAPI+"/unlink-crew-session-identity", []byte(`{"identityId":"`+id+`"}`))
+		return hq.Do(ctx, http.MethodPost, consoleAPI+"/unlink-crew-session-identity", []byte(`{"identityId":"`+id+`"}`))
 	}
 	status, body = unlink(first)
 	assertStatus(t, status, http.StatusNoContent, body)
@@ -1141,7 +1142,7 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 	if status, body := unlink(first); status != http.StatusNotFound {
 		t.Errorf("unlinking an identity that is gone: status %d, want 404: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-identities?limit=200", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-identities?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	left := rowsByID(t, decodeRows(t, body), "id")
 	if _, ok := left[second]; !ok || len(left) != 1 {
@@ -1154,7 +1155,7 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 	if status, body := droid(ctx, t, s, droidsAPIKey, http.MethodGet, "/droids/features", nil); status != http.StatusOK {
 		t.Fatalf("the droid's token before it is revoked: status %d: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-tokens?limit=200", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-tokens?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	tokens := decodeRows(t, body)
 	if len(tokens) != 1 || tokens[0]["revokedAt"] != nil {
@@ -1164,20 +1165,20 @@ func TestGeneratedIdentityCredentials(t *testing.T) {
 		t.Errorf("the token's row carries its hash: %v", tokens[0])
 	}
 	tokenID := cell[string](t, tokens[0], "id")
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/revoke-crew-session-token", []byte(`{"tokenId":"`+tokenID+`"}`)); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/revoke-crew-session-token", []byte(`{"tokenId":"`+tokenID+`"}`)); status != http.StatusForbidden {
 		t.Errorf("the cadet's revoke-crew-session-token: status %d, want 403: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/revoke-crew-session-token", []byte(`{"tokenId":"`+tokenID+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/revoke-crew-session-token", []byte(`{"tokenId":"`+tokenID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	if status, body := droid(ctx, t, s, droidsAPIKey, http.MethodGet, "/droids/features", nil); status != http.StatusUnauthorized {
 		t.Errorf("the droid's token after revoke-crew-session-token: status %d, want 401: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-tokens/"+tokenID, nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-tokens/"+tokenID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if row := decodeRow(t, body); row["revokedAt"] == nil || row["revokedReason"] != "revoked" {
 		t.Errorf("the token after revoke-crew-session-token: revokedAt = %v, revokedReason = %v", row["revokedAt"], row["revokedReason"])
 	}
-	if status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/revoke-crew-session-token", []byte(`{"tokenId":"`+tokenID+`"}`)); status != http.StatusNotFound {
+	if status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/revoke-crew-session-token", []byte(`{"tokenId":"`+tokenID+`"}`)); status != http.StatusNotFound {
 		t.Errorf("revoking a token that is revoked already: status %d, want 404: %s", status, body)
 	}
 }

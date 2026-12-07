@@ -184,10 +184,10 @@ func newAuthFixtureWith(t *testing.T, ctrl *gomock.Controller, passwordOptions [
 
 // newAuthFixtureWithoutPassword is the fixture with no password method registered: the
 // Auth a registration that synchronizes roles stands alone on (f.password is nil).
-func newAuthFixtureWithoutPassword(t *testing.T, ctrl *gomock.Controller, options ...AuthOption) *authFixture {
+func newAuthFixtureWithoutPassword(t *testing.T, ctrl *gomock.Controller) *authFixture {
 	t.Helper()
 
-	return newAuthFixtureOf(t, ctrl, &mail.Recorder{}, false, nil, options...).withNoMailLinks()
+	return newAuthFixtureOf(t, ctrl, &mail.Recorder{}, false, nil).withNoMailLinks()
 }
 
 // newAuthFixtureOf builds the fixture whose Auth sends its mail through sender: a
@@ -620,6 +620,42 @@ func TestNewAuth(t *testing.T) {
 			wantErrHas: "WithUserTableName",
 		},
 		{
+			name: "a table prefix names every table of the Auth on the store as TablesWithPrefix does",
+			storage: func(ctrl *gomock.Controller) sessionstorage.AuthStore[mockTx] {
+				s := newAuthStoreMock(ctrl)
+				tables := mustTablesWithPrefix("Crew")
+				expectTablesNamed(s, &tables)
+				s.EXPECT().SetSessionTableName("CrewSessions").Return(nil)
+
+				return s
+			},
+			options: []AuthOption{WithTablePrefix("Crew")},
+		},
+		{
+			name: "a table option beside the prefix names its one table, whatever the order",
+			storage: func(ctrl *gomock.Controller) sessionstorage.AuthStore[mockTx] {
+				s := newAuthStoreMock(ctrl)
+				tables := mustTablesWithPrefix("Crew")
+				tables.Identities, tables.MailLinks = "CrewLinks", "CrewLetters"
+				expectTablesNamed(s, &tables)
+				// The sessions table is named from the prefix, then by its own option,
+				// which the base session applies after.
+				gomock.InOrder(
+					s.EXPECT().SetSessionTableName("CrewSessions").Return(nil),
+					s.EXPECT().SetSessionTableName("CrewVisits").Return(nil),
+				)
+
+				return s
+			},
+			options: []AuthOption{WithIdentitiesTableName("CrewLinks"), WithTablePrefix("Crew"), WithMailLinksTableName("CrewLetters"), WithSessionTableName("CrewVisits")},
+		},
+		{
+			name:       "a prefix that leaves a table name no plain identifier is refused under its option's name",
+			storage:    func(ctrl *gomock.Controller) sessionstorage.AuthStore[mockTx] { return newAuthStoreMock(ctrl) },
+			options:    []AuthOption{WithTablePrefix("1Crew")},
+			wantErrHas: "WithTablePrefix()",
+		},
+		{
 			name: "a period the audit records are kept for is set on the store",
 			storage: func(ctrl *gomock.Controller) sessionstorage.AuthStore[mockTx] {
 				s := newAuthStoreMock(ctrl)
@@ -659,6 +695,33 @@ func TestNewAuth(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mustTablesWithPrefix is TablesWithPrefix of a prefix it accepts.
+func mustTablesWithPrefix(prefix string) Tables {
+	tables, err := TablesWithPrefix(prefix)
+	if err != nil {
+		panic(err)
+	}
+
+	return tables
+}
+
+// expectTablesNamed expects the store to be told each table of tables an Auth names on
+// it but the sessions table, which a case expects itself, once each.
+func expectTablesNamed(s *mockstore.AuthStore[mockTx], tables *Tables) {
+	s.EXPECT().SetUserTableName(tables.Users).Return(nil)
+	s.EXPECT().SetIdentitiesTableName(tables.Identities).Return(nil)
+	s.EXPECT().SetPendingSignInsTableName(tables.PendingSignIns).Return(nil)
+	s.EXPECT().SetSignInAttemptsTableName(tables.SignInAttempts).Return(nil)
+	s.EXPECT().SetMailLinksTableName(tables.MailLinks).Return(nil)
+	s.EXPECT().SetSignInMethodsTableName(tables.SignInMethods).Return(nil)
+	s.EXPECT().SetSignInSettingsTableName(tables.SignInSettings).Return(nil)
+	s.EXPECT().SetAuditRecordsTableName(tables.AuditRecords).Return(nil)
+	s.EXPECT().SetTokensTableName(tables.Tokens).Return(nil)
+	s.EXPECT().SetDeviceCodesTableName(tables.DeviceCodes).Return(nil)
+	s.EXPECT().SetFactorCodesTableName(tables.FactorCodes).Return(nil)
+	s.EXPECT().SetTrustedDevicesTableName(tables.TrustedDevices).Return(nil)
 }
 
 // newBareAuth is an Auth with no sign-in method registered, allowing every sign-in.

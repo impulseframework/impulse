@@ -2,7 +2,6 @@ import { Component, inject } from '@angular/core';
 import { MatCardModule } from '@angular/material/card';
 import { Router } from '@angular/router';
 import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';
-import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';
 
 /**
@@ -34,6 +33,11 @@ export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'you
  * (?code=), never text; the component shows the sentence the library holds for the code and
  * nothing for a code it does not know, so a crafted URL renders nothing.
  *
+ * The page ends no session: the component's first request, the methods list, primes the
+ * XSRF cookie the sign-in's post needs, and a session the browser arrives with is the
+ * component's to offer Continue or Sign out, or to accept a mailed link with. Signing out
+ * is the sign-out route's.
+ *
  * Demonstrates: auth.directory-roles, auth.skipauth-directory, auth.login-methods, login-manifest, auth.login-refusal-code, client.login-component.
  */
 @Component({
@@ -44,24 +48,12 @@ export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'you
 })
 export class LoginComponent {
   private router = inject(Router);
-  private idle = inject(IdleService);
 
   readonly manifest = CLIENT_MANIFEST;
   readonly labels = METHOD_LABELS;
 
-  /**
-   * The page ends no session: the component's first request, the methods list, primes the
-   * XSRF cookie the sign-in's post needs, and a session the browser arrives with is the
-   * component's to offer Continue or Sign out, or to accept a mailed link with. Signing out
-   * is the sign-out route's.
-   */
-  constructor() {
-    this.idle.stop();
-  }
-
-  /** Signed in and the session checked: the idle watch starts and the browser moves to the page the guard turned away from, else the home the page hands the sign-in component. */
+  /** Signed in and the session checked: the browser moves to the page the guard turned away from, else the home the page hands the sign-in component. */
   go(page: string): void {
-    this.idle.start();
     void this.router.navigateByUrl(page);
   }
 }

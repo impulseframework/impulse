@@ -136,7 +136,7 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// from each answer, and carries the token; the follower fetches a new release through
 	// the same client, so the fetch carries the token too.
 	follower := &shipped.Follower{Outlet: s.Outlet, Name: programName}
-	client := &http.Client{Transport: follower.Transport(bearer{token: s.Token, next: http.DefaultTransport})}
+	client := &http.Client{Transport: follower.Transport(shipped.Bearer(s.Token, http.DefaultTransport))}
 	follower.Client = client
 
 	r, err := newReport(s, o, time.Now().UTC().Truncate(time.Second))
@@ -152,7 +152,14 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "Sent %s %g for ship %s in %s at %s\n", r.Subsystem, r.Reading, r.ShipID, s.Sector, r.RecordedAt.Format(time.RFC3339))
 
-	return follow(ctx, follower, stdout, stderr)
+	// The upgrade after the run (shipped.Follower.UpgradeIfNewer): where the outlet's
+	// answers named a newer release, the copy is replaced and the run exits for the
+	// service manager to start it; a failed upgrade leaves the run's work standing.
+	if !follower.UpgradeIfNewer(ctx, stdout, stderr) {
+		return exitFailed
+	}
+
+	return 0
 }
 
 // parse reads the observation from the arguments: the subsystem and the reading. The
@@ -244,41 +251,4 @@ func send(ctx context.Context, client *http.Client, url string, r *report) error
 	}
 
 	return nil
-}
-
-// follow upgrades the copy when the outlet's answers named a release newer than this
-// copy's: the new file is in place beside the running one, so the run says so and exits
-// 0 for the service manager to start it. A failed upgrade is reported, and the run's
-// work stands: the copy stays at its release and tries again on its next run.
-func follow(ctx context.Context, f *shipped.Follower, stdout, stderr io.Writer) int {
-	release, ok := f.Newer()
-	if !ok {
-		return 0
-	}
-	upgraded, err := f.Upgrade(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "The outlet is release %s and this copy is %s; upgrading failed: %v\n", release, shipped.OwnRelease(), err)
-
-		return exitFailed
-	}
-	fmt.Fprintf(stdout, "Upgraded from release %s to %s; exiting for the service manager to start it\n", shipped.OwnRelease(), upgraded)
-
-	return 0
-}
-
-// bearer adds the token to every request.
-type bearer struct {
-	token string
-	next  http.RoundTripper
-}
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.token)
-	resp, err := b.next.RoundTrip(r)
-	if err != nil {
-		return nil, errors.Wrap(err, "RoundTrip()")
-	}
-
-	return resp, nil
 }

@@ -2,7 +2,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { RouterOutlet } from '@angular/router';
 import { FrameComponent } from '@impulseframework/resource-angular/auth-frame';
-import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
 import { AppComponent } from './app.component';
 
@@ -23,10 +22,6 @@ describe('AppComponent', () => {
 
     fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-  });
-
-  afterEach(() => {
-    TestBed.inject(IdleService).stop();
   });
 
   it("marks the notices' container framed only while the page shown is the frame", () => {

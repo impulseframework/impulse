@@ -27,7 +27,7 @@ func TestImpersonatedSessions_ownAccountRoutes(t *testing.T) {
 	s := newServed(ctx, t)
 	const address = "rigger-own-account@example.com"
 	post := func(b *browser, path, body string) (int, string) {
-		status, answer := b.do(ctx, http.MethodPost, consoleAPI+path, []byte(body))
+		status, answer := b.Do(ctx, http.MethodPost, consoleAPI+path, []byte(body))
 
 		return status, string(answer)
 	}
@@ -116,7 +116,7 @@ func TestImpersonatedSessions_ownAccountRoutes(t *testing.T) {
 			if route.body != "" {
 				body = []byte(route.body)
 			}
-			if status, answer := asker.b.do(ctx, route.method, consoleAPI+route.path, body); status != http.StatusForbidden || !strings.Contains(string(answer), ownAccount) {
+			if status, answer := asker.b.Do(ctx, route.method, consoleAPI+route.path, body); status != http.StatusForbidden || !strings.Contains(string(answer), ownAccount) {
 				t.Errorf("%s in %s: status %d, want 403 saying %q", route.operation, asker.who, status, ownAccount)
 			}
 		}
@@ -128,10 +128,10 @@ func TestImpersonatedSessions_ownAccountRoutes(t *testing.T) {
 	if got := len(s.mail.Messages()); got != sent {
 		t.Errorf("messages mailed while the marshal asked = %d, want none", got-sent)
 	}
-	if sess := own.session(ctx); sess["email"] != factorAddress("rigger") || sess["username"] != "rigger" {
+	if sess := own.session(ctx); sess["email"] != "rigger@mail.example" || sess["username"] != "rigger" {
 		t.Errorf("the rigger's address and username after the marshal's requests = %v, %v, want the ones she holds", sess["email"], sess["username"])
 	}
-	status, list := own.do(ctx, http.MethodGet, consoleAPI+"/user/tokens", nil)
+	status, list := own.Do(ctx, http.MethodGet, consoleAPI+"/user/tokens", nil)
 	var listed []struct {
 		ID string `json:"id"`
 	}

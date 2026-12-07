@@ -37,7 +37,7 @@ func crewMethod(name string) string {
 func crewList(ctx context.Context, t *testing.T, b *browser, list string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/"+list+"?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/"+list+"?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)
@@ -48,7 +48,7 @@ func crewList(ctx context.Context, t *testing.T, b *browser, list string) []map[
 func crewSectorList(ctx context.Context, t *testing.T, b *browser, sector, list string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, sectorPath(sector, list+"?limit=200"), nil)
+	status, body := b.Do(ctx, http.MethodGet, sectorPath(sector, list+"?limit=200"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)

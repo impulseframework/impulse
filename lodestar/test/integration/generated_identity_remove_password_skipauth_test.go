@@ -56,12 +56,12 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
 	remove := func(b *browser, userID string) (int, []byte) {
-		return b.do(ctx, http.MethodPost, consoleAPI+"/remove-crew-password", []byte(`{"userId":"`+userID+`"}`))
+		return b.Do(ctx, http.MethodPost, consoleAPI+"/remove-crew-password", []byte(`{"userId":"`+userID+`"}`))
 	}
 	// atCinder calls a method of Cinder's management of its people as the governor, a
 	// marshal of Cinder.
 	atCinder := func(method string, body []byte) (int, []byte) {
-		return hq.do(ctx, http.MethodPost, sectorPath(cinder, method), body)
+		return hq.Do(ctx, http.MethodPost, sectorPath(cinder, method), body)
 	}
 	hash := func(userID string) spanner.NullString {
 		return readColumn[spanner.NullString](ctx, t, s.db, "CrewSessionUsers", spanner.Key{userID}, "PasswordHash")
@@ -79,7 +79,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", confirmation); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/pending/confirm", confirmation); status != http.StatusOK {
 			t.Fatalf("confirming the sign-in with %s's password: status %d: %s", user, status, body)
 		}
 
@@ -87,7 +87,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	}
 	stranger := primedBrowser(ctx, t, s)
 	// What a wrong password gets, to hold a removed password's refusal against.
-	wrongStatus, wrongBody := stranger.login(ctx, "cadet", "not the password")
+	wrongStatus, wrongBody := stranger.PasswordLogin(ctx, "cadet", "not the password")
 	if wrongStatus != http.StatusUnauthorized {
 		t.Fatalf("a wrong password: status %d, want 401: %s", wrongStatus, wrongBody)
 	}
@@ -110,7 +110,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	signsInThrough := func(state string, want ...string) {
 		t.Helper()
 
-		status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-ways?filter=userId:eq:"+pilotID, nil)
+		status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-ways?filter=userId:eq:"+pilotID, nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var got []string
 		for _, row := range decodeRows(t, body) {
@@ -132,7 +132,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	// The pilot's row of the whole application's list says so, and its answer does not
 	// list the method for headquarters: what the person's page draws its Remove password
 	// button from.
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedAccountsPath+"/"+pilotID+"?capabilities=Execute", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedAccountsPath+"/"+pilotID+"?capabilities=Execute", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	row := decodeRow(t, body)
 	if managed, managing := cell[bool](t, row, "managedByTenant"), text(row, "managingTenant"); !managed || managing != cinder {
@@ -151,7 +151,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 		t.Fatal("the pilot's password is gone after headquarters' refused removal")
 	}
 	// The pilot's row among Cinder's people offers it to Cinder's marshal.
-	status, body = hq.do(ctx, http.MethodGet, sectorPath(cinder, sectorPeoplePath+"/"+pilotID+"?capabilities=Execute"), nil)
+	status, body = hq.Do(ctx, http.MethodGet, sectorPath(cinder, sectorPeoplePath+"/"+pilotID+"?capabilities=Execute"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	atCinderCapabilities, _ := decodeRow(t, body)["zzCapabilities"].(map[string]any)
 	if offered, _ := atCinderCapabilities["Execute"].([]any); !slices.Contains(offered, any("RemoveCrewSectorPassword")) {
@@ -161,7 +161,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	// the words of the fleet's Google sign-in, the one of the login page's two that
 	// takes it. The cadet's role carries no grant on the list either.
 	signsInThrough("a password and the directory's identity", "Password", "Lodestar")
-	if status, body := cadet.do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-ways?filter=userId:eq:"+pilotID, nil); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-ways?filter=userId:eq:"+pilotID, nil); status != http.StatusForbidden {
 		t.Errorf("the cadet's read of how the pilot signs in: status %d, want 403: %s", status, body)
 	}
 	if status, body := remove(cadet, pilotID); status != http.StatusForbidden {
@@ -175,10 +175,10 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	// sign-in is counted under the name, when the password goes.
 	status, body = atCinder("require-crew-sector-password-change", []byte(`{"userId":"`+pilotID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	if status, body := pilot.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusForbidden || !strings.Contains(string(body), string(sessioninfo.RefusedPasswordChangeRequired)) {
+	if status, body := pilot.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusForbidden || !strings.Contains(string(body), string(sessioninfo.RefusedPasswordChangeRequired)) {
 		t.Fatalf("the pilot's next request after require-crew-sector-password-change: status %d, want 403 naming %s: %s", status, sessioninfo.RefusedPasswordChangeRequired, body)
 	}
-	if status, body := stranger.login(ctx, "pilot", "not the password"); status != http.StatusUnauthorized {
+	if status, body := stranger.PasswordLogin(ctx, "pilot", "not the password"); status != http.StatusUnauthorized {
 		t.Fatalf("a wrong password: status %d, want 401: %s", status, body)
 	}
 	if got := readColumn[int64](ctx, t, s.db, "CrewSessionSignInAttempts", spanner.Key{"pilot"}, "Failures"); got != 1 {
@@ -202,12 +202,12 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	// The sessions stand, the one the password established among them, and nothing is
 	// asked of them now that the requirement went with the password.
 	for name, b := range map[string]*browser{"the password established": pilot, "the directory established": sso} {
-		if status, body := b.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 			t.Errorf("the session %s after the removal: status %d, want 200: %s", name, status, body)
 		}
 	}
 	// The password no longer signs the pilot in, and the refusal is a wrong password's.
-	if status, body := stranger.login(ctx, "pilot", personaPassword); status != wrongStatus || !bytes.Equal(body, wrongBody) {
+	if status, body := stranger.PasswordLogin(ctx, "pilot", personaPassword); status != wrongStatus || !bytes.Equal(body, wrongBody) {
 		t.Errorf("the pilot's password after the removal: status %d %s, want what a wrong password gets: %d %s", status, body, wrongStatus, wrongBody)
 	}
 	// The directory signs the pilot in, by the link, with nothing left to confirm.
@@ -224,7 +224,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	if status, body := atCinder("remove-crew-sector-password", []byte(`{"userId":"`+pilotID+`"}`)); status != http.StatusBadRequest {
 		t.Errorf("remove-crew-sector-password of a person with no password: status %d, want 400: %s", status, body)
 	}
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-identities?limit=200&filter=userId:eq:"+pilotID, nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-identities?limit=200&filter=userId:eq:"+pilotID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	identities := decodeRows(t, body)
 	if len(identities) != 1 {
@@ -237,7 +237,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 
 	// A person removes their own where they change it: the route the methods answer
 	// names, with the password as proof.
-	status, body = stranger.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+	status, body = stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var methods struct {
 		ChangePassword string `json:"changePassword"`
@@ -255,13 +255,13 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 	signsInWith := func(b *browser, state, want string) {
 		t.Helper()
 
-		status, body := b.do(ctx, http.MethodGet, methods.SignInMeans, nil)
+		status, body := b.Do(ctx, http.MethodGet, methods.SignInMeans, nil)
 		if got := strings.TrimSpace(string(body)); status != http.StatusOK || got != want {
 			t.Errorf("what the marshal signs in with, holding %s: status %d %s, want 200 %s", state, status, got, want)
 		}
 	}
 	const throughGoogle = `[{"name":"google","label":"Lodestar"}]`
-	if status, body := stranger.do(ctx, http.MethodGet, methods.SignInMeans, nil); status != http.StatusUnauthorized || strings.Contains(string(body), "directories") {
+	if status, body := stranger.Do(ctx, http.MethodGet, methods.SignInMeans, nil); status != http.StatusUnauthorized || strings.Contains(string(body), "directories") {
 		t.Errorf("the read of what a person signs in with, asked with no session: status %d, want 401 and nothing of anyone: %s", status, body)
 	}
 	own := func(b *browser, password string) (int, []byte) {
@@ -270,7 +270,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		return b.do(ctx, http.MethodPost, methods.RemovePassword, proof)
+		return b.Do(ctx, http.MethodPost, methods.RemovePassword, proof)
 	}
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
@@ -298,7 +298,7 @@ func TestGeneratedIdentityRemovePassword(t *testing.T) {
 		t.Errorf("the marshal's session after their own removal = %v, want it to stand", sess)
 	}
 	signsInWith(marshal, "the directory alone", `{"password":false,"directories":`+throughGoogle+`,"directoryAddress":true,"passwordDisabled":false}`)
-	if status, body := stranger.login(ctx, "marshal", personaPassword); status != wrongStatus || !bytes.Equal(body, wrongBody) {
+	if status, body := stranger.PasswordLogin(ctx, "marshal", personaPassword); status != wrongStatus || !bytes.Equal(body, wrongBody) {
 		t.Errorf("the marshal's password after the removal: status %d %s, want what a wrong password gets: %d %s", status, body, wrongStatus, wrongBody)
 	}
 }
@@ -309,7 +309,7 @@ func primedBrowser(ctx context.Context, t *testing.T, s *served) *browser {
 	t.Helper()
 
 	b := newBrowser(t, s, consoleAPI)
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 

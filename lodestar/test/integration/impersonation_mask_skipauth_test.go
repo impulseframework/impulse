@@ -89,7 +89,7 @@ func anvilsOwn(ctx context.Context, t *testing.T, s *served) accesstypes.User {
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	body := fmt.Appendf(nil, `{"userId":%q,"role":"Cadet","domain":%q}`, id, anvil)
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
 		t.Fatalf("the governor giving the new person the Cadet role in Anvil: status %d, want 204: %s", status, answer)
 	}
 
@@ -108,7 +108,7 @@ func fleetsOwn(ctx context.Context, t *testing.T, s *served) accesstypes.User {
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	body := fmt.Appendf(nil, `{"userId":%q,"role":"CrewCommon"}`, id)
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
 		t.Fatalf("the governor giving the new person Crew common for the whole application: status %d, want 204: %s", status, answer)
 	}
 
@@ -162,7 +162,7 @@ func digestOf(ctx context.Context, t *testing.T, b *browser, sector string) acce
 	if sector != "" {
 		path += "?domain=" + sector
 	}
-	status, body := b.do(ctx, http.MethodGet, path, nil)
+	status, body := b.Do(ctx, http.MethodGet, path, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var digest accesstypes.PermissionDigest
 	if err := json.Unmarshal(body, &digest); err != nil {
@@ -299,7 +299,7 @@ func TestImpersonationMask_credentialMethods(t *testing.T) {
 
 		for _, session := range sessions {
 			output.reset()
-			status, answer := session.browser.do(ctx, http.MethodPost, route, payload)
+			status, answer := session.browser.Do(ctx, http.MethodPost, route, payload)
 			if status != http.StatusForbidden || !strings.Contains(string(answer), session.says) {
 				t.Errorf("%s in %s: status %d, want 403 saying %q: %s", action, session.name, status, session.says, answer)
 			}
@@ -315,11 +315,11 @@ func TestImpersonationMask_credentialMethods(t *testing.T) {
 	// Each session still does what its mask keeps: the two that keep no Execute read,
 	// and the one that acts as the governor runs a method that is no credential action.
 	for _, session := range sessions[:2] {
-		if status, body := session.browser.do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil); status != http.StatusOK {
+		if status, body := session.browser.Do(ctx, http.MethodGet, sectorPath(anvil, "missions"), nil); status != http.StatusOK {
 			t.Errorf("GET missions in %s: status %d, want 200: the mask keeps reading: %s", session.name, status, body)
 		}
 	}
-	if status, body := sessions[2].browser.do(ctx, http.MethodPost, consoleAPI+"/issue-bulletin", []byte(`{"announcement":"All hands: drill at 0600"}`)); status != http.StatusOK {
+	if status, body := sessions[2].browser.Do(ctx, http.MethodPost, consoleAPI+"/issue-bulletin", []byte(`{"announcement":"All hands: drill at 0600"}`)); status != http.StatusOK {
 		t.Errorf("issue-bulletin in %s: status %d, want 200: the mask refuses the two classes alone: %s", sessions[2].name, status, body)
 	}
 }
@@ -347,7 +347,7 @@ func TestImpersonationMask_grantsAndCeilings(t *testing.T) {
 	// of each session, by the session's id.
 	listed := func() map[string]map[string]any {
 		t.Helper()
-		status, body := desk.do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations?limit=200", nil)
+		status, body := desk.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations?limit=200", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		bySession := make(map[string]map[string]any)
 		for _, row := range decodeRows(t, body) {
@@ -445,17 +445,17 @@ func TestImpersonationMask_grantsAndCeilings(t *testing.T) {
 	if listing.Mask != "List only" {
 		t.Errorf("a view that asks for List alone = %q, want the narrower mask: List only", listing.Mask)
 	}
-	status, body := narrower.do(ctx, http.MethodGet, sectorPath(anvil, "missions?limit=200"), nil)
+	status, body := narrower.Do(ctx, http.MethodGet, sectorPath(anvil, "missions?limit=200"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	rows := decodeRows(t, body)
 	if len(rows) == 0 {
 		t.Fatal("the cadet's board under List alone is empty, want the missions the cadet lists")
 	}
 	mission := sectorPath(anvil, "missions/"+cell[string](t, rows[0], "id"))
-	if status, body := narrower.do(ctx, http.MethodGet, mission, nil); status != http.StatusForbidden {
+	if status, body := narrower.Do(ctx, http.MethodGet, mission, nil); status != http.StatusForbidden {
 		t.Errorf("reading a mission under List alone: status %d, want 403: the session asked for less than the grant gives, and holds less: %s", status, body)
 	}
-	if status, body := marshal.do(ctx, http.MethodGet, mission, nil); status != http.StatusOK {
+	if status, body := marshal.Do(ctx, http.MethodGet, mission, nil); status != http.StatusOK {
 		t.Errorf("reading the same mission under the grant's own mask: status %d, want 200: %s", status, body)
 	}
 
@@ -501,13 +501,13 @@ func TestImpersonationMask_grantsAndCeilings(t *testing.T) {
 	if named, _ := record["refused"].([]any); len(named) != 0 {
 		t.Errorf("the acting session's record names the refused writes %v, want none: the kind refuses the writes by their class", record["refused"])
 	}
-	if status, body := acting.do(ctx, http.MethodPost, consoleAPI+"/issue-bulletin", []byte(`{"announcement":"Relief watch: drill moved to 0700"}`)); status != http.StatusOK {
+	if status, body := acting.Do(ctx, http.MethodPost, consoleAPI+"/issue-bulletin", []byte(`{"announcement":"Relief watch: drill moved to 0700"}`)); status != http.StatusOK {
 		t.Errorf("issuing a bulletin acting as the marshal: status %d, want 200: the session acts: %s", status, body)
 	}
-	if status, body := acting.do(ctx, http.MethodPost, setAddress, address); status != http.StatusForbidden {
+	if status, body := acting.Do(ctx, http.MethodPost, setAddress, address); status != http.StatusForbidden {
 		t.Errorf("setting a person's address acting as the marshal: status %d, want 403: the session's mask refuses the credential actions: %s", status, body)
 	}
-	if status, body := own.do(ctx, http.MethodPost, setAddress, address); status != http.StatusOK {
+	if status, body := own.Do(ctx, http.MethodPost, setAddress, address); status != http.StatusOK {
 		t.Errorf("the marshal setting the address herself: status %d, want 200, the answer that says whether the confirmation went: %s", status, body)
 	}
 
@@ -528,7 +528,7 @@ func TestImpersonationMask_grantsAndCeilings(t *testing.T) {
 			t.Errorf("the watch desk's record of the session %s = %v, want it listed with the mask %q", id, got, want)
 		}
 	}
-	status, body = desk.do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations/"+act.SessionID, nil)
+	status, body = desk.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-impersonations/"+act.SessionID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if got := decodeRow(t, body)["mask"]; got != words[act.SessionID] {
 		t.Errorf("the generated read of the acting session's record says the mask %v, want %q", got, words[act.SessionID])
@@ -637,7 +637,7 @@ func TestImpersonationMask_namedActionAndOwnClass(t *testing.T) {
 	// One named action.
 	named := acting("one named action", `,"refuseActions":["ScrapShip"]`,
 		"everything except access actions (still allowed: writing HangarPasses), credential actions and the action ScrapShip")
-	if status, body := named.do(ctx, http.MethodPost, scrap, mule); status != http.StatusForbidden {
+	if status, body := named.Do(ctx, http.MethodPost, scrap, mule); status != http.StatusForbidden {
 		t.Errorf("scrap-ship under a mask that refuses the action ScrapShip: status %d, want 403: %s", status, body)
 	}
 	assertDigest("one named action", digestOf(ctx, t, named, anvil), wantDigest(append([]accesstypes.Resource{"ScrapShip"}, kindRefuses...)...))
@@ -645,7 +645,7 @@ func TestImpersonationMask_namedActionAndOwnClass(t *testing.T) {
 	// A class of the application's own.
 	classed := acting("a class of the application's own", `,"refuseClasses":["irreversible"]`,
 		"everything except access actions (still allowed: writing HangarPasses), credential actions and irreversible actions")
-	if status, body := classed.do(ctx, http.MethodPost, scrap, mule); status != http.StatusForbidden {
+	if status, body := classed.Do(ctx, http.MethodPost, scrap, mule); status != http.StatusForbidden {
 		t.Errorf("scrap-ship under a mask that refuses the class irreversible: status %d, want 403: %s", status, body)
 	}
 	assertDigest("a class of the application's own", digestOf(ctx, t, classed, anvil), wantDigest(append([]accesstypes.Resource{"ScrapShip"}, kindRefuses...)...))

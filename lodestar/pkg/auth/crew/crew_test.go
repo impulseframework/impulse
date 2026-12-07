@@ -9,14 +9,14 @@ import (
 )
 
 // TestNew_refusesAMissingCollection pins that the crew auth refuses settings that leave
-// the permission collection out, as it refuses each of its other required settings: with
-// a sentence that names the setting and says what to pass. A nil pointer of a collection's
+// the permission collection out, as its generated opening refuses each of its other
+// required settings: with a sentence that names the field and says what to pass. A nil pointer of a collection's
 // type is a missing collection too: a variable nothing was assigned to hands one over,
 // and the interface that holds it is not nil.
 func TestNew_refusesAMissingCollection(t *testing.T) {
 	t.Parallel()
 
-	const want = "crew.Settings.Collection is required: the permission engine holds every grant to the permission collection the release declares; pass the generated router's (router.Collection())"
+	const want = "crewidentity.Opening.Collection is nil: the permission engine holds every grant to the permission collection the release declares; pass the generated router's Collection(), or where the application has several sites the union of theirs (the configuration's Collection(), over access.UnionCollection)"
 	var unassigned *resource.GeneratedCollection
 	tests := []struct {
 		name       string
@@ -30,8 +30,8 @@ func TestNew_refusesAMissingCollection(t *testing.T) {
 			t.Parallel()
 
 			auth, err := New(t.Context(), nil, &Settings{Collection: tt.collection})
-			if err == nil || !strings.HasSuffix(err.Error(), want) {
-				t.Fatalf("New() error = %v, want one ending %q", err, want)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("New() error = %v, want one saying %q", err, want)
 			}
 			if auth != nil {
 				t.Error("New() returned an auth beside the error, want none")

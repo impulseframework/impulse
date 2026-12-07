@@ -73,7 +73,7 @@ func TestGeneratedIdentitySessionsSayStateAndHowSignedIn(t *testing.T) {
 	// The pilot signs in with the password from Chrome on Linux, and again from a browser
 	// that then signs out.
 	pilot := newBrowser(t, s, consoleAPI)
-	pilot.client.Transport = userAgentTransport{header: chromeOnLinux, next: http.DefaultTransport}
+	pilot.Client().Transport = userAgentTransport{header: chromeOnLinux, next: http.DefaultTransport}
 	pilot.signIn(ctx, "pilot")
 	live := listedSessions(ctx, t, hq, "userId:eq:"+pilotID)
 	if len(live) != 1 {
@@ -88,7 +88,7 @@ func TestGeneratedIdentitySessionsSayStateAndHowSignedIn(t *testing.T) {
 			endedID = id
 		}
 	}
-	if status, body := signedOut.do(ctx, http.MethodDelete, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := signedOut.Do(ctx, http.MethodDelete, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the pilot's logout: status %d: %s", status, body)
 	}
 	// The signed-out session's auth events are removed, so it has no first event.
@@ -176,7 +176,7 @@ func TestGeneratedIdentitySessionsSayStateAndHowSignedIn(t *testing.T) {
 	// Headquarters renames the pilot: the sessions, the idle one written under the old
 	// username among them, list and are found under the new one.
 	const renamed = "pilot-renamed"
-	status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/rename-crew-user", jsonBody(t, map[string]string{"userId": pilotID, "username": renamed}))
+	status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/rename-crew-user", jsonBody(t, map[string]string{"userId": pilotID, "username": renamed}))
 	assertStatus(t, status, http.StatusNoContent, body)
 	var found []string
 	for _, row := range listedSessions(ctx, t, hq, "username:eq:"+renamed) {

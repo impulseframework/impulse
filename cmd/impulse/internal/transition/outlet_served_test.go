@@ -224,8 +224,8 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		"\tConsoleDist() string\n\tPortalDist() string\n}\n",
 		"\t// console serves the console's built bundle under /console: the resource package's served\n",
 		"\t// portalApp serves the portal's built bundle under /portal, as the console's is served: the\n\t// resource package's served browser app holds the deep-link rewrite, the prefix strip,\n\t// and the two cache classes a service worker needs.\n\tportalApp *resource.BrowserApp\n}\n",
-		"\t\tconsole:        resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
-		"\t\tportalApp:      resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
+		"\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
+		"\t\tportalApp:     resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
 	)
 	wantHolds(t, a, "pkg/config/site.go",
 		"// PortalDist returns the directory the portal's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",
@@ -239,7 +239,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	wantHolds(t, a, "test/integration/harness_test.go",
 		"func (c *servedConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *servedConfigurer) PortalDist() string { return \"\" }\n",
 		"MailLoginURL: \"http://solo.test/login\"",
-		"return b.do(ctx, http.MethodPost, \"/console/api/user/password/login\", credentials)",
+		`API: "/console/api", SessionCookie: staff.Name`,
 	)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// outlet, the staff auth's password sessions under /console/api with its browser application\n\t\t// at /console.\n",
@@ -284,7 +284,7 @@ func TestOutletApplyNamesWhatItLeavesWhereItIs(t *testing.T) {
 
 // TestOutletApplyIssuesAMachineOutletsTokens pins what add outlet writes for a machine
 // outlet beyond the declaration, on the application impulse new renders: the auth file is
-// the one the tool renders for an auth that issues the outlet's tokens, every construction
+// left as the tool rendered it, its generated opening registering the outlet, every construction
 // of the auth's settings names the device page (the Auth's construction refuses an empty
 // one), the console mounts that page, and the App answers the token check the regenerated
 // router's Handlers asks of it. Nothing is left for the author.
@@ -297,16 +297,15 @@ func TestOutletApplyIssuesAMachineOutletsTokens(t *testing.T) {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
 	}
 	wantDid(t, ch,
-		"pkg/auth/staff/staff.go: the staff auth issues the devices outlet's tokens: the file names the outlet (DevicesOutlet), Settings carries DevicePage, New passes it as the device verification path (session.WithDeviceVerificationURL), Handlers holds the outlet (devices *session.MachineOutlet), DevicesTokens() returns it, and New registers it (session.RegisterMachineOutlet)",
+		"pkg/auth/staff/staff.go: the staff auth's package is left as it is: its generated opening (staffidentity.Open) registers the devices outlet on the Auth, passes the auth's DevicePage as the device verification path, and answers the outlet's token check from DevicesTokens(), from the outlet's Tokens declaration, once go generate has run",
 		`pkg/config/data.go, test/integration/harness_test.go: every staff.Settings names the device page, DevicePage: "/device", the page of the console where a signed-in person approves a command-line client`,
 		"web/console/src/app/app.routes.ts: the console mounts the device page at /device, among its signed-in pages, where a command-line client sends the person who approves it; the page is web/console/src/app/components/ui/device/, from the reference: the library's device approval component, which reads the code the client printed, shows which program asks and for which outlet, and posts the person's answer",
 		"app/devices_outlet.go: App declares Devices(), which the generated router's Handlers requires of it for the devices outlet",
 	)
 
-	// The auth file is edited in place into what the tool renders for the auth with the
-	// outlet, so the two ways to an auth that issues tokens write one file.
+	// The auth file is left as the tool rendered it: the generated opening registers the
+	// outlet, from the outlet's Tokens declaration.
 	spec := authpkg.FirstAuth("example.com/acme/depot", "staff")
-	spec.MachineOutlets = []string{"devices"}
 	// The test's base is rendered under no name of its own, so its mail says the
 	// skeleton's.
 	spec.Application = "Solo"
@@ -315,7 +314,7 @@ func TestOutletApplyIssuesAMachineOutletsTokens(t *testing.T) {
 		t.Fatalf("authpkg.Files() error = %v", err)
 	}
 	if diff := cmp.Diff(string(rendered["staff.go"]), read(t, a, "pkg/auth/staff/staff.go")); diff != "" {
-		t.Errorf("pkg/auth/staff/staff.go is not the file the tool renders for the auth with the outlet (-want +got):\n%s", diff)
+		t.Errorf("pkg/auth/staff/staff.go is not the file the tool rendered for the auth (-want +got):\n%s", diff)
 	}
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/login\",\n\t\tDevicePage:     \"/device\",\n\t}\n")
 	wantHolds(t, a, "test/integration/harness_test.go", "MailLoginURL: \"http://solo.test/login\", DevicePage: \"/device\"})")
@@ -425,7 +424,7 @@ func TestOutletApplyBothKinds(t *testing.T) {
 	wantHolds(t, a, "test/integration/harness_test.go", "DevicePage: \"/console/device\"})")
 	wantHolds(t, a, "web/console/src/app/app.routes.ts", "      // (/console/device?userCode=..., the members auth's DevicePage). It is no menu's and\n")
 	wantHolds(t, a, "web/console/src/"+deviceDir+"device.component.ts", "the members auth names the page as its DevicePage")
-	wantHolds(t, a, "app/devices_outlet.go", "// members auth registered under its DevicesOutlet,")
+	wantHolds(t, a, "app/devices_outlet.go", "// members auth registered under the outlet's name,")
 	wantHolds(t, a, "app/portal_outlet.go", "(router.PortalSession): the members auth's,")
 	wantGoAsGofmtWritesIt(t, a)
 
@@ -470,27 +469,6 @@ func TestOutletApplyKeepsWhatIsThere(t *testing.T) {
 	}
 	if exists(a, "web/console/src/"+deviceDir+"device.component.ts") {
 		t.Error("a device page was written beside the routes' own")
-	}
-}
-
-// TestOutletValidateRefusesAHeldName pins that a machine outlet is refused a name the
-// auth's Handlers holds something else under, where the outlet's token check would be
-// held: the base's auth holds its password method's handle as password.
-func TestOutletValidateRefusesAHeldName(t *testing.T) {
-	t.Parallel()
-
-	a := newBase(t, "staff")
-	err := Outlet{Name: "password", Prefix: "password/api"}.Validate(a)
-	want := `outlet name "password": pkg/auth/staff/staff.go holds something else under that name in its Handlers (a sign-in method's handle), where the outlet's token check would be held; name the outlet otherwise`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("Validate() error = %v, want %q", err, want)
-	}
-	// A session outlet holds nothing on the auth's Handlers, so the name is free to it.
-	if err := (Outlet{Name: "password", Prefix: "password/api", Sessions: true}).Validate(a); err != nil {
-		t.Errorf("Validate() of a session outlet error = %v", err)
-	}
-	if err := (Outlet{Name: "devices", Prefix: "devices/api"}).Validate(a); err != nil {
-		t.Errorf("Validate() error = %v", err)
 	}
 }
 

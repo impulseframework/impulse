@@ -30,6 +30,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"google.golang.org/grpc/codes"
@@ -53,10 +54,10 @@ func TestGeneratedIdentitySectorRemovePassword(t *testing.T) {
 	ctx := t.Context()
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorPassword", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorPassword", "managedHere = true")
 	// The Marshal reads how a person signs in where they read that the person must change
 	// their password: for a person whose account the sector manages.
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorSignInWays", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorSignInWays", "managedHere = true")
 
 	// The passwords, written as the session library writes one: ada, bo, di and fay each
 	// hold one they are still to change, and two failed sign-ins are counted under ada's

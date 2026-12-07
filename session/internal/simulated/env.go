@@ -58,6 +58,18 @@ func Variable(registration, shared string) string {
 	return "APP_" + name + strings.TrimPrefix(shared, "APP")
 }
 
+// UsernameVariable is the registration's own name for who its simulated sign-in signs in:
+// APP_<NAME>_USERNAME.
+func UsernameVariable(registration string) string {
+	return Variable(registration, usernameVariable)
+}
+
+// RolesVariable is the registration's own name for the roles its simulated sign-in
+// asserts: APP_<NAME>_ROLES.
+func RolesVariable(registration string) string {
+	return Variable(registration, rolesVariable)
+}
+
 // lookup reads the registration's own variable, else the shared one.
 func lookup(registration, shared string) string {
 	if registration != "" {

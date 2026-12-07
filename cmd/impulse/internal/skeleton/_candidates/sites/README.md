@@ -242,14 +242,10 @@ turned on, since that takes a person who is signed in through the tenant's direc
   too. Every grant in
   it is proven live by `test/integration/grants_test.go`, which opens the auth the way
   the deployment does and asks the engine about each unconditional grant; a conditional
-  grant is proven by a test case that names it through `provesGrant`, and
+  grant is proven by a test case that names it through `accesstest.ProvesGrant`, and
   `impulse check` fails on one no case names.
-- `test/integration` serves both sites over one database and drives each the way its
-  browser application does. How a tenant comes to exist is held there and beside the
-  console's matrix: `test/integration/invited_tenant_test.go` plays the invitation that
-  makes a tenant from the sending to the first sign-in, and
-  `apps/console/test/authz/invited_tenant_test.go` holds the sending to the Create grant
-  on the record.
+- `test/integration` serves both sites over one database and signs a person in to each
+  the way its browser application does.
 
 ## RPC methods
 

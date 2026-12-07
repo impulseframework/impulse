@@ -138,6 +138,27 @@ func (a *authApp[Tx]) seedWithEmail(ctx context.Context, t *testing.T, username,
 // requireEmailCode is the policy of an application whose every session carries a
 // second factor: the library's email code, which an attestation or a trusted device
 // stands in for.
+// signedInAs fails unless b is signed in under username, and returns the session view.
+func signedInAs(ctx context.Context, t *testing.T, b *browser, username string) *sessionView {
+	t.Helper()
+
+	v := b.view(ctx)
+	if v.Username != username {
+		t.Errorf("session username = %q, want %q", v.Username, username)
+	}
+
+	return v
+}
+
+// wrongCode is a code that is not code.
+func wrongCode(code string) string {
+	if code == "000000" {
+		return "111111"
+	}
+
+	return "000000"
+}
+
 func requireEmailCode(*sessioninfo.NewSessionRequest) *signin.Decision {
 	return signin.RequireMFA(sessioninfo.MethodEmailCode)
 }

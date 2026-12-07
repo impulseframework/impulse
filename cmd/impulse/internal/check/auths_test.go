@@ -373,6 +373,31 @@ func run(ctx context.Context, data *config.DataConfiguration) error {
 	return data.Members().Access().UserManager().AddUserRoles(ctx, nil, "client", "TenantAdministrator")
 }
 `
+	// membersLibraryBootstrap is the development bootstrap of the deployment library,
+	// whose members list gives the identities file's roles through the members store.
+	membersLibraryBootstrap = `package main
+
+import (
+	"example.com/harbor/pkg/config"
+	"example.com/harbor/pkg/deploy"
+	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/deployment"
+)
+
+func main() {
+	deployment.BootstrapMain(&deployment.Bootstrap[*config.DataConfiguration]{
+		Command: deploy.Command(),
+		Logins: []deployment.Logins[*config.DataConfiguration]{
+			{
+				Key: "members",
+				Roles: func(data *config.DataConfiguration) access.UserManager {
+					return data.Members().Access().UserManager()
+				},
+			},
+		},
+	})
+}
+`
 	membersApp = `package app
 
 import "example.com/harbor/pkg/auth/members"
@@ -680,6 +705,20 @@ func TestAuthsWired(t *testing.T) {
 			wantDetails: []string{"cmd/bootstrap/main.go:16: the members auth's directory method hands role membership to the directory (RoleSync), but this assigns roles in its store; the directory removes them at the next sign-in. Assign the roles in the directory, or hand membership to the application (DisableRoleSync)"},
 		},
 		{
+			name: "a directory-run auth whose roles the library's bootstrap gives",
+			files: map[string]string{
+				"pkg/auth/members/members.go": fmt.Sprintf(membersAuth, "signin.RoleSync(nil)"),
+				"pkg/auth/members/roles.json": membersRolesJSON,
+				"pkg/config/data.go":          membersConfig,
+				"pkg/deploy/deploy.go":        staffDeploy,
+				"cmd/bootstrap/main.go":       membersLibraryBootstrap,
+				"app/app.go":                  membersApp,
+				"pkg/deploy/deploy_test.go":   membersValidation,
+			},
+			wantStatus: Fail, wantSummary: "1 auth wiring problem(s)",
+			wantDetails: []string{"cmd/bootstrap/main.go:16: the members auth's directory method hands role membership to the directory (RoleSync), but this assigns roles in its store; the directory removes them at the next sign-in. Assign the roles in the directory, or hand membership to the application (DisableRoleSync)"},
+		},
+		{
 			name:       "two auths leave their cookies at the library defaults",
 			files:      with(with(without(), "pkg/auth/members/members.go", fmt.Sprintf(membersAuth, "signin.DisableRoleSync()")), "pkg/auth/members/roles.json", membersRolesJSON),
 			wantStatus: Fail, wantSummary: "5 auth wiring problem(s)",
@@ -909,6 +948,24 @@ func TestCookieCollisions(t *testing.T) {
 			auths: []app.Auth{auth("pkg/auth/staff/staff.go", "staff", "token"), auth("pkg/auth/members/members.go", "members", "token")},
 			want: []string{
 				"pkg/auth/members, pkg/auth/staff: both issue their XSRF token in the cookie token, so a login to one overwrites the other's token in the browser; name each auth's cookie (session.WithXSRFCookieName) and the same name in the web app that binds to it (withXsrfConfiguration)",
+			},
+		},
+		{
+			name: "two auths naming their session cookies and leaving the trusted-device cookie to follow them",
+			auths: []app.Auth{
+				{File: "pkg/auth/staff/staff.go", CookieName: "staff", XSRFCookieName: "staff-xsrf"},
+				{File: "pkg/auth/members/members.go", CookieName: "members", XSRFCookieName: "members-xsrf"},
+			},
+		},
+		{
+			name: "two auths naming the same session cookie, the trusted-device cookie following it",
+			auths: []app.Auth{
+				{File: "pkg/auth/staff/staff.go", CookieName: "people", XSRFCookieName: "staff-xsrf"},
+				{File: "pkg/auth/members/members.go", CookieName: "people", XSRFCookieName: "members-xsrf"},
+			},
+			want: []string{
+				"pkg/auth/members, pkg/auth/staff: both remember a browser in the cookie people-trusted, so a browser one auth remembers after a sign-in code forgets the other's remembered browsers; name each auth's cookie (session.WithTrustedDeviceCookieName, the skeletons' <name>-trusted)",
+				"pkg/auth/members, pkg/auth/staff: both ride their sessions in the cookie people, so a login to one ends the other's session in the browser; name each auth's cookie (session.WithCookieName)",
 			},
 		},
 		{

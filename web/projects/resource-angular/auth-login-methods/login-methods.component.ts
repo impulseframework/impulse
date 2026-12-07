@@ -33,10 +33,16 @@ import {
   SignInRefusal,
   SignInResult,
 } from '@impulseframework/resource';
+import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { NewPasswordComponent } from '@impulseframework/resource-angular/auth-new-password';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { RESOURCE_CLIENT, storeSignal } from '@impulseframework/resource-angular/resource-client';
-import { FRONTEND_LOGIN_PATH, FRONTEND_SIGN_OUT_PATH, SessionInfo } from '@impulseframework/resource-angular/types';
+import {
+  FRONTEND_LOGIN_PATH,
+  FRONTEND_SIGN_OUT_PATH,
+  IDLE_WATCH,
+  SessionInfo,
+} from '@impulseframework/resource-angular/types';
 import { MailHold, UiCoreService } from '@impulseframework/resource-angular/ui-core-service';
 import { firstValueFrom } from 'rxjs';
 import { filter, map } from 'rxjs/operators';
@@ -249,6 +255,8 @@ export class LoginMethodsComponent implements OnInit {
   /** Every request is registered as pending work, so the application is stable only once it has answered. */
   private pendingTasks = inject(PendingTasks);
   private changes = inject(ChangeDetectorRef);
+  /** The idle watch, where the application runs it from the library's places (IDLE_WATCH). */
+  private idle = inject(IDLE_WATCH) ? inject(IdleService) : undefined;
 
   /** The application's own words for a method, by registration name; the server's label otherwise. */
   labels = input<Readonly<Record<string, string>>>({});
@@ -555,6 +563,7 @@ export class LoginMethodsComponent implements OnInit {
   choosing = computed(() => this.afterRefusal() || this.differentAccount());
 
   constructor() {
+    this.idle?.stop();
     // A mailed link opened in the tab that already shows this page changes the fragment
     // alone: nothing loads and no arrival runs, so the page loads itself again for it. The
     // link the page was opened with is the arrival's to read, so an address is looked at
@@ -1652,12 +1661,17 @@ export class LoginMethodsComponent implements OnInit {
     return address && address !== '/' ? { url: address, load: true } : this.landing();
   }
 
-  /** Hands the landing on: a page of the application is emitted as `signedIn`; an address the server named is loaded by the browser. */
+  /**
+   * Hands the landing on: a page of the application is emitted as `signedIn`, the idle
+   * watch started first where the application runs it from here (IDLE_WATCH); an address
+   * the server named is loaded by the browser.
+   */
   private land(landing: Landing): void {
     if (landing.load) {
       this.leaveFor(landing.url);
       return;
     }
+    this.idle?.start();
     this.signedIn.emit(landing.url);
   }
 

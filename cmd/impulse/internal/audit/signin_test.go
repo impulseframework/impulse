@@ -57,7 +57,7 @@ func rendered(t *testing.T, candidate string, edits map[string]func(text string)
 
 // byDirectory is the edits that make the tenanted skeleton an application of
 // Tenant-owned users, by directory, as impulse new starts one: a person belongs to one
-// tenant (oneTenant, the edit of the auth file), the staff auth has no password method,
+// tenant (oneTenant, the edit of the auth's client options), the staff auth has no password method,
 // its Google method admits the accounts of any Google Workspace and no other Google
 // account, a Microsoft method open to any Microsoft Entra tenant stands beside it, and
 // the persona method beside both, the sign-in of the test environments a development
@@ -74,7 +74,7 @@ func byDirectory(t *testing.T, oneTenant func(text string) string) map[string]fu
 		},
 	}
 	files := map[string]func(text string) string{
-		"pkg/auth/staff/staff.go":    oneTenant,
+		"pkg/auth/staff/foothold.go": oneTenant,
 		"pkg/auth/staff/password.go": nil,
 		"pkg/auth/staff/google.go": func(text string) string {
 			return strings.Replace(text, "google.AnyWorkspace(), google.AnyGoogleAccount()", "google.AnyWorkspace()", 1)
@@ -241,9 +241,10 @@ func TestWriteSignIn_tenantShapes(t *testing.T) {
 	t.Parallel()
 
 	// oneTenant hands the staff auth's identity client the option that says a person
-	// belongs to one tenant, as impulse add tenancy --one-tenant-per-person writes it.
+	// belongs to one tenant, as impulse add tenancy --one-tenant-per-person writes it: among
+	// the auth's own options for its client (clientOptions, beside the foothold).
 	oneTenant := func(text string) string {
-		return strings.Replace(text, "identity.WithAdministratorRoles(tenantAdministrators))", "identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", 1)
+		return strings.Replace(text, "identity.WithAdministratorRoles(tenantAdministrators)}", "identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson()}", 1)
 	}
 	tests := []struct {
 		name      string
@@ -262,7 +263,7 @@ func TestWriteSignIn_tenantShapes(t *testing.T) {
 				"    azure (pkg/auth/staff/azure.go:N): admits the accounts of any Microsoft Entra tenant; the application gives the roles;",
 				"    google (pkg/auth/staff/google.go:N): admits the accounts of any Google Workspace; the application gives the roles;",
 				"    persona (pkg/auth/staff/persona.go:N): admits the personas of the test environments' persona provider; the application gives the roles; left invite only, since its accounts are the cast the deployment seeds\n",
-				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/staff.go:N)\n",
+				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/foothold.go:N)\n",
 				"    shape: 6 Tenant-owned users, by directory. A tenant's people can come through its organization's directory (the azure and google methods)." + takesItsDirectory + " The persona method is registered in the test environments alone, where the persona provider is configured, and is part of no shape.\n",
 			},
 		},
@@ -270,15 +271,15 @@ func TestWriteSignIn_tenantShapes(t *testing.T) {
 			// An application made before the shape lost its password: nothing refuses
 			// it, and the reading names the password method as what keeps it outside.
 			name: "one tenant per person and a method through a directory beside a password", candidate: "tenanted",
-			edits: map[string]func(text string) string{"pkg/auth/staff/staff.go": oneTenant},
+			edits: map[string]func(text string) string{"pkg/auth/staff/foothold.go": oneTenant},
 			want: []string{
-				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/staff.go:N)\n",
+				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/foothold.go:N)\n",
 				"    shape: no named shape: its password method keeps it outside 6 Tenant-owned users, by directory, the shape its tenants' choices and the google method make: in that shape every person of a tenant signs in through the tenant's own directory, so a password could enter no tenant. No command removes a sign-in method; the password method is taken out by hand (remove pkg/auth/staff/password.go and the registerPassword call in pkg/auth/staff/staff.go, take generation.PasswordMethod() out of the auth's declaration on its outlets in the generator program, and run go generate ./...)\n",
 			},
 		},
 		{
 			name: "one tenant per person, no password, and a method as wide as any Google account", candidate: "tenanted",
-			edits: map[string]func(text string) string{"pkg/auth/staff/staff.go": oneTenant, "pkg/auth/staff/password.go": nil},
+			edits: map[string]func(text string) string{"pkg/auth/staff/foothold.go": oneTenant, "pkg/auth/staff/password.go": nil},
 			want: []string{
 				"    shape: 6 Tenant-owned users, by directory. A tenant's people can come through its organization's directory (the google method)." + takesItsDirectory +
 					" The google method admits any Google account, which works and is not the typical width of this shape (the accounts of any Google Workspace or of any Microsoft Entra tenant, with no personal accounts).\n",
@@ -286,9 +287,9 @@ func TestWriteSignIn_tenantShapes(t *testing.T) {
 		},
 		{
 			name: "one tenant per person and a password alone", candidate: "sites",
-			edits: map[string]func(text string) string{"pkg/auth/staff/staff.go": oneTenant},
+			edits: map[string]func(text string) string{"pkg/auth/staff/foothold.go": oneTenant},
 			want: []string{
-				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/staff.go:N)\n",
+				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/foothold.go:N)\n",
 				"    shape: 5 Tenant-owned users, invite only. The tenants can have directories, but no method of this auth goes through an organization's directory, so its people come by invitation alone. 6 Tenant-owned users, by directory has no password sign-in, so a directory method beside the password method (impulse add method) leaves this auth outside the eight shapes until the password method is taken out by hand.\n",
 			},
 		},
@@ -303,9 +304,9 @@ func TestWriteSignIn_tenantShapes(t *testing.T) {
 		},
 		{
 			name: "tenants with no directories, one tenant per person and a Google method", candidate: "tenanted",
-			edits: map[string]func(text string) string{"pkg/resources/tenant_directories.go": nil, "pkg/auth/staff/staff.go": oneTenant},
+			edits: map[string]func(text string) string{"pkg/resources/tenant_directories.go": nil, "pkg/auth/staff/foothold.go": oneTenant},
 			want: []string{
-				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/staff.go:N)\n",
+				"    a person belongs to one tenant (identity.WithOneTenantPerPerson, pkg/auth/staff/foothold.go:N)\n",
 				"    shape: 5 Tenant-owned users, invite only. " + noDirectories + ", and the google method is a way for an invited person to sign in and nothing more.\n",
 				"    a tenant's own directory: none (no record is annotated @tenantDirectory)\n",
 			},

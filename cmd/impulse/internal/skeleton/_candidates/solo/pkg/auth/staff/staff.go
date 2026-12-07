@@ -1,8 +1,8 @@
-// Package staff is the staff auth: the people who sign in to the console with a password, who hold their roles in the
+// Package staff is the staff auth: the people who sign in to the console, who hold their roles in the
 // staff permission store.
 //
 // An auth is a package. It owns its session manager, one Auth session with the sign-in
-// methods registered on it (here password), with its own session, user, identity, auth
+// methods registered on it, with its own session, user, identity, auth
 // event, pending sign-in, sign-in attempt, mail link, sign-in code and trusted device
 // tables and cookies; its permission
 // store, with its own table prefix, whose engine signals policy changes to the
@@ -42,19 +42,15 @@ package staff
 import (
 	"context"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/solo/pkg/identity/staffidentity"
 	"github.com/impulseframework/impulse/identity"
-	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
-	"github.com/impulseframework/impulse/session/sessionstorage"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
@@ -67,7 +63,12 @@ const (
 	// role file that carries another name, refuses to open, so renaming the auth
 	// renames the directory, this constant and the role file's "auth" together.
 	Name = "staff"
-	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns.
+	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns
+	// (session.TablesWithPrefix): the sessions and users of the Auth session, the
+	// identities its directories verified, the pending sign-ins, the sign-in attempts, the
+	// sign-in methods and settings, the mail links, the tokens and device codes, the
+	// second factor's codes and remembered browsers, the auth events and the audit
+	// records, which schema/migrations creates.
 	TablePrefix = "Staff"
 	// Application is the application's name as the mail the auth sends says it: the
 	// subject and the first line of an invitation name it.
@@ -77,42 +78,6 @@ const (
 	// so two auths on one host never overwrite each other's token; the browser echoes it in
 	// the X-XSRF-TOKEN header, so the web app that binds to this auth names the same cookie.
 	XSRFCookie = Name + "-xsrf"
-	// TrustedDeviceCookie is the cookie a browser the person asked to be remembered after a
-	// sign-in code carries its token in; it carries the auth's name as XSRFCookie does.
-	TrustedDeviceCookie = Name + "-trusted"
-
-	// The auth's tables, which schema/migrations creates: the sessions and users of the
-	// Auth session (a person is one user whichever way they sign in; an identity the
-	// directory verifies links to its user through the identities table), the auth events
-	// each session records, the pending sign-ins that wait for a confirmation, the
-	// sign-in attempts the password method's attempt limiter counts per sign-in name, the
-	// sign-in methods (what an administrator chose for each: open to sign-up, or invite
-	// only, which a method with no row is), the sign-in settings (whether everyone is asked
-	// for a second factor, and how long a browser is remembered: with no row, required and
-	// 30 days), the audit records (the auth's audit log: one row for each act that changes
-	// an account, who holds what, or how people sign in), and the mail links: the
-	// invitations, address verifications and sign-ups the auth mails, each a single-use
-	// token its follower proves; the tokens: the bearer credentials of the machine outlets
-	// whose tokens this auth issues (the application tokens its people issue and the access
-	// and refresh tokens of the device grants they approve); the device codes: the device
-	// authorizations command-line clients wait on; and the second factor's tables: the
-	// sign-in codes mailed to people and the browsers they asked to be remembered. The names
-	// are spelled out in full so the tool's session-tables check, which reads the literals,
-	// finds their migrations.
-	sessionsTable       = "StaffSessions"
-	usersTable          = "StaffSessionUsers"
-	identitiesTable     = "StaffSessionIdentities"
-	eventsTable         = "StaffSessionAuthEvents"
-	pendingTable        = "StaffSessionPendingSignIns"
-	attemptsTable       = "StaffSessionSignInAttempts"
-	methodsTable        = "StaffSessionSignInMethods"
-	signInSettingsTable = "StaffSessionSignInSettings"
-	auditRecordsTable   = "StaffSessionAuditRecords"
-	mailLinksTable      = "StaffSessionMailLinks"
-	tokensTable         = "StaffSessionTokens"
-	deviceCodesTable    = "StaffSessionDeviceCodes"
-	factorCodesTable    = "StaffSessionFactorCodes"
-	trustedDevicesTable = "StaffSessionTrustedDevices"
 )
 
 // roleFile is the auth's default roles: the role file beside this package, embedded in the
@@ -168,20 +133,34 @@ type Settings struct {
 	// to this auth (https://host/login), which every mailed link opens with its token in
 	// the query: the application's public address and the surface's login path.
 	MailLoginURL string
+	// DevicePage is the console page where a signed-in person approves a command-line
+	// client's request to act as them, which the opening reads where a machine outlet
+	// takes the auth's tokens: empty where the application has none, as here.
+	DevicePage string
+	// TenantDeclarations reads what a tenant declares about who may enter it, which the
+	// opening's sign-in rule decides with where the application has a tenant record:
+	// empty where it has none, as here.
+	TenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]
+	// TenantDirectories reads every tenant's declaration of one directory with the
+	// default seat its row carries, which the opening's directory admission decides a
+	// sign-in through a tenant's directory with where the application's tenants take
+	// directories and it gives this auth's roles: empty where it has none, as here.
+	TenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]
+	// TenantMaker makes a tenant from an accepted invitation, which the opening hands the
+	// identity client where staff of this auth bring a tenant in by inviting one person:
+	// empty where the application has none, as here.
+	TenantMaker identity.TenantMaker
 }
 
 // Signals is the channel the auth's permission engine signals a policy change on and
 // follows policy changes from: the application's live service, which carries one signals
 // document per application with a field per kind of change (resource.SignalKind; the
-// engine's kind is resource.KindPolicy).
-type Signals interface {
-	resource.Signaler
-	resource.SignalSubscriber
-}
+// engine's kind is resource.KindPolicy), as identity.PolicySignal asks of it.
+type Signals = identity.PolicySignals
 
 // Session is the auth's session manager: one Auth session over the Spanner store, whose
-// hooks are typed to the store's transaction.
-type Session = session.Auth[session.NoCustomData, session.NoCustomData, *cloudspanner.ReadWriteTransaction]
+// hooks are typed to the store's transaction, as its generated opening builds it.
+type Session = staffidentity.Session
 
 // Auth is the staff auth: its permission store and its session manager with the
 // sign-in methods registered on it.
@@ -195,270 +174,39 @@ type Auth struct {
 
 // Handlers is the auth's served surface, the shape the generated router names for the
 // outlet bound to it: the Auth's middleware and handlers, what the login page is told,
-// the pending sign-in handlers, each method's handlers under its registration name
-// (in the method's own file).
-type Handlers struct {
-	*Session
-	password *session.PasswordMethod
-}
+// the pending sign-in handlers and each method's handlers, which the Auth answers under
+// the names the router asks for, as its generated opening builds it.
+type Handlers = staffidentity.Handlers
 
-// PendingStatus reports the sign-in that waits for a password confirmation, if any.
-func (h *Handlers) PendingStatus() http.HandlerFunc {
-	return h.Pending().Status()
-}
-
-// PendingConfirmWithPassword completes a waiting sign-in with the user's password.
-func (h *Handlers) PendingConfirmWithPassword() http.HandlerFunc {
-	return h.Pending().ConfirmWithPassword()
-}
-
-// PendingCancel discards a waiting sign-in.
-func (h *Handlers) PendingCancel() http.HandlerFunc {
-	return h.Pending().Cancel()
-}
-
-// PendingSendCode mails the sign-in code to the address of the person whose sign-in
-// waits for the second factor, and again when they ask for another.
-func (h *Handlers) PendingSendCode() http.HandlerFunc {
-	return h.Pending().SendCode()
-}
-
-// PendingVerifyCode completes a waiting sign-in with the code the person was mailed,
-// remembering the browser when they ask.
-func (h *Handlers) PendingVerifyCode() http.HandlerFunc {
-	return h.Pending().VerifyCode()
-}
-
-// PendingEnrollEmail takes the address the sign-in code goes to, from a person whose
-// sign-in waits for the second factor and who holds no address yet.
-func (h *Handlers) PendingEnrollEmail() http.HandlerFunc {
-	return h.Pending().EnrollEmail()
-}
-
-// InvitationOpen reads the invitation a mailed link carries: where it seats the invitee
-// and how they may accept it, for the login page to offer.
-func (h *Handlers) InvitationOpen() http.HandlerFunc {
-	return h.Invitation().Open()
-}
-
-// InvitationAccept accepts an invitation as the signed-in person, or as a person who
-// signs in through a registration the invitation admits: the roles it names are seated
-// once the link is consumed.
-func (h *Handlers) InvitationAccept() http.HandlerFunc {
-	return h.Invitation().Accept()
-}
-
-// EmailAdd starts an address change for the signed-in person: a verification link is
-// mailed to the address, and nothing is stored until it is followed.
-func (h *Handlers) EmailAdd() http.HandlerFunc {
-	return h.Email().Add()
-}
-
-// EmailVerify completes an address change from its link: the address is stored verified.
-func (h *Handlers) EmailVerify() http.HandlerFunc {
-	return h.Email().Verify()
-}
-
-// EmailConfirm confirms an address an administrator set for a person, from the link
-// mailed to the new address: the account holds the address it had until then. The
-// reader of the link confirms it signed in or not, since they may have lost the mailbox
-// their sign-in code goes to.
-func (h *Handlers) EmailConfirm() http.HandlerFunc {
-	return h.Email().Confirm()
-}
-
-// DeviceAuthorize starts a command-line client's device authorization ({"client_id",
-// "outlet"}, form-encoded or JSON): the client is told the code the person types and
-// the device code it polls with. The generated router mounts it under the machine
-// outlet whose tokens this auth issues, in front of the token check.
-func (h *Handlers) DeviceAuthorize() http.HandlerFunc {
-	return h.Device().Authorize()
-}
-
-// DeviceToken answers the client's polls (grant_type device_code) with its access and
-// refresh tokens once a person approved, and exchanges a refresh token for the next
-// pair (grant_type refresh_token); a rotated refresh token presented again revokes the
-// grant's family. Mounted beside DeviceAuthorize.
-func (h *Handlers) DeviceToken() http.HandlerFunc {
-	return h.Device().Token()
-}
-
-// DeviceLookup answers the approval page which client asks, for which outlet, for the
-// code the person typed (?userCode=).
-func (h *Handlers) DeviceLookup() http.HandlerFunc {
-	return h.Device().Lookup()
-}
-
-// DeviceApprove approves the device authorization the signed-in person's code names
-// ({"userCode"}), as them: the client's next poll receives tokens acting as them.
-func (h *Handlers) DeviceApprove() http.HandlerFunc {
-	return h.Device().Approve()
-}
-
-// DeviceDeny denies the device authorization the code names ({"userCode"}).
-func (h *Handlers) DeviceDeny() http.HandlerFunc {
-	return h.Device().Deny()
-}
-
-// TokensList lists the signed-in person's live tokens: the application tokens they
-// issued and the tokens of the device grants they approved, never a secret.
-func (h *Handlers) TokensList() http.HandlerFunc {
-	return h.ApplicationTokens().List()
-}
-
-// TokensCreate issues an application token for a program of the signed-in person's own
-// ({"name", "outlet", "expiresIn"}), the secret shown this once.
-func (h *Handlers) TokensCreate() http.HandlerFunc {
-	return h.ApplicationTokens().Create()
-}
-
-// TokensRevoke revokes one of the signed-in person's tokens ({"id"}), a device grant's
-// with its family.
-func (h *Handlers) TokensRevoke() http.HandlerFunc {
-	return h.ApplicationTokens().Revoke()
-}
-
-// New opens the auth's permission store and session manager over the database and
-// registers the sign-in methods. The permission engine parses and validates the role file
-// against the collection before it opens, so a release whose default roles are wrong does
-// not start, blocks until its first policy snapshot is loaded, and signals its policy
-// writes through the live service (access.WithChangeSignal over the policy kind), which it
-// refuses to open without. Beside the role file's roles the engine defines one of the
-// framework's in every auth, Super Administrator (accesstypes.SuperAdministrator), held
-// for the whole application alone: its holder gives and takes any role of the auth, enters
-// every tenant, and signs in with a second factor whatever the auth's sign-in
-// setting says.
+// New opens the auth through its generated opening (staffidentity.Open), handing it
+// what the application alone knows: its settings, its role file, the words its mail says
+// and the registrations of its sign-in methods. The opening is written by the generator
+// from the generate program's declarations and is rewritten on every run. An Auth has one
+// sign-in rule: where the opening sets none (an application without tenants), a rule of
+// the application's own is set after the call (SetSignInPolicy on the handlers); where the
+// opening sets the tenant rule, a second call panics when the auth opens.
 func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
-	if access.IsNilCollection(settings.Collection) {
-		return nil, errors.New("staff.Settings.Collection is nil: the permission engine holds every grant to the permission collection the release declares; pass the generated router's Collection(), or where the application has several sites the union of theirs (the configuration's Collection(), over access.UnionCollection)")
-	}
-	if settings.Signals == nil {
-		return nil, errors.New("staff.Settings.Signals is nil: the permission engine signals policy changes through the application's live service, which every application wires")
-	}
-	if settings.Mail == nil {
-		return nil, errors.New("staff.Settings.Mail is nil: the auth mails its invitations and address verifications and its sign-up links through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
-	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(auditRecordsTable))
+	opened, err := staffidentity.Open(ctx, db, &staffidentity.Opening{
+		Collection:         settings.Collection,
+		Signals:            settings.Signals,
+		Mail:               session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
+		CookieKey:          settings.CookieKey,
+		SessionTimeout:     settings.SessionTimeout,
+		XSRFCookie:         XSRFCookie,
+		Roles:              Roles(),
+		Methods:            settings,
+		DevicePage:         settings.DevicePage,
+		TenantDeclarations: settings.TenantDeclarations,
+		TenantDirectories:  settings.TenantDirectories,
+		TenantMaker:        settings.TenantMaker,
+		Engine:             engineOptions(),
+		Client:             clientOptions(),
+	})
 	if err != nil {
-		return nil, errors.Wrap(err, "spannerstore.New()")
-	}
-	_, tenantAdministrators := AdministratorRoles()
-	accessClient, err := access.New(store, settings.Collection,
-		access.WithDefaultRoles(Roles(), Name),
-		access.WithChangeSignal(access.ChangeSignalFunc(announcePolicy(settings.Signals), watchPolicy(settings.Signals))),
-		// What no role file takes from a super administrator: the methods that give and
-		// take the auth's roles, as the generated management names them.
-		access.WithSuperAdministratorMethods(staffidentity.SuperAdministratorMethods()...),
-		// Who administers a tenant: a person holding one of these roles in the tenant
-		// itself, by a membership of their own or through the tenant's own group. A
-		// tenant that admits its people through its directory only still admits them,
-		// with a password and a second factor, so its administrators have a way in when
-		// its directory has a problem; the sign-in rule and each request ask the engine.
-		access.WithTenantAdministratorRoles(tenantAdministrators...),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "access.New()")
-	}
-	if err := accessClient.WaitReady(ctx); err != nil {
-		return nil, errors.Wrap(err, "access.Client.WaitReady()")
+		return nil, errors.Wrap(err, "staffidentity.Open()")
 	}
 
-	events, err := sessionstorage.NewAuthEventsTable(eventsTable)
-	if err != nil {
-		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
-	}
-
-	// One Auth session every method establishes: one cookie, one session table, one
-	// middleware chain. The methods are registered on it below, before the first request.
-	// The Auth is built knowing who holds the Super Administrator role, which is why the
-	// permission engine opens first: a holder signs in with a second factor whatever
-	// the auth's sign-in setting says, held for the mailed code by a rule of the
-	// library's own. The memberships are read outside the sign-in's transaction
-	// (resource.SignInRoles).
-	authSession, err := session.NewAuth[session.NoCustomData, session.NoCustomData](
-		sessionstorage.NewSpannerAuth(db, sessionstorage.WithAuthEvents(events)),
-		settings.CookieKey,
-		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
-		session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
-		session.WithSessionTableName(sessionsTable),
-		session.WithUserTableName(usersTable),
-		session.WithIdentitiesTableName(identitiesTable),
-		session.WithPendingSignInsTableName(pendingTable),
-		session.WithSignInAttemptsTableName(attemptsTable),
-		session.WithSignInMethodsTableName(methodsTable),
-		session.WithSignInSettingsTableName(signInSettingsTable),
-		session.WithAuditRecordsTableName(auditRecordsTable),
-		session.WithMailLinksTableName(mailLinksTable),
-		session.WithTokensTableName(tokensTable),
-		session.WithDeviceCodesTableName(deviceCodesTable),
-		session.WithFactorCodesTableName(factorCodesTable),
-		session.WithTrustedDevicesTableName(trustedDevicesTable),
-		session.WithTrustedDeviceCookieName(TrustedDeviceCookie),
-		session.WithCookieName(Name),
-		session.WithXSRFCookieName(XSRFCookie),
-		session.WithSessionTimeout(settings.SessionTimeout),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "session.NewAuth()")
-	}
-
-	handlers := &Handlers{Session: authSession}
-	handlers.password = registerPassword(authSession)
-
-	// No sign-in rule of the application's own: the session library's checks decide, and
-	// it asks everyone for a second factor while the auth's sign-in setting requires one
-	// (the Sign-in page changes it).
-
-	// The auth's identity client (pkg/identity, generated): the rules that manage the
-	// auth's people, over the engine that reads its memberships and the API of the session
-	// manager that signs them in, which makes the link an invitation mails.
-	// The client knows the roles that count as a tenant's administrator's
-	// (identity.WithAdministratorRoles, the ones held in every tenant), so a person who
-	// removes a role from themselves in a tenant is judged by the rule on the tenant's
-	// last administrator. The application's last administrator is its last super
-	// administrator, kept by the client's own rule.
-	// It knows where the first administrator's roles are held, too
-	// (identity.WithFirstAdministratorRoles over FirstAdministratorRoles): that one
-	// invitation is sent for the whole application and gives each role where the
-	// foothold declares it, for the whole application or in every tenant.
-	identityClient, err := staffidentity.NewClient(accessClient, authSession.API(), identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators))
-	if err != nil {
-		return nil, errors.Wrap(err, "staffidentity.NewClient()")
-	}
-
-	// A role, a place in a group and a group's role may each be given for a period, and
-	// count inside it alone. A row whose period has ended goes when its person next signs
-	// in: the session library calls the identity client's SignedIn once the session is
-	// committed, apart from the sign-in, so a failure is logged and the session stands.
-	// It removes the person's ended roles and places and nothing else, never the
-	// account, and no job runs on a schedule. The same hook announces the sign-in to the
-	// open pages: the session it made, the person's account, and the identities and roles
-	// a sign-in can write, so a list of accounts, a person's page and a tenant's people
-	// show them without a reload. The generated handlers hand the client the live service
-	// to announce through; until they do, nothing is announced.
-	authSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))
-
-	// A person's own tenants, on their account page: the session library asks the
-	// identity client which tenants the person holds something in, with the roles held
-	// in each, and has it take the person out of one at their own word (OwnTenants).
-	// The rules are the identity package's: a tenant's last administrator does not
-	// leave it, and an account left holding nothing stays.
-	authSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))
-
-	// An accepted invitation gives its roles, in the tenant it names or for the whole
-	// application, in the transaction that consumes the invitation (the identity
-	// client's InvitationAccepted, which the session library runs inside it): the
-	// invitation is spent and its roles given together or neither is, and the sign-in
-	// rule that follows finds the memberships.
-	authSession.SetInvitationAccepted(identityClient.InvitationAccepted())
-
-	// A person who signs up through a sign-in method an administrator opened is given
-	// the method's default role in the transaction that makes their account (the
-	// identity client's SignedUp, which the session library runs inside it), so no
-	// account is left holding nothing.
-	authSession.SetSignUpSeated(identityClient.SignedUp())
-
-	return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil
+	return &Auth{access: opened.Access, handlers: opened.Handlers, identity: opened.Identity}, nil
 }
 
 // Access returns the auth's permission engine: the handlers check against it, and its
@@ -480,7 +228,7 @@ func (a *Auth) Handlers() *Handlers {
 // Identity returns the auth's identity client: what the generated methods that manage
 // the auth's people run over (pkg/identity/staffidentity), on their routes and
 // in a transaction the application opens itself. The roles a sign-in gives are written
-// through the same client, by the hooks New sets.
+// through the same client, by the hooks its opening sets.
 func (a *Auth) Identity() *staffidentity.Client {
 	return a.identity
 }
@@ -497,34 +245,4 @@ func (a *Auth) Close() error {
 	}
 
 	return nil
-}
-
-// announcePolicy is the sending half of the engine's change signal: after a policy write
-// (a role, a grant, a membership) the engine signals the policy kind on the live service,
-// and every instance subscribed to the kind rereads its snapshot. A failure is the
-// engine's to log and never fails the write, since every instance also rereads at its
-// heartbeat.
-func announcePolicy(signals Signals) func(ctx context.Context) error {
-	return func(ctx context.Context) error {
-		if err := signals.Signal(ctx, resource.KindPolicy); err != nil {
-			return errors.Wrap(err, "resource.Signaler.Signal()")
-		}
-
-		return nil
-	}
-}
-
-// watchPolicy is the receiving half: it subscribes to the policy kind, runs onChange on
-// every signal of it until ctx ends, and ends the subscription on return.
-func watchPolicy(signals Signals) func(ctx context.Context, onChange func()) error {
-	return func(ctx context.Context, onChange func()) error {
-		stop, err := signals.Subscribe(resource.KindPolicy, onChange)
-		if err != nil {
-			return errors.Wrap(err, "resource.SignalSubscriber.Subscribe()")
-		}
-		defer stop()
-		<-ctx.Done()
-
-		return nil
-	}
 }

@@ -160,7 +160,7 @@ CREATE TABLE "SessionPendingSignIns"
     "CreatedAt" timestamp with time zone NOT NULL,
     "ExpiresAt" timestamp with time zone NOT NULL,
     "ConsumedAt" timestamp with time zone,
-    "Name" character varying NOT NULL DEFAULT '',
+    "Name" character varying NOT NULL,
     "PasswordProof" bytea,
     CONSTRAINT "SessionPendingSignIns_pkey" PRIMARY KEY ("Id"),
     CONSTRAINT "SessionPendingSignIns_Step_check" CHECK ("Step" IN ('confirmation', 'mfa'))

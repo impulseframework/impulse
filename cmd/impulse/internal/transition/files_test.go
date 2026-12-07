@@ -188,7 +188,7 @@ func TestFilesApply(t *testing.T) {
 		"pkg/config/files.go: FileStoreSettings (APP_FILE_STORE), LoadFileStoreSettings for the bootstrap, openFileStore and fileStoreOptions; pkg/config/data.go gained the files field, FileStores on dataConfig, the opening, the resource client built over the store, and the release in Close",
 		".envrc.template: APP_FILE_STORE=file://uploads, the development store, and APP_JOBS_TEMPLATE documented in the site block, unset",
 		".gitignore: uploads/, the development store's directory",
-		"cmd/bootstrap/files.go: emptyFileStore, which empties a file:// store; cmd/bootstrap/main.go calls it before the development seed",
+		"cmd/bootstrap/files.go: fileStores, which names the application's file store; cmd/bootstrap/main.go hands it to the bootstrap (FileStores), which empties a file:// store before the development seed",
 		"pkg/jobs/cleanup.go: CleanupCommand (cleanup-files) and CleanupFiles, the orphaned-file cleanup over the store through the generated FileHolders()",
 		"cmd/jobs/main.go: the job process, a cobra root that opens the data level once and registers the commands",
 		"cmd/jobs/cleanupfiles/cleanupfiles.go: the cleanup-files command, with --window and --dry-run",
@@ -225,10 +225,10 @@ func TestFilesApply(t *testing.T) {
 		"pkg/config/files.go":                   {"package config", "Default string `env:\"APP_FILE_STORE\"`", "func LoadFileStoreSettings(", "func openFileStore(", "func fileStoreOptions("},
 		"pkg/config/site.go":                    {"scheduler *scheduled.Guard", "jobs *jobstarter.Driver", "scheduler, err := scheduled.FromEnvironment(ctx)", "starter, err := jobstarter.Open(ctx, env.Settings, data.AppVersion())", "scheduler:         scheduler,", "jobs:              starter,", "\tjobstarter.Settings\n}", `jobstarter "github.com/impulseframework/impulse/resource/jobs/cloudrun"`},
 		"pkg/config/scheduled.go":               {"func (c *SiteConfiguration) Scheduler() *scheduled.Guard", "func (c *SiteConfiguration) Jobs() jobs.Starter", "func (c *SiteConfiguration) Close() {\n\tc.jobs.Close()\n\tc.DataConfiguration.Close()\n}"},
-		"app/app.go":                            {"Scheduler() *scheduled.Guard", "Jobs() jobs.Starter", "scheduler   *scheduled.Guard", "rpcClient   *rpc.Client", "scheduler:      cfg.Scheduler(),", "rpcClient:      rpc.NewClient(cfg.Jobs()),", `"example.com/acme/beacon/pkg/rpc"`},
+		"app/app.go":                            {"Scheduler() *scheduled.Guard", "Jobs() jobs.Starter", "scheduler *scheduled.Guard", "rpcClient *rpc.Client", "scheduler:     cfg.Scheduler(),", "rpcClient:     rpc.NewClient(cfg.Jobs()),", `"example.com/acme/beacon/pkg/rpc"`},
 		"app/scheduled.go":                      {"import (\n\t\"net/http\"\n\n\t\"example.com/acme/beacon/pkg/rpc\"\n)", "func (a *App) SchedulerAuth(next http.Handler) http.Handler", "return a.scheduler.Middleware(next)", "func (a *App) RPCClient() *rpc.Client", "(pkg/rpc)"},
-		"cmd/bootstrap/main.go":                 {"\t// The file store is emptied before the seed (files.go): no row holds a file yet.\n\tif err := emptyFileStore(ctx); err != nil {\n\t\treturn err\n\t}\n\n\t// The development seed:"},
-		"cmd/bootstrap/files.go":                {"config.LoadFileStoreSettings(ctx)", "filestore.SchemeDir", "store.Delete(ctx, keys)"},
+		"cmd/bootstrap/main.go":                 {"\t\t// The file store is emptied before the seed (files.go): no row holds a file yet.\n\t\tFileStores: fileStores,\n\t})\n}\n"},
+		"cmd/bootstrap/files.go":                {"func fileStores(ctx context.Context) ([]string, error) {", "settings, err := config.LoadFileStoreSettings(ctx)", "return []string{settings.Default}, nil", "(deployment.Bootstrap.FileStores)"},
 		"pkg/jobs/cleanup.go":                   {"// Package jobs holds the work the application's job process runs", "package jobs", `const CleanupCommand = "cleanup-files"`, `"example.com/acme/beacon/pkg/resources"`, "Holders: resources.FileHolders(),", "Store:   resource.DefaultStore,"},
 		"cmd/jobs/main.go":                      {"package main", `"example.com/acme/beacon/pkg/config"`, `"example.com/acme/beacon/cmd/jobs/cleanupfiles"`, `"github.com/spf13/cobra"`, "data, err := config.NewDataConfiguration(ctx)", "defer data.Close()", "root := &cobra.Command{", "\troot.AddCommand(\n\t\tcleanupfiles.Command(data),\n\t)\n", "root.ExecuteContext(ctx)"},
 		"cmd/jobs/cleanupfiles/cleanupfiles.go": {"package cleanupfiles", `"example.com/acme/beacon/pkg/config"`, `"example.com/acme/beacon/pkg/jobs"`, "func Command(data *config.DataConfiguration) *cobra.Command", "Use:   jobs.CleanupCommand,", `cmd.Flags().DurationVar(&c.window, "window", 0,`, `cmd.Flags().BoolVar(&c.dryRun, "dry-run", false,`, "jobs.CleanupFiles(ctx, c.data.ResourceClient(), jobs.CleanupOptions{Window: c.window, DryRun: c.dryRun})"},
@@ -282,6 +282,31 @@ func rediscovered(t *testing.T, a *app.App) *app.App {
 	}
 
 	return again
+}
+
+// TestFilesApplyBootstrapWithoutDeclaration: a bootstrap that declares no
+// deployment.Bootstrap is left as it is; the command still writes fileStores beside it,
+// and says where to hand it.
+func TestFilesApplyBootstrapWithoutDeclaration(t *testing.T) {
+	t.Parallel()
+
+	const own = "package main\n\nfunc main() {}\n"
+	files := skeletonFiles(t)
+	files["cmd/bootstrap/main.go"] = own
+	a := beacon(t, files)
+	exec := &fakeExec{tidy: tidied(a, beaconGoMod+"\nrequire github.com/spf13/cobra v1.10.2\n")}
+	change, err := Files{}.Apply(t.Context(), a, exec)
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if got := read(t, a, "cmd/bootstrap/main.go"); got != own {
+		t.Errorf("cmd/bootstrap/main.go changed:\n%s", got)
+	}
+	once(t, change.Did, "cmd/bootstrap/files.go: fileStores, which names the application's file store")
+	once(t, change.Skipped, "cmd/bootstrap/main.go: declares no deployment.Bootstrap to hand the file store to; set FileStores to fileStores on the bootstrap, so a file:// store is emptied before the development data is seeded")
+	if !strings.Contains(read(t, a, "cmd/bootstrap/files.go"), "func fileStores(ctx context.Context) ([]string, error) {") {
+		t.Error("cmd/bootstrap/files.go does not declare fileStores")
+	}
 }
 
 func TestFilesApplyExistingRPC(t *testing.T) {
@@ -348,8 +373,8 @@ func scheduledFiles(t *testing.T) map[string]string {
 
 	application := files["app/app.go"]
 	application = replaceOnce(t, application, "\tConsoleDist() string\n}", "\tConsoleDist() string\n\tScheduler() *scheduled.Guard\n}")
-	application = replaceOnce(t, application, "\tcsp         string\n}", "\tcsp         string\n\tscheduler   *scheduled.Guard\n}")
-	application = replaceOnce(t, application, "\t\tcsp:            cspPolicy(cfg.LiveOrigins()),\n", "\t\tcsp:            cspPolicy(cfg.LiveOrigins()),\n\t\tscheduler:      cfg.Scheduler(),\n")
+	application = replaceOnce(t, application, "\tconsole *resource.BrowserApp\n}", "\tconsole   *resource.BrowserApp\n\tscheduler *scheduled.Guard\n}")
+	application = replaceOnce(t, application, "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/\"),\n", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/\"),\n\t\tscheduler:     cfg.Scheduler(),\n")
 	application += "\n// SchedulerAuth admits Cloud Scheduler's calls to the scheduled routes.\nfunc (a *App) SchedulerAuth(next http.Handler) http.Handler {\n\treturn a.scheduler.Middleware(next)\n}\n"
 	files["app/app.go"] = withImport(t, "app/app.go", application, scheduledImportPath)
 
@@ -428,12 +453,12 @@ func TestFilesApplyScheduled(t *testing.T) {
 			"scheduled":                                       0,
 		},
 		"app/app.go": {
-			"Scheduler() *scheduled.Guard":              1,
-			"Jobs() jobs.Starter":                       1,
-			"scheduler   *scheduled.Guard":              1,
-			"scheduler:      cfg.Scheduler()":           1,
-			"rpcClient:      rpc.NewClient(cfg.Jobs())": 1,
-			"func (a *App) SchedulerAuth(":              1,
+			"Scheduler() *scheduled.Guard":             1,
+			"Jobs() jobs.Starter":                      1,
+			"scheduler *scheduled.Guard":               1,
+			"scheduler:     cfg.Scheduler()":           1,
+			"rpcClient:     rpc.NewClient(cfg.Jobs())": 1,
+			"func (a *App) SchedulerAuth(":             1,
 		},
 		"app/scheduled.go": {
 			"func (a *App) RPCClient() *rpc.Client": 1,
@@ -481,7 +506,7 @@ func TestFilesApplyBare(t *testing.T) {
 	wantSkipped := []string{
 		"no file declares a DataConfiguration struct, so the file store is not opened anywhere; open it with filestore.Open from APP_FILE_STORE where the database is opened, build the resource client over it with resource.WithFileStore, and close it with the level",
 		"no environment template (.envrc.template, .env.template, .env.example) to add APP_FILE_STORE=file://uploads to; the env-template check names the variable",
-		"no main package at cmd/bootstrap, so nothing empties the development store before a seed; where the development database is seeded, empty a file:// store first (filestore.Open, Objects, Delete), since no row holds a file then",
+		"no main package at cmd/bootstrap, so nothing empties the development store before a seed; where the development database is seeded, empty a file:// store first (deployment.EmptyFileStores), since no row holds a file then",
 		"the data level is not constructible (no DataConfiguration), so cmd/jobs was not written; write the job process over the configuration the site opens",
 		"no file declares a SiteConfiguration struct, so the scheduled routes' guard and the job driver are not built; build them where the served site's configuration is (scheduled.FromEnvironment; the job driver's Settings embedded in the site's environment struct and its Open, the driver bound under the alias jobstarter) and expose them as Scheduler() and Jobs()",
 		"no file declares a Configurer interface, so the guard and the RPC client are not exposed on the app; the generated router needs SchedulerAuth(next http.Handler) http.Handler (scheduled.Guard's Middleware) and the generated handlers RPCClient() returning the rpc package's *Client, built over the configuration's Jobs()",

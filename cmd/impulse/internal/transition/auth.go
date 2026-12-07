@@ -13,7 +13,6 @@ import (
 
 	"github.com/go-playground/errors/v5"
 
-	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
@@ -24,9 +23,9 @@ import (
 // permission store and signs in through the methods registered on its Auth session. An
 // auth is a package, pkg/auth/<name>, rendered from the same source as the skeleton's
 // auths (authpkg), so the new one owns its own tables, cookie, store prefix and role file
-// from the start, with one file per sign-in method. Its session tables are written as
-// migrations under its prefix, its access tables copied from an auth the application has,
-// and the data level constructs it beside that auth, reading each directory method's
+// from the start, with one file per sign-in method. Its access and session tables are
+// written as migrations under its prefix, as the permission store and the session library
+// declare them, and the data level constructs it beside that auth, reading each directory method's
 // settings from the environment. The outlet the auth serves is pointed at it: its
 // declaration in the generator program names the new auth with its methods, so the
 // regenerated router mounts the auth's session group under the outlet's prefix. The App's
@@ -395,7 +394,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if err := au.writePackage(a, src, spec, ch); err != nil {
 		return nil, err
 	}
-	if err := au.writeMigrations(a, src, ch); err != nil {
+	if err := au.writeMigrations(a, ch); err != nil {
 		return nil, err
 	}
 	if err := au.writeRoles(a, src, ch); err != nil {
@@ -408,6 +407,8 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 		if err := au.inviteAdministrator(a, src, ch); err != nil {
 			return nil, err
 		}
+	} else if err := au.checkRolesOnRelease(a, src, ch); err != nil {
+		return nil, err
 	}
 	if err := au.bindOutlet(a, outlet, spec, ch); err != nil {
 		return nil, err
@@ -656,8 +657,11 @@ func (au Auth) writePackage(a *app.App, src *authSource, spec *authpkg.Spec, ch 
 			rule += fmt.Sprintf(", and the directory admission over the record's directory rows (session.Auth.SetDirectoryAdmission through the directory reader its settings carry, %s: a stranger from a declared directory gets the row's default seat or is refused by invitation only)", spec.TenantPolicy.DirectoryReader())
 		}
 		if spec.MakesTenants() {
-			rule += fmt.Sprintf(", and what makes a tenant from an accepted invitation (TenantMaker in its settings, %s, which New refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person)", spec.TenantPolicy.Maker())
+			rule += fmt.Sprintf(", and what makes a tenant from an accepted invitation (TenantMaker in its settings, %s, which the opening refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person)", spec.TenantPolicy.Maker())
 		}
+	}
+	if spec.IdentityDir != "" {
+		rule += fmt.Sprintf("; New opens the auth through its generated opening (%sidentity.Open), which the regeneration writes from the program's declarations and which sets the rule and the hooks", au.Name)
 	}
 	ch.didf("%s: the %s auth package (%s), rendered from the skeleton's auth source: the Auth session over tables prefixed %s, the %s permission store, and the methods %s, each in its own file%s", dir, au.Name, strings.Join(authpkg.FileNames(spec), ", "), au.Pascal(), au.Name, strings.Join(described, ", "), rule)
 	switch {
@@ -671,9 +675,11 @@ func (au Auth) writePackage(a *app.App, src *authSource, spec *authpkg.Spec, ch 
 	return nil
 }
 
-// writeMigrations writes the auth's tables: the Auth session tables rendered under the
-// new prefix, and the access tables copied from the source auth's migration.
-func (au Auth) writeMigrations(a *app.App, src *authSource, ch *Change) error {
+// writeMigrations writes the auth's tables under its prefix, as the libraries declare
+// them: the access tables as the permission store declares them, and the Auth session
+// tables as the session library declares them (authpkg.Migrations), numbered from the
+// next free sequence number.
+func (au Auth) writeMigrations(a *app.App, ch *Change) error {
 	dir := appMigrationsDir(a)
 	if dir == "" {
 		ch.skipf("no file:// migration source names the schema, so the %s auth's tables were not written; write its access and session table migrations under the %s prefix", au.Name, au.Pascal())
@@ -684,42 +690,12 @@ func (au Auth) writeMigrations(a *app.App, src *authSource, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	var written []string
-	// The access tables first, copied from the source auth's migration.
-	tables, err := storeTables(src.Pascal)
+	migrations, err := authpkg.Migrations(au.Pascal(), au.Name, au.usernameIsEmail())
 	if err != nil {
-		return err
+		return errors.Wrap(err, "authpkg.Migrations()")
 	}
-	entries, err := os.ReadDir(a.Abs(dir))
-	if err != nil {
-		return errors.Wrap(err, "os.ReadDir()")
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".up.sql") {
-			continue
-		}
-		data, err := os.ReadFile(a.Abs(path.Join(dir, name)))
-		if err != nil {
-			return errors.Wrap(err, "os.ReadFile()")
-		}
-		if !createsStoreTable(data, tables) || createsSessionTable(data, src.Pascal) {
-			continue
-		}
-		_, stem, _ := strings.Cut(strings.TrimSuffix(name, ".up.sql"), "_")
-		base := fmt.Sprintf("%06d_%s", next, strings.Replace(stem, src.Pascal, au.Pascal(), 1))
-		next++
-		if err := writeNew(a, path.Join(dir, base+".up.sql"), withStorePrefix(string(data), tables, src.Pascal, au.Pascal())); err != nil {
-			return err
-		}
-		if down, err := os.ReadFile(a.Abs(path.Join(dir, strings.TrimSuffix(name, ".up.sql")+".down.sql"))); err == nil {
-			if err := writeNew(a, path.Join(dir, base+".down.sql"), withStorePrefix(string(down), tables, src.Pascal, au.Pascal())); err != nil {
-				return err
-			}
-		}
-		written = append(written, base)
-	}
-	for _, m := range authpkg.Migrations(au.Pascal(), au.Name, au.usernameIsEmail()) {
+	written := make([]string, 0, len(migrations))
+	for _, m := range migrations {
 		base := fmt.Sprintf("%06d_%s", next, m.Stem)
 		next++
 		if err := writeNew(a, path.Join(dir, base+".up.sql"), m.Up); err != nil {
@@ -730,87 +706,9 @@ func (au Auth) writeMigrations(a *app.App, src *authSource, ch *Change) error {
 		}
 		written = append(written, base)
 	}
-	ch.didf("%s: %s, the %s auth's tables: the access tables copied from the %s auth's under the %s prefix, and the Auth session tables (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)", dir, strings.Join(written, ", "), au.Name, src.Name, au.Pascal())
+	ch.didf("%s: %s, the %s auth's tables under the %s prefix: the access tables as the permission store declares them, and the Auth session tables as the session library declares them (sessions, users with their addresses, identities, auth events, pending sign-ins, sign-in attempts, sign-in methods, mail links)", dir, strings.Join(written, ", "), au.Name, au.Pascal())
 
 	return nil
-}
-
-// createsSessionTable reports a migration creating one of the prefix's session tables.
-func createsSessionTable(data []byte, prefix string) bool {
-	for _, m := range createTableRE.FindAllSubmatch(data, -1) {
-		if strings.HasPrefix(string(m[1]), prefix+"Session") || strings.HasPrefix(string(m[1]), prefix+"OIDC") {
-			return true
-		}
-	}
-
-	return false
-}
-
-// storeTables answers the ten table names of the permission store kept under the prefix,
-// as the library spells them: every table, index and constraint name of the store's
-// migration is one of them or begins with one, so they are what the copy of an auth's
-// access tables looks for and renames.
-func storeTables(prefix string) ([]string, error) {
-	t, err := access.TablesWithPrefix(prefix, "")
-	if err != nil {
-		return nil, errors.Wrap(err, "access.TablesWithPrefix()")
-	}
-
-	return []string{
-		t.Roles, t.UserRoles, t.RoleGrants,
-		t.Groups, t.GroupMembers, t.GroupRoles,
-		t.RecordUserRoles, t.RecordGroupRoles,
-		t.DomainUsers, t.PolicyChanges,
-	}, nil
-}
-
-// createsStoreTable reports whether a migration creates one of the store's tables, by its
-// exact name: a table of the application's own whose name only begins with the auth's
-// prefix is not the store's.
-func createsStoreTable(data []byte, tables []string) bool {
-	for _, m := range createTableRE.FindAllSubmatch(data, -1) {
-		if slices.Contains(tables, string(m[1])) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// withStorePrefix renames the store's names in a migration's text from one auth's prefix
-// to another's: an identifier (a longest run of letters, digits and underscores) that is,
-// or begins with, one of the store's tables has its leading prefix from replaced by to.
-// Every other byte is kept, so the prefix's word inside a table name (MembersGroupMembers),
-// a column (UserId), a type or a literal stays as it is.
-func withStorePrefix(text string, tables []string, from, to string) string {
-	var b strings.Builder
-	b.Grow(len(text))
-	for i := 0; i < len(text); {
-		if !isIdentifierByte(text[i]) {
-			b.WriteByte(text[i])
-			i++
-
-			continue
-		}
-		j := i
-		for j < len(text) && isIdentifierByte(text[j]) {
-			j++
-		}
-		identifier := text[i:j]
-		isStoreName := slices.ContainsFunc(tables, func(table string) bool { return strings.HasPrefix(identifier, table) })
-		if rest, ok := strings.CutPrefix(identifier, from); ok && isStoreName {
-			identifier = to + rest
-		}
-		b.WriteString(identifier)
-		i = j
-	}
-
-	return b.String()
-}
-
-// isIdentifierByte reports a byte an identifier of a migration is made of.
-func isIdentifierByte(c byte) bool {
-	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
 var createTableRE = regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?")
@@ -1179,11 +1077,11 @@ func (au Auth) Meaning() string {
 		listed = append(listed, methodSentence(m))
 		declarations = append(declarations, m.Declaration())
 	}
-	fmt.Fprintf(&b, "An auth is a population that holds roles in its own permission store and signs in through the methods registered on its Auth session, and it is a package: `pkg/auth/%[1]s` owns the %[1]s session manager (one `session.Auth` over the tables `%[2]sSessions`, `%[2]sSessionUsers`, `%[2]sSessionIdentities`, `%[2]sSessionAuthEvents`, `%[2]sSessionPendingSignIns`, `%[2]sSessionSignInAttempts`, `%[2]sSessionSignInMethods` and `%[2]sSessionMailLinks`; cookie `%[1]s`), the %[1]s permission store (tables prefixed `%[2]s`), and the role file `pkg/auth/%[1]s/roles.json`, embedded in the package and handed to the permission engine as the release's default roles (`access.WithDefaultRoles`). The engine signals its policy writes to the application's other instances through the live service (`access.WithChangeSignal` over `resource.KindPolicy`, built by the package's `announcePolicy` and `watchPolicy` from the `Settings.Signals` the data level passes), which the `change-signal` check holds every engine to. Its methods, each in its own file named for the registration: %[3]s. A person in two auths is two unrelated principals. The data level now constructs it beside the other auths%[4]s.\n\n", au.Name, au.Pascal(), strings.Join(listed, "; "), au.registrationNote())
+	fmt.Fprintf(&b, "An auth is a population that holds roles in its own permission store and signs in through the methods registered on its Auth session, and it is a package: `pkg/auth/%[1]s` owns the %[1]s session manager (one `session.Auth` over the tables `%[2]sSessions`, `%[2]sSessionUsers`, `%[2]sSessionIdentities`, `%[2]sSessionAuthEvents`, `%[2]sSessionPendingSignIns`, `%[2]sSessionSignInAttempts`, `%[2]sSessionSignInMethods` and `%[2]sSessionMailLinks`; cookie `%[1]s`), the %[1]s permission store (tables prefixed `%[2]s`), and the role file `pkg/auth/%[1]s/roles.json`, embedded in the package and handed to the permission engine as the release's default roles (`access.WithDefaultRoles`). The engine signals its policy writes to the application's other instances through the live service (`access.WithChangeSignal` over `resource.KindPolicy`, built by the library's `identity.PolicySignal` from the `Settings.Signals` the data level passes), which the `change-signal` check holds every engine to. Its methods, each in its own file named for the registration: %[3]s. A person in two auths is two unrelated principals. The data level now constructs it beside the other auths%[4]s.\n\n", au.Name, au.Pascal(), strings.Join(listed, "; "), au.registrationNote())
 	b.WriteString("Left to wire:\n\n")
 	items := []string{
 		fmt.Sprintf("Serve it from the %[3]s outlet. The outlet's declaration now names the auth with its methods (`generation.Auth(\"<module>/pkg/auth/%[1]s\", %[2]s)` on its `WithRouterOutlet`, or on `GenerateRoutes` for the default outlet), so the regenerated router mounts the %[1]s auth's session group under the outlet's prefix with one login route per method (`user/<registration>/login`, the callback and front-channel logout of a directory method, the password method's `user/password/login`), the methods route the login page renders from (`user/methods`), the pending sign-in routes, the invitation routes (`user/invitation`, which the login page opens a mailed invitation through) and the address routes (`user/email`), and with two auths declared binds the group's requests to the auth (`resource.BindAuth(%[1]s.Name)`) so permission checks and tenant visibility answer from the %[1]s store, and the library refuses a request asked of another auth's permission engine. The command gives the App what the generated `Handlers` and the generated contract now require, where the App is the base's: the Configurer hands it the %[1]s auth and the auth's identity client, the App holds the auth's session handlers, its identity client and its permission engine and answers a session's permissions from the engine of the auth the request came through, an additional outlet's `<Outlet>()` returns the %[1]s auth's `*%[1]s.Handlers` in place of the handlers of the auth the outlet served before, and every test configurer that builds that App answers the new accessors (the did lines say what was written, and the skipped lines what an App that is not the base's still needs). In the sites layout the App is the one of the outlet's site, and no other site is touched. The default outlet's session surface is the App's embedded `*<auth>.Handlers`: where the outlet is the only one of its program that declares an auth and the program generated no management before (a site `impulse add site` laid in), the command points the embedded handlers, the App's permission engine and its identity client at the %[1]s auth; anywhere else it stays yours to change. The outlet's web app names the auth's XSRF cookie, `%[1]s.XSRFCookie` (`%[1]s-xsrf`), in its HttpClient configuration (`withXsrfConfiguration`), since the browser echoes that cookie in the X-XSRF-TOKEN header, and its login page renders from the methods route. %[4]s Under a hand-written router the declaration carries no Auth to point, and the skipped list above says to mount the group in the router.", au.Name, strings.Join(declarations, ", "), au.Outlet, webPlan()),
-		fmt.Sprintf("Check its roles. The package hands its role file to the engine when the data level constructs it; call `deploy.CheckRoles` for the %[1]s auth in the bootstrap and the deployment's migrate step, so a deploy prints what the store holds that the release cannot use as written.%[2]s Add the %[1]s auth's row to the roles validation test in `pkg/deploy` (`access.ValidateRoles` over the collection, parsing `%[1]s.Roles()`), its expected warnings empty, so a warning the deploy would print is accepted in code or fixed in the role; `impulse check` warns while the row is missing.", au.Name, au.identitiesNote()),
+		fmt.Sprintf("Check its roles. The package hands its role file to the engine when the data level constructs it; a release and the development bootstrap both check the role policy of every auth the `Auths` of `pkg/deploy`'s `Command` name, the %[1]s auth among them, and print what the store holds that the release cannot use as written.%[2]s Add the %[1]s auth's row to the roles validation test in `pkg/deploy` (`access.ValidateRoles` over the collection, parsing `%[1]s.Roles()`), its expected warnings empty, so a warning the deploy would print is accepted in code or fixed in the role; `impulse check` warns while the row is missing.", au.Name, au.identitiesNote()),
 		mailItem(au.Name, au.Outlet),
 	}
 	if !au.rolesSynced() {
@@ -1243,7 +1141,7 @@ func (au Auth) identitiesNote() string {
 		return " Seed no role assignments for the directory-run method: the directory assigns them, and the role file defines what each role may do; its declaration chains `.SyncsRoles()` (the method file's `RoleSync`), so the generated management shows these people's roles as the directory's and never writes them."
 	}
 
-	return fmt.Sprintf(" Give the %s auth its development identities in the bootstrap identities: a login with a password for the password method, role assignments by username under `global`, `everyDomain` and `domains` for a directory method, kept apart from the other auths' identities.", au.Name)
+	return fmt.Sprintf(" Give the %[1]s auth its development identities: a list of its own in the bootstrap identities file (`cmd/bootstrap/users.json`), kept apart from the other auths' identities, with a login with a password for the password method and role assignments by username under `global`, `everyDomain` and `domains` for a directory method; and an element for that list in the `Logins` of the bootstrap's `deployment.Bootstrap` (`cmd/bootstrap/main.go`): the list's key, what a printed line and an error call one of its entries, whether its entries carry a password, and the %[1]s auth's session API and user manager.", au.Name)
 }
 
 // skipAuthTests says how a directory method is proven in the tests.
@@ -1252,5 +1150,5 @@ func (au Auth) skipAuthTests() string {
 		return ""
 	}
 
-	return " Prove the directory methods under `-tags skipAuth`, as the reference's `test/integration/portal_login_skipauth_test.go` does: a sign-in helper that sets the registration's simulated username under a mutex and follows the login route to the callback, with a `!skipAuth` twin that skips with the reason, so `go test ./...` without the tag skips them visibly and CI runs with it."
+	return " Prove the directory methods under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`, which names the registration and the person, and follows the login route to the callback), as the reference's `test/integration/outlets_test.go` does; under the default build it skips the test and says why, so `go test ./...` without the tag skips them visibly and CI runs with it."
 }

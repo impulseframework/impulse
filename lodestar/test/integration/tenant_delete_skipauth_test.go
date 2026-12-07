@@ -18,6 +18,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"google.golang.org/grpc/codes"
 )
@@ -105,7 +106,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 	if err := crewManager.AddUserRoles(ctx, global, governorUser, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 
@@ -122,24 +123,24 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 	// person Cinder's directory signs in is given a role there; an invitation into Ember
 	// stands; a custom role is made in Ember; and a group of Ember's holds a role there,
 	// with the marshal and the person seated in Ember alone in it.
-	status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+string(marshalUser)+`","role":"Pilot","domain":"`+ember+`"}`))
+	status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+string(marshalUser)+`","role":"Pilot","domain":"`+ember+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	handAddress := "hand@example.com"
 	handID := s.seedCrewAccount(ctx, t, string(hand), &handAddress).String()
 	handUser := accesstypes.User(handID)
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+handID+`","role":"Cadet","domain":"`+ember+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+handID+`","role":"Cadet","domain":"`+ember+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	visitorID := s.seedCrewAccount(ctx, t, string(visitor), nil).String()
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+visitorID+`","role":"Cadet","domain":"`+ember+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+visitorID+`","role":"Cadet","domain":"`+ember+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(ember, "create-crew-sector-group"), []byte(`{"name":"Ember watch","description":"Keeps Ember's lights on."}`))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(ember, "create-crew-sector-group"), []byte(`{"name":"Ember watch","description":"Keeps Ember's lights on."}`))
 	assertStatus(t, status, http.StatusOK, body)
 	emberGroup := cell[string](t, decodeRow(t, body), "id")
 	for _, member := range []string{string(marshalUser), handID} {
-		status, body = hq.do(ctx, http.MethodPost, sectorPath(ember, "add-crew-sector-group-member"), []byte(`{"groupId":"`+emberGroup+`","userId":"`+member+`"}`))
+		status, body = hq.Do(ctx, http.MethodPost, sectorPath(ember, "add-crew-sector-group-member"), []byte(`{"groupId":"`+emberGroup+`","userId":"`+member+`"}`))
 		assertStatus(t, status, http.StatusNoContent, body)
 	}
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(ember, "give-crew-sector-group-role"), []byte(`{"groupId":"`+emberGroup+`","role":"Cadet"}`))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(ember, "give-crew-sector-group-role"), []byte(`{"groupId":"`+emberGroup+`","role":"Cadet"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	// What a sign-in left of each: an identity, under the fleet's own connection, which
 	// is no sector's directory, or under Cinder's directory for the person it signs in,
@@ -147,7 +148,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 	founderSession := leftBySignIn(ctx, t, s, "ember-founder", founderID, "google", "fleet")
 	handSession := leftBySignIn(ctx, t, s, hand, handID, "google", "fleet")
 	visitorSession := leftBySignIn(ctx, t, s, visitor, visitorID, "google", "example")
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(ember, "invite-crew-sector-user"), []byte(`{"email":"invited@example.com","roles":["Cadet"]}`))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(ember, "invite-crew-sector-user"), []byte(`{"email":"invited@example.com","roles":["Cadet"]}`))
 	assertStatus(t, status, http.StatusOK, body)
 	var invitation invited
 	if err := json.Unmarshal(body, &invitation); err != nil || invitation.ID == "" {
@@ -366,7 +367,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 		{name: "the plain remove", body: remove},
 		{name: "the remove that says it takes everything under the sector", body: everythingUnder},
 	} {
-		status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", refused.body)
+		status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", refused.body)
 		assertStatus(t, status, http.StatusConflict, body)
 		if got := refusalMessage(t, body); got != disableFirst {
 			t.Errorf("%s of Ember while it is not disabled: the refusal = %q, want %q", refused.name, got, disableFirst)
@@ -387,7 +388,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 	// there alone, the one its directory signed in, and the drifter's among the members);
 	// the six roles held in it; its group; its custom role; and the crew's invitation
 	// and the members'. The governor, a super administrator, is asked it.
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", remove)
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", remove)
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
 	const counted = "Delete this sector and everything under it: 1 consignment, 1 distress call, 1 hangar, 1 sector directory, " +
 		"1 wing, 1 distress relay, 1 ship, 1 squadron, 1 droid report, 1 hangar pass, 1 mission, 1 refit, " +
@@ -406,10 +407,10 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 	if err := crewManager.AddUserRoles(ctx, global, deckhandUser, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(deckhand, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(deckhandUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(deckhandUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the deckhand holding %s = %s, want granted before the question", closer, d)
 	}
-	status, body = deckhand.do(ctx, http.MethodPatch, consoleAPI+"/resources", remove)
+	status, body = deckhand.Do(ctx, http.MethodPatch, consoleAPI+"/resources", remove)
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
 	if got := refusalMessage(t, body); got != counted {
 		t.Errorf("the deckhand's question = %q, want %q", got, counted)
@@ -430,7 +431,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 		{name: "the remove that says so with no token", body: everythingUnder},
 		{name: "the remove that says so on the deckhand's token", body: onToken(deckhandToken)},
 	} {
-		status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", asked.body)
+		status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", asked.body)
 		assertStatus(t, status, http.StatusPreconditionRequired, body)
 		if got := refusalMessage(t, body); got != counted {
 			t.Errorf("%s: the answer = %q, want the question %q", asked.name, got, counted)
@@ -440,7 +441,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 
 	// One request that says so on the question's token, with nothing before it but the
 	// disable: directory only is not turned off and the directory is not removed first.
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", onToken(token))
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", onToken(token))
 	assertStatus(t, status, http.StatusOK, body)
 
 	// The directory went with the sector and every other sector's directory stands.
@@ -523,7 +524,7 @@ func TestTenantDelete_aDeletedSectorTakesItsRolesAndInvitations(t *testing.T) {
 
 	// Gone at once, for the governor and for the marshal alike.
 	for name, b := range map[string]*browser{"the governor": hq, "the marshal": marshal} {
-		if status, body := b.do(ctx, http.MethodGet, sectorPath(ember, "missions"), nil); status != http.StatusNotFound {
+		if status, body := b.Do(ctx, http.MethodGet, sectorPath(ember, "missions"), nil); status != http.StatusNotFound {
 			t.Errorf("GET Ember's missions as %s after the sector is deleted: status %d, want 404: %s", name, status, body)
 		}
 	}
@@ -658,7 +659,7 @@ func TestTenantDelete_theAccountsThatGoAndThatStay(t *testing.T) {
 	if err := crewManager.AddUserRoles(ctx, global, governorUser, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 
@@ -670,16 +671,16 @@ func TestTenantDelete_theAccountsThatGoAndThatStay(t *testing.T) {
 	// A person who holds nothing anywhere is put in a group of Kiln's, through the whole
 	// fleet's form, and is given nothing else.
 	rosteredID := s.seedCrewAccount(ctx, t, string(rostered), nil).String()
-	status, body := hq.do(ctx, http.MethodPost, sectorPath(kiln, "create-crew-sector-group"), []byte(`{"name":"Kiln roster","description":"Who Kiln calls on."}`))
+	status, body := hq.Do(ctx, http.MethodPost, sectorPath(kiln, "create-crew-sector-group"), []byte(`{"name":"Kiln roster","description":"Who Kiln calls on."}`))
 	assertStatus(t, status, http.StatusOK, body)
 	group := cell[string](t, decodeRow(t, body), "id")
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/add-crew-group-member", []byte(`{"groupId":"`+group+`","userId":"`+rosteredID+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/add-crew-group-member", []byte(`{"groupId":"`+group+`","userId":"`+rosteredID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 
 	// A person given a role in Kiln, with what a sign-in left, an identity and a session,
 	// and a second session beside it, both live.
 	stokerID := s.seedCrewAccount(ctx, t, string(stoker), nil).String()
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+stokerID+`","role":"Cadet","domain":"`+kiln+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+stokerID+`","role":"Cadet","domain":"`+kiln+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	sessions := []string{leftBySignIn(ctx, t, s, stoker, stokerID, "google", "fleet"), newID(t)}
 	if _, err := s.db.Apply(ctx, []*spanner.Mutation{spanner.InsertMap("CrewSessions", map[string]any{
@@ -725,7 +726,7 @@ func TestTenantDelete_theAccountsThatGoAndThatStay(t *testing.T) {
 	// Kiln is disabled, and the delete that does not say it takes what is under the sector
 	// is asked the question, which counts the three accounts: nothing is gone.
 	setSectorDisabled(ctx, t, hq, kiln, true)
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`"}]`))
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`"}]`))
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
 	const counted = "Delete this sector and everything under it: 3 accounts, 2 roles held, 1 group. This can't be undone."
 	if got := refusalMessage(t, body); got != counted {
@@ -734,7 +735,7 @@ func TestTenantDelete_theAccountsThatGoAndThatStay(t *testing.T) {
 	standing("after the question")
 
 	// The delete that says so, on the question's token.
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+kiln+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
 	assertStatus(t, status, http.StatusOK, body)
 
 	for _, goer := range goers {
@@ -810,7 +811,7 @@ func TestTenantDelete_whatEachPersonHolds(t *testing.T) {
 	if err := crewManager.AddUserRoles(ctx, global, governorUser, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 
@@ -834,7 +835,7 @@ func TestTenantDelete_whatEachPersonHolds(t *testing.T) {
 	// sent sends a method's request as the browser's person and holds it to 204.
 	sent := func(b *browser, path, body string) {
 		t.Helper()
-		status, answer := b.do(ctx, http.MethodPost, path, []byte(body))
+		status, answer := b.Do(ctx, http.MethodPost, path, []byte(body))
 		assertStatus(t, status, http.StatusNoContent, answer)
 	}
 	// seated gives the person a Cadet's role in the sector, through the whole fleet's form.
@@ -859,11 +860,11 @@ func TestTenantDelete_whatEachPersonHolds(t *testing.T) {
 
 	// The grouped person has a place in a group of Quarry's and one in a group of the whole
 	// fleet's, each given through the whole fleet's form, and holds nothing else.
-	status, body := hq.do(ctx, http.MethodPost, sectorPath(quarry, "create-crew-sector-group"), []byte(`{"name":"Quarry blasters","description":"Who Quarry calls on to clear the face."}`))
+	status, body := hq.Do(ctx, http.MethodPost, sectorPath(quarry, "create-crew-sector-group"), []byte(`{"name":"Quarry blasters","description":"Who Quarry calls on to clear the face."}`))
 	assertStatus(t, status, http.StatusOK, body)
 	quarryGroup := cell[string](t, decodeRow(t, body), "id")
 	sent(hq, consoleAPI+"/add-crew-group-member", `{"groupId":"`+quarryGroup+`","userId":"`+ids[grouped]+`"}`)
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/create-crew-group", []byte(`{"name":"Fleet surveyors","description":"Headquarters' surveyors, sent where the fleet digs."}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/create-crew-group", []byte(`{"name":"Fleet surveyors","description":"Headquarters' surveyors, sent where the fleet digs."}`))
 	assertStatus(t, status, http.StatusOK, body)
 	fleetGroup := cell[string](t, decodeRow(t, body), "id")
 	sent(hq, consoleAPI+"/add-crew-group-member", `{"groupId":"`+fleetGroup+`","userId":"`+ids[grouped]+`"}`)
@@ -949,7 +950,7 @@ func TestTenantDelete_whatEachPersonHolds(t *testing.T) {
 	// sector is asked the question, which counts the four accounts that go: the
 	// observer's, the person acted as's, the actor's and the founder's. Nothing is gone.
 	setSectorDisabled(ctx, t, hq, quarry, true)
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+quarry+`"}]`))
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+quarry+`"}]`))
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
 	if got := refusalMessage(t, body); !strings.Contains(got, " 4 accounts") {
 		t.Errorf("the question = %q, want it to count 4 accounts", got)
@@ -957,7 +958,7 @@ func TestTenantDelete_whatEachPersonHolds(t *testing.T) {
 	standing("after the question")
 
 	// The delete that says so, on the question's token.
-	status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+quarry+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
+	status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+quarry+`","value":{"everythingUnder":true,"token":"`+deleteToken(t, body)+`"}}]`))
 	assertStatus(t, status, http.StatusOK, body)
 
 	// The observer goes, and no role on a record names them.
@@ -1079,7 +1080,7 @@ func TestTenantDelete_overSeveralRemovesOnOneToken(t *testing.T) {
 	if err := crewManager.AddUserRoles(ctx, global, governorUser, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governorUser), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 
@@ -1094,7 +1095,7 @@ func TestTenantDelete_overSeveralRemovesOnOneToken(t *testing.T) {
 	}
 	setSectorDisabled(ctx, t, hq, slag, true)
 
-	status, body := hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+slag+`"}]`))
+	status, body := hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+slag+`"}]`))
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
 	var asked struct {
 		Records int64  `json:"records"`
@@ -1108,7 +1109,7 @@ func TestTenantDelete_overSeveralRemovesOnOneToken(t *testing.T) {
 	var deleted int64
 	removes := 0
 	for ; removes < 100; removes++ {
-		status, body = hq.do(ctx, http.MethodPatch, consoleAPI+"/resources", onToken)
+		status, body = hq.Do(ctx, http.MethodPatch, consoleAPI+"/resources", onToken)
 		if status != http.StatusAccepted {
 			break
 		}

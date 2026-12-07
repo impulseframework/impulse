@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/securehash"
 )
@@ -26,7 +27,7 @@ func TestManagedAccountResetLink(t *testing.T) {
 	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SendCrewSectorUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SendCrewSectorUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -47,7 +48,7 @@ func TestManagedAccountResetLink(t *testing.T) {
 	}
 	give := func(sector string) {
 		t.Helper()
-		if status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+rue+`","role":"Cadet","domain":"`+sector+`"}`)); status != http.StatusNoContent {
+		if status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+rue+`","role":"Cadet","domain":"`+sector+`"}`)); status != http.StatusNoContent {
 			t.Fatalf("giving rue the Cadet's role in %s: status %d: %s", sector, status, body)
 		}
 	}
@@ -58,12 +59,12 @@ func TestManagedAccountResetLink(t *testing.T) {
 	}
 
 	// Anvil is the one sector rue holds a role in, so it manages the account.
-	status, body := marshal.do(ctx, http.MethodPost, sectorPath(anvil, "disable-crew-sector-user"), target)
+	status, body := marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "disable-crew-sector-user"), target)
 	assertStatus(t, status, http.StatusNoContent, body)
 	if !disabled() {
 		t.Error("rue is not disabled after Anvil's call")
 	}
-	status, body = marshal.do(ctx, http.MethodPost, sectorPath(anvil, "enable-crew-sector-user"), target)
+	status, body = marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "enable-crew-sector-user"), target)
 	assertStatus(t, status, http.StatusNoContent, body)
 	if disabled() {
 		t.Error("rue is still disabled after Anvil's call")
@@ -79,14 +80,14 @@ func TestManagedAccountResetLink(t *testing.T) {
 		{name: "Anvil's marshal", caller: marshal, sector: anvil},
 		{name: "the governor at Bastion", caller: hq, sector: bastion},
 	} {
-		if status, body := by.caller.do(ctx, http.MethodPost, sectorPath(by.sector, "disable-crew-sector-user"), target); status != http.StatusForbidden {
+		if status, body := by.caller.Do(ctx, http.MethodPost, sectorPath(by.sector, "disable-crew-sector-user"), target); status != http.StatusForbidden {
 			t.Errorf("%s disabling rue: status %d, want 403: %s", by.name, status, body)
 		}
 		if disabled() {
 			t.Fatalf("rue is disabled after %s's refused call", by.name)
 		}
 		sentBefore := len(s.mail.Messages())
-		status, body := by.caller.do(ctx, http.MethodPost, sectorPath(by.sector, "send-crew-sector-user-password-reset-link"), target)
+		status, body := by.caller.Do(ctx, http.MethodPost, sectorPath(by.sector, "send-crew-sector-user-password-reset-link"), target)
 		if sent, reason := mailingAnswer(t, status, body); !sent {
 			t.Errorf("%s's reset link to rue was not sent: %s", by.name, reason)
 		}

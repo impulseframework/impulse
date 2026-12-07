@@ -1,8 +1,6 @@
 package members
 
 import (
-	"net/http"
-
 	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/session/azure"
 	"github.com/impulseframework/impulse/session/signin"
@@ -35,32 +33,12 @@ type DirectorySettings struct {
 	RedirectURL string
 }
 
-// DirectoryLogin sends the browser to Microsoft, to sign in with an account the
-// registration admits. Nil where the method is not registered: the generated router
-// mounts the route and tells the login page of the method only where it is.
-func (h *Handlers) DirectoryLogin() http.HandlerFunc {
-	return h.directory.Login()
-}
-
-// DirectoryCallback receives the browser back from Microsoft, resolves the identity,
-// applies the account rule and starts the session. Nil where the method is not
-// registered.
-func (h *Handlers) DirectoryCallback() http.HandlerFunc {
-	return h.directory.Callback()
-}
-
-// DirectoryFrontChannelLogout ends the session Microsoft reports signed out: the
-// front-channel logout the app registration names. Nil where the method is not
-// registered.
-func (h *Handlers) DirectoryFrontChannelLogout() http.HandlerFunc {
-	return h.directory.FrontChannelLogout()
-}
-
-// registerDirectory hands the directory registration's settings to the session
+// RegisterDirectory hands the directory registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
-// the registration has a client and answers nil where it has none (azure.SignIn, on an
-// empty ClientID), and a nil method's handlers are nil, so an environment whose
-// deployment gives the registration no client never offers it. The library reads the
+// the registration has a client and registers nothing where it has none (azure.SignIn,
+// on an empty ClientID), and the Auth answers nil handlers under a name nothing is
+// registered under (session.Auth.SignInHandlers), so an environment whose deployment
+// gives the registration no client never offers it. The library reads the
 // registration's other settings only for a registration it makes, so that environment
 // starts whatever they hold. The rule is the library's: nothing here checks for a
 // client.
@@ -74,17 +52,17 @@ func (h *Handlers) DirectoryFrontChannelLogout() http.HandlerFunc {
 // admitted becomes a user under their user principal name, with no password, linked by
 // the directory's immutable tenant and object ids so a renamed account stays the same
 // person; a user created beforehand under that name is linked and signed in.
-func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) *azure.Method {
-	tenants := directorySlot(settings)
+func (s *Settings) RegisterDirectory(authSession *Session, accessClient *access.Client) {
+	tenants := directorySlot(s)
 	_ = accessClient
 
-	return azure.SignIn(authSession, DirectoryRegistration, nil, &azure.Config{
+	azure.SignIn(authSession, DirectoryRegistration, nil, &azure.Config{
 		Tenants:      tenants,
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.Directory.RedirectURL,
+		ClientID:     s.Directory.ClientID,
+		ClientSecret: s.Directory.ClientSecret,
+		RedirectURL:  s.Directory.RedirectURL,
 		RoleSync:     signin.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
+		LoginURL:     s.LoginURL,
 	})
 }
 

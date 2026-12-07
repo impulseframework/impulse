@@ -69,6 +69,10 @@ type authSettings struct {
 	// the store's defaults.
 	factorCodesTable    *string
 	trustedDevicesTable *string
+	// tablePrefix names every table of the Auth from one prefix (WithTablePrefix): a
+	// table it names no other way takes its name from TablesWithPrefix; nil keeps the
+	// store's defaults.
+	tablePrefix *string
 }
 
 // authOption is an Auth settings option.
@@ -82,13 +86,15 @@ const (
 	defaultPendingTimeout = 10 * time.Minute
 )
 
-// pendingCookieSuffix and invitationCookieSuffix end the names of the pending and
-// invitation cookies an application did not name: the session cookie's name with the
-// suffix after it. So two Auths on one host that name their session cookies keep a
-// pending sign-in and an opened invitation apart, as they keep their state cookies.
+// pendingCookieSuffix, invitationCookieSuffix and trustedDeviceCookieSuffix end the
+// names of the pending, invitation and trusted device cookies an application did not
+// name: the session cookie's name with the suffix after it. So two Auths on one host
+// that name their session cookies keep a pending sign-in, an opened invitation and a
+// remembered browser apart, as they keep their state cookies.
 const (
-	pendingCookieSuffix    = "-pending"
-	invitationCookieSuffix = "-invitation"
+	pendingCookieSuffix       = "-pending"
+	invitationCookieSuffix    = "-invitation"
+	trustedDeviceCookieSuffix = "-trusted"
 )
 
 // IdentityLinkedHook is called after an external identity is linked to a user,
@@ -218,6 +224,18 @@ func WithTrustedDevicesTableName(name string) AuthOption {
 	return authOption{apply: func(s *authSettings) { s.trustedDevicesTable = &name }}
 }
 
+// WithTablePrefix names every table the Auth reads and writes from one prefix, as
+// TablesWithPrefix names them (Crew gives CrewSessions, CrewSessionUsers and so on): its
+// sessions and users tables and every table the other table-name options name. A
+// table-name option given in the same call names that one table, whatever the order. It
+// does not reach the storage's auth events and impersonation tables, which the
+// application attaches to the store (sessionstorage.WithAuthEvents): name those from
+// TablesWithPrefix too. A prefix that leaves a name no plain identifier is refused by
+// NewAuth, under this option's name.
+func WithTablePrefix(prefix string) AuthOption {
+	return authOption{apply: func(s *authSettings) { s.tablePrefix = &prefix }}
+}
+
 // SignedIn is a session a sign-in established, as the SignedInHook receives it.
 type SignedIn struct {
 	// SessionID is the new session's ID.
@@ -244,8 +262,12 @@ type SignedInHook = func(ctx context.Context, signedIn *SignedIn) error
 // nameTables applies the Auth's own table-name options to the store, whose setters
 // validate each name (dbtype.ValidateTableName); a refusal is reported under the
 // option's name. The base options (session and user tables) go the same way through
-// sessioncore.NewBaseSession.
+// sessioncore.NewBaseSession, after this, so one of them names its table over the
+// prefix's name.
 func nameTables[Tx any](storage sessionstorage.AuthStore[Tx], settings *authSettings) error {
+	if err := namePrefixedTables(storage, settings); err != nil {
+		return err
+	}
 	for _, table := range []struct {
 		option string
 		name   *string
@@ -269,6 +291,49 @@ func nameTables[Tx any](storage sessionstorage.AuthStore[Tx], settings *authSett
 		if err := table.set(*table.name); err != nil {
 			return errors.Wrapf(err, "%s()", table.option)
 		}
+	}
+
+	return nil
+}
+
+// namePrefixedTables fills, where the Auth was given a table prefix (WithTablePrefix),
+// every table name no option of its own names from TablesWithPrefix, and names the
+// sessions and users tables on the store from it, which a base option given beside it
+// names again when the base session is built. A prefix TablesWithPrefix refuses is
+// reported under the option's name.
+func namePrefixedTables[Tx any](storage sessionstorage.AuthStore[Tx], settings *authSettings) error {
+	if settings.tablePrefix == nil {
+		return nil
+	}
+	tables, err := TablesWithPrefix(*settings.tablePrefix)
+	if err != nil {
+		return errors.Wrap(err, "WithTablePrefix()")
+	}
+	for _, table := range []struct {
+		name  **string
+		value string
+	}{
+		{&settings.identitiesTable, tables.Identities},
+		{&settings.pendingSignInsTable, tables.PendingSignIns},
+		{&settings.signInAttemptsTable, tables.SignInAttempts},
+		{&settings.mailLinksTable, tables.MailLinks},
+		{&settings.signInMethodsTable, tables.SignInMethods},
+		{&settings.signInSettingsTable, tables.SignInSettings},
+		{&settings.auditRecordsTable, tables.AuditRecords},
+		{&settings.tokensTable, tables.Tokens},
+		{&settings.deviceCodesTable, tables.DeviceCodes},
+		{&settings.factorCodesTable, tables.FactorCodes},
+		{&settings.trustedDevicesTable, tables.TrustedDevices},
+	} {
+		if *table.name == nil {
+			*table.name = &table.value
+		}
+	}
+	if err := storage.SetSessionTableName(tables.Sessions); err != nil {
+		return errors.Wrap(err, "WithTablePrefix()")
+	}
+	if err := storage.SetUserTableName(tables.Users); err != nil {
+		return errors.Wrap(err, "WithTablePrefix()")
 	}
 
 	return nil
@@ -476,14 +541,17 @@ func NewAuth[SessionData, UserData, Tx any](
 	if err != nil {
 		return nil, err
 	}
-	// A pending or invitation cookie the application did not name is named after the
-	// session cookie, so two Auths on one host that name their session cookies share
-	// neither.
+	// A pending, invitation or trusted device cookie the application did not name is
+	// named after the session cookie, so two Auths on one host that name their session
+	// cookies share none of them.
 	if !settings.pendingCookieNamed {
 		settings.pendingCookie = cookieClient.CookieName + pendingCookieSuffix
 	}
 	if !settings.invitationCookieNamed {
 		settings.invitationCookie = cookieClient.CookieName + invitationCookieSuffix
+	}
+	if !settings.factors.trustedCookieNamed {
+		settings.factors.trustedCookie = cookieClient.CookieName + trustedDeviceCookieSuffix
 	}
 	cookies, err := newAuthCookies(cookieKey, cookieClient.CookieName, cookieOpts, &settings)
 	if err != nil {

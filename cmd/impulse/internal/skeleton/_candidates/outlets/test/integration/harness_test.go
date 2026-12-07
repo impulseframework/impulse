@@ -1,23 +1,18 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
-	"slices"
-	"strings"
-	"sync"
+	"net/url"
 	"testing"
 	"time"
 
-	"github.com/go-playground/errors/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/auth/members"
@@ -26,11 +21,14 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/identity/staffidentity"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/router"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/db/dbtest"
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 const (
@@ -169,19 +167,13 @@ type served struct {
 	// tenants is the roster the stack serves from, for a suite that writes what a
 	// tenant declares in code, as a sign-in would, and reloads it as a write path does.
 	tenants *resource.TenantRoster
-	// mail is the recorder the staff auth sends its mail to, where a suite reads the
-	// sign-in code a staff sign-in waits for.
-	mail *mail.Recorder
-	// membersMail is the recorder the members auth sends its mail to: the invitation of
-	// its first administrator, where a suite invites one, and the code that confirms the
-	// address a member gives at their first sign-in through the directory.
+	// membersMail is the recorder the members auth sends its mail to: the code that
+	// confirms the address a member gives at their first sign-in through the directory.
 	membersMail *mail.Recorder
-	// codeMu lets one sign-in at a time run its second factor on the stack, so the code a
-	// browser reads from the recorder is its own, and trusted holds, per login, the token
-	// of the browser the login asked to be remembered at their first sign-in, which their
-	// later sign-ins carry (browser.signIn).
-	codeMu  sync.Mutex
-	trusted map[string]*http.Cookie
+	// console and portal are the two session-serving outlets the browsers reach: each
+	// under its prefix, with its auth's cookies and the codes its auth's recorder holds,
+	// which a sign-in waits for.
+	console, portal *sessiontest.Outlet
 }
 
 // newServed provisions the database the way the deployment does (the schema and the
@@ -193,18 +185,7 @@ type served struct {
 func newServed(ctx context.Context, t *testing.T) *served {
 	t.Helper()
 
-	return newServedInviting(ctx, t, "")
-}
-
-// newServedInviting is newServed with the members auth's first administrator invited at
-// membersAdministrator before anything else of the auth exists, as the migrate command
-// invites one while nobody of the auth holds the Super Administrator role
-// (members.Auth.InviteAdministrator); "" invites none. The invitation is mailed to the members auth's recorder
-// (served.membersMail).
-func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator string) *served {
-	t.Helper()
-
-	db, err := prepareDatabase(ctx, t, migrationsSource, devSeedSource)
+	db, err := dbtest.Prepare(ctx, t, migrationsSource, devSeedSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,14 +261,6 @@ func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator s
 		}
 	})
 	membersAccess := membersAuth.Access()
-	// The deployment's release invites while nobody of the members auth holds the Super
-	// Administrator role.
-	if membersAdministrator != "" {
-		invited, err := membersAuth.InviteAdministrator(ctx, membersAdministrator)
-		if err != nil || invited.Outcome != session.FirstAdministratorInvited || invited.Email != membersAdministrator {
-			t.Fatalf("members.Auth.InviteAdministrator(%s) = %+v, %v, want the first administrator invited", membersAdministrator, invited, err)
-		}
-	}
 	// The portal's client is a member: the directory proves who they are, so they hold
 	// no password here. A role is held by an account, so the client is created as the
 	// bootstrap creates a member: a user without a password under the name the directory
@@ -336,8 +309,8 @@ func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator s
 
 	// The snapshot swap is asynchronous: wait until the last-provisioned assignment is
 	// visible to the engine before serving.
-	waitForDomains(ctx, t, accessClient, accesstypes.User(ids[memberUser]), []accesstypes.Domain{north})
-	waitForDomains(ctx, t, membersAccess, accesstypes.User(clientID), []accesstypes.Domain{north})
+	accesstest.WaitForDomains(ctx, t, accessClient, accesstypes.User(ids[memberUser]), []accesstypes.Domain{north})
+	accesstest.WaitForDomains(ctx, t, membersAccess, accesstypes.User(clientID), []accesstypes.Domain{north})
 
 	a := app.New(&servedConfigurer{db: db, auth: staffAuth, members: membersAuth, live: svc, tenants: roster})
 	// The App reads its feature flags as it is built; Start reports a copy that could
@@ -348,104 +321,42 @@ func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator s
 	server.Config.Handler = router.New(a, router.Hooks{})
 	server.Start()
 
-	return &served{server: server, access: accessClient, tenants: roster, members: membersAccess, membersAuth: membersAuth, staffAuth: staffAuth, adminID: ids[adminUser], memberID: ids[memberUser], clientID: clientID, db: db, mail: sent, membersMail: membersSent, trusted: map[string]*http.Cookie{}}
-}
-
-// waitForDomains blocks until the engine's snapshot reports the user's footholds in
-// exactly the expected tenants, asked the way the served stack asks (the development
-// roster filtered by UserHasGrants, the user named by the id of their account): the
-// store writes signal a reload, but the swap is asynchronous.
-func waitForDomains(ctx context.Context, t *testing.T, client *access.Client, user accesstypes.User, want []accesstypes.Domain) {
-	t.Helper()
-
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		domains, err := footholds(ctx, client, user)
-		if err == nil && slices.Equal(domains, want) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("policy snapshot never became visible; last domains for %s: %v (err %v)", user, domains, err)
-		}
-		time.Sleep(50 * time.Millisecond)
+	return &served{
+		server: server, access: accessClient, tenants: roster, members: membersAccess, membersAuth: membersAuth, staffAuth: staffAuth, adminID: ids[adminUser], memberID: ids[memberUser], clientID: clientID, db: db, membersMail: membersSent,
+		console: &sessiontest.Outlet{BaseURL: server.URL, API: consoleAPI, SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: sessiontest.NewCodes(sent)},
+		portal:  &sessiontest.Outlet{BaseURL: server.URL, API: portalAPI, SessionCookie: members.Name, XSRFCookie: members.XSRFCookie, Codes: sessiontest.NewCodes(membersSent)},
 	}
-}
-
-// footholds lists the development tenants where the user, named by the id of their
-// account, holds at least one grant.
-func footholds(ctx context.Context, client *access.Client, user accesstypes.User) ([]accesstypes.Domain, error) {
-	var domains []accesstypes.Domain
-	for _, domain := range []accesstypes.Domain{north, south} {
-		has, err := client.UserHasGrants(ctx, user, accesstypes.DomainScope(domain))
-		if err != nil {
-			return nil, errors.Wrap(err, "access.Client.UserHasGrants()")
-		}
-		if has {
-			domains = append(domains, domain)
-		}
-	}
-
-	return domains, nil
 }
 
 // testCookieKey signs session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
-// outletXSRF names the XSRF cookie each session-serving outlet's auth issues: the browser
-// on an outlet echoes that auth's cookie, as the outlet's web app does.
-var outletXSRF = map[string]string{
-	consoleAPI: staff.XSRFCookie,
-	portalAPI:  members.XSRFCookie,
-}
-
-// outletTrusted names the cookie a remembered browser carries its trusted-device token
-// in, per session-serving outlet.
-var outletTrusted = map[string]string{
-	consoleAPI: staff.TrustedDeviceCookie,
-	portalAPI:  members.TrustedDeviceCookie,
-}
-
-// browser is one browser's view of the served application on one session-serving
-// outlet: a cookie jar and the XSRF token the session middleware issued into it.
-type browser struct {
-	t      *testing.T
-	base   string
-	prefix string
-	xsrf   string
-	client *http.Client
-	// trusted is the cookie a remembered browser carries its trusted-device token in.
-	trusted string
-	// served is the stack the browser is on, whose recorder holds the code a sign-in
-	// waits for and whose trusted tokens a remembered browser carries.
-	served *served
-}
-
-func newBrowser(t *testing.T, s *served, prefix string) *browser {
+// loginPortal signs the browser in on the portal as user through the simulated directory
+// and returns the callback's status and where it sent the browser: the page the login
+// named. A directory vouches for no address, so the first sign-in of a person whose
+// account holds none waits at the login page for the code that confirms one: the helper
+// gives the address and answers the code as the person would, and returns the page the
+// sign-in then goes on to. A sign-in held for anything else is returned as the callback
+// left it. Under the default build the round trip skips the test.
+func loginPortal(ctx context.Context, t *testing.T, b *sessiontest.Browser, user string) (status int, location string) {
 	t.Helper()
 
-	jar, err := cookiejar.New(nil)
+	status, location = b.DirectoryRoundTrip(ctx, "directory", user, portalPage)
+	held, err := url.Parse(location)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the callback sent the browser to %q: %v", location, err)
+	}
+	if status != http.StatusFound || held.Query().Get("pending") != string(sessioninfo.PendingMFA) {
+		return status, location
+	}
+	if pending := b.Pending(ctx); pending.EmailCode == nil || !pending.EmailCode.EnrollEmail {
+		return status, location
+	}
+	if status, body := b.EnterCode(ctx, user, false); status != http.StatusOK {
+		t.Fatalf("verifying the code that confirms the address of %s: status %d: %s", user, status, body)
 	}
 
-	xsrf, ok := outletXSRF[prefix]
-	if !ok {
-		t.Fatalf("no auth issues an XSRF cookie on %s", prefix)
-	}
-
-	return &browser{t: t, base: s.server.URL, prefix: prefix, xsrf: xsrf, client: &http.Client{Jar: jar}, trusted: outletTrusted[prefix], served: s}
-}
-
-// login posts the credentials to the outlet's login route and returns the status.
-func (b *browser) login(ctx context.Context, user, password string) (status int, body []byte) {
-	b.t.Helper()
-
-	credentials, err := json.Marshal(map[string]string{"username": user, "password": password})
-	if err != nil {
-		b.t.Fatal(err)
-	}
-
-	return b.do(ctx, http.MethodPost, b.prefix+"/user/password/login", credentials)
+	return http.StatusFound, held.Query().Get("returnUrl")
 }
 
 // machine issues one request as a machine client carrying the bearer key (empty for an
@@ -473,168 +384,4 @@ func machine(ctx context.Context, t *testing.T, s *served, token, method, path s
 	}
 
 	return resp.StatusCode, body
-}
-
-// do issues one request as this browser, carrying its cookies and XSRF token.
-func (b *browser) do(ctx context.Context, method, path string, body []byte) (status int, respBody []byte) {
-	b.t.Helper()
-
-	return b.doWith(ctx, method, path, body, nil)
-}
-
-// doWith is do with headers of the request's own: a method asked for its warning
-// (X-Warning), which answers what the call would do and saves nothing.
-func (b *browser) doWith(ctx context.Context, method, path string, body []byte, headers map[string]string) (status int, respBody []byte) {
-	b.t.Helper()
-
-	req, err := http.NewRequestWithContext(ctx, method, b.base+path, bytes.NewReader(body))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token := b.xsrfToken(); token != "" {
-		req.Header.Set("X-XSRF-TOKEN", token)
-	}
-	for name, value := range headers {
-		req.Header.Set(name, value)
-	}
-
-	resp, err := b.client.Do(req)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err = io.ReadAll(resp.Body)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-
-	return resp.StatusCode, respBody
-}
-
-// redirect issues one GET as this browser without following redirects and returns the
-// status and the Location header. target is a path on the server or an absolute URL.
-func (b *browser) redirect(ctx context.Context, target string) (status int, location string) {
-	b.t.Helper()
-
-	if !strings.HasPrefix(target, "http") {
-		target = b.base + target
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	client := &http.Client{Jar: b.client.Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Do(req)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		b.t.Fatal(err)
-	}
-
-	return resp.StatusCode, resp.Header.Get("Location")
-}
-
-// xsrfToken returns the XSRF cookie the session middleware issued, or empty before the
-// first response.
-func (b *browser) xsrfToken() string {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, b.base+b.prefix+"/user/session", http.NoBody)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	for _, cookie := range b.client.Jar.Cookies(req.URL) {
-		if cookie.Name == b.xsrf {
-			return cookie.Value
-		}
-	}
-
-	return ""
-}
-
-// provesGrant names the conditional grant a test case proves. It parses the auth's role
-// file (<auth>.Roles(), the file embedded in the auth package) and fails unless a grant for
-// the role, permission, and resource carries exactly that condition text, so a case whose
-// grant is gone or reworded fails here even when nobody ran impulse check, whose
-// conditions-proven check reads these calls to find the conditional grants no case names.
-// Write the file as the auth package's Roles() call and the coordinates as literals: the
-// check reads them from the source.
-func provesGrant(t *testing.T, roles access.RoleFile, role accesstypes.Role, permission accesstypes.Permission, res accesstypes.Resource, condition string) {
-	t.Helper()
-
-	parsed, err := roles.Parse()
-	if err != nil {
-		t.Fatalf("parsing the role file: %v", err)
-	}
-	var conditions []string
-	for _, r := range slices.Concat(parsed.Roles.Global, parsed.Roles.Domain) {
-		if r.Name != role {
-			continue
-		}
-		for _, g := range r.Permissions[permission] {
-			if g.Resource != res {
-				continue
-			}
-			if g.Condition == condition {
-				return
-			}
-			conditions = append(conditions, g.Condition)
-		}
-	}
-	t.Fatalf("no %s grant of the %s role on %s carries the condition %q (the file's conditions there: %q); the case proves a grant the file no longer carries", permission, role, res, condition, conditions)
-}
-
-// unmarshalDomains reads the user-domains answer, each tenant listed with its domain and
-// its name, into the domains of the tenants the session reaches, in the order listed. A
-// tenant the answer marks unavailable to the session is left out: the person holds a seat
-// in it, and the session cannot enter it (unavailableDomains reads those).
-func unmarshalDomains[T ~string](body []byte, domains *[]T) error {
-	var listed []struct {
-		Domain      string `json:"domain"`
-		Unavailable string `json:"unavailable"`
-	}
-	if err := json.Unmarshal(body, &listed); err != nil {
-		return errors.Wrap(err, "json.Unmarshal()")
-	}
-	out := make([]T, 0, len(listed))
-	for _, entry := range listed {
-		if entry.Unavailable != "" {
-			continue
-		}
-		out = append(out, T(entry.Domain))
-	}
-	*domains = out
-
-	return nil
-}
-
-// unavailableDomains reads the tenants the user-domains answer at path marks unavailable
-// to the browser's session: each tenant's domain with the reason the server gives, a
-// sentence. Empty, never nil, when the answer marks none.
-func unavailableDomains(ctx context.Context, t *testing.T, b *browser, path string) map[string]string {
-	t.Helper()
-
-	status, body := b.do(ctx, http.MethodGet, path, nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET %s: status %d: %s", path, status, body)
-	}
-	var listed []struct {
-		Domain      string `json:"domain"`
-		Unavailable string `json:"unavailable"`
-	}
-	if err := json.Unmarshal(body, &listed); err != nil {
-		t.Fatalf("user-domains is not a list: %v: %s", err, body)
-	}
-	unavailable := map[string]string{}
-	for _, entry := range listed {
-		if entry.Unavailable != "" {
-			unavailable[entry.Domain] = entry.Unavailable
-		}
-	}
-
-	return unavailable
 }

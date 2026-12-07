@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // TestLogin drives the served stack the way the console does: sign in, read the
@@ -36,14 +37,14 @@ func TestLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBrowser(t, s, consoleAPI)
+			b := s.console.NewBrowser(t)
 
 			// The first request primes the XSRF cookie the login route requires.
-			if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+			if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 				t.Fatalf("GET /console/api/user/session before login: status %d: %s", status, body)
 			}
 
-			status, body := b.login(ctx, tt.user, tt.password)
+			status, body := b.PasswordLogin(ctx, tt.user, tt.password)
 			if status != tt.wantLogin {
 				t.Fatalf("login status = %d, want %d: %s", status, tt.wantLogin, body)
 			}
@@ -51,29 +52,29 @@ func TestLogin(t *testing.T) {
 				// The password admitted the login, and the session opens once the
 				// second factor the auth's sign-in setting requires is entered: the
 				// sign-in code the auth mailed.
-				b.secondFactor(ctx, tt.user)
+				b.SecondFactor(ctx, tt.user, false)
 			}
 			if tt.wantLogin != http.StatusOK {
-				if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusUnauthorized {
+				if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusUnauthorized {
 					t.Errorf("GET /console/api/user-domains without a session: status %d, want 401: %s", status, body)
 				}
 
 				return
 			}
 
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET /console/api/user-domains: status %d: %s", status, body)
 			}
 			var domains []string
-			if err := unmarshalDomains(body, &domains); err != nil {
+			if err := sessiontest.UnmarshalDomains(body, &domains); err != nil {
 				t.Fatalf("user-domains is not a list: %v: %s", err, body)
 			}
 			if !slices.Equal(domains, tt.wantDomains) {
 				t.Errorf("user-domains = %v, want %v", domains, tt.wantDomains)
 			}
 
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/permission-digest?domain="+north, nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/permission-digest?domain="+north, nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET north digest: status %d: %s", status, body)
 			}
@@ -84,7 +85,7 @@ func TestLogin(t *testing.T) {
 
 			// The tenant record is global: every signed-in login with a global grant
 			// lists it, and the digest reports the Tenants resource.
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/tenants", nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/tenants", nil)
 			if want := http.StatusOK; tt.user == adminUser && status != want {
 				t.Errorf("GET /console/api/tenants as %s: status %d, want %d: %s", tt.user, status, want, body)
 			}
@@ -93,18 +94,18 @@ func TestLogin(t *testing.T) {
 			}
 
 			// The tenant-scoped list answers in a tenant the login holds a grant in.
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/tenants/"+north+"/announcements", nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/tenants/"+north+"/announcements", nil)
 			if status != http.StatusOK {
 				t.Errorf("GET north announcements as %s: status %d, want 200: %s", tt.user, status, body)
 			}
 
 			// A tenant the login holds nothing in is concealed: a tenant-scoped request
 			// answers not found, the same as a tenant that does not exist.
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/tenants/"+south+"/announcements", nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/tenants/"+south+"/announcements", nil)
 			if status != tt.wantSouth {
 				t.Errorf("GET south announcements as %s: status %d, want %d: %s", tt.user, status, tt.wantSouth, body)
 			}
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/tenants/nowhere/announcements", nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/tenants/nowhere/announcements", nil)
 			if status != http.StatusNotFound {
 				t.Errorf("GET announcements of an unknown tenant: status %d, want 404: %s", status, body)
 			}

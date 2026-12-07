@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -79,8 +80,8 @@ func TestSectorPilotsView(t *testing.T) {
 	w := newSectorPilotsWorld(t)
 
 	// The field grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "WingCommander", "List", "SectorPilots", "fliesElsewhere = false")
-	provesGrant(t, crew.Roles(), "WingCommander", "Read", "SectorPilots", "fliesElsewhere = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "List", "SectorPilots", "fliesElsewhere = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "Read", "SectorPilots", "fliesElsewhere = false")
 
 	type pilot struct {
 		squadrons      float64
@@ -205,7 +206,7 @@ func TestSectorPilotsMethod(t *testing.T) {
 	ctx := t.Context()
 
 	// The Execute grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "WingCommander", "Execute", setSectorPilotClearance, "fliesElsewhere = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "Execute", setSectorPilotClearance, "fliesElsewhere = false")
 
 	envelopes := []struct {
 		name   string

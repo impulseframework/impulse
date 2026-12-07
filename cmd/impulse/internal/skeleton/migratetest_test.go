@@ -18,7 +18,8 @@ var reinvitedRE = regexp.MustCompile(`"-reinvite-administrator", "([^"]*)"`)
 // auth that invites nobody. impulse add auth makes the auth it adds one the flag takes.
 // Under a name an application can give an auth, the case stops being a refusal the day
 // the application gains that auth: the command goes on to a database the case never
-// made, and waits there for the auth's first policy load until the test's time runs out.
+// made. The refusal itself is the deployment library's to prove (deployment.Command), so
+// a candidate's test need not hold such a case; one that does is held to the rule.
 func TestMigrateTestNamesNoAuthAnApplicationCanGain(t *testing.T) {
 	t.Parallel()
 
@@ -36,11 +37,7 @@ func TestMigrateTestNamesNoAuthAnApplicationCanGain(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: reading %s: %v", candidate.Name, migrateTest, err)
 		}
-		named := reinvitedRE.FindAllStringSubmatch(string(src), -1)
-		if len(named) == 0 {
-			t.Errorf("%s: %s hands -reinvite-administrator no name it writes out: the case that refuses an auth that invites nobody is gone, or names its auth another way", candidate.Name, migrateTest)
-		}
-		for _, m := range named {
+		for _, m := range reinvitedRE.FindAllStringSubmatch(string(src), -1) {
 			if err := names.ValidateAuth(m[1], nil); err == nil {
 				t.Errorf("%s: %s hands -reinvite-administrator the name %q as an auth that invites nobody, and impulse add auth %s makes it one that does: take a name no auth can have", candidate.Name, migrateTest, m[1], m[1])
 			}

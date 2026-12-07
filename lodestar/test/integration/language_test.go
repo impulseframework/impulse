@@ -12,6 +12,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -32,22 +33,22 @@ func TestConditionLanguage(t *testing.T) {
 	_, h, _ := sharedWorld(t)
 
 	// The List grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "ClientBrowser", "List", "Clients", "trusted = true")
-	provesGrant(t, crew.Roles(), "SalvageDesk", "List", "Clients", "insured IS NULL OR insured = true")
-	provesGrant(t, crew.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")
-	provesGrant(t, crew.Roles(), "Cadet", "List", "DistressCalls", "filedBy = subject")
-	provesGrant(t, crew.Roles(), "Pilot", "List", "Missions", "hazard <= subject.clearance AND (requiredCert IS NULL OR requiredCert IN subject.certifications)")
-	provesGrant(t, crew.Roles(), "Pilot", "List", "Ships", "hangarZone != 'quarantine'")
-	provesGrant(t, crew.Roles(), "Veteran", "List", "Missions", "NOT (hazard IN (1, 2) OR fee < 5000)")
-	provesGrant(t, crew.Roles(), "FlightLead", "List", "Missions", "assignedSquadron IN subject.squadrons OR bookedBy = subject")
-	provesGrant(t, crew.Roles(), "Dispatcher", "List", "Missions", "state NOT IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "Overseer", "List", "Missions", "deadline < now AND state NOT IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "BookingAgent", "List", "Missions", "fee > 10000 OR bookedBy = subject")
-	provesGrant(t, crew.Roles(), "WingCommander", "List", "Missions", "hazard >= 4")
-	provesGrant(t, crew.Roles(), "WingCommander", "List", "Squadrons", "wing IN subject.wings")
-	provesGrant(t, crew.Roles(), "Archivist", "List", "Missions", "state IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "Archivist", "List", "Sorties", "state IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "Archivist", "List", "SortieExpenses", "state IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "ClientBrowser", "List", "Clients", "trusted = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SalvageDesk", "List", "Clients", "insured IS NULL OR insured = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")
+	accesstest.ProvesGrant(t, crew.Roles(), "Cadet", "List", "DistressCalls", "filedBy = subject")
+	accesstest.ProvesGrant(t, crew.Roles(), "Pilot", "List", "Missions", "hazard <= subject.clearance AND (requiredCert IS NULL OR requiredCert IN subject.certifications)")
+	accesstest.ProvesGrant(t, crew.Roles(), "Pilot", "List", "Ships", "hangarZone != 'quarantine'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Veteran", "List", "Missions", "NOT (hazard IN (1, 2) OR fee < 5000)")
+	accesstest.ProvesGrant(t, crew.Roles(), "FlightLead", "List", "Missions", "assignedSquadron IN subject.squadrons OR bookedBy = subject")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dispatcher", "List", "Missions", "state NOT IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Overseer", "List", "Missions", "deadline < now AND state NOT IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "BookingAgent", "List", "Missions", "fee > 10000 OR bookedBy = subject")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "List", "Missions", "hazard >= 4")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "List", "Squadrons", "wing IN subject.wings")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "List", "Missions", "state IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "List", "Sorties", "state IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "List", "SortieExpenses", "state IN ('completed', 'failed', 'stood_down')")
 
 	tests := []struct {
 		name      string
@@ -231,21 +232,21 @@ func TestConditionLanguageReads(t *testing.T) {
 	_, h, _ := sharedWorld(t)
 
 	// The Read grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Cadet", "Read", "Missions", "hazard IN (1, 2)")
-	provesGrant(t, crew.Roles(), "Cadet", "Read", "DistressCalls", "filedBy = subject")
-	provesGrant(t, crew.Roles(), "Pilot", "Read", "Missions", "hazard <= subject.clearance AND (requiredCert IS NULL OR requiredCert IN subject.certifications)")
-	provesGrant(t, crew.Roles(), "Pilot", "Read", "Ships", "hangarZone != 'quarantine'")
-	provesGrant(t, crew.Roles(), "Veteran", "Read", "Missions", "NOT (hazard IN (1, 2) OR fee < 5000)")
-	provesGrant(t, crew.Roles(), "FlightLead", "Read", "Missions", "assignedSquadron IN subject.squadrons OR bookedBy = subject")
-	provesGrant(t, crew.Roles(), "Dispatcher", "Read", "Missions", "state NOT IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "Overseer", "Read", "Missions", "deadline < now AND state NOT IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "BookingAgent", "Read", "Missions", "fee > 10000 OR bookedBy = subject")
-	provesGrant(t, crew.Roles(), "WingCommander", "Read", "Missions", "hazard >= 4")
-	provesGrant(t, crew.Roles(), "WingCommander", "Read", "Squadrons", "wing IN subject.wings")
-	provesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state = 'completed'")
-	provesGrant(t, crew.Roles(), "Archivist", "Read", "Sorties", "state IN ('completed', 'failed', 'stood_down')")
-	provesGrant(t, crew.Roles(), "Archivist", "Read", "SortieExpenses", "state IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Cadet", "Read", "Missions", "hazard IN (1, 2)")
+	accesstest.ProvesGrant(t, crew.Roles(), "Cadet", "Read", "DistressCalls", "filedBy = subject")
+	accesstest.ProvesGrant(t, crew.Roles(), "Pilot", "Read", "Missions", "hazard <= subject.clearance AND (requiredCert IS NULL OR requiredCert IN subject.certifications)")
+	accesstest.ProvesGrant(t, crew.Roles(), "Pilot", "Read", "Ships", "hangarZone != 'quarantine'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Veteran", "Read", "Missions", "NOT (hazard IN (1, 2) OR fee < 5000)")
+	accesstest.ProvesGrant(t, crew.Roles(), "FlightLead", "Read", "Missions", "assignedSquadron IN subject.squadrons OR bookedBy = subject")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dispatcher", "Read", "Missions", "state NOT IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Overseer", "Read", "Missions", "deadline < now AND state NOT IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "BookingAgent", "Read", "Missions", "fee > 10000 OR bookedBy = subject")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "Read", "Missions", "hazard >= 4")
+	accesstest.ProvesGrant(t, crew.Roles(), "WingCommander", "Read", "Squadrons", "wing IN subject.wings")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state = 'completed'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "Read", "Sorties", "state IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "Read", "SortieExpenses", "state IN ('completed', 'failed', 'stood_down')")
 
 	tests := []struct {
 		name       string
@@ -320,14 +321,14 @@ func TestConditionLanguageWrites(t *testing.T) {
 	_, _, h := demoWorld(t)
 
 	// The write grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "BookingAgent", "Create", "Missions", "new.fee <= subject.feeLimit")
-	provesGrant(t, crew.Roles(), "BookingAgent", "Update", "Missions", "state = 'open' AND new.fee <= subject.feeLimit")
-	provesGrant(t, crew.Roles(), "BookingAgent", "Delete", "Missions", "state = 'open'")
-	provesGrant(t, crew.Roles(), "Engineer", "Update", "Refits", "inspectedAt IS NOT NULL")
-	provesGrant(t, crew.Roles(), "Engineer", "Update", "RefitTasks", "state = 'in_refit'")
-	provesGrant(t, crew.Roles(), "FlightLead", "Update", "Sorties", "state = 'underway'")
-	provesGrant(t, crew.Roles(), "Supercargo", "Update", "Consignments", "releasedAt IS NULL")
-	provesGrant(t, crew.Roles(), "Supercargo", "Delete", "Consignments", "expiresOn < '2026-09-01'")
+	accesstest.ProvesGrant(t, crew.Roles(), "BookingAgent", "Create", "Missions", "new.fee <= subject.feeLimit")
+	accesstest.ProvesGrant(t, crew.Roles(), "BookingAgent", "Update", "Missions", "state = 'open' AND new.fee <= subject.feeLimit")
+	accesstest.ProvesGrant(t, crew.Roles(), "BookingAgent", "Delete", "Missions", "state = 'open'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Engineer", "Update", "Refits", "inspectedAt IS NOT NULL")
+	accesstest.ProvesGrant(t, crew.Roles(), "Engineer", "Update", "RefitTasks", "state = 'in_refit'")
+	accesstest.ProvesGrant(t, crew.Roles(), "FlightLead", "Update", "Sorties", "state = 'underway'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Supercargo", "Update", "Consignments", "releasedAt IS NULL")
+	accesstest.ProvesGrant(t, crew.Roles(), "Supercargo", "Delete", "Consignments", "expiresOn < '2026-09-01'")
 
 	tests := []struct {
 		name       string

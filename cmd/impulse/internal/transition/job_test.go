@@ -424,7 +424,7 @@ func TestJobApplyAfterFiles(t *testing.T) {
 	if !strings.Contains(root, "\troot.AddCommand(\n\t\tcleanupfiles.Command(data),\n\t\tprunereports.Command(data),\n\t)\n") {
 		t.Errorf("the root after the cleanup and a job:\n%s", root)
 	}
-	for rel, once := range map[string]string{"app/app.go": "rpcClient   *rpc.Client", "pkg/rpc/rpc.go": "func (c *Client) Jobs() jobs.Starter", "test/authz/harness_test.go": "func (c *testConfigurer) Jobs() jobs.Starter"} {
+	for rel, once := range map[string]string{"app/app.go": "rpcClient *rpc.Client", "pkg/rpc/rpc.go": "func (c *Client) Jobs() jobs.Starter", "test/authz/harness_test.go": "func (c *testConfigurer) Jobs() jobs.Starter"} {
 		if text := read(t, a, rel); strings.Count(text, once) != 1 {
 			t.Errorf("%s has %d of %q, want one:\n%s", rel, strings.Count(text, once), once, text)
 		}

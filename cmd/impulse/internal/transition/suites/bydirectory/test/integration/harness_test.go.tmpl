@@ -1,15 +1,10 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
-	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
-	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -19,13 +14,14 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/solo/pkg/router"
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/db/dbtest"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 const (
@@ -135,15 +131,9 @@ type served struct {
 	// adminID is the user id of the cast's persona: what the methods of the auth's generated
 	// management name the person by, and what the permission store holds their roles under.
 	adminID string
-	// mail is the recorder the staff auth sends its mail to, where a suite reads the
-	// sign-in code a sign-in waits for.
-	mail *mail.Recorder
-	// codeMu lets one sign-in at a time run its second factor on the stack, so the code a
-	// browser reads from the recorder is its own, and trusted holds, per login, the token
-	// of the browser the login asked to be remembered at their first sign-in, which their
-	// later sign-ins carry (browser.signIn).
-	codeMu  sync.Mutex
-	trusted map[string]*http.Cookie
+	// console is the outlet the console's browsers reach: the stack's address, the staff
+	// auth's cookies, and the codes its recorder holds, which a sign-in waits for.
+	console *sessiontest.Outlet
 }
 
 // newServed provisions the database the way the deployment does (the schema, the
@@ -173,7 +163,7 @@ func newDeployed(ctx context.Context, t *testing.T) *served {
 func serve(ctx context.Context, t *testing.T, persona bool) *served {
 	t.Helper()
 
-	db, err := prepareDatabase(ctx, t, migrationsSource, devSeedSource)
+	db, err := dbtest.Prepare(ctx, t, migrationsSource, devSeedSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,109 +232,8 @@ func serve(ctx context.Context, t *testing.T, persona bool) *served {
 	server.Config.Handler = router.New(a, router.Hooks{})
 	server.Start()
 
-	return &served{server: server, access: auth.Access(), db: db, auth: auth, adminID: session.SeedUserID(staff.Name, adminUser).String(), mail: sent, trusted: map[string]*http.Cookie{}}
+	return &served{server: server, access: auth.Access(), db: db, auth: auth, adminID: session.SeedUserID(staff.Name, adminUser).String(), console: &sessiontest.Outlet{BaseURL: server.URL, API: "/api", SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: sessiontest.NewCodes(sent)}}
 }
 
 // testCookieKey signs session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
-
-// browser is one browser's view of the served application: a cookie jar and the XSRF
-// token the session middleware issued into it.
-type browser struct {
-	t      *testing.T
-	base   string
-	client *http.Client
-	// served is the stack the browser is on, whose recorder holds the code a sign-in
-	// waits for and whose trusted tokens a remembered browser carries.
-	served *served
-}
-
-func newBrowser(t *testing.T, s *served) *browser {
-	t.Helper()
-
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return &browser{t: t, base: s.server.URL, client: &http.Client{Jar: jar}, served: s}
-}
-
-// do issues one request as this browser, carrying its cookies and XSRF token.
-func (b *browser) do(ctx context.Context, method, path string, body []byte) (status int, respBody []byte) {
-	b.t.Helper()
-
-	req, err := http.NewRequestWithContext(ctx, method, b.base+path, bytes.NewReader(body))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token := b.xsrfToken(); token != "" {
-		req.Header.Set("X-XSRF-TOKEN", token)
-	}
-
-	resp, err := b.client.Do(req)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err = io.ReadAll(resp.Body)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-
-	return resp.StatusCode, respBody
-}
-
-// xsrfToken returns the XSRF cookie the session middleware issued, or empty before the
-// first response.
-func (b *browser) xsrfToken() string {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, b.base+"/api/user/session", http.NoBody)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	for _, cookie := range b.client.Jar.Cookies(req.URL) {
-		if cookie.Name == staff.XSRFCookie {
-			return cookie.Value
-		}
-	}
-
-	return ""
-}
-
-// provesGrant names the conditional grant a test case proves. It parses the auth's role
-// file (<auth>.Roles(), the file embedded in the auth package) and fails unless a grant for
-// the role, permission, and resource carries exactly that condition text, so a case whose
-// grant is gone or reworded fails here even when nobody ran impulse check, whose
-// conditions-proven check reads these calls to find the conditional grants no case names.
-// Write the file as the auth package's Roles() call and the coordinates as literals: the
-// check reads them from the source.
-[[- if .Proven]]
-//
-//nolint:unparam // The role file's conditional grants are all one role's today; the next role's case names its own.
-[[- end]]
-func provesGrant(t *testing.T, roles access.RoleFile, role accesstypes.Role, permission accesstypes.Permission, res accesstypes.Resource, condition string) {
-	t.Helper()
-
-	parsed, err := roles.Parse()
-	if err != nil {
-		t.Fatalf("parsing the role file: %v", err)
-	}
-	var conditions []string
-	for _, r := range slices.Concat(parsed.Roles.Global, parsed.Roles.Domain) {
-		if r.Name != role {
-			continue
-		}
-		for _, g := range r.Permissions[permission] {
-			if g.Resource != res {
-				continue
-			}
-			if g.Condition == condition {
-				return
-			}
-			conditions = append(conditions, g.Condition)
-		}
-	}
-	t.Fatalf("no %s grant of the %s role on %s carries the condition %q (the file's conditions there: %q); the case proves a grant the file no longer carries", permission, role, res, condition, conditions)
-}

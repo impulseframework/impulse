@@ -30,7 +30,7 @@ type invited struct {
 func inviteCrew(ctx context.Context, t *testing.T, b *browser, body string) invited {
 	t.Helper()
 
-	status, respBody := b.do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(body))
+	status, respBody := b.Do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(body))
 	assertStatus(t, status, http.StatusOK, respBody)
 	var answer invited
 	if err := json.Unmarshal(respBody, &answer); err != nil || answer.ID == "" {
@@ -73,7 +73,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	// where the invitation gives it.
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(`{"email":"ensign@example.com","roles":["ClientBrowser"]}`)); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(`{"email":"ensign@example.com","roles":["ClientBrowser"]}`)); status != http.StatusForbidden {
 		t.Errorf("the cadet's invitation: status %d, want 403: %s", status, body)
 	}
 	for name, body := range map[string]string{
@@ -85,7 +85,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 		"to something that is no address":      `{"email":"ensign at example","roles":["ClientBrowser"]}`,
 		"into a sector named by an empty name": `{"email":"ensign@example.com","roles":["Pilot"],"domain":""}`,
 	} {
-		if status, respBody := hq.do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(body)); status != http.StatusBadRequest {
+		if status, respBody := hq.Do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(body)); status != http.StatusBadRequest {
 			t.Errorf("an invitation %s: status %d, want 400: %s", name, status, respBody)
 		}
 	}
@@ -96,7 +96,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	// The refusal names the first role that is a sector's in words.
 	const noSector = " is held in a sector, and this invitation names none. Choose the sector it is for, or every sector."
 	for roles, words := range map[string]string{`["SectorMarshal"]`: `Sector marshal`, `["ClientBrowser","Pilot"]`: `Pilot`} {
-		status, respBody := hq.do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(`{"email":"ensign@example.com","roles":`+roles+`}`))
+		status, respBody := hq.Do(ctx, http.MethodPost, consoleAPI+"/invite-crew-user", []byte(`{"email":"ensign@example.com","roles":`+roles+`}`))
 		if status != http.StatusBadRequest {
 			t.Errorf("an invitation of %s with no sector named: status %d, want 400: %s", roles, status, respBody)
 
@@ -128,7 +128,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	if got := readColumn[spanner.NullString](ctx, t, s.db, "CrewSessionMailLinks", spanner.Key{answer.ID}, "TenantId"); got.Valid {
 		t.Errorf("the invitation's tenant = %v, want none: it is into the application", got)
 	}
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-mail-links/"+answer.ID, nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-mail-links/"+answer.ID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	listed := decodeRow(t, body)
 	if cell[string](t, listed, "email") != email || cell[string](t, listed, "kind") != "invitation" || listed["consumedAt"] != nil {
@@ -148,20 +148,20 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	// The person follows the link on a browser of their own, creates a login with a
 	// password, and holds the role: the acceptance is the session library's, unchanged.
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation: status %d: %s", status, body)
 	}
-	stranger.secondFactor(ctx, username)
+	stranger.SecondFactor(ctx, username, false)
 	if sess := stranger.session(ctx); sess["authenticated"] != true || sess["username"] != username {
 		t.Fatalf("the session after the sign-up = %v, want %s signed in", sess, username)
 	}
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/clients?limit=1", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/clients?limit=1", nil); status != http.StatusOK {
 		t.Errorf("the invited person's client list: status %d, want 200 by the role the invitation gave: %s", status, body)
 	}
 	if !consumed(answer.ID) {
@@ -180,7 +180,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	// The sector's own list of its invitations holds it, standing, and no other
 	// sector's does; once withdrawn it is still the sector's row, and stands no more.
 	sectorInvitation := func(sectorID string) (int, map[string]any) {
-		status, body := hq.do(ctx, http.MethodGet, sectorPath(sectorID, "crew-sector-invitations/"+sector.ID), nil)
+		status, body := hq.Do(ctx, http.MethodGet, sectorPath(sectorID, "crew-sector-invitations/"+sector.ID), nil)
 		if status != http.StatusOK {
 			return status, nil
 		}
@@ -197,7 +197,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	if status, _ := sectorInvitation(bastion); status != http.StatusNotFound {
 		t.Errorf("Anvil's invitation in Bastion's list: status %d, want 404", status)
 	}
-	if status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+sector.ID+`"}`)); status != http.StatusNoContent {
+	if status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+sector.ID+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the sector invitation: status %d: %s", status, body)
 	}
 	if status, withdrawnAtAnvil := sectorInvitation(anvil); status != http.StatusOK || cell[bool](t, withdrawnAtAnvil, "pending") {
@@ -220,7 +220,7 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	}
 	// The list of mailed links says the place: the governor reads the mark on the row, which
 	// is how a page tells this invitation from one into the whole application.
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/crew-session-mail-links/"+everywhere.ID, nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/crew-session-mail-links/"+everywhere.ID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if roving := decodeRow(t, body); !cell[bool](t, roving, "everyTenant") {
 		t.Errorf("the every-sector invitation as the generated resource reads it = %v, want the mark for every sector", roving)
@@ -243,9 +243,9 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 	withdrawn := inviteCrew(ctx, t, hq, `{"email":"regret@example.com","roles":["ClientBrowser"]}`)
 	_, deadToken := lastMailTo(t, s, "regret@example.com", "invitation")
 	withdraw := func(id string) (int, []byte) {
-		return hq.do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+id+`"}`))
+		return hq.Do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+id+`"}`))
 	}
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+withdrawn.ID+`"}`)); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+withdrawn.ID+`"}`)); status != http.StatusForbidden {
 		t.Errorf("the cadet's withdrawal: status %d, want 403: %s", status, body)
 	}
 	status, body = withdraw(withdrawn.ID)
@@ -257,10 +257,10 @@ func TestGeneratedIdentityInvitations(t *testing.T) {
 		t.Errorf("the withdrawn invitation's WithdrawnAt = %v and ConsumedAt = %v, want one time in both: it was taken back", withdrawnAt, consumedAt)
 	}
 	other := newBrowser(t, s, consoleAPI)
-	if status, body := other.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := other.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the dead link: status %d: %s", status, body)
 	}
-	if status, body := other.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": deadToken})); status != http.StatusNotFound {
+	if status, body := other.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": deadToken})); status != http.StatusNotFound {
 		t.Errorf("opening a withdrawn invitation: status %d, want 404: %s", status, body)
 	}
 	if status, body := withdraw(withdrawn.ID); status != http.StatusNotFound {

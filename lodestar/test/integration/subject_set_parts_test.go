@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -41,9 +42,9 @@ const (
 func provesArmorerGrants(t *testing.T) {
 	t.Helper()
 
-	provesGrant(t, crew.Roles(), "Armorer", "List", "Hangars", "hangar IN subject.hangarsOpen")
-	provesGrant(t, crew.Roles(), "Armorer", "Read", "Hangars", "hangar IN subject.hangarsOpen")
-	provesGrant(t, crew.Roles(), "Armorer", "Update", "Hangars", "hangar IN subject.hangarsRun")
+	accesstest.ProvesGrant(t, crew.Roles(), "Armorer", "List", "Hangars", "hangar IN subject.hangarsOpen")
+	accesstest.ProvesGrant(t, crew.Roles(), "Armorer", "Read", "Hangars", "hangar IN subject.hangarsOpen")
+	accesstest.ProvesGrant(t, crew.Roles(), "Armorer", "Update", "Hangars", "hangar IN subject.hangarsRun")
 }
 
 // TestSubjectSetParts_reads holds what the armorer sees: the hangars a pass opens to his

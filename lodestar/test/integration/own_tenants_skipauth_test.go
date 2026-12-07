@@ -48,7 +48,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 	hazards := newBrowser(t, s, consoleAPI)
 	hazards.signIn(ctx, "hazards")
 
-	status, body := hazards.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+	status, body := hazards.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var methods struct {
 		OwnTenants ownTenantsRoutes `json:"ownTenants"`
@@ -69,7 +69,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 	if got, want := ownTenantsAnswer(ctx, t, hazards, routes.List), `{"tenants":[`+anvilCrew+`,`+cinderCrew+`]}`; got != want {
 		t.Fatalf("the hazard analyst's sectors = %s, want %s", got, want)
 	}
-	if status, body := hazards.do(ctx, http.MethodGet, sectorPath(cinder, "wings"), nil); status != http.StatusOK {
+	if status, body := hazards.Do(ctx, http.MethodGet, sectorPath(cinder, "wings"), nil); status != http.StatusOK {
 		t.Fatalf("GET Cinder's wings as the hazard analyst before she leaves: status %d, want 200: %s", status, body)
 	}
 	if got := hazards.domains(ctx); !slices.Contains(got, cinder) {
@@ -82,11 +82,11 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 	}
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
-	strangerStatus, strangerBody := cadet.do(ctx, http.MethodGet, sectorPath(cinder, "wings"), nil)
+	strangerStatus, strangerBody := cadet.Do(ctx, http.MethodGet, sectorPath(cinder, "wings"), nil)
 	if strangerStatus == http.StatusOK {
 		t.Fatalf("GET Cinder's wings as the cadet, who holds nothing there: status 200, want a refusal: %s", strangerBody)
 	}
-	if status, body := hazards.do(ctx, http.MethodGet, sectorPath(cinder, "wings"), nil); status != strangerStatus || !bytes.Equal(body, strangerBody) {
+	if status, body := hazards.Do(ctx, http.MethodGet, sectorPath(cinder, "wings"), nil); status != strangerStatus || !bytes.Equal(body, strangerBody) {
 		t.Errorf("GET Cinder's wings as the hazard analyst after she left: status %d %s, want a stranger's answer, %d %s", status, body, strangerStatus, strangerBody)
 	}
 	if got := hazards.domains(ctx); slices.Contains(got, cinder) || !slices.Contains(got, anvil) {
@@ -95,7 +95,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 	if got := hazards.session(ctx)["authenticated"]; got != true {
 		t.Errorf("the hazard analyst's session after she left Cinder: authenticated = %v, want true", got)
 	}
-	if status, body := hazards.do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
+	if status, body := hazards.Do(ctx, http.MethodGet, sectorPath(anvil, "wings"), nil); status != http.StatusOK {
 		t.Errorf("GET Anvil's wings as the hazard analyst after she left Cinder: status %d, want 200: %s", status, body)
 	}
 	if got, want := ownTenantsAnswer(ctx, t, hazards, routes.List), `{"tenants":[`+anvilCrew+`]}`; got != want {
@@ -124,7 +124,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 	hq.signIn(ctx, "governor")
 	const loner = "loner"
 	lonerID := seedSignInAccount(ctx, t, s, loner)
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+lonerID.String()+`","role":"SectorCrew","domain":"`+anvil+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+lonerID.String()+`","role":"SectorCrew","domain":"`+anvil+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	if _, err := s.db.Apply(ctx, []*spanner.Mutation{spanner.InsertMap("CrewSessionIdentities", map[string]any{
 		"Id": newID(t), "UserId": lonerID.String(), "Method": "google", "Connection": "example", "Subject": "loner-subject",
@@ -163,7 +163,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 func ownTenantsAnswer(ctx context.Context, t *testing.T, b *browser, list string) string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, list, nil)
+	status, body := b.Do(ctx, http.MethodGet, list, nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return strings.TrimSpace(string(body))
@@ -178,7 +178,7 @@ func leaveTenant(ctx context.Context, t *testing.T, b *browser, leave, sector st
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body := b.do(ctx, http.MethodPost, leave, request)
+	status, body := b.Do(ctx, http.MethodPost, leave, request)
 	assertStatus(t, status, want, body)
 
 	return strings.TrimSpace(string(body))

@@ -15,6 +15,7 @@ import (
 	cloudspanner "cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 	"google.golang.org/api/iterator"
 )
 
@@ -64,7 +65,7 @@ func TestSecondFactorSetting(t *testing.T) {
 		hq := settingCase(ctx, t, s)
 
 		held := primedBrowser(ctx, t, s)
-		if status, body := held.login(ctx, "cadet", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := held.PasswordLogin(ctx, "cadet", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the cadet's password sign-in while the second factor is required: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 
@@ -76,7 +77,7 @@ func TestSecondFactorSetting(t *testing.T) {
 		runSettingMethod(ctx, t, hq, stopRequiringCrewFactorRoute, `{}`)
 
 		free := primedBrowser(ctx, t, s)
-		if status, body := free.login(ctx, "cadet", personaPassword); status != http.StatusOK || heldForFactor(t, body) {
+		if status, body := free.PasswordLogin(ctx, "cadet", personaPassword); status != http.StatusOK || sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the cadet's password sign-in once the second factor is not required: status %d: %s, want 200 with no code asked", status, body)
 		}
 		if sess := free.session(ctx); sess["authenticated"] != true || sess["username"] != "cadet" {
@@ -88,7 +89,7 @@ func TestSecondFactorSetting(t *testing.T) {
 
 		runSettingMethod(ctx, t, hq, requireCrewFactorRoute, `{}`)
 		again := primedBrowser(ctx, t, s)
-		if status, body := again.login(ctx, "cadet", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := again.PasswordLogin(ctx, "cadet", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the cadet's password sign-in once the second factor is required again: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 	})
@@ -100,14 +101,14 @@ func TestSecondFactorSetting(t *testing.T) {
 		s := newServed(ctx, t)
 		hq := settingCase(ctx, t, s)
 		atBastion := jsonBody(t, map[string]any{"userId": crewUserID(ctx, t, hq, "rigger").String(), "role": "SectorMarshal", "domain": bastion})
-		if status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atBastion); status != http.StatusNoContent {
+		if status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), atBastion); status != http.StatusNoContent {
 			t.Fatalf("giving the rigger the marshal's role at Bastion: status %d: %s", status, body)
 		}
 		runSettingMethod(ctx, t, hq, stopRequiringCrewFactorRoute, `{}`)
 
 		for _, user := range []string{"governor", "rigger"} {
 			b := primedBrowser(ctx, t, s)
-			if status, body := b.login(ctx, user, personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+			if status, body := b.PasswordLogin(ctx, user, personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 				t.Errorf("the %s's password sign-in once the second factor is not required: status %d: %s, want 200 holding the sign-in for the code", user, status, body)
 			}
 		}
@@ -156,7 +157,7 @@ func TestSecondFactorSetting(t *testing.T) {
 			{requireCrewFactorRoute, `{}`},
 			{crewRememberedBrowsersRoute, `{"length":"7 days"}`},
 		} {
-			if status, body := cadet.do(ctx, http.MethodPost, call.route, []byte(call.body)); status != http.StatusForbidden {
+			if status, body := cadet.Do(ctx, http.MethodPost, call.route, []byte(call.body)); status != http.StatusForbidden {
 				t.Errorf("POST %s as the cadet: status %d, want 403: %s", call.route, status, body)
 			}
 		}
@@ -177,42 +178,40 @@ func TestSecondFactorSetting(t *testing.T) {
 		remembering := func(b *browser) {
 			t.Helper()
 
-			s.codeMu.Lock()
-			defer s.codeMu.Unlock()
-			b.secondFactorLocked(ctx, "pilot", true)
+			b.SecondFactor(ctx, "pilot", true)
 		}
 
 		runSettingMethod(ctx, t, hq, crewRememberedBrowsersRoute, `{"length":"Not remembered"}`)
 		forgotten := primedBrowser(ctx, t, s)
-		if status, body := forgotten.login(ctx, "pilot", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := forgotten.PasswordLogin(ctx, "pilot", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the pilot's password sign-in: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 		if rememberOffered(ctx, t, forgotten) {
 			t.Errorf("the code's step while browsers are not remembered offers to remember the browser, want no offer")
 		}
 		remembering(forgotten)
-		if cookie := forgotten.trustedCookie(); cookie != nil {
+		if cookie := forgotten.TrustedDevice(); cookie != nil {
 			t.Errorf("the browser holds the remembering cookie %q after a code verified asking to be remembered while browsers are not remembered, want none", cookie.Name)
 		}
 		forgotten.logout(ctx)
-		if status, body := forgotten.login(ctx, "pilot", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := forgotten.PasswordLogin(ctx, "pilot", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the same browser's next sign-in while browsers are not remembered: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 
 		runSettingMethod(ctx, t, hq, crewRememberedBrowsersRoute, `{"length":"7 days"}`)
 		kept := primedBrowser(ctx, t, s)
-		if status, body := kept.login(ctx, "pilot", personaPassword); status != http.StatusOK || !heldForFactor(t, body) {
+		if status, body := kept.PasswordLogin(ctx, "pilot", personaPassword); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the pilot's password sign-in from another browser: status %d: %s, want 200 holding the sign-in for the code", status, body)
 		}
 		if !rememberOffered(ctx, t, kept) {
 			t.Errorf("the code's step while a browser is remembered for 7 days offers no remembering, want the offer")
 		}
 		remembering(kept)
-		if kept.trustedCookie() == nil {
+		if kept.TrustedDevice() == nil {
 			t.Fatal("the browser holds no remembering cookie after a code verified asking to be remembered for 7 days, want one")
 		}
 		kept.logout(ctx)
-		if status, body := kept.login(ctx, "pilot", personaPassword); status != http.StatusOK || heldForFactor(t, body) {
+		if status, body := kept.PasswordLogin(ctx, "pilot", personaPassword); status != http.StatusOK || sessiontest.HeldForFactor(t, body) {
 			t.Fatalf("the remembered browser's next sign-in: status %d: %s, want 200 with no code asked", status, body)
 		}
 		if got, want := authEvents(ctx, t, s, "pilot"), []string{string(sessioninfo.MethodPassword), string(sessioninfo.MethodTrustedDevice)}; !slices.Equal(got, want) {
@@ -237,7 +236,7 @@ func settingCase(ctx context.Context, t *testing.T, s *served) *browser {
 			{requireCrewFactorRoute, `{}`},
 			{crewRememberedBrowsersRoute, `{"length":"30 days"}`},
 		} {
-			if status, body := hq.do(ctx, http.MethodPost, call.route, []byte(call.body)); status != http.StatusNoContent {
+			if status, body := hq.Do(ctx, http.MethodPost, call.route, []byte(call.body)); status != http.StatusNoContent {
 				t.Errorf("putting the setting back, POST %s: status %d: %s", call.route, status, body)
 			}
 		}
@@ -251,7 +250,7 @@ func settingCase(ctx context.Context, t *testing.T, s *served) *browser {
 func runSettingMethod(ctx context.Context, t *testing.T, b *browser, route, body string) {
 	t.Helper()
 
-	if status, answer := b.do(ctx, http.MethodPost, route, []byte(body)); status != http.StatusNoContent {
+	if status, answer := b.Do(ctx, http.MethodPost, route, []byte(body)); status != http.StatusNoContent {
 		t.Fatalf("POST %s: status %d: %s", route, status, answer)
 	}
 }
@@ -261,7 +260,7 @@ func runSettingMethod(ctx context.Context, t *testing.T, b *browser, route, body
 func rememberOffered(ctx context.Context, t *testing.T, b *browser) bool {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, b.prefix+"/user/pending", nil)
+	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user/pending", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s/user/pending: status %d: %s", b.prefix, status, body)
 	}
