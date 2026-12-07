@@ -133,7 +133,7 @@ func TestPersonaCast(t *testing.T) {
 		"Gave the crew auth's persona warden the role CrewCommon\n"+
 		"Gave the crew auth's persona warden the role ClientBrowser\n"+
 		"Gave the crew auth's persona warden the role BriefingClerk\n"+
-		"Gave the crew auth's persona warden the role SectorMarshal in every sector\n"; got != want {
+		"Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n"; got != want {
 		t.Errorf("SeedCast() said\n%swant\n%s", got, want)
 	}
 	for _, tt := range []struct {
@@ -215,7 +215,7 @@ func TestPersonaCast(t *testing.T) {
 	if names := roleNames(held); len(names) != 1 || names[0] != "Cadet" {
 		t.Errorf("the rookie's account holds %v after the seed ran over it, want Cadet: the entry names it", names)
 	}
-	if got, want := said.String(), "Gave the crew auth's persona rookie the role Cadet in every sector\n"; got != want {
+	if got, want := said.String(), "Gave the crew auth's persona rookie the role Cadet in every tenant domain\n"; got != want {
 		t.Errorf("SeedCast() over a persona that lacks its role said %q, want %q", got, want)
 	}
 
@@ -251,7 +251,7 @@ func TestPersonaCast(t *testing.T) {
 	if names, want := slices.Sorted(slices.Values(roleNames(held))), []string{"BriefingClerk", "ClientBrowser", "CrewCommon", "SectorMarshal"}; !slices.Equal(names, want) {
 		t.Errorf("the renamed warden's account holds %v after the seed ran over it, want %v: the account is the persona's under any name", names, want)
 	}
-	if got, want := said.String(), "Gave the crew auth's persona warden the role SectorMarshal in every sector\n"; got != want {
+	if got, want := said.String(), "Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n"; got != want {
 		t.Errorf("SeedCast() over a renamed persona said %q, want %q", got, want)
 	}
 }
@@ -317,7 +317,7 @@ func TestPersonaCast_changed(t *testing.T) {
 	if created != 0 {
 		t.Errorf("the run over a cast that names more roles created %d logins, want none: the lookout's exists", created)
 	}
-	if want := "Gave the crew auth's persona lookout the role BulletinOfficer\nGave the crew auth's persona lookout the role Cadet in every sector\n"; said != want {
+	if want := "Gave the crew auth's persona lookout the role BulletinOfficer\nGave the crew auth's persona lookout the role Cadet in every tenant domain\n"; said != want {
 		t.Errorf("the run over a cast that names more roles said\n%swant\n%s", said, want)
 	}
 	if got, want := holds(lookout), "BulletinOfficer,Cadet,CrewCommon"; got != want {
@@ -359,7 +359,7 @@ func TestPersonaCast_changed(t *testing.T) {
 		t.Fatalf("AssignUserRole(lookout, Cadet, a period that has ended) error = %v", err)
 	}
 	created, said = seed(entry("CrewCommon", "Cadet"))
-	if want := "Gave the crew auth's persona lookout the role Cadet in every sector\n"; created != 0 || said != want {
+	if want := "Gave the crew auth's persona lookout the role Cadet in every tenant domain\n"; created != 0 || said != want {
 		t.Errorf("the run over a role whose period has ended created %d logins and said %q, want none and %q", created, said, want)
 	}
 	if got := personaRoleEnd(t, s, lookout, "Cadet"); !got.IsZero() {
