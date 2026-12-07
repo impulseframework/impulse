@@ -4,6 +4,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"strings"
+
+	"github.com/go-playground/errors/v5"
 )
 
 // localStructOf reads, in the body of the top-level function, the first short declaration
@@ -150,4 +153,146 @@ func identOrSelector(text string) bool {
 			return false
 		}
 	}
+}
+
+// methodRange finds a method of the type (a pointer or a value receiver) by its declaration:
+// the byte range from its doc comment, where it has one, to its end. It answers false where
+// the file does not parse or declares no such method.
+func methodRange(rel string, src []byte, recvType, name string) (start, end int, ok bool) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, d := range file.Decls {
+		fd, isFunc := d.(*ast.FuncDecl)
+		if !isFunc || fd.Name.Name != name || receiverType(fd) != recvType {
+			continue
+		}
+		from := fd.Pos()
+		if fd.Doc != nil {
+			from = fd.Doc.Pos()
+		}
+
+		return fset.Position(from).Offset, fset.Position(fd.End()).Offset, true
+	}
+
+	return 0, 0, false
+}
+
+// ifStatementRange finds, among the top-level statements of the function's own block, the
+// if statement whose source text is the text (blanks before and after it aside), and answers
+// its byte range.
+func ifStatementRange(rel string, src []byte, function, text string) (start, end int, ok bool, err error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, 0, false, errors.Wrap(err, "parser.ParseFile()")
+	}
+	want := strings.TrimSpace(text)
+	for _, d := range file.Decls {
+		fd, isFunc := d.(*ast.FuncDecl)
+		if !isFunc || fd.Recv != nil || fd.Name.Name != function || fd.Body == nil {
+			continue
+		}
+		for _, stmt := range fd.Body.List {
+			if _, isIf := stmt.(*ast.IfStmt); !isIf {
+				continue
+			}
+			from, to := fset.Position(stmt.Pos()).Offset, fset.Position(stmt.End()).Offset
+			if string(src[from:to]) == want {
+				return from, to, true, nil
+			}
+		}
+	}
+
+	return 0, 0, false, nil
+}
+
+// sessionPermissions is the return statement of a function of the file that answers a
+// session's permissions from the App's one engine, as the base's UserPermissions does:
+// return <x>.SessionPermissions(<request>.Context(), <receiver>.<engine>.ForUser,
+// <x>.<y>.ForRole, ...). It answers the statement, its request and receiver, and the
+// arguments to replace, nil where the file has none.
+type sessionPermissions struct {
+	ret               *ast.ReturnStmt
+	request, receiver string
+	forUser, forRole  ast.Expr
+}
+
+// findSessionPermissions reads the file for the return statement sessionPermissions names,
+// whose engine is the App's field engine; it also reports whether the file calls a method
+// named engine.
+func findSessionPermissions(file *ast.File, engine string) (found *sessionPermissions, callsEngine bool) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "engine" {
+				callsEngine = true
+			}
+		case *ast.ReturnStmt:
+			if found == nil {
+				found = sessionPermissionsOf(n, engine)
+			}
+		}
+
+		return true
+	})
+
+	return found, callsEngine
+}
+
+// sessionPermissionsOf reads one return statement as sessionPermissions names it, nil where
+// it is not one.
+func sessionPermissionsOf(ret *ast.ReturnStmt, engine string) *sessionPermissions {
+	if len(ret.Results) == 0 {
+		return nil
+	}
+	call, ok := ret.Results[0].(*ast.CallExpr)
+	if !ok || len(call.Args) < 3 {
+		return nil
+	}
+	if sel, ok := call.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != "SessionPermissions" {
+		return nil
+	}
+	ctx, ok := call.Args[0].(*ast.CallExpr)
+	if !ok || len(ctx.Args) != 0 {
+		return nil
+	}
+	ctxSel, ok := ctx.Fun.(*ast.SelectorExpr)
+	if !ok || ctxSel.Sel.Name != "Context" {
+		return nil
+	}
+	request, ok := ctxSel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	receiver, field := fieldSelector(call.Args[1], "ForUser")
+	if receiver == "" || field != engine {
+		return nil
+	}
+	if x, _ := fieldSelector(call.Args[2], "ForRole"); x == "" {
+		return nil
+	}
+
+	return &sessionPermissions{ret: ret, request: request.Name, receiver: receiver, forUser: call.Args[1], forRole: call.Args[2]}
+}
+
+// fieldSelector reads <x>.<field>.<last> and answers x and field, "" where the expression is
+// not one.
+func fieldSelector(expr ast.Expr, last string) (x, field string) {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != last {
+		return "", ""
+	}
+	inner, ok := sel.X.(*ast.SelectorExpr)
+	if !ok {
+		return "", ""
+	}
+	id, ok := inner.X.(*ast.Ident)
+	if !ok {
+		return "", ""
+	}
+
+	return id.Name, inner.Sel.Name
 }

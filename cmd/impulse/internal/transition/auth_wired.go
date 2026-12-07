@@ -21,10 +21,6 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
-// defaultEngineRE finds the statement of the base's UserPermissions that answers a
-// session's permissions from the App's one engine.
-var defaultEngineRE = regexp.MustCompile(`(?m)^\treturn (\w+\.SessionPermissions\((\w+)\.Context\(\), )(\w+)\.(\w+)\.ForUser, \w+\.\w+\.ForRole, `)
-
 // authWiring is the Go side of an application that an added auth is wired into: what the
 // regenerated router and the generated contract ask of the App once an outlet names the
 // auth, written where the application is the base's still.
@@ -266,16 +262,29 @@ func (w *authWiring) answerPermissions(e *sourceEdit, methods []string, engine s
 	if engine == "" && !slices.Contains(methods, "engine") {
 		return nil
 	}
-	m := defaultEngineRE.FindSubmatch(e.src)
-	if len(m) != 5 || string(m[4]) != engine {
-		if !bytes.Contains(e.src, []byte(".engine(")) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, e.rel, e.src, parser.SkipObjectResolution)
+	var found *sessionPermissions
+	callsEngine := false
+	if err == nil {
+		found, callsEngine = findSessionPermissions(file, engine)
+	}
+	if found == nil {
+		if !callsEngine {
 			e.skipped = append(e.skipped, fmt.Sprintf("%s: no UserPermissions answers a session's permissions from the App's one engine as the base's does, so a request of the %s auth may be asked of the default auth's engine, which the library refuses; answer from the engine of the auth the request came through (engine(ctx), over resource.BoundAuth)", e.rel, w.au.Name))
 		}
 
 		return nil
 	}
-	receiver, request := string(m[3]), string(m[2])
-	out := defaultEngineRE.ReplaceAll(e.src, []byte("\tengine := "+receiver+".engine("+request+".Context())\n\n\treturn ${1}engine.ForUser, engine.ForRole, "))
+	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	at := off(found.ret.Pos())
+	indent := string(e.src[bytes.LastIndexByte(e.src[:at], '\n')+1 : at])
+	out := slices.Concat(
+		e.src[:at], []byte("engine := "+found.receiver+".engine("+found.request+".Context())\n\n"+indent),
+		e.src[at:off(found.forUser.Pos())], []byte("engine.ForUser"),
+		e.src[off(found.forUser.End()):off(found.forRole.Pos())], []byte("engine.ForRole"),
+		e.src[off(found.forRole.End()):],
+	)
 
 	return e.gain(out, nil, "UserPermissions answers from the engine of the auth the request came through", "")
 }
@@ -349,13 +358,14 @@ func (w *authWiring) serveOutlet(a *app.App, choice *OutletChoice, dir, previous
 	}
 	router, _ := routerQualifier(a, choice.Site.Generator, dir)
 	before := sessionAccessor(o.pascal(), o.Name, path.Base(choice.Outlet.Auth.ImportPath), previous, router)
-	if !bytes.Contains(data, []byte(before)) {
+	start, end, found := methodRange(file, data, appType, o.pascal())
+	if !found || string(data[start:end]) != strings.TrimSpace(before) {
 		ch.skipf("%s: %s() is not as impulse add outlet writes it, so %s", file, o.pascal(), left)
 
 		return nil
 	}
 	after := sessionAccessor(o.pascal(), o.Name, name, name+"Handlers", router)
-	if err := os.WriteFile(a.Abs(file), bytes.Replace(data, []byte(before), []byte(after), 1), mode); err != nil {
+	if err := os.WriteFile(a.Abs(file), slices.Concat(data[:start], []byte(strings.TrimSpace(after)), data[end:]), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: %s() returns the %s auth's session handlers, so the people of the %s auth sign in at the %s outlet and nobody else's session opens there", file, o.pascal(), name, name, w.au.Outlet)
@@ -389,6 +399,8 @@ func soleAuth(choice *OutletChoice) bool {
 type soleApp struct {
 	cfg, variable, engine string
 	statement             string
+	// start and end are the statement's byte range in New.
+	start, end int
 }
 
 // repoint points the App of a site whose program declares one auth (soleAuth) at the
@@ -421,10 +433,9 @@ func (w *authWiring) repoint(a *app.App, choice *OutletChoice, e *sourceEdit, mo
 
 		return nil
 	}
-	// The statement first, as readSoleApp found it.
-	at := bytes.Index(e.src, []byte(found.statement))
+	// The statement first, where readSoleApp found it.
 	statement := fmt.Sprintf("\tif auth := %[1]s.%[2]s(); auth != nil {\n\t\t%[3]s.Handlers = auth.Handlers()\n\t\t// The site's requests are answered from the %[4]s auth's own engine, whichever engine\n\t\t// the configuration's Access() is.\n\t\t%[3]s.%[5]s = auth.Access()\n\t}\n", found.cfg, pascal, found.variable, name, found.engine)
-	e.src = slices.Concat(e.src[:at], []byte(statement), e.src[at+len(found.statement):])
+	e.src = slices.Concat(e.src[:found.start], []byte(strings.TrimSpace(statement)), e.src[found.end:])
 	if err := e.apply(withoutInterfaceMethod(e.rel, e.src, configurerType, previousPascal)); err != nil {
 		return err
 	}
@@ -497,7 +508,8 @@ func readSoleApp(e *sourceEdit, previousPath, previous, previousPascal string) (
 		return soleApp{}, unread, nil
 	}
 	found.statement = fmt.Sprintf("\tif auth := %s.%s(); auth != nil {\n\t\t%s.Handlers = auth.Handlers()\n\t}\n", found.cfg, previousPascal, found.variable)
-	holds, err := funcHolds(e.rel, e.src, appConstructor, found.statement)
+	var holds bool
+	found.start, found.end, holds, err = ifStatementRange(e.rel, e.src, appConstructor, found.statement)
 	if err != nil {
 		return soleApp{}, "", err
 	}
@@ -553,26 +565,6 @@ func interfaceNamed(f *ast.File, typeName string) *ast.InterfaceType {
 	})
 
 	return found
-}
-
-// funcHolds reports a function (not a method) whose body holds the text.
-func funcHolds(rel string, src []byte, funcName, text string) (bool, error) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
-	if err != nil {
-		return false, errors.Wrap(err, "parser.ParseFile()")
-	}
-	for _, d := range f.Decls {
-		fd, ok := d.(*ast.FuncDecl)
-		if !ok || fd.Recv != nil || fd.Name.Name != funcName || fd.Body == nil {
-			continue
-		}
-		body := src[fset.Position(fd.Body.Lbrace).Offset:fset.Position(fd.Body.Rbrace).Offset]
-
-		return bytes.Contains(body, []byte(text)), nil
-	}
-
-	return false, nil
 }
 
 // withoutInterfaceMethod takes the method, with the comment lines directly above it, out
@@ -697,15 +689,20 @@ func (w *authWiring) answerOnData(a *app.App, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Contains(data, []byte(") "+pascal+"Identity() ")) {
+	declared, err := app.MethodNames(file, data, dataConfigType)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(declared, pascal+"Identity") {
 		return nil
 	}
 	accessor := fmt.Sprintf("\n// %[1]sIdentity returns the %[2]s auth's identity client, which the auth built when it\n// opened: what the generated methods that manage the auth's people run over.\nfunc (c *DataConfiguration) %[1]sIdentity() *%[2]sidentity.Client {\n\treturn c.%[2]s.Identity()\n}\n", pascal, name)
-	text, beside := string(data), fmt.Sprintf("func (c *DataConfiguration) %s() *%s.Auth {\n\treturn c.%s\n}\n", pascal, name, name)
-	if at := strings.Index(text, beside); at >= 0 {
-		text = text[:at+len(beside)] + accessor + text[at+len(beside):]
-	} else {
-		text = strings.TrimRight(text, "\n") + "\n" + accessor
+	text := strings.TrimRight(string(data), "\n") + "\n" + accessor
+	if _, end, beside := methodRange(file, data, dataConfigType, pascal); beside {
+		if end < len(data) && data[end] == '\n' {
+			end++
+		}
+		text = string(data[:end]) + accessor + string(data[end:])
 	}
 	out, err := app.AddImport(file, []byte(text), w.identityPath)
 	if err != nil {
