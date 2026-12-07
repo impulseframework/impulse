@@ -522,26 +522,48 @@ func (h *Handlers) PasswordResetComplete() http.HandlerFunc {
 	return h.PasswordReset().Complete()
 }
 
-// GoogleLogin sends the browser to the fleet's Google directory.
+// GoogleLogin sends the browser to the fleet's Google directory. Nil where the method is
+// not registered: the generated router mounts the route and tells the login page of the
+// method only where it is.
 func (h *Handlers) GoogleLogin() http.HandlerFunc {
+	if h.google == nil {
+		return nil
+	}
+
 	return h.google.Login()
 }
 
 // GoogleCallback receives the browser back from the directory, provisions or finds the
-// person, reconciles their roles and starts the session.
+// person, reconciles their roles and starts the session. Nil where the method is not
+// registered.
 func (h *Handlers) GoogleCallback() http.HandlerFunc {
+	if h.google == nil {
+		return nil
+	}
+
 	return h.google.Callback()
 }
 
 // SignUpLogin sends the browser to Google to sign up with any Google account: the
-// crew's third way in, for a person the manifest and the directory do not know.
+// crew's third way in, for a person the manifest and the directory do not know. Nil
+// where the method is not registered: the generated router mounts the route and tells
+// the login page of the method only where it is.
 func (h *Handlers) SignUpLogin() http.HandlerFunc {
+	if h.signUp == nil {
+		return nil
+	}
+
 	return h.signUp.Login()
 }
 
 // SignUpCallback receives the browser back from Google, makes a crew login of a person
-// it has never seen (open sign-up) holding no role, and starts the session.
+// it has never seen (open sign-up) holding no role, and starts the session. Nil where
+// the method is not registered.
 func (h *Handlers) SignUpCallback() http.HandlerFunc {
+	if h.signUp == nil {
+		return nil
+	}
+
 	return h.signUp.Callback()
 }
 
@@ -788,30 +810,14 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// does. The router mounts the sign-up routes whatever was chosen, and they answer
 	// 404 while the method is invite only.
 	password := session.PasswordSignIn(crewSession)
-	googleMethod := google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.Directory.RedirectURL,
-		Workspaces:   settings.Directory.Workspace(),
-		RoleSync:     google.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
-	})
-	// The sign-up registration, under SignUpRegistration: any Google account
-	// (google.AnyGoogleAccount), which is how wide the method is, and the application as
-	// the authority for roles (google.DisableRoleSync: the sign-in neither reads nor
-	// writes roles). Once an administrator opens it to sign-up, a person the auth has
-	// never seen becomes a crew login under the verified email and holds nothing until
-	// they chart a sector of their own or an operator seats them; until then they are
-	// refused (not_invited). It shares the directory's client; only the callback is its
-	// own.
-	signUpMethod := google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.SignUpRedirectURL,
-		Workspaces:   google.AnyGoogleAccount(),
-		RoleSync:     google.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
-	})
+	// The two Google registrations share one client and are made only where the
+	// deployment gives it: an empty client ID leaves both unregistered, whatever the
+	// directory's other settings hold, so an environment with no client offers neither and
+	// nothing in the build differs.
+	var googleMethod, signUpMethod *google.Method
+	if settings.Directory.ClientID != "" {
+		googleMethod, signUpMethod = registerGoogle(crewSession, settings)
+	}
 
 	// The persona method, under PersonaRegistration, where the provider is configured
 	// (registerPersona): the sign-in of the test environments.
@@ -958,6 +964,39 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		handlers: &Handlers{Session: crewSession, store: sessionStore, password: password, google: googleMethod, signUp: signUpMethod, persona: personaMethod, droids: droids},
 		identity: identityClient,
 	}, nil
+}
+
+// registerGoogle registers the crew's two Google registrations on the Auth, which share
+// the directory's client: the directory's own under GoogleRegistration and the sign-up
+// registration under SignUpRegistration. New calls it only where the deployment gives
+// the directory a client.
+func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, signUpMethod *google.Method) {
+	googleMethod = google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
+		ClientID:     settings.Directory.ClientID,
+		ClientSecret: settings.Directory.ClientSecret,
+		RedirectURL:  settings.Directory.RedirectURL,
+		Workspaces:   settings.Directory.Workspace(),
+		RoleSync:     google.DisableRoleSync(),
+		LoginURL:     settings.LoginURL,
+	})
+	// The sign-up registration, under SignUpRegistration: any Google account
+	// (google.AnyGoogleAccount), which is how wide the method is, and the application as
+	// the authority for roles (google.DisableRoleSync: the sign-in neither reads nor
+	// writes roles). Once an administrator opens it to sign-up, a person the auth has
+	// never seen becomes a crew login under the verified email and holds nothing until
+	// they chart a sector of their own or an operator seats them; until then they are
+	// refused (not_invited). It shares the directory's client; only the callback is its
+	// own.
+	signUpMethod = google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
+		ClientID:     settings.Directory.ClientID,
+		ClientSecret: settings.Directory.ClientSecret,
+		RedirectURL:  settings.SignUpRedirectURL,
+		Workspaces:   google.AnyGoogleAccount(),
+		RoleSync:     google.DisableRoleSync(),
+		LoginURL:     settings.LoginURL,
+	})
+
+	return googleMethod, signUpMethod
 }
 
 // registerPersona registers the persona method on the Auth where the provider is

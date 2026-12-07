@@ -265,7 +265,7 @@ func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator s
 		Mail:           membersSent,
 		MailLoginURL:   "http://outlets.test/portal/login",
 		LoginURL:       "/portal/login",
-		Directory:      members.DirectorySettings{TenantID: directoryTenant, AdministeredTenants: directoryTenant, RedirectURL: "http://" + server.Listener.Addr().String() + portalAPI + "/user/directory/callback"},
+		Directory:      members.DirectorySettings{ClientID: "outlets-test", TenantID: directoryTenant, AdministeredTenants: directoryTenant, RedirectURL: "http://" + server.Listener.Addr().String() + portalAPI + "/user/directory/callback"},
 		// The declaration reader the sign-in rule reads with; the development seed
 		// makes the directory above north's.
 		TenantDeclarations: app.NewTenantDeclarationReader(),

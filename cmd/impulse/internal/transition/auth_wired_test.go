@@ -800,7 +800,7 @@ func TestAuth_Apply_slotHandoffOfASecondSite(t *testing.T) {
 	a := baseWithPortal(t)
 	ch := added(t, a, &Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"})
 
-	want := `cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot and its role groups' prefix at registration whether or not the directory is simulated, so set APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no partners auth; a harness that comes to open the auth gives its construction Workspace: partners.WorkspaceSettings{HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"}`
+	want := `cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot and its role groups' prefix whether or not the directory is simulated, so set APP_PARTNERS_WORKSPACE_CLIENT_ID=partners-dev, APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is. test/integration/harness_test.go serves another site and opens no partners auth; a harness that comes to open the auth gives its construction Workspace: partners.WorkspaceSettings{ClientID: "partners-dev", HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"}`
 	if got := slices.Index(ch.Skipped, want); got < 0 || slices.Contains(ch.Skipped[got+1:], want) {
 		t.Errorf("Skipped holds %q other than once; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
 	}
@@ -824,12 +824,411 @@ func TestMethod_Apply_slotHandoffOfASecondSite(t *testing.T) {
 	}
 	found := false
 	for _, line := range ch.Skipped {
-		found = found || strings.HasPrefix(line, "cmd/deployment/migrate/main_test.go: the workspace registration validates its organization slot at registration")
+		found = found || strings.HasPrefix(line, "cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated")
 		if strings.HasPrefix(line, "test/integration/harness_test.go and") {
 			t.Errorf("Skipped sends the reader to the served harness: %s", line)
 		}
 	}
 	if !found {
 		t.Errorf("Skipped names no setting for the migrate command's test; got:\n%s", strings.Join(ch.Skipped, "\n"))
+	}
+}
+
+// wantSiteAddressField is the field impulse add auth declares on the data level's
+// environment struct for a site's address, as the file holds it.
+func wantSiteAddressField(site string) string {
+	pascal := strings.ToUpper(site[:1]) + site[1:]
+
+	return "\n\n\t// PublicURL" + pascal + " is the " + site + " site's address as a browser reaches it, scheme and host\n" +
+		"\t// with no path, the same in every process: the links of an auth that the " + site + " site\n" +
+		"\t// signs in, and not every site, open the login page under it whichever process mails\n" +
+		"\t// them (PublicURL is the address of the site the process serves). The site's\n" +
+		"\t// development server in development; a deployment sets the site's served hostname,\n" +
+		"\t// which the stack derives.\n" +
+		"\tPublicURL" + pascal + " string `env:\"APP_PUBLIC_URL_" + strings.ToUpper(site) + ",required\"`\n"
+}
+
+// wantSiteAddressBlock is the block impulse add auth appends to the environment template
+// for a site's address, its last line the export.
+func wantSiteAddressBlock(site, export string) string {
+	variable := "APP_PUBLIC_URL_" + strings.ToUpper(site)
+
+	return "# " + variable + " is the " + site + " site's address as a browser reaches it, scheme and host with no\n" +
+		"# path, the same in every process: the links of an auth that the " + site + " site signs in,\n" +
+		"# and not every site, open the login page under it whichever process mails them\n" +
+		"# (APP_PUBLIC_URL is the address of the site the process serves). The site's dev server\n" +
+		"# here; a deployment sets the site's served hostname.\n" +
+		export + "\n"
+}
+
+// TestAuth_Apply_givesTheSecondSitesAuthItsSiteAddress holds an auth added to the second
+// site's outlet to that site's own address, and the auth the outlet declared before,
+// which only the first site signs in now, to the first site's: each MailLoginURL reads
+// the site's field, the data level declares both fields, the environment template sets
+// both variables to the sites' development servers, and the migrate command's test sets
+// both, so a link opens the site that signs the auth in whichever process mails it.
+func TestAuth_Apply_givesTheSecondSitesAuthItsSiteAddress(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	data := read(t, a, "pkg/config/data.go")
+	for fragment, want := range map[string]int{
+		`MailLoginURL:   env.PublicURLPortal + "/login",`:  1,
+		`MailLoginURL:   env.PublicURLConsole + "/login",`: 1,
+		`env.PublicURL + "`:             0,
+		wantSiteAddressField("console"): 1,
+		wantSiteAddressField("portal"):  1,
+	} {
+		if got := strings.Count(data, fragment); got != want {
+			t.Errorf("pkg/config/data.go holds %q %d times, want %d", fragment, got, want)
+		}
+	}
+	assertFormatted(t, a, "pkg/config/data.go")
+
+	env := read(t, a, ".envrc.template")
+	console := wantSiteAddressBlock("console", "export APP_PUBLIC_URL_CONSOLE=http://127.0.0.1:4300")
+	portal := wantSiteAddressBlock("portal", "export APP_PUBLIC_URL_PORTAL=http://127.0.0.1:4301")
+	if strings.Count(env, console) != 1 || strings.Count(env, portal) != 1 || strings.Index(env, console) > strings.Index(env, portal) {
+		t.Errorf(".envrc.template does not hold the console's block and then the portal's, each once:\n%s", env)
+	}
+
+	migrate := read(t, a, migrateTest)
+	if want := "\tt.Setenv(\"APP_PUBLIC_URL\", \"http://solo.test\")\n\tt.Setenv(\"APP_PUBLIC_URL_CONSOLE\", \"http://console.test\")\n\tt.Setenv(\"APP_PUBLIC_URL_PORTAL\", \"http://portal.test\")\n"; strings.Count(migrate, want) != 1 {
+		t.Errorf("%s does not set the two sites' addresses after APP_PUBLIC_URL:\n%s", migrateTest, migrate)
+	}
+
+	for _, want := range []string{
+		"pkg/config/data.go: the partners auth's MailLoginURL is the portal outlet's login page under the portal site's own address (APP_PUBLIC_URL_PORTAL, and /login), so every link the auth mails opens where its people sign in, whichever process mails it; its Mail is the application's one sender, as the staff auth's is",
+		"pkg/config/data.go: the staff auth's MailLoginURL takes the console site's own address (APP_PUBLIC_URL_CONSOLE) in place of the sending process's (APP_PUBLIC_URL): the console site alone signs the auth in now, so its links open that site whichever process mails them",
+		"pkg/config/data.go: dataConfig reads the console site's address from APP_PUBLIC_URL_CONSOLE (the field PublicURLConsole, required), the same in every process",
+		"pkg/config/data.go: dataConfig reads the portal site's address from APP_PUBLIC_URL_PORTAL (the field PublicURLPortal, required), the same in every process",
+		".envrc.template: APP_PUBLIC_URL_CONSOLE, the console site's address, set to the development server of its browser application (http://127.0.0.1:4300)",
+		".envrc.template: APP_PUBLIC_URL_PORTAL, the portal site's address, set to the development server of its browser application (http://127.0.0.1:4301)",
+		"cmd/deployment/migrate/main_test.go: the runs set APP_PUBLIC_URL_CONSOLE, which the data level now requires",
+		"cmd/deployment/migrate/main_test.go: the runs set APP_PUBLIC_URL_PORTAL, which the data level now requires",
+	} {
+		once(t, ch.Did, want)
+	}
+	for _, line := range ch.Skipped {
+		if strings.Contains(line, "MailLoginURL") {
+			t.Errorf("the change leaves an address to the author: %s", line)
+		}
+	}
+}
+
+// loginPagesOf runs the login-pages check over the application.
+func loginPagesOf(t *testing.T, a *app.App) check.Result {
+	t.Helper()
+
+	checks, err := check.Select([]string{"login-pages"})
+	if err != nil {
+		t.Fatalf("check.Select() error = %v", err)
+	}
+
+	return check.Run(t.Context(), &check.Env{App: a, Exec: &fakeExec{}, SkipGenerate: true}, checks)[0]
+}
+
+// TestAuth_Apply_passesLoginPagesOverSites holds the application of two sites impulse add
+// auth leaves to the login-pages check, which refuses it once the added auth's links take
+// the sending process's address again.
+func TestAuth_Apply_passesLoginPagesOverSites(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+	a = mustDiscover(t, a.Root)
+	if r := loginPagesOf(t, a); r.Status != check.Pass {
+		t.Errorf("login-pages = %v (%s), want a pass:\n%s", r.Status, r.Summary, strings.Join(r.Details, "\n"))
+	}
+
+	rewriteOnce(t, a, "pkg/config/data.go", `MailLoginURL:   env.PublicURLPortal + "/login",`, `MailLoginURL:   env.PublicURL + "/login",`)
+	r := loginPagesOf(t, mustDiscover(t, a.Root))
+	if r.Status != check.Fail || !strings.Contains(strings.Join(r.Details, "\n"), "the partners auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the portal site signs the auth in") {
+		t.Errorf("login-pages = %v (%s), want the partners auth's finding:\n%s", r.Status, r.Summary, strings.Join(r.Details, "\n"))
+	}
+}
+
+// TestAuth_Apply_givesTheFirstOfAnAuthsSites holds the auth the outlet declared before
+// that two of three sites still sign in to the first of them.
+func TestAuth_Apply_givesTheFirstOfAnAuthsSites(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Site.Apply() error = %v", err)
+	}
+	a = mustDiscover(t, a.Root)
+	ch := added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+
+	once(t, ch.Did, "pkg/config/data.go: the staff auth's MailLoginURL takes the console site's own address (APP_PUBLIC_URL_CONSOLE) in place of the sending process's (APP_PUBLIC_URL): the console and kiosk sites sign the auth in now, and not every site, so its links open the console site, the first of them, whichever process mails them")
+	if r := loginPagesOf(t, mustDiscover(t, a.Root)); r.Status != check.Pass {
+		t.Errorf("login-pages = %v (%s), want a pass:\n%s", r.Status, r.Summary, strings.Join(r.Details, "\n"))
+	}
+}
+
+// TestAuth_Apply_flatApplicationTakesNoSiteAddress holds a flat application to what the
+// command wrote before the sites had addresses of their own.
+func TestAuth_Apply_flatApplicationTakesNoSiteAddress(t *testing.T) {
+	t.Parallel()
+
+	a, ch := partnersOutlet(t)
+	for _, rel := range []string{"pkg/config/data.go", ".envrc.template", migrateTest} {
+		if text := read(t, a, rel); strings.Contains(text, "APP_PUBLIC_URL_") || strings.Contains(text, "PublicURLPartners") {
+			t.Errorf("%s names a site's address in a flat application", rel)
+		}
+	}
+	for _, line := range slices.Concat(ch.Did, ch.Skipped) {
+		if strings.Contains(line, "APP_PUBLIC_URL_") {
+			t.Errorf("the change names a site's address in a flat application: %s", line)
+		}
+	}
+}
+
+// TestAuth_Apply_leavesAnAddressItCannotRead holds the auth the outlet declared before to
+// its MailLoginURL where it is a whole literal address: left as it is, with a line that
+// says what to do, and no field declared on its account; the added auth, whose settings
+// are copied from another auth's, is given its site's address all the same.
+func TestAuth_Apply_leavesAnAddressItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	// Three sites, an admins auth on the kiosk: staff, on the console and the portal, takes
+	// the console's address, and admins, the first auth by name, is the one copied.
+	a := baseWithPortal(t)
+	if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Site.Apply() error = %v", err)
+	}
+	added(t, mustDiscover(t, a.Root), &Auth{Name: "admins", Outlet: "kiosk"})
+	rewriteOnce(t, a, "pkg/config/data.go", `MailLoginURL:   env.PublicURLConsole + "/login",`, `MailLoginURL:   "https://staff.example/login",`)
+	// The admins step declared the console's address on the staff auth's account. It is
+	// taken out again, so that anything the next step declares for the console shows.
+	rewriteOnce(t, a, "pkg/config/data.go", wantSiteAddressField("console"), "\n")
+	rewriteOnce(t, a, ".envrc.template", wantSiteAddressBlock("console", "export APP_PUBLIC_URL_CONSOLE=http://127.0.0.1:4300"), "")
+	rewriteOnce(t, a, migrateTest, "\tt.Setenv(\"APP_PUBLIC_URL_CONSOLE\", \"http://console.test\")\n", "")
+	before := strings.Count(read(t, a, "pkg/config/data.go"), "PublicURLConsole string")
+
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	data := read(t, a, "pkg/config/data.go")
+	if !strings.Contains(data, `MailLoginURL:   "https://staff.example/login",`) {
+		t.Errorf("the staff auth's MailLoginURL was rewritten:\n%s", data)
+	}
+	if !strings.Contains(data, `MailLoginURL:   env.PublicURLPortal + "/login",`) {
+		t.Errorf("the partners auth was not given the portal site's address")
+	}
+	if got := strings.Count(data, "PublicURLConsole string"); got != before {
+		t.Errorf("pkg/config/data.go declares PublicURLConsole %d times, want %d", got, before)
+	}
+	once(t, ch.Skipped, `pkg/config/data.go: the staff auth's MailLoginURL was not given the console site's address: its settings do not write the address as a field of the environment struct joined with the page's path (env.PublicURL + "/login"). Only the console site signs the auth in, so the links it mails must open a site that signs it in, whichever process mails them: declare PublicURLConsole (APP_PUBLIC_URL_CONSOLE, required) on the data level, set the variable in the environment template, and begin MailLoginURL with the field; impulse check holds it (login-pages)`)
+	for _, line := range ch.Did {
+		if strings.Contains(line, "APP_PUBLIC_URL_CONSOLE") {
+			t.Errorf("the change declares the console's address on the staff auth's account: %s", line)
+		}
+	}
+}
+
+// TestAuth_Apply_noEnvironmentStruct holds a data level whose DataConfiguration keeps no
+// environment struct: no address is given, and the line that says so leads what is left.
+func TestAuth_Apply_noEnvironmentStruct(t *testing.T) {
+	t.Parallel()
+
+	a := baseWithPortal(t)
+	rewriteOnce(t, a, "pkg/config/data.go", "\tenv *dataConfig\n", "")
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+	if got := strings.Count(read(t, a, "pkg/config/data.go"), `MailLoginURL:   env.PublicURL + "/login",`); got != 2 {
+		t.Errorf("pkg/config/data.go holds the sending process's address %d times, want twice (staff's and the copy)", got)
+	}
+	want := "pkg/config/data.go: the partners auth's MailLoginURL was not given the portal site's address: DataConfiguration keeps no environment struct (a field env *T) to declare the address on. Only the portal site signs the auth in, so the links it mails must open a site that signs it in, whichever process mails them: declare PublicURLPortal (APP_PUBLIC_URL_PORTAL, required) on the data level, set the variable in the environment template, and begin MailLoginURL with the field; impulse check holds it (login-pages)"
+	if len(ch.Skipped) == 0 || ch.Skipped[0] != want {
+		t.Errorf("Skipped = %q, want it led by %q", ch.Skipped, want)
+	}
+	once(t, ch.Skipped, "pkg/config/data.go: the staff auth's MailLoginURL was not given the console site's address: DataConfiguration keeps no environment struct (a field env *T) to declare the address on. Only the console site signs the auth in, so the links it mails must open a site that signs it in, whichever process mails them: declare PublicURLConsole (APP_PUBLIC_URL_CONSOLE, required) on the data level, set the variable in the environment template, and begin MailLoginURL with the field; impulse check holds it (login-pages)")
+	for _, line := range ch.Did {
+		if strings.Contains(line, "APP_PUBLIC_URL_") {
+			t.Errorf("the change declares a site's address with no struct to read it: %s", line)
+		}
+	}
+}
+
+// TestAuth_Apply_siteAddressWhereNothingHoldsIt holds the lines the command leaves where
+// the application has nothing to set a site's address in: a workspace that names no
+// development port, no environment template, a migrate test that sets no APP_PUBLIC_URL,
+// and no migrate test.
+func TestAuth_Apply_siteAddressWhereNothingHoldsIt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, a *app.App)
+		skipped []string
+		check   func(t *testing.T, a *app.App, ch *Change)
+	}{
+		{
+			name: "a workspace that names no development port",
+			prepare: func(t *testing.T, a *app.App) {
+				rewriteOnce(t, a, "apps/portal/web/angular.json", `"port": 4301,`, "")
+			},
+			skipped: []string{".envrc.template: APP_PUBLIC_URL_PORTAL is left unset: the portal site's browser workspace names no development port to read its address from; set it to the address the site's browser application is served on in development"},
+			check: func(t *testing.T, a *app.App, _ *Change) {
+				if env := read(t, a, ".envrc.template"); strings.Count(env, wantSiteAddressBlock("portal", "# export APP_PUBLIC_URL_PORTAL=")) != 1 {
+					t.Errorf(".envrc.template does not hold the portal's block with its export commented, once:\n%s", env)
+				}
+			},
+		},
+		{
+			name: "no environment template",
+			prepare: func(t *testing.T, a *app.App) {
+				if err := os.Remove(a.Abs(".envrc.template")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			skipped: []string{
+				"no environment template (.envrc.template, .env.template, .env.example) to set APP_PUBLIC_URL_CONSOLE in; development needs it set to the console site's address",
+				"no environment template (.envrc.template, .env.template, .env.example) to set APP_PUBLIC_URL_PORTAL in; development needs it set to the portal site's address",
+			},
+		},
+		{
+			name: "a migrate test that sets no APP_PUBLIC_URL",
+			prepare: func(t *testing.T, a *app.App) {
+				rewriteOnce(t, a, migrateTest, "\tt.Setenv(\"APP_PUBLIC_URL\", \"http://solo.test\")\n", "")
+			},
+			skipped: []string{
+				"cmd/deployment/migrate/main_test.go: sets no APP_PUBLIC_URL for its runs, so APP_PUBLIC_URL_CONSOLE was not set beside it; the data level now requires the variable, so set it where the test sets the environment the migrate command runs with",
+				"cmd/deployment/migrate/main_test.go: sets no APP_PUBLIC_URL for its runs, so APP_PUBLIC_URL_PORTAL was not set beside it; the data level now requires the variable, so set it where the test sets the environment the migrate command runs with",
+			},
+		},
+		{
+			name: "no migrate test",
+			prepare: func(t *testing.T, a *app.App) {
+				if err := os.Remove(a.Abs(migrateTest)); err != nil {
+					t.Fatal(err)
+				}
+			},
+			check: func(t *testing.T, _ *app.App, ch *Change) {
+				for _, line := range slices.Concat(ch.Did, ch.Skipped) {
+					if strings.Contains(line, "APP_PUBLIC_URL_") && strings.Contains(line, migrateTest) {
+						t.Errorf("the change speaks of a migrate test the application does not have: %s", line)
+					}
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := baseWithPortal(t)
+			tt.prepare(t, a)
+			ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+			for _, want := range tt.skipped {
+				once(t, ch.Skipped, want)
+			}
+			if !strings.Contains(read(t, a, "pkg/config/data.go"), `MailLoginURL:   env.PublicURLPortal + "/login",`) {
+				t.Errorf("the partners auth was not given the portal site's address")
+			}
+			if tt.check != nil {
+				tt.check(t, a, ch)
+			}
+		})
+	}
+}
+
+// TestAuth_Apply_declaresASiteAddressOnce holds the field, the block and the Setenv line
+// to one each: where the application declares the site's address already, under a name of
+// its own, the auth reads that field and nothing is added; and where the same site is
+// given to the added auth and to the auth the outlet declared before in one run.
+func TestAuth_Apply_declaresASiteAddressOnce(t *testing.T) {
+	t.Parallel()
+
+	t.Run("declared already", func(t *testing.T) {
+		t.Parallel()
+
+		a := baseWithPortal(t)
+		rewriteOnce(t, a, "pkg/config/data.go", "\tPublicURL string `env:\"APP_PUBLIC_URL,required\"`\n", "\tPublicURL string `env:\"APP_PUBLIC_URL,required\"`\n\n\t// PortalAddress is the portal site's address.\n\tPortalAddress string `env:\"APP_PUBLIC_URL_PORTAL,required\"`\n")
+		env := read(t, a, ".envrc.template")
+		if err := os.WriteFile(a.Abs(".envrc.template"), []byte(env+"export APP_PUBLIC_URL_PORTAL=http://127.0.0.1:4301\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rewriteOnce(t, a, migrateTest, "\tt.Setenv(\"APP_PUBLIC_URL\", \"http://solo.test\")\n", "\tt.Setenv(\"APP_PUBLIC_URL\", \"http://solo.test\")\n\tt.Setenv(\"APP_PUBLIC_URL_PORTAL\", \"http://portal.test\")\n")
+		ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+
+		data := read(t, a, "pkg/config/data.go")
+		if !strings.Contains(data, `MailLoginURL:   env.PortalAddress + "/login",`) || strings.Contains(data, "PublicURLPortal") {
+			t.Errorf("the partners auth does not read the declared field PortalAddress:\n%s", data)
+		}
+		for rel, fragment := range map[string]string{".envrc.template": "APP_PUBLIC_URL_PORTAL=", migrateTest: `"APP_PUBLIC_URL_PORTAL"`} {
+			if got := strings.Count(read(t, a, rel), fragment); got != 1 {
+				t.Errorf("%s holds %s %d times, want once", rel, fragment, got)
+			}
+		}
+		for _, line := range ch.Did {
+			if strings.Contains(line, "APP_PUBLIC_URL_PORTAL") && !strings.Contains(line, "the partners auth's MailLoginURL") {
+				t.Errorf("the change declares the portal's address again: %s", line)
+			}
+		}
+	})
+
+	t.Run("one site given twice in one run", func(t *testing.T) {
+		t.Parallel()
+
+		// Three sites, an admins auth on the kiosk, and a desk outlet of the console that
+		// serves a browser application under the staff auth: an auth added to the console's
+		// default outlet takes the console's address, and so does staff, which the desk
+		// outlet and the portal still sign in.
+		a := baseWithPortal(t)
+		if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		added(t, mustDiscover(t, a.Root), &Auth{Name: "admins", Outlet: "kiosk"})
+		rewriteOnce(t, a, "pkg/config/data.go", `MailLoginURL:   env.PublicURLConsole + "/login",`, `MailLoginURL:   env.PublicURL + "/login",`)
+		a = mustDiscover(t, a.Root)
+		rewriteOnce(t, a, a.Profile().Sites[0].Generator.File, "\t\tgeneration.GenerateHandlerTests(", "\t\tgeneration.WithRouterOutlet(\"desk\", \"desk/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/depot/pkg/auth/staff\", generation.PasswordMethod()),\n\t\t\tgeneration.WebApp(\"/desk\"),\n\t\t),\n\t\tgeneration.GenerateHandlerTests(")
+		ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "console"})
+
+		data := read(t, a, "pkg/config/data.go")
+		if got := strings.Count(data, "env.PublicURLConsole + \"/"); got != 2 {
+			t.Errorf("pkg/config/data.go reads the console's address in %d MailLoginURLs, want 2 (partners and staff)", got)
+		}
+		for rel, fragment := range map[string]string{"pkg/config/data.go": "PublicURLConsole string", ".envrc.template": "APP_PUBLIC_URL_CONSOLE=", migrateTest: `"APP_PUBLIC_URL_CONSOLE"`} {
+			if got := strings.Count(read(t, a, rel), fragment); got != 1 {
+				t.Errorf("%s holds %s %d times, want once", rel, fragment, got)
+			}
+		}
+		once(t, ch.Did, "pkg/config/data.go: the staff auth's MailLoginURL takes the console site's own address (APP_PUBLIC_URL_CONSOLE) in place of the sending process's (APP_PUBLIC_URL): the console and portal sites sign the auth in now, and not every site, so its links open the console site, the first of them, whichever process mails them")
+	})
+}
+
+// Test_withLoginPage: copied settings take the added auth's login page as the path their
+// MailLoginURL joins to an address. A MailLoginURL that quotes a whole address is the
+// application's own and is left as it is: the page alone would leave its links no host.
+func Test_withLoginPage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "a path joined to an address",
+			text: "\t\tMailLoginURL:   env.PublicURL + \"/login\",\n",
+			want: "\t\tMailLoginURL:   env.PublicURL + \"/portal/login\",\n",
+		},
+		{
+			name: "a whole address",
+			text: "\t\tMailLoginURL:   \"https://staff.example/login\",\n",
+			want: "\t\tMailLoginURL:   \"https://staff.example/login\",\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := withLoginPage(tt.text, "/portal/login"); got != tt.want {
+				t.Errorf("withLoginPage() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

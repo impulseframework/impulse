@@ -905,7 +905,7 @@ func Test_servedRouterData(t *testing.T) {
 			},
 		},
 		{
-			name: "an organization's identity provider is mounted as a directory is: its login and its callback, always",
+			name: "an organization's identity provider is optional: its login and its callback are mounted from the method's own list",
 			outlets: []*routerOutlet{
 				{name: "default", prefix: "api", servesSessions: true, auth: &outletAuth{importPath: "example.com/acme/beacon/pkg/auth/crew", methods: []AuthMethod{PasswordMethod(), OIDCMethod("company-sso")}}},
 			},
@@ -919,10 +919,17 @@ func Test_servedRouterData(t *testing.T) {
 				if provider.Kind != "oidc" || provider.Label != "Company Sso" || provider.Accessor != "CompanySso" || provider.LoginPath != "/api/user/company-sso/login" || strings.Join(provider.Handlers, ",") != "CompanySsoLogin,CompanySsoCallback" {
 					t.Errorf("provider method = %+v", provider)
 				}
-				if provider.Optional || len(provider.Routes) != 0 {
-					t.Errorf("provider method optional = %v with %d routes of its own, want a method the Auth always registers", provider.Optional, len(provider.Routes))
+				if !provider.Optional {
+					t.Errorf("provider method optional = false, want a method the Auth registers only where its client ID is set")
 				}
-				if want := "The company-sso registration's login and callback (oidc.Method)"; provider.Description != want {
+				routes := make([]string, 0, len(provider.Routes))
+				for _, route := range provider.Routes {
+					routes = append(routes, route.Method+" "+route.Path+" "+route.Handler+" optional="+strconv.FormatBool(route.Optional))
+				}
+				if got := strings.Join(routes, ","); got != "GET /api/user/company-sso/login CompanySsoLogin optional=true,GET /api/user/company-sso/callback CompanySsoCallback optional=true" {
+					t.Errorf("provider's own routes = %s", got)
+				}
+				if want := "The company-sso registration's login and callback (oidc.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty"; provider.Description != want {
 					t.Errorf("provider description = %q, want %q", provider.Description, want)
 				}
 				var open []string
@@ -931,11 +938,103 @@ func Test_servedRouterData(t *testing.T) {
 						open = append(open, route.Method+" "+route.Path+" "+route.Handler+" optional="+strconv.FormatBool(route.Optional))
 					}
 				}
-				if got := strings.Join(open, ","); got != "GET /api/user/company-sso/login CompanySsoLogin optional=false,GET /api/user/company-sso/callback CompanySsoCallback optional=false" {
-					t.Errorf("provider routes = %s", got)
+				if got := strings.Join(open, ","); got != "GET /api/user/company-sso/login CompanySsoLogin optional=true,GET /api/user/company-sso/callback CompanySsoCallback optional=true" {
+					t.Errorf("provider routes among the open routes = %s", got)
 				}
-				if listed := o.ListedMethods(); len(listed) != 2 || listed[1].Name != "company-sso" {
-					t.Errorf("listed = %+v, want both methods told to the login page", listed)
+				if opt := o.OptionalMethods(); len(opt) != 1 || opt[0].Name != "company-sso" {
+					t.Errorf("optional = %+v, want the provider alone", opt)
+				}
+			},
+		},
+		{
+			name: "a Microsoft method is optional: its login, its callback and its front-channel logout are mounted from the method's own list",
+			outlets: []*routerOutlet{
+				{name: "default", prefix: "api", servesSessions: true, auth: &outletAuth{importPath: "example.com/acme/beacon/pkg/auth/crew", methods: []AuthMethod{AzureMethod("azure")}}},
+			},
+			check: func(t *testing.T, data *servedRouterData) {
+				t.Helper()
+				o := data.Outlets[0]
+				if len(o.Methods) != 1 || !o.Methods[0].Optional {
+					t.Fatalf("methods = %+v, want the Microsoft method optional", o.Methods)
+				}
+				azure := o.Methods[0]
+				routes := make([]string, 0, len(azure.Routes))
+				for _, route := range azure.Routes {
+					routes = append(routes, route.Method+" "+route.Path+" "+route.Handler+" optional="+strconv.FormatBool(route.Optional))
+				}
+				if got := strings.Join(routes, ","); got != "GET /api/user/azure/login AzureLogin optional=true,GET /api/user/azure/callback AzureCallback optional=true,GET /api/user/azure/logout AzureFrontChannelLogout optional=true" {
+					t.Errorf("Microsoft method's own routes = %s", got)
+				}
+				if want := "The azure registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty"; azure.Description != want {
+					t.Errorf("Microsoft method description = %q, want %q", azure.Description, want)
+				}
+				optional := 0
+				for _, route := range o.OpenRoutes {
+					if route.Optional {
+						optional++
+					}
+				}
+				if optional != 3 {
+					t.Errorf("optional open routes = %d, want the Microsoft method's three among the open routes", optional)
+				}
+			},
+		},
+		{
+			name: "a Google method beside the password method is optional: its login and its callback are mounted from the method's own list",
+			outlets: []*routerOutlet{
+				{name: "default", prefix: "api", servesSessions: true, auth: &outletAuth{importPath: "example.com/acme/beacon/pkg/auth/crew", methods: []AuthMethod{PasswordMethod(), GoogleMethod("google")}}},
+			},
+			check: func(t *testing.T, data *servedRouterData) {
+				t.Helper()
+				o := data.Outlets[0]
+				if len(o.Methods) != 2 || o.Methods[0].Optional || !o.Methods[1].Optional {
+					t.Fatalf("methods = %+v, want the password method always registered and the Google method optional", o.Methods)
+				}
+				google := o.Methods[1]
+				routes := make([]string, 0, len(google.Routes))
+				for _, route := range google.Routes {
+					routes = append(routes, route.Method+" "+route.Path+" "+route.Handler+" optional="+strconv.FormatBool(route.Optional))
+				}
+				if got := strings.Join(routes, ","); got != "GET /api/user/google/login GoogleLogin optional=true,GET /api/user/google/callback GoogleCallback optional=true" {
+					t.Errorf("Google method's own routes = %s", got)
+				}
+				if want := "The google registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty"; google.Description != want {
+					t.Errorf("Google method description = %q, want %q", google.Description, want)
+				}
+				if len(o.Methods[0].Routes) != 0 {
+					t.Errorf("password method's own routes = %+v, want none", o.Methods[0].Routes)
+				}
+			},
+		},
+		{
+			name: "a WorkOS method is not optional: its login and its callback are among the open routes, always mounted",
+			outlets: []*routerOutlet{
+				{name: "default", prefix: "api", servesSessions: true, auth: &outletAuth{importPath: "example.com/acme/beacon/pkg/auth/crew", methods: []AuthMethod{PasswordMethod(), WorkOSMethod("sso")}}},
+			},
+			check: func(t *testing.T, data *servedRouterData) {
+				t.Helper()
+				o := data.Outlets[0]
+				if len(o.Methods) != 2 {
+					t.Fatalf("methods = %+v, want the password method and the WorkOS method", o.Methods)
+				}
+				sso := o.Methods[1]
+				if sso.Optional || len(sso.Routes) != 0 {
+					t.Errorf("WorkOS method optional = %v with %d routes of its own, want a method the Auth always registers", sso.Optional, len(sso.Routes))
+				}
+				if want := "The sso registration's login and callback (workos.Method)"; sso.Description != want {
+					t.Errorf("WorkOS method description = %q, want %q", sso.Description, want)
+				}
+				var open []string
+				for _, route := range o.OpenRoutes {
+					if strings.HasPrefix(route.Handler, "Sso") {
+						open = append(open, route.Method+" "+route.Path+" "+route.Handler+" optional="+strconv.FormatBool(route.Optional))
+					}
+				}
+				if got := strings.Join(open, ","); got != "GET /api/user/sso/login SsoLogin optional=false,GET /api/user/sso/callback SsoCallback optional=false" {
+					t.Errorf("WorkOS routes = %s", got)
+				}
+				if opt := o.OptionalMethods(); len(opt) != 0 {
+					t.Errorf("optional = %+v, want none", opt)
 				}
 			},
 		},
@@ -970,8 +1069,8 @@ func Test_servedRouterData(t *testing.T) {
 				if optional != 2 {
 					t.Errorf("optional open routes = %d, want the persona method's two among the open routes", optional)
 				}
-				if listed, opt := o.ListedMethods(), o.OptionalMethods(); len(listed) != 1 || listed[0].Name != "password" || len(opt) != 1 || opt[0].Name != "persona" {
-					t.Errorf("listed = %+v, optional = %+v", listed, opt)
+				if opt := o.OptionalMethods(); len(opt) != 1 || opt[0].Name != "persona" {
+					t.Errorf("optional = %+v", opt)
 				}
 			},
 		},
@@ -1094,8 +1193,13 @@ func Test_servedRouterTemplates(t *testing.T) {
 					"\t// A signed-in person's email address, added by mailing it a verification link (session.EmailHandlers.Add).\n\tEmailAdd() http.HandlerFunc\n" +
 					"\t// The address verified from the mailed link (session.EmailHandlers.Verify).\n\tEmailVerify() http.HandlerFunc\n" +
 					"\t// An address an administrator set for a person, confirmed from the link mailed to it (session.EmailHandlers.Confirm).\n\tEmailConfirm() http.HandlerFunc\n" +
-					"\t// The azure registration's login, callback and front-channel logout (azure.Method).\n\tAzureLogin() http.HandlerFunc\n\tAzureCallback() http.HandlerFunc\n\tAzureFrontChannelLogout() http.HandlerFunc\n}",
-				"\t\tbounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())\n\t\tguarded := bounded.With(h.ValidateXSRFToken)\n\t\tbounded.Get(\"/api/user/methods\", h.Methods(&session.MethodList{\n\t\t\tMethods: []session.AdvertisedMethod{\n\t\t\t\t{Name: \"azure\", Label: \"Microsoft\", Path: \"/api/user/azure/login\"},\n\t\t\t},\n\t\t\tPending: session.PendingRoutes{\n\t\t\t\tStatus: \"/api/user/pending\", Cancel: \"/api/user/pending/cancel\",\n\t\t\t\tSendCode: \"/api/user/pending/code\", VerifyCode: \"/api/user/pending/code/verify\", EnrollEmail: \"/api/user/pending/email\",\n\t\t\t},\n" +
+					"\t// The azure registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.\n\tAzureLogin() http.HandlerFunc\n\tAzureCallback() http.HandlerFunc\n\tAzureFrontChannelLogout() http.HandlerFunc\n}",
+				"\t\tbounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())\n\t\tguarded := bounded.With(h.ValidateXSRFToken)\n" +
+					"\t\t// A method the Auth registers only where the deployment configures it (azure): the\n\t\t// surface has its handlers there and nil elsewhere, so its routes are mounted and\n\t\t// the login page is told of it only where it is, in the order the outlet declares\n\t\t// its methods.\n" +
+					"\t\tmethods := make([]session.AdvertisedMethod, 0, 1)\n" +
+					"\t\tif login := h.AzureLogin(); login != nil {\n\t\t\tbounded.Get(\"/api/user/azure/login\", login)\n\t\t\tbounded.Get(\"/api/user/azure/callback\", h.AzureCallback())\n\t\t\tbounded.Get(\"/api/user/azure/logout\", h.AzureFrontChannelLogout())\n" +
+					"\t\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"azure\", Label: \"Microsoft\", Path: \"/api/user/azure/login\"})\n\t\t}\n" +
+					"\t\tbounded.Get(\"/api/user/methods\", h.Methods(&session.MethodList{\n\t\t\tMethods: methods,\n\t\t\tPending: session.PendingRoutes{\n\t\t\t\tStatus: \"/api/user/pending\", Cancel: \"/api/user/pending/cancel\",\n\t\t\t\tSendCode: \"/api/user/pending/code\", VerifyCode: \"/api/user/pending/code/verify\", EnrollEmail: \"/api/user/pending/email\",\n\t\t\t},\n" +
 					"\t\t\tForgetBrowser:  \"/api/user/browser/forget\",\n" +
 					"\t\t\tChangeName:     \"/api/user/name\",\n" +
 					"\t\t\tSignInMeans:    \"/api/user/sign-in-means\",\n" +
@@ -1114,7 +1218,6 @@ func Test_servedRouterTemplates(t *testing.T) {
 				"\tr.Use(tracer.NewHandler())\n\tr.Use(hooks.Outermost...)\n\tr.Use(logger.NewRequestLogger(h.LogExporter()))\n\tr.Use(h.SecurityHeaders)\n\tr.Use(httpio.WithParams)\n\t// The environment this server runs in, named on every answer (X-Environment) where the\n\t// application reports one: production reports none.\n\tr.Use(resource.NameEnvironment(h.ServerEnvironment()))\n",
 				"\tLogExporter() logger.Exporter\n",
 				"\tValidateXSRFToken(next http.Handler) http.Handler\n\t// EnforceReadOnlyMask refuses a write from a session that views as someone else\n\t// read-only (session.Auth.EnforceReadOnlyMask). The router mounts it itself in front\n\t// of the routes a signed-in person calls on their own account and of the outlet's\n\t// generated routes, so it holds wherever the application's hook registers those and\n\t// whether or not the hook mounts it.\n\tEnforceReadOnlyMask(next http.Handler) http.Handler\n",
-				"\t\tbounded.Get(\"/api/user/azure/logout\", h.AzureFrontChannelLogout())\n",
 				"\t\t\tr.Use(h.ValidateSession)\n\t\t\tr.Use(h.ValidateXSRFToken)\n\t\t\t// The version check: a browser application sends its release in X-Api-Version,\n\t\t\t// and every release up to the server's own is answered. An application outside that\n\t\t\t// range is refused with 412 naming the server's release, before its body is read;\n\t\t\t// a request without the header, the session routes above and below are answered at any release.\n\t\t\tr.Use(resource.CheckAPIVersion(resource.APIVersionCheck{\n\t\t\t\tServerVersion: serverVersion,\n\t\t\t\tExempt: []string{\n\t\t\t\t\t\"/api/user/invitation/accept\",\n\t\t\t\t\t\"/api/user/email\",\n\t\t\t\t\t\"/api/user/email/verify\",\n\t\t\t\t},\n\t\t\t}))\n\n" +
 					"\t\t\t// The session routes a signed-in person calls on their own account: the\n\t\t\t// acceptance of an invitation the browser carries, the address they add and\n\t\t\t// verify, their first password where the auth has passwords and they have\n\t\t\t// none, and their tokens and device authorizations where the auth issues\n\t\t\t// tokens. They stand in front of the application's hook, which gates the\n\t\t\t// generated routes alone: a person reaches their own account whatever the\n\t\t\t// application asks of them elsewhere. What holds for them is mounted here and\n\t\t\t// in the handlers: the read-only mask of a session that views as someone else,\n\t\t\t// and each one that writes refuses an impersonated session itself. None has a\n\t\t\t// dry run or a warning, and a request that asks for either is refused.\n\t\t\taccount := r.With(h.EnforceReadOnlyMask, resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())\n\t\t\taccount.Post(\"/api/user/invitation/accept\", h.InvitationAccept())\n\t\t\taccount.Post(\"/api/user/email\", h.EmailAdd())\n\t\t\taccount.Post(\"/api/user/email/verify\", h.EmailVerify())\n\n" +
 					"\t\t\t// The generated routes register through the application's hook, behind the\n\t\t\t// read-only mask, which is mounted here and not by the hook: a write from a\n\t\t\t// session that views as someone else read-only is refused before any generated\n\t\t\t// handler runs, wherever the hook puts the routes and whether or not one is\n\t\t\t// written.\n\t\t\tregisterGenerated(r, hooks.Default, \"Default\", func(r chi.Router) {\n\t\t\t\tr.Group(func(r chi.Router) {\n\t\t\t\t\tr.Use(h.EnforceReadOnlyMask)\n\n\t\t\t\t\tgeneratedRoutes(r, h)\n\t\t\t\t})\n\t\t\t})",
@@ -1221,7 +1324,7 @@ func Test_servedRouterTemplates(t *testing.T) {
 				"\tGeneratedHandlers\n\tGeneratedDroidsHandlers\n\tGeneratedPortalHandlers\n",
 				"\t// Portal returns the portal outlet's session surface: the members auth's.\n\tPortal() PortalSession\n",
 				"type PortalSession interface {",
-				"\t// The google registration's login and callback (google.Method).\n\tGoogleLogin() http.HandlerFunc\n\tGoogleCallback() http.HandlerFunc\n}",
+				"\t// The google registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.\n\tGoogleLogin() http.HandlerFunc\n\tGoogleCallback() http.HandlerFunc\n}",
 				"\t// The password method's login, password change, password removal and password strength (session.PasswordMethod); the change and the removal validate the session themselves, outside ValidateSession, and the strength question needs none.\n\tPasswordLogin() http.HandlerFunc\n\tPasswordChange() http.HandlerFunc\n\tPasswordRemove() http.HandlerFunc\n\tPasswordStrength() http.HandlerFunc\n}",
 				"\t\tguarded.Post(\"/api/user/password/login\", h.PasswordLogin())",
 				"\t\tguarded.Post(\"/api/user/password/change\", h.PasswordChange())",
@@ -1230,7 +1333,9 @@ func Test_servedRouterTemplates(t *testing.T) {
 				"\t\tguarded.Post(\"/api/user/password/remove\", h.PasswordRemove())",
 				"\t\tguarded.Post(\"/api/user/password/strength\", h.PasswordStrength())",
 				"\t\t\tChangePassword:   \"/api/user/password/change\",\n\t\t\tRemovePassword:   \"/api/user/password/remove\",\n\t\t\tPasswordStrength: \"/api/user/password/strength\",",
-				"\t\t\t\t{Name: \"google\", Label: \"Google\", Path: \"/portal/api/user/google/login\"},",
+				"\t\tmethods := make([]session.AdvertisedMethod, 0, 1)\n\t\tif login := portalSession.GoogleLogin(); login != nil {\n\t\t\tbounded.Get(\"/portal/api/user/google/login\", login)\n\t\t\tbounded.Get(\"/portal/api/user/google/callback\", portalSession.GoogleCallback())\n" +
+					"\t\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"google\", Label: \"Google\", Path: \"/portal/api/user/google/login\"})\n\t\t}\n",
+				"\t\tbounded.Get(\"/portal/api/user/methods\", portalSession.Methods(&session.MethodList{\n\t\t\tMethods: methods,\n",
 				"\t// Droids returns the droids outlet's token surface: the machine outlet the application\n\t// registers on the crew auth's Auth (session.RegisterMachineOutlet), whose token\n\t// check binds each request to the person its bearer token acts for.\n\tDroids() DroidsTokens\n",
 				"// DroidsTokens is the droids outlet's token surface: the token check of the machine\n// outlet the application registers on the crew auth's Auth\n// (session.RegisterMachineOutlet(auth, \"droids\")), which a *session.MachineOutlet satisfies.",
 				"type DroidsTokens interface {\n\tValidateToken(next http.Handler) http.Handler\n}",
@@ -1254,7 +1359,6 @@ func Test_servedRouterTemplates(t *testing.T) {
 				"\t// Droids runs inside the droids outlet's token group: r already sits behind\n\t// BindAuth(crew.Name) and the token check, and generated registers the outlet's generated\n\t// routes. Nil registers them directly.\n\tDroids func(r chi.Router, generated func(chi.Router))",
 				"\tportalSession := h.Portal()\n",
 				"\t\tr.Use(portalSession.StartSession)",
-				"\t\tbounded.Get(\"/portal/api/user/google/callback\", portalSession.GoogleCallback())",
 				"\t\tguarded := bounded.With(portalSession.ValidateXSRFToken)",
 				"\tfor _, prefix := range []string{\"/api/\", \"/droids/\", \"/portal/api/\"} {",
 				"// applications answer, longer mount paths first: /console (DeepLink, Assets), /portal (PortalDeepLink, PortalAssets).\n// None is mounted at /: the root alone redirects to /console/, the default outlet's application.\npackage router",
@@ -1383,8 +1487,8 @@ func Test_servedRouterTemplates(t *testing.T) {
 				"GET /api/user/pending, GET /api/user/sign-in-means, GET /api/user/sessions, GET /api/user/tenants, GET /api/user/persona/login, GET /api/user/persona/callback\n",
 				"\t// The persona registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere.\n\tPersonaLogin() http.HandlerFunc\n\tPersonaCallback() http.HandlerFunc\n}",
 				"\t\tbounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())\n\t\tguarded := bounded.With(h.ValidateXSRFToken)\n" +
-					"\t\t// A method the Auth registers only where its provider is configured (persona): the\n\t\t// surface has its handlers there and nil elsewhere, so its routes are mounted and\n\t\t// the login page is told of it only where it is.\n" +
-					"\t\tmethods := []session.AdvertisedMethod{\n\t\t\t{Name: \"password\", Label: \"Password\", Path: \"/api/user/password/login\"},\n\t\t}\n" +
+					"\t\t// A method the Auth registers only where the deployment configures it (persona): the\n\t\t// surface has its handlers there and nil elsewhere, so its routes are mounted and\n\t\t// the login page is told of it only where it is, in the order the outlet declares\n\t\t// its methods.\n" +
+					"\t\tmethods := make([]session.AdvertisedMethod, 0, 2)\n\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"password\", Label: \"Password\", Path: \"/api/user/password/login\"})\n" +
 					"\t\tif login := h.PersonaLogin(); login != nil {\n\t\t\tbounded.Get(\"/api/user/persona/login\", login)\n\t\t\tbounded.Get(\"/api/user/persona/callback\", h.PersonaCallback())\n" +
 					"\t\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"persona\", Label: \"Persona\", Path: \"/api/user/persona/login\"})\n\t\t}\n" +
 					"\t\tbounded.Get(\"/api/user/methods\", h.Methods(&session.MethodList{\n\t\t\tMethods: methods,\n\t\t\tPending: session.PendingRoutes{",
@@ -1394,6 +1498,29 @@ func Test_servedRouterTemplates(t *testing.T) {
 				"func (s *routerDefaultSessionStub) PersonaLogin() http.HandlerFunc {",
 				"\t\t{url: \"/api/user/persona/callback\", suffix: \"/user/persona/callback\", method: http.MethodGet, handler: \"PersonaCallback\"},",
 			},
+		},
+		{
+			name:    "the methods are listed in the order declared, each optional one where the surface has it",
+			outlets: []*routerOutlet{{name: "default", prefix: "api", servesSessions: true, auth: &outletAuth{importPath: "example.com/acme/beacon/pkg/auth/crew", methods: []AuthMethod{GoogleMethod("google"), PasswordMethod(), PersonaMethod("persona")}}}},
+			wantRouter: []string{
+				"\t\t// A method the Auth registers only where the deployment configures it (google, persona): the\n\t\t// surface has its handlers there and nil elsewhere, so its routes are mounted and\n\t\t// the login page is told of it only where it is, in the order the outlet declares\n\t\t// its methods.\n" +
+					"\t\tmethods := make([]session.AdvertisedMethod, 0, 3)\n" +
+					"\t\tif login := h.GoogleLogin(); login != nil {\n\t\t\tbounded.Get(\"/api/user/google/login\", login)\n\t\t\tbounded.Get(\"/api/user/google/callback\", h.GoogleCallback())\n" +
+					"\t\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"google\", Label: \"Google\", Path: \"/api/user/google/login\"})\n\t\t}\n" +
+					"\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"password\", Label: \"Password\", Path: \"/api/user/password/login\"})\n" +
+					"\t\tif login := h.PersonaLogin(); login != nil {\n\t\t\tbounded.Get(\"/api/user/persona/login\", login)\n\t\t\tbounded.Get(\"/api/user/persona/callback\", h.PersonaCallback())\n" +
+					"\t\t\tmethods = append(methods, session.AdvertisedMethod{Name: \"persona\", Label: \"Persona\", Path: \"/api/user/persona/login\"})\n\t\t}\n" +
+					"\t\tbounded.Get(\"/api/user/methods\", h.Methods(&session.MethodList{\n\t\t\tMethods: methods,\n",
+			},
+			wantNotRouter: []string{"\t\tbounded.Get(\"/api/user/google/login\", h.GoogleLogin())"},
+		},
+		{
+			name:    "an outlet with the password method alone hands the login page a literal list",
+			outlets: []*routerOutlet{{name: "default", prefix: "api", servesSessions: true, auth: crew}},
+			wantRouter: []string{
+				"\t\tbounded.Get(\"/api/user/methods\", h.Methods(&session.MethodList{\n\t\t\tMethods: []session.AdvertisedMethod{\n\t\t\t\t{Name: \"password\", Label: \"Password\", Path: \"/api/user/password/login\"},\n\t\t\t},\n",
+			},
+			wantNotRouter: []string{"methods :=", "methods = append"},
 		},
 	}
 	r := &resourceGenerator{client: &client{}}

@@ -358,13 +358,15 @@ type pendingAnswer struct {
 //	                             "usernameIsEmail": false, "methods": ["google"], "accountExists": false, "hasPassword": false}}}
 //
 // Methods is called where the routes are wired, after every method is registered, and
-// panics on a wiring mistake, the way a registration does: an empty list, a method
-// that is not registered on this Auth, a name listed twice, a method without a label
-// or with a path that is not a canonical path in the application, a pending block
-// with some of its paths (a list of an Auth that registers no password method may
-// leave the confirm path out), the password method without the password change
-// route or the password strength route, or one of those or the remove-password route
-// without the password method.
+// panics on a wiring mistake, the way a registration does: a method that is not
+// registered on this Auth, a name listed twice, a method without a label or with a
+// path that is not a canonical path in the application, a pending block with some of
+// its paths (a list of an Auth that registers no password method may leave the
+// confirm path out), the password method without the password change route or the
+// password strength route, or one of those or the remove-password route without the
+// password method. A list that names no method is answered as it is: an Auth whose
+// every method is left unregistered in an environment, each for want of its client,
+// has a login page that offers nothing there.
 func (a *Auth[S, U, Tx]) Methods(list *MethodList) http.HandlerFunc {
 	answer := a.advertise(list)
 
@@ -487,7 +489,7 @@ func (m *methodsAnswer) withStanding(standing *standingInvitationAnswer) *method
 // its sign-in means route (signInMethods.lists), so a read served beside it answers in
 // its words.
 func (a *Auth[S, U, Tx]) advertise(list *MethodList) *methodsAnswer {
-	if list == nil || len(list.Methods) == 0 {
+	if list == nil {
 		panic("session: Methods is given no sign-in method: list every method the login page offers, each with its label and the path its Login handler is mounted at")
 	}
 

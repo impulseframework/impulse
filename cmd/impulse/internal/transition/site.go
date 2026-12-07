@@ -535,6 +535,10 @@ var (
 	// distAssignRE and startScriptRE are what a copied process line carries of the first site.
 	distAssignRE  = regexp.MustCompile(`APP_DIST=[^ ]+`)
 	startScriptRE = regexp.MustCompile(`start:\w+`)
+	// publicURLAssignRE is the address a process line hands the links its site mails, and
+	// envPublicURLRE the environment template's export of it.
+	publicURLAssignRE = regexp.MustCompile(`\bAPP_PUBLIC_URL=[^ ]+`)
+	envPublicURLRE    = regexp.MustCompile(`(?m)^export APP_PUBLIC_URL=`)
 	// siteRouterImportRE is an aliased site router import in the deploy package.
 	siteRouterImportRE = regexp.MustCompile(`(?m)^\t\w+router "[^"]+"\n`)
 )
@@ -1388,8 +1392,9 @@ func defaultConfig() resource.Config {
 	if err != nil {
 		return "", err
 	}
-	// The processes.
+	// The processes, and the template's word on whose address it exports.
 	s.addProcesses(a, first, from, to, webDir, project, port, ch)
+	s.markFirstSiteAddress(a, first, port, ch)
 	// The shared generator's target and the union, when the application had sites already.
 	if shared := a.SharedGenerators(); len(shared) > 0 {
 		if err := s.addSharedTarget(a, shared[0], s.newClientDir(a, g, from, to, webDir, project), ch); err != nil {
@@ -1917,12 +1922,13 @@ func (s Site) copyGenerator(a *app.App, g *app.Generator, from, to, webDir, proj
 }
 
 // addProcesses adds the new site's serve process and browser process to the Procfile,
-// copied from the first site's with the site's port and directories: it waits for the
-// first site (so the bootstrap is done) instead of running the bootstrap itself.
+// copied from the first site's with the site's port and directories, and the serve
+// process with the site's own address: it waits for the first site (so the bootstrap is
+// done) instead of running the bootstrap itself.
 func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, project string, webPort int, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
 	if err != nil {
-		ch.skipf("Procfile: not read (%v); add a process running go run ./%s with its own PORT, APP_DIST, and APP_SERVICE_NAME", err, to)
+		ch.skipf("Procfile: not read (%v); add a process running go run ./%s with its own PORT, APP_DIST, APP_SERVICE_NAME, and APP_PUBLIC_URL (the address the links it mails open)", err, to)
 
 		return
 	}
@@ -1934,7 +1940,7 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 	}
 	serve, web, firstPort, port := firstSiteProcesses(lines, from, webDir)
 	if serve == "" {
-		ch.skipf("Procfile: no process runs go run ./%s to copy; add one running go run ./%s with its own PORT, APP_DIST, and APP_SERVICE_NAME", from, to)
+		ch.skipf("Procfile: no process runs go run ./%s to copy; add one running go run ./%s with its own PORT, APP_DIST, APP_SERVICE_NAME, and APP_PUBLIC_URL (the address the links it mails open)", from, to)
 
 		return
 	}
@@ -1942,6 +1948,7 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 	newServe = strings.Replace(newServe, "APP_SERVICE_NAME="+first.Name, "APP_SERVICE_NAME="+s.Name, 1)
 	newServe = portOnLineRE.ReplaceAllString(newServe, fmt.Sprintf("PORT=%d", port))
 	newServe = distAssignRE.ReplaceAllString(newServe, "APP_DIST="+path.Join(to, strings.TrimPrefix(webDir, from+"/"), "dist", project))
+	newServe = withPublicURL(newServe, webPort)
 	newServe = strings.Replace(newServe, "go run ./cmd/bootstrap && ", "", 1)
 	newServe = strings.Replace(newServe, "${SPANNER_EMULATOR_PORT}", strconv.Itoa(firstPort), 1)
 	name, _, _ := strings.Cut(newServe, ":")
@@ -1956,7 +1963,39 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 
 		return
 	}
+	if webPort > 0 {
+		ch.didf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up, with APP_PUBLIC_URL=http://127.0.0.1:%d, the address the links it mails open, and %s-web serves its browser application on %d", s.Name, to, port, first.Name, webPort, s.Name, webPort)
+
+		return
+	}
 	ch.didf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up, and %s-web serves its browser application on %d", s.Name, to, port, first.Name, s.Name, webPort)
+}
+
+// markFirstSiteAddress says in the environment template whose address its APP_PUBLIC_URL
+// is once a later site's process sets its own: the first site's development server. A
+// template with no export of the address, or one that says so already, is left as it is.
+func (Site) markFirstSiteAddress(a *app.App, first *app.Site, webPort int, ch *Change) {
+	if webPort <= 0 || a.EnvTemplate == "" {
+		return
+	}
+	data, mode, err := readFile(a, a.EnvTemplate)
+	if err != nil {
+		ch.skipf("%s: not read (%v)", a.EnvTemplate, err)
+
+		return
+	}
+	text := string(data)
+	loc := envPublicURLRE.FindStringIndex(text)
+	if loc == nil || strings.Contains("\n"+text, "\n# The "+first.Name+" site's dev server;") {
+		return
+	}
+	comment := fmt.Sprintf("# The %s site's dev server; the Procfile hands each other site its own.\n", first.Name)
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text[:loc[0]]+comment+text[loc[0]:]), mode); err != nil {
+		ch.skipf("%s: not written (%v)", a.EnvTemplate, err)
+
+		return
+	}
+	ch.didf("%s: APP_PUBLIC_URL is marked as the %s site's dev server, since the Procfile hands each other site its own", a.EnvTemplate, first.Name)
 }
 
 // firstSiteProcesses finds the first site's serve and browser process lines, its port,
@@ -2005,6 +2044,26 @@ func (s Site) webProcess(web, webDir, from, to, project string, firstPort, port 
 	return s.Name + "-web" + strings.TrimPrefix(newWeb, strings.TrimSpace(name))
 }
 
+// withPublicURL gives a new site's serve process line the address the links it mails
+// open, its browser application's development server on webPort: in place of the address
+// the copied line carries, or directly after its PORT. With no browser workspace (webPort
+// 0) the line is as it was copied.
+func withPublicURL(serve string, webPort int) string {
+	if webPort <= 0 {
+		return serve
+	}
+	assign := fmt.Sprintf("APP_PUBLIC_URL=http://127.0.0.1:%d", webPort)
+	if publicURLAssignRE.MatchString(serve) {
+		return publicURLAssignRE.ReplaceAllLiteralString(serve, assign)
+	}
+	loc := portOnLineRE.FindStringIndex(serve)
+	if loc == nil {
+		return serve
+	}
+
+	return serve[:loc[1]] + " " + assign + serve[loc[1]:]
+}
+
 // processLinesOf splits a process file into lines, refusing binary content.
 func processLinesOf(text string) ([]string, error) {
 	if !utf8.ValidString(text) {
@@ -2017,7 +2076,7 @@ func processLinesOf(text string) ([]string, error) {
 // Meaning explains a site in this framework and names the wiring left to do.
 func (s Site) Meaning() string {
 	var b strings.Builder
-	b.WriteString("A site is a stand-alone application on a host of its own: its own main package, handlers, router, resources, authorization suite, and browser workspace under `apps/<site>/`, served by a process of its own (its own `PORT`, `APP_DIST`, and `APP_SERVICE_NAME` over the shared data level) and known to the permission engine through the union of every site's permission collection. The sites layout is several hosts from one repository: the sites share the schema, the configuration levels, the auths, and `pkg/sharedresources`, whose TypeScript the shared generator emits into every site's browser application so they agree on the shared vocabulary. They share the live service too: the data level opens it once over the one Firestore database, and every site's App serves the live routes on its session outlet through the same `LiveService`, so a new site needs no live wiring of its own.\n\n")
+	b.WriteString("A site is a stand-alone application on a host of its own: its own main package, handlers, router, resources, authorization suite, and browser workspace under `apps/<site>/`, served by a process of its own (its own `PORT`, `APP_DIST`, `APP_SERVICE_NAME`, and `APP_PUBLIC_URL`, the address the links it mails open, over the shared data level) and known to the permission engine through the union of every site's permission collection. The sites layout is several hosts from one repository: the sites share the schema, the configuration levels, the auths, and `pkg/sharedresources`, whose TypeScript the shared generator emits into every site's browser application so they agree on the shared vocabulary. They share the live service too: the data level opens it once over the one Firestore database, and every site's App serves the live routes on its session outlet through the same `LiveService`, so a new site needs no live wiring of its own.\n\n")
 	if s.Existing != "" {
 		fmt.Fprintf(&b, "The application was flat, so adding the %s site promoted the layout: the existing site moved under `apps/%s/` (every import of its packages changed), its generator became `cmd/generate/%sgenerator`, the site level's bundle variable became `APP_DIST` (set per site process, as `PORT` is), the deployment's collection became the union, and the shared generator was laid in over an empty `pkg/sharedresources`. Everything existing belongs to the %s site.\n\n", s.Name, s.Existing, s.Existing, s.Existing)
 	}

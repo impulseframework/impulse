@@ -54,6 +54,43 @@ type dataConfig struct {
 ` + strings.Join(constructions, "\n\n") + "\n"
 }
 
+// sitesDataLevel renders the data level of an application of several sites: the
+// environment struct with the sending process's address (PublicURL, tagged
+// APP_PUBLIC_URL) and the further fields the case declares, one per line, and the
+// settings constructions. With n further fields the first construction's literal is on
+// line 13+n and its first field after the cookie key on line 15+n.
+func sitesDataLevel(fields []string, constructions ...string) string {
+	return `package config
+
+import (
+	"example.com/harbor/pkg/auth/partners"
+	"example.com/harbor/pkg/auth/staff"
+)
+
+type dataConfig struct {
+	PublicURL string ` + "`env:\"APP_PUBLIC_URL,required\"`" + `
+` + strings.Join(append(fields, ""), "\n") + `}
+
+` + strings.Join(constructions, "\n\n") + "\n"
+}
+
+// siteAddress is the environment struct's field holding one site's address, as impulse
+// add auth declares it: PublicURL<Site>, tagged APP_PUBLIC_URL_<SITE>.
+func siteAddress(site string) string {
+	return "\tPublicURL" + pascal(site) + " string `env:\"APP_PUBLIC_URL_" + strings.ToUpper(site) + ",required\"`"
+}
+
+// authSiteProgram renders one site's generator program in the sites layout, under the
+// generated router, its default outlet serving the site's browser application at the
+// root and bound to the auth.
+func authSiteProgram(site, auth string) string {
+	return program("apps/"+site+"/pkg/resources",
+		`generation.GenerateHandlers("apps/`+site+`/app"),`,
+		`generation.GenerateRouter(),`,
+		`generation.GenerateRoutes("apps/`+site+`/pkg/router", "api", generation.Auth("example.com/harbor/pkg/auth/`+auth+`", generation.PasswordMethod()), generation.WebApp("/")),`,
+	)
+}
+
 // settingsFunc renders one auth's settings construction on the environment struct, with
 // the fields after the cookie key.
 func settingsFunc(auth string, fields ...string) string {
@@ -78,6 +115,22 @@ func TestLoginPages(t *testing.T) {
 		}
 		files["cmd/generate/main.go"] = program
 		files[dataFile] = data
+
+		return files
+	}
+	// sitesLayout lays out an application in the sites layout over the data level: per
+	// site (<site>:<auth>), its generator program binding its default outlet to the auth,
+	// its packages' directories, and the auth's package.
+	sitesLayout := func(data string, sites ...string) map[string]string {
+		files := map[string]string{dataFile: data}
+		for _, pair := range sites {
+			site, auth, _ := strings.Cut(pair, ":")
+			files["cmd/generate/"+site+"/main.go"] = authSiteProgram(site, auth)
+			files["apps/"+site+"/app/doc.go"] = "package app\n"
+			files["apps/"+site+"/pkg/router/doc.go"] = "package router\n"
+			files["apps/"+site+"/pkg/resources/doc.go"] = "package resources\n"
+			files["pkg/auth/"+auth+"/"+auth+".go"] = webAuth(auth, true)
+		}
 
 		return files
 	}
@@ -254,6 +307,171 @@ func TestLoginPages(t *testing.T) {
 			wantSummary: "1 auth(s) whose settings no file the check reads builds",
 			wantDetails: []string{
 				"staff: no file outside tests builds staff.Settings, so the page a refused or waiting sign-in returns to is not read; build the settings on the data level naming /console/login (default)",
+			},
+		},
+		{
+			name:        "an auth every site signs in may take the address of the site that mails its links",
+			files:       sitesLayout(sitesDataLevel(nil, settingsFunc("staff", `MailLoginURL: env.PublicURL + "/login",`, `LoginURL: "/login",`)), "console:staff", "portal:staff"),
+			wantStatus:  Pass,
+			wantSummary: "1 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"staff: pkg/config/data.go:13 returns a refused or waiting sign-in to /login and mails its links to /login under the address of the site that mails them, the login page under the console and portal outlets' mount path /",
+			},
+		},
+		{
+			name: "an auth of each site takes its own site's address",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console"), siteAddress("portal")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURLPortal + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Pass,
+			wantSummary: "2 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"partners: pkg/config/data.go:23 returns a refused or waiting sign-in to /login and mails its links to /login under the portal site's address, the login page under the portal outlet's mount path /",
+				"staff: pkg/config/data.go:15 returns a refused or waiting sign-in to /login and mails its links to /login under the console site's address, the login page under the console outlet's mount path /",
+			},
+		},
+		{
+			name: "an auth of one site that takes the sending process's address",
+			files: sitesLayout(sitesDataLevel(nil,
+				settingsFunc("staff", `MailLoginURL: env.PublicURL + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURL + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "2 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:23: the partners auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the portal site signs the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin MailLoginURL with env.PublicURLPortal, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+				"pkg/config/data.go:15: the staff auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the console site signs the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin MailLoginURL with env.PublicURLConsole, the console site's address (APP_PUBLIC_URL_CONSOLE), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name: "an auth of one site that takes another site's address",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "1 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:24: the partners auth's MailLoginURL takes the console site's address (env.PublicURLConsole, APP_PUBLIC_URL_CONSOLE), but only the portal site signs the auth in, so every mailed link opens a site with no login page for the auth; begin MailLoginURL with env.PublicURLPortal, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name: "an address that names no site of the application",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console"), siteAddress("partner")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURLPartner + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "1 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:25: the partners auth's MailLoginURL takes env.PublicURLPartner (APP_PUBLIC_URL_PARTNER), which names no site of the application (its sites are console and portal), so no deployment sets it; begin MailLoginURL with env.PublicURLPortal, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name: "the remedy names the field the file declares for the site's address",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console"), "\tPortalAddress string `env:\"APP_PUBLIC_URL_PORTAL,required\"`"},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURL + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "1 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:25: the partners auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the portal site signs the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin MailLoginURL with env.PortalAddress, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name:        "an auth every site signs in may take one of its sites' addresses",
+			files:       sitesLayout(sitesDataLevel([]string{siteAddress("portal")}, settingsFunc("staff", `MailLoginURL: env.PublicURLPortal + "/login",`, `LoginURL: "/login",`)), "console:staff", "portal:staff"),
+			wantStatus:  Pass,
+			wantSummary: "1 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"staff: pkg/config/data.go:14 returns a refused or waiting sign-in to /login and mails its links to /login under the portal site's address, the login page under the console and portal outlets' mount path /",
+			},
+		},
+		{
+			name: "an auth two of three sites sign in that takes the sending process's address",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("portal")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURL + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURLPortal + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "kiosk:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "1 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:16: the staff auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the console and kiosk sites sign the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin MailLoginURL with env.PublicURLConsole, the console site's address (APP_PUBLIC_URL_CONSOLE), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name: "an auth two of three sites sign in that takes one of its sites' addresses",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("kiosk"), siteAddress("portal")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLKiosk + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURLPortal + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "kiosk:staff", "portal:partners"),
+			wantStatus:  Pass,
+			wantSummary: "2 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"partners: pkg/config/data.go:23 returns a refused or waiting sign-in to /login and mails its links to /login under the portal site's address, the login page under the portal outlet's mount path /",
+				"staff: pkg/config/data.go:15 returns a refused or waiting sign-in to /login and mails its links to /login under the kiosk site's address, the login page under the console and kiosk outlets' mount path /",
+			},
+		},
+		{
+			name: "a whole literal address is not read",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: "https://partners.example/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Pass,
+			wantSummary: "2 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"partners: pkg/config/data.go:22 returns a refused or waiting sign-in to /login and mails its links to /login, the login page under the portal outlet's mount path /",
+				"staff: pkg/config/data.go:14 returns a refused or waiting sign-in to /login and mails its links to /login under the console site's address, the login page under the console outlet's mount path /",
+			},
+		},
+		{
+			name: "a field with no env tag is not read",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console"), "\tPartnersAddress string"},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PartnersAddress + "/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Pass,
+			wantSummary: "2 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"partners: pkg/config/data.go:23 returns a refused or waiting sign-in to /login and mails its links to /login, the login page under the portal outlet's mount path /",
+				"staff: pkg/config/data.go:15 returns a refused or waiting sign-in to /login and mails its links to /login under the console site's address, the login page under the console outlet's mount path /",
+			},
+		},
+		{
+			name: "a Mail literal of an auth of one site that takes the sending process's address",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `LoginURL: "/login",`, `Mail: auth.Mail{Sender: sender, LoginURL: env.PublicURL + "/login"},`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "1 login page problem(s)",
+			wantDetails: []string{
+				"pkg/config/data.go:25: the partners auth's Mail.LoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the portal site signs the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin Mail.LoginURL with env.PublicURLPortal, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name: "a wrong path and a wrong address in one field",
+			files: sitesLayout(sitesDataLevel([]string{siteAddress("console")},
+				settingsFunc("staff", `MailLoginURL: env.PublicURLConsole + "/login",`, `LoginURL: "/login",`),
+				settingsFunc("partners", `MailLoginURL: env.PublicURL + "/portal/login",`, `LoginURL: "/login",`),
+			), "console:staff", "portal:partners"),
+			wantStatus:  Fail,
+			wantSummary: "2 login page problem(s)",
+			wantDetails: []string{
+				`pkg/config/data.go:24: the partners auth's MailLoginURL ends in "/portal/login", but the login page under the portal outlet's mount path / is /login, so every mailed link opens a page nothing serves; end MailLoginURL in "/login" in pkg/config/data.go`,
+				"pkg/config/data.go:24: the partners auth's MailLoginURL takes the address of whichever process mails the link (env.PublicURL, APP_PUBLIC_URL), but only the portal site signs the auth in, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; begin MailLoginURL with env.PublicURLPortal, the portal site's address (APP_PUBLIC_URL_PORTAL), in pkg/config/data.go, declaring the field on the data level and setting the variable in the environment template where they are not there yet",
+			},
+		},
+		{
+			name:        "an application of one site in the sites layout holds no address",
+			files:       sitesLayout(sitesDataLevel([]string{siteAddress("partner")}, settingsFunc("staff", `MailLoginURL: env.PublicURLPartner + "/login",`, `LoginURL: "/login",`)), "console:staff"),
+			wantStatus:  Pass,
+			wantSummary: "1 auth(s) return a refused or waiting sign-in to their outlet's login page",
+			wantDetails: []string{
+				"staff: pkg/config/data.go:14 returns a refused or waiting sign-in to /login and mails its links to /login, the login page under the console outlet's mount path /",
 			},
 		},
 		{

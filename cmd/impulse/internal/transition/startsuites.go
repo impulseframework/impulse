@@ -615,12 +615,13 @@ func (d *DirectoryStart) derivedMigrateTest(src []byte) ([]byte, error) {
 }
 
 // methodEnvironment is the lines that give a test's process the settings of the start's
-// one method that its registration validates, as a deployment's environment does: the
-// one organization (another identity provider's is its issuer), the callback and, where
-// the directory's groups carry the roles, their prefix.
+// one method that its registration needs, as a deployment's environment does: the client
+// ID, without which the registration is not made, the one organization (another identity
+// provider's is its issuer), the callback and, where the directory's groups carry the
+// roles, their prefix.
 func (d *DirectoryStart) methodEnvironment(m *authpkg.Method) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\t// The %s auth's %s registration validates its settings as the data level\n\t// opens, so the run names them, as a deployment's environment does.\n", d.Auth, m.Name)
+	fmt.Fprintf(&b, "\t// The %s auth's %s registration is made only where its client ID is set, and then validates\n\t// its settings as the data level opens, so the run names them, as a deployment's environment does.\n", d.Auth, m.Name)
 	fields := m.Fields()
 	for i := range fields {
 		f := &fields[i]
@@ -632,6 +633,8 @@ func (d *DirectoryStart) methodEnvironment(m *authpkg.Method) string {
 			value = "5b6c1f0e-2d7a-4c3b-9e8f-1a2b3c4d5e6f"
 		case authpkg.FieldIssuer:
 			value = "https://id.fleet.example"
+		case authpkg.FieldClientID:
+			value = d.Auth + "-test"
 		case authpkg.FieldRedirectURL:
 			value = "http://solo.test/api/user/" + m.Name + "/callback"
 		case authpkg.FieldGroupPrefix:

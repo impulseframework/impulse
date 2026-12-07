@@ -482,6 +482,14 @@ export class LoginMethodsComponent implements OnInit {
   unreachable = signal(false);
   /** The sentence shown while `unreachable`: the one held for the code `unreachable`, reworded by an application like any other. */
   readonly unreachableNote = this.ui.loginMessage('unreachable');
+  /**
+   * The list has answered and names no method: every method of the auth is left
+   * unregistered where the page is served, each for want of its client, and the card
+   * says so and offers nothing.
+   */
+  noneOffered = computed(() => this.list() !== undefined && this.methods().length === 0);
+  /** The sentence shown while `noneOffered`: the one held for the code `noneOffered`, reworded by an application like any other. */
+  readonly noneOfferedNote = this.ui.loginMessage('noneOffered');
   /** The confirmation link's token, posted once a session stands. */
   private verifyToken = '';
   /** A confirmation link's token waits for a sign-in: true exactly while `verifyToken` is not empty. */

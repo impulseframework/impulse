@@ -61,7 +61,9 @@ func NewGenerator(ctx context.Context) (generation.Generator, error) {
 			// the sign-up routes and the login page is told of them), and the Google
 			// directory under the registration name the auth
 			// package gives it (crew.GoogleRegistration), which the router mounts at
-			// /console/api/user/google/login and tells the login page about. The
+			// /console/api/user/google/login and tells the login page about where the
+			// directory's client ID is set: crew.go makes the two Google registrations only
+			// there, so an environment with no client for the directory offers neither. The
 			// crew's roles are the application's on every method (crew.go registers the
 			// directory with DisableRoleSync): a registration whose directory writes the
 			// roles stands alone on its auth, which the members auth below shows; the
@@ -71,7 +73,8 @@ func NewGenerator(ctx context.Context) (generation.Generator, error) {
 			// any Google account, the wide method a fleet administrator opens to sign-up
 			// on the console's Sign-in page, after which a stranger signs in and charts a
 			// sector of their own; the router mounts it at
-			// /console/api/user/sign-up/login and the login page offers it under its label.
+			// /console/api/user/sign-up/login and the login page offers it under its label,
+			// where the directory's client ID is set.
 			// No declaration says whether a method admits a person with no invitation:
 			// every method starts invite only, and the choice is made in the running
 			// application.

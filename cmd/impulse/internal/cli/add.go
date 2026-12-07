@@ -172,14 +172,17 @@ func newAddSite() *cobra.Command {
 		Long: `site adds a site, a stand-alone application on a host of its own: its own main package,
 handlers, router, resources (empty to start), authorization suite, and browser workspace
 under apps/<name>/, copied from the first site with the imports renamed; its generator
-program and directive; its serve and browser processes on the next ports; its TypeScript
-target in the shared generator; and its router collection in the union the roles are
-reconciled against. The name is one word of lowercase letters and digits starting with a
-letter, at most 25 characters, since it is the second segment of every per-site resource
-name bedrock renders and of the site's default hostname label (<code>-<site>): the Cloud
-Run service name <prefix>-<env>-<region code>-<code>-<site>-app fits 49 characters with 25
-left for the site at the organization's longest prefix, environment, region code and
-application code. A name outside the rule is refused, --existing's too.
+program and directive; its serve and browser processes on the next ports, the serve
+process with the site's own address (APP_PUBLIC_URL, the development server of its browser
+application), so that the links the site mails in development open that site; its
+TypeScript target in the shared generator; and its router collection in the union the
+roles are reconciled against. The name is one word of lowercase letters and digits
+starting with a letter, at most 25 characters, since it is the second segment of every
+per-site resource name bedrock renders and of the site's default hostname label
+(<code>-<site>): the Cloud Run service name <prefix>-<env>-<region code>-<code>-<site>-app
+fits 49 characters with 25 left for the site at the organization's longest prefix,
+environment, region code and application code. A name outside the rule is refused,
+--existing's too.
 
 On a flat application the first site added promotes the layout to sites, the one
 non-additive transition: the existing site moves under apps/<existing>/ (every import of
@@ -1130,6 +1133,9 @@ the account. Every auth
 mails, through the application's one sender (Settings.Mail) and to the login page of the
 surface bound to it (Settings.MailLoginURL): an administrator invites a person by address
 with the roles the invitation gives, and a signed-in person adds and verifies an address.
+In an application of several sites the auth's links open its outlet's site whichever
+process mails them: the command declares that site's own address (APP_PUBLIC_URL_<SITE>)
+and writes Settings.MailLoginURL from it.
 The command leaves an application that builds and passes its checks: where the App is the
 base's it hands the auth to the App, serves the outlet's session group from the auth's
 own handlers, binds the outlet's browser application to the auth, and names the outlet's
@@ -1219,6 +1225,13 @@ generate run after. Without the flag the words are made from the registration na
 the oidc method's alone: every other kind is shown by what it is (Password, Persona) or
 by its brand (Google, Microsoft), and the registration name stays the key in routes,
 variables and stored links whatever the words are.
+
+A google, azure or oidc method is registered only where its client ID is set: an
+environment whose deployment gives the registration no client leaves the sign-in off its
+login page, with no button and no route, and nothing in the build differs between
+environments. Under the skipAuth tag no client is used and the rule is the same, so the
+environment template sets a placeholder client ID (<auth>-dev) and the handoff names the
+same value for the test harness.
 
 The persona method is registered only where the persona provider is configured: the
 placement's persona block names the provider's issuer and the application's client ID root,

@@ -650,9 +650,11 @@ func emulators(t *testing.T) {
 	t.Setenv("APP_SERVICE_NAME", serviceName)
 	t.Setenv("APP_PUBLIC_URL", "http://outlets.test")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", firestoreEmulator.Host())
-	// The data level constructs the members auth, whose directory method validates its
-	// organization slot at registration whether or not the directory is simulated, so the
-	// tenant id is a well-formed placeholder that is nobody's.
+	// The data level constructs the members auth, whose directory method is registered
+	// only where its client ID is set, and then validates its organization slot at
+	// registration whether or not the directory is simulated, so the run gives it a client
+	// ID, and a tenant id that is a well-formed placeholder that is nobody's.
+	t.Setenv("APP_MEMBERS_DIRECTORY_CLIENT_ID", "outlets-test")
 	t.Setenv("APP_MEMBERS_DIRECTORY_TENANT_ID", "00000000-0000-0000-0000-000000000000")
 }
 

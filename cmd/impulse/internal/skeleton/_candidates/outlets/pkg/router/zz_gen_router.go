@@ -287,7 +287,7 @@ type PortalSession interface {
 	EmailVerify() http.HandlerFunc
 	// An address an administrator set for a person, confirmed from the link mailed to it (session.EmailHandlers.Confirm).
 	EmailConfirm() http.HandlerFunc
-	// The directory registration's login, callback and front-channel logout (azure.Method).
+	// The directory registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
 	DirectoryLogin() http.HandlerFunc
 	DirectoryCallback() http.HandlerFunc
 	DirectoryFrontChannelLogout() http.HandlerFunc
@@ -520,10 +520,19 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// X-Warning) is refused naming the header, and nothing runs.
 		bounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())
 		guarded := bounded.With(portalSession.ValidateXSRFToken)
+		// A method the Auth registers only where the deployment configures it (directory): the
+		// surface has its handlers there and nil elsewhere, so its routes are mounted and
+		// the login page is told of it only where it is, in the order the outlet declares
+		// its methods.
+		methods := make([]session.AdvertisedMethod, 0, 1)
+		if login := portalSession.DirectoryLogin(); login != nil {
+			bounded.Get("/portal/api/user/directory/login", login)
+			bounded.Get("/portal/api/user/directory/callback", portalSession.DirectoryCallback())
+			bounded.Get("/portal/api/user/directory/logout", portalSession.DirectoryFrontChannelLogout())
+			methods = append(methods, session.AdvertisedMethod{Name: "directory", Label: "Microsoft", Path: "/portal/api/user/directory/login"})
+		}
 		bounded.Get("/portal/api/user/methods", portalSession.Methods(&session.MethodList{
-			Methods: []session.AdvertisedMethod{
-				{Name: "directory", Label: "Microsoft", Path: "/portal/api/user/directory/login"},
-			},
+			Methods: methods,
 			Pending: session.PendingRoutes{
 				Status: "/portal/api/user/pending", Cancel: "/portal/api/user/pending/cancel",
 				SendCode: "/portal/api/user/pending/code", VerifyCode: "/portal/api/user/pending/code/verify", EnrollEmail: "/portal/api/user/pending/email",
@@ -546,9 +555,6 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		bounded.Get("/portal/api/user/sign-in-means", portalSession.SignInMeans())
 		bounded.Get("/portal/api/user/sessions", portalSession.OwnSessions())
 		bounded.Get("/portal/api/user/tenants", portalSession.OwnTenants())
-		bounded.Get("/portal/api/user/directory/login", portalSession.DirectoryLogin())
-		bounded.Get("/portal/api/user/directory/callback", portalSession.DirectoryCallback())
-		bounded.Get("/portal/api/user/directory/logout", portalSession.DirectoryFrontChannelLogout())
 		guarded.Post("/portal/api/user/pending/cancel", portalSession.PendingCancel())
 		guarded.Post("/portal/api/user/pending/code", portalSession.PendingSendCode())
 		guarded.Post("/portal/api/user/pending/code/verify", portalSession.PendingVerifyCode())

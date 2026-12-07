@@ -1163,8 +1163,11 @@ import (
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to Microsoft for the {{.Name}}
-// registration, read from the environment. Under the session library's skipAuth build tag
-// the directory is simulated and only RedirectURL is read: it is where the simulated
+// registration, read from the environment. An empty ClientID leaves the method
+// unregistered, so an environment whose deployment gives the registration no client never
+// offers it, and nothing in the build differs between environments. Under the session
+// library's skipAuth build tag the directory is simulated and no client is used: ClientID
+// still says whether the method is registered, and RedirectURL is where the simulated
 // sign-in returns.
 type {{.SettingsType}} struct {
 {{- range .Fields}}
@@ -1174,25 +1177,42 @@ type {{.SettingsType}} struct {
 }
 
 // {{.Pascal}}Login sends the browser to Microsoft, to sign in with an account the
-// registration admits.
+// registration admits. Nil where the method is not registered: the generated router
+// mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.Login()
 }
 
 // {{.Pascal}}Callback receives the browser back from Microsoft, resolves the identity,
-// applies the account rule and starts the session.
+// applies the account rule and starts the session. Nil where the method is not
+// registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.Callback()
 }
 
 // {{.Pascal}}FrontChannelLogout ends the session Microsoft reports signed out: the
-// front-channel logout the app registration names.
+// front-channel logout the app registration names. Nil where the method is not
+// registered.
 func (h *Handlers) {{.Pascal}}FrontChannelLogout() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.FrontChannelLogout()
 }
 
 // register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request.
+// request, where the registration has a client, and answers nil where it has none: an
+// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
+// environment whose deployment gives it no client never offers it.
 {{- if eq .Authority "directory"}}
 // The directory is the authority for role membership: every sign-in reconciles the
 // person's roles to the token's application roles (signin.RoleSync), removing any it does
@@ -1230,7 +1250,10 @@ func (h *Handlers) {{.Pascal}}FrontChannelLogout() http.HandlerFunc {
 // person; a user created beforehand under that name is linked and signed in.
 {{- end}}
 func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) (*azure.Method{{if .Fallible}}, error{{end}}) {
-{{- if .SlotFallible}}
+	if settings.{{.Pascal}}.ClientID == "" {
+		return nil{{if .Fallible}}, nil{{end}}
+	}
+{{if .SlotFallible}}
 	tenants, err := {{.Field}}Slot(settings)
 	if err != nil {
 		return nil, err
@@ -1369,8 +1392,12 @@ import (
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to Google for the {{.Name}}
-// registration, read from the environment. Under the session library's skipAuth build tag
-// Google is simulated and only the fields the simulated sign-in presents are read.
+// registration, read from the environment. An empty ClientID leaves the method
+// unregistered, so an environment whose deployment gives the registration no client never
+// offers it, and nothing in the build differs between environments. Under the session
+// library's skipAuth build tag Google is simulated and no client is used: ClientID still
+// says whether the method is registered, and beyond it only the fields the simulated
+// sign-in presents are read.
 type {{.SettingsType}} struct {
 {{- range .Fields}}
 	// {{.Name}} is {{.Doc}}.
@@ -1379,20 +1406,32 @@ type {{.SettingsType}} struct {
 }
 
 // {{.Pascal}}Login sends the browser to Google, to sign in with an account the
-// registration admits.
+// registration admits. Nil where the method is not registered: the generated router
+// mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.Login()
 }
 
 // {{.Pascal}}Callback receives the browser back from Google, resolves the identity,
 // applies the account rule and starts the session. Google has no directory-initiated
-// logout, so there is no front-channel route: the session's own logout route ends it.
+// logout, so there is no front-channel route: the session's own logout route ends it. Nil
+// where the method is not registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.Callback()
 }
 
 // register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request.
+// request, where the registration has a client, and answers nil where it has none: an
+// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
+// environment whose deployment gives it no client never offers it.
 {{- if eq .Authority "directory"}}
 // The directory's groups are the authority for role membership (google.RoleSync): every
 // sign-in reconciles the person's roles to the Google Groups the directory places them in,
@@ -1439,7 +1478,10 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // Workspace carries the provider itself (google.AnyAccountConnection).
 {{- end}}
 func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) (*google.Method{{if .Fallible}}, error{{end}}) {
-{{- if .SlotFallible}}
+	if settings.{{.Pascal}}.ClientID == "" {
+		return nil{{if .Fallible}}, nil{{end}}
+	}
+{{if .SlotFallible}}
 	workspaces, err := {{.Field}}Slot(settings)
 	if err != nil {
 		return nil, err
@@ -1555,8 +1597,8 @@ func parse{{.Pascal}}Workspaces(value string, administered []string) (google.Wor
 `
 
 // oidcTemplate renders the file of a method that signs in through an organization's own
-// identity provider: the session library's generic OpenID Connect method, registered in
-// every environment.
+// identity provider: the session library's generic OpenID Connect method, registered
+// where the registration has a client.
 const oidcTemplate = `package {{.Auth}}
 
 import (
@@ -1578,9 +1620,12 @@ const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to the identity provider for the
 // {{.Name}} registration, read from the environment. The provider is one organization's,
-// an Okta or a Keycloak for instance, known by its issuer alone. Under the session
-// library's skipAuth build tag the provider is simulated and only the fields the simulated
-// sign-in presents are read.
+// an Okta or a Keycloak for instance, known by its issuer alone. An empty ClientID leaves
+// the method unregistered, so an environment whose deployment gives the registration no
+// client never offers it, and nothing in the build differs between environments. Under
+// the session library's skipAuth build tag the provider is simulated and no client is
+// used: ClientID still says whether the method is registered, and beyond it only the
+// fields the simulated sign-in presents are read.
 type {{.SettingsType}} struct {
 {{- range .Fields}}
 	// {{.Name}} is {{.Doc}}.
@@ -1588,20 +1633,34 @@ type {{.SettingsType}} struct {
 {{- end}}
 }
 
-// {{.Pascal}}Login sends the browser to the identity provider to sign in.
+// {{.Pascal}}Login sends the browser to the identity provider to sign in. Nil where the
+// method is not registered: the generated router mounts the route and tells the login
+// page of the method only where it is.
 func (h *Handlers) {{.Pascal}}Login() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.Login()
 }
 
 // {{.Pascal}}Callback receives the browser back from the provider, resolves the identity,
 // applies the account rule and starts the session. The method has no logout the provider
-// starts, so there is no front-channel route: the session's own logout route ends it.
+// starts, so there is no front-channel route: the session's own logout route ends it. Nil
+// where the method is not registered.
 func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
+	if h.{{.Field}} == nil {
+		return nil
+	}
+
 	return h.{{.Field}}.Callback()
 }
 
 // register{{.Pascal}} registers the {{.Name}} registration on the Auth, before the first
-// request. The provider is a standard OpenID Connect issuer: its configuration is read at
+// request, where the registration has a client, and answers nil where it has none: an
+// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
+// environment whose deployment gives it no client never offers it. The provider is a
+// standard OpenID Connect issuer: its configuration is read at
 // <Issuer>/.well-known/openid-configuration, and every sign-in's token must carry the
 // issuer. The configuration names the client's secret, which is also how impulse reads
 // this registration as an identity provider's and not the persona method's, a public
@@ -1647,6 +1706,10 @@ func (h *Handlers) {{.Pascal}}Callback() http.HandlerFunc {
 // A sign-in whose token says a second factor was used (its amr claim names mfa) carries
 // that proof; any other is asked for the sign-in code the Auth mails.
 func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method {
+	if settings.{{.Pascal}}.ClientID == "" {
+		return nil
+	}
+
 	_ = accessClient
 
 	return oidc.SignIn(authSession, {{.Registration}}, nil, &oidc.Config{

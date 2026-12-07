@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,7 +41,7 @@ type loginPages struct{}
 func (loginPages) Name() string { return "login-pages" }
 
 func (loginPages) Describe() string {
-	return "every auth bound to a browser outlet names the outlet's login page (<mount>/login) as the LoginURL of its settings construction (the library's default, /login, when a directory method's construction names none), as the path its MailLoginURL quotes, and, when a machine outlet carries the auth's tokens, the outlet's device page (<mount>/device) as its DevicePage (the library's default, /device, when the construction names none)"
+	return "every auth bound to a browser outlet names the outlet's login page (<mount>/login) as the LoginURL of its settings construction (the library's default, /login, when a directory method's construction names none), as the path its MailLoginURL quotes, and, when a machine outlet carries the auth's tokens, the outlet's device page (<mount>/device) as its DevicePage (the library's default, /device, when the construction names none); in an application of several sites, an auth that not every site signs in takes the address of one of its own sites for its mailed links (APP_PUBLIC_URL_<SITE>), not the sending process's (APP_PUBLIC_URL)"
 }
 
 // The settings type the pages are read from, its fields naming them (MailLoginURL, or
@@ -60,6 +62,17 @@ const (
 	defaultDevicePage = "/device"
 )
 
+// The addresses the mailed links' field may begin with in an application of several
+// sites: the variable of the sending process's own (the site the process serves, the
+// first site's on a process that serves none), the prefix of a site's, which the site's
+// name in upper case follows, and the prefix of the field impulse add auth declares for a
+// site's, which the site's name with its first letter in upper case follows.
+const (
+	publicURLVariable   = "APP_PUBLIC_URL"
+	sitePublicURLPrefix = "APP_PUBLIC_URL_"
+	sitePublicURLField  = "PublicURL"
+)
+
 // The verbs the remedies open with: the page LoginURL or DevicePage is set to, and the
 // page a mailed links' field ends in.
 const (
@@ -71,12 +84,14 @@ const (
 // loginBinding is what the browser outlets declaring an auth bind it to: the login and
 // device pages under their mount paths, one target per mount path, whether any declares
 // a directory method, whose refused or waiting sign-ins the library sends back to
-// LoginURL, and whether a machine outlet carries the auth's tokens, whose device
-// authorizations send a command-line client to DevicePage.
+// LoginURL, whether a machine outlet carries the auth's tokens, whose device
+// authorizations send a command-line client to DevicePage, and the sites that sign the
+// auth in, those whose browser outlets declare it, in the profile's order.
 type loginBinding struct {
 	targets   []loginTarget
 	directory bool
 	issues    bool
+	sites     []string
 }
 
 // loginTarget is one mount path an auth is bound under: its login page and its device
@@ -99,8 +114,40 @@ type loginSettings struct {
 	// mail is the field the mailed links' page is read from: MailLoginURL, or the
 	// LoginURL of a Mail literal; unset when the construction names neither.
 	mail pageField
+	// address is the address the mail field's value begins with; nil when the check
+	// cannot read it.
+	address *mailAddress
 	// device is the DevicePage field; unset when the construction names none.
 	device pageField
+	// envFields are the fields of the struct types the construction's file declares
+	// whose env tags name a variable, in file order.
+	envFields []envField
+}
+
+// mailAddress is the address a mailed links' field begins with, where the check reads
+// it: the field of the environment struct the value joins the path to, as written
+// (env.PublicURL), the identifier before the field, and the variable the field's env tag
+// names, the sending process's address (APP_PUBLIC_URL) or a site's
+// (APP_PUBLIC_URL_<SITE>).
+type mailAddress struct {
+	expr     string
+	base     string
+	variable string
+}
+
+// site is the site whose address the variable is, the rest of the variable after the
+// prefix in lower case; false for the sending process's address.
+func (m *mailAddress) site() (string, bool) {
+	rest, ok := strings.CutPrefix(m.variable, sitePublicURLPrefix)
+
+	return strings.ToLower(rest), ok
+}
+
+// envField is one field of a struct type a file declares, with the variable its env tag
+// names (the tag's text up to the first comma).
+type envField struct {
+	name     string
+	variable string
 }
 
 // pageField is one settings field naming a page: whether the construction has it, its
@@ -130,6 +177,12 @@ func (c loginPages) Run(_ context.Context, env *Env) Result {
 		return skip(c.Name(), "no auth package (auths-wired reports the binding)")
 	}
 
+	// The address rule holds in an application of several sites alone.
+	var all []string
+	if p.Layout == app.LayoutSites && len(p.Sites) > 1 {
+		all = p.SiteNames()
+	}
+
 	var details, warnings, lines []string
 	held := 0
 	for i := range a.AuthPackages {
@@ -151,9 +204,9 @@ func (c loginPages) Run(_ context.Context, env *Env) Result {
 		}
 		found := 0
 		for j := range constructions {
-			findings := loginFindings(pkg, &constructions[j], &bound)
+			findings := loginFindings(pkg, &constructions[j], &bound, all)
 			if len(findings) == 0 {
-				lines = append(lines, heldLine(pkg, &constructions[j], &bound))
+				lines = append(lines, heldLine(pkg, &constructions[j], &bound, all))
 			}
 			details = append(details, findings...)
 			found += len(findings)
@@ -178,11 +231,13 @@ func (c loginPages) Run(_ context.Context, env *Env) Result {
 // loginBindings maps each auth's import path to what the browser outlets declaring it
 // bind it to, and counts the outlets serving a browser application at all. A login page
 // is the outlet's mount path joined with /login, a device page the mount path joined
-// with /device; an auth issues when a machine outlet declares Tokens of it.
+// with /device; an auth issues when a machine outlet declares Tokens of it; a site signs
+// the auth in when a browser outlet of it declares the auth.
 func loginBindings(p app.Profile) (bindings map[string]loginBinding, served int) {
 	byPath := map[string]map[string]*loginTarget{}
 	directory := map[string]bool{}
 	issues := map[string]bool{}
+	sites := map[string][]string{}
 	for i := range p.Sites {
 		site := &p.Sites[i]
 		surfaces := outletSurfaces(site)
@@ -211,11 +266,14 @@ func loginBindings(p app.Profile) (bindings map[string]loginBinding, served int)
 			}
 			t.outlets = append(t.outlets, outletKey(p, site, o))
 			directory[o.Auth.ImportPath] = directory[o.Auth.ImportPath] || o.Auth.Directory()
+			if !slices.Contains(sites[o.Auth.ImportPath], site.Name) {
+				sites[o.Auth.ImportPath] = append(sites[o.Auth.ImportPath], site.Name)
+			}
 		}
 	}
 	bindings = make(map[string]loginBinding, len(byPath))
 	for importPath, pages := range byPath {
-		b := loginBinding{directory: directory[importPath], issues: issues[importPath]}
+		b := loginBinding{directory: directory[importPath], issues: issues[importPath], sites: sites[importPath]}
 		for _, t := range pages {
 			b.targets = append(b.targets, *t)
 		}
@@ -258,10 +316,11 @@ func settingsConstructions(a *app.App, pkg *app.AuthPackage) ([]loginSettings, e
 		if local == "" {
 			continue
 		}
+		fields := envFieldsOf(f)
 		ast.Inspect(f, func(n ast.Node) bool {
 			lit, ok := n.(*ast.CompositeLit)
 			if ok && isSelector(lit.Type, local, settingsType) {
-				constructions = append(constructions, readSettings(rel, fset, lit))
+				constructions = append(constructions, readSettings(rel, fset, lit, fields))
 			}
 
 			return true
@@ -300,10 +359,48 @@ func isSelector(expr ast.Expr, local, name string) bool {
 	return ok && id.Name == local
 }
 
+// envFieldsOf lists the fields of the struct types a file declares whose env tags name a
+// variable, in file order: the environment structs a data level reads its variables
+// into.
+func envFieldsOf(f *ast.File) []envField {
+	var fields []envField
+	ast.Inspect(f, func(n ast.Node) bool {
+		spec, ok := n.(*ast.TypeSpec)
+		if !ok {
+			return true
+		}
+		st, ok := spec.Type.(*ast.StructType)
+		if !ok {
+			return true
+		}
+		for _, field := range st.Fields.List {
+			if field.Tag == nil {
+				continue
+			}
+			tag, err := strconv.Unquote(field.Tag.Value)
+			if err != nil {
+				continue
+			}
+			variable, _, _ := strings.Cut(reflect.StructTag(tag).Get("env"), ",")
+			if variable == "" {
+				continue
+			}
+			for _, name := range field.Names {
+				fields = append(fields, envField{name: name.Name, variable: variable})
+			}
+		}
+
+		return true
+	})
+
+	return fields
+}
+
 // readSettings reads the pages one settings literal names: LoginURL, the mailed links'
-// page from MailLoginURL or from the LoginURL of a Mail literal, and DevicePage.
-func readSettings(rel string, fset *token.FileSet, lit *ast.CompositeLit) loginSettings {
-	s := loginSettings{file: rel, line: fset.Position(lit.Pos()).Line}
+// page from MailLoginURL or from the LoginURL of a Mail literal, with the address the
+// value begins with, and DevicePage.
+func readSettings(rel string, fset *token.FileSet, lit *ast.CompositeLit, fields []envField) loginSettings {
+	s := loginSettings{file: rel, line: fset.Position(lit.Pos()).Line, envFields: fields}
 	for _, elt := range lit.Elts {
 		kv, key := keyedElement(elt)
 		switch key {
@@ -311,6 +408,7 @@ func readSettings(rel string, fset *token.FileSet, lit *ast.CompositeLit) loginS
 			s.login = readPage(fset, kv, loginURLField)
 		case mailLoginField:
 			s.mail = readPage(fset, kv, mailLoginField)
+			s.address = readAddress(kv.Value, fields)
 		case devicePageField:
 			s.device = readPage(fset, kv, devicePageField)
 		case mailField:
@@ -321,6 +419,7 @@ func readSettings(rel string, fset *token.FileSet, lit *ast.CompositeLit) loginS
 			for _, e := range inner.Elts {
 				if kv, key := keyedElement(e); key == loginURLField {
 					s.mail = readPage(fset, kv, mailField+"."+loginURLField)
+					s.address = readAddress(kv.Value, fields)
 				}
 			}
 		}
@@ -342,6 +441,37 @@ func keyedElement(elt ast.Expr) (kv *ast.KeyValueExpr, key string) {
 	}
 
 	return kv, id.Name
+}
+
+// readAddress reads the address a mailed links' value begins with: the value is a sum
+// whose left side, parentheses aside, is a field of an environment struct of the file
+// (env.PublicURLPortal + "/login") whose env tag names the sending process's address or
+// a site's. Nil for any other value, field or variable, which the check does not read.
+func readAddress(value ast.Expr, fields []envField) *mailAddress {
+	sum, ok := ast.Unparen(value).(*ast.BinaryExpr)
+	if !ok || sum.Op != token.ADD {
+		return nil
+	}
+	sel, ok := ast.Unparen(sum.X).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	base, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	for _, f := range fields {
+		if f.name != sel.Sel.Name {
+			continue
+		}
+		if f.variable != publicURLVariable && !strings.HasPrefix(f.variable, sitePublicURLPrefix) {
+			return nil
+		}
+
+		return &mailAddress{expr: base.Name + "." + sel.Sel.Name, base: base.Name, variable: f.variable}
+	}
+
+	return nil
 }
 
 // readPage reads the page one keyed element names.
@@ -395,8 +525,9 @@ func pathOf(text string) string {
 // the construction names it, the library's default when it names none and the auth has
 // a directory method, the path the mailed links' field quotes when the construction
 // names one, and the device page when the construction names DevicePage or a machine
-// outlet carries the auth's tokens.
-func loginFindings(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding) []string {
+// outlet carries the auth's tokens. In an application of several sites (all, its
+// sites; nil otherwise) it holds the address the mailed links' field begins with too.
+func loginFindings(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding, all []string) []string {
 	pages := make(map[string]bool, len(bound.targets))
 	for _, t := range bound.targets {
 		pages[t.page] = true
@@ -421,9 +552,77 @@ func loginFindings(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding) 
 		case !pages[s.mail.page]:
 			findings = append(findings, fmt.Sprintf("%s:%d: the %s auth's %s ends in %q, but %s, so every mailed link opens a page nothing serves; %s", s.file, s.mail.line, pkg.Name, s.mail.name, s.mail.page, targetPhrase(bound.targets), mailRemedy))
 		}
+		if finding := addressFinding(pkg, s, bound, all); finding != "" {
+			findings = append(findings, finding)
+		}
 	}
 
 	return append(findings, deviceFindings(pkg, s, bound)...)
+}
+
+// addressFinding holds, in an application of several sites (all, its sites), the
+// address the mailed links' field begins with to the sites that sign the auth in: an
+// auth every site signs in may take the sending process's address, and its links open
+// the site that mailed them; an auth that only some of the sites sign in takes the
+// address of one of its own sites, the same in every process, so a link opens a site
+// with the auth's login page whichever process mails it. Empty where the address holds
+// or was not read.
+func addressFinding(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding, all []string) string {
+	if len(all) == 0 || s.address == nil {
+		return ""
+	}
+	addr := s.address
+	site, ofSite := addr.site()
+	switch {
+	case !ofSite && len(bound.sites) == len(all):
+		return ""
+	case !ofSite:
+		return fmt.Sprintf("%s:%d: the %s auth's %s takes the address of whichever process mails the link (%s, %s), but %s, so a link another process mails, the migrate command's invitation of the auth's first administrator among them, opens a site with no login page for the auth; %s", s.file, s.mail.line, pkg.Name, s.mail.name, addr.expr, addr.variable, onlySites(bound.sites), addressRemedy(s, bound))
+	case slices.Contains(bound.sites, site):
+		return ""
+	case slices.Contains(all, site):
+		return fmt.Sprintf("%s:%d: the %s auth's %s takes the %s site's address (%s, %s), but %s, so every mailed link opens a site with no login page for the auth; %s", s.file, s.mail.line, pkg.Name, s.mail.name, site, addr.expr, addr.variable, onlySites(bound.sites), addressRemedy(s, bound))
+	default:
+		return fmt.Sprintf("%s:%d: the %s auth's %s takes %s (%s), which names no site of the application (its sites are %s), so no deployment sets it; %s", s.file, s.mail.line, pkg.Name, s.mail.name, addr.expr, addr.variable, siteList(all), addressRemedy(s, bound))
+	}
+}
+
+// addressRemedy is the sentence that fixes an address finding: begin the field with the
+// address of the first of the auth's sites, through the field of the file whose env tag
+// names that site's variable, or the name impulse add auth gives the field when the file
+// declares none.
+func addressRemedy(s *loginSettings, bound *loginBinding) string {
+	site := bound.sites[0]
+	variable := sitePublicURLPrefix + strings.ToUpper(site)
+	field := sitePublicURLField + pascal(site)
+	for _, f := range s.envFields {
+		if f.variable == variable {
+			field = f.name
+
+			break
+		}
+	}
+
+	return fmt.Sprintf("begin %s with %s.%s, the %s site's address (%s), in %s, declaring the field on the data level and setting the variable in the environment template where they are not there yet", s.mail.name, s.address.base, field, site, variable, s.file)
+}
+
+// onlySites says which sites alone sign an auth in.
+func onlySites(sites []string) string {
+	if len(sites) == 1 {
+		return "only the " + sites[0] + " site signs the auth in"
+	}
+
+	return "only the " + siteList(sites) + " sites sign the auth in"
+}
+
+// siteList lists sites' names in a sentence: two joined with "and", three or more with
+// commas and "and" before the last.
+func siteList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // deviceFindings holds one construction to the device pages the auth is bound at:
@@ -524,11 +723,12 @@ func mountPhrase(t loginTarget) string {
 
 // heldLine renders one construction's part of the PASS lines: the page it returns a
 // refused or waiting sign-in to (the library's default when a directory method's
-// construction names none), the page its mailed links open when it names one, and whose
-// login page that is; a password-only construction naming no LoginURL says that nothing
-// is sent back. An auth whose tokens a machine outlet carries adds the page a
-// command-line client is sent to, and whose device page that is.
-func heldLine(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding) string {
+// construction names none), the page its mailed links open when it names one, under
+// whose address where the address rule read it, and whose login page that is; a
+// password-only construction naming no LoginURL says that nothing is sent back. An auth
+// whose tokens a machine outlet carries adds the page a command-line client is sent to,
+// and whose device page that is.
+func heldLine(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding, all []string) string {
 	var parts []string
 	page := s.login.page
 	switch {
@@ -539,7 +739,7 @@ func heldLine(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding) strin
 		parts = append(parts, "returns a refused or waiting sign-in to "+page+" (the library's default)")
 	}
 	if s.mail.set {
-		parts = append(parts, "mails its links to "+s.mail.page)
+		parts = append(parts, "mails its links to "+s.mail.page+addressHeldClause(s, all))
 		if page == "" {
 			page = s.mail.page
 		}
@@ -561,6 +761,20 @@ func heldLine(pkg *app.AuthPackage, s *loginSettings, bound *loginBinding) strin
 	}
 
 	return line + deviceHeldClause(s, bound)
+}
+
+// addressHeldClause is the held line's words on the address the mailed links open
+// under, in an application of several sites (all, its sites) where the check read it:
+// the site's whose address it is, or the site that mails them. Empty otherwise.
+func addressHeldClause(s *loginSettings, all []string) string {
+	if len(all) == 0 || s.address == nil {
+		return ""
+	}
+	if site, ok := s.address.site(); ok {
+		return " under the " + site + " site's address"
+	}
+
+	return " under the address of the site that mails them"
 }
 
 // deviceHeldClause is the held line's clause for the device page: the page a
@@ -592,5 +806,5 @@ func deviceHeldClause(s *loginSettings, bound *loginBinding) string {
 
 // Meaning explains the invariant for the brief.
 func (loginPages) Meaning() string {
-	return "Every auth bound to a browser outlet returns a refused or waiting sign-in to that outlet's login page, and sends a command-line client to that outlet's device page. The session library sends a refused directory sign-in (`?code=<reason>`) and a sign-in waiting for its confirmation (`?pending=confirmation`) to the auth's `LoginURL`, which the data level names in the auth's settings construction (`<auth>.Settings{LoginURL: \"/console/login\", ...}` in `pkg/config/data.go`); a construction naming none sends them to the library's default, `/login`. The page is the outlet's mount path joined with `/login` (`/login` at the root, `/console/login`, `/portal/login`), and the path `MailLoginURL` quotes (`env.PublicURL + \"/console/login\"`) is the same page, so every mailed link opens it. The password method answers its own post and sends nobody anywhere, so a password-only auth's construction may name no `LoginURL`; its `MailLoginURL` is held all the same. When a machine outlet carries the auth's tokens (`Tokens(\"<module>/pkg/auth/<name>\")`), a device authorization tells the command-line client the page a signed-in person approves it on (`verification_uri`): the auth's `DevicePage` (`DevicePage: \"/console/device\"`), the outlet's mount path joined with `/device`, where the console mounts the library's device approval page; a construction naming none sends the client to the library's default, `/device`. A console moved from `/` to `/console/` that kept `/login` or `/device` sends them to a page nothing serves, which no build or generation sees; each line under the check names the file, the auth, what it holds and the outlet's page, and the value to set."
+	return "Every auth bound to a browser outlet returns a refused or waiting sign-in to that outlet's login page, and sends a command-line client to that outlet's device page. The session library sends a refused directory sign-in (`?code=<reason>`) and a sign-in waiting for its confirmation (`?pending=confirmation`) to the auth's `LoginURL`, which the data level names in the auth's settings construction (`<auth>.Settings{LoginURL: \"/console/login\", ...}` in `pkg/config/data.go`); a construction naming none sends them to the library's default, `/login`. The page is the outlet's mount path joined with `/login` (`/login` at the root, `/console/login`, `/portal/login`), and the path `MailLoginURL` quotes (`env.PublicURL + \"/console/login\"`) is the same page, so every mailed link opens it. The password method answers its own post and sends nobody anywhere, so a password-only auth's construction may name no `LoginURL`; its `MailLoginURL` is held all the same. In an application of several sites the address before that path is held too. `APP_PUBLIC_URL` is the address of the site the process serves, and a process that serves none (the migrate command, a job) has the first site's, so `env.PublicURL` suits an auth every site signs in: its links open the site that mailed them. An auth that only some of the sites sign in takes the address of one of its own sites, which is the same in every process (`env.PublicURLPortal + \"/login\"`, the field reading `APP_PUBLIC_URL_PORTAL`; `impulse add auth` declares it, the environment template sets it for development and bedrock sets it on every process of a deployment); otherwise the invitation a release mails to the auth's first administrator opens a site with no login page for the auth. With several sites of its own, the auth's links open the one it names. An address the check cannot read (any value but a field of the environment struct joined with the path) is the application's own and is not held. When a machine outlet carries the auth's tokens (`Tokens(\"<module>/pkg/auth/<name>\")`), a device authorization tells the command-line client the page a signed-in person approves it on (`verification_uri`): the auth's `DevicePage` (`DevicePage: \"/console/device\"`), the outlet's mount path joined with `/device`, where the console mounts the library's device approval page; a construction naming none sends the client to the library's default, `/device`. A console moved from `/` to `/console/` that kept `/login` or `/device` sends them to a page nothing serves, which no build or generation sees; each line under the check names the file, the auth, what it holds and the outlet's page, and the value to set."
 }

@@ -186,7 +186,7 @@ func newServed(ctx context.Context, t *testing.T) *served {
 		Mail:           sent,
 		MailLoginURL:   "http://tenanted.test/login",
 		LoginURL:       "/login",
-		Google:         staff.GoogleSettings{RedirectURL: "http://" + server.Listener.Addr().String() + "/api/user/google/callback"},
+		Google:         staff.GoogleSettings{ClientID: "tenanted-test", RedirectURL: "http://" + server.Listener.Addr().String() + "/api/user/google/callback"},
 		// The sign-in rule reads what each tenant declares in the sign-in's transaction,
 		// through the generated reader, as production does.
 		TenantDeclarations: app.NewTenantDeclarationReader(),

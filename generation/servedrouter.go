@@ -139,11 +139,12 @@ type servedMethod struct {
 	Name  string
 	Label string
 	Kind  string
-	// Optional marks a method the Auth registers only where its provider is configured
-	// (the persona method): the surface's handlers for it are nil elsewhere, so the
-	// router mounts Routes, the method's own routes, and offers the method to the login
-	// page only where the surface has it. Routes is empty for every other method, whose
-	// routes are among the outlet's OpenRoutes and GuardedRoutes.
+	// Optional marks a method the Auth registers only where the deployment configures it
+	// (a Google, Microsoft or identity-provider method where its client ID is set, the
+	// persona method where its issuer is): the surface's handlers for it are nil
+	// elsewhere, so the router mounts Routes, the method's own routes, and offers the
+	// method to the login page only where the surface has it. Routes is empty for every
+	// other method, whose routes are among the outlet's OpenRoutes and GuardedRoutes.
 	Optional bool
 	Routes   []servedRoute
 	// Accessor is the Pascal-cased name the outlet's session surface prefixes the
@@ -762,9 +763,8 @@ type servedOutlet struct {
 	RouteWords     []servedRouteWords
 }
 
-// OptionalMethods are the outlet's methods the Auth registers only where their provider
-// is configured, whose routes the router mounts where the surface has them;
-// ListedMethods the rest, which the login page is always told of.
+// OptionalMethods are the outlet's methods the Auth registers only where the deployment
+// configures them, whose routes the router mounts where the surface has them.
 func (o *servedOutlet) OptionalMethods() []servedMethod {
 	var optional []servedMethod
 	for i := range o.Methods {
@@ -774,19 +774,6 @@ func (o *servedOutlet) OptionalMethods() []servedMethod {
 	}
 
 	return optional
-}
-
-// ListedMethods are the outlet's methods the login page is always told of: every method
-// but the optional ones.
-func (o *servedOutlet) ListedMethods() []servedMethod {
-	var listed []servedMethod
-	for i := range o.Methods {
-		if !o.Methods[i].Optional {
-			listed = append(listed, o.Methods[i])
-		}
-	}
-
-	return listed
 }
 
 // MountedPrefixes lists the prefixes beneath the outlet, for the helper that keeps their
@@ -934,7 +921,7 @@ type servedRoute struct {
 	// Authenticated); XSRF says the route sits behind the outlet's XSRF guard, as the
 	// POSTs of a sign-in do; Validated that it sits inside the validated group too, as
 	// the routes a signed-in person calls do; Optional that the route belongs to a
-	// method the Auth registers only where its provider is configured, mounted from the
+	// method the Auth registers only where the deployment configures it, mounted from the
 	// method's own routes where the surface has it.
 	Handler   string
 	XSRF      bool
@@ -1287,36 +1274,8 @@ func servedSessionOf(so *servedOutlet, o *routerOutlet) {
 			so.ChangePassword = prefix + base + "/change"
 			so.RemovePassword = prefix + base + "/remove"
 			so.PasswordStrength = prefix + base + "/strength"
-		case methodGoogle, methodWorkOS, methodAzure, methodOIDC:
-			sm.LoginPath = prefix + base + "/login"
-			sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
-			sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method)", m.name, m.kind)
-			open = append(open,
-				route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
-				route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
-			)
-			if m.kind == methodAzure {
-				sm.Handlers = append(sm.Handlers, sm.Accessor+"FrontChannelLogout")
-				sm.Description = fmt.Sprintf("The %s registration's login, callback and front-channel logout (azure.Method)", m.name)
-				open = append(open, route(http.MethodGet, base+"/logout", sm.Accessor+"FrontChannelLogout", false))
-			}
-		case methodPersona:
-			// The persona method's routes are the redirect methods' routes, mounted where the
-			// surface has the method: they are listed among the open routes, for the chain
-			// comment, the stub and the generated test, and the router mounts them from the
-			// method's own list under the surface's word.
-			sm.LoginPath = prefix + base + "/login"
-			sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
-			sm.Description = fmt.Sprintf("The %s registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere", m.name)
-			sm.Optional = true
-			sm.Routes = []servedRoute{
-				route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
-				route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
-			}
-			for i := range sm.Routes {
-				sm.Routes[i].Optional = true
-			}
-			open = append(open, sm.Routes...)
+		case methodGoogle, methodAzure, methodWorkOS, methodOIDC, methodPersona:
+			open = append(open, servedRedirectMethodOf(&sm, &m, prefix, route)...)
 		}
 		so.Methods = append(so.Methods, sm)
 		kinds = append(kinds, m.name)
@@ -1342,6 +1301,44 @@ func servedSessionOf(so *servedOutlet, o *routerOutlet) {
 		so.AuthLabel += " of the " + so.AuthPackage + " auth"
 	}
 	so.AuthLabel += " (" + strings.Join(kinds, ", ") + ")"
+}
+
+// servedRedirectMethodOf fills a redirect method of a session outlet: its login path,
+// its handlers and their description, and answers the routes it adds to the outlet's open
+// routes, its login and callback under the registration's name and a Microsoft method's
+// front-channel logout. A Google, Microsoft, identity-provider or persona method is one
+// the Auth registers only where the deployment configures it (its client ID set, or the
+// persona provider's issuer): its routes are listed among the open routes, for the chain
+// comment, the stub and the generated test, and the router mounts them from the method's
+// own list where the surface has the method. A WorkOS method's are mounted always.
+func servedRedirectMethodOf(sm *servedMethod, m *AuthMethod, prefix string, route func(method, suffix, handler string, xsrf bool) servedRoute) []servedRoute {
+	base := "/user/" + m.name
+	sm.LoginPath = prefix + base + "/login"
+	sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
+	routes := []servedRoute{
+		route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
+		route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
+	}
+	switch m.kind {
+	case methodWorkOS:
+		sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method)", m.name, m.kind)
+
+		return routes
+	case methodPersona:
+		sm.Description = fmt.Sprintf("The %s registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere", m.name)
+	case methodAzure:
+		sm.Handlers = append(sm.Handlers, sm.Accessor+"FrontChannelLogout")
+		sm.Description = fmt.Sprintf("The %s registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name)
+		routes = append(routes, route(http.MethodGet, base+"/logout", sm.Accessor+"FrontChannelLogout", false))
+	default:
+		sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name, m.kind)
+	}
+	for i := range routes {
+		routes[i].Optional = true
+	}
+	sm.Optional, sm.Routes = true, routes
+
+	return routes
 }
 
 // servedPendingRoutesOf adds the routes that answer a pending sign-in behind the XSRF
@@ -2051,15 +2048,13 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		bounded := r.With(resource.BodyLimit(BodyLimit), resource.NoDryRunOrWarning())
 		guarded := bounded.With({{ .Receiver }}.ValidateXSRFToken)
 {{- if $outlet.OptionalMethods }}
-		// A method the Auth registers only where its provider is configured ({{ range $i, $m := $outlet.OptionalMethods }}{{ if $i }}, {{ end }}{{ $m.Name }}{{ end }}): the
+		// A method the Auth registers only where the deployment configures it ({{ range $i, $m := $outlet.OptionalMethods }}{{ if $i }}, {{ end }}{{ $m.Name }}{{ end }}): the
 		// surface has its handlers there and nil elsewhere, so its routes are mounted and
-		// the login page is told of it only where it is.
-		methods := []session.AdvertisedMethod{
-{{- range $outlet.ListedMethods }}
-			{Name: "{{ .Name }}", Label: "{{ .Label }}", Path: "{{ .LoginPath }}"},
-{{- end }}
-		}
-{{- range $outlet.OptionalMethods }}
+		// the login page is told of it only where it is, in the order the outlet declares
+		// its methods.
+		methods := make([]session.AdvertisedMethod, 0, {{ len $outlet.Methods }})
+{{- range $outlet.Methods }}
+{{- if .Optional }}
 		if login := {{ $outlet.Receiver }}.{{ .Accessor }}Login(); login != nil {
 {{- range $i, $route := .Routes }}
 {{- if $i }}
@@ -2070,6 +2065,9 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 {{- end }}
 			methods = append(methods, session.AdvertisedMethod{Name: "{{ .Name }}", Label: "{{ .Label }}", Path: "{{ .LoginPath }}"})
 		}
+{{- else }}
+		methods = append(methods, session.AdvertisedMethod{Name: "{{ .Name }}", Label: "{{ .Label }}", Path: "{{ .LoginPath }}"})
+{{- end }}
 {{- end }}
 {{- end }}
 {{- range .Routes }}

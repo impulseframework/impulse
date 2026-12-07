@@ -73,7 +73,10 @@ Both Go processes build with the session library's `skipAuth` tag, which simulat
 Google directory from `.envrc`: the portal's from `APP_USERNAME` and `APP_ROLES`, the
 console's from `APP_GOOGLE_USERNAME` (the registration's own setting; the crew's roles
 are the application's, so it names no groups), so no tenant is contacted and the persona
-quick-fill still works. `APP_DROIDS_API_KEY`
+quick-fill still works. A Google sign-in is registered only where its directory's client ID
+is set (`APP_CREW_OIDC_CLIENT_ID`, `APP_MEMBERS_OIDC_CLIENT_ID`): `.envrc.template` sets a
+placeholder for each, and an `.envrc` copied before it did needs the two lines from the
+template. `APP_DROIDS_API_KEY`
 opens the droid channel.
 
 The browser packages are this checkout's own: `web/package.json` links them from

@@ -18,15 +18,18 @@ import (
 const DirectoryRegistration = "directory"
 
 // DirectorySettings is how the application is known to Microsoft for the directory
-// registration, read from the environment. Under the session library's skipAuth build tag
-// the directory is simulated and only RedirectURL is read: it is where the simulated
+// registration, read from the environment. An empty ClientID leaves the method
+// unregistered, so an environment whose deployment gives the registration no client never
+// offers it, and nothing in the build differs between environments. Under the session
+// library's skipAuth build tag the directory is simulated and no client is used: ClientID
+// still says whether the method is registered, and RedirectURL is where the simulated
 // sign-in returns.
 type DirectorySettings struct {
 	// TenantID is the tenant whose accounts the registration admits, by its tenant id (the tid claim, a GUID); the slot is validated at registration, so the simulated directory needs a well-formed placeholder.
 	TenantID string
 	// AdministeredTenants is the tenants the deployment administers, by tenant id, comma-separated, each one the registration admits: a sign-in from one carries the tenant's own second factor, which the deployment vouches for (a Conditional Access policy requiring multifactor authentication of everyone), and is not asked for the sign-in code; empty when the deployment administers none.
 	AdministeredTenants string
-	// ClientID is the app registration's application (client) id.
+	// ClientID is the app registration's application (client) id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder.
 	ClientID string
 	// ClientSecret is the app registration's client secret.
 	ClientSecret string
@@ -35,25 +38,42 @@ type DirectorySettings struct {
 }
 
 // DirectoryLogin sends the browser to Microsoft, to sign in with an account the
-// registration admits.
+// registration admits. Nil where the method is not registered: the generated router
+// mounts the route and tells the login page of the method only where it is.
 func (h *Handlers) DirectoryLogin() http.HandlerFunc {
+	if h.directory == nil {
+		return nil
+	}
+
 	return h.directory.Login()
 }
 
 // DirectoryCallback receives the browser back from Microsoft, resolves the identity,
-// applies the account rule and starts the session.
+// applies the account rule and starts the session. Nil where the method is not
+// registered.
 func (h *Handlers) DirectoryCallback() http.HandlerFunc {
+	if h.directory == nil {
+		return nil
+	}
+
 	return h.directory.Callback()
 }
 
 // DirectoryFrontChannelLogout ends the session Microsoft reports signed out: the
-// front-channel logout the app registration names.
+// front-channel logout the app registration names. Nil where the method is not
+// registered.
 func (h *Handlers) DirectoryFrontChannelLogout() http.HandlerFunc {
+	if h.directory == nil {
+		return nil
+	}
+
 	return h.directory.FrontChannelLogout()
 }
 
 // registerDirectory registers the directory registration on the Auth, before the first
-// request.
+// request, where the registration has a client, and answers nil where it has none: an
+// empty ClientID leaves the method unregistered, whatever its other settings hold, so an
+// environment whose deployment gives it no client never offers it.
 // The application is the authority for role membership (signin.DisableRoleSync): the
 // directory proves who someone is and the application decides what they may do, so a
 // sign-in neither reads nor changes the person's roles.
@@ -65,6 +85,10 @@ func (h *Handlers) DirectoryFrontChannelLogout() http.HandlerFunc {
 // the directory's immutable tenant and object ids so a renamed account stays the same
 // person; a user created beforehand under that name is linked and signed in.
 func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) (*azure.Method, error) {
+	if settings.Directory.ClientID == "" {
+		return nil, nil
+	}
+
 	tenants, err := directorySlot(settings)
 	if err != nil {
 		return nil, err

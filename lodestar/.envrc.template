@@ -103,15 +103,18 @@ export OVERMIND_NO_PORT=1
 # The Procfile builds with the session library's skipAuth tag, which simulates every
 # directory: a login through one is the person the environment names for its
 # registration, and only the redirect URL, the hosted domain, and the group prefix below
-# are read. Register the application in a directory, fill the rest in, and drop the tag
-# to use one.
+# are read. Each directory's client ID below is a placeholder: with none, its sign-ins are
+# not registered and the login page has no button for them. Register the application in
+# a directory, put its client ID and the rest in, and drop the tag to use one.
 #
 # The members auth's directory (pkg/auth/members), registered as "directory": every
 # simulated login through it is APP_USERNAME, in the groups APP_ROLES names, since the
 # registration sets no pair of its own.
 export APP_USERNAME=client
 export APP_ROLES=ClientPortal,ClientAccount
-# export APP_MEMBERS_OIDC_CLIENT_ID=
+# APP_MEMBERS_OIDC_CLIENT_ID is the OAuth client's id. An empty one leaves the members'
+# sign-in unregistered, so the simulated directory needs a placeholder.
+export APP_MEMBERS_OIDC_CLIENT_ID=members-dev
 # export APP_MEMBERS_OIDC_CLIENT_SECRET=
 # APP_MEMBERS_OIDC_REDIRECT_URL is the browser-facing callback of the surface that binds to
 # the members auth: the registration's callback route under the portal's API, through the
@@ -150,7 +153,10 @@ export APP_MEMBERS_OIDC_GROUP_PREFIX=members-
 # nothing, and a name a password persona already holds would hold the sign-in for that
 # persona's password instead.
 export APP_GOOGLE_USERNAME=navigator
-# export APP_CREW_OIDC_CLIENT_ID=
+# APP_CREW_OIDC_CLIENT_ID is the OAuth client's id, which the sign-up registration shares.
+# An empty one leaves both of the crew's Google sign-ins unregistered, so the simulated
+# directory needs a placeholder.
+export APP_CREW_OIDC_CLIENT_ID=crew-dev
 # export APP_CREW_OIDC_CLIENT_SECRET=
 # APP_CREW_OIDC_REDIRECT_URL is the registration's callback route under the console's API,
 # through the dev proxy.

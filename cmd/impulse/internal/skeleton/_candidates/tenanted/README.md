@@ -414,7 +414,10 @@ link opens the login page under `APP_PUBLIC_URL`.
 The server builds with the session library's `skipAuth` tag (see the Procfile), which
 simulates the staff auth's Google registration: every sign-in through the Google button is
 `APP_GOOGLE_USERNAME` from `.envrc` (`newcomer`, or `APP_USERNAME` when that is unset), no
-directory is contacted, and only `APP_STAFF_GOOGLE_REDIRECT_URL` is read. A person the auth
+directory is contacted, and beyond the client ID only `APP_STAFF_GOOGLE_REDIRECT_URL` is
+read. The registration is made only where `APP_STAFF_GOOGLE_CLIENT_ID` is set, so
+`.envrc.template` sets a placeholder: with none the method is not registered and the login
+page has no Google button. A person the auth
 has never seen is refused until an administrator opens the registration to sign-up on the
 console's Sign-in page, and becomes a user under that name once it is open. To sign in through Google
 for real, register the application there, fill in the `APP_STAFF_GOOGLE_*` variables, and
