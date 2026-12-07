@@ -50,7 +50,7 @@ short_name, theme_color and background_color; the page's title, theme-color and 
 links; and two generated files the application reads, written again on every run:
 app/brand.ts, the name the frame draws and the brand's palette as the picker lists it,
 which app.config.ts hands to provideFrame and provideTheme, and _brand.scss, the theme's
-first palette, which theme.scss reads. The palette is generated from the primary color by
+first palette, which theme.scss reads (the application's own until a palette is generated). The palette is generated from the primary color by
 Angular Material's own generator (the theme-color schematic of the installed version,
 written beside the theme as _theme-colors.scss). brand never edits app.config.ts or
 theme.scss. For the server it writes
