@@ -333,15 +333,6 @@ func azureView(mv *methodView, m *Method) {
 		mv.RoleSyncExpr = disableRoleSyncExpr
 	}
 	mv.Imports = []string{netHTTP, accessImport, "github.com/impulseframework/impulse/session/azure", signinImport}
-	if m.Administered() {
-		mv.Imports = append(mv.Imports, "strings")
-	}
-	if m.slot() == SlotListed {
-		mv.Imports = append(mv.Imports, "slices")
-	}
-	if m.SlotFallible() {
-		mv.Imports = append(mv.Imports, "github.com/go-playground/errors/v5")
-	}
 }
 
 // personaView fills the view of the persona method: the session library's generic OpenID
@@ -410,17 +401,11 @@ func slotWords(m *Method) string {
 func googleView(mv *methodView, m *Method, settings string) {
 	mv.Type = "*google.Method"
 	if m.SyncsRoles() {
-		mv.RoleSyncExpr = "google.RoleSync(accessClient.UserManager(), " + settings + ".GroupPrefix, lookup)"
+		mv.RoleSyncExpr = "google.RoleSync(accessClient.UserManager(), " + settings + ".GroupPrefix, google.GroupLookupSetting(" + settings + ".GroupLookup))"
 	} else {
 		mv.RoleSyncExpr = "google.DisableRoleSync()"
 	}
-	mv.Imports = []string{netHTTP, "strings", accessImport, "github.com/impulseframework/impulse/session/google"}
-	if m.slot() == SlotListed {
-		mv.Imports = append(mv.Imports, "slices")
-	}
-	if m.SlotFallible() || m.SyncsRoles() {
-		mv.Imports = append(mv.Imports, "github.com/go-playground/errors/v5")
-	}
+	mv.Imports = []string{netHTTP, accessImport, "github.com/impulseframework/impulse/session/google"}
 }
 
 func lowerFirst(s string) string {

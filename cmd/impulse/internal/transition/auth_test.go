@@ -821,10 +821,13 @@ func TestAuthApply(t *testing.T) {
 					}
 				}
 				main := read(t, a, "pkg/auth/partners/partners.go")
-				for _, want := range []string{"\tdirectory *azure.Method\n", "handlers.directory, err = registerDirectory(authSession, accessClient, settings)", "\tLoginURL string\n", "\tDirectory DirectorySettings\n"} {
+				for _, want := range []string{"\tdirectory *azure.Method\n", "handlers.directory = registerDirectory(authSession, accessClient, settings)", "\tLoginURL string\n", "\tDirectory DirectorySettings\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("partners.go lacks %q", want)
 					}
+				}
+				if strings.Contains(main, "handlers.directory, err = registerDirectory(") {
+					t.Errorf("partners.go takes an error from registerDirectory, which returns the method alone")
 				}
 				got := read(t, a, "pkg/config/data.go")
 				for _, want := range []string{
@@ -873,9 +876,14 @@ func TestAuthApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				pkg := read(t, a, "pkg/auth/partners/workspace.go")
-				for _, want := range []string{"google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain)", "google.RoleSync(accessClient.UserManager(), settings.Workspace.GroupPrefix, lookup)", "google.ParseGroupLookup(settings.Workspace.GroupLookup)", "\tGroupPrefix string\n"} {
+				for _, want := range []string{"google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain)", "google.RoleSync(accessClient.UserManager(), settings.Workspace.GroupPrefix, google.GroupLookupSetting(settings.Workspace.GroupLookup))", ".Administered(settings.Workspace.AdministeredWorkspaces)", "\tGroupPrefix string\n"} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("workspace.go lacks %q", want)
+					}
+				}
+				for _, unwanted := range []string{"google.ParseGroupLookup(settings.Workspace.GroupLookup)", ", lookup)"} {
+					if strings.Contains(pkg, unwanted) {
+						t.Errorf("workspace.go reads its own group lookup, %q", unwanted)
 					}
 				}
 				if got := read(t, a, "pkg/config/data.go"); !strings.Contains(got, "partnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{\n\t\tCookieKey: cookieKey,\n\t\tLoginURL:  \"/portal/login\",\n\t})") {

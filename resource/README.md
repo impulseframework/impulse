@@ -1199,10 +1199,10 @@ provider known by its issuer alone such as Okta or Keycloak: it takes `.SyncsRol
 Microsoft, an identity-provider and a persona method are optional at run time: the
 router mounts the method's routes and the methods route offers it only where the auth's
 handlers for it are non-nil, so the same build offers a method only in the environments
-that configure it. The code `impulse add method` writes registers a Google, Microsoft or
-identity-provider method where its client ID is set and the persona method where the
-persona provider's issuer is set (the test environments); the persona method does not
-take `.SyncsRoles()`. No method declares who it admits with no invitation: each
+that configure it. The session library registers a Google, Microsoft or
+identity-provider method only where its client ID is set and the persona method only
+where the persona provider's issuer is set (the test environments), and answers nil
+handlers elsewhere; the persona method does not take `.SyncsRoles()`. No method declares who it admits with no invitation: each
 starts invite only, and an administrator opens one to sign-up, or makes it invite only
 again, in the running application (section 21, "Who may sign up"). An outlet naming no
 method, a registration name outside

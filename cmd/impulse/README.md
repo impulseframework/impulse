@@ -1880,15 +1880,23 @@ until the application is registered with it (every sign-in through the registrat
 `APP_<REGISTRATION>_ROLES` or `APP_ROLES`), and the environment template gains the
 registration's variables.
 
-A `google`, `azure` or `oidc` method is registered only where its client ID is set.
-`register<Registration>` answers nil when `APP_<AUTH>_<REGISTRATION>_CLIENT_ID` is empty,
-before it reads any other setting, and the generated router mounts the method's routes and
-the methods route offers it only where the handlers are non-nil. So an environment whose
-deployment gives the registration no client leaves the sign-in off its login page, with no
-button and no route, and nothing in the build differs between environments. Under
-`skipAuth` no client is used, and the rule is the same, so the environment template sets a
-placeholder client ID (`<auth>-dev`) and the command names the same value for the test
-harness.
+A `google`, `azure` or `oidc` method is registered only where its client ID is set. The
+rule is the session library's, not the method file's: `register<Registration>` hands the
+registration's settings to `google.SignIn`, `azure.SignIn` or `oidc.SignIn`, which
+registers nothing and answers nil when `APP_<AUTH>_<REGISTRATION>_CLIENT_ID` is empty, and
+the generated router mounts the method's routes and the methods route offers it only where
+the handlers are non-nil. So an environment whose deployment gives the registration no
+client leaves the sign-in off its login page, with no button and no route, and nothing in
+the build differs between environments. The library reads the registration's other
+settings too, and only for a registration it makes: the method file hands it the list of
+tenants or Workspaces of a `--slot listed` method, the organizations the deployment
+administers and the group lookup as the environment spells them. One the library cannot
+read (a list that names nothing or has an entry out of shape, an administered organization
+the registration does not name, a group lookup that is neither `direct` nor `nested`)
+stops the application as it starts, in a sentence that names the registration, where the
+registration has a client and nowhere else. Under `skipAuth` no client is used, and the
+rule is the same, so the environment template sets a placeholder client ID (`<auth>-dev`)
+and the command names the same value for the test harness.
 
 `--slot` is the organization slot of a directory method, which organizations' accounts it
 admits. For azure: `one` (one tenant, the default), `listed` (named tenants), `any` (any
@@ -2009,9 +2017,10 @@ provider's names for the application's own. A seeded account has no password and
 never signed in, so without the declaration an application whose tenants have
 directories links it only through the directory of the one tenant it belongs to, or
 with its own invitation, and a persona holds its roles in every tenant or in none. The method takes no `--slot`. Its settings are
-`APP_<AUTH>_<REGISTRATION>_ISSUER`, `_CLIENT_ID` and `_REDIRECT_URL`, and
-`register<Registration>` answers nil when the issuer is empty, so the method is registered
-only where the provider is configured: bedrock sets the issuer in the first environment and
+`APP_<AUTH>_<REGISTRATION>_ISSUER`, `_CLIENT_ID` and `_REDIRECT_URL`, and the
+session library registers nothing for the registration when the issuer is empty
+(`oidc.SignIn`, for a registration that declares seeded users), so the method is
+registered only where the provider is configured: bedrock sets the issuer in the first environment and
 its pull requests from the placement's `persona` block (`{"issuer": ..., "clientId": ...}`,
 both from the provider's registration of the application), derives the client id (the root with
 the pull request or the environment appended) and the callback, and registers each

@@ -501,40 +501,6 @@ func (m *Method) Directory() bool { return m.Kind != app.MethodPassword }
 // with a cast the deployment seeds and registers.
 func (m *Method) Persona() bool { return m.Kind == app.MethodPersona }
 
-// Fallible reports whether registering the method can fail before the session library
-// validates it: a method whose organization slot names its organizations builds the
-// slot from their settings and what the deployment administers (SlotFallible), and a
-// Google method under the directory authority parses its group lookup. Every other
-// registration hands the library its settings as they are, so its register function
-// returns the method alone.
-func (m *Method) Fallible() bool {
-	if !m.slotted() {
-		return false
-	}
-	if m.SlotFallible() {
-		return true
-	}
-
-	return m.Kind == app.MethodGoogle && m.SyncsRoles()
-}
-
-// SlotFallible reports whether building the method's organization slot can fail: the
-// slot names its organizations (one tenant or Workspace, alone or beside the personal
-// accounts or any Google account, or the listed ones), so an administered organization
-// the slot does not admit is refused. An open slot admits whatever the deployment
-// declares administered beside its open entry.
-func (m *Method) SlotFallible() bool {
-	if !m.slotted() {
-		return false
-	}
-	switch m.slot() {
-	case SlotOne, SlotListed, SlotOnePersonal, SlotMixed:
-		return true
-	default:
-		return false
-	}
-}
-
 // Administered reports whether the method declares the organizations the deployment
 // administers (AdministeredTenants, AdministeredWorkspaces), whose sign-ins carry the
 // directory's second factor: every Microsoft or Google method but one admitting
