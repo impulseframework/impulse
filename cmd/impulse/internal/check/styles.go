@@ -8,6 +8,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
@@ -46,16 +47,57 @@ func (c resourceStyles) Run(_ context.Context, env *Env) Result {
 	if len(missing) == 0 {
 		return pass(c.Name(), fmt.Sprintf("%d browser project(s) import the %s stylesheet", checked, stylesPackage))
 	}
-	details := make([]string, 0, len(missing))
+	details := make([]string, 0, len(missing)*2)
+	sheets := map[string]bool{}
+	unreadable := 0
 	for _, m := range missing {
+		if !isSass(m.sheet) {
+			// A plain stylesheet reads neither the comment nor the @use, so --fix writes
+			// nothing to it: the project's global stylesheet has to become a Sass sheet.
+			details = append(details, fmt.Sprintf("%s: project %s imports no %s/styles, and its global stylesheet %s is not a Sass sheet, so it cannot read the line that loads them (%s): make the project's global stylesheet a Sass sheet (.scss) that starts with that line", m.webDir, m.project, stylesPackage, m.sheet, stylesImport))
+			unreadable++
+
+			continue
+		}
 		details = append(details, fmt.Sprintf("%s: project %s imports no %s/styles (add to %s: %s)", m.webDir, m.project, stylesPackage, m.sheet, stylesImport))
+		sheets[m.sheet] = true
+	}
+	if !env.Fix {
+		summary := fmt.Sprintf("%d browser project(s) do not import the %s stylesheet", len(missing), stylesPackage)
+		if len(sheets) > 0 {
+			summary += " (--fix adds the @use)"
+		}
+
+		return fail(c.Name(), summary, details...)
+	}
+	fixed := make([]string, 0, len(sheets))
+	for sheet := range sheets {
+		fixed = append(fixed, sheet)
+	}
+	sort.Strings(fixed)
+	for _, sheet := range fixed {
+		if err := prependLines(env.App.Abs(sheet), "// The @impulseframework/resource-angular components' cross-cutting classes and variables.", stylesImport); err != nil {
+			return fail(c.Name(), err.Error())
+		}
+		details = append(details, "fixed: "+sheet)
+	}
+	if unreadable > 0 {
+		return fail(c.Name(), fmt.Sprintf("%d browser project(s) do not import the %s stylesheet", unreadable, stylesPackage), details...)
 	}
 
-	return fail(c.Name(), fmt.Sprintf("%d browser project(s) do not import the %s stylesheet", len(missing), stylesPackage), details...)
+	return passWithDetails(c.Name(), fmt.Sprintf("%d stylesheet(s) updated", len(fixed)), details...)
+}
+
+// isSass reports whether a stylesheet is a Sass sheet, by its file name: one that ends
+// .scss or .sass, letters' case aside. Only a Sass sheet reads the @use --fix writes.
+func isSass(sheet string) bool {
+	ext := strings.ToLower(path.Ext(sheet))
+
+	return ext == ".scss" || ext == ".sass"
 }
 
 // missingImport is one browser project whose global stylesheets lack the import; sheet
-// is the first of them, where the import goes.
+// is the first of them, where --fix adds it.
 type missingImport struct {
 	webDir, project, sheet string
 }
@@ -188,4 +230,33 @@ func buildStyles(abs string) (map[string][]string, error) {
 	}
 
 	return styles, nil
+}
+
+// prependLines writes a comment and lines at the top of the file, before its current
+// content; a sass @use must precede every other rule.
+func prependLines(abs, comment string, lines ...string) error {
+	existing, err := os.ReadFile(abs)
+	if err != nil {
+		return errors.Wrap(err, "os.ReadFile()")
+	}
+	var b strings.Builder
+	if comment != "" {
+		b.WriteString(comment + "\n")
+	}
+	for _, l := range lines {
+		b.WriteString(l + "\n")
+	}
+	if len(existing) > 0 {
+		b.WriteString("\n")
+		b.Write(existing)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return errors.Wrap(err, "os.Stat()")
+	}
+	if err := os.WriteFile(abs, []byte(b.String()), info.Mode().Perm()); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return nil
 }
