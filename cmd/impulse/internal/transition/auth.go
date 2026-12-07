@@ -746,8 +746,6 @@ func (au Auth) writeMigrations(a *app.App, ch *Change) error {
 	return nil
 }
 
-var createTableRE = regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?")
-
 // writeRoles writes the auth's role file, empty, in the package: the file its Roles()
 // embeds, carrying the auth's name, the name the package hands it over under.
 func (au Auth) writeRoles(a *app.App, src *authSource, ch *Change) error {
