@@ -6,16 +6,19 @@ import (
 )
 
 // identityMachineOutlet is a machine outlet whose tokens the instance's auth issues, as the
-// opening registers it: its name as the generator program declares it (WithRouterOutlet with
-// Tokens of the auth) and that name in PascalCase, the getter the generated router asks for
-// (<Pascal>Tokens).
+// opening registers it: its name as its generator program declares it (WithRouterOutlet with
+// Tokens of the auth, in this program or in another the program names with
+// IssuesTokensFor) and that name in PascalCase, the getter the generated router asks for
+// (<Pascal>Tokens). The field of the generated Handlers that holds it is the name with
+// Outlet after it, which is Go whatever the outlet is called (default, import, or any
+// other keyword).
 type identityMachineOutlet struct {
 	Name   string
 	Pascal string
 }
 
-// MachineOutlets are the machine outlets whose tokens the instance's auth issues, in the
-// order the generator program declares them.
+// MachineOutlets are the machine outlets whose tokens the instance's auth issues: the
+// program's own in the order it declares them, then those it names with IssuesTokensFor.
 func (d *identitySourceData) MachineOutlets() []identityMachineOutlet {
 	outlets := make([]identityMachineOutlet, 0, len(d.machineOutlets))
 	for _, name := range d.machineOutlets {
@@ -144,11 +147,13 @@ type Methods interface {
 
 // Handlers is the auth's session surface as the generated router asks for it: the
 // session manager, and the token check of each machine outlet whose tokens the auth
-// issues (<Pascal>Tokens).
+// issues (<Pascal>Tokens): the machine outlets the generate program declares with Tokens
+// of the auth, and those of the application's other programs it names with
+// IssuesTokensFor.
 type Handlers struct {
 	*Session
 {{- range .MachineOutlets }}
-	{{ .Name }} *session.MachineOutlet
+	{{ .Name }}Outlet *session.MachineOutlet
 {{- end }}
 }
 {{- range .MachineOutlets }}
@@ -158,7 +163,7 @@ type Handlers struct {
 // ValidateToken binds each request under the outlet's prefix to the person its bearer
 // token acts for.
 func (h *Handlers) {{ .Pascal }}Tokens() *session.MachineOutlet {
-	return h.{{ .Name }}
+	return h.{{ .Name }}Outlet
 }
 {{- end }}
 
@@ -360,7 +365,7 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 	// Registration closes with the first use of the Auth, so it happens here rather than
 	// where the App is built, which a bootstrap or a test harness may reach after
 	// creating users through the API.
-	handlers.{{ .Name }} = session.RegisterMachineOutlet(authSession, "{{ .Name }}")
+	handlers.{{ .Name }}Outlet = session.RegisterMachineOutlet(authSession, "{{ .Name }}")
 {{- end }}
 {{- if .HasTenant }}
 {{- if .TenantDirectories }}

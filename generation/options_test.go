@@ -119,6 +119,106 @@ func TestWithRouterOutlet(t *testing.T) {
 	}
 }
 
+// TestIssuesTokensFor holds the declaration of another program's machine outlets to its
+// refusals and to what it records: the outlets by auth, in the order named, across
+// calls.
+func TestIssuesTokensFor(t *testing.T) {
+	t.Parallel()
+
+	const (
+		staff   = "example.com/acme/beacon/pkg/auth/staff"
+		members = "example.com/acme/beacon/pkg/auth/members"
+	)
+	tests := []struct {
+		name    string
+		options []ResourceOption
+		want    []issuedOutlets
+		wantErr string
+	}{
+		{
+			name:    "an import path that is none",
+			options: []ResourceOption{IssuesTokensFor("/pkg/auth/staff/", "devices")},
+			wantErr: `IssuesTokensFor("/pkg/auth/staff/") requires an import path: the auth package whose Auth issues the outlets' tokens, such as "github.com/acme/beacon/pkg/auth/staff"`,
+		},
+		{
+			name:    "no outlet named",
+			options: []ResourceOption{IssuesTokensFor(staff)},
+			wantErr: `IssuesTokensFor("example.com/acme/beacon/pkg/auth/staff") names no outlet: name each machine outlet another program of the application declares with Tokens("example.com/acme/beacon/pkg/auth/staff")`,
+		},
+		{
+			name:    "a name that is no outlet's",
+			options: []ResourceOption{IssuesTokensFor(staff, "the-devices")},
+			wantErr: `IssuesTokensFor("example.com/acme/beacon/pkg/auth/staff") names the outlet "the-devices", which is no outlet's name: name it as its own program declares it, a lowerCamelCase name matching ^[a-z][a-zA-Z0-9]*$`,
+		},
+		{
+			name:    "a name twice in one call",
+			options: []ResourceOption{IssuesTokensFor(staff, "devices", "devices")},
+			wantErr: `IssuesTokensFor("example.com/acme/beacon/pkg/auth/staff") names the outlet "devices" twice: an Auth registers one machine outlet under a name`,
+		},
+		{
+			name:    "a name twice across calls",
+			options: []ResourceOption{IssuesTokensFor(staff, "devices"), IssuesTokensFor(staff, "devices")},
+			wantErr: `IssuesTokensFor("example.com/acme/beacon/pkg/auth/staff") names the outlet "devices" twice: an Auth registers one machine outlet under a name`,
+		},
+		{
+			name:    "two calls for one auth with different names, in order",
+			options: []ResourceOption{IssuesTokensFor(staff, "devices", "default"), IssuesTokensFor(staff, "import")},
+			want:    []issuedOutlets{{importPath: staff, outlets: []string{"devices", "default", "import"}}},
+		},
+		{
+			name:    "one name under two auths is two outlets",
+			options: []ResourceOption{IssuesTokensFor(staff, "devices"), IssuesTokensFor(members, "devices")},
+			want:    []issuedOutlets{{importPath: staff, outlets: []string{"devices"}}, {importPath: members, outlets: []string{"devices"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rg := &resourceGenerator{}
+			var err error
+			for _, option := range tt.options {
+				opt, ok := option.(resourceOption)
+				if !ok {
+					t.Fatal("IssuesTokensFor must be a resourceOption")
+				}
+				if err = opt(rg); err != nil {
+					break
+				}
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.HasSuffix(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tt.wantErr)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tt.want, rg.issuedOutlets, cmp.AllowUnexported(issuedOutlets{})); diff != "" {
+				t.Errorf("issuedOutlets mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Test_applyResourceGeneratorDefaults_issuesTokensFor holds a declaration of another
+// program's machine outlets to a program that generates an auth's management.
+func Test_applyResourceGeneratorDefaults_issuesTokensFor(t *testing.T) {
+	t.Parallel()
+
+	rg := &resourceGenerator{client: &client{}, issuedOutlets: []issuedOutlets{{importPath: "example.com/acme/beacon/pkg/auth/staff", outlets: []string{"devices"}}}}
+	want := `IssuesTokensFor("example.com/acme/beacon/pkg/auth/staff") requires GenerateIdentity: the declaration names what the auth's generated opening registers, and this program generates no auth's management; declare it in the program that does`
+	if err := applyResourceGeneratorDefaults(rg); err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("applyResourceGeneratorDefaults() error = %v, want %q", err, want)
+	}
+	rg.identityTree = "pkg/identity"
+	if err := applyResourceGeneratorDefaults(rg); err != nil {
+		t.Errorf("applyResourceGeneratorDefaults() with GenerateIdentity error = %v, want none", err)
+	}
+}
+
 func Test_validateOutletConfig(t *testing.T) {
 	t.Parallel()
 

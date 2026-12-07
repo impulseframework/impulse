@@ -1407,9 +1407,15 @@ and one that only manages the issuing auth, carry no block. The chain comment na
 issuing auth per machine outlet and the generated test proves the check: no token and a
 token the auth never issued are challenged, a token opens the routes, and the device
 endpoints sit in front of the check. The application writes nothing for the check: the
-auth package registers the outlet on its `Auth` before the first request
-(`session.RegisterMachineOutlet(auth, "droids")`, beside its sign-in methods) and the
-`Handlers` getter returns it.
+auth's generated opening registers the outlet on its `Auth` before the first request
+(`session.RegisterMachineOutlet(auth, "droids")`, after its sign-in methods) and its
+`Handlers` answer the token check (`DroidsTokens()`), from the outlet's `Tokens`
+declaration. In an application of several sites, a machine outlet that one site's program
+declares may take the tokens of an auth whose management another site's program
+generates; that program names the outlet,
+`generation.IssuesTokensFor("<module>/pkg/auth/crew", "droids")`, and its opening
+registers it the same way. An auth package that opens its `Auth` itself registers the
+outlet there by hand.
 
 **Shipped programs.** A machine outlet serves the programs the release ships to their
 installed copies, which fetch their next release there with the token they already carry:

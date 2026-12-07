@@ -334,6 +334,7 @@ var knownOptions = map[string]optionSpec{
 	"WithBodyLimit":              {kind: kindResourceOption, params: []paramKind{paramInt}},
 	optWithRequestLog:            {kind: kindResourceOption, params: []paramKind{paramRequestLog}},
 	optWithMountedRoutes:         {kind: kindResourceOption, params: []paramKind{paramString, paramRequestLog, paramTraces}},
+	"IssuesTokensFor":            {kind: kindResourceOption, params: []paramKind{paramString}, variadic: paramString},
 
 	optServesSessions:   {kind: kindOutletOption},
 	optAuth:             {kind: kindOutletOption, params: []paramKind{paramString}, variadic: paramAuthMethod},

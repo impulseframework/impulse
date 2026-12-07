@@ -386,6 +386,90 @@ func TestIdentityTokens_revokeBothSides(t *testing.T) {
 // holds, as each side writes it: the whole application's names a row of its list of the
 // accounts, and a tenant's is the tenant's method of the same act, served under the
 // tenant's address, naming a row of the tenant's people and refusing a request made
+// Test_identityInstances_issuesTokensFor pins the machine outlets an auth's opening
+// registers where the program names another program's (IssuesTokensFor): the program's
+// own first, in the order declared, and the named ones after, in the order named, each
+// for the auth named alone; what the declaration does not change (issuesTokens, which
+// the pages and the description read); and its two refusals over the program's auths
+// and outlets.
+func Test_identityInstances_issuesTokensFor(t *testing.T) {
+	t.Parallel()
+
+	both := slices.Concat(crewIdentityTables, membersIdentityTables)
+	tests := []struct {
+		name        string
+		tokenAuth   string
+		issued      []issuedOutlets
+		wantOutlets map[string][]string
+		wantIssues  map[string]bool
+		wantErr     string
+	}{
+		{
+			name:        "the program's own outlet first, then the named ones, each reaching only the auth it names",
+			tokenAuth:   crewAuthPath,
+			issued:      []issuedOutlets{{importPath: crewAuthPath, outlets: []string{"devices", "kiosk"}}, {importPath: membersAuthPath, outlets: []string{"devices"}}},
+			wantOutlets: map[string][]string{"Crew": {"droids", "devices", "kiosk"}, "Members": {"devices"}},
+			wantIssues:  map[string]bool{"Crew": true, "Members": false},
+		},
+		{
+			name:        "a named outlet issues no tokens on the program's own pages",
+			issued:      []issuedOutlets{{importPath: crewAuthPath, outlets: []string{"devices"}}},
+			wantOutlets: map[string][]string{"Crew": {"devices"}, "Members": nil},
+			wantIssues:  map[string]bool{"Crew": false, "Members": false},
+		},
+		{
+			name:        "the name of an outlet that takes another auth's tokens, or of a session outlet, is another auth's outlet or no machine outlet",
+			tokenAuth:   membersAuthPath,
+			issued:      []issuedOutlets{{importPath: crewAuthPath, outlets: []string{"droids", "portal"}}},
+			wantOutlets: map[string][]string{"Crew": {"droids", "portal"}, "Members": {"droids"}},
+			wantIssues:  map[string]bool{"Crew": false, "Members": true},
+		},
+		{
+			name:    "an auth the program does not declare",
+			issued:  []issuedOutlets{{importPath: "example.com/acme/beacon/pkg/auth/other", outlets: []string{"devices"}}},
+			wantErr: `IssuesTokensFor("example.com/acme/beacon/pkg/auth/other") names no auth the program declares: the declaration belongs in the program that generates the auth's management, beside the Auth("example.com/acme/beacon/pkg/auth/other") of one of its session outlets`,
+		},
+		{
+			name:      "the name of the program's own machine outlet of the auth",
+			tokenAuth: crewAuthPath,
+			issued:    []issuedOutlets{{importPath: crewAuthPath, outlets: []string{"droids"}}},
+			wantErr:   `IssuesTokensFor("` + crewAuthPath + `") names the outlet "droids", which this program declares itself with Tokens of the auth: the opening registers it already, and an Auth registers one machine outlet under a name; remove it here, or give the other program's outlet another name`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := identityFixtureGenerator(t, both...)
+			r.extraOutlets[0].tokenAuth = tt.tokenAuth
+			r.issuedOutlets = tt.issued
+			instances, err := r.identityInstances()
+			if tt.wantErr != "" {
+				if err == nil || !strings.HasSuffix(err.Error(), tt.wantErr) {
+					t.Fatalf("identityInstances() error = %v, want %q", err, tt.wantErr)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("identityInstances() error = %v", err)
+			}
+			outlets := make(map[string][]string, len(instances))
+			issues := make(map[string]bool, len(instances))
+			for _, inst := range instances {
+				outlets[inst.auth] = inst.machineOutlets
+				issues[inst.auth] = inst.issuesTokens
+			}
+			if diff := cmp.Diff(tt.wantOutlets, outlets); diff != "" {
+				t.Errorf("machineOutlets by auth (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantIssues, issues); diff != "" {
+				t.Errorf("issuesTokens by auth (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // under no tenant.
 func TestIdentityTokens_revokeUserTokens(t *testing.T) {
 	t.Parallel()

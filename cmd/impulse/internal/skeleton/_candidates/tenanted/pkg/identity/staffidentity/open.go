@@ -32,7 +32,9 @@ type Methods interface {
 
 // Handlers is the auth's session surface as the generated router asks for it: the
 // session manager, and the token check of each machine outlet whose tokens the auth
-// issues (<Pascal>Tokens).
+// issues (<Pascal>Tokens): the machine outlets the generate program declares with Tokens
+// of the auth, and those of the application's other programs it names with
+// IssuesTokensFor.
 type Handlers struct {
 	*Session
 }

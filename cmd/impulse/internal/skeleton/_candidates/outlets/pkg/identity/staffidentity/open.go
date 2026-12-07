@@ -31,10 +31,12 @@ type Methods interface {
 
 // Handlers is the auth's session surface as the generated router asks for it: the
 // session manager, and the token check of each machine outlet whose tokens the auth
-// issues (<Pascal>Tokens).
+// issues (<Pascal>Tokens): the machine outlets the generate program declares with Tokens
+// of the auth, and those of the application's other programs it names with
+// IssuesTokensFor.
 type Handlers struct {
 	*Session
-	devices *session.MachineOutlet
+	devicesOutlet *session.MachineOutlet
 }
 
 // DevicesTokens returns the devices outlet's token check (router.DevicesTokens): the
@@ -42,7 +44,7 @@ type Handlers struct {
 // ValidateToken binds each request under the outlet's prefix to the person its bearer
 // token acts for.
 func (h *Handlers) DevicesTokens() *session.MachineOutlet {
-	return h.devices
+	return h.devicesOutlet
 }
 
 // Opening is what the application alone knows of opening the auth: what its auth
@@ -214,7 +216,7 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 	// Registration closes with the first use of the Auth, so it happens here rather than
 	// where the App is built, which a bootstrap or a test harness may reach after
 	// creating users through the API.
-	handlers.devices = session.RegisterMachineOutlet(authSession, "devices")
+	handlers.devicesOutlet = session.RegisterMachineOutlet(authSession, "devices")
 
 	// The sign-in rule: the library's tenant policy. A person's tenants are where they
 	// hold a role (the engine's memberships), and what each tenant admits is its

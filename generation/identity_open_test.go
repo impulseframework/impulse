@@ -109,6 +109,9 @@ func TestIdentityOpen(t *testing.T) {
 		mailed   = "\tif opening.Mail.Sender == nil {\n\t\treturn nil, errors.New(\"staffidentity.Opening.Mail.Sender is nil: the auth mails its invitations and address verifications and its sign-up links through the application's sender (the Workspace relay deployed, the log in development), which the data level opens\")\n\t}\n"
 		nilMeths = "\tif opening.Methods == nil {\n\t\treturn nil, errors.New(\"staffidentity.Opening.Methods is nil: the opening registers the sign-in methods the generate program declares through it; pass the auth's settings, which carry a Register method for each\")\n\t}\n"
 		returned = "\treturn &Opened{Access: accessClient, Handlers: handlers, Identity: identityClient}, nil\n}\n"
+		// handlersDoc is the comment of the generated Handlers: where the machine outlets
+		// whose token checks it answers come from.
+		handlersDoc = "// Handlers is the auth's session surface as the generated router asks for it: the\n// session manager, and the token check of each machine outlet whose tokens the auth\n// issues (<Pascal>Tokens): the machine outlets the generate program declares with Tokens\n// of the auth, and those of the application's other programs it names with\n// IssuesTokensFor.\ntype Handlers struct {\n"
 	)
 	passwordMethod := []identitySignIn{{Name: password}}
 	tests := []struct {
@@ -180,13 +183,27 @@ func TestIdentityOpen(t *testing.T) {
 			shape: openingShape{signIns: []identitySignIn{{Name: password}, {Name: "google-one"}, {Name: "sign-up"}}, password: true, tokenOutlets: []string{"devices"}},
 			wantContains: []string{
 				device,
-				"type Handlers struct {\n\t*Session\n\tdevices *session.MachineOutlet\n}\n",
-				"func (h *Handlers) DevicesTokens() *session.MachineOutlet {\n\treturn h.devices\n}\n",
+				"type Handlers struct {\n\t*Session\n\tdevicesOutlet *session.MachineOutlet\n}\n",
+				"func (h *Handlers) DevicesTokens() *session.MachineOutlet {\n\treturn h.devicesOutlet\n}\n",
 				"\topening.Methods.RegisterPassword(authSession, accessClient)\n\topening.Methods.RegisterGoogleOne(authSession, accessClient)\n\topening.Methods.RegisterSignUp(authSession, accessClient)\n",
-				"\thandlers.devices = session.RegisterMachineOutlet(authSession, \"devices\")\n",
+				"\thandlers.devicesOutlet = session.RegisterMachineOutlet(authSession, \"devices\")\n",
 				"type Methods interface {\n\tRegisterPassword(authSession *Session, engine *access.Client)\n\tRegisterGoogleOne(authSession *Session, engine *access.Client)\n\tRegisterSignUp(authSession *Session, engine *access.Client)\n}\n",
 			},
 			wantNotContains: []string{"SignInRule", ".Then("},
+		},
+		{
+			// An outlet's name is Go's word for something (default, import): the field that
+			// holds its token check is named for it with Outlet after it, so the opening is
+			// Go whatever the outlets are called.
+			name:  "an auth whose tokens outlets named as Go keywords take",
+			shape: openingShape{signIns: passwordMethod, password: true, tokenOutlets: []string{"default", "import"}},
+			wantContains: []string{
+				"type Handlers struct {\n\t*Session\n\tdefaultOutlet *session.MachineOutlet\n\timportOutlet  *session.MachineOutlet\n}\n",
+				"func (h *Handlers) DefaultTokens() *session.MachineOutlet {\n\treturn h.defaultOutlet\n}\n",
+				"func (h *Handlers) ImportTokens() *session.MachineOutlet {\n\treturn h.importOutlet\n}\n",
+				"\thandlers.defaultOutlet = session.RegisterMachineOutlet(authSession, \"default\")\n",
+				"\thandlers.importOutlet = session.RegisterMachineOutlet(authSession, \"import\")\n",
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -194,6 +211,9 @@ func TestIdentityOpen(t *testing.T) {
 			t.Parallel()
 
 			out := renderOpening(t, tt.shape)
+			if !strings.Contains(out, handlersDoc) {
+				t.Errorf("the opening lacks %q:\n%s", handlersDoc, out)
+			}
 			// Where the opening sets the tenant rule it takes the application's own and asks
 			// it after, and sets the one rule once: a second SetSignInPolicy panics when the
 			// auth opens.
