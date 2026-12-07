@@ -40,10 +40,6 @@ const (
 	noAddressStruct = "DataConfiguration keeps no environment struct (a field env *T) to declare the address on"
 )
 
-// siteMailLoginRE is a MailLoginURL element that joins a field of a struct to the page's
-// path, the shape whose field the command points at a site's address.
-var siteMailLoginRE = regexp.MustCompile(`(\bMailLoginURL:\s*\w+\.)\w+(\s*\+\s*")`)
-
 // siteAddresses is what impulse add auth gives the auths of an application of several
 // sites, read from the profile and the data level as the command finds them, before the
 // outlet is pointed at the new auth. An auth that only some of the sites sign in takes
@@ -279,17 +275,6 @@ func (sa *siteAddresses) siteNamed(name string) *app.Site {
 	}
 
 	return nil
-}
-
-// withSiteAddress is copied settings with the MailLoginURL pointed at the site's address:
-// the field a MailLoginURL joins to the page's path becomes the one named. With no field,
-// or a MailLoginURL of another shape, the settings come back as they are.
-func withSiteAddress(text, field string) string {
-	if field == "" {
-		return text
-	}
-
-	return siteMailLoginRE.ReplaceAllString(text, "${1}"+field+"${2}")
 }
 
 // reportSiteAddress says where the links the new auth mails open in an application of

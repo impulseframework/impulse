@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/ast"
 	"os"
 	"path"
 	"regexp"
@@ -754,13 +755,20 @@ func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page 
 	if err != nil {
 		return err
 	}
-	srcVar, ok := constructionVar(string(data), src.Name)
+	local, err := app.ImportName(rel, data, path.Join(modulePath(a), src.Dir))
+	if err != nil {
+		return err
+	}
+	if local == "" {
+		local = src.Name
+	}
+	copied := authCopy{from: src.Name, pkg: local, to: au.Name, makes: spec.MakesTenants(), page: page, address: addresses.newAuthField()}
+	statements, receiver, ok := copied.construction(rel, data)
 	settings := ""
 	if !ok {
 		ch.skipf("%s: NewDataConfiguration constructs no %s.New(...) to copy, so the %s auth is declared on DataConfiguration but not constructed; construct it beside the %s auth and set the field", rel, src.Name, au.Name, src.Name)
 	} else {
-		statements := strings.ReplaceAll(strings.ReplaceAll(srcVar.statement, src.Name+".", au.Name+"."), srcVar.name, au.Name+"Auth")
-		statements, settings, edited, err = au.copySettings(rel, edited, src, statements, spec, page, addresses.newAuthField(), ch)
+		statements, settings, edited, err = au.copySettings(rel, edited, src, statements, receiver, copied, spec, page, ch)
 		if err != nil {
 			return err
 		}
@@ -811,70 +819,19 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 	return nil
 }
 
-// settingsLiteralRE matches the copied construction's Settings literal, whose fields are
-// the source auth's (collection, signals, cookie key, session timeout).
-var settingsLiteralRE = regexp.MustCompile(`&?(\w+)\.Settings\{([^{}]*)\}`)
-
-// The maker of an invited tenant as a construction copied from the auth a tenant is made
-// through carries it: the paragraph of the settings function's comment that names it,
-// the function's parameter, the element of its Settings literal (on a line of its own in
-// the function, inline in a construction's literal), and the construction's argument.
-var (
-	makerCommentRE   = regexp.MustCompile(`(?m)^//\n// tenants is what makes a tenant[^\n]*\n(?://[^\n]*\n)*`)
-	makerParameterRE = regexp.MustCompile(`, \w+ identity\.TenantMaker\)`)
-	makerElementRE   = regexp.MustCompile(`(?m)^\s*` + makerAccessor + `:[^\n]*,\n`)
-	makerInlineRE    = regexp.MustCompile(`,\s*` + makerAccessor + `:\s*[\w.]+(\([^()]*\))?`)
-	makerArgumentRE  = regexp.MustCompile(`, [\w.]+\.New\w+Maker\([^()]*\)`)
-)
-
-// withoutMaker takes the maker of an invited tenant out of a copied settings function or
-// construction. A tenant is made through one auth, the one whose outlets serve the
-// tenant record; the Settings of every other auth have no place for the maker, so a copy
-// of that auth's wiring made for another leaves it behind.
-func withoutMaker(text string) string {
-	for _, re := range []*regexp.Regexp{makerCommentRE, makerElementRE, makerInlineRE, makerArgumentRE} {
-		text = re.ReplaceAllString(text, "")
-	}
-
-	return makerParameterRE.ReplaceAllString(text, ")")
-}
-
-// registrationLoginRE finds the login page a directory sends a person back to in a
-// settings function's Settings literal, an element on a line of its own.
-var registrationLoginRE = regexp.MustCompile(`(?m)^[ \t]*LoginURL:[^\n]*,\n`)
-
-// withoutRegistrations takes the directory registrations of the auth a settings function
-// was copied from out of the copy made for the named auth: the login page, and each
-// registration's settings, an element of the Settings literal that is a literal of its
-// own and closes on a line of its own. They are the source auth's alone. The new auth's
-// Settings have a place for them only where the auth has a directory method, and its own
-// then join the literal (directoryFields), so a copy that kept the source's would not
-// compile, or would name the page twice.
-func withoutRegistrations(text, auth string) string {
-	registration := regexp.MustCompile(`(?m)^[ \t]*\w+:[ \t]*` + regexp.QuoteMeta(auth) + `\.\w+Settings\{\n(?:[^\n]*\n)*?[ \t]*\},\n`)
-
-	return registration.ReplaceAllString(registrationLoginRE.ReplaceAllString(text, ""), "")
-}
-
 // copySettings gives the copied construction the new auth's settings. A construction
 // reading the source auth's settings from its settings function on the environment
-// struct (env.<src>Settings(...), the skeleton's shape) has the call renamed, and the
-// function copied for the new auth after the source auth's, under the new auth's name
-// and without the source auth's directory registrations (withoutRegistrations);
-// a construction carrying the Settings literal inline (an application composed before
-// the function) keeps the literal in the copy. The directory methods' settings then go
-// where the literal is. The source auth's maker of an invited tenant stays behind unless
-// a tenant is made through the new auth too (withoutMaker). The copied MailLoginURL reads
-// the address field named (withSiteAddress), where one is. It returns the construction,
-// the words the did line names the settings by, and the file.
-func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements string, spec *authpkg.Spec, page, address string, ch *Change) (construction, settings string, file []byte, err error) {
-	statements = withSiteAddress(withLoginPage(statements, page), address)
-	makes := spec.MakesTenants()
-	if !makes {
-		statements = withoutMaker(statements)
-	}
-	call := regexp.MustCompile(`\b(\w+)\.` + regexp.QuoteMeta(src.Name) + `Settings\(`).FindStringSubmatch(statements)
-	if call == nil {
+// struct (env.<src>Settings(...), the skeleton's shape; receiver names the variable) has
+// had the call renamed in the copy, and the function is copied for the new auth after the
+// source auth's (authCopy.method): under the new auth's name, without the source auth's
+// directory registrations, and, unless a tenant is made through the new auth too, without
+// the maker of an invited tenant; its doc comment is the source's word for word, and the
+// agent is handed its rewording. A construction carrying the Settings literal inline (an
+// application composed before the function) keeps the literal in the copy. The directory
+// methods' settings then go where the literal is. It returns the construction, the words
+// the did line names the settings by, and the file.
+func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements, receiver string, copied authCopy, spec *authpkg.Spec, page string, ch *Change) (construction, settings string, file []byte, err error) {
+	if receiver == "" {
 		statements, edited, err = au.methodSettings(rel, edited, statements, spec, page, ch)
 		if err != nil {
 			return "", "", nil, err
@@ -883,24 +840,17 @@ func (au Auth) copySettings(rel string, edited []byte, src *authSource, statemen
 		return statements, ", its settings in the construction's literal as the " + src.Name + " auth's are (an application composed before the " + src.Name + "Settings method)", edited, nil
 	}
 	srcMethod, method := src.Name+"Settings", au.Name+"Settings"
-	statements = strings.Replace(statements, call[0], call[1]+"."+method+"(", 1)
-	structName := localStructOf(rel, edited, dataConstructor, call[1])
+	structName := localStructOf(rel, edited, dataConstructor, receiver)
 	if structName == "" {
-		ch.skipf("%s: the construction reads the %s auth's settings from %s.%s(...), but no %s := &T{} names the struct the method is declared on, so %s was not copied; write it for the %s auth beside %s, and pass the %s auth's directory registrations in it", rel, src.Name, call[1], srcMethod, call[1], method, au.Name, srcMethod, au.Name)
+		ch.skipf("%s: the construction reads the %s auth's settings from %s.%s(...), but no %s := &T{} names the struct the method is declared on, so %s was not copied; write it for the %s auth beside %s, and pass the %s auth's directory registrations in it", rel, src.Name, receiver, srcMethod, receiver, method, au.Name, srcMethod, au.Name)
 
 		return statements, "", edited, nil
 	}
-	edited, err = app.CopyMethod(rel, edited, structName, srcMethod, func(text string) string {
-		text = names.Rename(text, src.Name, au.Name)
-		if !makes {
-			text = withoutMaker(text)
-		}
-
-		return withSiteAddress(withLoginPage(withoutRegistrations(text, au.Name), page), address)
-	})
+	edited, err = app.CopyMethod(rel, edited, structName, srcMethod, copied.method)
 	if err != nil {
 		return "", "", nil, err
 	}
+	ch.hand(rel, "", "the comment over `%s` is the one over `%s`, copied word for word: reword it for the %s auth (it names the %s auth, and where it says what makes a tenant, that holds for the %s auth alone). Read the method's values too: one that names the %s auth, or reads a setting of its own from the environment, was copied as it is.", method, srcMethod, au.Name, src.Name, src.Name, src.Name)
 	fields, edited, err := au.directoryFields(rel, edited, structName, spec, page, ch)
 	if err != nil {
 		return "", "", nil, err
@@ -924,17 +874,25 @@ func (au Auth) methodSettings(rel string, edited []byte, statements string, spec
 	if !au.directory() {
 		return statements, edited, nil
 	}
-	m := settingsLiteralRE.FindStringSubmatch(statements)
-	if m == nil {
+	s := parseSnippet("package p\n\nfunc _() {\n", statements, "\n}\n")
+	var lit *ast.CompositeLit
+	if s != nil {
+		ast.Inspect(s.file, func(n ast.Node) bool {
+			if found, ok := n.(*ast.CompositeLit); ok && lit == nil && isSettingsOf(found.Type, au.Name) {
+				lit = found
+			}
+
+			return lit == nil
+		})
+	}
+	if lit == nil {
 		ch.skipf("%s: the copied construction has no %s.Settings literal to extend, so the %s auth's directory registrations are not read from the environment; pass them in %s.Settings", rel, au.Name, au.Name, au.Name)
 
 		return statements, edited, nil
 	}
-	fields := []string{}
-	for _, f := range strings.Split(m[2], ",") {
-		if f = strings.TrimSpace(f); f != "" {
-			fields = append(fields, f)
-		}
+	fields := make([]string, 0, len(lit.Elts))
+	for _, elt := range lit.Elts {
+		fields = append(fields, statements[s.off(elt.Pos()):s.off(elt.End())])
 	}
 	structName := localStructOf(rel, edited, dataConstructor, "env")
 	if structName == "" {
@@ -945,20 +903,10 @@ func (au Auth) methodSettings(rel string, edited []byte, statements string, spec
 		return "", nil, err
 	}
 	fields = append(fields, added...)
-	literal := "&" + au.Name + ".Settings{\n\t" + strings.Join(fields, ",\n\t") + ",\n}"
+	s.replace(lit, au.Name+".Settings{\n\t"+strings.Join(fields, ",\n\t")+",\n}")
 
-	return strings.Replace(statements, m[0], literal, 1), edited, nil
+	return s.result(), edited, nil
 }
-
-// The login pages a Settings literal names: the page every link the auth mails opens, as
-// the path the application's public address is joined with, and the page a directory
-// method returns a person to. A MailLoginURL that quotes a whole address
-// ("https://staff.example/login") names no such path: the address is the application's
-// own, and the literal is left as it is.
-var (
-	mailLoginRE     = regexp.MustCompile(`(\bMailLoginURL:[^\n"]*")/[^"\n]*(")`)
-	settingsLoginRE = regexp.MustCompile(`(\bLoginURL:\s*")[^"\n]*(")`)
-)
 
 // outletLoginPage is the login page of the browser application the outlet serves, as the
 // login-pages check reads it: /login at the root, <mount>/login elsewhere. It is empty
@@ -969,19 +917,6 @@ func outletLoginPage(o *app.Outlet) string {
 	}
 
 	return path.Join("/", o.WebApp, "login")
-}
-
-// withLoginPage is settings copied from the first auth with the added auth's login page
-// in the place of the first auth's: the page of the outlet the auth is bound to, which
-// is where its people sign in and where a mailed link must open. With no page the
-// settings come back as they are.
-func withLoginPage(text, page string) string {
-	if page == "" {
-		return text
-	}
-	text = mailLoginRE.ReplaceAllString(text, "${1}"+page+"${2}")
-
-	return settingsLoginRE.ReplaceAllString(text, "${1}"+page+"${2}")
 }
 
 // reportLoginPage says where the links the added auth mails open. Where the outlet
@@ -1036,28 +971,6 @@ func (au Auth) directoryFields(rel string, edited []byte, structName string, spe
 	}
 
 	return fields, edited, nil
-}
-
-// construction is a "<var>, err := <pkg>.New(...)" statement with its error check.
-type construction struct {
-	name      string
-	statement string
-}
-
-// constructionVar finds the source auth's construction in the data level's source: the
-// assignment calling <src>.New and the error check that follows it.
-func constructionVar(text, srcName string) (construction, bool) {
-	re := regexp.MustCompile(`(?m)^\t(\w+), err := ` + regexp.QuoteMeta(srcName) + `\.New\((?s:.*?)\n\t\}\n`)
-	m := re.FindStringSubmatch(text)
-	if m == nil {
-		return construction{}, false
-	}
-	lines := strings.Split(strings.TrimRight(m[0], "\n"), "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimPrefix(l, "\t")
-	}
-
-	return construction{name: m[1], statement: strings.Join(lines, "\n")}, true
 }
 
 // Meaning explains an auth in this framework and names the wiring left to do.

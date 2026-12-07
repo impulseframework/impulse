@@ -547,7 +547,7 @@ func TestAuthApply(t *testing.T) {
 	wantSettingsConfig = strings.Replace(wantSettingsConfig,
 		"\treturn &DataConfiguration{\n\t\tspannerClient: spannerClient,\n\t\tstaff:         staffAuth,\n\t}, nil\n",
 		"\tpartnersAuth, err := partners.New(ctx, spannerClient, env.partnersSettings(cookieKey))\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"partners.New()\")\n\t}\n\n\treturn &DataConfiguration{\n\t\tspannerClient: spannerClient,\n\t\tstaff:         staffAuth,\n\t\tpartners:      partnersAuth,\n\t}, nil\n", 1)
-	wantSettingsConfig += "\n// partnersSettings builds the partners auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{CookieKey: cookieKey, SessionTimeout: env.SessionTimeout}\n}\n"
+	wantSettingsConfig += "\n// staffSettings builds the staff auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{CookieKey: cookieKey, SessionTimeout: env.SessionTimeout}\n}\n"
 
 	// A settings call whose receiver the level never builds with env := &T{}: the struct
 	// the function is declared on is unknown, so the copy is the agent's.
@@ -672,7 +672,7 @@ func TestAuthApply(t *testing.T) {
 					"\tpartnersAuth, err := partners.New(ctx, spannerClient, env.partnersSettings(cookieKey))\n",
 					"\tPartnersDirectoryTenantID            string `env:\"APP_PARTNERS_DIRECTORY_TENANT_ID\"`\n",
 					"\tPartnersDirectoryClientSecret        string `env:\"APP_PARTNERS_DIRECTORY_CLIENT_SECRET\"        secret:\"true\"`\n",
-					"// partnersSettings builds the partners auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{\n\t\tCookieKey:      cookieKey,\n\t\tSessionTimeout: env.SessionTimeout,\n\t\tLoginURL:       \"/login\",\n\t\tDirectory: partners.DirectorySettings{\n\t\t\tTenantID:            env.PartnersDirectoryTenantID,\n\t\t\tAdministeredTenants: env.PartnersDirectoryAdministeredTenants,\n\t\t\tClientID:            env.PartnersDirectoryClientID,\n\t\t\tClientSecret:        env.PartnersDirectoryClientSecret,\n\t\t\tRedirectURL:         env.PartnersDirectoryRedirectURL,\n\t\t},\n\t}\n}\n",
+					"// staffSettings builds the staff auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{\n\t\tCookieKey:      cookieKey,\n\t\tSessionTimeout: env.SessionTimeout,\n\t\tLoginURL:       \"/login\",\n\t\tDirectory: partners.DirectorySettings{\n\t\t\tTenantID:            env.PartnersDirectoryTenantID,\n\t\t\tAdministeredTenants: env.PartnersDirectoryAdministeredTenants,\n\t\t\tClientID:            env.PartnersDirectoryClientID,\n\t\t\tClientSecret:        env.PartnersDirectoryClientSecret,\n\t\t\tRedirectURL:         env.PartnersDirectoryRedirectURL,\n\t\t},\n\t}\n}\n",
 				} {
 					if !strings.Contains(got, want) {
 						t.Errorf("data.go lacks %q:\n%s", want, got)
@@ -1621,14 +1621,14 @@ func Test_servesTenantRecord(t *testing.T) {
 	}
 }
 
-// TestWithoutRegistrations pins what a copy of the settings function of an auth that signs
-// in through a directory leaves behind: the login page the directory sends a person back
-// to and the registration's settings, elements of the function's Settings literal as the
+// TestAuthCopyWithoutRegistrations pins what a copy of the settings method of an auth that
+// signs in through a directory leaves behind: the login page the directory sends a person
+// back to and the registration's settings, elements of the method's Settings literal as the
 // outlets skeleton's data level writes them for its members auth. The Settings of an auth
-// with no directory method have neither field, so a copy that kept them would not
-// compile. Everything else of the copy stands, the page a mailed link opens among it, and
-// so does a literal of another auth's.
-func TestWithoutRegistrations(t *testing.T) {
+// with no directory method have neither field, so a copy that kept them would not compile.
+// Everything else of the copy stands, the page a mailed link opens among it, and the doc
+// comment is the members auth's word for word.
+func TestAuthCopyWithoutRegistrations(t *testing.T) {
 	t.Parallel()
 
 	sub, err := skeleton.FS("outlets")
@@ -1639,30 +1639,47 @@ func TestWithoutRegistrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	level := string(data)
+	method := methodText(t, string(data), "membersSettings")
 	const (
 		page         = "\t\tLoginURL:       \"/portal/login\",\n"
 		registration = "\t\tDirectory: members.DirectorySettings{\n\t\t\tTenantID:            env.MembersDirectoryTenantID,\n\t\t\tAdministeredTenants: env.MembersDirectoryAdministeredTenants,\n\t\t\tClientID:            env.MembersDirectoryClientID,\n\t\t\tClientSecret:        env.MembersDirectoryClientSecret,\n\t\t\tRedirectURL:         env.MembersDirectoryRedirectURL,\n\t\t},\n"
 		before       = "\t\tMailLoginURL:   env.PublicURL + \"/portal/login\",\n"
 		after        = "\t\tTenantDeclarations: app.NewTenantDeclarationReader(),\n"
 	)
-	if carried := before + page + registration + after; !strings.Contains(level, carried) {
-		t.Fatalf("the outlets skeleton's data level no longer carries the members auth's registration as %q, which withoutRegistrations reads", carried)
+	if carried := before + page + registration + after; !strings.Contains(method, carried) {
+		t.Fatalf("the outlets skeleton's membersSettings no longer carries the registration as %q, which the copy cuts", carried)
 	}
 
-	got := withoutRegistrations(level, "members")
-	if !strings.Contains(got, before+after) {
-		t.Errorf("withoutRegistrations() does not leave %q:\n%s", before+after, got)
+	got := authCopy{from: "members", pkg: "members", to: "partners", makes: true}.method(method)
+	doc := method[:strings.Index(method, "func ")]
+	want := doc + strings.Replace(strings.ReplaceAll(strings.Replace(method[len(doc):], page+registration, "", 1), "members.", "partners."), "membersSettings", "partnersSettings", 1)
+	if got != want {
+		t.Errorf("method() took out more or less than the page and the registration (-want +got):\n%s", cmp.Diff(want, got))
 	}
-	if want := strings.Replace(level, page+registration, "", 1); got != want {
-		t.Errorf("withoutRegistrations() took out more or less than the page and the registration (-want +got):\n%s", cmp.Diff(want, got))
-	}
+}
 
-	// Under another auth's name the registration is not the copy's own to lose: the page
-	// alone goes.
-	if got, want := withoutRegistrations(level, "staff"), strings.Replace(level, page, "", 1); got != want {
-		t.Errorf("withoutRegistrations() under another auth's name (-want +got):\n%s", cmp.Diff(want, got))
+// methodText is a method's text in a Go file, its doc comment included.
+func methodText(t *testing.T, src, name string) string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "data.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, d := range file.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == name {
+			start := fd.Pos()
+			if fd.Doc != nil {
+				start = fd.Doc.Pos()
+			}
+
+			return src[fset.Position(start).Offset:fset.Position(fd.End()).Offset]
+		}
+	}
+	t.Fatalf("no method %s", name)
+
+	return ""
 }
 
 // TestAuthApply_settingsBesideADirectoryAuth holds the settings function impulse add auth
@@ -1718,13 +1735,14 @@ func TestAuthApply_settingsBesideADirectoryAuth(t *testing.T) {
 	}
 }
 
-// TestWithoutMaker pins what a copy of the wiring of the auth a tenant is made through
-// leaves behind for an auth that makes none: the settings function's parameter and the
-// paragraph of its comment that names it, the element of its Settings literal, and the
-// construction's argument, as the tenanted skeleton's data level writes them. The Settings
-// of an auth a tenant is not made through have no TenantMaker field, so a copy that kept
-// any of them would not compile. Everything else of the copy stands.
-func TestWithoutMaker(t *testing.T) {
+// TestAuthCopyWithoutMaker pins what a copy of the wiring of the auth a tenant is made
+// through leaves behind for an auth that makes none: the settings method's parameter, the
+// element of its Settings literal, and the construction's argument, as the tenanted
+// skeleton's data level writes them; the method's doc comment is copied word for word, its
+// paragraph on the maker among it, for the agent to reword. The Settings of an auth a
+// tenant is not made through have no TenantMaker field, so a copy that kept any of them
+// would not compile. Everything else of the copy stands.
+func TestAuthCopyWithoutMaker(t *testing.T) {
 	t.Parallel()
 
 	sub, err := skeleton.FS("tenanted")
@@ -1736,39 +1754,35 @@ func TestWithoutMaker(t *testing.T) {
 		t.Fatal(err)
 	}
 	level := string(data)
+	method := methodText(t, level, "staffSettings")
 	for _, carried := range []string{
 		"//\n// tenants is what makes a tenant from an accepted invitation",
 		"sender mail.Sender, tenants identity.TenantMaker) *staff.Settings {",
 		"\t\tTenantMaker:        tenants,\n",
-		"sender, app.NewTenantMaker(tenants, liveService)))\n",
 	} {
-		if !strings.Contains(level, carried) {
-			t.Fatalf("the tenanted skeleton's data level no longer carries the maker as %q, which withoutMaker reads", carried)
+		if !strings.Contains(method, carried) {
+			t.Fatalf("the tenanted skeleton's staffSettings no longer carries the maker as %q, which the copy cuts", carried)
 		}
 	}
-
-	got := withoutMaker(level)
-	for _, left := range []string{"TenantMaker", "NewTenantMaker", "tenants is what makes a tenant"} {
-		if strings.Contains(got, left) {
-			t.Errorf("withoutMaker() left %q behind:\n%s", left, got)
+	copied := authCopy{from: "staff", pkg: "staff", to: "partners"}
+	got := copied.method(method)
+	for _, left := range []string{"TenantMaker", "identity."} {
+		if strings.Contains(got[strings.Index(got, "func "):], left) {
+			t.Errorf("method() left %q behind:\n%s", left, got)
 		}
 	}
-	for _, kept := range []string{
-		"// so the constructor stays one call per auth.\nfunc (env *dataConfig) staffSettings(collection access.PermissionCollection, signals staff.Signals, cookieKey string, sender mail.Sender) *staff.Settings {\n",
-		"\t\tTenantDeclarations: app.NewTenantDeclarationReader(),\n\t\tTenantDirectories:  app.NewTenantDirectoryReader(),\n\t\tSessionTimeout:     env.SessionTimeout,\n",
-		"\tstaffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(router.Collection(), liveService, cookieKey, sender))\n",
-		"\ttenants := app.NewTenantRoster(db.ResourceClient, resource.WithTenantSignals(liveService))\n",
-	} {
-		if !strings.Contains(got, kept) {
-			t.Errorf("withoutMaker() result lacks %q:\n%s", kept, got)
-		}
+	if doc := method[:strings.Index(method, "func ")]; !strings.HasPrefix(got, doc) {
+		t.Errorf("method() did not keep the doc comment word for word:\n%s", got)
 	}
-
-	// A construction carrying its Settings literal inline, as an application composed
-	// before the settings function has it.
-	inline := "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader(), TenantMaker: app.NewTenantMaker(tenants, liveService)})\n"
-	if got, want := withoutMaker(inline), "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader()})\n"; got != want {
-		t.Errorf("withoutMaker() of an inline literal = %q, want %q", got, want)
+	if want := "func (env *dataConfig) partnersSettings(collection access.PermissionCollection, signals partners.Signals, cookieKey string, sender mail.Sender) *partners.Settings {\n"; !strings.Contains(got, want) {
+		t.Errorf("method() lacks %q:\n%s", want, got)
+	}
+	construction, receiver, ok := copied.construction("data.go", data)
+	if !ok || receiver != "env" {
+		t.Fatalf("construction() = %v, %q, want the staff auth's construction, its settings called on env", ok, receiver)
+	}
+	if want := "partnersAuth, err := partners.New(ctx, db.SpannerClient, env.partnersSettings(router.Collection(), liveService, cookieKey, sender))\nif err != nil {\n\treturn nil, errors.Wrap(err, \"partners.New()\")\n}"; construction != want {
+		t.Errorf("construction() = %q, want %q", construction, want)
 	}
 }
 
