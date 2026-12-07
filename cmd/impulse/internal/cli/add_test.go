@@ -85,7 +85,7 @@ func Test_writeTransitionReport(t *testing.T) {
 	const (
 		warnLines  = "WARN  brand  the default palette\n      web/console: logo.png\n"
 		startLines = "Starting point: 4 Open sign-up.\n  - The google method admits any Google account.\n"
-		wired      = "The check is clean: the option is wired. Review the diff and open the pull request.\n"
+		wired      = "The check is clean: the option is wired.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n"
 		toRead     = "To read:\n  - web/portal is a copy of the console browser project: its titles still say console\n  - 2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md\n"
 	)
 	tests := []struct {
@@ -98,7 +98,7 @@ func Test_writeTransitionReport(t *testing.T) {
 	}{
 		{
 			name:     "a pass, a skip and a warn, nothing left",
-			run:      transitionRun{results: []check.Result{passed, skipped, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, skipped, warned}},
 			steps:    1,
 			wantOut:  warnLines + "\n" + wired,
 			wantDone: true,
@@ -106,7 +106,7 @@ func Test_writeTransitionReport(t *testing.T) {
 		{
 			name:     "a starting point stands between the warn and the sentence",
 			flags:    transitionFlags{start: start},
-			run:      transitionRun{results: []check.Result{passed, skipped, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, skipped, warned}},
 			steps:    1,
 			wantOut:  warnLines + "\n" + startLines + "\n" + wired,
 			wantDone: true,
@@ -114,16 +114,16 @@ func Test_writeTransitionReport(t *testing.T) {
 		{
 			name:     "removing",
 			flags:    transitionFlags{removing: true},
-			run:      transitionRun{results: []check.Result{passed, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}},
 			steps:    1,
-			wantOut:  warnLines + "\nThe check is clean: the option is removed. Review the diff and open the pull request.\n",
+			wantOut:  warnLines + "\nThe check is clean: the option is removed.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n",
 			wantDone: true,
 		},
 		{
 			name:     "two steps",
-			run:      transitionRun{results: []check.Result{passed, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}},
 			steps:    2,
-			wantOut:  warnLines + "\nThe check is clean: the 2 options are wired. Review the diff and open the pull request.\n",
+			wantOut:  warnLines + "\nThe check is clean: the 2 options are wired.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n",
 			wantDone: true,
 		},
 		{
@@ -140,7 +140,7 @@ func Test_writeTransitionReport(t *testing.T) {
 		},
 		{
 			name:     "a change with two lines to read and a clean check: they stand between the checks' lines and the sentence",
-			run:      transitionRun{results: []check.Result{passed, warned}, changes: blind},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}, changes: blind},
 			steps:    1,
 			wantOut:  warnLines + "\n" + toRead + "\n" + wired,
 			wantDone: true,
@@ -148,7 +148,7 @@ func Test_writeTransitionReport(t *testing.T) {
 		{
 			name:     "lines to read with a starting point: the starting point first",
 			flags:    transitionFlags{start: start},
-			run:      transitionRun{results: []check.Result{passed, warned}, changes: blind},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}, changes: blind},
 			steps:    1,
 			wantOut:  warnLines + "\n" + startLines + "\n" + toRead + "\n" + wired,
 			wantDone: true,
@@ -161,14 +161,21 @@ func Test_writeTransitionReport(t *testing.T) {
 		},
 		{
 			name:     "a change with no line to read: no heading",
-			run:      transitionRun{results: []check.Result{passed}, changes: []*transition_.Change{{Did: []string{"the file store is wired"}}}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed}, changes: []*transition_.Change{{Did: []string{"the file store is wired"}}}},
 			steps:    1,
 			wantOut:  "\n" + wired,
 			wantDone: true,
 		},
 		{
+			name:     "git refused the commit: the clean sentence, then the refusal",
+			run:      transitionRun{refused: "git commit failed (exit status 1): a hook refused the commit. The change is staged: commit it yourself.", results: []check.Result{passed}},
+			steps:    1,
+			wantOut:  "\nThe check is clean: the option is wired.\ngit commit failed (exit status 1): a hook refused the commit. The change is staged: commit it yourself.\n",
+			wantDone: true,
+		},
+		{
 			name:     "nothing to report and nothing left: the sentence alone",
-			run:      transitionRun{results: []check.Result{passed, skipped}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, skipped}},
 			steps:    1,
 			wantOut:  "\n" + wired,
 			wantDone: true,

@@ -810,9 +810,9 @@ func meaningOf(t transition, a *app.App) string {
 }
 
 // runTransitions applies the transitions in order, each on the tree the one before it
-// left, then runs the check once and stages everything. Where it hands what is left to the
-// agent, it first commits its own change, so the agent starts from a clean tree, and then
-// writes the one brief. add runs one this way; impulse new composes its options from the
+// left, then runs the check once, stages everything and commits its own change, whether or
+// not a brief follows. Where it hands what is left to the agent, it then writes the one
+// brief, so the agent starts from a clean tree. add runs one this way; impulse new composes its options from the
 // same parts (composeOptions) and reports them in its own words.
 func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, ts []transition, reference string) error {
 	ctx := cmd.Context()
@@ -828,20 +828,19 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 	if err := runner.settle(ctx, f, repo, run, &told, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
+	if run.committed, run.refused, err = commitRun(ctx, runner.exec, run, told.String()); err != nil {
+		return err
+	}
 	if writeTransitionReport(out, f, run, len(ts)) {
 		return nil
-	}
-	committed, refused, err := commitRun(ctx, runner.exec, run, told.String())
-	if err != nil {
-		return err
 	}
 	brief, ag, err := run.brief(f, reference, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
-	brief.Committed = committed != ""
+	brief.Committed = run.committed != ""
 	report := newHandoffReport(brief, ag, isTerminal(out))
-	report.committed, report.refused = committed, refused
+	report.committed, report.refused = run.committed, run.refused
 
 	return handOver(ctx, out, f.appDir, run.env, repo, brief, report, f.agent)
 }
@@ -901,11 +900,17 @@ func writeTransitionReport(out io.Writer, f *transitionFlags, run *transitionRun
 	}
 	switch {
 	case f.removing:
-		fmt.Fprintf(out, "\nThe check is clean: the option is removed. Review the diff and open the pull request.\n")
+		fmt.Fprintf(out, "\nThe check is clean: the option is removed.\n")
 	case steps == 1:
-		fmt.Fprintf(out, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
+		fmt.Fprintf(out, "\nThe check is clean: the option is wired.\n")
 	default:
-		fmt.Fprintf(out, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", steps)
+		fmt.Fprintf(out, "\nThe check is clean: the %d options are wired.\n", steps)
+	}
+	switch {
+	case run.refused != "":
+		fmt.Fprintf(out, "%s\n", run.refused)
+	case run.committed != "":
+		fmt.Fprintf(out, "Committed what the command changed: %s. Review the commit and open the pull request.\n", run.committed)
 	}
 
 	return true
@@ -936,6 +941,9 @@ type transitionRun struct {
 	a       *app.App
 	env     *check.Env
 	results []check.Result
+	// committed is the subject of the commit the run made of its own change, and refused
+	// git's refusal of it with what that leaves; at most one is set.
+	committed, refused string
 }
 
 // apply applies the transitions in order, each on the tree the one before it left,

@@ -89,12 +89,11 @@ func (a *authoredApplication) unchanged(t *testing.T, step string) {
 // before it wrote the brief: the agent commits its work after it.
 const committedRule = "\n5. The command committed its own changes before it wrote this brief, so the working tree was clean when you started."
 
-// checkpoint commits what the command left uncommitted, where it left anything, as an
-// author checkpoints the work. A command that wrote a brief (said says so) committed its
-// own change before it: the last commit is the command's, its subject beginning with the
-// command's name, the tree is clean but for the brief, and the brief's rule 5 has the agent
-// commit its work after it. The brief is in no commit either way.
-func (a *authoredApplication) checkpoint(t *testing.T, command, said, message string) {
+// committed holds an application to the commit an impulse add made of its own change, as
+// every one does: the last commit's subject begins with the command's name, the tree is
+// clean but for the brief, and the brief is in no commit. Where the command wrote a brief
+// (said says so), its rule 5 has the agent commit its work after it.
+func (a *authoredApplication) committed(t *testing.T, command, said string) {
 	t.Helper()
 	git := func(args ...string) string {
 		t.Helper()
@@ -105,26 +104,18 @@ func (a *authoredApplication) checkpoint(t *testing.T, command, said, message st
 
 		return out
 	}
-	var uncommitted []string
+	if subject := git("log", "-1", "--format=%s"); !strings.HasPrefix(subject, command) {
+		t.Errorf("the last commit after %s is %q: the command commits its own change", command, strings.TrimSpace(subject))
+	}
 	for line := range strings.Lines(git("status", "--porcelain")) {
 		if line = strings.TrimRight(line, "\n"); !strings.HasSuffix(line, handoff.File) {
-			uncommitted = append(uncommitted, line)
+			t.Errorf("%s left %s uncommitted: the command commits its own change", command, line)
 		}
 	}
-	switch {
-	case strings.Contains(said, "Wrote the brief to "+handoff.File):
-		if subject := git("log", "-1", "--format=%s"); !strings.HasPrefix(subject, command) {
-			t.Errorf("%s wrote a brief, and the last commit is %q: the command commits its own change before the brief", command, strings.TrimSpace(subject))
-		}
-		if len(uncommitted) > 0 {
-			t.Errorf("%s wrote a brief and left %d path(s) uncommitted: the command commits its own change before the brief\n%s", command, len(uncommitted), strings.Join(uncommitted, "\n"))
-		}
+	if strings.Contains(said, "Wrote the brief to "+handoff.File) {
 		if brief := a.read(t, handoff.File); !strings.Contains(brief, committedRule) {
 			t.Errorf("the brief %s wrote does not say %q", command, committedRule)
 		}
-	case len(uncommitted) > 0:
-		git("add", "-A")
-		git("commit", "-q", "-m", message)
 	}
 	if out, err := a.run(t, "git", "ls-files", "--error-unmatch", handoff.File); err == nil {
 		t.Errorf("the brief is in a commit after %s: %s", command, out)
@@ -135,10 +126,9 @@ func (a *authoredApplication) checkpoint(t *testing.T, command, said, message st
 // shape (none for an application that starts as the base does, with a password and no
 // tenants) and what else the start takes (the provider and the organization of Directory
 // roles; the outlets composed into the creation), and one impulse add method for each of
-// the methods; impulse new commits what it composed, an impulse add method that writes a
-// brief commits its own change before it, and the test commits what an impulse add method
-// left uncommitted as an author checkpoints the work; and holds what the commands left to
-// the application's own formatting and lint and to the brief:
+// the methods; impulse new commits what it composed, and each impulse add commits its own
+// change, which the test holds it to; and holds what the commands left to the application's
+// own formatting and lint and to the brief:
 //
 //   - every Go file is formatted, by gofmt and by the formatters the application's lint
 //     configuration names;
@@ -262,7 +252,7 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 			t.Fatalf("impulse add method %s error = %v\n%s", strings.Join(method, " "), err, said.String())
 		}
 		made.standing = brief()
-		made.checkpoint(t, "impulse add method", said.String(), "checkpoint: the "+method[1]+" method")
+		made.committed(t, "impulse add method", said.String())
 	}
 
 	// Formatting: gofmt over every Go file, then the application's own formatters.
@@ -880,7 +870,7 @@ func TestAuthoredApplication(t *testing.T) {
 				t.Errorf("impulse add tenancy does not say %q:\n%s", want, said.String())
 			}
 		}
-		made.checkpoint(t, "impulse add tenancy", said.String(), "checkpoint: tenancy")
+		made.committed(t, "impulse add tenancy", said.String())
 		brief := made.read(t, handoff.File)
 		for _, want := range noDirectoriesBriefSays {
 			if !strings.Contains(brief, want) {
@@ -976,7 +966,7 @@ func TestAuthoredApplication(t *testing.T) {
 			if err := add.Execute(); err != nil {
 				t.Fatalf("impulse add auth %[1]s --outlet %[1]s error = %[2]v\n%[3]s", name, err, said.String())
 			}
-			made.checkpoint(t, "impulse add auth", said.String(), "checkpoint: the "+name+" auth")
+			made.committed(t, "impulse add auth", said.String())
 		}
 		copied, err := filepath.Glob(filepath.Join(made.dir, "schema", "migrations", "*_PartnersAccess.up.sql"))
 		if err != nil || len(copied) != 1 {
@@ -1022,7 +1012,7 @@ func TestAuthoredApplication(t *testing.T) {
 			if err := step.add.Execute(); err != nil {
 				t.Fatalf("impulse add %s %s error = %v\n%s", step.add.Name(), strings.Join(step.args, " "), err, said.String())
 			}
-			made.checkpoint(t, "impulse add "+step.add.Name(), said.String(), "checkpoint: impulse add "+step.add.Name())
+			made.committed(t, "impulse add "+step.add.Name(), said.String())
 		}
 		vetsAsMade(t, made)
 	})
@@ -1054,7 +1044,7 @@ func TestAuthoredApplication(t *testing.T) {
 		if err := add.Execute(); err != nil {
 			t.Fatalf("impulse add auth partners --outlet portal error = %v\n%s", err, said.String())
 		}
-		made.checkpoint(t, "impulse add auth", said.String(), "checkpoint: the partners auth")
+		made.committed(t, "impulse add auth", said.String())
 		// Nothing hand-written of the console site changed, nor the served suite, which
 		// serves the console: only the generator's own output there.
 		changed, err := made.run(t, "git", "diff", "--name-only", "HEAD~1", "HEAD", "--", "apps/console", "test/integration")

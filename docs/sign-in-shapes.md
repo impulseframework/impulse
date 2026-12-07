@@ -458,15 +458,15 @@ auth by one of shapes 5 to 8, or prints `no named shape` where a directory gives
 roles. It names every auth of such an application so, whether or not a tenant is made
 through it.
 
-Every `impulse add` starts from a clean git working tree. Where checks of `impulse check`
-still fail after its change, or it leaves an edit to the agent, it commits its own change
-and hands the rest off in a brief, as the wiring left to do. Finish what the brief hands
-off and commit that work before running the next command: an agent run on the brief
-commits its own, and work done by hand is committed with `git add -A && git commit`. Where
-a command hands nothing off, its change is left staged: commit it (`git commit`) before
-running the next. `impulse new` commits the new application, and then commits what
-`--shape` or `--tenancy` added as a second commit; what it hands off is finished and
-committed the same way. The examples below show each commit a person makes.
+Every `impulse add` starts from a clean git working tree and commits its own change.
+Where checks of `impulse check` still fail after its change, or it leaves an edit to the
+agent, it hands the rest off in a brief, as the wiring left to do. Finish what the brief
+hands off and commit that work before running the next command: an agent run on the brief
+commits its own, and work done by hand is committed with `git add -A && git commit`. Where a
+command hands nothing off, there is nothing to commit before the next. `impulse new` commits
+the new application, and then commits what `--shape` or `--tenancy` added as a second
+commit; what it hands off is finished and committed the same way. The examples below show
+each commit a person makes.
 
 Every command and flag is described in [cmd/impulse/README.md](../cmd/impulse/README.md).
 
@@ -905,10 +905,9 @@ impulse add auth members --method google:workspace --shape directory-roles --out
 - The first line adds a second outlet, named `portal`. `--prefix portal/api` is the URL
   prefix of the outlet's API. `--auth staff` binds the new outlet to the auth the
   application already has. The last line then binds it to the new auth instead.
-- The second line commits what the first line left to commit, once what that command handed
-  off is done: the work under its brief (the command committed its own change before it
-  wrote one, and an agent run on the brief commits that work itself), or the command's
-  change where it handed nothing off. Every `impulse add` starts from a clean working tree.
+- The second line commits the work the first line handed off, once that work is done: the
+  command committed its own change, and an agent run on the brief commits that work itself,
+  so the line is for work done by hand. Every `impulse add` starts from a clean working tree.
 - In the last line, `members` is the new auth's name, the package `pkg/auth/members`.
 - `--method google:workspace` gives the auth one Google method, registered under the name
   `workspace`.
@@ -1714,10 +1713,9 @@ impulse add method staff google --slot any-workspace --authority application
 
 - The first line, run in the directory of an application without tenants, gives it
   tenants. A person can be in several.
-- The second line commits what the first line left to commit, once what that command handed
-  off is done: the work under its brief (the command committed its own change before it
-  wrote one, and an agent run on the brief commits that work itself), or the command's
-  change where it handed nothing off. Every `impulse add` starts from a clean working tree.
+- The second line commits the work the first line handed off, once that work is done: the
+  command committed its own change, and an agent run on the brief commits that work itself,
+  so the line is for work done by hand. Every `impulse add` starts from a clean working tree.
 - The last line adds a Google method to the auth named `staff`, registered under the
   name `google`. `--slot any-workspace` registers it as wide as any organization, so
   every tenant's organization can sign in through it. `--authority application` has the

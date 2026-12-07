@@ -49,9 +49,8 @@ type Change struct {
 	// them, since the sentences of Did say both in full. The command names them on the
 	// terminal, above its last line.
 	ToRead []string
-	// Committed says the command committed the change itself: impulse new the options it
-	// composes, impulse add and impulse remove a change they hand on in a brief. A change that
-	// is not committed is left staged; Text says which.
+	// Committed says the command committed the change itself, as every command does unless
+	// git refuses the commit; a change that is not committed is left staged. Text says which.
 	Committed bool
 }
 

@@ -1220,9 +1220,9 @@ passed through, so the brief, the agent and the verification after it are that r
 
 ## impulse add
 
-`add` makes the deterministic half of an option, runs the check, and, where it leaves
-anything to the agent, commits its own change and hands the rest over exactly as
-`impulse handoff` does, with two additions to the brief: what the tool changed (and what it could not), and what the option means in
+`add` makes the deterministic half of an option, runs the check, commits its own change,
+and hands what is left to an agent exactly as `impulse handoff` does, with two additions to
+the brief: what the tool changed (and what it could not), and what the option means in
 this framework, alongside a rendered reference application with the option wired.
 
 Where no check fails, `add` says the option is wired and writes no brief, unless the
@@ -1233,11 +1233,11 @@ application that passes its checks as `impulse new` makes it ends in a brief the
 wherever its start leaves such a line.
 
 What `add` prints is short: the checks that failed or warned, the starting point where
-`--shape` named one, and then either the sentence that says the option is wired, or the
-line that names the commit it made, the brief's line and the two steps that follow it (the
-agent on the brief, then `impulse handoff --verify`). What it changed is not printed: where a brief is written the
-change is the commit the command made, and the brief holds the account, sentence by
-sentence, under "What changed"; where none is written `git diff --staged` shows it. What a change wrote without reading the code (a copy that still carries
+`--shape` named one, and then either the sentence that says the option is wired and the
+line that names the commit it made, or that line, the brief's line and the two steps that
+follow it (the agent on the brief, then `impulse handoff --verify`). What it changed is not
+printed: the change is the commit the command made (`git show`), and where a brief is
+written the brief holds the account, sentence by sentence, under "What changed". What a change wrote without reading the code (a copy that still carries
 the original's names, lines rewritten as text) it names under "To read:", above its last
 line. `remove` prints the same way.
 
