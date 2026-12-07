@@ -115,7 +115,7 @@ func (h *handoffer) run(ctx context.Context, f *handoffFlags) error {
 	}
 
 	results := h.checks(ctx, env)
-	check.Report(h.out, results)
+	check.ReportProblems(h.out, results)
 	if !check.Failed(results) {
 		fmt.Fprintf(h.out, "\nNothing to hand off: the check is clean.\n")
 
@@ -218,7 +218,7 @@ func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base 
 		return err
 	}
 	results = append(results, guard)
-	check.Report(out, results)
+	check.ReportProblems(out, results)
 	if check.Failed(results) {
 		fmt.Fprintf(out, "\nThe handoff is not clean. %s stays in place; fix the failures or hand off again.\n", handoff.File)
 
