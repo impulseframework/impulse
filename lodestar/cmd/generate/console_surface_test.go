@@ -22,8 +22,8 @@ import (
 // each resource's row word (every list's create opens in a dialog, with nothing for its
 // config to ask); and the leave-page
 // confirmation, which the library's resourceRoutes attaches to every config-driven list
-// and row route under the FRONTEND_LOGIN_PATH the console provides, so the console adds
-// no guard of its own. No browser spec loads the application's config or measures where a
+// and row route under FRONTEND_LOGIN_PATH (the token's own /login, which the console
+// keeps), so the console adds no guard of its own. No browser spec loads the application's config or measures where a
 // stylesheet puts a thing, and the walkthrough is curl, so the committed sources are the
 // proof the wiring is present; the dialogs are driven by hand in the browser (README,
 // "Running it"). Needs no emulator.
@@ -52,7 +52,6 @@ func TestConsoleCarriesLibrarySurface(t *testing.T) {
 				"{ provide: IDLE_WARNING_DURATION, useValue: environment.idle.warningSeconds }",
 				"{ provide: IDLE_KEEPALIVE_DURATION, useValue: environment.idle.keepAliveSeconds }",
 				"provide: IDLE_LOGOUT_ACTION,",
-				"{ provide: FRONTEND_LOGIN_PATH, useValue: '/login' }",
 			},
 			absent: []string{"IDLE_TIMEOUT_REQUIRE_CONFIRMATION"},
 		},
