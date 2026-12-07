@@ -225,8 +225,13 @@ type Opening struct {
 	// person the tenant rule refuses is refused and this rule is not asked, and a person
 	// it admits is admitted only where this rule admits them too, so a person passes both.
 	// An Auth has one rule, so the application sets none on the handlers itself.
-	SignInRule signin.Policy[*spanner.ReadWriteTransaction]
+{{- else }}
+	// SignInRule is a sign-in rule of the application's own, empty where it has none. The
+	// application has no tenants, so the opening has no rule of its own to set: this one is
+	// the Auth's rule where it is handed in, and without it the session library's checks
+	// decide. An Auth has one rule, so the application sets none on the handlers itself.
 {{- end }}
+	SignInRule signin.Policy[*spanner.ReadWriteTransaction]
 	// Engine, Storage, Sessions and Client are options of the application's own, each
 	// applied after the opening's own for the same constructor.
 	Engine   []access.Option
@@ -448,10 +453,14 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 	authSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, opening.TenantDeclarations)))
 {{- else }}
 
-	// The opening sets no sign-in rule: the session library's checks decide, and it asks
-	// everyone for a second factor while the auth's sign-in setting requires one (the
-	// Sign-in page changes it). A rule of the application's own is set on the handlers
-	// after Open returns (SetSignInPolicy).
+	// The application has no tenants, so the opening has no sign-in rule of its own to set.
+	// A rule of the application's own (Opening.SignInRule) is the Auth's rule where one is
+	// handed in; without one the session library's checks decide. Whether a sign-in that
+	// is admitted is then asked for a second factor is the auth's sign-in setting (the
+	// Sign-in page changes it), which the session library reads at every sign-in.
+	if opening.SignInRule != nil {
+		authSession.SetSignInPolicy(opening.SignInRule)
+	}
 {{- end }}
 
 	// The auth's identity client (NewClient): the rules that manage the auth's people,

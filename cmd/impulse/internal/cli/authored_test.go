@@ -107,8 +107,9 @@ func (a *authoredApplication) unchanged(t *testing.T, step string) {
 //   - the tests that do not compile yet are files the standing brief names;
 //   - the application's own lint, under both of its tag sets, finds nothing in any
 //     package that compiles;
-//   - an auth sets the tenant policy as its one sign-in rule where the shape has tenants
-//     and no rule where it has none, the brief is in no commit, and, where the shape has
+//   - an auth's opening sets its one sign-in rule in one call: the tenant policy where the
+//     shape has tenants, and where it has none only a rule the application hands in; the
+//     brief is in no commit; and, where the shape has
 //     tenants, neither the README nor the App still says the application has none and
 //     the role file grants nothing the application stopped serving.
 func author(t *testing.T, checkout, name, shapeKey string, start []string, methods [][]string) *authoredApplication {
@@ -300,13 +301,6 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 		}
 	}
 
-	// What the commands say of the application is true of it. An application without
-	// tenants has no sign-in rule of its own; one with tenants sets the tenant policy, in
-	// the auth's generated opening, and a second call would panic when the auth opens.
-	rules := 0
-	if startsFrom.HasTenants() {
-		rules = 1
-	}
 	// The opening is the identity tree's of the site whose program generates the staff
 	// auth's management: under pkg/identity, or under the site's directory where there are
 	// several.
@@ -326,8 +320,17 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(made.read(t, filepath.ToSlash(opening)), ".SetSignInPolicy("); n != rules {
-		t.Errorf("%s sets the sign-in rule %d time(s), want %d: an application without tenants sets none, and one with tenants sets the tenant policy once, since a second call panics when the auth opens", opening, n, rules)
+	// What the commands say of the application is true of it. The opening holds the one
+	// call that sets the sign-in rule, with tenants and without, since a second call
+	// would panic when the auth opens: with tenants it sets the tenant policy, a rule of
+	// the application's own asked after it, and without them the application's own rule
+	// alone, where it hands one in.
+	opened := made.read(t, filepath.ToSlash(opening))
+	if n := strings.Count(opened, ".SetSignInPolicy("); n != 1 {
+		t.Errorf("%s holds %d call(s) that set the sign-in rule, want one: the opening sets the auth's one rule in one place, with tenants and without, and a second call panics when the auth opens", opening, n)
+	}
+	if sets := strings.Contains(opened, "signin.TenantPolicy("); sets != startsFrom.HasTenants() {
+		t.Errorf("%s sets the tenant policy: %t, want %t: an application with tenants sets it and asks a rule of the application's own after it, and one without tenants sets the application's own rule alone", opening, sets, startsFrom.HasTenants())
 	}
 	if !startsFrom.HasTenants() {
 		return made

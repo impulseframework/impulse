@@ -89,12 +89,12 @@ func TestIdentityOpen(t *testing.T) {
 		own      = "\tauthSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))\n"
 		accepted = "\tauthSession.SetInvitationAccepted(identityClient.InvitationAccepted())\n"
 		signedUp = "\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n"
-		noRule   = "\t// The opening sets no sign-in rule: the session library's checks decide, and it asks\n\t// everyone for a second factor while the auth's sign-in setting requires one (the\n\t// Sign-in page changes it). A rule of the application's own is set on the handlers\n\t// after Open returns (SetSignInPolicy).\n"
+		noRule   = "\t// The application has no tenants, so the opening has no sign-in rule of its own to set.\n\t// A rule of the application's own (Opening.SignInRule) is the Auth's rule where one is\n\t// handed in; without one the session library's checks decide. Whether a sign-in that\n\t// is admitted is then asked for a second factor is the auth's sign-in setting (the\n\t// Sign-in page changes it), which the session library reads at every sign-in.\n\tif opening.SignInRule != nil {\n\t\tauthSession.SetSignInPolicy(opening.SignInRule)\n\t}\n"
 		check    = "\tauthSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, opening.TenantDeclarations)))\n"
 		admitted = "\tsignInRule := signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), opening.TenantDeclarations, signin.AdmitWithoutTenant())\n"
 		rule     = "\tsignInRule := signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), opening.TenantDeclarations)\n"
-		// The application's own rule: the Opening's field where the opening sets the tenant
-		// rule, asked after it, and the one rule set.
+		// The application's own rule: the Opening's field, in every opening; where the opening
+		// sets the tenant rule, the application's asked after it and the one rule set.
 		ownRule  = "\tSignInRule signin.Policy[*spanner.ReadWriteTransaction]\n"
 		then     = "\tif opening.SignInRule != nil {\n\t\t// A rule of the application's own (Opening.SignInRule) is asked after the tenant\n\t\t// rule: a person the tenant rule refuses is refused without it, and a person it\n\t\t// admits is admitted only where the application's rule admits them too.\n\t\tsignInRule = signInRule.Then(opening.SignInRule)\n\t}\n"
 		setRule  = "\tauthSession.SetSignInPolicy(signInRule)\n"
@@ -130,7 +130,7 @@ func TestIdentityOpen(t *testing.T) {
 				"type Methods interface {\n\tRegisterPassword(authSession *Session, engine *access.Client)\n}\n",
 				"type Handlers struct {\n\t*Session\n}\n",
 			},
-			wantNotContains: []string{decides, "SetSignInPolicy(", "SetPasswordDisabledCheck(", "SetDirectoryAdmission(", "opening.TenantDeclarations == nil", "opening.TenantMaker == nil", device, "RegisterMachineOutlet", "SignInRule", ".Then("},
+			wantNotContains: []string{decides, "SetPasswordDisabledCheck(", "SetDirectoryAdmission(", "opening.TenantDeclarations == nil", "opening.TenantMaker == nil", device, "RegisterMachineOutlet", ".Then(", "signin.TenantPolicy("},
 		},
 		{
 			name:  "the auth whose outlets serve the tenant record, the tenants taking directories",
@@ -189,7 +189,7 @@ func TestIdentityOpen(t *testing.T) {
 				"\thandlers.devicesOutlet = session.RegisterMachineOutlet(authSession, \"devices\")\n",
 				"type Methods interface {\n\tRegisterPassword(authSession *Session, engine *access.Client)\n\tRegisterGoogleOne(authSession *Session, engine *access.Client)\n\tRegisterSignUp(authSession *Session, engine *access.Client)\n}\n",
 			},
-			wantNotContains: []string{"SignInRule", ".Then("},
+			wantNotContains: []string{".Then(", "signin.TenantPolicy("},
 		},
 		{
 			// An outlet's name is Go's word for something (default, import): the field that
@@ -214,18 +214,21 @@ func TestIdentityOpen(t *testing.T) {
 			if !strings.Contains(out, handlersDoc) {
 				t.Errorf("the opening lacks %q:\n%s", handlersDoc, out)
 			}
-			// Where the opening sets the tenant rule it takes the application's own and asks
-			// it after, and sets the one rule once: a second SetSignInPolicy panics when the
-			// auth opens.
+			// Every opening takes the application's own rule in the one place and sets the
+			// Auth's one rule in one call, since a second SetSignInPolicy panics when the auth
+			// opens: with tenants the tenant rule, the application's asked after it; without
+			// them the application's own alone, where it hands one in.
+			wants := []string{ownRule, noRule}
 			if tt.shape.tenant {
-				for _, want := range []string{ownRule, then, setRule} {
-					if !strings.Contains(out, want) {
-						t.Errorf("the opening lacks %q:\n%s", want, out)
-					}
+				wants = []string{ownRule, then, setRule}
+			}
+			for _, want := range wants {
+				if !strings.Contains(out, want) {
+					t.Errorf("the opening lacks %q:\n%s", want, out)
 				}
-				if got := strings.Count(out, ".SetSignInPolicy("); got != 1 {
-					t.Errorf("the opening calls SetSignInPolicy %d times, want once:\n%s", got, out)
-				}
+			}
+			if got := strings.Count(out, ".SetSignInPolicy("); got != 1 {
+				t.Errorf("the opening calls SetSignInPolicy %d times, want once:\n%s", got, out)
 			}
 			for _, want := range tt.wantContains {
 				if !strings.Contains(out, want) {
