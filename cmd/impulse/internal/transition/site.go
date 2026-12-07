@@ -2000,7 +2000,7 @@ func (s Site) dropFrom(a *app.App, rel string, ch *Change) bool {
 	}
 	edited, drop := dropIdentityRoutes(string(data))
 	if len(drop.left) > 0 {
-		ch.skipf("%s: still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", rel, strings.Join(drop.left, ", "), s.Name)
+		ch.handf(rel, "", "still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", strings.Join(drop.left, ", "), s.Name)
 	}
 	if len(drop.taken) == 0 {
 		return false
@@ -2025,6 +2025,8 @@ func (s Site) dropUnplacedTest(a *app.App, rel string, ch *Change) {
 	}
 	edited, held := withoutUnplacedTest(string(data))
 	if !held {
+		handUnplacedTest(rel, string(data), ch)
+
 		return
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {

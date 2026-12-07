@@ -489,9 +489,9 @@ func TestSiteApplyPromotesIdentityTree(t *testing.T) {
 			t.Errorf("Did lacks %q:\n%s", want, did)
 		}
 	}
-	for _, line := range ch.Skipped {
-		if strings.Contains(line, "still calls") {
-			t.Errorf("Skipped names a call the tool took out: %q", line)
+	for _, h := range ch.Handed {
+		if strings.Contains(h.What, "still calls") {
+			t.Errorf("Handed names a call the tool took out: %+v", h)
 		}
 	}
 }
@@ -708,9 +708,9 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 					t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
 				}
 			}
-			for _, line := range ch.Skipped {
-				if strings.Contains(line, "still calls") {
-					t.Errorf("Skipped names a call the tool took out: %q", line)
+			for _, h := range ch.Handed {
+				if strings.Contains(h.What, "still calls") {
+					t.Errorf("Handed names a call the tool took out: %+v", h)
 				}
 			}
 			// The copied test of the dialogs asks for no page of the management, or is named
@@ -736,6 +736,61 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSiteApplyHandsWhatItCouldNotTakeOut holds a second site made beside a console whose
+// program generates the management to what the copy's drop could not take out: a call for
+// the pages that shares its line with other code is left, and so is a test of a page no
+// menu places laid out otherwise than the skeleton writes it, and each is handed to the
+// agent.
+func TestSiteApplyHandsWhatItCouldNotTakeOut(t *testing.T) {
+	t.Parallel()
+
+	const (
+		portal     = "apps/portal/web/portal/src/"
+		staffPages = "      ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),\n"
+	)
+	routes := skeletonWeb(t, appRoutesFile)
+	shared := strings.Replace(routes, staffPages, strings.TrimSuffix(staffPages, "\n")+" { path: 'orders', redirectTo: 'dashboard' },\n", 1)
+	spec := skeletonWeb(t, appMenusSpecFile)
+	quoted := strings.Replace(spec, unplacedTestOpening, "  it(\""+unplacedTestName+"\", () => {\n", 1)
+	if shared == routes || quoted == spec {
+		t.Fatal("the skeleton's routes or menu spec no longer read as this test changes them")
+	}
+	files := managedSiteFiles(t)
+	for _, rel := range siteWebFiles {
+		files["web/console/src/"+rel] = skeletonWeb(t, rel)
+	}
+	files["web/console/src/"+appRoutesFile] = shared
+	files["web/console/src/"+appMenusSpecFile] = quoted
+	a := beacon(t, files)
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+
+	if got := read(t, a, portal+appRoutesFile); !strings.Contains(got, "...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }), { path: 'orders', redirectTo: 'dashboard' },\n") {
+		t.Errorf("the portal site's routes lost the call the drop leaves:\n%s", got)
+	}
+	if got := read(t, a, portal+appMenusSpecFile); got != quoted {
+		t.Errorf("the portal site's menu spec =\n%s\nwant it as the console's", got)
+	}
+	want := []Handed{
+		{File: portal + appRoutesFile, What: "still calls identityRoutes where the tool does not rewrite it (a call that shares its line with other code); take it out, since the portal site's program generates no management and its API description names no such page"},
+		{File: portal + appMenusSpecFile, What: "its test named 'names a page the routes carry and no menu places' is not laid out as the skeleton writes it, so it was left: take it out, since the routes carry no such page now."},
+	}
+	portalHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, portal) })
+	if diff := cmp.Diff(want, portalHanded); diff != "" {
+		t.Errorf("the portal site's handed edits mismatch (-want +got):\n%s", diff)
+	}
+	for _, line := range append(slices.Clone(ch.Did), ch.Skipped...) {
+		if strings.HasPrefix(line, portal+appRoutesFile) || strings.HasPrefix(line, portal+appMenusSpecFile) {
+			t.Errorf("a line speaks of a file whose edit is handed: %q", line)
+		}
+	}
+	if did := strings.Join(ch.Did, "\n"); !strings.Contains(did, portal+appMenusFile+": without the pages of the auths' generated management (the identityMenuPages spreads") {
+		t.Errorf("Did lacks the menu file's drop:\n%s", did)
 	}
 }
 

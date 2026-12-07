@@ -635,9 +635,13 @@ func spreadStatement(text string, first, closing int, call string) (end int, ind
 // appMenusSpecFile is the menu file's test, beside it under a project's source root.
 const appMenusSpecFile = "app/app.menus.spec.ts"
 
-// unplacedTestOpening is the first line of the menu file's test of a page the routes carry
-// and no menu places, which the base skeleton's spec and the reference's both hold.
-const unplacedTestOpening = "  it('names a page the routes carry and no menu places', () => {\n"
+// unplacedTestName names the menu file's test of a page the routes carry and no menu
+// places, and unplacedTestOpening is its first line, which the base skeleton's spec and
+// the reference's both hold.
+const (
+	unplacedTestName    = "names a page the routes carry and no menu places"
+	unplacedTestOpening = "  it('" + unplacedTestName + "', () => {\n"
+)
 
 // unplacedTestRE reads that test: from its first line through the first line after it
 // that closes a test of the spec's describe.
@@ -649,7 +653,7 @@ var unplacedTestRE = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(unplacedTestO
 func unplacedTest(reference string) (string, error) {
 	test := unplacedTestRE.FindString(reference)
 	if test == "" {
-		return "", errors.Newf("the reference's %s has no test named %q", appMenusSpecFile, "names a page the routes carry and no menu places")
+		return "", errors.Newf("the reference's %s has no test named %q", appMenusSpecFile, unplacedTestName)
 	}
 
 	return test, nil
@@ -670,6 +674,16 @@ func withoutUnplacedTest(text string) (edited string, held bool) {
 	}
 
 	return text[:start] + text[at[1]:], true
+}
+
+// handUnplacedTest hands the taking out of the menu file's test of a page the routes carry
+// and no menu places where the spec holds its name and withoutUnplacedTest found no test
+// laid out as the skeleton writes it. A spec that does not name it is left without a word.
+func handUnplacedTest(rel, text string, ch *Change) {
+	if !strings.Contains(text, unplacedTestName) {
+		return
+	}
+	ch.handf(rel, "", "its test named '%s' is not laid out as the skeleton writes it, so it was left: take it out, since the routes carry no such page now.", unplacedTestName)
 }
 
 // editMenusSpec writes the menu file's test of a page the routes carry and no menu places
@@ -700,8 +714,8 @@ func (tn Tenancy) editMenusSpec(a *app.App, source string, ch *Change) error {
 	test = tn.inRecordWords(appMenusSpecFile, test)
 	held := unplacedTestRE.FindStringIndex(text)
 	if held == nil {
-		if strings.Contains(text, "names a page the routes carry and no menu places") {
-			ch.handf(rel, test, "its test named 'names a page the routes carry and no menu places' is not laid out as the skeleton writes it, so it was left as it is: make it this one, which takes the %s menu away and expects All %s.", tn.many(), tn.manyLower())
+		if strings.Contains(text, unplacedTestName) {
+			ch.handf(rel, test, "its test named '%s' is not laid out as the skeleton writes it, so it was left as it is: make it this one, which takes the %s menu away and expects All %s.", unplacedTestName, tn.many(), tn.manyLower())
 		}
 
 		return nil
