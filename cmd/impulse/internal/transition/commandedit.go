@@ -144,6 +144,35 @@ func (c *commandSource) splice(start, end int, text string) ([]byte, error) {
 	return out, nil
 }
 
+// treeEdit replaces a span of a file, found on its syntax tree, with text: an insertion
+// where the span is empty.
+type treeEdit struct {
+	start, end int
+	text       string
+}
+
+// inserted is the edit that adds text at an offset.
+func inserted(at int, text string) treeEdit {
+	return treeEdit{start: at, end: at, text: text}
+}
+
+// applyEdits makes each edit, the last in the file first so the earlier ones' offsets
+// hold, and formats the file. The edits' spans do not overlap.
+func applyEdits(rel string, src []byte, edits []treeEdit) ([]byte, error) {
+	sorted := slices.Clone(edits)
+	slices.SortStableFunc(sorted, func(x, y treeEdit) int { return y.start - x.start })
+	out := slices.Clone(src)
+	for _, e := range sorted {
+		out = slices.Concat(out[:e.start], []byte(e.text), out[e.end:])
+	}
+	formatted, err := format.Source(out)
+	if err != nil {
+		return nil, errors.Wrapf(err, "format.Source(): %s after the edit", rel)
+	}
+
+	return formatted, nil
+}
+
 // authsList is the composite literal the Command's Auths key holds, nil where the key is
 // not set or holds anything else.
 func (c *commandSource) authsList() *ast.CompositeLit {

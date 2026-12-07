@@ -2,6 +2,8 @@ package transition
 
 import (
 	"errors"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"slices"
@@ -1097,6 +1099,126 @@ func TestTenancyApply_theAuthATenantIsMadeThrough(t *testing.T) {
 			t.Errorf("Skipped records a maker for an auth a tenant is not made through:\n%s", strings.Join(ch.Skipped, "\n"))
 		}
 	})
+}
+
+// TestTenancyApply_theMakerIsPassedOnTheTree pins where add tenancy passes the maker
+// through the auth's settings method on a data level in the skeleton's shape that is
+// written otherwise: the method and the auth's construction are found on the file's
+// syntax tree, so a method with no parameter, a construction with one more argument
+// after the settings call, and a signature and a construction wrapped over lines are each
+// edited; a level whose construction does not call the settings method is left, and the
+// maker is the agent's.
+func TestTenancyApply_theMakerIsPassedOnTheTree(t *testing.T) {
+	t.Parallel()
+
+	obligation := "the staff auth is not handed what makes a tenant from an accepted invitation, and refuses to start without it"
+	// written is makerConfig with each pair's first text replaced by its second.
+	written := func(t *testing.T, pairs ...string) string {
+		t.Helper()
+
+		config := makerConfig
+		for i := 0; i < len(pairs); i += 2 {
+			edited := strings.Replace(config, pairs[i], pairs[i+1], 1)
+			if edited == config {
+				t.Fatalf("makerConfig no longer holds %q", pairs[i])
+			}
+			config = edited
+		}
+
+		return config
+	}
+	tests := []struct {
+		name    string
+		config  func(t *testing.T) string
+		want    []string
+		notWant []string
+		unmade  bool
+	}{
+		{
+			name: "a settings method with no parameter gains the one parameter",
+			config: func(t *testing.T) string {
+				return written(t,
+					"db, liveService, cookieKey, err := open(ctx, env)", "db, liveService, _, err := open(ctx, env)",
+					"env.staffSettings(liveService, cookieKey))", "env.staffSettings())",
+					"staffSettings(signals staff.Signals, cookieKey string) *staff.Settings {\n\treturn &staff.Settings{\n\t\tSignals:   signals,\n\t\tCookieKey: cookieKey,\n\t}", "staffSettings() *staff.Settings {\n\treturn &staff.Settings{\n\t\tCookieKey: \"key\",\n\t}",
+				)
+			},
+			want: []string{
+				"staffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(app.NewTenantMaker(tenants, liveService)))\n",
+				"func (env *dataConfig) staffSettings(tenants identity.TenantMaker) *staff.Settings {\n",
+				"\t\tTenantMaker:        tenants,\n",
+			},
+		},
+		{
+			name: "the maker goes inside the settings call, not the argument after it",
+			config: func(t *testing.T) string {
+				return written(t, "env.staffSettings(liveService, cookieKey))", "env.staffSettings(liveService, cookieKey), clock.New(now))")
+			},
+			want: []string{
+				"staffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(liveService, cookieKey, app.NewTenantMaker(tenants, liveService)), clock.New(now))\n",
+				"func (env *dataConfig) staffSettings(signals staff.Signals, cookieKey string, tenants identity.TenantMaker) *staff.Settings {\n",
+			},
+			notWant: []string{"clock.New(now, "},
+		},
+		{
+			name: "a signature and a construction wrapped over lines",
+			config: func(t *testing.T) string {
+				return written(t,
+					"staff.New(ctx, db.SpannerClient, env.staffSettings(liveService, cookieKey))", "staff.New(\n\t\tctx,\n\t\tdb.SpannerClient,\n\t\tenv.staffSettings(\n\t\t\tliveService,\n\t\t\tcookieKey,\n\t\t),\n\t)",
+					"staffSettings(signals staff.Signals, cookieKey string) *staff.Settings {", "staffSettings(\n\tsignals staff.Signals,\n\tcookieKey string,\n) *staff.Settings {",
+				)
+			},
+			want: []string{
+				"\t\tenv.staffSettings(\n\t\t\tliveService,\n\t\t\tcookieKey,\n\t\t\tapp.NewTenantMaker(tenants, liveService),\n\t\t),\n\t)\n",
+				"func (env *dataConfig) staffSettings(\n\tsignals staff.Signals,\n\tcookieKey string,\n\ttenants identity.TenantMaker,\n) *staff.Settings {\n",
+			},
+		},
+		{
+			name: "a construction that does not call the settings method is left",
+			config: func(t *testing.T) string {
+				return written(t, "\tstaffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(liveService, cookieKey))", "\tsettings := env.staffSettings(liveService, cookieKey)\n\tstaffAuth, err := staff.New(ctx, db.SpannerClient, settings)")
+			},
+			want: []string{
+				"\tsettings := env.staffSettings(liveService, cookieKey)\n",
+				"func (env *dataConfig) staffSettings(signals staff.Signals, cookieKey string) *staff.Settings {\n",
+			},
+			notWant: []string{"TenantMaker"},
+			unmade:  true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := tenancyFiles()
+			files["pkg/config/data.go"] = tt.config(t)
+			files["pkg/auth/staff/staff.go"] = staffPackage(t, "staff.go")
+			files["cmd/generate/resourcegenerator/main.go"] = boundProgram(t)
+			a := beacon(t, files)
+			ch, err := Tenancy{Table: "Tenants"}.Apply(t.Context(), a, &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			data := read(t, a, "pkg/config/data.go")
+			if _, err := parser.ParseFile(token.NewFileSet(), "data.go", data, 0); err != nil {
+				t.Errorf("data.go does not parse after the edit: %v\n%s", err, data)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(data, want) {
+					t.Errorf("data.go lacks %q:\n%s", want, data)
+				}
+			}
+			for _, notWant := range tt.notWant {
+				if strings.Contains(data, notWant) {
+					t.Errorf("data.go holds %q:\n%s", notWant, data)
+				}
+			}
+			unmade := slices.ContainsFunc(ch.Skipped, func(s string) bool { return strings.HasPrefix(s, obligation) })
+			if unmade != tt.unmade {
+				t.Errorf("Skipped records the maker as the agent's = %t, want %t; got:\n%s", unmade, tt.unmade, strings.Join(ch.Skipped, "\n"))
+			}
+		})
+	}
 }
 
 // TestTenancyApply_oneTenantPerPerson pins what add tenancy writes when a person belongs

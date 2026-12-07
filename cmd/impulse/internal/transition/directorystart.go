@@ -267,24 +267,14 @@ func (d *DirectoryStart) Apply(ctx context.Context, a *app.App, exec check.Exece
 	return ch, nil
 }
 
-// spec is the first auth as impulse new renders it, with the step's methods and what
-// the package comment says of its people in the password's place.
+// spec is the first auth as impulse new renders it, with the step's methods in the
+// password's place. The package comment says who the auth's people are and not how they
+// sign in, so it is the first auth's as it is.
 func (d *DirectoryStart) spec(a *app.App, pkg *app.AuthPackage) *authpkg.Spec {
 	spec := authpkg.FirstAuth(modulePath(a), d.Auth)
 	spec.AuthDir = path.Dir(pkg.Dir)
 	spec.Application = applicationName(a, &authSource{Name: d.Auth, Dir: pkg.Dir})
 	spec.Methods = d.methods()
-	var ways []string
-	for i := range spec.Methods {
-		m := &spec.Methods[i]
-		if m.Persona() {
-			// The persona method is the test environments', and no way the auth's
-			// people sign in.
-			continue
-		}
-		ways = append(ways, signInHow(m))
-	}
-	spec.Doc = "the people who sign in to the console " + strings.Join(ways, " or ")
 
 	return &spec
 }

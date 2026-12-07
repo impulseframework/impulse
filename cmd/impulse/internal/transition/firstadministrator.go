@@ -244,7 +244,7 @@ func (d *DirectoryStart) withoutAdministrator(a *app.App) (files []rewritten, wh
 			return command.removeAdministrator(d.Auth)
 		}},
 		{level, func(src []byte) ([]byte, error) {
-			out, err := cutSource(level, src, []string{accessor}, "", nil, "")
+			out, err := cutSource(level, src, []string{accessor})
 			if err != nil {
 				return nil, err
 			}

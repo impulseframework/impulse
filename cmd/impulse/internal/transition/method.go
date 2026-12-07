@@ -3,8 +3,6 @@ package transition
 import (
 	"context"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path"
 	"regexp"
@@ -289,8 +287,9 @@ func slotSentence(m *authpkg.Method) string {
 
 // editAuth adds the method to the Auth file: a directory method's settings field and the
 // login page for the first directory method, each added on the file's syntax tree
-// (app.AddStructField), and the method in the package comment's list. No method keeps a
-// handle: the session library's Auth answers its handlers, a directory method's by its
+// (app.AddStructField). The package comment is left as it is: it says who the auth's
+// people are and that each method is its own file, which holds whatever methods the auth
+// has. No method keeps a handle: the session library's Auth answers its handlers, a directory method's by its
 // registration's name (session.Auth.SignInHandlers). An auth opened through its generated
 // opening registers the method there, through the Register method the method's file
 // declares on Settings, once go generate has written the opening again from the generate
@@ -312,20 +311,16 @@ func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *
 			return err
 		}
 	}
-	edited, listed, err := retellDoc(rel, edited, spec)
-	if err != nil {
-		return err
-	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	if auth.Opening == "" {
-		ch.didf("%s: the %s method%s%s", rel, spec.Name, settingsNote(spec), listed)
+		ch.didf("%s: the %s method%s", rel, spec.Name, settingsNote(spec))
 		ch.skipf("%s: New opens the %s auth itself (it calls no generated opening, <name>identity.Open), so the %s method is not registered; register it in New after the Auth is built, before the first request: %s", rel, m.Auth, spec.Name, handRegistration(spec, auth.Var))
 
 		return nil
 	}
-	ch.didf("%s: the generated opening (%s.Open) registers the %s method through Settings.Register%s, which the method's file declares%s%s", rel, path.Base(auth.Opening), spec.Name, spec.Pascal(), settingsNote(spec), listed)
+	ch.didf("%s: the generated opening (%s.Open) registers the %s method through Settings.Register%s, which the method's file declares%s", rel, path.Base(auth.Opening), spec.Name, spec.Pascal(), settingsNote(spec))
 
 	return nil
 }
@@ -351,147 +346,6 @@ func handRegistration(spec *authpkg.Method, session string) string {
 // through the opening.
 func identityDirOf(a *app.App, identityPackage string) string {
 	return strings.TrimPrefix(path.Dir(identityPackage), modulePath(a)+"/")
-}
-
-// The package comment's list of the methods registered on the Auth, which a method added
-// joins: the words that open it and the one that closes it.
-const (
-	hereOpens  = "methods registered on it (here "
-	hereCloses = ")"
-)
-
-// retellDoc changes the auth file's package comment, the node the file's syntax tree
-// holds as its doc, for a method added: the method joins the comment's list of the
-// methods registered on the Auth, and the first sentence says how its people also sign in
-// (retellPopulation). The node is replaced whole, and listed is what the change's did line
-// says of it; a file whose comment says neither is left as it is.
-func retellDoc(rel string, src []byte, spec *authpkg.Method) (out []byte, listed string, err error) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.PackageClauseOnly)
-	if err != nil {
-		return nil, "", errors.Wrap(err, "parser.ParseFile()")
-	}
-	if f.Doc == nil {
-		return src, "", nil
-	}
-	start, end := fset.Position(f.Doc.Pos()).Offset, fset.Position(f.Doc.End()).Offset
-	doc := string(src[start:end])
-	if open := strings.Index(doc, hereOpens); open >= 0 {
-		if closes := strings.Index(doc[open+len(hereOpens):], hereCloses); closes >= 0 {
-			at := open + len(hereOpens) + closes
-			doc = doc[:at] + ", " + spec.Name + doc[at:]
-			listed = ", and the package doc lists it"
-		}
-	}
-	if retold, ok := retellPopulation(doc, spec); ok {
-		doc = retold
-		listed += fmt.Sprintf(", and its first sentence says the auth's people also sign in %s", signInHow(spec))
-	}
-
-	return slices.Concat(src[:start], []byte(doc), src[end:]), listed, nil
-}
-
-// signInHow is how the people of an auth sign in through a method, as the package doc's
-// first sentence says it after "the people who sign in to the console": the base's
-// sentence says "with a password", and each method added joins it.
-func signInHow(m *authpkg.Method) string {
-	switch m.Kind {
-	case app.MethodPassword:
-		return "with a password"
-	case app.MethodOIDC:
-		return "through the organization's own identity provider"
-	case app.MethodPersona:
-		return "as a persona of the test environments"
-	case app.MethodGoogle:
-		switch m.Slot {
-		case authpkg.SlotListed:
-			return "with an account of a named Google Workspace"
-		case authpkg.SlotAnyWorkspace:
-			return "with any Google Workspace account"
-		case authpkg.SlotAny:
-			return "with any Google account"
-		case authpkg.SlotMixed:
-			return "with an account of the organization's Google Workspace or any Google account"
-		default:
-			return "with an account of the organization's Google Workspace"
-		}
-	default:
-		switch m.Slot {
-		case authpkg.SlotListed:
-			return "with an account of a named Microsoft Entra tenant"
-		case authpkg.SlotAny:
-			return "with a work or school account of any Microsoft Entra tenant"
-		case authpkg.SlotPersonal:
-			return "with a Microsoft personal account"
-		case authpkg.SlotOnePersonal:
-			return "with an account of the organization's Microsoft Entra tenant or a Microsoft personal account"
-		case authpkg.SlotAnyPersonal:
-			return "with any Microsoft account"
-		default:
-			return "with an account of the organization's Microsoft Entra tenant"
-		}
-	}
-}
-
-// populationRE reads the package doc's first paragraph of an auth file where it is the
-// rendered sentence: who the auth's people are, then where they hold their roles.
-var populationRE = regexp.MustCompile(`^Package (\w+) is the (\w+) auth: (.+), who hold their roles in the (.+)$`)
-
-// docWidth is the column the retold paragraph is wrapped at, and commentMark what
-// opens each of its lines.
-const (
-	docWidth    = 90
-	commentMark = "//"
-)
-
-// retellPopulation adds the way a new method's people sign in to the package doc's first
-// sentence, where that sentence says how they sign in: the base's says "with a
-// password", which stopped being the whole of it the moment a second method was added.
-// A sentence that names no way (an auth's generic one, or the application's own words)
-// is left as it is, and so is one that says the way already. The paragraph is wrapped
-// again, since the sentence grew.
-func retellPopulation(text string, spec *authpkg.Method) (string, bool) {
-	if !strings.HasPrefix(text, "// Package ") {
-		return text, false
-	}
-	// The first paragraph ends at the comment's first empty line, and is looked for in
-	// the comment that opens the file alone: a comment that is one paragraph has none,
-	// and an empty comment line further down the file is some other comment's.
-	doc := 0
-	for line := range strings.Lines(text) {
-		if !strings.HasPrefix(line, commentMark) {
-			break
-		}
-		doc += len(line)
-	}
-	end := strings.Index(text[:doc], "\n"+commentMark+"\n")
-	if end < 0 {
-		return text, false
-	}
-	var words []string
-	for line := range strings.Lines(text[:end+1]) {
-		words = append(words, strings.Fields(strings.TrimPrefix(line, commentMark))...)
-	}
-	// The whole match and its four parts: the package, the auth, who its people are, and
-	// where they hold their roles.
-	m := populationRE.FindStringSubmatch(strings.Join(words, " "))
-	how := signInHow(spec)
-	if len(m) != 5 || !strings.Contains(m[3], " with a password") || strings.Contains(m[3], how) {
-		return text, false
-	}
-	sentence := fmt.Sprintf("Package %s is the %s auth: %s, or %s, who hold their roles in the %s", m[1], m[2], m[3], how, m[4])
-	var b strings.Builder
-	line := commentMark
-	for _, word := range strings.Fields(sentence) {
-		if len(line)+1+len(word) > docWidth && line != commentMark {
-			b.WriteString(line + "\n")
-			line = commentMark
-		}
-		line += " " + word
-	}
-	b.WriteString(line)
-
-	return b.String() + text[end:], true
 }
 
 func settingsNote(spec *authpkg.Method) string {

@@ -1867,10 +1867,9 @@ declaration (the command leaves `New` as it is; an auth whose `New` opens it its
 told what to call there), and none of its
 handlers: the session library's Auth answers them, a directory method's by its
 registration's name (`session.Auth.SignInHandlers`); the Auth file's `Settings` gain a
-directory method's settings, its package comment lists the registration,
-and where that comment's first sentence says how the auth's people sign in (the base's
-says "with a password") the new way joins it, so the sentence stays true of the methods
-the auth has; the data level reads a directory method's
+directory method's settings, and its package comment is left as it is: it says who the
+auth's people are and not how they sign in, and that each method is its own file, so it
+holds whatever methods the auth has; the data level reads a directory method's
 settings from the environment under the registration's variables,
 `APP_<AUTH>_<REGISTRATION>_TENANT_ID`, `_ADMINISTERED_TENANTS`, `_CLIENT_ID`,
 `_CLIENT_SECRET` and `_REDIRECT_URL` for azure (`_TENANTS` for the listed slot; an open

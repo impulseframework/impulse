@@ -778,7 +778,9 @@ func TestAuthoredApplication(t *testing.T) {
 			{"staff", "oidc", "sso", "--authority", "application", "--label", "Lakeside ID"},
 		})
 		auth := made.read(t, "pkg/auth/staff/staff.go")
-		if want := "// Package staff is the staff auth: the people who sign in to the console with a password,\n// or with any Google account, or through the organization's own identity provider, who\n// hold their roles in the staff permission store.\n//\n"; !strings.HasPrefix(auth, want) {
+		// The package comment says who the auth's people are, not how they sign in: the
+		// two methods added leave it as impulse new wrote it.
+		if want := "// Package staff is the staff auth: the people who sign in to the console, who hold their roles in the\n// staff permission store.\n//\n"; !strings.HasPrefix(auth, want) {
 			t.Errorf("pkg/auth/staff/staff.go starts %q, want %q", auth[:min(len(auth), 320)], want)
 		}
 		program := "cmd/generate/resourcegenerator/generator.go"

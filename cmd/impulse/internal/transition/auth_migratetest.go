@@ -2,10 +2,12 @@ package transition
 
 import (
 	"fmt"
-	"go/format"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
-	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -14,82 +16,201 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 )
 
-// The anchors of the base's migrate test that a second inviting auth changes: the line a
-// release prints when somebody holds the role, and the preparation that gives the first
-// auth a holder.
-var (
-	roleHeldRE   = regexp.MustCompile(`(?m)^(\troleHeld\s+= "[^"\n]*)"$`)
-	withHolderRE = regexp.MustCompile(`(?s)(\nfunc withHolder\(t \*testing\.T, db \*initiator\.SpannerDB\) \{\n.*?)(\n\}\n)`)
+// The declarations of the base's migrate test that a second inviting auth changes: the
+// line a release prints when somebody holds the role, and the preparation that gives the
+// first auth a holder.
+const (
+	roleHeldConst  = "roleHeld"
+	withHolderFunc = "withHolder"
 )
+
+// migrateSource is the migrate command's test parsed, for the edits impulse add auth
+// makes to it on its syntax tree.
+type migrateSource struct {
+	src  []byte
+	fset *token.FileSet
+	file *ast.File
+}
+
+// offset is a position's offset in the file.
+func (m *migrateSource) offset(pos token.Pos) int {
+	return m.fset.Position(pos).Offset
+}
+
+// source is the text of a node as the file writes it.
+func (m *migrateSource) source(n ast.Node) string {
+	return string(m.src[m.offset(n.Pos()):m.offset(n.End())])
+}
 
 // holdMigrateTest brings the migrate command's test to a release that invites the added
 // auth's first administrator too, so the application the command leaves passes its own
-// tests. The test is the application's own file, changed where it is as the command
-// writes it and nowhere else. The base's test gives the first auth a holder of the Super
-// Administrator role in the cases whose release goes to its end; those cases now give the
-// added auth a holder too, and expect the line a release prints for each auth. The test
-// of a start whose directory gives every role proves that a release invites nobody; a
-// release now stops for the added auth's first administrator, so the case says that, and
-// names the added auth's package, which the test then imports; the base's cases reach the
-// added auth through the application's data alone and import nothing more. It returns
-// what it did, or nothing where the test is neither.
+// tests. The test is the application's own file, changed on its syntax tree where it is
+// as the command writes it and nowhere else. The base's test, which declares roleHeld and
+// withHolder, gives the first auth a holder of the Super Administrator role in the cases
+// whose release goes to its end; those cases now give the added auth a holder too, and
+// expect the line a release prints for each auth. The test of a start whose directory
+// gives every role proves that a release invites nobody; a release now stops for the
+// added auth's first administrator, so the case says that, and names the added auth's
+// package, which the test then imports; the base's cases reach the added auth through
+// the application's data alone and import nothing more. It returns what it did, or
+// nothing where the test is neither.
 func (au Auth) holdMigrateTest(a *app.App, src *authSource) (did string, err error) {
 	data, mode, err := readFile(a, migrateTest)
 	if err != nil {
 		return "", err
 	}
-	text := string(data)
-	var out string
-	var named bool
-	switch {
-	case roleHeldRE.MatchString(text) && withHolderRE.MatchString(text):
-		out, did = au.holderCases(text, src)
-	default:
-		out, did = au.directoryCases(text, src)
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, migrateTest, data, parser.ParseComments)
+	if err != nil {
+		return "", errors.Wrapf(err, "parser.ParseFile(): %s", migrateTest)
+	}
+	m := &migrateSource{src: data, fset: fset, file: file}
+	var edits []treeEdit
+	named := false
+	if held, holder := m.roleHeld(), m.function(withHolderFunc); held != nil && holder != nil {
+		edits, did = au.holderCases(m, held, holder, src)
+	} else {
+		edits, did = au.directoryCases(m, src)
 		named = true
 	}
 	if did == "" {
 		return "", nil
 	}
-	written := []byte(out)
+	written, err := applyEdits(migrateTest, data, edits)
+	if err != nil {
+		return "", err
+	}
 	if named {
 		written, err = app.AddImport(migrateTest, written, path.Join(modulePath(a), src.AuthDir, au.Name))
 		if err != nil {
 			return "", err
 		}
 	}
-	formatted, err := format.Source(written)
-	if err != nil {
-		return "", errors.Wrap(err, "format.Source()")
-	}
-	if err := os.WriteFile(a.Abs(migrateTest), formatted, mode); err != nil {
+	if err := os.WriteFile(a.Abs(migrateTest), written, mode); err != nil {
 		return "", errors.Wrap(err, "os.WriteFile()")
 	}
 
 	return did, nil
 }
 
-// holderCases is the base's test with a holder of the role in the added auth wherever a
-// case gives the first auth one, or nothing where the test names the first auth's holder
-// some other way.
-func (au Auth) holderCases(text string, src *authSource) (out, did string) {
-	held := "Somebody holds the Super Administrator role in the %s auth: no first administrator invited\\n"
-	anchors := []string{
-		fmt.Sprintf(held, src.Name) + `"`,
+// roleHeld is the value the file's top-level constant roleHeld is declared with, nil
+// where it declares none.
+func (m *migrateSource) roleHeld() ast.Expr {
+	for _, decl := range m.file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range value.Names {
+				if name.Name == roleHeldConst && i < len(value.Values) {
+					return value.Values[i]
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// function is the file's top-level function of the name, with no receiver, nil where it
+// declares none.
+func (m *migrateSource) function(name string) *ast.FuncDecl {
+	for _, decl := range m.file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name && fn.Body != nil {
+			return fn
+		}
+	}
+
+	return nil
+}
+
+// isPreparation reports a function that takes the parameters a case's preparation takes,
+// (t *testing.T, db *initiator.SpannerDB), and answers nothing.
+func isPreparation(fn *ast.FuncDecl) bool {
+	if fn.Type.Results != nil && len(fn.Type.Results.List) > 0 {
+		return false
+	}
+	params := fn.Type.Params.List
+	if len(params) != 2 || len(params[0].Names) != 1 || len(params[1].Names) != 1 {
+		return false
+	}
+	isPointerTo := func(expr ast.Expr, pkg, name string) bool {
+		star, ok := expr.(*ast.StarExpr)
+
+		return ok && isSelector(star.X, pkg, name)
+	}
+
+	return params[0].Names[0].Name == "t" && isPointerTo(params[0].Type, "testing", "T") &&
+		params[1].Names[0].Name == "db" && isPointerTo(params[1].Type, "initiator", "SpannerDB")
+}
+
+// preparationSource is the source of the preparation's body and of the body of each of
+// the file's functions it calls by name: where the first auth is given a holder, through
+// the account the preparation it builds on gives it.
+func (m *migrateSource) preparationSource(fn *ast.FuncDecl) string {
+	bodies := []string{m.source(fn.Body)}
+	for _, stmt := range fn.Body.List {
+		expr, ok := stmt.(*ast.ExprStmt)
+		if !ok {
+			continue
+		}
+		call, ok := expr.X.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		if name, ok := call.Fun.(*ast.Ident); ok {
+			if called := m.function(name.Name); called != nil && called != fn {
+				bodies = append(bodies, m.source(called.Body))
+			}
+		}
+	}
+
+	return strings.Join(bodies, "\n")
+}
+
+// holderCases gives the added auth a holder of the role wherever a case of the base's
+// test gives the first auth one, or nothing where the test names the first auth's holder
+// some other way: roleHeld's value is one interpreted string literal that holds the first
+// auth's line, and withHolder is a preparation that gives the first auth's account the
+// role, as the base writes them. The literal gains the added auth's line, withHolder
+// calls the added auth's helper last, and the helper is appended to the file.
+func (au Auth) holderCases(m *migrateSource, held ast.Expr, holder *ast.FuncDecl, src *authSource) (edits []treeEdit, did string) {
+	line := "Somebody holds the Super Administrator role in the %s auth: no first administrator invited\n"
+	lit, ok := held.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING || !strings.HasPrefix(lit.Value, `"`) {
+		return nil, ""
+	}
+	if value, err := strconv.Unquote(lit.Value); err != nil || !strings.Contains(value, fmt.Sprintf(line, src.Name)) {
+		return nil, ""
+	}
+	if !isPreparation(holder) {
+		return nil, ""
+	}
+	body := m.preparationSource(holder)
+	for _, anchor := range []string{
 		fmt.Sprintf("spanner.Insert(%q, ", src.Pascal+"SessionUsers"),
 		fmt.Sprintf("openData(t).%s().Access().UserManager()", src.Pascal),
 		"accesstypes.User(someone), accesstypes.SuperAdministrator)",
-	}
-	for _, anchor := range anchors {
-		if !strings.Contains(text, anchor) {
-			return "", ""
+	} {
+		if !strings.Contains(body, anchor) {
+			return nil, ""
 		}
 	}
 	helper := "with" + au.Pascal() + "Holder"
-	text = roleHeldRE.ReplaceAllString(text, "${1}"+fmt.Sprintf(held, au.Name)+`"`)
-	text = withHolderRE.ReplaceAllString(text, "${1}\n\t"+helper+"(t, db)${2}")
-	text = strings.TrimRight(text, "\n") + fmt.Sprintf(`
-
+	quoted := strconv.Quote(fmt.Sprintf(line, au.Name))
+	// The added auth's line, escaped as the literal writes it, before its closing quote;
+	// the helper's call as withHolder's last statement; and the helper at the file's end.
+	added := inserted(m.offset(lit.End())-1, quoted[1:len(quoted)-1])
+	call := inserted(m.offset(holder.Body.Rbrace), "\t"+helper+"(t, db)\n")
+	if n := len(holder.Body.List); n > 0 {
+		call = inserted(m.offset(holder.Body.List[n-1].End()), "\n\t"+helper+"(t, db)")
+	}
+	edits = append(make([]treeEdit, 0, 3), added, call, inserted(len(m.src), fmt.Sprintf(`
 // %[1]s gives the %[2]s auth one user who holds the Super Administrator role, on the
 // database withHolder migrated: somebody administers that auth too, so a release invites
 // nobody to it and goes to its end.
@@ -105,30 +226,65 @@ func %[1]s(t *testing.T, db *initiator.SpannerDB) {
 		t.Fatalf("access.UserManager.AddUserRoles() error = %%v", err)
 	}
 }
-`, helper, au.Name, au.Pascal()+"SessionUsers", au.Pascal())
+`, helper, au.Name, au.Pascal()+"SessionUsers", au.Pascal())))
 
-	return text, fmt.Sprintf("%s: the cases that give the %s auth a holder of the Super Administrator role give the %s auth one too (%s), and expect the line a release prints for each auth, since a release now invites the %s auth's first administrator and stops while nobody of the auth holds the role and %s names no address", migrateTest, src.Name, au.Name, helper, au.Name, authpkg.AdministratorVariable(au.Name))
+	return edits, fmt.Sprintf("%s: the cases that give the %s auth a holder of the Super Administrator role give the %s auth one too (%s), and expect the line a release prints for each auth, since a release now invites the %s auth's first administrator and stops while nobody of the auth holds the role and %s names no address", migrateTest, src.Name, au.Name, helper, au.Name, authpkg.AdministratorVariable(au.Name))
 }
 
-// directoryCases is the test of a start whose directory gives every role with its case
-// about the first administrator said for an application that now has an auth that
-// invites one, or nothing where the test does not hold the case as the start wrote it.
-func (au Auth) directoryCases(text string, src *authSource) (out, did string) {
-	edits := []struct{ old, new string }{
-		{
-			fmt.Sprintf("\t\t\tname:      \"the migrations with the seed apply every schema and data migration and invite nobody: the %s auth's directory gives every role\",\n\t\t\targs:      []string{\"-seed\"},\n", src.Name),
-			fmt.Sprintf("\t\t\tname:      \"the migrations with the seed apply every schema and data migration; nobody is invited to the %[1]s auth, whose directory gives every role, and the release stops for the %[2]s auth's first administrator, whom nobody names\",\n\t\t\targs:      []string{\"-seed\"},\n\t\t\twantCode:  exitFailed,\n\t\t\twantErr:   \"no first administrator is named\",\n\t\t\twantAlso:  []string{%[2]s.AdministratorVariable},\n", src.Name, au.Name),
-		},
+// directoryCases says the case of a start whose directory gives every role for an
+// application that now has an auth that invites one: in the table of TestExecute, the
+// one case named as the start's template names it gains the release's refusal (the
+// code, the error and the added auth's variable, after its args) under a name that says
+// so. It changes nothing where the test holds no such case, or more than one.
+func (au Auth) directoryCases(m *migrateSource, src *authSource) (edits []treeEdit, did string) {
+	test := m.function("TestExecute")
+	if test == nil {
+		return nil, ""
 	}
-	for _, edit := range edits {
-		if strings.Count(text, edit.old) != 1 {
-			return "", ""
+	table := testTable(test)
+	if table == nil {
+		return nil, ""
+	}
+	want := fmt.Sprintf("the migrations with the seed apply every schema and data migration and invite nobody: the %s auth's directory gives every role", src.Name)
+	var found *ast.CompositeLit
+	for _, elt := range table.Elts {
+		element, ok := elt.(*ast.CompositeLit)
+		if !ok {
+			continue
 		}
-		text = strings.Replace(text, edit.old, edit.new, 1)
+		name := keyOf(element, "name")
+		if name == nil {
+			continue
+		}
+		if lit, ok := name.Value.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if value, err := strconv.Unquote(lit.Value); err == nil && value == want {
+				if found != nil {
+					return nil, ""
+				}
+				found = element
+			}
+		}
 	}
-	text = strings.Replace(text,
-		"so a\n// release invites no first administrator and asks for no mailbox on that account.",
-		fmt.Sprintf("so a\n// release invites no first administrator of it. The %s auth invites one: a release stops\n// until an address is named for it or somebody of it holds the Super Administrator role.", au.Name), 1)
+	if found == nil {
+		return nil, ""
+	}
+	args := keyOf(found, "args")
+	if args == nil {
+		return nil, ""
+	}
+	name := keyOf(found, "name").Value
+	renamed := fmt.Sprintf("the migrations with the seed apply every schema and data migration; nobody is invited to the %[1]s auth, whose directory gives every role, and the release stops for the %[2]s auth's first administrator, whom nobody names", src.Name, au.Name)
+	refusal := []string{"wantCode: exitFailed", fmt.Sprintf("wantErr: %q", "no first administrator is named"), fmt.Sprintf("wantAlso: []string{%s.AdministratorVariable}", au.Name)}
+	// Each key on a line of its own where the case's keys are, on the line of args where
+	// the case is written on one line.
+	space := "\n"
+	if m.fset.Position(found.Rbrace).Line == m.fset.Position(args.End()).Line {
+		space = " "
+	}
+	edits = []treeEdit{
+		{start: m.offset(name.Pos()), end: m.offset(name.End()), text: strconv.Quote(renamed)},
+		inserted(m.offset(args.End()), ","+space+strings.Join(refusal, ","+space)),
+	}
 
-	return text, fmt.Sprintf("%s: the case that proved a release invites nobody now proves it stops for the %s auth's first administrator while %s names no address, since the %s auth invites a first administrator and the %s auth's directory gives every role", migrateTest, au.Name, authpkg.AdministratorVariable(au.Name), au.Name, src.Name)
+	return edits, fmt.Sprintf("%s: the case that proved a release invites nobody now proves it stops for the %s auth's first administrator while %s names no address, since the %s auth invites a first administrator and the %s auth's directory gives every role", migrateTest, au.Name, authpkg.AdministratorVariable(au.Name), au.Name, src.Name)
 }

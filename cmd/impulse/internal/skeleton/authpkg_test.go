@@ -23,7 +23,7 @@ var candidateAuths = map[string][]authpkg.Spec{
 	"sites":    {staffSpec("sites")},
 	"outlets": {staffSpec("outlets"), {
 		Module: candidateModule("outlets"), AuthDir: "pkg/auth", Name: "members",
-		Doc: "the people who sign in through the organization's directory (OpenID Connect against Microsoft Entra), the portal's people",
+		Doc: "the portal's people",
 		// The portal's people are mailed in the portal's name, the one its brand declares
 		// (web/portal/brand.json), which impulse brand writes here.
 		Application: "Outlets Portal",
@@ -59,7 +59,7 @@ func staffSpec(candidate string) authpkg.Spec {
 
 	return authpkg.Spec{
 		Module: candidateModule(candidate), AuthDir: "pkg/auth", Name: PlaceholderAuth,
-		Doc:                     "the people who sign in to the console with a password",
+		Doc:                     "the people who sign in to the console",
 		Methods:                 []authpkg.Method{{Kind: app.MethodPassword}},
 		AdministratorRoles:      roles,
 		FirstAdministratorRoles: first,
@@ -111,7 +111,6 @@ func membersTenantPolicy() *authpkg.TenantPolicy {
 // holds no tenant, and creates one through the generated route.
 func tenantedStaffSpec() authpkg.Spec {
 	spec := staffSpec("tenanted")
-	spec.Doc = "the people who sign in to the console with a password, or with any Google account"
 	spec.Methods = append(spec.Methods, authpkg.Method{Kind: app.MethodGoogle, Name: "google", Slot: authpkg.SlotAny, Authority: app.AuthorityApplication})
 
 	return spec

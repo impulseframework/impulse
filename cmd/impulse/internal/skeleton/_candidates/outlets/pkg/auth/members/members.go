@@ -1,8 +1,8 @@
-// Package members is the members auth: the people who sign in through the organization's directory (OpenID Connect against Microsoft Entra), the portal's people, who hold their roles in the
+// Package members is the members auth: the portal's people, who hold their roles in the
 // members permission store.
 //
 // An auth is a package. It owns its session manager, one Auth session with the sign-in
-// methods registered on it (here directory), with its own session, user, identity, auth
+// methods registered on it, with its own session, user, identity, auth
 // event, pending sign-in, sign-in attempt, mail link, sign-in code and trusted device
 // tables and cookies; its permission
 // store, with its own table prefix, whose engine signals policy changes to the

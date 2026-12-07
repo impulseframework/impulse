@@ -59,7 +59,9 @@ type Spec struct {
 	// what the login page offers first.
 	Methods []Method
 	// Doc is a sentence for the package comment saying who the population is ("the
-	// people who sign in to the console"); empty for a generic one.
+	// people who sign in to the console"), never how they sign in: a method added later
+	// leaves the comment as it is, and each method's own file says it; empty for a
+	// generic one.
 	Doc string
 	// MachineOutlets are the machine outlets whose tokens the Auth issues, by the names the
 	// generator program declares them with (WithRouterOutlet with Tokens of this package),
@@ -172,11 +174,11 @@ func (s *Spec) DirectoryAdmission() bool {
 // whose first administrator is invited to that role and the one that turns features on
 // and off, with the management of the auth's people generated into pkg/identity. A new
 // application that starts from a shape with no password sign-in renders the same auth
-// with the shape's methods in the password's place (Methods and Doc replaced).
+// with the shape's methods in the password's place (Methods replaced).
 func FirstAuth(module, name string) Spec {
 	return Spec{
 		Module: module, AuthDir: "pkg/auth", Name: name,
-		Doc:                     "the people who sign in to the console with a password",
+		Doc:                     "the people who sign in to the console",
 		Methods:                 []Method{{Kind: app.MethodPassword}},
 		AdministratorRoles:      AdministratorRoles{Global: []string{"Administrator"}},
 		FirstAdministratorRoles: AdministratorRoles{Global: []string{"Administrator", "FeatureAdministrator"}},

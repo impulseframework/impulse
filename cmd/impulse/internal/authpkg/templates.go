@@ -6,7 +6,7 @@ const authTemplate = `// Package {{.Name}} is the {{.Name}} auth: {{.Doc}}, who 
 // {{.Name}} permission store.
 //
 // An auth is a package. It owns its session manager, one Auth session with the sign-in
-// methods registered on it (here {{range $i, $m := .Methods}}{{if $i}}, {{end}}{{$m.Name}}{{end}}), with its own session, user, identity, auth
+// methods registered on it, with its own session, user, identity, auth
 // event, pending sign-in, sign-in attempt, mail link, sign-in code and trusted device
 // tables and cookies; its permission
 // store, with its own table prefix, whose engine signals policy changes to the

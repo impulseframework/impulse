@@ -9,7 +9,6 @@ import (
 	"go/token"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -528,7 +527,7 @@ func (tn Tenancy) editSettings(a *app.App, g *app.Generator, auth *app.Auth, pkg
 		passed = append(passed, "the directory reader ("+directoryReader+")")
 	}
 	if makes {
-		withMaker, made, err := passMaker(rel, edited, place, pkg.Name, maker, early)
+		withMaker, made, err := passMaker(rel, edited, place, pkg.Path, maker, early)
 		if err != nil {
 			return err
 		}
@@ -555,10 +554,11 @@ func (tn Tenancy) editSettings(a *app.App, g *app.Generator, auth *app.Auth, pkg
 // its live service (early). Where the settings literal stands inline in
 // NewDataConfiguration the element is the maker's construction; where a settings
 // function builds it, the function gains a parameter the auth's construction passes the
-// maker through, as the skeletons' data level has it. made is the construction as
-// written, empty where nothing was changed: the level builds the roster after its auths,
-// or the settings function or the auth's construction is not in the skeleton's form.
-func passMaker(rel string, src []byte, place literalPlace, auth, maker string, early *earlyRoster) (edited []byte, made string, err error) {
+// maker through, as the skeletons' data level has it, both found on the file's syntax
+// tree. made is the construction as written, empty where nothing was changed: the level
+// builds the roster after its auths, or the settings function or the auth's construction
+// is not in the skeleton's form.
+func passMaker(rel string, src []byte, place literalPlace, authPath, maker string, early *earlyRoster) (edited []byte, made string, err error) {
 	if early == nil {
 		return src, "", nil
 	}
@@ -570,13 +570,16 @@ func passMaker(rel string, src []byte, place literalPlace, auth, maker string, e
 
 		return edited, made, nil
 	}
-	declared := regexp.MustCompile(`(?m)^(func \(\w+ \*?\w+\) ` + regexp.QuoteMeta(place.method) + `\([^()]*)(\) \*` + regexp.QuoteMeta(auth) + `\.Settings \{)$`)
-	built := regexp.MustCompile(`(?m)^(\t\w+, err := ` + regexp.QuoteMeta(auth) + `\.New\(.*\b\w+\.` + regexp.QuoteMeta(place.method) + `\(.*)(\)\))$`)
-	if !declared.Match(src) || !built.Match(src) {
+	edits, err := makerEdits(rel, src, place.method, authPath, made)
+	if err != nil {
+		return nil, "", err
+	}
+	if edits == nil {
 		return src, "", nil
 	}
-	edited = declared.ReplaceAll(src, []byte("${1}, tenants identity.TenantMaker${2}"))
-	edited = built.ReplaceAll(edited, []byte("${1}, "+made+"${2}"))
+	if edited, err = applyEdits(rel, src, edits); err != nil {
+		return nil, "", err
+	}
 	if edited, err = place.add(edited, makerAccessor+": tenants"); err != nil {
 		return nil, "", err
 	}
@@ -585,4 +588,96 @@ func passMaker(rel string, src []byte, place literalPlace, auth, maker string, e
 	}
 
 	return edited, made, nil
+}
+
+// makerEdits finds, on the file's syntax tree, where the maker is passed through the
+// auth's settings function: the one method of the name whose one result is
+// *<auth>.Settings gains the parameter tenants as its last, and the settings call inside
+// every call of <auth>.New gains the maker's construction (made) as its last argument.
+// It answers nil where the file does not import the auth's package, declares no such
+// method or more than one, or makes no such call.
+func makerEdits(rel string, src []byte, method, authPath, made string) ([]treeEdit, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, errors.Wrapf(err, "parser.ParseFile(): %s", rel)
+	}
+	auth := importedAs(file, authPath)
+	if auth == "" {
+		return nil, nil
+	}
+	var declared []*ast.FuncDecl
+	for _, decl := range file.Decls {
+		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && fd.Name.Name == method && returnsSettings(fd, auth) {
+			declared = append(declared, fd)
+		}
+	}
+	if len(declared) != 1 {
+		return nil, nil
+	}
+	params := declared[0].Type.Params
+	var lastParam ast.Node
+	if n := len(params.List); n > 0 {
+		if _, variadic := params.List[n-1].Type.(*ast.Ellipsis); variadic {
+			return nil, nil
+		}
+		lastParam = params.List[n-1]
+	}
+	edits := []treeEdit{appendedToList(fset, lastParam, params.Closing, "tenants identity.TenantMaker")}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !isSelector(call.Fun, auth, "New") {
+			return true
+		}
+		for _, arg := range call.Args {
+			inner, ok := arg.(*ast.CallExpr)
+			if !ok || inner.Ellipsis.IsValid() {
+				continue
+			}
+			if sel, ok := inner.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != method {
+				continue
+			}
+			var lastArg ast.Node
+			if n := len(inner.Args); n > 0 {
+				lastArg = inner.Args[n-1]
+			}
+			edits = append(edits, appendedToList(fset, lastArg, inner.Rparen, made))
+		}
+
+		return true
+	})
+	if len(edits) == 1 {
+		return nil, nil
+	}
+
+	return edits, nil
+}
+
+// appendedToList is the edit that adds an item as the last of a parameter or
+// argument list, given the list's last item (nil where it is empty) and its closing
+// parenthesis: at the parenthesis where the list is empty, after the last item with a
+// comma otherwise, on a line of its own where the list is wrapped over lines (its last
+// item then carries a comma of its own, which stays).
+func appendedToList(fset *token.FileSet, last ast.Node, closing token.Pos, item string) treeEdit {
+	if last == nil {
+		return inserted(fset.Position(closing).Offset, item)
+	}
+	end := fset.Position(last.End())
+	if fset.Position(closing).Line > end.Line {
+		return inserted(end.Offset, ",\n"+item)
+	}
+
+	return inserted(end.Offset, ", "+item)
+}
+
+// returnsSettings reports a function whose one result is *<auth>.Settings, auth being the
+// name the file imports the auth's package by.
+func returnsSettings(fd *ast.FuncDecl, auth string) bool {
+	results := fd.Type.Results
+	if results == nil || len(results.List) != 1 || len(results.List[0].Names) > 1 {
+		return false
+	}
+	star, ok := results.List[0].Type.(*ast.StarExpr)
+
+	return ok && isSelector(star.X, auth, "Settings")
 }

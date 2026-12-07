@@ -457,7 +457,8 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 		holds(t, migrateTest, text,
 			"and the release stops for the partners auth's first administrator, whom nobody names\",\n\t\t\targs:      []string{\"-seed\"},\n\t\t\twantCode:  exitFailed,\n\t\t\twantErr:   \"no first administrator is named\",\n\t\t\twantAlso:  []string{partners.AdministratorVariable},\n",
 			`"example.com/acme/depot/pkg/auth/partners"`,
-			"// until an address is named for it or somebody of it holds the Super Administrator role.\n",
+			// The comment over TestExecute holds as the start wrote it.
+			"// The staff auth's directory gives every role, the Super Administrator's included, so a\n// release invites no first administrator of it and asks for no mailbox on its account.\n",
 		)
 		for _, gone := range []string{"flag provided but not defined: -reinvite-administrator", "the command has no -reinvite-administrator flag"} {
 			if strings.Contains(text, gone) {

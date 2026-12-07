@@ -20,6 +20,7 @@ import (
 // The files each start writes for the sign-in it has.
 var (
 	directoryRolesWritten = []string{
+		"cmd/deployment/migrate/main_test.go",
 		"test/integration/harness_test.go",
 		"test/integration/login_test.go",
 	}
@@ -119,7 +120,7 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 			`t.Setenv("APP_STAFF_GOOGLE_REDIRECT_URL", "http://solo.test/api/user/google/callback")`,
 			`t.Setenv("APP_STAFF_GOOGLE_GROUP_PREFIX", "staff-")`,
 			"the migrations with the seed, the report on a fresh, a migrated and a dirty\n",
-			"// release invites no first administrator and asks for no mailbox on that account.\n// Whatever a case does,",
+			"// The staff auth's directory gives every role, the Super Administrator's included, so a\n// release invites no first administrator of it and asks for no mailbox on its account.\n// Whatever a case does, no invitation's link is in what the command wrote: its output,\n// its errors and its log are read for one after every run.\nfunc TestExecute(",
 			"apply every schema and data migration and invite nobody",
 			"func TestRetirementProblem(",
 		} {
@@ -879,6 +880,34 @@ func TestDirectoryStart_Apply_deploymentTestNotTheBases(t *testing.T) {
 	}
 }
 
+// TestDirectoryStart_Apply_migrateTestNotTheBases holds the start to leaving a migrate
+// test somebody changed: the file is as it was, the change says why, and it is named
+// among what is left.
+func TestDirectoryStart_Apply_migrateTestNotTheBases(t *testing.T) {
+	t.Parallel()
+
+	start := directoryRolesStart(app.MethodGoogle, "fleet.example")
+	var own string
+	a, ch := startedOver(t, &start, func(a *app.App) {
+		own = strings.Replace(read(t, a, migrateTest), "func TestExecute(", "// TestExecute is the author's now.\nfunc TestExecute(", 1)
+		if err := os.WriteFile(a.Abs(migrateTest), []byte(own), 0o644); err != nil {
+			t.Fatalf("os.WriteFile() error = %v", err)
+		}
+	})
+	if read(t, a, migrateTest) != own {
+		t.Errorf("%s was changed", migrateTest)
+	}
+	if got := skippedLine(ch, migrateTest+": not as the base writes it, so it was left as it is; it is listed among what is left"); len(got) != 1 {
+		t.Errorf("the change does not say once why %s was left: %q", migrateTest, ch.Skipped)
+	}
+	if got := leftLine(ch, migrateTest+" "); len(got) != 1 {
+		t.Errorf("%s is not named once among what the change leaves: %q", migrateTest, got)
+	}
+	if got := linesWith(ch.Did, migrateTest+":", nil); len(got) != 0 {
+		t.Errorf("the change says it wrote %s: %q", migrateTest, got)
+	}
+}
+
 // Test_cutSource holds the cut to refusing a file that is not what it was written for,
 // and to cutting what it names with the comment above it.
 func Test_cutSource(t *testing.T) {
@@ -886,62 +915,35 @@ func Test_cutSource(t *testing.T) {
 
 	const src = `package p
 
-import "testing"
-
 // kept stays.
 const kept = 1
 
 // gone goes, with this comment.
 const gone = 2
 
-func TestTable(t *testing.T) {
-	tests := []struct {
-		name string
-		n    int
-	}{
-		{
-			name: "keeps",
-			n:    kept,
-		},
-		{
-			name: "goes",
-			n:    gone,
-		},
-	}
-	for _, tt := range tests {
-		t.Log(tt.name, tt.n)
-	}
-}
-
-func TestPlain(t *testing.T) {
-	t.Log(kept)
-}
+// TestGone goes too.
+func TestGone() {}
 `
 	tests := []struct {
 		name     string
 		gone     []string
-		fn       string
 		wantErr  string
 		wants    []string
 		wantsNot []string
 	}{
 		{
-			name:     "a declaration and the cases that name it are cut, and a case is put in",
-			gone:     []string{"gone"},
-			fn:       "TestTable",
-			wants:    []string{"const kept = 1", `name: "keeps"`, `name: "added"`},
-			wantsNot: []string{"gone", `name: "goes"`},
+			name:     "the declarations are cut with their comments",
+			gone:     []string{"gone", "TestGone"},
+			wants:    []string{"// kept stays.\nconst kept = 1\n"},
+			wantsNot: []string{"gone", "TestGone"},
 		},
-		{name: "a name the file does not declare is refused", gone: []string{"absent"}, fn: "TestTable", wantErr: "absent"},
-		{name: "a function the file does not declare is refused", gone: []string{"gone"}, fn: "TestOther", wantErr: "it declares no TestOther"},
-		{name: "a function that assigns no table is refused", gone: []string{"gone"}, fn: "TestPlain", wantErr: "TestPlain assigns no table to tests"},
-		{name: "a table that goes with its own function is refused", gone: []string{"TestTable"}, fn: "TestTable", wantErr: "TestTable's table is declared inside what is taken out"},
+		{name: "a name the file does not declare is refused", gone: []string{"gone", "absent"}, wantErr: "it declares no absent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			out, err := cutSource("p_test.go", []byte(src), tt.gone, tt.fn, regexp.MustCompile(`\bgone\b`), "\t\t{\n\t\t\tname: \"added\",\n\t\t},\n")
+			out, err := cutSource("p_test.go", []byte(src), tt.gone)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("cutSource() error = %v, want one naming %q", err, tt.wantErr)

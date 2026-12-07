@@ -1,8 +1,8 @@
-// Package staff is the staff auth: the people who sign in to the console with a password, or with any Google account, who hold their roles in the
+// Package staff is the staff auth: the people who sign in to the console, who hold their roles in the
 // staff permission store.
 //
 // An auth is a package. It owns its session manager, one Auth session with the sign-in
-// methods registered on it (here password, google), with its own session, user, identity, auth
+// methods registered on it, with its own session, user, identity, auth
 // event, pending sign-in, sign-in attempt, mail link, sign-in code and trusted device
 // tables and cookies; its permission
 // store, with its own table prefix, whose engine signals policy changes to the
