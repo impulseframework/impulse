@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
 
@@ -236,6 +239,98 @@ func Test_writeLeft(t *testing.T) {
 			writeLeft(&out, &tt.change)
 			if diff := cmp.Diff(tt.want, out.String()); diff != "" {
 				t.Errorf("writeLeft() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// commitExec is git as commitRun meets it: it reads a commit's message from its file, and
+// refuses the commit, as a hook would, where refuse says so.
+type commitExec struct {
+	refuse  bool
+	message string
+	commits int
+}
+
+func (f *commitExec) Run(_ context.Context, _ string, _ []string, name string, args ...string) ([]byte, error) {
+	if name != gitCommand || len(args) != 4 || !slices.Equal(args[:3], []string{"commit", "-q", "-F"}) {
+		return nil, errors.Newf("the test does not answer %s %s", name, strings.Join(args, " "))
+	}
+	f.commits++
+	data, err := os.ReadFile(args[3])
+	if err != nil {
+		return nil, errors.Wrap(err, "os.ReadFile()")
+	}
+	f.message = string(data)
+	if f.refuse {
+		return []byte("a hook refused the commit\n"), errors.New("exit status 1")
+	}
+
+	return nil, nil
+}
+
+// Test_commitRun holds the commit a run makes of its own change before its brief: the
+// first change's command line as the subject, with the count of the steps after it, and
+// what the steps told as the body, every change then saying it is committed; and a git that
+// refuses the commit, which fails nothing, leaves the change staged and says so.
+func Test_commitRun(t *testing.T) {
+	t.Parallel()
+
+	const told = "Changed:\n  - cmd/generate/main.go: added the portal site\nHanded to the agent:\n  - Procfile: After the console's processes, add the portal's.\n\n"
+	tests := []struct {
+		name          string
+		commands      []string
+		refuse        bool
+		wantCommitted string
+		wantRefused   string
+	}{
+		{
+			name:          "one step",
+			commands:      []string{"impulse add tenancy --tenant-table Customers"},
+			wantCommitted: "impulse add tenancy --tenant-table Customers",
+		},
+		{
+			name:          "three steps",
+			commands:      []string{"impulse add site portal", "impulse add site kiosk", "impulse add site depot"},
+			wantCommitted: "impulse add site portal (and 2 more step(s))",
+		},
+		{
+			name:        "git refuses the commit",
+			commands:    []string{"impulse add tenancy --tenant-table Customers"},
+			refuse:      true,
+			wantRefused: "git commit failed (exit status 1): a hook refused the commit. The change is staged: commit it yourself.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := &transitionRun{a: &app.App{Root: t.TempDir()}}
+			for _, command := range tt.commands {
+				run.changes = append(run.changes, &transition_.Change{Command: command})
+			}
+			git := &commitExec{refuse: tt.refuse}
+			committed, refused, err := commitRun(t.Context(), git, run, told)
+			if err != nil {
+				t.Fatalf("commitRun() error = %v", err)
+			}
+			if committed != tt.wantCommitted || refused != tt.wantRefused {
+				t.Errorf("commitRun() = %q, %q, want %q, %q", committed, refused, tt.wantCommitted, tt.wantRefused)
+			}
+			if git.commits != 1 {
+				t.Fatalf("git committed %d time(s), want once", git.commits)
+			}
+			subject := tt.wantCommitted
+			if tt.refuse {
+				subject = tt.commands[0]
+			}
+			if want := subject + "\n\n" + strings.TrimRight(told, "\n") + "\n"; git.message != want {
+				t.Errorf("the commit's message mismatch (-want +got):\n%s", cmp.Diff(want, git.message))
+			}
+			for _, change := range run.changes {
+				if change.Committed == tt.refuse {
+					t.Errorf("the change %q says it is committed: %v, want %v", change.Command, change.Committed, !tt.refuse)
+				}
 			}
 		})
 	}

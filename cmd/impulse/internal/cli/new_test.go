@@ -624,7 +624,7 @@ func TestNewComposes(t *testing.T) {
 			steps := []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "git add -A && git commit", "cp .envrc.template .envrc && direnv allow", "overmind start"}
 			if tt.refuse {
 				steps = slices.DeleteFunc(steps, func(s string) bool { return s == "git add -A && git commit" })
-				if strings.Contains(list, "git commit") {
+				if strings.Contains(list, ". git add -A && git commit\n") {
 					t.Errorf("the list has a step that commits, and the options were left staged:\n%s", list)
 				}
 			}
@@ -675,6 +675,10 @@ func TestNewComposes(t *testing.T) {
 				if want := "made these changes and staged them:"; !strings.Contains(string(brief), want) {
 					t.Errorf("the brief does not say %q:\n%s", want, brief)
 				}
+				// The options are staged, so the agent stages and commits nothing.
+				if want := ". Do not stage or commit."; !strings.Contains(string(brief), want) {
+					t.Errorf("the brief does not say %q:\n%s", want, brief)
+				}
 
 				return
 			}
@@ -689,6 +693,10 @@ func TestNewComposes(t *testing.T) {
 				t.Errorf("the second commit's message mismatch (-want +got):\n%s", cmp.Diff(want, got))
 			}
 			if want := "made these changes and committed them:"; !strings.Contains(string(brief), want) {
+				t.Errorf("the brief does not say %q:\n%s", want, brief)
+			}
+			// The options are committed, so the agent commits its own work after them.
+			if want := ". The command committed its own changes before it wrote this brief"; !strings.Contains(string(brief), want) {
 				t.Errorf("the brief does not say %q:\n%s", want, brief)
 			}
 		})

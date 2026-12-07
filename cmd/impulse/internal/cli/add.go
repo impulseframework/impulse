@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -809,31 +810,69 @@ func meaningOf(t transition, a *app.App) string {
 }
 
 // runTransitions applies the transitions in order, each on the tree the one before it
-// left, then runs the check once, stages everything, and hands what is left to the agent
-// in one brief. add runs one this way; impulse new composes its options from the same
-// parts (composeOptions) and reports them in its own words.
+// left, then runs the check once and stages everything. Where it hands what is left to the
+// agent, it first commits its own change, so the agent starts from a clean tree, and then
+// writes the one brief. add runs one this way; impulse new composes its options from the
+// same parts (composeOptions) and reports them in its own words.
 func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, ts []transition, reference string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	runner := &transitionRunner{exec: check.OSExec{}, checks: runAllChecks}
-	// The account of the change is not printed: git shows what changed, and the brief,
-	// where one is written, holds the account.
-	run, err := runner.apply(ctx, f, ts, io.Discard)
+	// The account of the change is not printed: where a brief is written the change is the
+	// commit the command makes, whose message the account is, and the brief holds it.
+	var told bytes.Buffer
+	run, err := runner.apply(ctx, f, ts, &told)
 	if err != nil {
 		return err
 	}
-	if err := runner.settle(ctx, f, repo, run, io.Discard, cmd.ErrOrStderr()); err != nil {
+	if err := runner.settle(ctx, f, repo, run, &told, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
 	if writeTransitionReport(out, f, run, len(ts)) {
 		return nil
 	}
+	committed, refused, err := commitRun(ctx, runner.exec, run, told.String())
+	if err != nil {
+		return err
+	}
 	brief, ag, err := run.brief(f, reference, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
+	brief.Committed = committed != ""
+	report := newHandoffReport(brief, ag, isTerminal(out))
+	report.committed, report.refused = committed, refused
 
-	return completeHandoff(ctx, out, f.appDir, run.env, repo, brief, ag, f.agent)
+	return handOver(ctx, out, f.appDir, run.env, repo, brief, report, f.agent)
+}
+
+// commitRun commits what the run staged, before its brief is written: the subject is the
+// first change's command line, with the count of the steps after it where the run has more,
+// and the body is what the steps told (what each changed, left and handed over). Where git
+// makes the commit, every change says it is committed and the subject is returned. Where
+// git refuses, nothing fails: the refusal is returned with what it leaves, and the change
+// stays staged.
+func commitRun(ctx context.Context, exec check.Execer, run *transitionRun, told string) (committed, refused string, err error) {
+	if len(run.changes) == 0 {
+		return "", "", nil
+	}
+	subject := run.changes[0].Command
+	if more := len(run.changes) - 1; more > 0 {
+		subject += fmt.Sprintf(" (and %d more step(s))", more)
+	}
+	message := subject + "\n\n" + strings.TrimRight(told, "\n") + "\n"
+	refusal, err := handoff.For(run.a, exec).Commit(ctx, message)
+	if err != nil {
+		return "", "", err
+	}
+	if refusal != "" {
+		return "", refusal + " The change is staged: commit it yourself.", nil
+	}
+	for _, change := range run.changes {
+		change.Committed = true
+	}
+
+	return subject, "", nil
 }
 
 // writeTransitionReport writes what add and remove say of a run: the checks that failed

@@ -727,7 +727,7 @@ the Go tool's rule about names is no rule of the browser's build.
 | `prettier-ignore` | Each browser app's `.prettierignore` excludes the generated TypeScript. Prettier reflowing generated files breaks generate idempotence. `--fix` adds the entry. |
 | `eslint-ignore` | Each browser app receiving generated TypeScript ignores it in its eslint flat config (`ignores: ['**/zz_gen_*.ts']`) or `.eslintignore`. Generated shapes trip stylistic rules, and the output is not the developer's to change. |
 | `resource-styles` | Each browser app that depends on `@impulseframework/resource-angular` imports the library's stylesheet (`@use '@impulseframework/resource-angular/styles';`) from a global stylesheet its `angular.json` build names. The form and list components request its classes by name; without it fields lose their grid and section labels pile up in a corner. `--fix` prepends the import. |
-| `package-manager` | Every browser app carries the same kind of lockfile (bun, npm, yarn, or pnpm), and the process files and package scripts invoke that tool and no other. Two tools in one repository means two lockfiles drifting apart. A browser app with no lockfile fails: the workflows install from the lockfile exactly (`bun ci`), so an application without one cannot pass its own pipeline, and no rendering carries one (the versions it would lock are the release's own). The failure names the install that writes it (`bun install` in each web root, once) and the file the repository keeps; it gives no order to commit, since a handoff brief quotes it to an agent that is told not to. `impulse new` runs that install before the first commit, so a new application has its lockfile from the start. An application built against a framework checkout (`--dev-root`, `go.mod` replacing the framework module with a directory) is skipped instead, as its browser packages are linked from the checkout. |
+| `package-manager` | Every browser app carries the same kind of lockfile (bun, npm, yarn, or pnpm), and the process files and package scripts invoke that tool and no other. Two tools in one repository means two lockfiles drifting apart. A browser app with no lockfile fails: the workflows install from the lockfile exactly (`bun ci`), so an application without one cannot pass its own pipeline, and no rendering carries one (the versions it would lock are the release's own). The failure names the install that writes it (`bun install` in each web root, once) and the file the repository keeps; it gives no order to commit, since the brief's own rule says when the agent commits. `impulse new` runs that install before the first commit, so a new application has its lockfile from the start. An application built against a framework checkout (`--dev-root`, `go.mod` replacing the framework module with a directory) is skipped instead, as its browser packages are linked from the checkout. |
 | `registry-pins` | Every browser app installs its packages from the registry: a committed `file:.yalc/<package>` spec (or a lockfile recording one) is a local yalc attachment that a clean checkout cannot install, so the pipeline's install fails. `weblib.sh restore` puts the registry pins back. |
 | `web-pins` | Every web root (a directory holding `angular.json` whose `package.json` names the browser packages) pins `@impulseframework/resource`, `@impulseframework/resource-angular` and `@impulseframework/resource-firestore` at the version of the ledger step the application stands at, which is the step's release without its `v`, read from the framework pin in `go.mod` as `impulse upgrade` reads it, in every section that names them (dependencies, overrides). The server libraries and the browser packages of one release were written for each other, so a pin behind the step's fails, naming the file, the section, the package, what it holds and what the step pins; `impulse upgrade` moves it. A pin ahead of the step's warns and stays, as a Go pin bumped by hand ahead of its step does, with one exception: a pin at the application's own release, the one `go.mod` requires the framework at, is where `impulse new` wrote it, so a new application made by a release later than the last step passes, and the answer says its pins stand at its own release. A package the file does not name fails. A web root naming none of the library's packages is passed over, and an application whose pin reaches no step is skipped. |
 | `test-runner` | Every browser application project runs its component specs on Angular's unit-test builder, the runner `ng new` scaffolds (`@angular/build:unit-test`: Vitest under jsdom in Node, no browser): a `test` target on that builder, the spec tsconfig it reads (named in the target, or `tsconfig.spec.json` in the project root), and a package script running `ng test <project>`, so `bun run test` runs every project's specs once. A project with no `*.spec.ts` under its source root warns: the runner is wired and nothing runs on it yet. |
@@ -1192,14 +1192,21 @@ commands; `--agent-command` names another executable, and each `--agent-arg` app
 argument to its command line (a model, a turn limit, a budget). When the agent returns, or on
 `--verify`, the tool re-runs the check and adds a `guardrails` result: the generator
 programs' option set and the lint configuration (`.golangci.*` at the root, the eslint
-configuration of each browser app) must read the same as the git index holds them, and
-with `--agent` the commit and the staged paths must not have moved. A weakened check is a
-failure, not a pass. A clean verification removes the brief; the pull request is the
-review, and there is no gate before it.
+configuration of each browser app) must read the same as the commit the handoff started
+from holds them (the git index with `--staged`), and with `--agent` and `--staged` the
+commit and the staged paths must not have moved. A weakened check is a failure, not a
+pass. A clean verification removes the brief; the pull request is the review, and there is
+no gate before it.
+
+A command that changes the application (`impulse add`, `impulse remove`, `impulse new`
+with options) commits its own change before it writes the brief, and the agent commits its
+work in a commit of its own after it, so each commit says where it came from. With
+`--staged` nothing is committed by either: the walk that staged the step commits it.
 
 The brief's rules are the ones the verification enforces: run the check until it is
 clean, do not edit generated files, the generator programs, or the lint configuration,
-do not stage or commit, keep the tests table-driven, stop when the check is clean.
+commit your work in a commit of its own once the check is clean (with `--staged`: do not
+stage or commit), keep the tests table-driven, stop when the check is clean.
 
 With `--staged` the change under review is what is staged in the index, and the working
 tree may hold it: the brief lists the staged paths under "What changed", with what each
@@ -1213,9 +1220,9 @@ passed through, so the brief, the agent and the verification after it are that r
 
 ## impulse add
 
-`add` makes the deterministic half of an option, stages it, runs the check, and hands
-the failing checks to an agent exactly as `impulse handoff` does, with two additions to
-the brief: what the tool changed (and what it could not), and what the option means in
+`add` makes the deterministic half of an option, runs the check, and, where it leaves
+anything to the agent, commits its own change and hands the rest over exactly as
+`impulse handoff` does, with two additions to the brief: what the tool changed (and what it could not), and what the option means in
 this framework, alongside a rendered reference application with the option wired.
 
 Where no check fails, `add` says the option is wired and writes no brief, unless the
@@ -1228,9 +1235,9 @@ wherever its start leaves such a line.
 What `add` prints is short: the checks that failed or warned, the starting point where
 `--shape` named one, and then either the sentence that says the option is wired, or the
 brief's line and the two steps that follow it (the agent on the brief, then
-`impulse handoff --verify`). What it changed is not printed: `git diff --staged` shows
-it, and where a brief is written the brief holds the account, sentence by sentence, under
-"What changed". What a change wrote without reading the code (a copy that still carries
+`impulse handoff --verify`). What it changed is not printed: where a brief is written the
+change is the commit the command made, and the brief holds the account, sentence by
+sentence, under "What changed"; where none is written `git diff --staged` shows it. What a change wrote without reading the code (a copy that still carries
 the original's names, lines rewritten as text) it names under "To read:", above its last
 line. `remove` prints the same way.
 
