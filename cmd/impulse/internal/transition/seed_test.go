@@ -50,6 +50,7 @@ func TestRemoveFeatureSeedStatements(t *testing.T) {
 		{name: "the flag's row, a semicolon in its text, beside another that quotes its name", rel: upRel, text: lead + mine + other, want: lead + other, wantCut: true},
 		{name: "the flag's row in a statement of several", rel: upRel, text: lead + several, want: lead + several, wantSkipped: []string{upRel + ": the debriefs flag's row is one of several in one INSERT, so the statement was left as it is; take the row out of it"}},
 		{name: "no row of the flag's", rel: upRel, text: lead + other, want: lead + other, wantSkipped: []string{upRel + ": no statement inserts the debriefs flag; if its row is written another way, take it out"}},
+		{name: "no delete of the flag's row", rel: downRel, text: lead + "\nDELETE FROM FeatureFlags WHERE Name = 'hyperdrive';\n", want: lead + "\nDELETE FROM FeatureFlags WHERE Name = 'hyperdrive';\n", wantSkipped: []string{downRel + ": no statement deletes the debriefs flag's row; if its removal is written another way, take it out"}},
 		{name: "the flag's delete", rel: downRel, text: lead + "\nDELETE FROM FeatureFlags WHERE Name = 'hyperdrive';\n\nDELETE FROM FeatureFlags WHERE Name = 'debriefs';\n", want: lead + "\nDELETE FROM FeatureFlags WHERE Name = 'hyperdrive';\n", wantCut: true},
 	}
 	for _, tt := range tests {

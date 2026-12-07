@@ -516,7 +516,11 @@ func (r RemoveFeature) removeStatements(a *app.App, rel string, ch *Change) (boo
 		b.WriteString(src[at:from])
 		at, cut = st.end, true
 	}
-	if !found {
+	switch {
+	case found:
+	case down:
+		ch.skipf("%s: no statement deletes the %s flag's row; if its removal is written another way, take it out", rel, r.Name)
+	default:
 		ch.skipf("%s: no statement inserts the %s flag; if its row is written another way, take it out", rel, r.Name)
 	}
 	if !cut {
