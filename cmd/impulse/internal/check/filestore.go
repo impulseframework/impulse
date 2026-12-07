@@ -13,6 +13,7 @@ import (
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // fileStore verifies the file store's wiring: every file store variable the code
@@ -106,15 +107,15 @@ func (c fileStore) Run(_ context.Context, env *Env) Result {
 		return pass(c.Name(), fmt.Sprintf("%d file store variable(s) name stores the framework opens", len(seen)))
 	}
 	if env.Fix && len(unignored) == len(details) {
-		lines := make([]string, 0, len(unignored))
+		dirs := make([]string, 0, len(unignored))
 		for _, dir := range unignored {
-			lines = append(lines, dir+"/")
+			dirs = append(dirs, dir+"/")
 		}
-		if err := appendLines(a.Abs(fileStoreGitignore), "", lines); err != nil {
+		if err := appendLines(a.Abs(fileStoreGitignore), "", dirs); err != nil {
 			return fail(c.Name(), err.Error())
 		}
 
-		return passWithDetails(c.Name(), fmt.Sprintf("%d directory store(s) added to %s", len(lines), fileStoreGitignore), details...)
+		return passWithDetails(c.Name(), fmt.Sprintf("%d directory store(s) added to %s", len(dirs), fileStoreGitignore), details...)
 	}
 
 	return fail(c.Name(), fmt.Sprintf("%d file store problem(s)", len(details)), details...)
@@ -149,19 +150,14 @@ func (fileStore) judge(t app.EnvTag, value, template string) (detail, dir string
 	return "", dir
 }
 
-// templateAssignRE finds an uncommented assignment of a variable in the template.
-func templateAssignRE(name string) *regexp.Regexp {
-	return regexp.MustCompile(`(?m)^\s*(?:export\s+)?` + regexp.QuoteMeta(name) + `=(.*)$`)
-}
-
 // templateValue reads the value a template assigns a variable, unquoted; false when the
 // template assigns it nowhere outside a comment.
 func templateValue(template, name string) (string, bool) {
-	m := templateAssignRE(name).FindStringSubmatch(template)
-	if m == nil {
+	value, ok := lines.ReadEnv(template).Value(name)
+	if !ok {
 		return "", false
 	}
-	value := strings.TrimSpace(m[1])
+	value = strings.TrimSpace(value)
 	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
 		value = value[1 : len(value)-1]
 	}
@@ -172,14 +168,7 @@ func templateValue(template, name string) (string, bool) {
 // ignoresDirectory reports whether a .gitignore's lines ignore the directory, written
 // any of the ways git reads as the directory at the root or anywhere.
 func ignoresDirectory(gitignore, dir string) bool {
-	for line := range strings.Lines(gitignore) {
-		switch strings.TrimSpace(line) {
-		case dir, dir + "/", "/" + dir, "/" + dir + "/":
-			return true
-		}
-	}
-
-	return false
+	return lines.ReadIgnore(gitignore).Has(dir, dir+"/", "/"+dir, "/"+dir+"/")
 }
 
 // fileRecorder is one @file or @upload annotation in the application's own code.

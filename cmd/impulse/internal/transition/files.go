@@ -504,11 +504,9 @@ func (Files) writeGitignore(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	text := string(data)
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	if err := os.WriteFile(a.Abs(gitignoreFile), []byte(text+fileStoreDevDir+"\n"), mode); err != nil {
+	gitignore := lines.ReadIgnore(string(data))
+	gitignore.Append(fileStoreDevDir)
+	if err := os.WriteFile(a.Abs(gitignoreFile), []byte(gitignore.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: %s, the development store's directory", gitignoreFile, fileStoreDevDir)
@@ -519,14 +517,7 @@ func (Files) writeGitignore(a *app.App, ch *Change) error {
 // ignoresDir reports whether a .gitignore's lines ignore the directory, written any of
 // the ways git reads as the directory at the root or anywhere.
 func ignoresDir(gitignore, dir string) bool {
-	for line := range strings.Lines(gitignore) {
-		switch strings.TrimSpace(line) {
-		case dir, dir + "/", "/" + dir, "/" + dir + "/":
-			return true
-		}
-	}
-
-	return false
+	return lines.ReadIgnore(gitignore).Has(dir, dir+"/", "/"+dir, "/"+dir+"/")
 }
 
 // editBootstrap has the bootstrap empty the development store before the seed: a new

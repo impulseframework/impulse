@@ -1,8 +1,9 @@
 // Package lines reads the files of an application impulse edits a line at a time: the
 // environment template, whose lines each assign, offer or document one variable, or head a
-// group of them. A file is read once into its lines, each classified by what it is, and an
-// edit names the line it is made at, so a command decides and writes by what a line is and
-// never by a search of the whole text.
+// group of them, and an ignore file, whose lines are each one pattern. A file is read once
+// into its lines, each classified by what it is, and an edit names the line it is made at
+// or goes at the end, so a command decides and writes by what a line is and never by a
+// search of the whole text.
 package lines
 
 import (
