@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"go/ast"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
@@ -257,25 +259,18 @@ func (r RemoveOutlet) unregisterScripts(a *app.App, webDir, project string, ch *
 
 		return
 	}
-	text := string(data)
-	edited := regexp.MustCompile(`(?m)^[ \t]*"(start|build|lint|test):`+regexp.QuoteMeta(project)+`":\s*"[^"]*",?\n`).ReplaceAllString(text, "")
-	var retracted []string
-	for _, script := range workspaceScripts {
-		before := edited
-		edited = regexp.MustCompile(` && ng `+script+` `+regexp.QuoteMeta(project)+`\b`+scriptFlags).ReplaceAllString(edited, "")
-		edited = regexp.MustCompile(`\bng `+script+` `+regexp.QuoteMeta(project)+`\b`+scriptFlags+` && `).ReplaceAllString(edited, "")
-		if edited != before {
-			retracted = append(retracted, script)
-		}
+	edited, retracted, err := withoutProjectScripts(data, project)
+	if err != nil {
+		ch.skipf("%s: not read (%v); remove the %s project's scripts", rel, err, project)
+
+		return
 	}
-	// A script removed from the end of the block leaves a comma JSON forbids.
-	edited = regexp.MustCompile(`,(\s*\n\s*})`).ReplaceAllString(edited, "$1")
-	if edited == text {
+	if bytes.Equal(edited, data) {
 		ch.skipf("%s: no scripts name the %s project", rel, project)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		ch.skipf("%s: not written (%v)", rel, err)
 
 		return
@@ -286,6 +281,54 @@ func (r RemoveOutlet) unregisterScripts(a *app.App, webDir, project string, ch *
 		return
 	}
 	ch.didf("%s: removed the %s project's scripts and its part of %s", rel, project, joinAnd(retracted))
+}
+
+// withoutProjectScripts takes the project's own scripts (start, build, lint and test, each
+// :<project>) out of package.json's scripts, one at a time so each removal reads the file
+// the one before it left, and then its segment out of each workspace script. It answers the
+// file and the workspace scripts it took a segment out of.
+func withoutProjectScripts(data []byte, project string) ([]byte, []string, error) {
+	for _, script := range append([]string{"start"}, workspaceScripts...) {
+		doc, err := jsonedit.Parse(data)
+		if err != nil {
+			return nil, nil, err
+		}
+		scripts := doc.At("scripts")
+		if scripts == nil {
+			return data, nil, nil
+		}
+		if m := scripts.Member(script + ":" + project); m != nil {
+			if data, err = doc.Apply(jsonedit.RemoveMember(scripts, m)); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	scripts := doc.At("scripts")
+	if scripts == nil {
+		return data, nil, nil
+	}
+	var edits []jsonedit.Edit
+	var retracted []string
+	for _, script := range workspaceScripts {
+		m := scripts.Member(script)
+		if m == nil || m.Value.Kind != jsonedit.String {
+			continue
+		}
+		segments := strings.Split(m.Value.Str, " && ")
+		kept := slices.DeleteFunc(slices.Clone(segments), func(segment string) bool { return runsProject(segment, script, project) })
+		if len(kept) == len(segments) {
+			continue
+		}
+		edits = append(edits, jsonedit.SetString(m.Value, strings.Join(kept, " && ")))
+		retracted = append(retracted, script)
+	}
+	edited, err := doc.Apply(edits...)
+
+	return edited, retracted, err
 }
 
 // unregisterProcess removes the Procfile process running the project's dev server.

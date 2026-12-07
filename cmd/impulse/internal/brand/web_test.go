@@ -34,6 +34,12 @@ func TestEdits(t *testing.T) {
 			wantNotes: []string{`it has no "theme_color" to write the primary color in; add "theme_color": "#b3261e"`, `it has no "background_color" to write the background color in; add "background_color": "#ffffff"`},
 		},
 		{
+			name: "a manifest's own name is written, and a shortcut's before it is left",
+			edit: func(text string) (string, []string) { return setManifest(text, d) },
+			text: "{\n  \"shortcuts\": [{\"name\": \"Open the log\", \"url\": \"/log\"}],\n  \"name\": \"Solo\",\n  \"short_name\": \"Solo\",\n  \"theme_color\": \"#005cbb\",\n  \"background_color\": \"#f6f7fb\"\n}\n",
+			want: "{\n  \"shortcuts\": [{\"name\": \"Open the log\", \"url\": \"/log\"}],\n  \"name\": \"Joe's \\\"Harbor\\\"\",\n  \"short_name\": \"Joe's \\\"Harbor\\\"\",\n  \"theme_color\": \"#b3261e\",\n  \"background_color\": \"#ffffff\"\n}\n",
+		},
+		{
 			name: "an entry document: the title escaped, the icon links replaced where the first stood",
 			edit: func(text string) (string, []string) { return setIndex(text, d, true) },
 			text: "<head>\n  <title>Solo</title>\n  <meta name=\"theme-color\" content=\"#005cbb\" />\n  <link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\" />\n  <link rel=\"manifest\" href=\"manifest.webmanifest\" />\n  <link rel=\"icon\" href=\"old.ico\" />\n</head>\n",

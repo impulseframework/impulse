@@ -20,6 +20,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
@@ -469,7 +470,7 @@ func moveRewrites(oldPrefix, oldMount, newPrefix, newMount string) []rewrite {
 		{"'/" + oldPrefix + "/'", "'/" + newPrefix + "/'"},
 		{"'/" + oldPrefix + "'", "'/" + newPrefix + "'"},
 		{`<base href="` + oldBase + `" />`, `<base href="` + newBase + `" />`},
-		{`"id": "` + oldBase + `"`, `"id": "` + newBase + `"`},
+		manifestIDRewrite(oldMount, newMount),
 		{"baseUrl: '" + oldBase + "'", "baseUrl: '" + newBase + "'"},
 	}
 	if oldBase == "/" {
@@ -480,6 +481,45 @@ func moveRewrites(oldPrefix, oldMount, newPrefix, newMount string) []rewrite {
 }
 
 type rewrite struct{ old, new string }
+
+// manifestIDRewrite is the rewrite of moveRewrites that moves a web app manifest's id, which
+// a project moved in place has made on the manifest's own reader (moveManifest).
+func manifestIDRewrite(oldMount, newMount string) rewrite {
+	return rewrite{`"id": "` + basePath(oldMount) + `"`, `"id": "` + basePath(newMount) + `"`}
+}
+
+// manifestFile is a browser project's web app manifest, from the project's root.
+const manifestFile = "public/manifest.webmanifest"
+
+// moveManifest sets the id of the project's web app manifest, the base path that identifies
+// the installed application, from the old mount's to the new one's, where it is the old. A
+// project without a manifest, or with one that is not strict JSON, is left as it is.
+func moveManifest(a *app.App, rel, oldMount, newMount string) error {
+	data, mode, err := readFile(a, rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	}
+	var id *jsonedit.Node
+	doc, err := jsonedit.Parse(data)
+	if err == nil {
+		id = doc.At("id")
+	}
+	if id == nil || id.Kind != jsonedit.String || id.Str != basePath(oldMount) {
+		return nil
+	}
+	edited, err := doc.Apply(jsonedit.SetString(id, basePath(newMount)))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return nil
+}
 
 // copyProject copies a project directory, skipping build products and generated files,
 // applying the rewrites to text files. Both trees are opened as roots, so the copy stays
@@ -585,26 +625,46 @@ func (o Outlet) registerScripts(a *app.App, webDir, from string, ch *Change) {
 
 		return
 	}
-	text := string(data)
-	startRE := regexp.MustCompile(`(?m)^([ \t]*)"start:` + regexp.QuoteMeta(from) + `":\s*"ng serve ` + regexp.QuoteMeta(from) + `([^"]*)",?\n`)
-	m := startRE.FindStringSubmatchIndex(text)
-	if m == nil {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		ch.skipf("%s: not read (%v); add start:%s, build, and lint scripts for the %s project", rel, err, o.Name, o.Name)
+
+		return
+	}
+	scripts := doc.At("scripts")
+	var start *jsonedit.Member
+	if scripts != nil {
+		start = scripts.Member("start:" + from)
+	}
+	serve := "ng serve " + from
+	if start == nil || start.Value.Kind != jsonedit.String || !strings.HasPrefix(start.Value.Str, serve) {
 		ch.skipf("%s: no \"start:%s\" script to copy; add start:%s, build, and lint scripts for the %s project", rel, from, o.Name, o.Name)
 
 		return
 	}
-	indent, flags := text[m[2]:m[3]], text[m[4]:m[5]]
-	added := fmt.Sprintf("%s\"start:%s\": \"ng serve %s%s\",\n", indent, o.Name, o.Name, flags)
-	text = text[:m[1]] + added + text[m[1]:]
+	edits := []jsonedit.Edit{jsonedit.InsertMemberAfter(scripts, start, "start:"+o.Name, quoteJSON("ng serve "+o.Name+strings.TrimPrefix(start.Value.Str, serve)))}
 	var extended []string
 	for _, script := range workspaceScripts {
-		edited, ok := extendScript(text, script, from, o.Name)
-		if ok {
-			text = edited
-			extended = append(extended, script)
+		m := scripts.Member(script)
+		if m == nil || m.Value.Kind != jsonedit.String {
+			continue
 		}
+		segments := strings.Split(m.Value.Str, " && ")
+		i := slices.IndexFunc(segments, func(segment string) bool { return runsProject(segment, script, from) })
+		if i < 0 {
+			continue
+		}
+		flags := segmentFlags(segments[i])
+		edits = append(edits, jsonedit.SetString(m.Value, m.Value.Str+" && ng "+script+" "+o.Name+flags))
+		extended = append(extended, script)
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
+	text, err := doc.Apply(edits...)
+	if err != nil {
+		ch.skipf("%s: not written (%v)", rel, err)
+
+		return
+	}
+	if err := os.WriteFile(a.Abs(rel), text, mode); err != nil {
 		ch.skipf("%s: not written (%v)", rel, err)
 
 		return
@@ -623,30 +683,30 @@ func (o Outlet) registerScripts(a *app.App, webDir, from string, ch *Change) {
 // single-run form).
 var workspaceScripts = []string{"build", "lint", "test"}
 
-// scriptFlags are the flags a project's segment of a workspace script carries: bare
-// flags (--watch=false) and a flag with a quoted value, which package.json spells with
-// escaped quotes (--define \"APP_VERSION='${VERSION:-dev}'\").
-const scriptFlags = `((?: --?[^\s"&\\]+(?: \\"(?:[^"\\]|\\.)*\\")?)*)`
+// runsProject reports whether a segment of a workspace script (its value split at " && ")
+// runs the script for the project: its words begin ng, the script and the project.
+func runsProject(segment, script, project string) bool {
+	words := strings.Fields(segment)
 
-// scriptValue matches one script's JSON string value, escaped quotes included.
-const scriptValue = `((?:[^"\\]|\\.)*)`
+	return len(words) >= 3 && words[0] == "ng" && words[1] == script && words[2] == project
+}
 
-// extendScript appends the project's segment to the named workspace script after the
-// from project's, with the same flags, and reports whether the script had a segment to
-// follow.
-func extendScript(text, script, from, project string) (string, bool) {
-	valueRE := regexp.MustCompile(`"` + script + `":\s*"` + scriptValue + `"`)
-	vm := valueRE.FindStringSubmatchIndex(text)
-	if vm == nil {
-		return text, false
+// segmentFlags are the flags a project's segment of a workspace script carries: the rest of
+// the segment after its first three words (ng, the script, the project), bare flags
+// (--watch=false) and a flag with a quoted value (--define "APP_VERSION='${VERSION:-dev}'")
+// as they stand.
+func segmentFlags(segment string) string {
+	rest := segment
+	for range 3 {
+		rest = strings.TrimLeft(rest, " \t")
+		end := strings.IndexAny(rest, " \t")
+		if end < 0 {
+			return ""
+		}
+		rest = rest[end:]
 	}
-	segmentRE := regexp.MustCompile(`\bng ` + script + ` ` + regexp.QuoteMeta(from) + scriptFlags)
-	sm := segmentRE.FindStringSubmatch(text[vm[2]:vm[3]])
-	if sm == nil {
-		return text, false
-	}
 
-	return text[:vm[3]] + " && ng " + script + " " + project + sm[1] + text[vm[3]:], true
+	return rest
 }
 
 // joinAnd writes a list the way a sentence does: "build", "build and lint", "build,
@@ -887,7 +947,12 @@ func (o Outlet) mountProject(a *app.App, webDir string, project *app.AngularProj
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	dir := a.Abs(path.Join(webDir, project.Root))
-	if err := copyProject(dir, dir, moveRewrites(oldPrefix, "/", prefix, mount)); err != nil {
+	manifest := manifestIDRewrite("/", mount)
+	inPlace := slices.DeleteFunc(moveRewrites(oldPrefix, "/", prefix, mount), func(r rewrite) bool { return r == manifest })
+	if err := copyProject(dir, dir, inPlace); err != nil {
+		return err
+	}
+	if err := moveManifest(a, path.Join(webDir, project.Root, manifestFile), "/", mount); err != nil {
 		return err
 	}
 	ch.didf("%s/%s: the %s project serves under %s/ with its API at /%s (angular.json baseHref and servePath, the proxy, the environments, the base element)", webDir, project.Root, project.Name, mount, prefix)

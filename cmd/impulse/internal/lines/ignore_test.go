@@ -2,6 +2,8 @@ package lines
 
 import (
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestIgnoreHas(t *testing.T) {
@@ -54,5 +56,19 @@ func TestIgnoreAppend(t *testing.T) {
 				t.Errorf("String() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestIgnoreReplace(t *testing.T) {
+	t.Parallel()
+
+	ignore := ReadIgnore("# Generated\nconsole/src/app/core/service/zz_gen_*.ts\nnode_modules")
+	if diff := cmp.Diff([]string{"# Generated", "console/src/app/core/service/zz_gen_*.ts", "node_modules"}, ignore.Lines()); diff != "" {
+		t.Errorf("Lines() mismatch (-want +got):\n%s", diff)
+	}
+	ignore.Replace(1, "portal/src/app/core/service/zz_gen_*.ts")
+	ignore.Replace(2, "dist")
+	if want := "# Generated\nportal/src/app/core/service/zz_gen_*.ts\ndist"; ignore.String() != want {
+		t.Errorf("String() = %q, want %q: each line keeps its line end", ignore.String(), want)
 	}
 }

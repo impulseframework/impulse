@@ -14,6 +14,7 @@ import (
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 )
 
 // State is what the command did with one file.
@@ -210,8 +211,20 @@ func (w *writer) logoStands(r *declared) (bool, error) {
 	return shows(kept, r.logo.scaled(serverLogoSize).image()), nil
 }
 
-// manifestBackground reads the background color a manifest carries.
-var manifestBackground = regexp.MustCompile(`"background_color"\s*:\s*"([^"]*)"`)
+// manifestBackground reads the background color a manifest carries: its top object's
+// background_color, where it is a string.
+func manifestBackground(data []byte) (string, bool) {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return "", false
+	}
+	m := doc.Root.Member("background_color")
+	if m == nil || m.Value.Kind != jsonedit.String {
+		return "", false
+	}
+
+	return m.Value.Str, true
+}
 
 // backgroundStands reports whether the background color is the one the last run wrote:
 // the manifest carries it.
@@ -220,9 +233,9 @@ func (w *writer) backgroundStands(r *declared) bool {
 	if err != nil {
 		return false
 	}
-	m := manifestBackground.FindSubmatch(data)
+	background, ok := manifestBackground(data)
 
-	return len(m) == 2 && strings.EqualFold(string(m[1]), r.declaration.Background())
+	return ok && strings.EqualFold(background, r.declaration.Background())
 }
 
 // pages writes the names and the colors into the browser application's manifest, its
@@ -264,27 +277,36 @@ func jsonString(value string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// setManifest writes the brand into a web app manifest: its name under name and
-// short_name, the primary color under theme_color and the background under
-// background_color. The file keeps its shape; a key it lacks is named in a note.
+// setManifest writes the brand into a web app manifest's top object: its name under name
+// and short_name, the primary color under theme_color and the background under
+// background_color, each where it is a string. The file keeps its shape; a key the top
+// object lacks is named in a note, and a file that is not strict JSON is left as it is.
 func setManifest(text string, d *Declaration) (written string, notes []string) {
+	doc, err := jsonedit.Parse([]byte(text))
+	if err != nil {
+		return text, []string{fmt.Sprintf("it is not strict JSON (%v), so the installed application's names and colors were not written", err)}
+	}
+	var edits []jsonedit.Edit
 	for _, field := range []struct{ key, value, what string }{
 		{"name", d.Name, "the name"},
 		{"short_name", d.Name, "the name"},
 		{"theme_color", d.PrimaryColor, "the primary color"},
 		{"background_color", d.Background(), "the background color"},
 	} {
-		slot := regexp.MustCompile(`("` + field.key + `"\s*:\s*)` + doubleQuoted)
-		at := slot.FindStringSubmatchIndex(text)
-		if at == nil {
+		m := doc.Root.Member(field.key)
+		if m == nil || m.Value.Kind != jsonedit.String {
 			notes = append(notes, fmt.Sprintf("it has no %q to write %s in; add \"%s\": %s", field.key, field.what, field.key, jsonString(field.value)))
 
 			continue
 		}
-		text = text[:at[3]] + jsonString(field.value) + text[at[1]:]
+		edits = append(edits, jsonedit.SetString(m.Value, field.value))
+	}
+	out, err := doc.Apply(edits...)
+	if err != nil {
+		return text, []string{fmt.Sprintf("it is not strict JSON (%v), so the installed application's names and colors were not written", err)}
 	}
 
-	return text, notes
+	return string(out), notes
 }
 
 // The places of an entry document the brand is written in: the title, the theme-color

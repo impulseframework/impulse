@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -21,6 +21,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/ledger"
 	transition_ "github.com/impulseframework/impulse/cmd/impulse/internal/transition"
 )
@@ -865,7 +866,7 @@ func (u *upgrader) bumpWebPins(ctx context.Context, a *app.App, web map[string]s
 		if err != nil {
 			return nil, errors.Wrap(err, "os.Root.ReadFile()")
 		}
-		edited, moves := rewriteWebPins(data, web)
+		edited, moves := rewriteWebPins(data, pinSections(r.Pins), web)
 		for _, name := range ledger.WebNames(web) {
 			if _, ok := moves[name]; ok {
 				moved[name] = true
@@ -893,31 +894,79 @@ func (u *upgrader) bumpWebPins(ctx context.Context, a *app.App, web map[string]s
 }
 
 // rewriteWebPins moves a package.json's pins of the packages to the versions, in place:
-// every "<package>": "<spec>" whose spec stands behind the version (an earlier release, a
-// range, a tag, a yalc attachment) takes the version, in whichever section it appears
-// (dependencies, peerDependencies, overrides), and nothing else in the file changes, so
-// the file keeps its formatting. It answers the packages moved and the spec each moved
-// from (the first found).
-func rewriteWebPins(data []byte, pins map[string]string) (edited []byte, moved map[string]string) {
+// every pin whose spec stands behind the version (an earlier release, a range, a tag, a
+// yalc attachment) takes the version, where it is a direct member of a section the web
+// root's pins stand in (dependencies, peerDependencies, overrides), or a member at any
+// depth under overrides; a member of a package's name anywhere else is not read, and
+// nothing else in the file changes, so the file keeps its formatting. It answers the
+// packages moved and the spec each moved from (the first found).
+func rewriteWebPins(data []byte, sections []string, pins map[string]string) (edited []byte, moved map[string]string) {
 	moved = map[string]string{}
-	edited = data
-	for _, name := range ledger.WebNames(pins) {
-		re := regexp.MustCompile(`("` + regexp.QuoteMeta(name) + `"\s*:\s*")([^"]*)(")`)
-		edited = re.ReplaceAllFunc(edited, func(m []byte) []byte {
-			sub := re.FindSubmatch(m)
-			spec := string(sub[2])
-			if !check.WebBehind(spec, pins[name]) {
-				return m
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return data, moved
+	}
+	names := ledger.WebNames(pins)
+	found := map[*jsonedit.Node]string{}
+	for _, section := range sections {
+		if s := doc.At(section); s != nil && s.Kind == jsonedit.Object {
+			for _, name := range names {
+				if m := s.Member(name); m != nil {
+					found[m.Value] = name
+				}
 			}
-			if _, ok := moved[name]; !ok {
-				moved[name] = spec
-			}
-
-			return append(append(append([]byte{}, sub[1]...), pins[name]...), sub[3]...)
-		})
+		}
+	}
+	if overrides := doc.At("overrides"); overrides != nil {
+		pinsUnder(overrides, names, found)
+	}
+	at := slices.SortedFunc(maps.Keys(found), func(a, b *jsonedit.Node) int { return a.Start - b.Start })
+	var edits []jsonedit.Edit
+	for _, n := range at {
+		name := found[n]
+		if n.Kind != jsonedit.String || !check.WebBehind(n.Str, pins[name]) {
+			continue
+		}
+		if _, ok := moved[name]; !ok {
+			moved[name] = n.Str
+		}
+		edits = append(edits, jsonedit.SetString(n, pins[name]))
+	}
+	if edited, err = doc.Apply(edits...); err != nil {
+		return data, map[string]string{}
 	}
 
 	return edited, moved
+}
+
+// pinsUnder finds, at any depth under the node, the members named for the packages.
+func pinsUnder(n *jsonedit.Node, names []string, found map[*jsonedit.Node]string) {
+	switch n.Kind {
+	case jsonedit.Object:
+		for i := range n.Members {
+			if slices.Contains(names, n.Members[i].Key) {
+				found[n.Members[i].Value] = n.Members[i].Key
+			}
+			pinsUnder(n.Members[i].Value, names, found)
+		}
+	case jsonedit.Array:
+		for _, e := range n.Elems {
+			pinsUnder(e, names, found)
+		}
+	default:
+	}
+}
+
+// pinSections are the sections of a web root's package.json its pins stand in, each once.
+func pinSections(pins []check.WebPin) []string {
+	var sections []string
+	for _, p := range pins {
+		if !slices.Contains(sections, p.Section) {
+			sections = append(sections, p.Section)
+		}
+	}
+
+	return sections
 }
 
 // tidy runs go mod tidy after the pins moved.

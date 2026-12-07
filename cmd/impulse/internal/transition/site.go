@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
@@ -1756,8 +1758,8 @@ func (s Site) nameWorkspace(a *app.App, webDir string, ch *Change) {
 	}
 }
 
-// renameWorkspaceFiles renames the workspace in package.json and bun.lock, returning the
-// files it changed.
+// renameWorkspaceFiles renames the workspace in package.json, where its top object's name
+// is the workspace's, and in bun.lock, returning the files it changed.
 func renameWorkspaceFiles(a *app.App, webDir, from, to string, ch *Change) []string {
 	var renamed []string
 	for _, name := range []string{"package.json", "bun.lock"} {
@@ -1766,11 +1768,18 @@ func renameWorkspaceFiles(a *app.App, webDir, from, to string, ch *Change) []str
 		if err != nil {
 			continue
 		}
-		edited := names.RenameWorkspace(string(data), from, to)
-		if edited == string(data) {
+		edited := []byte(names.RenameWorkspace(string(data), from, to))
+		if name == "package.json" {
+			if edited, err = withWorkspaceName(data, from, to); err != nil {
+				ch.skipf("%s: not written (%v); name the workspace %s", rel, err, to)
+
+				continue
+			}
+		}
+		if bytes.Equal(edited, data) {
 			continue
 		}
-		if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 			ch.skipf("%s: not written (%v); name the workspace %s", rel, err, to)
 
 			continue
@@ -1779,6 +1788,105 @@ func renameWorkspaceFiles(a *app.App, webDir, from, to string, ch *Change) []str
 	}
 
 	return renamed
+}
+
+// withWorkspaceName answers package.json with its top object's name set to the new one,
+// where it is the old.
+func withWorkspaceName(data []byte, from, to string) ([]byte, error) {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if name := doc.At("name"); name != nil && name.Kind == jsonedit.String && name.Str == from {
+		return doc.Apply(jsonedit.SetString(name, to))
+	}
+
+	return data, nil
+}
+
+// renamedPackage answers a copied workspace's package.json with the project renamed where
+// it names it: each part of its name between hyphens that is the old project's name, the
+// key of each script that ends :<old>, and in each script's value each word, between
+// blanks, that is the old name or ends :<old>. Nothing else in the file is read.
+func renamedPackage(data []byte, from, to string) ([]byte, error) {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	var edits []jsonedit.Edit
+	if name := doc.At("name"); name != nil && name.Kind == jsonedit.String {
+		parts := strings.Split(name.Str, "-")
+		for i, part := range parts {
+			if part == from {
+				parts[i] = to
+			}
+		}
+		if renamed := strings.Join(parts, "-"); renamed != name.Str {
+			edits = append(edits, jsonedit.SetString(name, renamed))
+		}
+	}
+	if scripts := doc.At("scripts"); scripts != nil && scripts.Kind == jsonedit.Object {
+		for i := range scripts.Members {
+			m := &scripts.Members[i]
+			if word, ok := strings.CutSuffix(m.Key, ":"+from); ok {
+				edits = append(edits, jsonedit.RenameKey(m, word+":"+to))
+			}
+			if m.Value.Kind != jsonedit.String {
+				continue
+			}
+			if renamed := renameScriptWords(m.Value.Str, from, to); renamed != m.Value.Str {
+				edits = append(edits, jsonedit.SetString(m.Value, renamed))
+			}
+		}
+	}
+
+	return doc.Apply(edits...)
+}
+
+// renameScriptWords writes each word of a script, between blanks, that is from or ends
+// :<from> with to in from's place, every other byte kept.
+func renameScriptWords(script, from, to string) string {
+	var b strings.Builder
+	for i := 0; i < len(script); {
+		if script[i] == ' ' || script[i] == '\t' {
+			b.WriteByte(script[i])
+			i++
+
+			continue
+		}
+		end := i
+		for end < len(script) && script[end] != ' ' && script[end] != '\t' {
+			end++
+		}
+		word := script[i:end]
+		if stem, ok := strings.CutSuffix(word, ":"+from); ok {
+			word = stem + ":" + to
+		} else if word == from {
+			word = to
+		}
+		b.WriteString(word)
+		i = end
+	}
+
+	return b.String()
+}
+
+// renamedIgnore answers a copied workspace's .prettierignore with each line whose first
+// path segment is the old project's name led by the new one.
+func renamedIgnore(data []byte, from, to string) []byte {
+	ignore := lines.ReadIgnore(string(data))
+	for i, line := range ignore.Lines() {
+		first, rest, under := strings.Cut(line, "/")
+		switch {
+		case first != from:
+		case under:
+			ignore.Replace(i, to+"/"+rest)
+		default:
+			ignore.Replace(i, to)
+		}
+	}
+
+	return []byte(ignore.String())
 }
 
 // workspaceName reads the name field of a package.json, or "" when it has none.
@@ -1809,8 +1917,26 @@ func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port
 			ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, err)
 		}
 	}
+	if rel := path.Join(to, "package.json"); exists(a, rel) {
+		if data, mode, err := readFile(a, rel); err == nil {
+			edited, err := renamedPackage(data, old.Name, s.Name)
+			if err == nil && !bytes.Equal(edited, data) {
+				err = os.WriteFile(a.Abs(rel), edited, mode)
+			}
+			if err != nil {
+				ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, err)
+			}
+		}
+	}
+	if rel := path.Join(to, ".prettierignore"); exists(a, rel) {
+		if data, mode, err := readFile(a, rel); err == nil {
+			if edited := renamedIgnore(data, old.Name, s.Name); !bytes.Equal(edited, data) {
+				_ = os.WriteFile(a.Abs(rel), edited, mode)
+			}
+		}
+	}
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(old.Name) + `\b`)
-	for _, name := range []string{"package.json", "tsconfig.json", "eslint.config.js", ".prettierignore"} {
+	for _, name := range []string{"tsconfig.json", "eslint.config.js"} {
 		rel := path.Join(to, name)
 		data, mode, err := readFile(a, rel)
 		if err != nil {
