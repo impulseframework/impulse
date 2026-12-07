@@ -303,9 +303,20 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 		return err
 	}
 	if !slices.Contains(declared, pascal+"Dist") {
-		out, err := app.CopyMethod(rel, edit.src, siteConfigType, consoleDistAccessor, strings.NewReplacer(consoleDistAccessor, pascal+"Dist", "the console's", "the "+o.Name+"'s").Replace)
-		if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s declares no %s() to copy, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, consoleDistAccessor, pascal, variable, configurerType)); err != nil {
-			return err
+		start, end, declares := methodRange(rel, edit.src, siteConfigType, consoleDistAccessor)
+		switch {
+		case declares && !readsField(string(edit.src[start:end]), consoleDistAccessor):
+			edit.skipped = append(edit.skipped, fmt.Sprintf("%s: %s() reads no field named %s, so %sDist() was not written as its copy; return the %sDist field, the directory the %s's built bundle is served from", rel, consoleDistAccessor, consoleDistAccessor, pascal, pascal, o.Name))
+		default:
+			out, err := app.CopyMethod(rel, edit.src, siteConfigType, consoleDistAccessor, func(text string) string {
+				return copiedDistAccessor(text, pascal+"Dist")
+			})
+			if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s declares no %s() to copy, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, consoleDistAccessor, pascal, variable, configurerType)); err != nil {
+				return err
+			}
+			if err == nil {
+				ch.hand(rel, "", "the comment over `%sDist()` is the one over `%s()`, copied word for word: reword it for the %s's bundle.", pascal, consoleDistAccessor, o.Name)
+			}
 		}
 	}
 	if len(edit.gained) > 0 {
@@ -389,6 +400,48 @@ func lineOpening(l lines.EnvLine) string {
 	}
 
 	return opening
+}
+
+// readsField reports whether a method's text reads a field of the name: a selector of it.
+func readsField(text, field string) bool {
+	s := parseSnippet(methodHeader, text, "")
+	if s == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == field {
+			found = true
+		}
+
+		return !found
+	})
+
+	return found
+}
+
+// copiedDistAccessor is the console's bundle accessor copied for an outlet, on a parse of
+// its text: the method's name, and every selector of the console's field, the outlet's; its
+// doc comment word for word.
+func copiedDistAccessor(text, name string) string {
+	s := parseSnippet(methodHeader, text, "")
+	if s == nil || len(s.file.Decls) != 1 {
+		return text
+	}
+	fd, ok := s.file.Decls[0].(*ast.FuncDecl)
+	if !ok {
+		return text
+	}
+	s.replace(fd.Name, name)
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == consoleDistAccessor {
+			s.replace(sel.Sel, name)
+		}
+
+		return true
+	})
+
+	return s.result()
 }
 
 // answerNoDist writes the accessor into the configurer's file, answering no directory: on

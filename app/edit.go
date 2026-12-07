@@ -487,6 +487,46 @@ func findOutletCall(call *ast.CallExpr, pkg, outlet string) *ast.CallExpr {
 	return nil
 }
 
+// CloneTypescriptOption answers the text of the generator's GenerateTypescript option whose
+// first argument is the directory, with that argument the new directory and extra put in
+// as the second argument: on a line of its own, at the next argument's indentation, where
+// the option's arguments stand a line each, after a comma and a blank otherwise. It answers
+// "" where the generator declares no such option.
+func CloneTypescriptOption(rel string, src []byte, dir, newDir, extra string) (string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return "", errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := generationLocalName(f)
+	call := findGeneratorCall(f, pkg)
+	if pkg == "" || call == nil {
+		return "", nil
+	}
+	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	for _, arg := range call.Args[min(positionalArgs, len(call.Args)):] {
+		option, ok := arg.(*ast.CallExpr)
+		if !ok || !isQualified(option.Fun, pkg, optGenerateTypescript) || len(option.Args) == 0 {
+			continue
+		}
+		if first, ok := stringLit(option.Args[0]); !ok || first != dir {
+			continue
+		}
+		start, end := offset(option.Pos()), offset(option.End())
+		firstStart, firstEnd := offset(option.Args[0].Pos()), offset(option.Args[0].End())
+		joined := ", " + extra
+		if len(option.Args) > 1 && fset.Position(option.Args[1].Pos()).Line != fset.Position(option.Args[0].Pos()).Line {
+			next := offset(option.Args[1].Pos())
+			lineStart := bytes.LastIndexByte(src[:next], '\n') + 1
+			joined = ",\n" + string(src[lineStart:next]) + extra
+		}
+
+		return string(src[start:firstStart]) + strconv.Quote(newDir) + joined + string(src[firstEnd:end]), nil
+	}
+
+	return "", nil
+}
+
 // RewriteImports rewrites the file's import paths: each import spec whose path the
 // function answers true for has its path literal replaced by the answer. A path quoted in
 // a string or a comment is not read. The file is formatted where any changed; changed

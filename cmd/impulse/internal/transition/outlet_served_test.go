@@ -228,7 +228,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		"\t\tportalApp:     resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
 	)
 	wantHolds(t, a, "pkg/config/site.go",
-		"// PortalDist returns the directory the portal's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",
+		"// ConsoleDist returns the directory the console's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",
 		"\t// PortalDist is the directory holding the portal's built Angular bundle.\n\tPortalDist string `env:\"APP_PORTAL_DIST,default=web/dist/portal\"`\n}\n",
 	)
 	wantHolds(t, a, ".envrc.template", "# export APP_CONSOLE_DIST=web/dist/console\n# export APP_PORTAL_DIST=web/dist/portal\n")

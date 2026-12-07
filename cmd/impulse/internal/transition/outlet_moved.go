@@ -31,9 +31,6 @@ import (
 // path. What it cannot read is listed for the author as before.
 
 var (
-	// browserAppAtRootRE matches the App building a served browser app at the root, the
-	// mount path being the call's last argument.
-	browserAppAtRootRE = regexp.MustCompile(`(NewBrowserApp\(.*,\s*)"/"\)`)
 	// programAtRootRE matches the generator program's comment saying where the default
 	// outlet's browser application is, as the base writes it.
 	programAtRootRE = regexp.MustCompile(`(browser application\s+(?://\s*)?at )/\.`)
@@ -87,20 +84,50 @@ func followConsole(a *app.App, site *app.Site, oldPrefix, prefix, mount string, 
 	return mv, moveLoginPages(a, site, mount, ch)
 }
 
+// mountBrowserApps serves under the mount path each browser app a hand-written Go file
+// builds at the root: a call of NewBrowserApp whose last argument is the string "/", however
+// the call is laid out. Each is noted by the call's line; a file that does not parse is left
+// as it is.
+func (mv *consoleMove) mountBrowserApps(rel string, data []byte) []byte {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, data, parser.SkipObjectResolution)
+	if err != nil {
+		return data
+	}
+	var roots []*ast.BasicLit
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || calledName(call.Fun) != "NewBrowserApp" || len(call.Args) == 0 {
+			return true
+		}
+		if last, ok := call.Args[len(call.Args)-1].(*ast.BasicLit); ok && last.Kind == token.STRING && last.Value == `"/"` {
+			roots = append(roots, last)
+			mv.mounted.add(rel, fset.Position(call.Pos()).Line)
+		}
+
+		return true
+	})
+	for i := len(roots) - 1; i >= 0; i-- {
+		at, end := fset.Position(roots[i].Pos()).Offset, fset.Position(roots[i].End()).Offset
+		data = slices.Concat(data[:at], []byte(strconv.Quote(mv.mount)), data[end:])
+	}
+
+	return data
+}
+
 // rewrite is one file after the move. Hand-written Go outside the tests builds the
 // console's served browser app under the mount path where it built it at the root, every
 // file names the new prefix where it named the old one as a path, and the generator
 // program's comment says where the browser application is now.
 func (mv *consoleMove) rewrite(rel string, data []byte, isGo, isProgram bool) []byte {
 	served := isGo && !inTestFile(rel)
+	if served {
+		data = mv.mountBrowserApps(rel, data)
+	}
 	var b strings.Builder
 	n := 0
 	for line := range strings.Lines(string(data)) {
 		n++
-		if served && browserAppAtRootRE.MatchString(line) {
-			line = browserAppAtRootRE.ReplaceAllString(line, "${1}"+strconv.Quote(mv.mount)+")")
-			mv.mounted.add(rel, n)
-		}
 		if renamed, changed := renamePath(line, "/"+mv.oldPrefix, "/"+mv.prefix); changed {
 			line = renamed
 			mv.renamed.add(rel, n)

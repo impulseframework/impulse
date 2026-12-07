@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -588,5 +589,29 @@ func main() {
 	).Replace(src)
 	if moved != 10 || string(out) != want {
 		t.Errorf("MoveGeneratorDirs() = %d,\n%s\nwant 10,\n%s", moved, out, want)
+	}
+}
+
+func TestCloneTypescriptOption(t *testing.T) {
+	t.Parallel()
+
+	const program = "package main\n\nimport \"github.com/impulseframework/impulse/generation\"\n\nfunc main() {\n\tgeneration.NewResourceGenerator(ctx, \"pkg/resources\", \"schema\",\n%s\t)\n}\n"
+	tests := []struct {
+		name, option, want string
+	}{
+		{name: "an argument a line", option: "\t\tgeneration.GenerateTypescript(\"web/console/src/app/core/service\",\n\t\t\tgeneration.GenerateEnums(),\n\t\t),\n", want: "generation.GenerateTypescript(\"web/portal/src/app/core/service\",\n\t\t\tgeneration.ForOutlet(\"portal\"),\n\t\t\tgeneration.GenerateEnums(),\n\t\t)"},
+		{name: "on one line", option: "\t\tgeneration.GenerateTypescript(\"web/console/src/app/core/service\", generation.GenerateEnums()),\n", want: "generation.GenerateTypescript(\"web/portal/src/app/core/service\", generation.ForOutlet(\"portal\"), generation.GenerateEnums())"},
+		{name: "a raw string", option: "\t\tgeneration.GenerateTypescript(`web/console/src/app/core/service`),\n", want: "generation.GenerateTypescript(\"web/portal/src/app/core/service\", generation.ForOutlet(\"portal\"))"},
+		{name: "no such option", option: "\t\tgeneration.GenerateTypescript(\"web/other\"),\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := CloneTypescriptOption("main.go", []byte(fmt.Sprintf(program, tt.option)), "web/console/src/app/core/service", "web/portal/src/app/core/service", `generation.ForOutlet("portal")`)
+			if err != nil || got != tt.want {
+				t.Errorf("CloneTypescriptOption() = %q, %v, want %q", got, err, tt.want)
+			}
+		})
 	}
 }

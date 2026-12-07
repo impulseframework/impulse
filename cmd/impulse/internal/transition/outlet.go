@@ -320,17 +320,21 @@ func (o Outlet) editProgram(a *app.App, site *app.Site, auth *app.OutletAuth, ch
 
 	if o.Sessions {
 		target := defaultTarget(g)
-		text, err := app.OptionText(g.File, src, "GenerateTypescript", target.Dir)
+		newDir := o.clientDir(a, target.Dir)
+		forOutlet := fmt.Sprintf("generation.ForOutlet(%q)", o.Name)
+		clone, err := app.CloneTypescriptOption(g.File, src, target.Dir, newDir, forOutlet)
 		if err != nil {
 			return err
 		}
-		newDir := o.clientDir(a, target.Dir)
-		clone := cloneTypescriptCall(text, target.Dir, newDir, o.Name)
+		options := "with the default target's options"
+		if clone == "" {
+			clone, options = fmt.Sprintf("generation.GenerateTypescript(%q, %s)", newDir, forOutlet), "with no options of its own"
+		}
 		edited, err = app.InsertOptions(g.File, edited, "GenerateTypescript", []string{clone})
 		if err != nil {
 			return err
 		}
-		ch.didf("%s: added GenerateTypescript(%q, ForOutlet(%q), ...) with the default target's options", g.File, newDir, o.Name)
+		ch.didf("%s: added GenerateTypescript(%q, ForOutlet(%q), ...) %s", g.File, newDir, o.Name, options)
 	}
 
 	if err := os.WriteFile(a.Abs(g.File), edited, mode); err != nil {
@@ -338,22 +342,6 @@ func (o Outlet) editProgram(a *app.App, site *app.Site, auth *app.OutletAuth, ch
 	}
 
 	return nil
-}
-
-// cloneTypescriptCall rewrites a GenerateTypescript call's text to another directory
-// with ForOutlet as its first option.
-func cloneTypescriptCall(text, oldDir, newDir, outlet string) string {
-	quoted := fmt.Sprintf("%q", oldDir)
-	head, rest, ok := strings.Cut(text, quoted)
-	if !ok {
-		return fmt.Sprintf("generation.GenerateTypescript(%q, generation.ForOutlet(%q))", newDir, outlet)
-	}
-	forOutlet := fmt.Sprintf("generation.ForOutlet(%q)", outlet)
-	if strings.HasPrefix(strings.TrimSpace(rest), ",") {
-		return head + fmt.Sprintf("%q,\n\t\t\t%s", newDir, forOutlet) + rest
-	}
-
-	return head + fmt.Sprintf("%q, %s", newDir, forOutlet) + rest
 }
 
 // clientDir is where the outlet's generated client goes: the default target's path with
