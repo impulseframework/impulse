@@ -3,6 +3,9 @@ package transition
 import (
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"path/filepath"
@@ -323,16 +326,29 @@ var outletListRE = regexp.MustCompile(`@outlet\(([^)]*)\)`)
 // detachMembers takes the outlet out of every @outlet list that names it beside other
 // outlets, so those structs keep their other outlets. A struct on the outlet alone keeps
 // its annotation and is recorded for the agent: whether it moves to the default outlet or
-// leaves the application is a decision about who may reach it.
+// leaves the application is a decision about who may reach it. A struct on the outlet
+// alone in a generated file (the management of the outlet's auth) is not the author's to
+// decide on: the regeneration the command runs removes it.
 func (r RemoveOutlet) detachMembers(a *app.App, ch *Change) error {
 	byFile := map[string][]app.OutletMember{}
 	var alone []string
+	generated := map[string]bool{}
 	for _, m := range a.OutletMembers {
 		if !slices.Contains(m.Outlets, r.Name) {
 			continue
 		}
 		if len(m.Outlets) == 1 {
-			alone = append(alone, fmt.Sprintf("%s:%d %s", m.File, m.Line, m.Name))
+			isGenerated, read := generated[m.File]
+			if !read {
+				var err error
+				if isGenerated, err = generatedFile(a, m.File); err != nil {
+					return err
+				}
+				generated[m.File] = isGenerated
+			}
+			if !isGenerated {
+				alone = append(alone, fmt.Sprintf("%s:%d %s", m.File, m.Line, m.Name))
+			}
 
 			continue
 		}
@@ -376,6 +392,21 @@ func (r RemoveOutlet) detachMembers(a *app.App, ch *Change) error {
 	}
 
 	return nil
+}
+
+// generatedFile reports whether the Go file carries Go's marker of a generated file before
+// its package clause (a line "// Code generated ... DO NOT EDIT."), as go/ast reads it.
+func generatedFile(a *app.App, rel string) (bool, error) {
+	data, _, err := readFile(a, rel)
+	if err != nil {
+		return false, err
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), rel, data, parser.ParseComments|parser.PackageClauseOnly)
+	if err != nil {
+		return false, errors.Wrap(err, "parser.ParseFile()")
+	}
+
+	return ast.IsGenerated(f), nil
 }
 
 // noteEnvironment records the environment template's lines that name the outlet, for the
