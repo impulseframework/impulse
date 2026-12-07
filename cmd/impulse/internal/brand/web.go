@@ -282,11 +282,11 @@ func jsonString(value string) string {
 // setManifest writes the brand into a web app manifest's top object: its name under name
 // and short_name, the primary color under theme_color and the background under
 // background_color, each where it is a string. The file keeps its shape; a key the top
-// object lacks is named in a note, and a file that is not strict JSON is left as it is.
+// object lacks is named in a note, and a file that is not valid JSON is left as it is.
 func setManifest(text string, d *Declaration) (written string, notes []string) {
 	doc, err := jsonedit.Parse([]byte(text))
 	if err != nil {
-		return text, []string{fmt.Sprintf("it is not strict JSON (%v), so the installed application's names and colors were not written", err)}
+		return text, []string{fmt.Sprintf("it is not valid JSON (%v), so the installed application's names and colors were not written; mend the file and run impulse brand again", errors.Cause(err))}
 	}
 	var edits []jsonedit.Edit
 	for _, field := range []struct{ key, value, what string }{
@@ -303,9 +303,11 @@ func setManifest(text string, d *Declaration) (written string, notes []string) {
 		}
 		edits = append(edits, jsonedit.SetString(m.Value, field.value))
 	}
+	// The edits set distinct string members of a file that parsed, so they always apply;
+	// were one refused, the file is left as it is.
 	out, err := doc.Apply(edits...)
 	if err != nil {
-		return text, []string{fmt.Sprintf("it is not strict JSON (%v), so the installed application's names and colors were not written", err)}
+		return text, notes
 	}
 
 	return string(out), notes

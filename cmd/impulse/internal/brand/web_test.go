@@ -40,6 +40,13 @@ func TestEdits(t *testing.T) {
 			want: "{\n  \"shortcuts\": [{\"name\": \"Open the log\", \"url\": \"/log\"}],\n  \"name\": \"Joe's \\\"Harbor\\\"\",\n  \"short_name\": \"Joe's \\\"Harbor\\\"\",\n  \"theme_color\": \"#b3261e\",\n  \"background_color\": \"#ffffff\"\n}\n",
 		},
 		{
+			name:      "a manifest that is not valid JSON is left as it is, with one note",
+			edit:      func(text string) (string, []string) { return setManifest(text, d) },
+			text:      "{\n  // the installed application\n  \"name\": \"Solo\"\n}\n",
+			want:      "{\n  // the installed application\n  \"name\": \"Solo\"\n}\n",
+			wantNotes: []string{"it is not valid JSON (invalid character '/' looking for beginning of object key string), so the installed application's names and colors were not written; mend the file and run impulse brand again"},
+		},
+		{
 			name: "an entry document: the title escaped, the icon links replaced where the first stood",
 			edit: func(text string) (string, []string) { return setIndex(text, d, true) },
 			text: "<head>\n  <title>Solo</title>\n  <meta name=\"theme-color\" content=\"#005cbb\" />\n  <link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\" />\n  <link rel=\"manifest\" href=\"manifest.webmanifest\" />\n  <link rel=\"icon\" href=\"old.ico\" />\n</head>\n",
