@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -150,15 +149,6 @@ type served struct {
 func newServed(ctx context.Context, t *testing.T) *served {
 	t.Helper()
 
-	return newServedMailing(ctx, t, nil)
-}
-
-// newServedMailing is newServed with the staff auth's mail sent through what through
-// answers for the stack's recorder, for a suite that holds a message on its way to the
-// mailbox; nil sends straight to the recorder.
-func newServedMailing(ctx context.Context, t *testing.T, through func(to mail.Sender) mail.Sender) *served {
-	t.Helper()
-
 	db, err := dbtest.Prepare(ctx, t, migrationsSource, devSeedSource)
 	if err != nil {
 		t.Fatal(err)
@@ -175,12 +165,8 @@ func newServedMailing(ctx context.Context, t *testing.T, through func(to mail.Se
 	}
 	// The recorder the staff auth's mail goes to: the suites read the sign-in codes from it.
 	sent := &mail.Recorder{}
-	var sender mail.Sender = sent
-	if through != nil {
-		sender = through(sent)
-	}
 	auth, err := staff.New(ctx, db.Client, &staff.Settings{
-		Collection: router.Collection(), Signals: svc, CookieKey: testCookieKey, SessionTimeout: time.Minute, Mail: sender, MailLoginURL: "http://solo.test/login",
+		Collection: router.Collection(), Signals: svc, CookieKey: testCookieKey, SessionTimeout: time.Minute, Mail: sent, MailLoginURL: "http://solo.test/login",
 		// The sign-in rule reads what each tenant declares in the sign-in's transaction,
 		// through the generated reader[[if .Directories]]s[[end]], as production does.
 		TenantDeclarations: app.New[[.Record]]DeclarationReader(),
@@ -256,107 +242,4 @@ func (b *browser) login(ctx context.Context, user, password string) (status int,
 	}
 
 	return b.Do(ctx, http.MethodPost, "/api/user/password/login", credentials)
-}
-
-// prime starts the browser's XSRF handshake, as the login page does when it loads.
-func (b *browser) prime(ctx context.Context) {
-	b.t.Helper()
-
-	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
-		b.t.Fatalf("GET /api/user/session before signing in: status %d: %s", status, body)
-	}
-}
-
-// signInMethod is a row of the list the Sign-in page draws.
-type signInMethod struct {
-	Name       string `json:"name"`
-	Admits     string `json:"admits"`
-	OpenSignUp bool   `json:"openSignUp"`
-	Says       string `json:"says"`
-}
-
-// passwordMethod reads the password method's row of the list the Sign-in page draws,
-// whichever other sign-in methods the auth registers.
-func passwordMethod(ctx context.Context, t *testing.T, b *browser) signInMethod {
-	t.Helper()
-
-	status, body := b.Do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET /api/staff-sign-in-methods: status %d: %s", status, body)
-	}
-	var methods []signInMethod
-	if err := json.Unmarshal(body, &methods); err != nil {
-		t.Fatalf("decoding the sign-in methods: %v: %s", err, body)
-	}
-	for i := range methods {
-		if methods[i].Name == "password" {
-			return methods[i]
-		}
-	}
-	t.Fatalf("the sign-in methods list carries no password method: %s", body)
-
-	return signInMethod{}
-}
-
-// mailedToken finds the token of the link of the kind (signUp, invitation) among the
-// messages the auth sent since before.
-func mailedToken(t *testing.T, s *served, before int, kind string) string {
-	t.Helper()
-
-	link := regexp.MustCompile(`http://solo\.test/login#` + kind + `=([A-Za-z0-9_-]+)`)
-	for _, m := range s.mail.Messages()[before:] {
-		if match := link.FindStringSubmatch(m.Text); match != nil {
-			return match[1]
-		}
-	}
-	t.Fatalf("no %s link was mailed (%d messages before)", kind, before)
-
-	return ""
-}
-
-// factorIfHeld completes the second factor where the answer says the sign-in waits for
-// it, as the login page does.
-func factorIfHeld(ctx context.Context, t *testing.T, b *browser, username string, body []byte) {
-	t.Helper()
-
-	if heldForFactor(t, body) {
-		b.secondFactor(ctx, username, false)
-	}
-}
-
-// invited has the administrator invite the address with the FeatureAdministrator role
-// and the invited person create their account from the link and the code mailed to the
-// address, whatever was chosen for the method: an invitation is the way in under either
-// choice.
-func invited(ctx context.Context, t *testing.T, s *served, admin *browser, email, username string) {
-	t.Helper()
-
-	before := len(s.mail.Messages())
-	invite, err := json.Marshal(map[string]any{"email": email, "name": username, "roles": []string{"FeatureAdministrator"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, body := admin.Do(ctx, http.MethodPost, "/api/invite-staff-user", invite)
-	if status != http.StatusOK {
-		t.Fatalf("POST /api/invite-staff-user for %s: status %d: %s", email, status, body)
-	}
-	token := mailedToken(t, s, before, "invitation")
-
-	b := newBrowser(t, s)
-	b.prime(ctx)
-	if status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
-		t.Fatalf("POST /api/user/invitation as %s: status %d: %s", username, status, body)
-	}
-	accept, err := json.Marshal(map[string]string{"password": "a-long-password-of-my-own", "username": username})
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, body = b.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
-	if status != http.StatusOK || !heldForFactor(t, body) {
-		t.Fatalf("POST /api/user/invitation/sign-up as %s: status %d: %s, want 200 held for the code mailed to the invited address", username, status, body)
-	}
-	b.secondFactor(ctx, username, false)
-	if status, body := b.Do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
-		t.Fatalf("GET /api/feature-flags as the invited %s: status %d, want 200 by the invitation's role: %s", username, status, body)
-	}
 }

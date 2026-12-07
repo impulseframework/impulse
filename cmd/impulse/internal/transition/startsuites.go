@@ -69,17 +69,13 @@ var suiteTrees = map[string][]string{
 	tenantPeopleSuites:    {tenantPeopleSuites},
 }
 
-// The base's tests a start reads, writes again or takes out by name.
+// The base's tests a start reads or writes again by name.
 const (
-	integrationHarness      = "test/integration/harness_test.go"
-	simulatedSignIn         = "test/integration/sign_in_skipauth_test.go"
-	firstAdministratorSuite = "test/integration/first_administrator_test.go"
-	passwordResetSuite      = "test/integration/password_reset_test.go"
-	signUpSuite             = "test/integration/sign_up_test.go"
-	signUpRoleSuite         = "test/integration/sign_up_role_test.go"
-	deployTest              = "pkg/deploy/deploy_test.go"
-	migrateTest             = "cmd/deployment/migrate/main_test.go"
-	loginPageSpec           = "web/console/src/app/components/login/login.component.spec.ts"
+	integrationHarness = "test/integration/harness_test.go"
+	simulatedSignIn    = "test/integration/sign_in_skipauth_test.go"
+	deployTest         = "pkg/deploy/deploy_test.go"
+	migrateTest        = "cmd/deployment/migrate/main_test.go"
+	loginPageSpec      = "web/console/src/app/components/login/login.component.spec.ts"
 )
 
 // suiteData is what a start's tests are written from.
@@ -118,31 +114,10 @@ type suiteData struct {
 	Administrator string
 }
 
-// removedSuite is a test of the base that a start takes out, with the reason.
-type removedSuite struct{ file, why string }
-
-// The base's tests each start takes out: what they prove is not there to prove.
-var (
-	directoryRolesRemoved = []removedSuite{
-		{firstAdministratorSuite, "nobody is invited to an auth whose directory gives every role"},
-		{"test/integration/groups_test.go", "nothing in the application gives a role, so the auth's generated management keeps no groups"},
-		{passwordResetSuite, "no account has a password to reset"},
-		{signUpSuite, "nobody signs up: everyone the directory signs in with a role becomes a user"},
-		{signUpRoleSuite, "nobody signs up, so no role is given at a sign-up"},
-	}
-	byDirectoryRemoved = []removedSuite{
-		{firstAdministratorSuite, "the first administrator chooses no password; test/integration/invited_administrator_test.go proves the invitation accepted through Google in its place"},
-		{passwordResetSuite, "no account has a password to reset"},
-		{signUpSuite, "nobody signs up with a password: a person comes by invitation or as a person of a tenant's directory"},
-		{signUpRoleSuite, "nobody signs up with a password, so no role is given at such a sign-up"},
-	}
-)
-
-// suiteSet names the tests the start writes: the tree, what it is rendered from, and the
-// base's tests that go. It names none where the start is neither of the two the tool
-// knows whole: a start with tenants that was not told its tenancy, or one whose tenants
-// have no directories.
-func (d *DirectoryStart) suiteSet() (set string, data *suiteData, removed []removedSuite) {
+// suiteSet names the tests the start writes: the tree, and what it is rendered from. It
+// names none where the start is neither of the two the tool knows whole: a start with
+// tenants that was not told its tenancy, or one whose tenants have no directories.
+func (d *DirectoryStart) suiteSet() (set string, data *suiteData) {
 	switch {
 	case d.syncsRoles():
 		m := d.methods()[0]
@@ -150,27 +125,27 @@ func (d *DirectoryStart) suiteSet() (set string, data *suiteData, removed []remo
 		return directoryRolesSuites, &suiteData{
 			Method: m.Name, Field: m.Pascal(), Upper: m.Upper(),
 			Google: m.Kind == app.MethodGoogle, Provider: m.Kind == app.MethodOIDC, Kind: m.Kind, Label: methodLabel(&m),
-		}, directoryRolesRemoved
+		}
 	case d.persona() && d.Tenants != nil && !d.Tenants.NoDirectories:
 		record := d.Tenants.Record()
 
 		return byDirectorySuites, &suiteData{
 			Record: record, OneTenant: d.Tenants.OneTenantPerPerson, Directories: true, North: devTenantNorth,
 			Kebab: strcase.ToKebab(record), Camel: strcase.ToCamel(record), Segment: d.Tenants.Segment(),
-		}, byDirectoryRemoved
+		}
 	}
 
-	return "", nil, nil
+	return "", nil
 }
 
 // writeSuites writes the application's tests for the sign-in the auth has, in the place of
 // the base's, which sign in with a password: an application impulse new just made passes
-// its own tests. It returns the files it settled, written, taken out or left as they
-// compile and hold, so the change lists what is left of the base's tests alone. It writes
-// nothing where the start is not one it knows whole or the application's tests are not
-// the base's.
+// its own tests. It returns the files it settled, written or left as they compile and
+// hold, so the change lists what is left of the base's tests alone. It writes nothing
+// where the start is not one it knows whole or the application's tests are not the
+// base's. It takes no test of the application out.
 func (d *DirectoryStart) writeSuites(a *app.App, ch *Change) (map[string]bool, error) {
-	set, data, removed := d.suiteSet()
+	set, data := d.suiteSet()
 	if set == "" {
 		return nil, nil
 	}
@@ -202,21 +177,6 @@ func (d *DirectoryStart) writeSuites(a *app.App, ch *Change) (map[string]bool, e
 		settled[rel] = true
 	}
 	ch.didf("%s: the tests written for the sign-in the %s auth has, each proving what the base's test of its name proves and signing in through the simulated directory (the session library's skipAuth build tag) where the base's posts a password; under the default build the cases that sign in are skipped, and say so", strings.Join(written, ", "), d.Auth)
-	var gone []string
-	for _, suite := range removed {
-		if err := os.Remove(a.Abs(suite.file)); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-
-			return nil, errors.Wrap(err, "os.Remove()")
-		}
-		settled[suite.file] = true
-		gone = append(gone, fmt.Sprintf("%s (%s)", suite.file, suite.why))
-	}
-	if len(gone) > 0 {
-		ch.didf("the base's tests of what the %s auth does not have were taken out: %s", d.Auth, strings.Join(gone, "; "))
-	}
 	if set == directoryRolesSuites {
 		if err := d.deriveDeploymentTests(a, ch, settled); err != nil {
 			return nil, err

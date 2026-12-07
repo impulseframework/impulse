@@ -417,21 +417,24 @@ names, both in the environment template, through the simulated directory. The sh
 no tenants, so it is refused beside `--tenancy` and the tenants' flags, and `--method`
 and `--organization` are refused with any other start.
 
-The tests the base starts with are written for a password sign-in, so either start
+An application's served suite (`test/integration`) is its own: the harness, the test
+that its role files reach the permission engine, the proofs of the conditional grants
+its role files carry, and one pass that signs a person in and reads their session and
+what they hold. What the framework does at a sign-in (the sign-in code, a password
+reset, a sign-up, an invitation, the first administrator's) is proven by the framework's
+own tests, and an application carries none of it; one made by an earlier release may
+delete its copies of those tests, which nothing depends on. The tests the base starts
+with are written for a password sign-in, so either start
 writes the application's tests for the sign-in it has. The served suite
 (`test/integration`) signs in through the simulated directory, each test proving what
 the base's test of its name proves: run it as the Procfile and CI do, with `go test
 -tags skipAuth ./...`, since under the default build the cases that sign in are skipped
-and say so. The base's tests of what the auth does not have are taken out, and the
-change names each with the reason: a password reset and a sign-up in both starts, and
-with `--shape directory-roles` the first administrator's invitation and the groups too.
+and say so.
 With `--shape directory-roles` the deployment's tests (`pkg/deploy`,
 `cmd/deployment/migrate`) lose the cases of a first administrator, and the migrate
 command's test proves that a release invites nobody; with `--shape tenant-owned-users-by-directory` the two harnesses
-(`test/integration`, `test/authz`) build the tenant roster and the generated maker, the
-first administrator's invitation is proven accepted through Google, a tenant is founded
-through Google and through Microsoft, each taking its founder's organization as its
-directory, and the methods route is read where a persona provider is configured and where
+(`test/integration`, `test/authz`) build the tenant roster and the generated maker, and
+the methods route is read where a persona provider is configured and where
 none is. The new application passes `go vet` with and without the tag as it is made. The
 spec of the browser application's login page is written for the same sign-in: it answers
 the methods route with the methods the auth registers, and expects a button for each and
@@ -442,9 +445,8 @@ since the command writes the role a tenant's administrator holds, without which 
 application's router is not built (`impulse add tenancy`, below, says which grants it
 carries). A start with tenants that keeps the password sign-in (`--tenancy`, or one of
 the other three shapes with tenants) has its tests brought up to its tenants as well:
-the two harnesses are written again, the base's two tests of sign-up are taken out and
-its test of a password reset opens sign-up with no role (`impulse add tenancy`, below),
-so it too passes `go vet` and its own tests as it is made.
+the two harnesses are written again (`impulse add tenancy`, below), so it too passes
+`go vet` and its own tests as it is made.
 
 ```sh
 impulse new ./harbor --module example.com/harbor --auth staff --tenancy --outlet portal=portal/api --agent
@@ -1394,15 +1396,10 @@ in `app/app.go` says what the function does once it is handed the roster and the
 declarations. The tests the base started with are brought up to an application with
 tenants where they are the base's still: the two harnesses (`test/authz`,
 `test/integration`) are written again to build the roster, the generated maker and what
-each tenant declares, the test of the role files holds a tenant's role in a tenant of
-the development seed, `sign_up_test.go` and `sign_up_role_test.go` are taken out (the
-integration harness keeps what the other tests shared with them), and
-`password_reset_test.go` opens sign-up with no role, since an application with tenants
-refuses a request that names one. So the application passes `go vet` and its own tests
-as it was made. Where a harness or a test of sign-up is no longer the base's, none of
-them is written over, and the suites the base carried and a tenanted application does
-not are each named in the brief with what becomes of them (`sign_up_test.go` and
-`sign_up_role_test.go` are removed, `first_administrator_test.go` follows the harness).
+each tenant declares, and the test of the role files holds a tenant's role in a tenant
+of the development seed. So the application passes `go vet` and its own tests as it was
+made. Where a harness is no longer the base's, neither is written over, and the brief
+says what each builds.
 Each auth's role file loses the grants on what the regeneration stopped serving: an
 application with tenants lists no roles for a person who signs up, so the base's grant on
 `<Auth>SignUpRoles` goes, since the permission engine refuses a role file that grants a

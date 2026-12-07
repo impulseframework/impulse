@@ -104,10 +104,7 @@ func (a *authoredApplication) unchanged(t *testing.T, step string) {
 //     leaving no brief and nothing to commit;
 //   - the application passes go vet under both of its tag sets and its own tests as
 //     impulse new made it, before any method is added (vetsAsMade, testsAsMade);
-//   - the tests that do not compile yet are files the standing brief names, and the
-//     brief impulse new left says why each suite the base carried was taken out: the two
-//     tests of sign-up where the application has tenants, and the first administrator's
-//     too where it has no password sign-in;
+//   - the tests that do not compile yet are files the standing brief names;
 //   - the application's own lint, under both of its tag sets, finds nothing in any
 //     package that compiles;
 //   - an auth sets the tenant policy as its one sign-in rule where the shape has tenants
@@ -280,31 +277,6 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 			t.Errorf("%s does not compile, and the standing brief does not name it:\n%s", file, vet)
 		}
 	}
-	// The base's tests of what the application does not have are taken out, each with the
-	// reason in the brief impulse new left: the two of sign-up where the application has
-	// tenants or no password sign-in (nobody signs up to either), and the first
-	// administrator's too where it has no password sign-in. A suite that proves what the
-	// application has stays.
-	noSignUp := startsFrom.HasTenants() || startsFrom.NoPassword()
-	for _, suite := range []struct {
-		file string
-		gone bool
-	}{
-		{file: "test/integration/sign_up_test.go", gone: noSignUp},
-		{file: "test/integration/sign_up_role_test.go", gone: noSignUp},
-		{file: "test/integration/first_administrator_test.go", gone: startsFrom.NoPassword()},
-	} {
-		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(suite.file)))
-		switch {
-		case !suite.gone && err != nil:
-			t.Errorf("%s is not there (%v): a suite the base carried that proves what the application has", suite.file, err)
-		case suite.gone && err == nil:
-			t.Errorf("%s is still there: a suite the base carried that proves what the application does not have", suite.file)
-		case suite.gone && !strings.Contains(made.newBrief, suite.file+" ("):
-			t.Errorf("the brief impulse new left does not say why %s was taken out, a suite the base carried", suite.file)
-		}
-	}
-
 	// The application's own lint over every package that compiles, under both tag sets.
 	// The head of this checkout is built against, so go.mod carries the replace line
 	// --dev-root writes, which the lint rightly refuses and CI sets aside the same way.

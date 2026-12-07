@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strings"
-	"testing"
 
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -180,124 +178,6 @@ func (b *browser) askCodeLocked(ctx context.Context, enroll bool, address string
 	return ""
 }
 
-// TestSecondFactor drives the second factor the auth's sign-in setting requires the way
-// the login page does: the directory admits the administrator and the sign-in waits for
-// the code; a wrong code is refused and the right one, read from the mail the auth
-// sent, opens the session and remembers the browser, which is not asked at its next
-// sign-in; an administrator makes the server forget the person's remembered browsers
-// through the auth's generated management, and the sign-in after that waits for the
-// code again.
-func TestSecondFactor(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	s := newServed(ctx, t)
-	roles := []accesstypes.Role{accesstypes.SuperAdministrator, "Administrator"}
-
-	b := newBrowser(t, s)
-	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
-		t.Fatalf("GET /api/user/session before the sign-in: status %d: %s", status, body)
-	}
-	if status, location := b.directoryRoundTrip(ctx, adminUser, roles); status != http.StatusFound || location != heldForFactor {
-		t.Fatalf("the sign-in through the directory: status %d to %q, want %d to %q, held for the second factor", status, location, http.StatusFound, heldForFactor)
-	}
-	if sess := b.session(ctx); sess.Authenticated {
-		t.Fatalf("session while the sign-in waits = %+v, want none", sess)
-	}
-	pending := b.pending(ctx)
-	if pending.Reason != string(sessioninfo.PendingMFA) || pending.EmailCode == nil || pending.EmailCode.CodeSent {
-		t.Fatalf("the pending sign-in = %+v, want the second factor's wait with no code sent", pending)
-	}
-	// A code entered before any was sent is refused as expired; the page asks for one
-	// first.
-	if status, body := b.verifyCode(ctx, "000000", false); status != http.StatusUnauthorized || !strings.Contains(string(body), string(sessioninfo.RefusedCodeExpired)) {
-		t.Fatalf("a code entered while none was sent: status %d: %s, want 401 naming %s", status, body, sessioninfo.RefusedCodeExpired)
-	}
-
-	// The code is asked for and mailed: a wrong code is refused, and the one in the mail
-	// opens the session, remembering the browser.
-	s.codeMu.Lock()
-	code := b.askCodeLocked(ctx, pending.EmailCode.EnrollEmail, adminUser)
-	s.codeMu.Unlock()
-	wrong := "000000"
-	if wrong == code {
-		wrong = "111111"
-	}
-	if status, body := b.verifyCode(ctx, wrong, false); status != http.StatusUnauthorized || !strings.Contains(string(body), string(sessioninfo.RefusedInvalidCode)) {
-		t.Fatalf("a wrong code: status %d: %s, want 401 naming %s", status, body, sessioninfo.RefusedInvalidCode)
-	}
-	if status, body := b.verifyCode(ctx, code, true); status != http.StatusOK {
-		t.Fatalf("the mailed code: status %d: %s", status, body)
-	}
-	if sess := b.session(ctx); !sess.Authenticated || sess.Username != adminUser {
-		t.Fatalf("session after the code = %+v, want authenticated as %s", sess, adminUser)
-	}
-	if b.trustedCookie() == nil {
-		t.Fatal("the browser asked to be remembered holds no trusted-device cookie")
-	}
-
-	// Signed out and in again from the remembered browser: the directory opens the
-	// session at once.
-	b.logout(ctx)
-	if status, location := b.directoryRoundTrip(ctx, adminUser, roles); status != http.StatusFound || location != landing {
-		t.Fatalf("the sign-in from the remembered browser: status %d to %q, want %d to %q with the session open", status, location, http.StatusFound, landing)
-	}
-	if sess := b.session(ctx); !sess.Authenticated {
-		t.Fatalf("session from the remembered browser = %+v, want authenticated", sess)
-	}
-
-	// An administrator makes the server forget the person's remembered browsers through
-	// the generated method: the next sign-in waits for the code again.
-	reset, err := json.Marshal(map[string]string{"userId": staffUserID(ctx, t, b, adminUser)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status, body := b.Do(ctx, http.MethodPost, "/api/revoke-staff-user-trusted-devices", reset); status != http.StatusNoContent {
-		t.Fatalf("POST /api/revoke-staff-user-trusted-devices: status %d: %s", status, body)
-	}
-	b.logout(ctx)
-	if status, location := b.directoryRoundTrip(ctx, adminUser, roles); status != http.StatusFound || location != heldForFactor {
-		t.Fatalf("the sign-in after the reset: status %d to %q, want %d to %q, held for the second factor", status, location, http.StatusFound, heldForFactor)
-	}
-	// The code goes to the address the person holds without asking for one; the page is
-	// told the address masked (a•••@fleet.example).
-	pending = b.pending(ctx)
-	if pending.EmailCode == nil || pending.EmailCode.EnrollEmail || pending.EmailCode.CodeEmail != "a•••@"+organization {
-		t.Fatalf("the pending sign-in after the reset = %+v, want the code offered to the address the person holds, masked", pending)
-	}
-	b.secondFactor(ctx, adminUser)
-	if sess := b.session(ctx); !sess.Authenticated {
-		t.Fatalf("session after the second code = %+v, want authenticated", sess)
-	}
-}
-
-// staffUserID reads a person's user id from the list of the staff auth's users, as the
-// browser b: what the methods of the auth's generated management name a person by.
-// Nobody is seeded, so an id is known only once the person has signed in.
-func staffUserID(ctx context.Context, t *testing.T, b *browser, username string) string {
-	t.Helper()
-
-	status, body := b.Do(ctx, http.MethodGet, "/api/staff-session-users?limit=200", nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET /api/staff-session-users: status %d: %s", status, body)
-	}
-	var users []struct {
-		ID       string `json:"id"`
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(body, &users); err != nil {
-		t.Fatalf("the staff auth's users are not a list: %v: %s", err, body)
-	}
-	for _, user := range users {
-		if user.Username == username {
-			return user.ID
-		}
-	}
-	t.Fatalf("the staff auth's users hold nobody named %s: %s", username, body)
-
-	return ""
-}
-
 // verifyCode enters a sign-in code for the waiting sign-in, asking for the browser to be
 // remembered when remember is set, and returns the route's answer.
 func (b *browser) verifyCode(ctx context.Context, code string, remember bool) (status int, body []byte) {
@@ -334,13 +214,4 @@ func (b *browser) session(ctx context.Context) *sessionInfo {
 	}
 
 	return sess
-}
-
-// logout ends this browser's session.
-func (b *browser) logout(ctx context.Context) {
-	b.t.Helper()
-
-	if status, body := b.Do(ctx, http.MethodDelete, "/api/user/session", nil); status != http.StatusOK {
-		b.t.Fatalf("DELETE /api/user/session: status %d: %s", status, body)
-	}
 }

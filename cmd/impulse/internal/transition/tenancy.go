@@ -171,11 +171,9 @@ func (tn Tenancy) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Ch
 	if err := tn.writeBrowser(a, site, ch); err != nil {
 		return nil, err
 	}
-	settled, err := tn.writeSuites(a, ch)
-	if err != nil {
+	if err := tn.writeSuites(a, ch); err != nil {
 		return nil, err
 	}
-	tn.noteBaseSuites(a, ch, settled)
 	if err := tn.retellReadme(a, ch); err != nil {
 		return nil, err
 	}
@@ -262,41 +260,8 @@ func (tn Tenancy) giveRoles(ctx context.Context, a *app.App, exec check.Execer, 
 	return nil
 }
 
-// baseSuites are the integration tests an application without tenants starts with that
-// tenancy changes the ground under, each with what becomes of it. They are written
-// against the base's harness and its sign-up, so they stop compiling or stop holding
-// once the harness is wired for tenants, and a compile error names one line of one
-// file at a time: the change says what to do with each before the first is met.
-var baseSuites = []struct{ file, fate string }{
-	{
-		"sign_up_test.go",
-		"proves sign-up in an application without tenants, where opening a sign-in method names the role each new person gets; a tenanted application opens a method with no role, and a person who signs up creates a tenant of their own, so remove the file and prove sign-up as the reference's self_service_test.go does",
-	},
-	{
-		"sign_up_role_test.go",
-		"proves the list the role of a person who signs up is picked from, which the generator no longer writes once the application has tenants (its generated file is removed by the regeneration); remove the file",
-	},
-	{
-		"first_administrator_test.go",
-		"proves what tenancy leaves as it was, since the first administrator signs in as before; it is written against the base's harness, so where the harness takes the reference's sign-in helpers this file's calls of them follow",
-	},
-}
-
 // integrationSuite is where the skeleton keeps the suites that run the served stack.
 const integrationSuite = "test/integration"
-
-// noteBaseSuites records, for each of the base's integration tests the application
-// still carries and the command did not settle, what becomes of it in a tenanted
-// application (baseSuites).
-func (tn Tenancy) noteBaseSuites(a *app.App, ch *Change, settled map[string]bool) {
-	for _, suite := range baseSuites {
-		rel := path.Join(integrationSuite, suite.file)
-		if _, err := os.Stat(a.Abs(rel)); err != nil || settled[rel] {
-			continue
-		}
-		ch.skipf("%s %s", rel, suite.fate)
-	}
-}
 
 // untenantedOpeningRE matches what the base's README says the application is, in its
 // opening paragraph: no tenancy and no resources. It stops being true with this change.
@@ -1399,10 +1364,10 @@ func singular(table string) string {
 // have one, and what its absence means where no tenant has.
 func (tn Tenancy) testsItem() string {
 	if tn.NoDirectories {
-		return "Integration tests: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global; the record's own create (an `add` on its collection) answers 400 with the sentence saying how a tenant is made, whoever asks; a tenant made by an invitation (the generated `Invite<Auth><Record>` sent by an administrator, the mailed link followed, the first sign-in) exists under an id the acceptance generated, with the invitation's details, is readable at once, without a restart, and names that person its administrator; the invitation is refused a sender without the Create grant on the record and a name a tenant holds, is in the list of the invitations that stand until it is accepted or withdrawn, and its link is dead once withdrawn; a tenant is deleted once it is disabled: the delete asks first with a count of what goes with it, and takes its rows, the roles held in it, its groups, its custom roles, its standing invitations and the accounts that belonged to it alone; where the auth has a sign-in method through an organization's directory, an invited person accepts through it and is seated, a person of the same organization with no invitation is refused as a stranger while the method is invite only, with no account made, and no route of the API sets a tenant's directory. The tenanted skeleton's `invited_tenant_test.go` files are the pattern. The suites the application had before were written for an application without tenants. Where they were the base's still, the change brought them up to an application with tenants, and its lines say which it wrote again, took out and changed, so they pass as the application was made; where one was not, the lines above, under what the change could not make, say what becomes of `sign_up_test.go`, `sign_up_role_test.go` and `first_administrator_test.go` where the application carries them, and every other suite follows the harness as it changes."
+		return "Integration tests: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global; the record's own create (an `add` on its collection) answers 400 with the sentence saying how a tenant is made, whoever asks; a tenant made by an invitation (the generated `Invite<Auth><Record>` sent by an administrator, the mailed link followed, the first sign-in) exists under an id the acceptance generated, with the invitation's details, is readable at once, without a restart, and names that person its administrator; the invitation is refused a sender without the Create grant on the record and a name a tenant holds, is in the list of the invitations that stand until it is accepted or withdrawn, and its link is dead once withdrawn; a tenant is deleted once it is disabled: the delete asks first with a count of what goes with it, and takes its rows, the roles held in it, its groups, its custom roles, its standing invitations and the accounts that belonged to it alone; where the auth has a sign-in method through an organization's directory, an invited person accepts through it and is seated, a person of the same organization with no invitation is refused as a stranger while the method is invite only, with no account made, and no route of the API sets a tenant's directory. The tenanted skeleton's `invited_tenant_test.go` files are the pattern. The suites the application had before were written for an application without tenants. Where its two harnesses were the base's still, the change wrote them and the test of the role files again for an application with tenants, so they pass as the application was made, and took no test out; where one was not, the lines above, under what the change could not make, say what each harness builds, and every other suite follows the harness as it changes."
 	}
 
-	return "Integration tests: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global; the record's own create (an `add` on its collection) answers 400 with the sentence saying how a tenant is made, whoever asks; a tenant made by an invitation (the generated `Invite<Auth><Record>` sent by an administrator, the mailed link followed, the first sign-in) exists under an id the acceptance generated, with the invitation's details and no directory when the person signed up with a password, is readable at once, without a restart, and names that person its administrator; the invitation is refused a sender without the Create grant on the record and a name a tenant holds, is in the list of the invitations that stand until it is accepted or withdrawn, and its link is dead once withdrawn; a tenant is deleted once it is disabled: the delete asks first with a count of what goes with it, and takes its rows, its directory, the roles held in it, its groups, its custom roles, its standing invitations and the accounts that belonged to it alone, whether it is directory only or not, and its directory is then free for another tenant. The tenanted skeleton's `invited_tenant_test.go` files are the pattern. The suites the application had before were written for an application without tenants. Where they were the base's still, the change brought them up to an application with tenants, and its lines say which it wrote again, took out and changed, so they pass as the application was made; where one was not, the lines above, under what the change could not make, say what becomes of `sign_up_test.go`, `sign_up_role_test.go` and `first_administrator_test.go` where the application carries them, and every other suite follows the harness as it changes."
+	return "Integration tests: the administrator lists both tenants and reads a tenant's digest; the member lists one and gets not-found in the other and in an unknown tenant; the tenant list is global; the record's own create (an `add` on its collection) answers 400 with the sentence saying how a tenant is made, whoever asks; a tenant made by an invitation (the generated `Invite<Auth><Record>` sent by an administrator, the mailed link followed, the first sign-in) exists under an id the acceptance generated, with the invitation's details and no directory when the person signed up with a password, is readable at once, without a restart, and names that person its administrator; the invitation is refused a sender without the Create grant on the record and a name a tenant holds, is in the list of the invitations that stand until it is accepted or withdrawn, and its link is dead once withdrawn; a tenant is deleted once it is disabled: the delete asks first with a count of what goes with it, and takes its rows, its directory, the roles held in it, its groups, its custom roles, its standing invitations and the accounts that belonged to it alone, whether it is directory only or not, and its directory is then free for another tenant. The tenanted skeleton's `invited_tenant_test.go` files are the pattern. The suites the application had before were written for an application without tenants. Where its two harnesses were the base's still, the change wrote them and the test of the role files again for an application with tenants, so they pass as the application was made, and took no test out; where one was not, the lines above, under what the change could not make, say what each harness builds, and every other suite follows the harness as it changes."
 }
 
 // declarationItem is the brief's item for what a tenant declares about who may enter
