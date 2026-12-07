@@ -194,36 +194,61 @@ func TestRemoveSiteApply(t *testing.T) {
 }
 
 // TestRemoveSiteTakesSecretHoldersOut: the removed site's resources package leaves the
-// retirement of a secret version with its import, and the deploy package is not named
-// among the files that still import the site.
+// SecretHolders of the migrate command's declaration with its import, and the deploy
+// package is not named among the files that still import the site. Where the declaration
+// still reads from the package elsewhere (its Features), the import stays.
 func TestRemoveSiteTakesSecretHoldersOut(t *testing.T) {
 	t.Parallel()
 
-	a := secretSite(t)
-	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
-		t.Fatalf("promotion: %v", err)
+	tests := []struct {
+		name string
+		// features is the declaration's Features, set after the kiosk site joins; empty
+		// leaves it unset.
+		features   string
+		wantImport bool
+	}{
+		{name: "nothing else reads from the site's package"},
+		{name: "the declaration's Features still reads from the site's package", features: "portalresources.Features()", wantImport: true},
 	}
-	if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{}); err != nil {
-		t.Fatalf("kiosk: %v", err)
-	}
-	ch, err := RemoveSite{Name: "portal"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
-	if err != nil {
-		t.Fatalf("Apply() error = %v", err)
-	}
-	if want := "pkg/deploy/deploy.go: the portal site's resources are out of the retirement of a secret version"; !slices.Contains(ch.Did, want) {
-		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
-	}
-	for _, skipped := range ch.Skipped {
-		if strings.Contains(skipped, "pkg/deploy/deploy.go") {
-			t.Errorf("Skipped names the deploy package: %s", skipped)
-		}
-	}
-	deploy := read(t, a, "pkg/deploy/deploy.go")
-	if strings.Contains(deploy, "portalresources") || !strings.Contains(deploy, "slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), kioskresources.SecretHolders())...)") {
-		t.Errorf("pkg/deploy/deploy.go = %s", deploy)
-	}
-	assertFormatted(t, a, "pkg/deploy/deploy.go")
-	if got := retirementPackages(t, a); len(got) != 3 || slices.Contains(got, "example.com/acme/beacon/apps/portal/pkg/resources") {
-		t.Errorf("the retirement's packages = %q, want the two sites' left and the shared one", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := secretSite(t)
+			if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+				t.Fatalf("promotion: %v", err)
+			}
+			if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{}); err != nil {
+				t.Fatalf("kiosk: %v", err)
+			}
+			if tt.features != "" {
+				rewriteOnce(t, a, "pkg/deploy/deploy.go", "\t\tSecretHolders: ", "\t\tFeatures:      "+tt.features+",\n\t\tSecretHolders: ")
+			}
+			ch, err := RemoveSite{Name: "portal"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			if want := "pkg/deploy/deploy.go: the portal site's resources are out of the retirement of a secret version"; !slices.Contains(ch.Did, want) {
+				t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+			}
+			deploy := read(t, a, "pkg/deploy/deploy.go")
+			if want := "\t\tSecretHolders: slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders(), kioskresources.SecretHolders()),\n"; !strings.Contains(deploy, want) {
+				t.Errorf("pkg/deploy/deploy.go lacks %q:\n%s", want, deploy)
+			}
+			if got := strings.Contains(deploy, "\tportalresources \"example.com/acme/beacon/apps/portal/pkg/resources\"\n"); got != tt.wantImport {
+				t.Errorf("pkg/deploy/deploy.go imports the portal site's resources: %t, want %t:\n%s", got, tt.wantImport, deploy)
+			}
+			assertFormatted(t, a, "pkg/deploy/deploy.go")
+			if !tt.wantImport {
+				for _, skipped := range ch.Skipped {
+					if strings.Contains(skipped, "pkg/deploy/deploy.go") {
+						t.Errorf("Skipped names the deploy package: %s", skipped)
+					}
+				}
+			}
+			if got := retirementPackages(t, a); len(got) != 3 || slices.Contains(got, "example.com/acme/beacon/apps/portal/pkg/resources") {
+				t.Errorf("the retirement's packages = %q, want the two sites' left and the shared one", got)
+			}
+		})
 	}
 }

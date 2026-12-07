@@ -222,7 +222,7 @@ func TestRenderAuth(t *testing.T) {
 		".envrc.template":              "# export APP_MEMBERS_ADMINISTRATOR=",
 		"pkg/auth/members/foothold.go": "const AdministratorVariable = \"APP_MEMBERS_ADMINISTRATOR\"",
 		"pkg/auth/members/roles.json":  "{\n  \"auth\": \"members\",\n  \"roles\": {",
-		"pkg/deploy/deploy.go":         "email: data.MembersAdministrator(), invite: data.Members().InviteAdministrator, reinvite: data.Members().ReinviteAdministrator",
+		"pkg/deploy/deploy.go":         "Email: data.MembersAdministrator(), Invite: data.Members().InviteAdministrator, Reinvite: data.Members().ReinviteAdministrator",
 	} {
 		data, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil {
@@ -523,12 +523,12 @@ func TestRenderName(t *testing.T) {
 		},
 	}
 	// The web app manifest names the installed application in display form, the
-	// portal's with its suffix; so does the name the frame draws, given to it in the
-	// application configuration.
+	// portal's with its suffix; so does the name the frame draws, which the application
+	// configuration reads from the brand file impulse brand writes (brand.ts).
 	consoleManifest := []string{`"name": "Beacon"`, `"short_name": "Beacon"`}
 	portalManifest := []string{`"name": "Beacon Portal"`, `"short_name": "Beacon Portal"`}
-	consoleFrame := []string{"name: 'Beacon',"}
-	portalFrame := []string{"name: 'Beacon Portal',"}
+	consoleFrame := []string{"export const brandName = 'Beacon';\n"}
+	portalFrame := []string{"export const brandName = 'Beacon Portal';\n"}
 	// The auth packages' Application constant is the name the mail an auth sends says:
 	// the name of the browser application its people sign in to, the portal's for the
 	// portal's auth.
@@ -543,7 +543,7 @@ func TestRenderName(t *testing.T) {
 	oneWorkspace := map[string][]string{
 		"web/package.json":                        {`"name": "beacon-web"`},
 		"web/console/public/manifest.webmanifest": consoleManifest,
-		"web/console/src/app/app.config.ts":       consoleFrame,
+		"web/console/src/app/brand.ts":            consoleFrame,
 		"web/console/brand.json":                  consoleBrand,
 		"pkg/brand/brand.go":                      {consoleServerBrand},
 		"pkg/auth/staff/staff.go":                 authApplication,
@@ -559,8 +559,8 @@ func TestRenderName(t *testing.T) {
 			"web/package.json":                        {`"name": "beacon-web"`},
 			"web/console/public/manifest.webmanifest": consoleManifest,
 			"web/portal/public/manifest.webmanifest":  portalManifest,
-			"web/console/src/app/app.config.ts":       consoleFrame,
-			"web/portal/src/app/app.config.ts":        portalFrame,
+			"web/console/src/app/brand.ts":            consoleFrame,
+			"web/portal/src/app/brand.ts":             portalFrame,
 			"web/console/brand.json":                  consoleBrand,
 			"web/portal/brand.json":                   portalBrand,
 			"pkg/brand/brand.go":                      {consoleServerBrand, portalServerBrand},
@@ -574,10 +574,10 @@ func TestRenderName(t *testing.T) {
 			"apps/portal/web/brand.json":                   portalBrand,
 			"apps/console/web/package.json":                {`"name": "beacon-console-web"`},
 			"apps/console/web/public/manifest.webmanifest": consoleManifest,
-			"apps/console/web/src/app/app.config.ts":       consoleFrame,
+			"apps/console/web/src/app/brand.ts":            consoleFrame,
 			"apps/portal/web/package.json":                 {`"name": "beacon-portal-web"`},
 			"apps/portal/web/public/manifest.webmanifest":  portalManifest,
-			"apps/portal/web/src/app/app.config.ts":        portalFrame,
+			"apps/portal/web/src/app/brand.ts":             portalFrame,
 		}},
 	}
 	for _, tt := range tests {

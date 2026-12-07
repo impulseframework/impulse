@@ -12,6 +12,7 @@ import (
 	"github.com/ettle/strcase"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/htmledit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 	"github.com/impulseframework/impulse/internal/words"
@@ -477,22 +478,16 @@ func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) (bool, 
 	}
 	opening := menuFunctionRE.FindStringIndex(text)
 	if opening == nil {
-		ch.skipf("%s does not declare the menus as the skeleton's menu file does (export function appMenus(): Menu[]), so the tenant menus were not written: put %s, as the reference's menu file does", rel, tn.tenantMenusNamed())
-
-		return false, nil
+		return false, tn.handMenus(rel, auth, ch)
 	}
 	body := text[opening[1]:]
 	first, closing, ok := menuArray(body)
 	if !ok {
-		ch.skipf("%s: appMenus returns no array literal, so the tenant menus were not written: put %s, as the reference's menu file does", rel, tn.tenantMenusNamed())
-
-		return false, nil
+		return false, tn.handMenus(rel, auth, ch)
 	}
 	globalEnd, indent, ok := spreadStatement(body, first, closing, forAuth(referenceGlobalSide, auth))
 	if !ok {
-		ch.skipf("%s spreads no identityMenuPages(apiDescriptor, resourceMeta, { auth: '%s', scope: 'global' }) among a menu's entries for the tenant's side to follow, so the tenant menus were not written: put %s, as the reference's menu file does", rel, names.Pascal(auth), tn.tenantMenusNamed())
-
-		return false, nil
+		return false, tn.handMenus(rel, auth, ch)
 	}
 	ref, err := tn.referenceMenus(indent)
 	if err != nil {
@@ -515,6 +510,63 @@ func (tn Tenancy) editMenus(a *app.App, source, auth string, ch *Change) (bool, 
 	ch.didf("%s: the tenant menus, as the reference's: %s (All %s, in the place outside every %s) and %s (Sign-in settings) ahead of the others, and the %s's side of the auth's people in the System menu, after the whole application's, each showing in its place only; Feature flags, whose address has no %s in it, is a page of the place outside every one", rel, tn.many(), tn.manyLower(), tn.oneLower(), tn.one(), tn.oneLower(), tn.oneLower())
 
 	return true, nil
+}
+
+// handMenus hands the tenant menus to the agent where the menu file is not laid out as the
+// skeleton's: the three blocks the edit would have written, at the indentation the base
+// skeleton's own menu file gives.
+func (tn Tenancy) handMenus(rel, auth string, ch *Change) error {
+	indent, err := baseMenuIndent()
+	if err != nil {
+		return err
+	}
+	ref, err := tn.referenceMenus(indent)
+	if err != nil {
+		return err
+	}
+	inWords := func(menus string) string {
+		return tn.inRecordWords(appMenusFile, forAuth(menus, auth))
+	}
+	text := "First in the array:\n" + strings.Trim(inWords(ref.ahead), "\n") +
+		"\n\nAfter the whole application's side:\n" + strings.Trim(inWords(ref.side), "\n") +
+		"\n\nImports:\n" + strings.Join(trimmedLines(importStatement.FindAllString(inWords(ref.text), -1)), "\n")
+	ch.handf(rel, text, "put the tenant menus into the array `appMenus()` returns, as the reference's menu file does: %s. The first block below goes first in the array; the second goes directly after the spread of `identityMenuPages(apiDescriptor, resourceMeta, { auth: '%s', scope: 'global' })` among the System menu's entries; the third is the import statements they need: add a name to the statement the file already has for the same module, and a statement it lacks after its last import.", tn.tenantMenusNamed(), names.Pascal(auth))
+
+	return nil
+}
+
+// trimmedLines is each statement without the line endings it ends with.
+func trimmedLines(statements []string) []string {
+	trimmed := make([]string, 0, len(statements))
+	for _, statement := range statements {
+		trimmed = append(trimmed, strings.TrimRight(statement, "\n"))
+	}
+
+	return trimmed
+}
+
+// baseMenuIndent is the indentation of the line that spreads the whole application's side
+// of the auth's pages in the base skeleton's own menu file.
+func baseMenuIndent() (string, error) {
+	text, err := referenceText(skeleton.Base, appMenusFile)
+	if err != nil {
+		return "", err
+	}
+	opening := menuFunctionRE.FindStringIndex(text)
+	if opening == nil {
+		return "", errors.Newf("the %s skeleton's %s declares no menus", skeleton.Base, appMenusFile)
+	}
+	body := text[opening[1]:]
+	first, closing, ok := menuArray(body)
+	if !ok {
+		return "", errors.Newf("the %s skeleton's %s returns no array", skeleton.Base, appMenusFile)
+	}
+	_, indent, ok := spreadStatement(body, first, closing, referenceGlobalSide)
+	if !ok {
+		return "", errors.Newf("the %s skeleton's %s spreads no side of the %s auth's pages", skeleton.Base, appMenusFile, skeleton.PlaceholderAuth)
+	}
+
+	return indent, nil
 }
 
 // tenantMenusNamed names the tenant menus the menu file takes and where each goes, for a
@@ -583,9 +635,13 @@ func spreadStatement(text string, first, closing int, call string) (end int, ind
 // appMenusSpecFile is the menu file's test, beside it under a project's source root.
 const appMenusSpecFile = "app/app.menus.spec.ts"
 
-// unplacedTestOpening is the first line of the menu file's test of a page the routes carry
-// and no menu places, which the base skeleton's spec and the reference's both hold.
-const unplacedTestOpening = "  it('names a page the routes carry and no menu places', () => {\n"
+// unplacedTestName names the menu file's test of a page the routes carry and no menu
+// places, and unplacedTestOpening is its first line, which the base skeleton's spec and
+// the reference's both hold.
+const (
+	unplacedTestName    = "names a page the routes carry and no menu places"
+	unplacedTestOpening = "  it('" + unplacedTestName + "', () => {\n"
+)
 
 // unplacedTestRE reads that test: from its first line through the first line after it
 // that closes a test of the spec's describe.
@@ -597,7 +653,7 @@ var unplacedTestRE = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(unplacedTestO
 func unplacedTest(reference string) (string, error) {
 	test := unplacedTestRE.FindString(reference)
 	if test == "" {
-		return "", errors.Newf("the reference's %s has no test named %q", appMenusSpecFile, "names a page the routes carry and no menu places")
+		return "", errors.Newf("the reference's %s has no test named %q", appMenusSpecFile, unplacedTestName)
 	}
 
 	return test, nil
@@ -620,6 +676,16 @@ func withoutUnplacedTest(text string) (edited string, held bool) {
 	return text[:start] + text[at[1]:], true
 }
 
+// handUnplacedTest hands the taking out of the menu file's test of a page the routes carry
+// and no menu places where the spec holds its name and withoutUnplacedTest found no test
+// laid out as the skeleton writes it. A spec that does not name it is left without a word.
+func handUnplacedTest(rel, text string, ch *Change) {
+	if !strings.Contains(text, unplacedTestName) {
+		return
+	}
+	ch.handf(rel, "", "its test named '%s' is not laid out as the skeleton writes it, so it was left: take it out, since the routes carry no such page now.", unplacedTestName)
+}
+
 // editMenusSpec writes the menu file's test of a page the routes carry and no menu places
 // again as the reference's, in the record's words, once the tenant menus are written. The
 // base skeleton's test takes the System menu away and lists the pages left, and with the
@@ -637,10 +703,6 @@ func (tn Tenancy) editMenusSpec(a *app.App, source string, ch *Change) error {
 		return err
 	}
 	text := string(data)
-	held := unplacedTestRE.FindStringIndex(text)
-	if held == nil {
-		return nil
-	}
 	reference, err := referenceText(tenancyAdminCandidate, appMenusSpecFile)
 	if err != nil {
 		return err
@@ -650,6 +712,14 @@ func (tn Tenancy) editMenusSpec(a *app.App, source string, ch *Change) error {
 		return err
 	}
 	test = tn.inRecordWords(appMenusSpecFile, test)
+	held := unplacedTestRE.FindStringIndex(text)
+	if held == nil {
+		if strings.Contains(text, unplacedTestName) {
+			ch.handf(rel, test, "its test named '%s' is not laid out as the skeleton writes it, so it was left as it is: make it this one, which takes the %s menu away and expects All %s.", unplacedTestName, tn.many(), tn.manyLower())
+		}
+
+		return nil
+	}
 	if text[held[0]:held[1]] == test {
 		return nil
 	}
@@ -878,9 +948,10 @@ func importOf(imported []string, module string) string {
 }
 
 // The frame's configuration as an untenanted skeleton renders it: one place, so no
-// outside, and the sentence saying so.
+// outside, and the sentence saying so. The name is the brand file's (brandName) or a
+// quoted string, and is written back as it was read.
 var (
-	frameOneLineRE  = regexp.MustCompile(`provideFrame\(\{ name: '([^']*)', home: '([^']*)', menus: (\w+) \}\)`)
+	frameOneLineRE  = regexp.MustCompile(`provideFrame\(\{ name: ('[^']*'|\w+), home: '([^']*)', menus: (\w+) \}\)`)
 	frameMenusKeyRE = regexp.MustCompile(`(?m)^(\s*)menus: \w+,?\n`)
 )
 
@@ -913,14 +984,17 @@ func (tn Tenancy) editFrameConfig(a *app.App, source string, ch *Change) error {
 	if !strings.Contains(text, "provideFrame(") || strings.Contains(text, "outside:") {
 		return nil
 	}
-	edited := frameOneLineRE.ReplaceAllString(text, "provideFrame({\n      name: '${1}',\n      home: '${2}',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: ${3},\n    })")
+	edited := frameOneLineRE.ReplaceAllString(text, "provideFrame({\n      name: ${1},\n      home: '${2}',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: ${3},\n    })")
 	if edited == text {
 		edited = frameMenusKeyRE.ReplaceAllString(text, "${1}outside: { label: 'Configuration', icon: 'settings' },\n$0")
 	}
 	if edited == text {
-		ch.skipf("%s: provideFrame names no menus key to put the place outside every %s beside, so it was not named; add outside: { label: 'Configuration', icon: 'settings' } to it", rel, tn.oneLower())
+		ch.handf(rel, "", "provideFrame names no menus key to put the place outside every %s beside, so it was not named; add outside: { label: 'Configuration', icon: 'settings' } to it", tn.oneLower())
 
 		return nil
+	}
+	if !strings.Contains(edited, untenantedSentence) {
+		ch.handf(rel, tenantedSentence, "the comment over `provideFrame(...)` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, so there is one place and no switcher, say what holds now. The skeleton's words for its ending:")
 	}
 	edited = strings.Replace(edited, untenantedSentence, tenantedSentence, 1)
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
@@ -989,12 +1063,8 @@ func (tn Tenancy) editRoutes(a *app.App, source, auth string, ch *Change) error 
 // loginPageFile is the application's sign-in page, where the skeletons render it.
 const loginPageFile = "app/components/login/login.component.html"
 
-// The library's sign-in component on a sign-in page, and the page it is handed as where a
-// sign-in lands.
-var (
-	loginMethodsRE = regexp.MustCompile(`<impulse-login-methods\b[^>]*>`)
-	loginHomeRE    = regexp.MustCompile(`\s\[?home\]?="([^"]*)"`)
-)
+// loginMethodsTag is the library's sign-in component on a sign-in page.
+const loginMethodsTag = "impulse-login-methods"
 
 // rootLanding is what a sign-in page is told to do where add tenancy leaves it as it is.
 const rootLanding = `have a sign-in arrive at the root (home="/" on impulse-login-methods), where the home guard sends the person to the place they last worked in`
@@ -1004,7 +1074,7 @@ const rootLanding = `have a sign-in arrive at the root (home="/" on impulse-logi
 // tenants the dashboard at the root is a page of the place outside every tenant, so
 // everyone who holds something there would land on it, wherever they last worked; at the
 // root the home guard the routes put there sends each person to the place they last
-// worked in. The component is written as the reference's page has it. A page that
+// worked in. The component's landing is set to the root, as the reference's page has it. A page that
 // arrives at the root already is left without a word; one that names another landing, or
 // draws no sign-in component, is left and told what to change.
 func (tn Tenancy) editSignIn(a *app.App, source string, ch *Change) error {
@@ -1020,27 +1090,24 @@ func (tn Tenancy) editSignIn(a *app.App, source string, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	reference, err := signInComponent(TenancyReferenceCandidate)
-	if err != nil {
-		return err
-	}
-	text := string(data)
-	component := loginMethodsRE.FindString(text)
-	if component == "" {
+	doc := htmledit.Parse(data)
+	component := loginMethods(doc)
+	if component == nil {
 		ch.skipf("%s draws no impulse-login-methods, so it was left as it is: %s", rel, rootLanding)
 
 		return nil
 	}
-	home := loginHomeRE.FindStringSubmatch(component)
-	if len(home) < 2 || home[1] == "/" {
+	i := slices.IndexFunc(component.Attrs, func(attr htmledit.Attr) bool { return attr.Name == "home" || attr.Name == "[home]" })
+	if i < 0 || component.Attrs[i].Value == "/" {
 		return nil
 	}
-	if component != rendered {
-		ch.skipf("%s hands the sign-in component another landing than the skeleton rendered (%s), so it was left as it is: %s", rel, strings.TrimSpace(home[0]), rootLanding)
+	home := &component.Attrs[i]
+	if component.Raw() != rendered {
+		ch.skipf("%s hands the sign-in component another landing than the skeleton rendered (%s), so it was left as it is: %s", rel, home.Name+`="`+home.Value+`"`, rootLanding)
 
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(strings.Replace(text, component, reference, 1)), mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), doc.Apply(htmledit.SetAttr(component, home, "/")), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: a sign-in arrives at the root (home=\"/\"), where the home guard sends the person to the place they last worked in; the dashboard it named is now a page of the place outside every %s", rel, tn.oneLower())
@@ -1054,10 +1121,21 @@ func signInComponent(candidate string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	component := loginMethodsRE.FindString(page)
-	if component == "" {
+	component := loginMethods(htmledit.Parse([]byte(page)))
+	if component == nil {
 		return "", errors.Newf("the %s skeleton's sign-in page (%s) draws no impulse-login-methods", candidate, loginPageFile)
 	}
 
-	return component, nil
+	return component.Raw(), nil
+}
+
+// loginMethods is a page's first impulse-login-methods start tag, nil where it draws none.
+func loginMethods(doc *htmledit.Doc) *htmledit.Token {
+	for _, t := range doc.Tokens() {
+		if (t.Kind == htmledit.Start || t.Kind == htmledit.SelfClosing) && t.Name == loginMethodsTag {
+			return t
+		}
+	}
+
+	return nil
 }

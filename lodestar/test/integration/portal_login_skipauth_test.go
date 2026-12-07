@@ -4,11 +4,10 @@ package integration
 
 import (
 	"context"
-	"net/http"
-	"net/url"
-	"os"
-	"strings"
-	"sync"
+
+	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
+	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
 )
 
 // simulatedDirectory reports whether this build simulates the directory: it does.
@@ -18,9 +17,9 @@ func simulatedDirectory() bool { return true }
 // library's skipAuth build tag the directory is simulated: the login route sends the
 // browser straight to the callback, and the callback takes the username and the person's
 // groups from the environment on every login (APP_<REGISTRATION>_USERNAME and _ROLES for
-// the registration, else APP_USERNAME and APP_ROLES), so one test process signs in as
-// many people as it likes, one at a time.
-var simulatedLogin sync.Mutex
+// the registration, else APP_USERNAME and APP_ROLES), which the library's round trip sets
+// (sessiontest.Browser.DirectoryRoundTrip), so one test process signs in as many people as
+// it likes, one at a time.
 
 // loginPortal signs the browser in as user through the simulated directory, in the named
 // role groups, and returns the callback's status and where it sent the browser: the page
@@ -30,16 +29,12 @@ var simulatedLogin sync.Mutex
 func (b *browser) loginPortal(ctx context.Context, user string, roles ...string) (status int, location string) {
 	b.t.Helper()
 
-	simulatedLogin.Lock()
-	defer simulatedLogin.Unlock()
-	if err := os.Setenv("APP_USERNAME", user); err != nil {
-		b.t.Fatal(err)
-	}
-	if err := os.Setenv("APP_ROLES", strings.Join(roles, ",")); err != nil {
-		b.t.Fatal(err)
+	groups := make([]accesstypes.Role, len(roles))
+	for i, role := range roles {
+		groups[i] = accesstypes.Role(role)
 	}
 
-	return b.loginThrough(ctx, "/user/directory/login", portalPage)
+	return b.DirectoryRoundTrip(ctx, members.DirectoryRegistration, user, portalPage, groups...)
 }
 
 // loginConsoleGoogle signs the browser in on the console as user through the fleet's
@@ -52,25 +47,5 @@ func (b *browser) loginPortal(ctx context.Context, user string, roles ...string)
 func (b *browser) loginConsoleGoogle(ctx context.Context, user string) (status int, location string) {
 	b.t.Helper()
 
-	simulatedLogin.Lock()
-	defer simulatedLogin.Unlock()
-	if err := os.Setenv("APP_GOOGLE_USERNAME", user); err != nil {
-		b.t.Fatal(err)
-	}
-
-	return b.loginThrough(ctx, "/user/google/login", consolePage)
-}
-
-// loginThrough follows a redirect sign-in: the login route sends the browser to the
-// directory (here straight to the callback), and the callback starts the session and
-// sends the browser on to the page the login named.
-func (b *browser) loginThrough(ctx context.Context, loginPath, page string) (status int, location string) {
-	b.t.Helper()
-
-	status, location = b.redirect(ctx, b.prefix+loginPath+"?returnUrl="+url.QueryEscape(page))
-	if status != http.StatusFound {
-		b.t.Fatalf("GET %s%s: status %d, want %d to the directory", b.prefix, loginPath, status, http.StatusFound)
-	}
-
-	return b.redirect(ctx, location)
+	return b.DirectoryRoundTrip(ctx, crew.GoogleRegistration, user, consolePage)
 }

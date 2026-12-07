@@ -31,14 +31,16 @@ type Agent struct {
 const DefaultCommand = "claude"
 
 // The tool sets, in Claude Code's own syntax. Non-interactive runs deny everything else,
-// so git and the package managers the application does not use are out by omission.
+// so git beyond the commands that commit the agent's work, and the package managers the
+// application does not use, are out by omission.
 var (
-	// EditingTools are the tools the handoff's rules need: reading, editing, and the
-	// build commands.
+	// EditingTools are the tools the handoff's rules need: reading, editing, the build
+	// commands, and the git commands the agent commits its own work with.
 	EditingTools = []string{
 		"Read", "Edit", "Write", "MultiEdit", "Glob", "Grep",
 		"Bash(go:*)", "Bash(gofmt:*)", "Bash(impulse:*)", "Bash(golangci-lint-v2:*)",
 		"Bash(bun:*)", "Bash(bunx:*)", "Bash(npm:*)", "Bash(npx:*)",
+		"Bash(git status:*)", "Bash(git diff:*)", "Bash(git add:*)", "Bash(git commit:*)",
 	}
 	// ReadOnlyTools read the tree and nothing else: for an agent asked for an answer and
 	// no edit.

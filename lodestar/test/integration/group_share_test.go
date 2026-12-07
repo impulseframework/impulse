@@ -28,6 +28,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 )
 
@@ -116,7 +117,7 @@ func (w *groupShareWorld) groupKeeperAt(t *testing.T, username accesstypes.User,
 		t.Fatalf("access.UserManager.AddUserRoles(%s, %s) error = %v", username, keeps, err)
 	}
 	scope := accesstypes.DomainScope(accesstypes.Domain(sector))
-	if d := decisionFor(w.ctx, t, w.engine.ForUser(person), scope, accesstypes.Execute, "DeleteCrewSectorGroup", time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(w.ctx, t, w.engine.ForUser(person), scope, accesstypes.Execute, "DeleteCrewSectorGroup", time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Execute on DeleteCrewSectorGroup for %s = %s, want granted", username, d)
 	}
 
@@ -295,12 +296,12 @@ func (w *groupShareWorld) passClerk(t *testing.T, username accesstypes.User) {
 	scope := accesstypes.DomainScope(anvil)
 	// The rows are written in one call, so once one of them counts they have all been read.
 	for _, column := range []accesstypes.Resource{"HangarPasses.hangarId", "HangarPasses.levelId", "HangarPasses.expiresAt"} {
-		if d := decisionFor(w.ctx, t, checker, scope, accesstypes.Update, column, time.Now().Add(15*time.Second)); !d.IsGranted() {
+		if d := accesstest.Decision(w.ctx, t, checker, scope, accesstypes.Update, column, time.Now().Add(15*time.Second)); !d.IsGranted() {
 			t.Fatalf("Update on %s for %s, who holds %s = %s, want granted before the cases run", column, username, clerk, d)
 		}
 	}
 	for _, column := range []accesstypes.Resource{"HangarPasses.userId", "HangarPasses.squadronId", "HangarPasses.groupId"} {
-		if d := decisionFor(w.ctx, t, checker, scope, accesstypes.Update, column, time.Now()); d.IsGranted() {
+		if d := accesstest.Decision(w.ctx, t, checker, scope, accesstypes.Update, column, time.Now()); d.IsGranted() {
 			t.Errorf("Update on %s for %s, whose role %s was handed it = %s, want it denied: the column is immutable, and the engine skips a grant the collection does not offer", column, username, clerk, d)
 		}
 	}

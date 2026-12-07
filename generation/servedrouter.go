@@ -152,9 +152,10 @@ type servedMethod struct {
 	Accessor string
 	// LoginPath is where the method's login is mounted: what the page is told.
 	LoginPath string
-	// Handlers are the method's handlers on the session surface, in order:
-	// <Accessor>Login, and for a redirect method <Accessor>Callback, and for Entra
-	// <Accessor>FrontChannelLogout.
+	// Handlers are the password method's handlers on the session surface, in order:
+	// <Accessor>Login, <Accessor>Change, <Accessor>Remove and <Accessor>Strength. A
+	// redirect method has none there: the router reads its handlers from the surface by
+	// the registration's name (SignInHandlers).
 	Handlers []string
 	// Description says what the handlers are, for the surface's doc comment.
 	Description string
@@ -776,6 +777,26 @@ func (o *servedOutlet) OptionalMethods() []servedMethod {
 	return optional
 }
 
+// SignIns are the outlet's redirect sign-ins with their routes, in the order the
+// outlet declares its methods: the registrations the router reads handlers for from the
+// surface by name (SignInHandlers).
+func (o *servedOutlet) SignIns() []servedSignIn {
+	var signIns []servedSignIn
+	for _, route := range o.Routes {
+		if route.Registration == "" {
+			continue
+		}
+		if n := len(signIns); n > 0 && signIns[n-1].Name == route.Registration {
+			signIns[n-1].Routes = append(signIns[n-1].Routes, route)
+
+			continue
+		}
+		signIns = append(signIns, servedSignIn{Name: route.Registration, Routes: []servedRoute{route}})
+	}
+
+	return signIns
+}
+
 // MountedPrefixes lists the prefixes beneath the outlet, for the helper that keeps their
 // word.
 func (o *servedOutlet) MountedPrefixes() []string {
@@ -927,6 +948,31 @@ type servedRoute struct {
 	XSRF      bool
 	Validated bool
 	Optional  bool
+	// Registration is the redirect sign-in the route belongs to, whose handlers the
+	// router reads from the surface by the registration's name (SignInHandlers), and
+	// Field the one of them the route serves (Login, Callback, FrontChannelLogout).
+	// Both are empty for every other route, which the surface serves under Handler.
+	Registration string
+	Field        string
+}
+
+// Mount is the expression the router mounts the route with, read from the surface at
+// receiver: a field of the redirect sign-in's handlers read by its registration's name,
+// or the call of the surface's handler.
+func (r *servedRoute) Mount(receiver string) string {
+	if r.Registration != "" {
+		return fmt.Sprintf("%s.SignInHandlers(%q).%s", receiver, r.Registration, r.Field)
+	}
+
+	return receiver + "." + r.Handler + "()"
+}
+
+// servedSignIn is a redirect sign-in of a session outlet as the generated test's stub
+// answers it: the registration's name, under which the surface's SignInHandlers
+// answers its handlers, and the routes they serve.
+type servedSignIn struct {
+	Name   string
+	Routes []servedRoute
 }
 
 // servedWebApp is one browser application the router serves.
@@ -1303,35 +1349,34 @@ func servedSessionOf(so *servedOutlet, o *routerOutlet) {
 	so.AuthLabel += " (" + strings.Join(kinds, ", ") + ")"
 }
 
-// servedRedirectMethodOf fills a redirect method of a session outlet: its login path,
-// its handlers and their description, and answers the routes it adds to the outlet's open
-// routes, its login and callback under the registration's name and a Microsoft method's
-// front-channel logout. A Google, Microsoft, identity-provider or persona method is one
-// the Auth registers only where the deployment configures it (its client ID set, or the
-// persona provider's issuer): its routes are listed among the open routes, for the chain
-// comment, the stub and the generated test, and the router mounts them from the method's
-// own list where the surface has the method. A WorkOS method's are mounted always.
+// servedRedirectMethodOf fills a redirect method of a session outlet: its login path, and
+// answers the routes it adds to the outlet's open routes, its login and callback under
+// the registration's name and a Microsoft method's front-channel logout, each read from
+// the surface by the registration's name (SignInHandlers) and recorded by the stub under
+// <Accessor>Login, <Accessor>Callback and <Accessor>FrontChannelLogout. A Google,
+// Microsoft, identity-provider or persona method is one the Auth registers only where
+// the deployment configures it (its client ID set, or the persona provider's issuer):
+// its routes are listed among the open routes, for the chain comment, the stub and the
+// generated test, and the router mounts them from the method's own list where the
+// surface has the method. A WorkOS method's are mounted always.
 func servedRedirectMethodOf(sm *servedMethod, m *AuthMethod, prefix string, route func(method, suffix, handler string, xsrf bool) servedRoute) []servedRoute {
 	base := "/user/" + m.name
 	sm.LoginPath = prefix + base + "/login"
-	sm.Handlers = []string{sm.Accessor + "Login", sm.Accessor + "Callback"}
-	routes := []servedRoute{
-		route(http.MethodGet, base+"/login", sm.Accessor+"Login", false),
-		route(http.MethodGet, base+"/callback", sm.Accessor+"Callback", false),
-	}
-	switch m.kind {
-	case methodWorkOS:
-		sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method)", m.name, m.kind)
+	signIn := func(method, suffix, field string) servedRoute {
+		r := route(method, base+suffix, sm.Accessor+field, false)
+		r.Registration, r.Field = m.name, field
 
+		return r
+	}
+	routes := []servedRoute{
+		signIn(http.MethodGet, "/login", "Login"),
+		signIn(http.MethodGet, "/callback", "Callback"),
+	}
+	if m.kind == methodWorkOS {
 		return routes
-	case methodPersona:
-		sm.Description = fmt.Sprintf("The %s registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere", m.name)
-	case methodAzure:
-		sm.Handlers = append(sm.Handlers, sm.Accessor+"FrontChannelLogout")
-		sm.Description = fmt.Sprintf("The %s registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name)
-		routes = append(routes, route(http.MethodGet, base+"/logout", sm.Accessor+"FrontChannelLogout", false))
-	default:
-		sm.Description = fmt.Sprintf("The %s registration's login and callback (%s.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty", m.name, m.kind)
+	}
+	if m.kind == methodAzure {
+		routes = append(routes, signIn(http.MethodGet, "/logout", "FrontChannelLogout"))
 	}
 	for i := range routes {
 		routes[i].Optional = true
@@ -1687,6 +1732,7 @@ import (
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -1853,10 +1899,18 @@ type {{ .SessionInterface }} interface {
 	{{ .Name }}() http.HandlerFunc
 {{- end }}
 {{- range .Methods }}
+{{- if .Handlers }}
 	// {{ .Description }}.
 {{- range .Handlers }}
 	{{ . }}() http.HandlerFunc
 {{- end }}
+{{- end }}
+{{- end }}
+{{- if .SignIns }}
+	// SignInHandlers answers the login, callback and front-channel logout of the
+	// redirect sign-in registered under name (session.Auth.SignInHandlers): nil handlers
+	// where the Auth registered none under it.
+	SignInHandlers(name string) signin.Handlers
 {{- end }}
 }
 {{- end }}
@@ -2055,10 +2109,10 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		methods := make([]session.AdvertisedMethod, 0, {{ len $outlet.Methods }})
 {{- range $outlet.Methods }}
 {{- if .Optional }}
-		if login := {{ $outlet.Receiver }}.{{ .Accessor }}Login(); login != nil {
+		if login := {{ $outlet.Receiver }}.SignInHandlers("{{ .Name }}").Login; login != nil {
 {{- range $i, $route := .Routes }}
 {{- if $i }}
-			bounded.{{ Pascal $route.Method }}("{{ $route.Path }}", {{ $outlet.Receiver }}.{{ $route.Handler }}())
+			bounded.{{ Pascal $route.Method }}("{{ $route.Path }}", {{ $route.Mount $outlet.Receiver }})
 {{- else }}
 			bounded.{{ Pascal $route.Method }}("{{ $route.Path }}", login)
 {{- end }}
@@ -2117,7 +2171,7 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 {{- end }}
 		}))
 {{- else if and (not .Validated) (not .Optional) }}
-		{{ if .XSRF }}guarded{{ else }}bounded{{ end }}.{{ Pascal .Method }}("{{ .Path }}", {{ $outlet.Receiver }}.{{ .Handler }}())
+		{{ if .XSRF }}guarded{{ else }}bounded{{ end }}.{{ Pascal .Method }}("{{ .Path }}", {{ .Mount $outlet.Receiver }})
 {{- end }}
 {{- end }}
 
@@ -2320,6 +2374,7 @@ import (
 {{- end }}
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -3316,12 +3371,30 @@ type {{ .StubType }} struct {
 func (s *{{ $stub }}) Methods(*session.MethodList) http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "Methods")
 }
-{{ else }}
+{{ else if not .Registration }}
 func (s *{{ $stub }}) {{ .Handler }}() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "{{ .Handler }}")
 }
 {{ end }}
 {{- end }}
+{{- if .SignIns }}
+// SignInHandlers answers each redirect sign-in of the outlet with handlers that record
+// under the route's handler name, and nil handlers for any other name.
+func (s *{{ $stub }}) SignInHandlers(name string) signin.Handlers {
+	switch name {
+{{- range .SignIns }}
+	case "{{ .Name }}":
+		return signin.Handlers{
+{{- range .Routes }}
+			{{ .Field }}: s.rec.RecordHandlerCall(s.prefix + "{{ .Handler }}"),
+{{- end }}
+		}
+{{- end }}
+	}
+
+	return signin.Handlers{}
+}
+{{ end }}
 {{- range .ExtraHandlers }}
 func (s *{{ $stub }}) {{ . }}() http.HandlerFunc {
 	return s.rec.RecordHandlerCall(s.prefix + "{{ . }}")

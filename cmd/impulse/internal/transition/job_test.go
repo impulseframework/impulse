@@ -424,7 +424,7 @@ func TestJobApplyAfterFiles(t *testing.T) {
 	if !strings.Contains(root, "\troot.AddCommand(\n\t\tcleanupfiles.Command(data),\n\t\tprunereports.Command(data),\n\t)\n") {
 		t.Errorf("the root after the cleanup and a job:\n%s", root)
 	}
-	for rel, once := range map[string]string{"app/app.go": "rpcClient   *rpc.Client", "pkg/rpc/rpc.go": "func (c *Client) Jobs() jobs.Starter", "test/authz/harness_test.go": "func (c *testConfigurer) Jobs() jobs.Starter"} {
+	for rel, once := range map[string]string{"app/app.go": "rpcClient *rpc.Client", "pkg/rpc/rpc.go": "func (c *Client) Jobs() jobs.Starter", "test/authz/harness_test.go": "func (c *testConfigurer) Jobs() jobs.Starter"} {
 		if text := read(t, a, rel); strings.Count(text, once) != 1 {
 			t.Errorf("%s has %d of %q, want one:\n%s", rel, strings.Count(text, once), once, text)
 		}
@@ -463,6 +463,13 @@ func TestJobCommandAndMeaning(t *testing.T) {
 func TestAdmitInAllowList(t *testing.T) {
 	t.Parallel()
 
+	// settings opens the lint configuration's linter settings, and rule a depguard rule in
+	// them.
+	const (
+		settings = "linters:\n  settings:\n"
+		rule     = settings + "    depguard:\n      rules:\n        main:\n"
+	)
+
 	tests := []struct {
 		name      string
 		text      string
@@ -471,13 +478,20 @@ func TestAdmitInAllowList(t *testing.T) {
 	}{
 		{
 			name:      "after the last entry",
-			text:      "    depguard:\n      rules:\n        main:\n          allow:\n            - $gostd\n            - github.com/impulseframework\n    exhaustive:\n",
-			want:      "    depguard:\n      rules:\n        main:\n          allow:\n            - $gostd\n            - github.com/impulseframework\n            - github.com/spf13/cobra\n    exhaustive:\n",
+			text:      settings + "    depguard:\n      rules:\n        main:\n          allow:\n            - $gostd\n            - github.com/impulseframework\n    exhaustive:\n",
+			want:      settings + "    depguard:\n      rules:\n        main:\n          allow:\n            - $gostd\n            - github.com/impulseframework\n            - github.com/spf13/cobra\n    exhaustive:\n",
 			wantAdded: true,
 		},
-		{name: "admitted already", text: "          allow:\n            - github.com/spf13/cobra\n", want: "          allow:\n            - github.com/spf13/cobra\n"},
-		{name: "admitted by a prefix", text: "          allow:\n            - github.com/spf13\n", want: "          allow:\n            - github.com/spf13\n"},
-		{name: "an empty list", text: "          allow:\n    exhaustive:\n", want: "          allow:\n            - github.com/spf13/cobra\n    exhaustive:\n", wantAdded: true},
+		{name: "admitted already", text: rule + "          allow:\n            - github.com/spf13/cobra\n", want: rule + "          allow:\n            - github.com/spf13/cobra\n"},
+		{name: "admitted by a prefix", text: rule + "          allow:\n            - github.com/spf13\n", want: rule + "          allow:\n            - github.com/spf13\n"},
+		{name: "admitted by a quoted entry", text: rule + "          allow:\n            - \"github.com/spf13/cobra\"\n", want: rule + "          allow:\n            - \"github.com/spf13/cobra\"\n"},
+		{name: "an empty list", text: rule + "          allow:\n    exhaustive:\n", want: rule + "          allow:\n            - github.com/spf13/cobra\n    exhaustive:\n", wantAdded: true},
+		{
+			name:      "the first allow of the file is another linter's",
+			text:      settings + "    gomodguard:\n      allow:\n        - golang.org/x/tools\n    depguard:\n      rules:\n        main:\n          allow:\n            - $gostd\n",
+			want:      settings + "    gomodguard:\n      allow:\n        - golang.org/x/tools\n    depguard:\n      rules:\n        main:\n          allow:\n            - $gostd\n            - github.com/spf13/cobra\n",
+			wantAdded: true,
+		},
 		{name: "no list", text: "linters:\n  enable:\n    - depguard\n"},
 	}
 	for _, tt := range tests {

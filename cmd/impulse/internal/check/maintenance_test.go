@@ -82,6 +82,74 @@ func Main() error {
 	return nil
 }
 `
+	// mainServed serves through server.Main, which asks for the maintenance page before
+	// it calls open, where the configuration is built.
+	mainServed = `package main
+
+import (
+	"context"
+
+	"example.com/harbor/pkg/config"
+	"github.com/impulseframework/impulse/resource/maintenance"
+	"github.com/impulseframework/impulse/resource/server"
+)
+
+func main() {
+	server.Main(maintenance.Brands{}, open)
+}
+
+func open(ctx context.Context) (*server.Application, error) {
+	conf, err := config.NewSiteConfiguration(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &server.Application{Addr: conf.Addr(), Close: conf.Close}, nil
+}
+`
+	// mainRun serves through server.Run under another import name, with open a literal.
+	mainRun = `package main
+
+import (
+	"context"
+	"log"
+
+	"example.com/harbor/pkg/config"
+	served "github.com/impulseframework/impulse/resource/server"
+)
+
+func main() {
+	err := served.Run(context.Background(), nil, func(ctx context.Context) (*served.Application, error) {
+		return nil, nil
+	})
+	log.Print(err)
+}
+
+func open(ctx context.Context) (*served.Application, error) {
+	_, err := config.NewSiteConfiguration(ctx)
+
+	return nil, err
+}
+`
+	// mainOpenedFirst builds the configuration in the function that hands open to
+	// server.Run, before the library asks for the maintenance page.
+	mainOpenedFirst = `package main
+
+import (
+	"context"
+
+	"example.com/harbor/pkg/config"
+	"github.com/impulseframework/impulse/resource/server"
+)
+
+func main() {
+	ctx := context.Background()
+	conf, _ := config.NewSiteConfiguration(ctx)
+	_ = server.Run(ctx, nil, func(context.Context) (*server.Application, error) {
+		return &server.Application{Addr: conf.Addr()}, nil
+	})
+}
+`
 	mainWithoutConfiguration = `package main
 
 func main() {}
@@ -131,6 +199,25 @@ func TestMaintenanceSwitch(t *testing.T) {
 			files:       map[string]string{"cmd/generate/main.go": flat, "main.go": mainAliased},
 			wantStatus:  Pass,
 			wantSummary: "1 main(s) check maintenance.Requested() before building the site configuration",
+		},
+		{
+			name:        "a main that serves through server.Main",
+			files:       map[string]string{"cmd/generate/main.go": flat, "main.go": mainServed},
+			wantStatus:  Pass,
+			wantSummary: "1 main(s) check maintenance.Requested() before building the site configuration",
+		},
+		{
+			name:        "a main that serves through server.Run under another name",
+			files:       map[string]string{"cmd/generate/main.go": flat, "main.go": mainRun},
+			wantStatus:  Pass,
+			wantSummary: "1 main(s) check maintenance.Requested() before building the site configuration",
+		},
+		{
+			name:        "a main that builds the configuration before it hands open to server.Run is refused",
+			files:       map[string]string{"cmd/generate/main.go": flat, "main.go": mainOpenedFirst},
+			wantStatus:  Fail,
+			wantSummary: "1 main(s) without the maintenance switch before the site configuration",
+			wantDetails: []string{"harbor/main.go: the main builds the site configuration without checking maintenance.Requested() first; add, before config.NewSiteConfiguration(ctx): if maintenance.Requested() { return maintenance.Serve(ctx, brands) } (import github.com/impulseframework/impulse/resource/maintenance), brands being the browser applications' brands by mount path, as the skeletons' mains hand them (maintenance.Brands{\"/\": brand.Console()}, from the pkg/brand impulse brand writes), or nil"},
 		},
 		{
 			name:        "a main without the switch is refused",

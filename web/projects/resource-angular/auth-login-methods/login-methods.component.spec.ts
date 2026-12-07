@@ -1,4 +1,4 @@
-import { ApplicationRef } from '@angular/core';
+import { ApplicationRef, inject, provideEnvironmentInitializer } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -12,9 +12,10 @@ import {
   TransportResponse,
 } from '@impulseframework/resource';
 import { scriptedTransport, ScriptedTransport } from '@impulseframework/resource/testing';
+import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
-import { DEFAULT_LOGIN_MESSAGES, FRONTEND_LOGIN_PATH } from '@impulseframework/resource-angular/types';
+import { DEFAULT_LOGIN_MESSAGES, FRONTEND_LOGIN_PATH, IDLE_WATCH } from '@impulseframework/resource-angular/types';
 import { NotificationService } from '@impulseframework/resource-angular/ui-notification-service';
 import { of } from 'rxjs';
 
@@ -811,6 +812,49 @@ describe('LoginMethodsComponent signs in with the password', () => {
     const page = await pageOver(server({ methods: { methods: [google], pending: pendingRoutes } }));
     await page.component.login();
     expect(sent(page.transport)).toEqual(['GET /console/api/user/methods', 'GET /console/api/user/session']);
+  });
+});
+
+describe('LoginMethodsComponent runs the idle watch where the application says so', () => {
+  async function signIn(page: Page): Promise<void> {
+    page.component.username = 'overseer';
+    page.component.password = 'lodestar';
+    await page.component.login();
+    await page.settle();
+  }
+
+  it('where IDLE_WATCH is true, stops the watch the application started when it is made, and starts it before it emits signedIn', async () => {
+    // The application's start as provideApplication makes it: the watch runs on every page.
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: IDLE_WATCH, useValue: true },
+        provideEnvironmentInitializer(() => inject(IdleService).start()),
+      ],
+    });
+    const page = await pageOver(server());
+    const idle = TestBed.inject(IdleService);
+    expect(idle.isActive()).toBe(false);
+    const activeAtSignedIn: boolean[] = [];
+    page.component.signedIn.subscribe(() => activeAtSignedIn.push(idle.isActive()));
+    await signIn(page);
+    expect(page.signedIn).toEqual(['/']);
+    expect(activeAtSignedIn).toEqual([true]);
+    idle.stop();
+  });
+
+  it('where nothing provides IDLE_WATCH, neither stops nor starts the watch', async () => {
+    const stop = vi.spyOn(IdleService.prototype, 'stop');
+    const start = vi.spyOn(IdleService.prototype, 'start');
+    try {
+      const page = await pageOver(server());
+      await signIn(page);
+      expect(page.signedIn).toEqual(['/']);
+      expect(stop).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+    } finally {
+      stop.mockRestore();
+      start.mockRestore();
+    }
   });
 });
 

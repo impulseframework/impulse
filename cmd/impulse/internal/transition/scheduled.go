@@ -17,6 +17,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cloud"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	cloudrundeclaration "github.com/impulseframework/impulse/resource/jobs/cloudrun/declaration"
 )
 
@@ -120,20 +121,17 @@ var jobsTemplateBlock = "# " + jobsTemplateVariable + " is the job process's tem
 // template that names the variable already is left as it is. It reports whether the
 // block was added.
 func documentJobsTemplate(text string) (string, bool) {
-	if strings.Contains(text, jobsTemplateVariable) {
+	env := lines.ReadEnv(text)
+	if env.Mentions(jobsTemplateVariable) {
 		return text, false
 	}
-	at := strings.Index(text, envTemplateSiteSep)
-	if at < 0 || (at > 0 && text[at-1] != '\n') {
-		return strings.TrimRight(text, "\n") + "\n\n" + jobsTemplateBlock, true
+	if at, ok := env.Heading(envTemplateSiteLevel); ok {
+		env.InsertBefore(at+1, jobsTemplateBlock)
+	} else {
+		env.Append("\n" + jobsTemplateBlock)
 	}
-	end := strings.Index(text[at:], "\n")
-	if end < 0 {
-		return text + "\n" + jobsTemplateBlock, true
-	}
-	end += at + 1
 
-	return text[:end] + jobsTemplateBlock + text[end:], true
+	return env.String(), true
 }
 
 // writeMethod writes the scheduled method into the application's rpc package, with the
@@ -341,18 +339,18 @@ func (starterWiring) starterField(rel string, src []byte) (field string, driver 
 // declaration; a site level without an environment struct leaves the embedding to the
 // agent.
 func (starterWiring) embedDriverSettings(e *sourceEdit) {
-	m := envStructRE.FindSubmatch(e.src)
-	if m == nil {
+	env := localStructOf(e.rel, e.src, siteConstructor, "env")
+	if env == "" {
 		e.skipped = append(e.skipped, fmt.Sprintf("%s: no environment struct (env := &T{}) to embed %s.Settings in; embed it in the site's environment struct, which declares APP_JOBS_TEMPLATE, and pass it to %s.Open", e.rel, jobDriverAlias, jobDriverAlias))
 
 		return
 	}
-	if err := e.apply(app.AddStructField(e.rel, e.src, string(m[1]), "\n// The job driver's variables ("+jobDriverAlias+".Settings, whichever driver the import names:\n// the Cloud Run driver's template job this build's job is named from).\n"+jobDriverAlias+".Settings")); err != nil {
-		e.skipped = append(e.skipped, fmt.Sprintf("%s: %s.Settings was not embedded in %s (%v); embed it there, since it declares APP_JOBS_TEMPLATE", e.rel, jobDriverAlias, m[1], err))
+	if err := e.apply(app.AddStructField(e.rel, e.src, env, "\n// The job driver's variables ("+jobDriverAlias+".Settings, whichever driver the import names:\n// the Cloud Run driver's template job this build's job is named from).\n"+jobDriverAlias+".Settings")); err != nil {
+		e.skipped = append(e.skipped, fmt.Sprintf("%s: %s.Settings was not embedded in %s (%v); embed it there, since it declares APP_JOBS_TEMPLATE", e.rel, jobDriverAlias, env, err))
 
 		return
 	}
-	e.gained = append(e.gained, jobDriverAlias+".Settings on "+string(m[1]))
+	e.gained = append(e.gained, jobDriverAlias+".Settings on "+env)
 }
 
 // writeSiteAccessors writes the site level's scheduled file with the accessors the

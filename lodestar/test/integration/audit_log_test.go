@@ -77,7 +77,7 @@ func auditRows(ctx context.Context, t *testing.T, b *browser, sector, filter str
 	if filter != "" {
 		method, sent = http.MethodPost, []byte(postedFilter(t, filter))
 	}
-	status, body := b.do(ctx, method, auditListPath(sector)+"?limit=200", sent)
+	status, body := b.Do(ctx, method, auditListPath(sector)+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)
@@ -209,7 +209,7 @@ func giveAuditedRole(ctx context.Context, t *testing.T, b *browser, userID, role
 	if sector != "" {
 		request["domain"] = sector
 	}
-	if status, body := b.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), auditRequest(t, request)); status != http.StatusNoContent {
+	if status, body := b.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), auditRequest(t, request)); status != http.StatusNoContent {
 		t.Fatalf("giving %s the role %s in %q: status %d, want 204: %s", userID, role, sector, status, body)
 	}
 }
@@ -239,7 +239,7 @@ func TestAuditLog_actingAsSomeoneNamesBoth(t *testing.T) {
 	if status, body := acting.impersonate(ctx, actAs(t, "cadet", "covering the marshal's desk", "")); status != http.StatusOK {
 		t.Fatalf("the governor acting as the cadet: status %d, want 200: %s", status, body)
 	}
-	if status, body := acting.do(ctx, http.MethodPost, sectorPath(anvil, "disable-crew-sector-user"), auditRequest(t, map[string]string{"userId": stowageID})); status != http.StatusNoContent {
+	if status, body := acting.Do(ctx, http.MethodPost, sectorPath(anvil, "disable-crew-sector-user"), auditRequest(t, map[string]string{"userId": stowageID})); status != http.StatusNoContent {
 		t.Fatalf("the governor, acting as the cadet, disabling the stowage hand at Anvil: status %d, want 204: %s", status, body)
 	}
 
@@ -310,7 +310,7 @@ func TestAuditLog_aSectorReadsItsOwnRowsAndNothingChangesOne(t *testing.T) {
 		{who: "the cadet", by: cadet, sector: "", want: http.StatusForbidden},
 		{who: "the cadet", by: cadet, sector: anvil, want: http.StatusForbidden},
 	} {
-		if status, body := refused.by.do(ctx, http.MethodGet, auditListPath(refused.sector)+"?limit=200", nil); status != refused.want {
+		if status, body := refused.by.Do(ctx, http.MethodGet, auditListPath(refused.sector)+"?limit=200", nil); status != refused.want {
 			t.Errorf("%s reading the list of the log of %q: status %d, want %d: %s", refused.who, refused.sector, status, refused.want, body)
 		}
 	}
@@ -322,7 +322,7 @@ func TestAuditLog_aSectorReadsItsOwnRowsAndNothingChangesOne(t *testing.T) {
 			reader = marshal
 		}
 		path := auditListPath(sector)
-		status, body := reader.do(ctx, http.MethodPost, path+"?limit=200", []byte(`{}`))
+		status, body := reader.Do(ctx, http.MethodPost, path+"?limit=200", []byte(`{}`))
 		assertStatus(t, status, http.StatusOK, body)
 		if got, want := auditIDs(t, decodeRows(t, body)), auditIDs(t, auditRows(ctx, t, reader, sector, "")); !slices.Equal(got, want) {
 			t.Errorf("POST %s answers the rows %v, want the list's, %v", path, got, want)
@@ -335,7 +335,7 @@ func TestAuditLog_aSectorReadsItsOwnRowsAndNothingChangesOne(t *testing.T) {
 			{method: http.MethodPatch, target: row},
 			{method: http.MethodDelete, target: row},
 		} {
-			status, body := reader.do(ctx, request.method, request.target, []byte(`{"reason":"changed"}`))
+			status, body := reader.Do(ctx, request.method, request.target, []byte(`{"reason":"changed"}`))
 			if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 				t.Errorf("%s %s: status %d, want no such route: %s", request.method, request.target, status, body)
 			}
@@ -388,7 +388,7 @@ func TestAuditLog_aRowKeepsItsPartsAndTheNamesOfItsDay(t *testing.T) {
 	}
 
 	// The role given.
-	status, body := hq.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), giving)
+	status, body := hq.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), giving)
 	assertStatus(t, status, http.StatusNoContent, body)
 	given := oneAuditRow(ctx, t, hq, "roleGiven", "veteran")
 	what := "Gave the role Pilot until " + end.Format("2006-01-02 15:04") + " UTC"
@@ -426,7 +426,7 @@ func TestAuditLog_aRowKeepsItsPartsAndTheNamesOfItsDay(t *testing.T) {
 	}
 
 	// The username changes.
-	status, body = hq.do(ctx, http.MethodPost, crewMethod("rename-crew-user"), auditRequest(t, map[string]string{"userId": veteranID, "username": "veteran-renamed"}))
+	status, body = hq.Do(ctx, http.MethodPost, crewMethod("rename-crew-user"), auditRequest(t, map[string]string{"userId": veteranID, "username": "veteran-renamed"}))
 	assertStatus(t, status, http.StatusNoContent, body)
 	if got := lineOf(oneAuditRow(ctx, t, hq, "roleGiven", "veteran")); got != want {
 		t.Errorf("the row of the role given after the username changed = %+v, want it as it was, %+v", got, want)
@@ -455,7 +455,7 @@ func TestAuditLog_filtersAndPages(t *testing.T) {
 	giveAuditedRole(ctx, t, hq, string(account(t, "veteran")), "Engineer", anvil)
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
-	if status, body := marshal.do(ctx, http.MethodPost, sectorPath(anvil, "assign-crew-sector-role"), auditRequest(t, map[string]string{"userId": cadetID, "role": "Engineer"})); status != http.StatusNoContent {
+	if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "assign-crew-sector-role"), auditRequest(t, map[string]string{"userId": cadetID, "role": "Engineer"})); status != http.StatusNoContent {
 		t.Fatalf("Anvil's marshal giving the cadet Engineer: status %d, want 204: %s", status, body)
 	}
 	giveAuditedRole(ctx, t, hq, string(account(t, "dispatcher")), "Pilot", bastion)
@@ -551,7 +551,7 @@ func TestAuditLog_filtersAndPages(t *testing.T) {
 	if !ok {
 		t.Fatalf("the first page of two carries no next relation: %q", first.Header.Get(resource.LinkHeader))
 	}
-	status, secondBody := hq.do(ctx, http.MethodGet, next, nil)
+	status, secondBody := hq.Do(ctx, http.MethodGet, next, nil)
 	assertStatus(t, status, http.StatusOK, secondBody)
 	paged := append(auditIDs(t, decodeRows(t, firstBody)), auditIDs(t, decodeRows(t, secondBody))...)
 	if want := auditIDs(t, whole[:4]); !slices.Equal(paged, want) {

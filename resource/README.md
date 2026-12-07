@@ -1261,9 +1261,11 @@ what sits in front of every REST handler, readable without the code beneath it.
 `Handlers` is the full surface the router needs: the generated handlers of every outlet;
 each session outlet's session surface as an interface the generator writes for it,
 `<Outlet>Session`: the `Auth`'s middleware and session routes, `Methods`, the pending
-sign-in's three handlers, and each declared method's handlers under its registration
-name (`PasswordLogin`; `GoogleLogin` and `GoogleCallback` for a method named `google`;
-`LakesideEntraLogout` too for an Azure one), the default outlet's embedded
+sign-in's three handlers, the password method's handlers under its registration name
+(`PasswordLogin`), and, where the outlet has a redirect sign-in, `SignInHandlers(name)`,
+from which the router reads each one's handlers by its registration's name
+(`SignInHandlers("google").Login` and `.Callback` for a method named `google`,
+`.FrontChannelLogout` too for an Azure one), the default outlet's embedded
 (`DefaultSession`) and each additional one's through a getter named after it
 (`Portal() PortalSession`); `<Outlet>Tokens` per machine outlet (`Droids() DroidsTokens`,
 embedded as `DefaultTokens` for a default machine outlet), the token check the issuing
@@ -1405,9 +1407,15 @@ and one that only manages the issuing auth, carry no block. The chain comment na
 issuing auth per machine outlet and the generated test proves the check: no token and a
 token the auth never issued are challenged, a token opens the routes, and the device
 endpoints sit in front of the check. The application writes nothing for the check: the
-auth package registers the outlet on its `Auth` before the first request
-(`session.RegisterMachineOutlet(auth, "droids")`, beside its sign-in methods) and the
-`Handlers` getter returns it.
+auth's generated opening registers the outlet on its `Auth` before the first request
+(`session.RegisterMachineOutlet(auth, "droids")`, after its sign-in methods) and its
+`Handlers` answer the token check (`DroidsTokens()`), from the outlet's `Tokens`
+declaration. In an application of several sites, a machine outlet that one site's program
+declares may take the tokens of an auth whose management another site's program
+generates; that program names the outlet,
+`generation.IssuesTokensFor("<module>/pkg/auth/crew", "droids")`, and its opening
+registers it the same way. An auth package that opens its `Auth` itself registers the
+outlet there by hand.
 
 **Shipped programs.** A machine outlet serves the programs the release ships to their
 installed copies, which fetch their next release there with the token they already carry:

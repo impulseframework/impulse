@@ -23,6 +23,7 @@ import (
 	"github.com/impulseframework/impulse/resource/filestore"
 	"github.com/impulseframework/impulse/resource/live"
 	liveservice "github.com/impulseframework/impulse/resource/live/firestore"
+	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
 	"github.com/impulseframework/impulse/session/mail/workspace"
 	"github.com/sethvargo/go-envconfig"
@@ -150,9 +151,9 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		return nil, errors.Wrap(err, "database.Open()")
 	}
 
-	cookieKey, err := cookieKey(env.CookieKey)
+	cookieKey, err := session.CookieKey(env.CookieKey)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "session.CookieKey()")
 	}
 
 	// The same key material seals list cursors under its own derivation, so a
@@ -175,19 +176,15 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		return nil, errors.Wrap(err, "liveservice.Open()")
 	}
 
-	// The one change signal both engines take: a policy write on any instance reaches
-	// every engine on every instance through the policy kind of the signals document.
-	policySignal := auth.PolicySignal(liveService)
-
 	// The one mail driver both auths send through: the invitations the crew's generated
 	// management mails, the verification of an address a person adds, and the crew's
 	// sign-up links. Every link leads to the login page of the surface the auth binds
 	// to, at the application's public address.
 	//
 	// Demonstrates: auth.invitation.
-	sender, err := openMailSender(env, core.Environment())
+	sender, err := workspace.Open(&workspace.Settings{Mailbox: env.MailMailbox, From: env.MailFrom, AppPassword: env.MailAppPassword, Name: crew.Application}, core.Environment())
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "workspace.Open()")
 	}
 
 	// The tenant roster: every instance's copy of the Sectors table's keys, built by the
@@ -213,7 +210,16 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 	// the tenants signal.
 	//
 	// Demonstrates: tenancy.invited-tenant.
-	crewAuth, err := openCrewAuth(ctx, db, env, cookieKey, policySignal, sender, app.NewSectorMaker(tenants, liveService))
+	//
+	// The one change signal both engines take is the library's over the live service
+	// (identity.PolicySignal, which each auth's generated opening builds over the live
+	// service handed in as its Signals): a policy write on any instance reaches every
+	// engine on every instance through the policy kind of the signals document, and both
+	// auths' engines ride the one listener on the one document the feature flags and the
+	// tenant roster ride.
+	//
+	// Demonstrates: live.signals.
+	crewAuth, err := openCrewAuth(ctx, db, env, cookieKey, liveService, sender, app.NewSectorMaker(tenants, liveService))
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +237,7 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		live:              liveService,
 	}
 
-	membersAuth, err := openMembersAuth(ctx, db, env, cookieKey, policySignal, sender)
+	membersAuth, err := openMembersAuth(ctx, db, env, cookieKey, liveService, sender)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +355,7 @@ func (c *DataConfiguration) MembersIdentity() *membersidentity.Client {
 // page for a crew member's approval.
 // The auth opens its stores on the driver's Spanner client: the one vendor-specific
 // seam left in the level, pending the PostgreSQL client.
-func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, policySignal access.ChangeSignal, sender mail.Sender, sectors identity.TenantMaker) (*crew.Auth, error) {
+func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, signals identity.PolicySignals, sender mail.Sender, sectors identity.TenantMaker) (*crew.Auth, error) {
 	crewAuth, err := crew.New(ctx, db.SpannerClient, &crew.Settings{
 		CookieKey:      cookieKey,
 		SessionTimeout: env.SessionTimeout,
@@ -369,8 +375,8 @@ func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, coo
 			ClientID:    env.CrewPersonaClientID,
 			RedirectURL: env.CrewPersonaRedirectURL,
 		},
-		DevicePage:   "/console/device",
-		ChangeSignal: policySignal,
+		DevicePage: "/console/device",
+		Signals:    signals,
 		// The sign-in rule reads what each sector declares about who may enter it in
 		// the sign-in's transaction, through the generated reader; the directory
 		// admission reads what the sectors declare about one directory, with its
@@ -392,7 +398,7 @@ func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, coo
 // and a domain role in every sector, so a client's membership reaches each sector with
 // one row; the portal's grants then narrow by company. The portal's login page is where
 // a refused directory login returns to and where the auth's mailed links lead.
-func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, policySignal access.ChangeSignal, sender mail.Sender) (*members.Auth, error) {
+func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, signals identity.PolicySignals, sender mail.Sender) (*members.Auth, error) {
 	membersAuth, err := members.New(ctx, db.SpannerClient, &members.Settings{
 		CookieKey:      cookieKey,
 		SessionTimeout: env.SessionTimeout,
@@ -408,7 +414,7 @@ func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, 
 			GroupPrefix:  env.MembersGroupPrefix,
 			GroupLookup:  env.MembersGroupLookup,
 		},
-		ChangeSignal:       policySignal,
+		Signals:            signals,
 		TenantDeclarations: app.NewSectorDeclarationReader(),
 		Mail:               auth.Mail{Sender: sender, LoginURL: env.PublicURL + "/portal/login"},
 	})
@@ -417,39 +423,6 @@ func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, 
 	}
 
 	return membersAuth, nil
-}
-
-// developmentEnvironment is the name the development template gives the environment
-// (APP_ENVIRONMENT=development): the one environment whose mail the log may take.
-const developmentEnvironment = "development"
-
-// errNoMailbox refuses to open the data level outside development with no mailbox to
-// send as.
-var errNoMailbox = errors.New("the application has no mailbox to send as, so it does not start: APP_MAIL_MAILBOX and APP_MAIL_APP_PASSWORD are not both set, and mail is written to the log in development alone (APP_ENVIRONMENT=development), since the links and codes it carries are secrets. Give this environment its mailbox and the mailbox's app password, then start it again")
-
-// openMailSender opens the mail driver the auths send through: the Google Workspace
-// SMTP relay as the configured mailbox with its app password (APP_MAIL_MAILBOX,
-// APP_MAIL_APP_PASSWORD). In development, and nowhere else, the session library's
-// logging stand-in takes its place where the two are not both set: it writes each
-// message to the log, link included, and sends nothing, so development follows the link
-// from the log. Development is the environment the process is told it runs in
-// (APP_ENVIRONMENT=development, as the development template sets it). Anywhere else an
-// application with no mailbox, or with a mailbox and no app password yet, does not
-// start: the links and codes it mails are secrets, and a log is no place for them.
-func openMailSender(env *dataConfig, environment string) (mail.Sender, error) {
-	if env.MailMailbox == "" || env.MailAppPassword == "" {
-		if environment != developmentEnvironment {
-			return nil, errNoMailbox
-		}
-
-		return mail.Log{}, nil
-	}
-	sender, err := workspace.New(&workspace.Settings{Mailbox: env.MailMailbox, From: env.MailFrom, AppPassword: env.MailAppPassword, Name: crew.Application})
-	if err != nil {
-		return nil, errors.Wrap(err, "workspace.New()")
-	}
-
-	return sender, nil
 }
 
 // TenantRoster returns the tenant roster: the sectors this instance serves, loaded when
@@ -467,16 +440,6 @@ func (c *DataConfiguration) TenantRoster() *resource.TenantRoster {
 // Demonstrates: tenancy.declaration.
 func (c *DataConfiguration) TenantDeclarations() resource.TenantDeclarations {
 	return c.tenants.Declarations
-}
-
-// cookieKey returns the configured session cookie key, or an ephemeral one when none is
-// configured. An ephemeral key means sessions do not survive a restart.
-func cookieKey(configured string) (string, error) {
-	if configured != "" {
-		return configured, nil
-	}
-
-	return ephemeralKey()
 }
 
 // ephemeralKey returns 32 bytes of cryptographically secure random data, Base64

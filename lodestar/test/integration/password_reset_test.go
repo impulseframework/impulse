@@ -16,6 +16,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // The way back in and the mail an account's changes send, on the served stack: the
@@ -89,7 +90,7 @@ func tokenIn(t *testing.T, link *regexp.Regexp, m mail.Message) string {
 func offeredReset(ctx context.Context, t *testing.T, b *browser) (request, open string) {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var methods struct {
 		PasswordReset *struct {
@@ -133,7 +134,7 @@ func TestPasswordResetLink(t *testing.T) {
 		userDomains = consoleAPI + "/user-domains"
 		newPassword = "a password the cadet chose"
 	)
-	address := factorAddress("cadet")
+	address := "cadet@mail.example"
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -144,15 +145,15 @@ func TestPasswordResetLink(t *testing.T) {
 	cadet.signIn(ctx, "cadet")
 	cadetID := crewAccountID(ctx, t, hq, "cadet")
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 	ask := func(email string) (int, []byte) {
-		return stranger.do(ctx, http.MethodPost, resetPath, jsonBody(t, map[string]string{"email": email}))
+		return stranger.Do(ctx, http.MethodPost, resetPath, jsonBody(t, map[string]string{"email": email}))
 	}
 	allow := func(on bool) {
 		t.Helper()
-		status, body := hq.do(ctx, http.MethodPost, crewMethod("set-crew-self-service-reset"), jsonBody(t, map[string]bool{"on": on}))
+		status, body := hq.Do(ctx, http.MethodPost, crewMethod("set-crew-self-service-reset"), jsonBody(t, map[string]bool{"on": on}))
 		assertStatus(t, status, http.StatusNoContent, body)
 	}
 
@@ -164,7 +165,7 @@ func TestPasswordResetLink(t *testing.T) {
 	if status, body := ask(address); status != http.StatusNotFound {
 		t.Fatalf("a person's own request while it is off: status %d, want 404: %s", status, body)
 	}
-	if status, body := marshal.do(ctx, http.MethodPost, crewMethod("set-crew-self-service-reset"), []byte(`{"on":true}`)); status != http.StatusForbidden {
+	if status, body := marshal.Do(ctx, http.MethodPost, crewMethod("set-crew-self-service-reset"), []byte(`{"on":true}`)); status != http.StatusForbidden {
 		t.Fatalf("a sector's marshal turning it on: status %d, want 403: %s", status, body)
 	}
 
@@ -202,20 +203,20 @@ func TestPasswordResetLink(t *testing.T) {
 	}
 
 	// Sending changed nothing: the session stands and the password signs in.
-	if status, body := cadet.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 		t.Fatalf("the cadet's session with a link out: status %d, want 200: %s", status, body)
 	}
-	if status, body := stranger.login(ctx, "cadet", personaPassword); status != http.StatusOK {
+	if status, body := stranger.PasswordLogin(ctx, "cadet", personaPassword); status != http.StatusOK {
 		t.Fatalf("the cadet's password with a link out: status %d, want 200: %s", status, body)
 	}
 
 	// The link opens to the sign-in name, and takes a password the judgment of its
 	// strength takes.
 	open := func(token string) (int, []byte) {
-		return stranger.do(ctx, http.MethodPost, resetPath+"/open", jsonBody(t, map[string]string{"token": token}))
+		return stranger.Do(ctx, http.MethodPost, resetPath+"/open", jsonBody(t, map[string]string{"token": token}))
 	}
 	complete := func(token, password string) (int, []byte) {
-		return stranger.do(ctx, http.MethodPost, resetPath+"/complete", jsonBody(t, map[string]string{"token": token, "password": password}))
+		return stranger.Do(ctx, http.MethodPost, resetPath+"/complete", jsonBody(t, map[string]string{"token": token, "password": password}))
 	}
 	status, body := open(token)
 	assertStatus(t, status, http.StatusOK, body)
@@ -230,14 +231,14 @@ func TestPasswordResetLink(t *testing.T) {
 
 	// Used: every session of the person is gone, the old password is refused, the new
 	// one signs in, and the link is dead.
-	if status, body := cadet.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
+	if status, body := cadet.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusUnauthorized {
 		t.Errorf("the cadet's session after the reset: status %d, want 401: %s", status, body)
 	}
 	fresh := newBrowser(t, s, consoleAPI)
-	if status, body := fresh.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
-	if status, body := fresh.login(ctx, "cadet", personaPassword); status != http.StatusUnauthorized {
+	if status, body := fresh.PasswordLogin(ctx, "cadet", personaPassword); status != http.StatusUnauthorized {
 		t.Errorf("the cadet's old password after the reset: status %d, want 401: %s", status, body)
 	}
 	if status, body := open(token); status != http.StatusNotFound {
@@ -246,12 +247,12 @@ func TestPasswordResetLink(t *testing.T) {
 	if status, body := complete(token, "another password"); status != http.StatusNotFound {
 		t.Errorf("the used link completed again: status %d, want 404: %s", status, body)
 	}
-	status, body = fresh.login(ctx, "cadet", newPassword)
+	status, body = fresh.PasswordLogin(ctx, "cadet", newPassword)
 	assertStatus(t, status, http.StatusOK, body)
-	if heldForFactor(t, body) {
-		fresh.secondFactor(ctx, "cadet")
+	if sessiontest.HeldForFactor(t, body) {
+		fresh.SecondFactor(ctx, "cadet", false)
 	}
-	if status, body := fresh.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 		t.Fatalf("the cadet signed in with the new password: status %d, want 200: %s", status, body)
 	}
 
@@ -259,7 +260,7 @@ func TestPasswordResetLink(t *testing.T) {
 	// sector. A Headquarters administrator's names the application.
 	target := jsonBody(t, map[string]string{"userId": cadetID})
 	sentBefore = len(s.mail.Messages())
-	status, body = marshal.do(ctx, http.MethodPost, sectorPath(anvil, "send-crew-sector-user-password-reset-link"), target)
+	status, body = marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "send-crew-sector-user-password-reset-link"), target)
 	if sent, reason := mailingAnswer(t, status, body); !sent {
 		t.Fatalf("the marshal's link was not sent: %s", reason)
 	}
@@ -268,22 +269,22 @@ func TestPasswordResetLink(t *testing.T) {
 		t.Errorf("the marshal's link does not name the sector: it opens with %q", opening(fromSector))
 	}
 	sentBefore = len(s.mail.Messages())
-	if status, body := marshal.do(ctx, http.MethodPost, sectorPath(bastion, "send-crew-sector-user-password-reset-link"), target); status != http.StatusNotFound {
+	if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(bastion, "send-crew-sector-user-password-reset-link"), target); status != http.StatusNotFound {
 		t.Errorf("Anvil's marshal sending a link under Bastion: status %d, want 404: %s", status, body)
 	}
 	// Nor is the cadet found under Bastion by somebody who may send links there: the
 	// governor administers every sector, and the cadet is a person of Anvil alone.
-	if status, body := hq.do(ctx, http.MethodPost, sectorPath(bastion, "send-crew-sector-user-password-reset-link"), target); status != http.StatusNotFound {
+	if status, body := hq.Do(ctx, http.MethodPost, sectorPath(bastion, "send-crew-sector-user-password-reset-link"), target); status != http.StatusNotFound {
 		t.Errorf("the governor sending a link under Bastion to a person of Anvil alone: status %d, want 404: %s", status, body)
 	}
 	if n := len(s.mail.Messages()) - sentBefore; n != 0 {
 		t.Errorf("%d message(s) mailed by the requests under Bastion, want none", n)
 	}
-	if status, body := fresh.do(ctx, http.MethodPost, sectorPath(anvil, "send-crew-sector-user-password-reset-link"), target); status != http.StatusForbidden {
+	if status, body := fresh.Do(ctx, http.MethodPost, sectorPath(anvil, "send-crew-sector-user-password-reset-link"), target); status != http.StatusForbidden {
 		t.Errorf("a cadet sending a link: status %d, want 403: %s", status, body)
 	}
 	sentBefore = len(s.mail.Messages())
-	status, body = hq.do(ctx, http.MethodPost, crewMethod("send-crew-user-password-reset-link"), target)
+	status, body = hq.Do(ctx, http.MethodPost, crewMethod("send-crew-user-password-reset-link"), target)
 	if sent, reason := mailingAnswer(t, status, body); !sent {
 		t.Fatalf("the governor's link was not sent: %s", reason)
 	}
@@ -301,17 +302,17 @@ func TestPasswordResetLink(t *testing.T) {
 	// The limit: the used link cleared the count, so the two above are the first and
 	// second. Three more go, and the sixth does not, whoever asks.
 	for range 3 {
-		status, body = hq.do(ctx, http.MethodPost, crewMethod("send-crew-user-password-reset-link"), target)
+		status, body = hq.Do(ctx, http.MethodPost, crewMethod("send-crew-user-password-reset-link"), target)
 		if sent, reason := mailingAnswer(t, status, body); !sent {
 			t.Fatalf("a link within the limit was not sent: %s", reason)
 		}
 	}
 	sentBefore = len(s.mail.Messages())
-	status, body = hq.do(ctx, http.MethodPost, crewMethod("send-crew-user-password-reset-link"), target)
+	status, body = hq.Do(ctx, http.MethodPost, crewMethod("send-crew-user-password-reset-link"), target)
 	if sent, reason := mailingAnswer(t, status, body); sent || reason == "" {
 		t.Errorf("the governor's sixth link: sent %v with the reason %q, want it not sent and the reason said", sent, reason)
 	}
-	status, body = marshal.do(ctx, http.MethodPost, sectorPath(anvil, "send-crew-sector-user-password-reset-link"), target)
+	status, body = marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "send-crew-sector-user-password-reset-link"), target)
 	if sent, reason := mailingAnswer(t, status, body); sent || reason == "" {
 		t.Errorf("the marshal's link past the limit: sent %v with the reason %q, want it not sent and the reason said", sent, reason)
 	}
@@ -321,16 +322,16 @@ func TestPasswordResetLink(t *testing.T) {
 	// Reset links are counted apart from sign-in codes: the address closed to reset
 	// links is still mailed the code of a sign-in.
 	again := newBrowser(t, s, consoleAPI)
-	if status, body := again.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := again.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
-	status, body = again.login(ctx, "cadet", newPassword)
+	status, body = again.PasswordLogin(ctx, "cadet", newPassword)
 	assertStatus(t, status, http.StatusOK, body)
-	if !heldForFactor(t, body) {
+	if !sessiontest.HeldForFactor(t, body) {
 		t.Fatal("the cadet's sign-in from a browser nobody remembered is not held for the code")
 	}
-	again.secondFactor(ctx, "cadet")
-	if status, body := again.do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
+	again.SecondFactor(ctx, "cadet", false)
+	if status, body := again.Do(ctx, http.MethodGet, userDomains, nil); status != http.StatusOK {
 		t.Errorf("the cadet signed in with a mailed code while reset links are closed: status %d, want 200: %s", status, body)
 	}
 }
@@ -378,7 +379,7 @@ func TestPasswordResetLink_closingWaitsForIt(t *testing.T) {
 
 		return held
 	}})
-	address := factorAddress("cadet")
+	address := "cadet@mail.example"
 	// The cadet's first sign-in confirms their address with the mailed code.
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
@@ -386,7 +387,7 @@ func TestPasswordResetLink_closingWaitsForIt(t *testing.T) {
 		t.Fatalf("SetSelfServiceReset() error = %v", err)
 	}
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 
@@ -394,7 +395,7 @@ func TestPasswordResetLink_closingWaitsForIt(t *testing.T) {
 	// link is still on the way.
 	sentBefore := len(s.mail.Messages())
 	held.holding.Store(true)
-	status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/password-reset", jsonBody(t, map[string]string{"email": address}))
+	status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/password-reset", jsonBody(t, map[string]string{"email": address}))
 	assertStatus(t, status, http.StatusOK, body)
 	select {
 	case <-held.entered:
@@ -442,7 +443,7 @@ func TestAccountMail(t *testing.T) {
 	ctx := t.Context()
 	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
 	const newAddress = "cadet.new@mail.example"
-	address := factorAddress("cadet")
+	address := "cadet@mail.example"
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -462,13 +463,13 @@ func TestAccountMail(t *testing.T) {
 
 	// The address: asked for by an administrator, confirmed from the new mailbox.
 	sentBefore := len(s.mail.Messages())
-	if status, body := hq.do(ctx, http.MethodPost, crewMethod("set-crew-user-email"), jsonBody(t, map[string]string{"userId": cadetID, "email": "cadet at example"})); status != http.StatusBadRequest {
+	if status, body := hq.Do(ctx, http.MethodPost, crewMethod("set-crew-user-email"), jsonBody(t, map[string]string{"userId": cadetID, "email": "cadet at example"})); status != http.StatusBadRequest {
 		t.Errorf("an address that is not one: status %d, want 400: %s", status, body)
 	}
-	if status, body := hq.do(ctx, http.MethodPost, crewMethod("set-crew-user-email"), target); status != http.StatusBadRequest {
+	if status, body := hq.Do(ctx, http.MethodPost, crewMethod("set-crew-user-email"), target); status != http.StatusBadRequest {
 		t.Errorf("a change that names no address: status %d, want 400: %s", status, body)
 	}
-	status, body := hq.do(ctx, http.MethodPost, crewMethod("set-crew-user-email"), jsonBody(t, map[string]string{"userId": cadetID, "email": newAddress}))
+	status, body := hq.Do(ctx, http.MethodPost, crewMethod("set-crew-user-email"), jsonBody(t, map[string]string{"userId": cadetID, "email": newAddress}))
 	if sent, reason := mailingAnswer(t, status, body); !sent {
 		t.Fatalf("the link that confirms the new address was not sent: %s", reason)
 	}
@@ -483,12 +484,12 @@ func TestAccountMail(t *testing.T) {
 		t.Errorf("the confirmation does not say who asked: it opens with %q", opening(confirmation))
 	}
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 	confirm := jsonBody(t, map[string]string{"token": tokenIn(t, addressToken, confirmation)})
 	sentBefore = len(s.mail.Messages())
-	status, body = stranger.do(ctx, http.MethodPost, consoleAPI+"/user/email/confirm", confirm)
+	status, body = stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/email/confirm", confirm)
 	assertStatus(t, status, http.StatusOK, body)
 	if email, verified := held(); email.StringVal != newAddress || !verified.Valid {
 		t.Errorf("the cadet holds %v, confirmed %v, after the link, want %s confirmed", email, verified, newAddress)
@@ -497,13 +498,13 @@ func TestAccountMail(t *testing.T) {
 	if !strings.Contains(notice.Subject, "The email address of your Lodestar account changed") {
 		t.Errorf("the old address was told %q, want that the address changed", notice.Subject)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/email/confirm", confirm); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/email/confirm", confirm); status != http.StatusNotFound {
 		t.Errorf("the used link followed again: status %d, want 404: %s", status, body)
 	}
 
 	// The second factor reset tells the person, at the address they hold now.
 	sentBefore = len(s.mail.Messages())
-	status, body = hq.do(ctx, http.MethodPost, crewMethod("revoke-crew-user-trusted-devices"), target)
+	status, body = hq.Do(ctx, http.MethodPost, crewMethod("revoke-crew-user-trusted-devices"), target)
 	assertStatus(t, status, http.StatusNoContent, body)
 	if m := oneMailedSince(t, s, sentBefore, newAddress); !strings.Contains(m.Subject, "Your Lodestar sign-in was reset") {
 		t.Errorf("the reset of the second factor mailed %q, want the notice of it", m.Subject)
@@ -512,7 +513,7 @@ func TestAccountMail(t *testing.T) {
 	// Disabling and enabling tell nobody.
 	sentBefore = len(s.mail.Messages())
 	for _, method := range []string{"disable-crew-user", "enable-crew-user"} {
-		status, body = hq.do(ctx, http.MethodPost, crewMethod(method), target)
+		status, body = hq.Do(ctx, http.MethodPost, crewMethod(method), target)
 		assertStatus(t, status, http.StatusNoContent, body)
 	}
 	if sent := s.mail.Messages()[sentBefore:]; len(sent) != 0 {
@@ -520,19 +521,19 @@ func TestAccountMail(t *testing.T) {
 	}
 
 	// A group of Anvil the cadet is in gives her a role there.
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(anvil, "create-crew-sector-group"), jsonBody(t, map[string]string{"name": "Dawn watch", "description": "Keeps Anvil's deck at dawn."}))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(anvil, "create-crew-sector-group"), jsonBody(t, map[string]string{"name": "Dawn watch", "description": "Keeps Anvil's deck at dawn."}))
 	assertStatus(t, status, http.StatusOK, body)
 	group := cell[string](t, decodeRow(t, body), "id")
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(anvil, "add-crew-sector-group-member"), jsonBody(t, map[string]string{"groupId": group, "userId": cadetID}))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(anvil, "add-crew-sector-group-member"), jsonBody(t, map[string]string{"groupId": group, "userId": cadetID}))
 	assertStatus(t, status, http.StatusNoContent, body)
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(anvil, "give-crew-sector-group-role"), jsonBody(t, map[string]string{"groupId": group, "role": "Engineer"}))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(anvil, "give-crew-sector-group-role"), jsonBody(t, map[string]string{"groupId": group, "role": "Engineer"}))
 	assertStatus(t, status, http.StatusNoContent, body)
 
 	// The roles in Anvil: taking one of two tells nobody, and taking the last of her own
 	// tells nobody either.
 	remove := func(role string) {
 		t.Helper()
-		status, body := hq.do(ctx, http.MethodPost, crewMethod("remove-crew-role"), jsonBody(t, map[string]string{"userId": cadetID, "role": role, "domain": anvil}))
+		status, body := hq.Do(ctx, http.MethodPost, crewMethod("remove-crew-role"), jsonBody(t, map[string]string{"userId": cadetID, "role": role, "domain": anvil}))
 		assertStatus(t, status, http.StatusNoContent, body)
 	}
 	sentBefore = len(s.mail.Messages())
@@ -548,9 +549,9 @@ func TestAccountMail(t *testing.T) {
 	// The group is deleted with her place in it, the last thing she held in Anvil, and
 	// that tells nobody either.
 	sentBefore = len(s.mail.Messages())
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(anvil, "delete-crew-sector-group"), jsonBody(t, map[string]any{"groupId": group, "everythingUnder": true}))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(anvil, "delete-crew-sector-group"), jsonBody(t, map[string]any{"groupId": group, "everythingUnder": true}))
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
-	status, body = hq.do(ctx, http.MethodPost, sectorPath(anvil, "delete-crew-sector-group"), jsonBody(t, map[string]any{"groupId": group, "everythingUnder": true, "token": deleteToken(t, body)}))
+	status, body = hq.Do(ctx, http.MethodPost, sectorPath(anvil, "delete-crew-sector-group"), jsonBody(t, map[string]any{"groupId": group, "everythingUnder": true, "token": deleteToken(t, body)}))
 	assertStatus(t, status, http.StatusNoContent, body)
 	if sent := s.mail.Messages()[sentBefore:]; len(sent) != 0 {
 		t.Errorf("deleting a group the cadet was in mailed %q, want nothing", subjects(sent))

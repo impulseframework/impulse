@@ -81,10 +81,10 @@ type methodView struct {
 	// Auth is the auth's name and AuthPascal its table prefix.
 	Auth       string
 	AuthPascal string
-	// Field is the Handlers field holding the method (directory, entraOne).
+	// Field is the method's name as an unexported identifier (directory, entraOne): the
+	// prefix of a directory method's slot function. No method keeps a field on Handlers:
+	// the session library's Auth answers every method's handlers.
 	Field string
-	// Type is the method's Go type (*azure.Method).
-	Type string
 	// SlotKind is the slot's normalized name and SlotWords the slot in words, rendering
 	// the function every directory method builds its slot in (<field>Slot), the one
 	// place bedrock reads a Microsoft registration's tenant shape from.
@@ -111,6 +111,11 @@ type methodView struct {
 	// (TenantPolicy.Directories), where a tenant's directory that names a default role
 	// is a second way a stranger gets an account through the method.
 	TenantDirectories bool
+	// Opened reports an auth opened by its generated opening (<name>identity.Open, where
+	// the application generates the management of its auths' people): the method
+	// registers through a Register method on the auth's Settings, which the opening calls,
+	// in place of a function New calls.
+	Opened bool
 	// module is the application's module path.
 	module string
 }
@@ -162,22 +167,6 @@ func newView(spec *Spec) *view {
 	}
 	v.FirstAdministratorGlobal = roleLiteral(first.Global)
 	v.FirstAdministratorEveryDomain = roleLiteral(first.EveryDomain)
-	seen := map[string]bool{}
-	for _, mv := range v.Methods {
-		var imp string
-		switch mv.Kind {
-		case app.MethodAzure:
-			imp = "github.com/impulseframework/impulse/session/azure"
-		case app.MethodGoogle:
-			imp = "github.com/impulseframework/impulse/session/google"
-		case app.MethodOIDC, app.MethodPersona:
-			imp = oidcImport
-		}
-		if imp != "" && !seen[imp] {
-			seen[imp] = true
-			v.Imports = append(v.Imports, imp)
-		}
-	}
 	// Every auth reads who holds the Super Administrator role through the sign-in
 	// library (signin.SuperAdministrators).
 	v.Imports = append(v.Imports, signinImport)
@@ -186,9 +175,9 @@ func newView(spec *Spec) *view {
 		v.IdentityPackage = path.Join(spec.Module, spec.IdentityDir, spec.Name+"identity")
 		v.Imports = append(v.Imports, v.IdentityPackage)
 	}
-	if v.IdentityPackage != "" && (v.Foothold || spec.MakesTenants()) {
-		v.Imports = append(v.Imports, "github.com/impulseframework/impulse/identity")
-	}
+	// The engine's change signal over the live service (identity.PolicySignal), and the
+	// identity client's options naming the administrator roles.
+	v.Imports = append(v.Imports, "github.com/impulseframework/impulse/identity")
 
 	return v
 }
@@ -263,6 +252,7 @@ func newMethodView(spec *Spec, m *Method) *methodView {
 	mv.Field = lowerFirst(m.Pascal())
 	mv.SignUpChoice = signUpChoice(spec)
 	mv.TenantDirectories = spec.TenantPolicy != nil && spec.TenantPolicy.Directories
+	mv.Opened = spec.IdentityDir != ""
 	for i := range mv.Fields {
 		mv.Variables = append(mv.Variables, m.Variable(spec.Name, &mv.Fields[i]))
 	}
@@ -276,10 +266,12 @@ func newMethodView(spec *Spec, m *Method) *methodView {
 	}, m.Name))
 	mv.SimulatedUsername, mv.SimulatedRoles = "APP_"+simulated+"_USERNAME", "APP_"+simulated+"_ROLES"
 	settings := "settings." + m.Pascal()
+	if mv.Opened {
+		settings = "s." + m.Pascal()
+	}
 	switch m.Kind {
 	case app.MethodPassword:
-		mv.Type = "*session.PasswordMethod"
-		mv.Imports = []string{netHTTP, "github.com/impulseframework/impulse/session"}
+		mv.Imports = []string{"github.com/impulseframework/impulse/session"}
 	case app.MethodAzure:
 		azureView(mv, m)
 	case app.MethodGoogle:
@@ -308,9 +300,8 @@ func splitImports(imports []string) (std, other []string) {
 	return std, other
 }
 
-// netHTTP is the import every method's handlers need.
+// The imports the method files share.
 const (
-	netHTTP      = "net/http"
 	accessImport = "github.com/impulseframework/impulse/access"
 	signinImport = "github.com/impulseframework/impulse/session/signin"
 	oidcImport   = "github.com/impulseframework/impulse/session/oidc"
@@ -326,38 +317,32 @@ const (
 // azureView fills the view of a Microsoft Entra method: its role-synchronization
 // expression and its imports.
 func azureView(mv *methodView, m *Method) {
-	mv.Type = "*azure.Method"
 	if m.SyncsRoles() {
 		mv.RoleSyncExpr = roleSyncExpr
 	} else {
 		mv.RoleSyncExpr = disableRoleSyncExpr
 	}
-	mv.Imports = []string{netHTTP, accessImport, "github.com/impulseframework/impulse/session/azure", signinImport}
+	mv.Imports = []string{accessImport, "github.com/impulseframework/impulse/session/azure", signinImport}
 }
 
 // personaView fills the view of the persona method: the session library's generic OpenID
 // Connect method against the persona provider, with the application's authority for roles
 // and the cast's accounts to link to.
 func personaView(mv *methodView) {
-	mv.Type = oidcMethodType
 	mv.RoleSyncExpr = disableRoleSyncExpr
-	mv.Imports = []string{netHTTP, accessImport, oidcImport, signinImport}
+	mv.Imports = []string{accessImport, oidcImport, signinImport}
 }
-
-// oidcMethodType is the Go type of a registration of the generic OpenID Connect method.
-const oidcMethodType = "*oidc.Method"
 
 // oidcView fills the view of an organization's identity provider: the session library's
 // generic OpenID Connect method, with the token's roles claim as the authority for roles
 // when the registration synchronizes them.
 func oidcView(mv *methodView, m *Method) {
-	mv.Type = oidcMethodType
 	if m.SyncsRoles() {
 		mv.RoleSyncExpr = roleSyncExpr
 	} else {
 		mv.RoleSyncExpr = disableRoleSyncExpr
 	}
-	mv.Imports = []string{netHTTP, accessImport, oidcImport, signinImport}
+	mv.Imports = []string{accessImport, oidcImport, signinImport}
 }
 
 // slotWords is a method's organization slot in words, for the slot function's comment.
@@ -399,13 +384,12 @@ func slotWords(m *Method) string {
 // googleView fills the view of a Google Workspace method: its role-synchronization
 // expression and its imports.
 func googleView(mv *methodView, m *Method, settings string) {
-	mv.Type = "*google.Method"
 	if m.SyncsRoles() {
 		mv.RoleSyncExpr = "google.RoleSync(accessClient.UserManager(), " + settings + ".GroupPrefix, google.GroupLookupSetting(" + settings + ".GroupLookup))"
 	} else {
 		mv.RoleSyncExpr = "google.DisableRoleSync()"
 	}
-	mv.Imports = []string{netHTTP, accessImport, "github.com/impulseframework/impulse/session/google"}
+	mv.Imports = []string{accessImport, "github.com/impulseframework/impulse/session/google"}
 }
 
 func lowerFirst(s string) string {

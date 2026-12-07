@@ -2,13 +2,16 @@
 // cannot do mechanically. The tool lays in what files and AST edits can do reliably, runs
 // impulse check, and the failing checks are exactly the obligations left. The brief
 // written here hands those obligations to an agent verbatim, with the rules; the agent
-// edits, regenerates, and re-runs the check until it is clean; and Verify then re-runs
-// the check itself and compares the guardrails (the generator option set and the lint
-// configuration) against the version control index, so a weakened check is a failure and
-// not a pass. The gate after that is the pull request.
+// edits, regenerates, re-runs the check until it is clean, and commits its work in a
+// commit of its own; and Verify then re-runs the check itself and compares the guardrails
+// (the generator option set and the lint configuration) against the commit the handoff
+// started from, or against the version control index where the change under review is
+// staged, so a weakened check is a failure and not a pass. The gate after that is the
+// pull request.
 //
 // The brief is a file the agent reads; the tool never reads it back. What the tool needs
-// afterwards it reads from the tree and the index.
+// afterwards it reads from the tree, the index, and the commit it marked when it wrote the
+// brief (HandoffRef).
 package handoff
 
 import (
@@ -52,6 +55,10 @@ type Brief struct {
 	// the hand-written uses a removal leaves), which the check cannot see; the brief is
 	// written for them even when no check fails.
 	Left int
+	// Committed says the tree at the handoff is a commit: the command committed what it
+	// changed, or changed nothing. The agent then commits its own work in a commit after
+	// it, and the verification compares with that commit.
+	Committed bool
 }
 
 // Write renders the brief as Markdown.
@@ -98,7 +105,8 @@ func (b *Brief) Write(w io.Writer) {
 	}
 
 	fmt.Fprintf(w, "## Rules\n\n")
-	for i, rule := range b.rules() {
+	rules, commitRule := b.rules()
+	for i, rule := range rules {
 		fmt.Fprintf(w, "%d. %s\n", i+1, rule)
 	}
 	fmt.Fprintf(w, "\n## Done when\n\n")
@@ -107,6 +115,9 @@ func (b *Brief) Write(w io.Writer) {
 		fmt.Fprintf(w, ", and its options line still reads:\n\n    %s\n", options.Summary)
 	} else {
 		fmt.Fprintf(w, ".\n")
+	}
+	if b.Committed {
+		fmt.Fprintf(w, "\nThen your work is in a commit of its own, as rule %d says.\n", commitRule)
 	}
 }
 
@@ -165,26 +176,40 @@ func (b *Brief) failing() []check.Result {
 
 // rules are the agent's rules. They are short, and every one of them is verified: by
 // the check, by Verify's guardrail comparison, or, for the retire rule, by bedrock's
-// check and the pipeline's plan guard.
-func (b *Brief) rules() []string {
-	rules := []string{
+// check and the pipeline's plan guard. It answers the number of the rule that says when
+// the agent commits, or that it does not, which "Done when" names.
+func (b *Brief) rules() (rules []string, commitRule int) {
+	rules = []string{
 		fmt.Sprintf("Run `%s` from the application root until it reports no FAIL. The regen check runs go generate, which needs the Spanner emulator through podman or docker; if neither is available, run `%s --skip-generate` and say so in your final message.", CheckCommand, CheckCommand),
 		"Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.",
 	}
 	if programs := b.Guard.programFiles(); len(programs) > 0 {
-		rules = append(rules, fmt.Sprintf("Do not edit the generator program(s): %s. Do not add or remove generator options; the option set was recorded and is compared when you finish.", codeList(programs)))
+		beyond := ""
+		if b.Left > 0 {
+			beyond = ", beyond an edit this brief lists as yours in one of them"
+		}
+		rules = append(rules, fmt.Sprintf("Do not edit the generator program(s): %s%s. Do not add or remove generator options; the option set was recorded and is compared when you finish.", codeList(programs), beyond))
 	}
 	if configs := b.Guard.configFiles(); len(configs) > 0 {
 		rules = append(rules, fmt.Sprintf("Do not edit the lint configuration: %s. Fix the findings in the code.", codeList(configs)))
 	}
+	commit := "Do not stage or commit. Leave your work in the working tree; the pull request is the review."
+	if b.Committed {
+		opening := "The command committed its own changes before it wrote this brief, so the working tree was clean when you started."
+		if strings.TrimSpace(b.Change) == "" {
+			opening = "The working tree was clean when this brief was written."
+		}
+		commit = opening + " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- :/ ':(exclude,glob)**/" + File + "'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there."
+	}
+	rules = append(rules, commit)
+	commitRule = len(rules)
 	rules = append(rules,
-		"Do not stage or commit. Leave your work in the working tree; the pull request is the review.",
 		"Anything the running release uses is retired in one release and removed in the next, never both at once: a schema object (a column, a table), an environment variable, a secret, a file store. A secret or a file store is retired by naming its variable in `retired` in `infrastructure/terraform.tfvars` while its declaration stays; the next release removes the declaration and the name together. A release that destroys an un-retired one is refused at its plan.",
 		"Keep the tests table-driven and the suite passing: `go test ./...`.",
 		"Stop when the check is clean. In your final message, say what you changed and what a reviewer should look at.",
 	)
 
-	return rules
+	return rules, commitRule
 }
 
 func codeList(items []string) string {

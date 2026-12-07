@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -19,10 +18,6 @@ var passwordTenantsWritten = []string{
 	"test/integration/grants_test.go",
 	"test/integration/harness_test.go",
 }
-
-// What the base's other tests share with its tests of sign-up, which the harness an
-// application with tenants is given carries once those tests are gone.
-var sharedWithSignUp = []string{"prime", "signInMethod", "passwordMethod", "mailedToken", "factorIfHeld", "invited"}
 
 // tenantedAfter applies tenancy to a new base that prepare changed first, and returns the
 // application with the change.
@@ -107,43 +102,6 @@ func functionText(t *testing.T, rel string, src []byte, name string) string {
 	return ""
 }
 
-// TestTenancy_sharedHelpersAreTheBases holds what the harness of an application with
-// tenants takes over from the base's tests of sign-up to the base's own text: the
-// browser's first request, the password method's row of the list of the sign-in methods,
-// the token of a mailed link, the second factor's step and the invited person, each as
-// the base's test of sign-up declares it. The base's other tests read them, so a change
-// to one in the base (the form of a mailed link, say) that is not brought to the harness
-// leaves an application made with tenants failing tests the one made without passes. The
-// row of the list (signInMethod) is not held: the harness's names no default role, which
-// an application with tenants does not have.
-func TestTenancy_sharedHelpersAreTheBases(t *testing.T) {
-	t.Parallel()
-
-	const module = "example.com/acme/depot"
-	base, err := baseRendering(signUpSuite, module, "staff")
-	if err != nil {
-		t.Fatalf("baseRendering() error = %v", err)
-	}
-	files, err := renderSuites(passwordTenantsSuites, &suiteData{Record: "Tenant", Directories: true, North: devTenantNorth}, module, "staff")
-	if err != nil {
-		t.Fatalf("renderSuites() error = %v", err)
-	}
-	for _, name := range sharedWithSignUp {
-		if name == "signInMethod" {
-			continue
-		}
-		want := functionText(t, signUpSuite, base, name)
-		if want == "" {
-			t.Errorf("%s declares no %s: what the base's other tests share with it has moved, so the harness's copy is held to nothing", signUpSuite, name)
-
-			continue
-		}
-		if got := functionText(t, integrationHarness, files[integrationHarness], name); got != want {
-			t.Errorf("%s, as it is written for an application with tenants, declares %s otherwise than the base's %s does; bring the base's change to suites/tenants/%s.tmpl. It declares:\n%s\nand the base:\n%s", integrationHarness, name, signUpSuite, integrationHarness, got, want)
-		}
-	}
-}
-
 // appended adds a line to a file of the application, as an author who changed it would.
 func appended(rel string) func(t *testing.T, a *app.App) {
 	return func(t *testing.T, a *app.App) {
@@ -162,9 +120,8 @@ func appended(rel string) func(t *testing.T, a *app.App) {
 // TestTenancy_Apply_writesTheTests pins that an application whose tests are the base's
 // passes go vet and its own tests the moment it gains tenants: the two harnesses build
 // what the tenants need, the test of the role files holds a tenant's role in a tenant,
-// the tests of sign-up are gone with what the others shared with them kept, and the test
-// of the way back in to an account opens sign-up with no role. Without it the two
-// harnesses do not compile, and every suite of the two packages with them.
+// and nothing is taken out. Without it the two harnesses do not compile, and every suite
+// of the two packages with them.
 func TestTenancy_Apply_writesTheTests(t *testing.T) {
 	t.Parallel()
 
@@ -227,43 +184,29 @@ func TestTenancy_Apply_writesTheTests(t *testing.T) {
 					t.Errorf("%s contains %q", integrationHarness, not)
 				}
 			}
-			for _, gone := range []string{signUpSuite, signUpRoleSuite} {
-				if exists(a, gone) {
-					t.Errorf("%s was not taken out", gone)
-				}
-			}
 			declared := declaredIn(t, a, integrationSuite)
-			for _, name := range sharedWithSignUp {
-				if declared[name] != 1 {
-					t.Errorf("%s declares %s %d time(s), want once: the base's other tests read it", integrationSuite, name, declared[name])
-				}
-			}
 			for name, times := range declared {
 				if times > 1 {
 					t.Errorf("%s declares %s %d times", integrationSuite, name, times)
 				}
 			}
-
-			reset := read(t, a, passwordResetSuite)
-			for _, want := range []string{"[]byte(`{\"name\":\"password\"}`)", "application with\n// tenants, how", "got := passwordMethod(ctx, t, admin); !got.OpenSignUp {"} {
-				if !strings.Contains(reset, want) {
-					t.Errorf("%s does not contain %q", passwordResetSuite, want)
+			for _, rel := range []string{"test/integration/login_test.go", "test/integration/main_test.go"} {
+				if !exists(a, rel) {
+					t.Errorf("%s was taken out", rel)
 				}
 			}
-			for _, not := range []string{"defaultRole", "DefaultRole", "without\n// tenants"} {
-				if strings.Contains(reset, not) {
-					t.Errorf("%s still contains %q, and an application with tenants refuses a sign-up opened with a role", passwordResetSuite, not)
-				}
+			if grants := read(t, a, "test/integration/grants_test.go"); !strings.Contains(grants, "accesstest.ServesUnconditionalGrants(ctx, t, tt.engine, tt.roles, north)") {
+				t.Errorf("test/integration/grants_test.go does not hand the library's proof of the role files a tenant of the seed:\n%s", grants)
 			}
 
 			if got := linesWith(ch.Did, strings.Join(passwordTenantsWritten, ", ")+": the base's tests written again for an application with ", nil); len(got) != 1 {
 				t.Errorf("the change does not say once that it wrote the tests; it made:\n%s", strings.Join(ch.Did, "\n"))
 			}
-			if got := linesWith(ch.Did, "the base's tests of what an application with ", []string{signUpSuite, signUpRoleSuite}); len(got) != 1 {
-				t.Errorf("the change does not say once that it took the tests of sign-up out; it made:\n%s", strings.Join(ch.Did, "\n"))
+			if got := linesWith(ch.Did, "the base's tests of what", nil); len(got) != 0 {
+				t.Errorf("the change says a test was taken out: %q", got)
 			}
-			if got := linesWith(ch.Did, passwordResetSuite+": the test opens the password method to sign-up with no role", nil); len(got) != 1 {
-				t.Errorf("the change does not say once what it changed in %s; it made:\n%s", passwordResetSuite, strings.Join(ch.Did, "\n"))
+			if got := linesWith(ch.Did, "", []string{"(the browser's first request, the mailed link, the invited person)"}); len(got) != 0 {
+				t.Errorf("the change still says the harness carries what the tests of sign-up shared: %q", got)
 			}
 			for _, line := range ch.Skipped {
 				if strings.HasPrefix(line, "test/") {
@@ -279,19 +222,15 @@ func TestTenancy_Apply_writesTheTests(t *testing.T) {
 }
 
 // TestTenancy_Apply_testsNotTheBases pins what add tenancy does with tests an author has
-// changed: it writes over nothing that is not the base's. A changed harness or a changed
-// test of sign-up leaves both harnesses and both tests of sign-up as they are, each named
-// with what becomes of it, since the harness the command writes carries what the tests of
-// sign-up held; a changed test of the role files or of the way back in is left alone, and
-// the change says what to do in it.
+// changed: it writes over nothing that is not the base's. A changed harness leaves both
+// harnesses as they are; a changed test of the role files is left alone, and the change
+// says what to do in it.
 func TestTenancy_Apply_testsNotTheBases(t *testing.T) {
 	t.Parallel()
 
 	const (
-		grants    = "test/integration/grants_test.go"
-		authz     = "test/authz/harness_test.go"
-		ownReset  = "package integration\n\n// The application's own test of the way back in.\n"
-		roleReset = "package integration\n\n// It opens sign-up with a defaultRole of its own.\n"
+		grants = "test/integration/grants_test.go"
+		authz  = "test/authz/harness_test.go"
 	)
 	tests := []struct {
 		name    string
@@ -305,50 +244,21 @@ func TestTenancy_Apply_testsNotTheBases(t *testing.T) {
 		notSkipped  []string
 	}{
 		{
-			name:        "a changed harness leaves both and the tests of sign-up",
-			prepare:     appended(authz),
-			wantKept:    []string{authz, integrationHarness, signUpSuite, signUpRoleSuite, grants, firstAdministratorSuite},
-			wantSkipped: []string{signUpSuite + " proves sign-up", signUpRoleSuite + " proves the list", firstAdministratorSuite + " proves what tenancy leaves"},
+			name:     "a changed authorization harness leaves both harnesses",
+			prepare:  appended(authz),
+			wantKept: []string{authz, integrationHarness, grants},
 		},
 		{
-			name:        "a changed test of sign-up leaves the harnesses, which would declare what it holds twice",
-			prepare:     appended(signUpSuite),
-			wantKept:    []string{authz, integrationHarness, signUpSuite, signUpRoleSuite, grants},
-			wantSkipped: []string{signUpSuite + " proves sign-up", signUpRoleSuite + " proves the list"},
+			name:     "a changed integration harness leaves both harnesses",
+			prepare:  appended(integrationHarness),
+			wantKept: []string{authz, integrationHarness, grants},
 		},
 		{
 			name:        "a changed test of the role files is left, with what to hold in it",
 			prepare:     appended(grants),
 			wantKept:    []string{grants},
 			wantWritten: true,
-			wantSkipped: []string{grants + ": not as the base writes it, so it was left as it is: where it refuses a role held in a tenant, hold that role's grants to the engine in a tenant of the development seed"},
-			notSkipped:  []string{signUpSuite, firstAdministratorSuite},
-		},
-		{
-			name: "a test of the way back in that names a role another way is left, with what to change",
-			prepare: func(t *testing.T, a *app.App) {
-				t.Helper()
-
-				if err := os.WriteFile(a.Abs(passwordResetSuite), []byte(roleReset), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantKept:    []string{passwordResetSuite},
-			wantWritten: true,
-			wantSkipped: []string{passwordResetSuite + ": not as the base writes it ("},
-		},
-		{
-			name: "a test of the way back in that names no role is left, and nothing is said of it",
-			prepare: func(t *testing.T, a *app.App) {
-				t.Helper()
-
-				if err := os.WriteFile(a.Abs(passwordResetSuite), []byte(ownReset), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantKept:    []string{passwordResetSuite},
-			wantWritten: true,
-			notSkipped:  []string{passwordResetSuite},
+			wantSkipped: []string{grants + ": not as the base writes it, so it was left as it is: where it hands accesstest.ServesUnconditionalGrants no tenant, hand it a tenant of the development seed"},
 		},
 	}
 	for _, tt := range tests {
@@ -391,32 +301,6 @@ func TestTenancy_Apply_testsNotTheBases(t *testing.T) {
 					t.Errorf("the change leaves the author %q", got)
 				}
 			}
-			if !tt.wantWritten && !slices.Contains(sharedDeclarers(t, a), filepath.Base(signUpSuite)) {
-				t.Errorf("%s no longer declares what the other tests share with it", signUpSuite)
-			}
 		})
 	}
-}
-
-// sharedDeclarers lists the files of the integration suite that declare the browser's
-// first request, which the base's other tests share with its tests of sign-up.
-func sharedDeclarers(t *testing.T, a *app.App) []string {
-	t.Helper()
-
-	files, err := filepath.Glob(filepath.Join(a.Abs(integrationSuite), "*_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var declarers []string
-	for _, file := range files {
-		src, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(src), "func (b *browser) prime(") {
-			declarers = append(declarers, filepath.Base(file))
-		}
-	}
-
-	return declarers
 }

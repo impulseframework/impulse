@@ -52,6 +52,16 @@ func (a *App) LiveService() live.Service {
 	return a.live
 }
 `
+	// coreApp embeds the library's Core, whose LiveService answers the live service the
+	// App's settings hand it.
+	coreApp = `package app
+
+import "github.com/impulseframework/impulse/resource/server"
+
+type App struct {
+	*server.Core
+}
+`
 	// unwiredApp answers the accessor with nil, which every session outlet's live routes
 	// would fail on.
 	unwiredApp = `package app
@@ -104,6 +114,21 @@ func TestOutletWired(t *testing.T) {
 			files: map[string]string{
 				"cmd/generate/main.go":           declared,
 				"app/app.go":                     wiredApp,
+				"pkg/router/router.go":           fullRouter,
+				"pkg/resources/announcements.go": outletMembers,
+				"web/angular.json":               outletAngularJSON,
+				"web/console/proxy.conf.js":      consoleProxy,
+				"web/portal/proxy.conf.js":       portalProxy,
+			},
+			wantStatus:  Pass,
+			wantSummary: "3 outlet(s) mounted: default (/api, live), portal (/portal/api, sessions, live), machines (/machines)",
+			wantDetails: []string{"outlet machines has no @outlet(machines) members yet"},
+		},
+		{
+			name: "an App embedding the library's Core makes every session outlet live",
+			files: map[string]string{
+				"cmd/generate/main.go":           declared,
+				"app/app.go":                     coreApp,
 				"pkg/router/router.go":           fullRouter,
 				"pkg/resources/announcements.go": outletMembers,
 				"web/angular.json":               outletAngularJSON,

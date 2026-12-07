@@ -14,6 +14,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session"
 )
@@ -57,7 +58,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	}
 	for _, role := range []string{"Cadet", "SectorCrew"} {
 		body := fmt.Appendf(nil, `{"userId":%q,"role":%q,"domain":%q}`, cadetID.String(), role, anvil)
-		if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
+		if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
 			t.Fatalf("the governor giving the cadet %s in Anvil: status %d, want 204: %s", role, status, answer)
 		}
 	}
@@ -75,12 +76,12 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	}
 	wings := sectorPath(anvil, "wings")
 	for name, b := range signedIn {
-		if status, body := b.do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
 			t.Fatalf("GET Anvil's wings as %s before Anvil is disabled: status %d, want 200: %s", name, status, body)
 		}
 	}
 	// What a sector that does not exist answers, which a disabled sector answers its crew.
-	_, nowhere := signedIn["the liaison"].do(ctx, http.MethodGet, sectorPath("d0000000-0000-4000-8000-00000000d15a", "wings"), nil)
+	_, nowhere := signedIn["the liaison"].Do(ctx, http.MethodGet, sectorPath("d0000000-0000-4000-8000-00000000d15a", "wings"), nil)
 	// The rows of what the crew hold in Anvil: their roles, the sector's groups, and the
 	// groups' roles.
 	held := func() map[string]int64 {
@@ -116,7 +117,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	const reason = "Anvil is disabled."
 	shutOut := func(name string) {
 		t.Helper()
-		status, body := signedIn[name].do(ctx, http.MethodGet, wings, nil)
+		status, body := signedIn[name].Do(ctx, http.MethodGet, wings, nil)
 		if status != http.StatusNotFound || !bytes.Equal(body, nowhere) {
 			t.Errorf("GET Anvil's wings as %s once Anvil is disabled: status %d %s, want 404 %s, as a sector that does not exist", name, status, body, nowhere)
 		}
@@ -136,7 +137,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 		t.Errorf("the sectors the marshal's chart lists as not available = %v, want Anvil alone, with %q and no word of a way in", got, reason)
 	}
 	shutOut("the surveyor")
-	if status, body := governor.do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
 		t.Errorf("GET Anvil's wings as the governor once Anvil is disabled: status %d, want 200: a super administrator still enters it: %s", status, body)
 	}
 	if got := governor.domains(ctx); !slices.Contains(got, anvil) {
@@ -156,7 +157,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 		t.Errorf("the sectors the cadet's chart lists as not available = %v, want Anvil alone, with %q", got, reason)
 	}
 	client := newBrowser(t, s, portalAPI)
-	if status, body := client.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := client.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET %s/user/session before the client's login: status %d: %s", portalAPI, status, body)
 	}
 	if status, location := client.loginPortal(ctx, clientUser, "ClientPortal"); status != http.StatusFound || location != portalPage {
@@ -165,7 +166,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	if got := client.unavailable(ctx); got[anvil] != reason {
 		t.Errorf("the sectors the client's portal lists as not available = %v, want Anvil among them, with %q", got, reason)
 	}
-	if status, body := client.do(ctx, http.MethodGet, portalPath(anvil, "missions"), nil); status != http.StatusNotFound {
+	if status, body := client.Do(ctx, http.MethodGet, portalPath(anvil, "missions"), nil); status != http.StatusNotFound {
 		t.Errorf("GET Anvil's tracker as the client once Anvil is disabled: status %d, want 404: %s", status, body)
 	}
 
@@ -176,7 +177,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	// Enabled again, everyone has what they had.
 	setSectorDisabled(ctx, t, hq, anvil, false)
 	for _, name := range []string{"the liaison", "the marshal"} {
-		if status, body := signedIn[name].do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
+		if status, body := signedIn[name].Do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
 			t.Errorf("GET Anvil's wings as %s once Anvil is enabled again: status %d, want 200: %s", name, status, body)
 		}
 		if got := signedIn[name].domains(ctx); !slices.Contains(got, anvil) {
@@ -205,7 +206,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	if err := manager.AddUserRoles(ctx, global, adjutant, remover); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(adjutant, %s) error = %v", remover, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(adjutant), accesstypes.GlobalScope(), accesstypes.Delete, sectors, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(adjutant), accesstypes.GlobalScope(), accesstypes.Delete, sectors, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the adjutant holding %s = %s, want granted", remover, d)
 	}
 	drift := foundSector(ctx, t, s, governor, "Drift", "Far frontier", "2226-12-01", "drift-founder")

@@ -155,7 +155,7 @@ CREATE TABLE SessionPendingSignIns (
     CreatedAt     TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
     ExpiresAt     TIMESTAMP NOT NULL,
     ConsumedAt    TIMESTAMP OPTIONS (allow_commit_timestamp = true),
-    Name          STRING(MAX) NOT NULL DEFAULT (''),
+    Name          STRING(MAX) NOT NULL,
     PasswordProof BYTES(32),
     CONSTRAINT CK_SessionPendingSignInsId CHECK (REGEXP_CONTAINS(Id, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
     CONSTRAINT CK_SessionPendingSignInsStep CHECK (Step IN ('confirmation', 'mfa')),

@@ -26,6 +26,7 @@ import (
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 	"github.com/impulseframework/impulse/tracer"
 )
 
@@ -163,9 +164,10 @@ type DefaultSession interface {
 	PasswordChange() http.HandlerFunc
 	PasswordRemove() http.HandlerFunc
 	PasswordStrength() http.HandlerFunc
-	// The google registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
-	GoogleLogin() http.HandlerFunc
-	GoogleCallback() http.HandlerFunc
+	// SignInHandlers answers the login, callback and front-channel logout of the
+	// redirect sign-in registered under name (session.Auth.SignInHandlers): nil handlers
+	// where the Auth registered none under it.
+	SignInHandlers(name string) signin.Handlers
 }
 
 // Hooks are the application's additions to the generated router. They compose inward
@@ -238,9 +240,9 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// its methods.
 		methods := make([]session.AdvertisedMethod, 0, 2)
 		methods = append(methods, session.AdvertisedMethod{Name: "password", Label: "Password", Path: "/api/user/password/login"})
-		if login := h.GoogleLogin(); login != nil {
+		if login := h.SignInHandlers("google").Login; login != nil {
 			bounded.Get("/api/user/google/login", login)
-			bounded.Get("/api/user/google/callback", h.GoogleCallback())
+			bounded.Get("/api/user/google/callback", h.SignInHandlers("google").Callback)
 			methods = append(methods, session.AdvertisedMethod{Name: "google", Label: "Google", Path: "/api/user/google/login"})
 		}
 		bounded.Get("/api/user/methods", h.Methods(&session.MethodList{

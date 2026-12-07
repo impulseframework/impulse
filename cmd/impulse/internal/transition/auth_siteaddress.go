@@ -18,6 +18,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -38,14 +39,6 @@ const (
 	unreadAddress   = `its settings do not write the address as a field of the environment struct joined with the page's path (env.PublicURL + "/login")`
 	noAddressStruct = "DataConfiguration keeps no environment struct (a field env *T) to declare the address on"
 )
-
-// siteMailLoginRE is a MailLoginURL element that joins a field of a struct to the page's
-// path, the shape whose field the command points at a site's address.
-var siteMailLoginRE = regexp.MustCompile(`(\bMailLoginURL:\s*\w+\.)\w+(\s*\+\s*")`)
-
-// migratePublicURLRE is the line of the migrate command's test that sets the sending
-// process's address for its runs.
-var migratePublicURLRE = regexp.MustCompile(`(?m)^\tt\.Setenv\("APP_PUBLIC_URL", "[^"\n]*"\)$`)
 
 // siteAddresses is what impulse add auth gives the auths of an application of several
 // sites, read from the profile and the data level as the command finds them, before the
@@ -282,17 +275,6 @@ func (sa *siteAddresses) siteNamed(name string) *app.Site {
 	}
 
 	return nil
-}
-
-// withSiteAddress is copied settings with the MailLoginURL pointed at the site's address:
-// the field a MailLoginURL joins to the page's path becomes the one named. With no field,
-// or a MailLoginURL of another shape, the settings come back as they are.
-func withSiteAddress(text, field string) string {
-	if field == "" {
-		return text
-	}
-
-	return siteMailLoginRE.ReplaceAllString(text, "${1}"+field+"${2}")
 }
 
 // reportSiteAddress says where the links the new auth mails open in an application of
@@ -588,10 +570,10 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 	if err != nil {
 		return err
 	}
-	text := string(data)
+	env := lines.ReadEnv(string(data))
 	for _, site := range sites {
 		variable := siteVariable(site)
-		if strings.Contains(text, variable+"=") {
+		if env.Names(variable) {
 			continue
 		}
 		port := sa.devPort(a, site)
@@ -600,7 +582,7 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 			export = "# export " + variable + "="
 		}
 		block := fmt.Sprintf("# %[1]s is the %[2]s site's address as a browser reaches it, scheme and host with no\n# path, the same in every process: the links of an auth that the %[2]s site signs in,\n# and not every site, open the login page under it whichever process mails them\n# (APP_PUBLIC_URL is the address of the site the process serves). The site's dev server\n# here; a deployment sets the site's served hostname.\n%[3]s\n", variable, site, export)
-		text = strings.TrimRight(text, "\n") + "\n" + block
+		env.Append(block)
 		if port == 0 {
 			ch.skipf("%s: %s is left unset: the %s site's browser workspace names no development port to read its address from; set it to the address the site's browser application is served on in development", a.EnvTemplate, variable, site)
 
@@ -608,10 +590,10 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 		}
 		ch.didf("%s: %s, the %s site's address, set to the development server of its browser application (http://127.0.0.1:%d)", a.EnvTemplate, variable, site, port)
 	}
-	if text == string(data) {
+	if env.String() == string(data) {
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 
@@ -648,8 +630,11 @@ func (sa *siteAddresses) devPort(a *app.App, name string) int {
 }
 
 // setInMigrateTest sets each site's address for the runs of the migrate command's test,
-// directly after the line that sets the sending process's, since the data level the
-// command opens now requires it. An application with no such test is left as it is.
+// directly after each statement that sets the sending process's, since the data level
+// the command opens now requires it: a statement that calls Setenv with APP_PUBLIC_URL
+// as its first argument is followed by a call of Setenv on the same receiver for each
+// site's variable no call of Setenv names already. An application with no such test is
+// left as it is.
 func (sa *siteAddresses) setInMigrateTest(a *app.App, sites []string, ch *Change) error {
 	if !exists(a, migrateTest) {
 		return nil
@@ -658,29 +643,91 @@ func (sa *siteAddresses) setInMigrateTest(a *app.App, sites []string, ch *Change
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	at := migratePublicURLRE.FindStringIndex(text)
-	var lines []string
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, migrateTest, data, parser.ParseComments)
+	if err != nil {
+		return errors.Wrapf(err, "parser.ParseFile(): %s", migrateTest)
+	}
+	offset := func(pos token.Pos) int {
+		return fset.Position(pos).Offset
+	}
+	// set are the variables some call of Setenv names, and publicURL the statements that
+	// set the sending process's address: where each ends, and its receiver's source.
+	set := map[string]bool{}
+	type statement struct {
+		end      int
+		receiver string
+	}
+	var publicURL []statement
+	ast.Inspect(file, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if variable, _, ok := setenvOf(call); ok {
+				set[variable] = true
+			}
+		}
+		if stmt, ok := n.(*ast.ExprStmt); ok {
+			if call, ok := stmt.X.(*ast.CallExpr); ok {
+				if variable, receiver, ok := setenvOf(call); ok && variable == publicURLVariable {
+					publicURL = append(publicURL, statement{end: offset(stmt.End()), receiver: string(data[offset(receiver.Pos()):offset(receiver.End())])})
+				}
+			}
+		}
+
+		return true
+	})
+	var unset []string
 	for _, site := range sites {
 		variable := siteVariable(site)
-		if strings.Contains(text, `"`+variable+`"`) {
+		if set[variable] {
 			continue
 		}
-		if at == nil {
+		if len(publicURL) == 0 {
 			ch.skipf("%s: sets no APP_PUBLIC_URL for its runs, so %s was not set beside it; the data level now requires the variable, so set it where the test sets the environment the migrate command runs with", migrateTest, variable)
 
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("\tt.Setenv(%q, %q)", variable, "http://"+site+".test"))
-		ch.didf("%s: the runs set %s, which the data level now requires", migrateTest, variable)
+		unset = append(unset, site)
 	}
-	if len(lines) == 0 {
+	if len(unset) == 0 {
 		return nil
 	}
-	text = text[:at[1]] + "\n" + strings.Join(lines, "\n") + text[at[1]:]
-	if err := os.WriteFile(a.Abs(migrateTest), []byte(text), mode); err != nil {
+	edits := make([]treeEdit, 0, len(publicURL))
+	for _, stmt := range publicURL {
+		var b strings.Builder
+		for _, site := range unset {
+			fmt.Fprintf(&b, "\n%s.Setenv(%q, %q)", stmt.receiver, siteVariable(site), "http://"+site+".test")
+		}
+		edits = append(edits, inserted(stmt.end, b.String()))
+	}
+	written, err := applyEdits(migrateTest, data, edits)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(a.Abs(migrateTest), written, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
+	}
+	for _, site := range unset {
+		ch.didf("%s: the runs set %s, which the data level now requires", migrateTest, siteVariable(site))
 	}
 
 	return nil
+}
+
+// setenvOf answers the variable a call of Setenv sets and the receiver it is called on,
+// where its first argument is a string literal.
+func setenvOf(call *ast.CallExpr) (variable string, receiver ast.Expr, ok bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Setenv" || len(call.Args) == 0 {
+		return "", nil, false
+	}
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", nil, false
+	}
+	variable, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", nil, false
+	}
+
+	return variable, sel.X, true
 }

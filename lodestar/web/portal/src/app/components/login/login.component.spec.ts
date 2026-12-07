@@ -3,7 +3,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { createApi } from '@app/service/zz_gen_api';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
-import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { LoginMethods, TransportRequest } from '@impulseframework/resource';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { environment } from '@env';
@@ -33,7 +32,7 @@ const PORTAL_METHODS: LoginMethods = {
 // The page composes the library's login component over the client manifest: the component
 // reads the methods route through the application's client and renders the directory button
 // from it, in the page's own words for the directory; the page ends no session and,
-// on the component's signedIn, starts the idle watch and navigates.
+// on the component's signedIn, navigates.
 
 describe('LoginComponent', () => {
   let fixture: ComponentFixture<LoginComponent>;
@@ -86,14 +85,10 @@ describe('LoginComponent', () => {
     expect(element.querySelector('.impulse-login-message')).toBeNull();
   });
 
-  it("on the component's signedIn starts the idle watch and moves to the page it is handed", () => {
-    const idle = TestBed.inject(IdleService);
-    const started = vi.spyOn(idle, 'start');
+  it("on the component's signedIn moves to the page it is handed", () => {
     const navigated = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture.componentInstance.go('/tracker');
-    expect(started).toHaveBeenCalledTimes(1);
     expect(navigated).toHaveBeenCalledWith('/tracker');
-    idle.stop();
   });
 });
 

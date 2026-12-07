@@ -83,18 +83,6 @@ func (w *writer) palette(ctx context.Context, exec Execer, r *declared) (bool, e
 	return true, nil
 }
 
-// theme makes the generated palette the theme's first and names it in the list the
-// picker offers.
-func (w *writer) theme(r *declared) error {
-	if err := w.edit(path.Join(r.Source, themeFile), "the theme's first palette", setTheme); err != nil {
-		return err
-	}
-
-	return w.edit(path.Join(r.Source, appConfigFile), "the palette's name in the picker", func(text string) (string, []string) {
-		return setPaletteLabel(text, r.declaration.Name)
-	})
-}
-
 // exists reports whether something is at the absolute path.
 func exists(abs string) bool {
 	_, err := os.Stat(abs)

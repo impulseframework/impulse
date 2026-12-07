@@ -190,6 +190,8 @@ func (au Auth) dropUnplacedTest(a *app.App, source, base string, ch *Change) err
 	}
 	edited, held := withoutUnplacedTest(string(data))
 	if !held {
+		handUnplacedTest(rel, string(data), ch)
+
 		return nil
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
@@ -380,6 +382,9 @@ func (au Auth) reportPages(rel, call, base string, outcome webOutcome, drop iden
 		where, file, likeBase = "among a menu's entries", "menu file", "as the base skeleton's menu file does"
 	}
 	if !managed {
+		if len(drop.left) > 0 {
+			ch.handf(rel, "", "still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the outlet's program generates no management of the %s auth and its API description names no such page", strings.Join(drop.left, ", "), au.Name)
+		}
 		if outcome == webRewritten {
 			ch.didf("%s: without the pages of the %s auth's management (%s and what they alone used%s): the outlet's program generates no management of the %s auth, so its API description names no such page, and the library refuses a request for one when the application loads", rel, base, callsNamed(drop.taken), drop.emptiedClause(), au.Name)
 		}
@@ -392,7 +397,7 @@ func (au Auth) reportPages(rel, call, base string, outcome webOutcome, drop iden
 	case webRewritten:
 		ch.didf("%s: its requests for the pages of an auth's management name the %s auth (auth: '%s') in place of the %s auth's; the rest of the file, edited since the skeleton rendered it, is as it was", rel, au.Name, au.Pascal(), base)
 	case webUntouched:
-		ch.skipf("%s: asks the library for no pages of the %s auth's management, so nothing was rewritten and the %s auth's people have no page; spread %s %s, %s: the library builds the accounts, the invitations, the sessions and the failed sign-ins from the API description", rel, base, au.Name, request, where, likeBase)
+		ch.handf(rel, "", "asks the library for no pages of the %s auth's management, so nothing was rewritten and the %s auth's people have no page; spread %s %s, %s: the library builds the accounts, the invitations, the sessions and the failed sign-ins from the API description", base, au.Name, request, where, likeBase)
 	case webAbsent:
 		ch.skipf("%s: no %s to ask for the pages of the %s auth's management in; spread %s %s", rel, file, au.Name, request, where)
 	}
@@ -405,7 +410,7 @@ func (au Auth) reportAppConfig(rel, base string, outcome webOutcome, ch *Change)
 	case webRendered, webRewritten:
 		ch.didf("%s: its HttpClient names the %s auth's XSRF cookie (%s-xsrf) in place of the %s auth's; the rest of the file is as it was", rel, au.Name, au.Name, base)
 	case webUntouched:
-		ch.skipf("%s: names no XSRF cookie of the %s auth, so nothing was rewritten; name the %s auth's (%s-xsrf) in withXsrfConfiguration, since the browser echoes that cookie in X-XSRF-TOKEN and the server verifies the echo", rel, base, au.Name, au.Name)
+		ch.handf(rel, "", "names no XSRF cookie of the %s auth, so nothing was rewritten; name the %s auth's (%s-xsrf) in withXsrfConfiguration, since the browser echoes that cookie in X-XSRF-TOKEN and the server verifies the echo", base, au.Name, au.Name)
 	case webAbsent:
 		ch.skipf("%s: no application configuration to name the %s auth's XSRF cookie (%s-xsrf) in; name it in the project's withXsrfConfiguration", rel, au.Name, au.Name)
 	}

@@ -443,3 +443,33 @@ func TestScan_constantAnnotations(t *testing.T) {
 		})
 	}
 }
+
+// TestScan_commandSecretHolders scans the SecretHolders of an application's migrate command
+// (deployment.Command in pkg/deploy) as a retirement: the packages its value names, read as
+// a retirement call's holders are, at the key's line, and holders it takes from a
+// parameter as unread. A literal in a test file is not read.
+func TestScan_commandSecretHolders(t *testing.T) {
+	t.Parallel()
+
+	const command = "package deploy\n\nimport (\n\t\"slices\"\n\n\timpulse \"github.com/impulseframework/impulse/deployment\"\n\t\"github.com/impulseframework/impulse/resource\"\n\n\t\"example.com/acme/beacon/pkg/resources\"\n\t\"example.com/acme/beacon/pkg/sharedresources\"\n)\n\n" +
+		"// Command joins two packages.\nfunc Command() *impulse.Command[*Data] {\n\treturn &impulse.Command[*Data]{\n\t\tSecretHolders: slices.Concat(resources.SecretHolders(), sharedresources.SecretHolders()),\n\t}\n}\n\n" +
+		"// Handed takes its holders from a parameter.\nfunc Handed(held []resource.SecretHolder) impulse.Command[*Data] {\n\treturn impulse.Command[*Data]{\n\t\tSecretHolders: held,\n\t}\n}\n\n" +
+		"// Data is the data level.\ntype Data struct{}\n"
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"go.mod":                    "module example.com/acme/beacon\n\ngo 1.26\n",
+		"pkg/deploy/deploy.go":      command,
+		"pkg/deploy/deploy_test.go": "package deploy\n\nimport (\n\t\"github.com/impulseframework/impulse/deployment\"\n\n\t\"example.com/acme/beacon/pkg/resources\"\n)\n\nfunc held() any {\n\treturn deployment.Command[*Data]{SecretHolders: resources.SecretHolders()}\n}\n",
+	})
+	a, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	want := []SecretRetirement{
+		{File: "pkg/deploy/deploy.go", Line: 16, Command: true, Packages: []string{"example.com/acme/beacon/pkg/resources", "example.com/acme/beacon/pkg/sharedresources"}},
+		{File: "pkg/deploy/deploy.go", Line: 23, Command: true, Unread: true},
+	}
+	if diff := cmp.Diff(want, a.SecretRetirements, cmpopts.EquateEmpty()); diff != "" {
+		t.Errorf("SecretRetirements mismatch (-want +got):\n%s", diff)
+	}
+}

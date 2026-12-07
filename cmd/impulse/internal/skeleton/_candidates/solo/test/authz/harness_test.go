@@ -5,23 +5,22 @@ import (
 	"encoding/base64"
 	"net/http"
 	"testing"
-	"time"
 
-	"github.com/go-playground/errors/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/solo/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/solo/pkg/auth/staff"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/solo/pkg/identity/staffidentity"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/solo/pkg/router"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/identity/identitytest"
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
-	"github.com/impulseframework/impulse/session"
-	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // testUser is the assumed identity every request carries; the suites script what it is
@@ -34,50 +33,6 @@ const (
 	testUser    = "authz-user"
 	testAccount = "7e57ac00-0000-4000-8000-000000000000"
 )
-
-// fakeAccess scripts access.Controller's permission checks. Every Controller method
-// the pipeline does not consume panics through the embedded nil interface, keeping the
-// fake honest about what the pipeline actually draws on.
-type fakeAccess struct {
-	access.Controller
-	g grants
-}
-
-func (f *fakeAccess) ForUser(user accesstypes.User) *access.UserChecker {
-	return access.NewUserChecker(f, user)
-}
-
-func (f *fakeAccess) ForRole(role accesstypes.Role) *access.RoleChecker {
-	return access.NewRoleChecker(f, role)
-}
-
-func (f *fakeAccess) CheckUserResources(_ context.Context, _ accesstypes.Environment, _ accesstypes.User, _ accesstypes.Scope, perm accesstypes.Permission, resources ...accesstypes.Resource) (accesstypes.Decisions, error) {
-	return f.decide(perm, resources), nil
-}
-
-func (f *fakeAccess) CheckRoleResources(_ context.Context, _ accesstypes.Environment, _ accesstypes.Role, _ accesstypes.Scope, perm accesstypes.Permission, resources ...accesstypes.Resource) (accesstypes.Decisions, error) {
-	return f.decide(perm, resources), nil
-}
-
-func (f *fakeAccess) decide(perm accesstypes.Permission, resources []accesstypes.Resource) accesstypes.Decisions {
-	decisions := make(accesstypes.Decisions, len(resources))
-	for _, res := range resources {
-		if f.g[perm] {
-			decisions[res] = accesstypes.Granted()
-		} else {
-			decisions[res] = accesstypes.Denied()
-		}
-	}
-
-	return decisions
-}
-
-// UserManager answers the engine's roles as the matrix registers them: none. The list a
-// default role is picked from asks the engine which roles a person who signs up may be
-// given, and a granted case of the matrix reads it.
-func (f *fakeAccess) UserManager() access.UserManager {
-	return noRoles{}
-}
 
 // noRoles stands for the engine's user manager where no role is registered. Every other
 // method panics through the embedded nil interface, as the fake's own do.
@@ -114,76 +69,16 @@ func (c *testConfigurer) CursorKey() *resource.CursorKey {
 }
 
 func (c *testConfigurer) Access() access.Controller {
-	return &fakeAccess{g: c.g}
+	return accesstest.Scripted(c.g, nil)
 }
 
 func (c *testConfigurer) Staff() *staff.Auth { return nil }
-
-// noSessionAPI stands where the matrix serves no session manager: a denied case is
-// answered before any method runs, so nothing here is ever hashed or mailed, and the
-// one list it is asked through (how a person signs in) is asked about nobody.
-type noSessionAPI struct{}
-
-func (noSessionAPI) PrepareInvitation(context.Context, *session.InvitationRequest) (session.PreparedInvitation, error) {
-	return nil, errors.New("the authorization matrix serves no session manager")
-}
-
-// SignInMethods names no method: the matrix registers none, and a denied case reads none.
-func (noSessionAPI) SignInMethods() []session.RegisteredMethod {
-	return nil
-}
-
-func (noSessionAPI) SignsInThrough(sessioninfo.AuthMethod, string) []string {
-	return nil
-}
-
-// DirectoryName names no directory: the matrix registers no sign-in method.
-func (noSessionAPI) DirectoryName(sessioninfo.AuthMethod, string) (name, label string) {
-	return "", ""
-}
-
-// TenantName names no tenant: the matrix gives the session library no tenant names.
-func (noSessionAPI) TenantName(accesstypes.Domain) string {
-	return ""
-}
-
-// SessionTimeout answers ten minutes, the session library's own default: this suite
-// sets none.
-func (noSessionAPI) SessionTimeout() time.Duration {
-	return 10 * time.Minute
-}
-
-// SignInFailureLimit answers five failed sign-ins, the session library's own default:
-// this suite sets none.
-func (noSessionAPI) SignInFailureLimit() int {
-	return 5
-}
-
-// RequestAddressChange and SendPasswordReset mail nobody: there is no session manager
-// here to mail through, and each says so.
-func (noSessionAPI) RequestAddressChange(context.Context, impulse.UUID, string, session.AskedBy) error {
-	return errors.New("the authorization matrix serves no session manager")
-}
-
-func (noSessionAPI) SendPasswordReset(context.Context, impulse.UUID, session.AskedBy) error {
-	return errors.New("the authorization matrix serves no session manager")
-}
-
-// EndPasswordResetLinks withdraws nothing, and the two notices tell nobody: no link was
-// mailed here and no mail is sent.
-func (noSessionAPI) EndPasswordResetLinks(context.Context, impulse.UUID) error {
-	return nil
-}
-
-func (noSessionAPI) NoticeFactorReset(context.Context, impulse.UUID) error {
-	return nil
-}
 
 // StaffIdentity is the staff auth's identity client over the scripted engine: the matrix
 // drives the generated methods' routes as it drives every other, and a denied case is
 // answered before any of them runs.
 func (c *testConfigurer) StaffIdentity() *staffidentity.Client {
-	client, err := staffidentity.NewClient(c.Access(), noSessionAPI{})
+	client, err := staffidentity.NewClient(c.Access(), identitytest.NoSessions{})
 	if err != nil {
 		panic(err)
 	}
@@ -245,18 +140,5 @@ func newTestHandler(t *testing.T, db *initiator.SpannerDB, g grants) http.Handle
 		t.Fatalf("impulse.UUIDFromString(%s) error = %v", testAccount, err)
 	}
 
-	return withIdentity(testUser, account, router.NewTestRouter(a))
-}
-
-// withIdentity seeds the session identity the way the session middleware would, making
-// the pipeline's identity assumption explicit: these suites test authorization, never
-// authentication.
-func withIdentity(user string, account impulse.UUID, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), sessioninfo.CtxSessionInfo, &sessioninfo.SessionData{
-			SessionInfo: &sessioninfo.SessionInfo{Username: user},
-			UserID:      impulse.NullUUIDFromUUID(account),
-		})
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+	return sessiontest.SignedIn(testUser, account, router.NewTestRouter(a))
 }

@@ -181,10 +181,16 @@ func wantGoAsGofmtWritesIt(t *testing.T, a *app.App) {
 func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	t.Parallel()
 
-	a, ch := applied(t, newBase(t, "staff"), Outlet{Name: "portal", Prefix: "portal/api", Sessions: true})
+	a, ch := applied(t, newBase(t, "staff"), Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Fresh: true})
 
 	if diff := cmp.Diff([]string(nil), ch.Skipped); diff != "" {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]Handed(nil), ch.Handed); diff != "" {
+		t.Errorf("Handed mismatch (-want +got):\n%s", diff)
+	}
+	if n := ch.Obligations(); n != 0 {
+		t.Errorf("Obligations() = %d, want none on an application as the skeleton writes it", n)
 	}
 	// The change names the line of app/app.go that builds the console's served browser app
 	// by its number in the file as the command leaves it, which is where the author opens
@@ -224,8 +230,8 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		"\tConsoleDist() string\n\tPortalDist() string\n}\n",
 		"\t// console serves the console's built bundle under /console: the resource package's served\n",
 		"\t// portalApp serves the portal's built bundle under /portal, as the console's is served: the\n\t// resource package's served browser app holds the deep-link rewrite, the prefix strip,\n\t// and the two cache classes a service worker needs.\n\tportalApp *resource.BrowserApp\n}\n",
-		"\t\tconsole:        resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
-		"\t\tportalApp:      resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
+		"\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
+		"\t\tportalApp:     resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
 	)
 	wantHolds(t, a, "pkg/config/site.go",
 		"// PortalDist returns the directory the portal's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",
@@ -239,7 +245,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	wantHolds(t, a, "test/integration/harness_test.go",
 		"func (c *servedConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *servedConfigurer) PortalDist() string { return \"\" }\n",
 		"MailLoginURL: \"http://solo.test/login\"",
-		"return b.do(ctx, http.MethodPost, \"/console/api/user/password/login\", credentials)",
+		`API: "/console/api", SessionCookie: staff.Name`,
 	)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// outlet, the staff auth's password sessions under /console/api with its browser application\n\t\t// at /console.\n",
@@ -271,7 +277,7 @@ func TestOutletApplyNamesWhatItLeavesWhereItIs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app.Discover() error = %v", err)
 	}
-	a, ch := applied(t, base, Outlet{Name: "portal", Prefix: "portal/api", Sessions: true})
+	a, ch := applied(t, base, Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Fresh: true})
 
 	if !strings.Contains(read(t, a, harness), "func (c *servedConfigurer) PortalDist() string { return \"\" }\n") {
 		t.Fatalf("%s gained no accessor for the outlet, so nothing moved the line the case is about", harness)
@@ -282,9 +288,94 @@ func TestOutletApplyNamesWhatItLeavesWhereItIs(t *testing.T) {
 	}
 }
 
+// TestOutletApplyHandsTheConsolesRename pins the console's move as impulse add outlet makes
+// it, on the application impulse new renders: the program, the workspace, the manifest, the
+// base element, the App's served browser app, the login pages and the two comments move as
+// they do inside impulse new, and nothing that names the old API path is renamed, in the
+// console's project or in a Go file, the README, a process file or the environment
+// template. The rename is handed to the agent in two edits: the project's, with its values,
+// and the application's, naming each line that names the old path where it is in the file
+// as the command leaves it.
+func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
+	t.Parallel()
+
+	const harness = "test/integration/harness_test.go"
+	base := newBase(t, "staff")
+	kept := map[string]string{}
+	for _, rel := range []string{"web/console/proxy.conf.js", "web/console/src/environments/environment.ts", "web/console/src/environments/environment.prod.ts", "test/integration/login_test.go"} {
+		kept[rel] = read(t, base, rel)
+	}
+	a, ch := applied(t, base, Outlet{Name: "portal", Prefix: "portal/api", Sessions: true})
+
+	for rel, was := range kept {
+		if got := read(t, a, rel); got != was {
+			t.Errorf("%s changed; the rename is the agent's:\n%s", rel, got)
+		}
+	}
+	// What names the old path stays as it was.
+	wantHolds(t, a, "README.md", "`GET /api/features` lists what is on", "proxying `/api` to the server.")
+	wantHolds(t, a, "Procfile", "then ng serve with /api proxied to it.")
+	wantHolds(t, a, harness, `API: "/api", SessionCookie: staff.Name`)
+	for _, rel := range []string{"README.md", "Procfile", ".envrc.template", harness, "test/integration/login_test.go", "cmd/generate/resourcegenerator/generator.go"} {
+		if got := read(t, a, rel); strings.Contains(got, "/console/api") {
+			t.Errorf("%s names /console/api; the rename is the agent's:\n%s", rel, got)
+		}
+	}
+	// What moves with the console moves as it does inside impulse new.
+	wantHolds(t, a, "app/app.go", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n", "\t// console serves the console's built bundle under /console: the resource package's served\n")
+	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n")
+	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go", "browser application\n\t\t// at /console.\n")
+	wantHolds(t, a, "web/console/src/index.html", `<base href="/console/" />`)
+	for _, line := range ch.ToRead {
+		if strings.Contains(line, "were rewritten as text") {
+			t.Errorf("ToRead names a rewrite of the old path: %q", line)
+		}
+	}
+	wantDid(t, ch, "web/console: the console project serves under /console/ with its API at /console/api (angular.json baseHref and servePath, the manifest's id, the base element)")
+	for _, d := range ch.Did {
+		if strings.Contains(d, "were rewritten as text") {
+			t.Errorf("Did names a rewrite of the old path: %q", d)
+		}
+	}
+
+	if len(ch.Handed) != 2 {
+		t.Fatalf("Handed = %+v, want the two edits of the console's move", ch.Handed)
+	}
+	wantProject := Handed{File: "web/console", What: "the console project serves under `/console/` now, with its API at `/console/api`. In `proxy.conf.js` the proxied prefix `'/api'` (and `'/api/'`) becomes `'/console/api'`; in `src/environments/environment.ts` and `environment.prod.ts`, `apiUrl: '/api'` becomes `apiUrl: '/console/api'` and `baseUrl: '/'` (or `''`) becomes `baseUrl: '/console/'`. Any other file of the project that spells the old API prefix or the root base path as the console's own takes the new one."}
+	if diff := cmp.Diff(wantProject, ch.Handed[0]); diff != "" {
+		t.Errorf("the project's handed edit mismatch (-want +got):\n%s", diff)
+	}
+	rename := ch.Handed[1]
+	const wantWhat = "the console's API moved from `/api` to `/console/api`. Every place that names the old path as the console's API names the new one: a Go string or comment, a README, a process file, the environment template. These lines name it; change each that means the console's API and leave one that means another service's. A path written after a host or a format verb (`localhost:8080/api/...`, `\"%s/api/...\"`), a callback through the dev proxy among them, is not in the list: search for `/api` as well."
+	if rename.File != "." || rename.What != wantWhat {
+		t.Errorf("the rename's handed edit = %+v, want file . and %q", rename, wantWhat)
+	}
+	// Every line it names names the old path, in the file as the command leaves it: the
+	// harness's line among them, below the accessor the same command adds above it.
+	var places []string
+	for line := range strings.SplitSeq(rename.Text, "\n") {
+		file, numbers, ok := strings.Cut(line, ": lines ")
+		if !ok {
+			t.Fatalf("the rename's line %q names no lines", line)
+		}
+		places = append(places, file+":"+numbers)
+	}
+	wantLinesHold(t, a, strings.Join(places, "; "), "/api")
+	listed := strings.Join(places, "; ")
+	for _, want := range []string{"README.md:", "Procfile:", "cmd/generate/resourcegenerator/generator.go:", "test/integration/login_test.go:", fmt.Sprintf("%s:", harness)} {
+		if !strings.Contains(listed, want) {
+			t.Errorf("the rename's lines name no line of %s: %s", strings.TrimSuffix(want, ":"), listed)
+		}
+	}
+	if !strings.Contains(listed, fmt.Sprintf("%s:", harness)) || !strings.Contains(listed, strconv.Itoa(lineOf(t, a, harness, `API: "/api", SessionCookie: staff.Name`))) {
+		t.Errorf("the rename's lines do not name the harness's API line where it is now (%d): %s", lineOf(t, a, harness, `API: "/api", SessionCookie: staff.Name`), listed)
+	}
+	wantGoAsGofmtWritesIt(t, a)
+}
+
 // TestOutletApplyIssuesAMachineOutletsTokens pins what add outlet writes for a machine
 // outlet beyond the declaration, on the application impulse new renders: the auth file is
-// the one the tool renders for an auth that issues the outlet's tokens, every construction
+// left as the tool rendered it, its generated opening registering the outlet, every construction
 // of the auth's settings names the device page (the Auth's construction refuses an empty
 // one), the console mounts that page, and the App answers the token check the regenerated
 // router's Handlers asks of it. Nothing is left for the author.
@@ -297,16 +388,15 @@ func TestOutletApplyIssuesAMachineOutletsTokens(t *testing.T) {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
 	}
 	wantDid(t, ch,
-		"pkg/auth/staff/staff.go: the staff auth issues the devices outlet's tokens: the file names the outlet (DevicesOutlet), Settings carries DevicePage, New passes it as the device verification path (session.WithDeviceVerificationURL), Handlers holds the outlet (devices *session.MachineOutlet), DevicesTokens() returns it, and New registers it (session.RegisterMachineOutlet)",
+		"pkg/auth/staff/staff.go: the staff auth's package is left as it is: its generated opening (staffidentity.Open) registers the devices outlet on the Auth, passes the auth's DevicePage as the device verification path, and answers the outlet's token check from DevicesTokens(), from the outlet's Tokens declaration, once go generate has run",
 		`pkg/config/data.go, test/integration/harness_test.go: every staff.Settings names the device page, DevicePage: "/device", the page of the console where a signed-in person approves a command-line client`,
 		"web/console/src/app/app.routes.ts: the console mounts the device page at /device, among its signed-in pages, where a command-line client sends the person who approves it; the page is web/console/src/app/components/ui/device/, from the reference: the library's device approval component, which reads the code the client printed, shows which program asks and for which outlet, and posts the person's answer",
 		"app/devices_outlet.go: App declares Devices(), which the generated router's Handlers requires of it for the devices outlet",
 	)
 
-	// The auth file is edited in place into what the tool renders for the auth with the
-	// outlet, so the two ways to an auth that issues tokens write one file.
+	// The auth file is left as the tool rendered it: the generated opening registers the
+	// outlet, from the outlet's Tokens declaration.
 	spec := authpkg.FirstAuth("example.com/acme/depot", "staff")
-	spec.MachineOutlets = []string{"devices"}
 	// The test's base is rendered under no name of its own, so its mail says the
 	// skeleton's.
 	spec.Application = "Solo"
@@ -315,7 +405,7 @@ func TestOutletApplyIssuesAMachineOutletsTokens(t *testing.T) {
 		t.Fatalf("authpkg.Files() error = %v", err)
 	}
 	if diff := cmp.Diff(string(rendered["staff.go"]), read(t, a, "pkg/auth/staff/staff.go")); diff != "" {
-		t.Errorf("pkg/auth/staff/staff.go is not the file the tool renders for the auth with the outlet (-want +got):\n%s", diff)
+		t.Errorf("pkg/auth/staff/staff.go is not the file the tool rendered for the auth (-want +got):\n%s", diff)
 	}
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/login\",\n\t\tDevicePage:     \"/device\",\n\t}\n")
 	wantHolds(t, a, "test/integration/harness_test.go", "MailLoginURL: \"http://solo.test/login\", DevicePage: \"/device\"})")
@@ -425,7 +515,7 @@ func TestOutletApplyBothKinds(t *testing.T) {
 	wantHolds(t, a, "test/integration/harness_test.go", "DevicePage: \"/console/device\"})")
 	wantHolds(t, a, "web/console/src/app/app.routes.ts", "      // (/console/device?userCode=..., the members auth's DevicePage). It is no menu's and\n")
 	wantHolds(t, a, "web/console/src/"+deviceDir+"device.component.ts", "the members auth names the page as its DevicePage")
-	wantHolds(t, a, "app/devices_outlet.go", "// members auth registered under its DevicesOutlet,")
+	wantHolds(t, a, "app/devices_outlet.go", "// members auth registered under the outlet's name,")
 	wantHolds(t, a, "app/portal_outlet.go", "(router.PortalSession): the members auth's,")
 	wantGoAsGofmtWritesIt(t, a)
 
@@ -473,33 +563,23 @@ func TestOutletApplyKeepsWhatIsThere(t *testing.T) {
 	}
 }
 
-// TestOutletValidateRefusesAHeldName pins that a machine outlet is refused a name the
-// auth's Handlers holds something else under, where the outlet's token check would be
-// held: the base's auth holds its password method's handle as password.
-func TestOutletValidateRefusesAHeldName(t *testing.T) {
-	t.Parallel()
-
-	a := newBase(t, "staff")
-	err := Outlet{Name: "password", Prefix: "password/api"}.Validate(a)
-	want := `outlet name "password": pkg/auth/staff/staff.go holds something else under that name in its Handlers (a sign-in method's handle), where the outlet's token check would be held; name the outlet otherwise`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("Validate() error = %v, want %q", err, want)
-	}
-	// A session outlet holds nothing on the auth's Handlers, so the name is free to it.
-	if err := (Outlet{Name: "password", Prefix: "password/api", Sessions: true}).Validate(a); err != nil {
-		t.Errorf("Validate() of a session outlet error = %v", err)
-	}
-	if err := (Outlet{Name: "devices", Prefix: "devices/api"}).Validate(a); err != nil {
-		t.Errorf("Validate() error = %v", err)
-	}
-}
+// deviceRouteAtDevice is the device route the reference declares, for the page at /device,
+// as a handed edit carries it.
+const deviceRouteAtDevice = "// The device page, where a command-line client sends the person for approval\n" +
+	"// (/device?userCode=..., the staff auth's DevicePage). It is no menu's and\n" +
+	"// no place's: the link lands here whichever place the person works in.\n" +
+	"{\n" +
+	"  path: 'device',\n" +
+	"  loadComponent: () => import('./components/ui/device/device.component').then((comp) => comp.DeviceComponent),\n" +
+	"},"
 
 // TestMountDevicePage pins where the command leaves the console's device page to the
-// author, and what it keeps: the page of another outlet's browser application and a
-// console whose routes do not open their signed-in pages as the skeletons write them are
-// left as they are with what to mount said, an auth no browser application binds to is
-// said nothing here (the device page's setting says it), and a console that has the page's
-// component already keeps it and gains the route alone.
+// author, and what it keeps: the page of another outlet's browser application, a console
+// with no routes file and one whose routes do not open their signed-in pages as the
+// skeletons write them are left as they are, and the route is handed to the agent with
+// what to mount, an auth no browser application binds to is said nothing here (the device
+// page's setting says it), and a console that has the page's component already keeps it
+// and gains the route alone.
 func TestMountDevicePage(t *testing.T) {
 	t.Parallel()
 
@@ -509,6 +589,14 @@ func TestMountDevicePage(t *testing.T) {
 		left       = "mount the library's device approval page (DeviceApprovalComponent of @impulseframework/resource-angular/tokens) at %s, among the signed-in pages of the browser application that binds to the staff auth, as the reference's console does (app/components/ui/device/device.component.ts and the device route of its app/app.routes.ts)"
 		theirs     = "// The author's own device page.\n"
 		route      = "        path: 'device',\n"
+		// atPortal is the device route the reference declares, for the page under /portal.
+		atPortal = "// The device page, where a command-line client sends the person for approval\n" +
+			"// (/portal/device?userCode=..., the staff auth's DevicePage). It is no menu's and\n" +
+			"// no place's: the link lands here whichever place the person works in.\n" +
+			"{\n" +
+			"  path: 'device',\n" +
+			"  loadComponent: () => import('./components/ui/device/device.component').then((comp) => comp.DeviceComponent),\n" +
+			"},"
 	)
 	tests := []struct {
 		name string
@@ -516,7 +604,7 @@ func TestMountDevicePage(t *testing.T) {
 		// is mounted.
 		prepare       func(t *testing.T, a *app.App, site *app.Site)
 		wantDid       []string
-		wantSkipped   []string
+		wantHanded    []Handed
 		wantRoute     bool
 		wantComponent string
 	}{
@@ -527,7 +615,9 @@ func TestMountDevicePage(t *testing.T) {
 				site.Default.Auth = nil
 				site.Outlets = append(site.Outlets, app.Outlet{Name: "portal", Prefix: "portal/api", ServesSessions: true, Auth: staff, WebApp: "/portal"})
 			},
-			wantSkipped: []string{"the device page is the portal outlet's browser application's, and the command mounts it in the default outlet's alone, so it is not mounted: " + fmt.Sprintf(left, "/portal/device")},
+			// The portal outlet's generated client goes to no browser project the command
+			// reads, so the edit is the application's.
+			wantHanded: []Handed{{File: ".", What: "the device page is the portal outlet's browser application's, and the command mounts it in the default outlet's alone, so it is not mounted: " + fmt.Sprintf(left, "/portal/device"), Text: atPortal}},
 		},
 		{
 			name: "routes that do not open the frame's children as the skeletons write them",
@@ -539,7 +629,18 @@ func TestMountDevicePage(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			wantSkipped: []string{routesFile + ": the routes do not open their signed-in pages as the skeletons write them (the children of the frame behind LoginAuthenticationGuard), so the device page is not mounted: " + fmt.Sprintf(left, "/device")},
+			wantHanded: []Handed{{File: routesFile, What: "the routes do not open their signed-in pages as the skeletons write them (the children of the frame behind LoginAuthenticationGuard), so the device page is not mounted: " + fmt.Sprintf(left, "/device"), Text: deviceRouteAtDevice}},
+		},
+		{
+			name: "a console with no routes file",
+			prepare: func(t *testing.T, a *app.App, _ *app.Site) {
+				t.Helper()
+
+				if err := os.Remove(a.Abs(routesFile)); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantHanded: []Handed{{File: routesFile, What: "the default outlet's browser project has no routes the command reads (app/app.routes.ts under its source root), so the device page is not mounted: " + fmt.Sprintf(left, "/device"), Text: deviceRouteAtDevice}},
 		},
 		{
 			name: "an auth no browser application binds to",
@@ -575,7 +676,10 @@ func TestMountDevicePage(t *testing.T) {
 				t.Fatal("the base has no staff auth package")
 			}
 			tt.prepare(t, a, &site)
-			before := read(t, a, routesFile)
+			var before string
+			if exists(a, routesFile) {
+				before = read(t, a, routesFile)
+			}
 
 			ch := &Change{}
 			if err := (Outlet{Name: "devices", Prefix: "devices/api", Auth: "staff"}).mountDevicePage(a, &site, pkg, ch); err != nil {
@@ -585,10 +689,16 @@ func TestMountDevicePage(t *testing.T) {
 			if diff := cmp.Diff(tt.wantDid, ch.Did); diff != "" {
 				t.Errorf("Did mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantSkipped, ch.Skipped); diff != "" {
+			if diff := cmp.Diff([]string(nil), ch.Skipped); diff != "" {
 				t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
 			}
-			after := read(t, a, routesFile)
+			if diff := cmp.Diff(tt.wantHanded, ch.Handed); diff != "" {
+				t.Errorf("Handed mismatch (-want +got):\n%s", diff)
+			}
+			var after string
+			if exists(a, routesFile) {
+				after = read(t, a, routesFile)
+			}
 			if got := strings.Contains(after, route); got != tt.wantRoute {
 				t.Errorf("the routes hold the device route: %v, want %v", got, tt.wantRoute)
 			}

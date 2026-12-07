@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"google.golang.org/grpc/codes"
@@ -193,7 +194,7 @@ func TestWriteTenancy_notThereBeforeTheCondition(t *testing.T) {
 	ctx, db, h := demoWorld(t)
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Quartermaster", "Create", "SortieExpenses", "state = 'underway'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Quartermaster", "Create", "SortieExpenses", "state = 'underway'")
 
 	// A sortie of Bastion, on Bastion's open mission.
 	const bastionSortieID = "9b000000-0000-4000-8000-000000000002"

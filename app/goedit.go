@@ -664,6 +664,91 @@ func constructionOf(fd *ast.FuncDecl, typeName string) ast.Stmt {
 	return nil
 }
 
+// ConstructionVariable is the name on the left of the statement of the function that
+// builds the named type's literal (app := &App{...}): "" where the function builds none, or
+// builds it in a statement that names no one variable.
+func ConstructionVariable(rel string, src []byte, funcName, typeName string) (string, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return "", err
+	}
+	fd := p.funcDecl(funcName)
+	if fd == nil || fd.Body == nil {
+		return "", nil
+	}
+	assign, ok := constructionOf(fd, typeName).(*ast.AssignStmt)
+	if !ok || len(assign.Lhs) != 1 {
+		return "", nil
+	}
+	if id, ok := assign.Lhs[0].(*ast.Ident); ok {
+		return id.Name, nil
+	}
+
+	return "", nil
+}
+
+// LiteralElementValue is the source text of the value the first literal of the named type in
+// the function gives the key, "" where the function, the literal or the key is not there.
+func LiteralElementValue(rel string, src []byte, funcName, typeName, key string) (string, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return "", err
+	}
+	fd := p.funcDecl(funcName)
+	if fd == nil || fd.Body == nil {
+		return "", nil
+	}
+	lit := literalOf(fd.Body, typeName)
+	if lit == nil {
+		return "", nil
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if id, ok := kv.Key.(*ast.Ident); ok && id.Name == key {
+			return string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())]), nil
+		}
+	}
+
+	return "", nil
+}
+
+// DeclaresLocal reports whether the function's body declares or assigns a variable of the
+// name: a short declaration, a var declaration or an assignment naming it on the left.
+func DeclaresLocal(rel string, src []byte, funcName, name string) (bool, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return false, err
+	}
+	fd := p.funcDecl(funcName)
+	if fd == nil || fd.Body == nil {
+		return false, nil
+	}
+	found := false
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range node.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && id.Name == name {
+					found = true
+				}
+			}
+		case *ast.ValueSpec:
+			for _, id := range node.Names {
+				if id.Name == name {
+					found = true
+				}
+			}
+		}
+
+		return !found
+	})
+
+	return found, nil
+}
+
 // ReplaceNilArgument rewrites, inside the named method or function, the first call to
 // a function or method named callee that passes the identifier nil as an argument, so
 // that the first such argument reads replacement. The result is formatted.
@@ -711,7 +796,7 @@ func ReplaceNilArgument(rel string, src []byte, funcName, callee, replacement st
 
 // AddStatementsBeforeCall inserts statements before the first top-level statement of
 // the named function that calls callee, a dotted name as the source writes it
-// (deploy.SeedDevelopmentData, c.spannerClient.Close); typeName names the receiver type
+// (deployment.SeedDevelopmentData, c.spannerClient.Close); typeName names the receiver type
 // of a method, and is empty for a function.
 func AddStatementsBeforeCall(rel string, src []byte, typeName, funcName, callee, statements string) ([]byte, error) {
 	p, err := parseSource(rel, src)

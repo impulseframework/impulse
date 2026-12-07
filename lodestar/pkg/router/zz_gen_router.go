@@ -50,6 +50,7 @@ import (
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/shipped"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 	"github.com/impulseframework/impulse/tracer"
 )
 
@@ -228,15 +229,10 @@ type DefaultSession interface {
 	PasswordChange() http.HandlerFunc
 	PasswordRemove() http.HandlerFunc
 	PasswordStrength() http.HandlerFunc
-	// The google registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
-	GoogleLogin() http.HandlerFunc
-	GoogleCallback() http.HandlerFunc
-	// The sign-up registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
-	SignUpLogin() http.HandlerFunc
-	SignUpCallback() http.HandlerFunc
-	// The persona registration's login and callback (oidc.Method), where the Auth registered it: the persona provider is configured in the first environment and its pull requests, and the handlers are nil elsewhere.
-	PersonaLogin() http.HandlerFunc
-	PersonaCallback() http.HandlerFunc
+	// SignInHandlers answers the login, callback and front-channel logout of the
+	// redirect sign-in registered under name (session.Auth.SignInHandlers): nil handlers
+	// where the Auth registered none under it.
+	SignInHandlers(name string) signin.Handlers
 }
 
 // PortalSession is the portal outlet's session surface: the Auth's middleware and
@@ -319,9 +315,10 @@ type PortalSession interface {
 	EmailVerify() http.HandlerFunc
 	// An address an administrator set for a person, confirmed from the link mailed to it (session.EmailHandlers.Confirm).
 	EmailConfirm() http.HandlerFunc
-	// The directory registration's login and callback (google.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
-	DirectoryLogin() http.HandlerFunc
-	DirectoryCallback() http.HandlerFunc
+	// SignInHandlers answers the login, callback and front-channel logout of the
+	// redirect sign-in registered under name (session.Auth.SignInHandlers): nil handlers
+	// where the Auth registered none under it.
+	SignInHandlers(name string) signin.Handlers
 }
 
 // DroidsTokens is the droids outlet's token surface: the token check of the machine
@@ -442,19 +439,19 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// its methods.
 		methods := make([]session.AdvertisedMethod, 0, 4)
 		methods = append(methods, session.AdvertisedMethod{Name: "password", Label: "Password", Path: "/console/api/user/password/login"})
-		if login := h.GoogleLogin(); login != nil {
+		if login := h.SignInHandlers("google").Login; login != nil {
 			bounded.Get("/console/api/user/google/login", login)
-			bounded.Get("/console/api/user/google/callback", h.GoogleCallback())
+			bounded.Get("/console/api/user/google/callback", h.SignInHandlers("google").Callback)
 			methods = append(methods, session.AdvertisedMethod{Name: "google", Label: "Lodestar", Path: "/console/api/user/google/login"})
 		}
-		if login := h.SignUpLogin(); login != nil {
+		if login := h.SignInHandlers("sign-up").Login; login != nil {
 			bounded.Get("/console/api/user/sign-up/login", login)
-			bounded.Get("/console/api/user/sign-up/callback", h.SignUpCallback())
+			bounded.Get("/console/api/user/sign-up/callback", h.SignInHandlers("sign-up").Callback)
 			methods = append(methods, session.AdvertisedMethod{Name: "sign-up", Label: "Google", Path: "/console/api/user/sign-up/login"})
 		}
-		if login := h.PersonaLogin(); login != nil {
+		if login := h.SignInHandlers("persona").Login; login != nil {
 			bounded.Get("/console/api/user/persona/login", login)
-			bounded.Get("/console/api/user/persona/callback", h.PersonaCallback())
+			bounded.Get("/console/api/user/persona/callback", h.SignInHandlers("persona").Callback)
 			methods = append(methods, session.AdvertisedMethod{Name: "persona", Label: "Persona", Path: "/console/api/user/persona/login"})
 		}
 		bounded.Get("/console/api/user/methods", h.Methods(&session.MethodList{
@@ -633,9 +630,9 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// the login page is told of it only where it is, in the order the outlet declares
 		// its methods.
 		methods := make([]session.AdvertisedMethod, 0, 1)
-		if login := portalSession.DirectoryLogin(); login != nil {
+		if login := portalSession.SignInHandlers("directory").Login; login != nil {
 			bounded.Get("/portal/api/user/directory/login", login)
-			bounded.Get("/portal/api/user/directory/callback", portalSession.DirectoryCallback())
+			bounded.Get("/portal/api/user/directory/callback", portalSession.SignInHandlers("directory").Callback)
 			methods = append(methods, session.AdvertisedMethod{Name: "directory", Label: "Company directory", Path: "/portal/api/user/directory/login"})
 		}
 		bounded.Get("/portal/api/user/methods", portalSession.Methods(&session.MethodList{

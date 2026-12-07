@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/resource"
@@ -126,47 +125,6 @@ func TestCandidateAuditRecordsMigration(t *testing.T) {
 				for _, stmt := range statements {
 					if !strings.Contains(string(migration), stmt+";") {
 						t.Errorf("the candidate's %s does not carry the statement:\n%s\ncopy the statements of auditlog.SpannerDDL into it", file, stmt)
-					}
-				}
-			})
-		}
-	}
-}
-
-// TestCandidateAccessMigration holds each auth's access migration in every candidate to
-// the permission store's statements as spannerstore declares them, under the auth's
-// prefix: the tables and indexes a new application's auth reads its permissions through.
-// The access migration is the one before the auth's users migration.
-func TestCandidateAccessMigration(t *testing.T) {
-	t.Parallel()
-
-	for candidate, specs := range candidateAuths {
-		for i := range specs {
-			spec := specs[i]
-			t.Run(candidate+"/"+spec.Name, func(t *testing.T) {
-				t.Parallel()
-
-				sub, err := FS(candidate)
-				if err != nil {
-					t.Fatalf("FS() error = %v", err)
-				}
-				prefix := names.Pascal(spec.Name)
-				file := fmt.Sprintf("schema/migrations/%06d_%sAccess.up.sql", candidateMigrations[candidate][spec.Name][0]-1, prefix)
-				migration, err := fs.ReadFile(sub, file)
-				if err != nil {
-					t.Fatalf("fs.ReadFile(%s) error = %v", file, err)
-				}
-				store, err := spannerstore.New(nil, spannerstore.WithPrefix(prefix))
-				if err != nil {
-					t.Fatalf("spannerstore.New(nil, WithPrefix(%q)) error = %v", prefix, err)
-				}
-				statements := store.DDL()
-				if len(statements) == 0 {
-					t.Fatal("spannerstore's DDL() declares no statement")
-				}
-				for _, stmt := range statements {
-					if !strings.Contains(string(migration), stmt+";") {
-						t.Errorf("the candidate's %s does not carry the permission store's statement:\n%s\ncopy the statements of spannerstore's DDL() into it", file, stmt)
 					}
 				}
 			})

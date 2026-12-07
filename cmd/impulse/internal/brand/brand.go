@@ -97,10 +97,8 @@ func Apply(ctx context.Context, a *app.App, exec Execer) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		if generated {
-			if err := w.theme(r); err != nil {
-				return nil, err
-			}
+		if err := w.generated(r); err != nil {
+			return nil, err
 		}
 		result.Apps = append(result.Apps, AppResult{Dir: r.Dir, Brand: r.declaration.say(), Writes: w.result(), Palette: generated})
 	}

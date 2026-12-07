@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -131,7 +132,7 @@ func TestReleaseConsignment_armedManifest(t *testing.T) {
 	t.Parallel()
 
 	// The droid's grant this suite proves through its own outlet, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "DroidIngest", "Execute", "ReleaseConsignment", "releasedAt IS NULL")
+	accesstest.ProvesGrant(t, crew.Roles(), "DroidIngest", "Execute", "ReleaseConsignment", "releasedAt IS NULL")
 
 	tests := []struct {
 		name        string

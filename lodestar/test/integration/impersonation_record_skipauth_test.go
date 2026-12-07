@@ -36,6 +36,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"google.golang.org/api/iterator"
 )
@@ -55,7 +56,7 @@ func recordOp(kind, path, value string) string {
 func writeRecords(ctx context.Context, b *browser, ops ...string) (status int, answer string) {
 	b.t.Helper()
 
-	status, body := b.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte("["+strings.Join(ops, ",")+"]"))
+	status, body := b.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte("["+strings.Join(ops, ",")+"]"))
 
 	return status, string(body)
 }
@@ -127,7 +128,7 @@ func giveCrewRole(ctx context.Context, t *testing.T, s *served, role string, use
 	governor.signIn(ctx, "governor")
 	for _, username := range usernames {
 		body := fmt.Appendf(nil, `{"userId":%q,"role":%q}`, account(t, username), role)
-		if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
+		if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
 			t.Fatalf("the governor giving %s the %s role: status %d, want 204: %s", username, role, status, answer)
 		}
 	}
@@ -256,7 +257,7 @@ func TestImpersonation_ownRecordUnderARole(t *testing.T) {
 	// Each session ended, the cadet's clearance is the one the registry gave them, and
 	// neither a certification nor a Pilot row was made for an account that had none.
 	for _, b := range []*browser{headquarters, sectorMarshal, yeomanAtHeadquarters} {
-		if status, answer := b.do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
+		if status, answer := b.Do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
 			t.Fatalf("ending a session that acts as a role: status %d, want 200: %s", status, answer)
 		}
 	}
@@ -277,7 +278,7 @@ func TestImpersonation_ownRecordUnderARole(t *testing.T) {
 	if status, answer := writeRecords(ctx, governor, raise); status != http.StatusForbidden || !strings.Contains(answer, actingAsSomeoneElse+"change your own pilot record.") {
 		t.Errorf("the governor acting as Headquarters, his own Pilot row: status %d, want 403 saying he is acting as someone else: %s", status, answer)
 	}
-	if status, answer := governor.do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
+	if status, answer := governor.Do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
 		t.Fatalf("the governor ending his session: status %d, want 200: %s", status, answer)
 	}
 	if status, answer := writeRecords(ctx, governor, raise); status != http.StatusOK {
@@ -363,7 +364,7 @@ func TestImpersonation_ownRecordActingAsAPerson(t *testing.T) {
 	// The action that rates a pilot changes what a person may do as the record's write
 	// does, and carries the class access: the kind refuses it whoever the pilot is.
 	rating := fmt.Appendf(nil, `{"pilotId":%q,"clearance":3}`, pilotVelaID)
-	if status, answer := asGovernor.do(ctx, http.MethodPost, sectorPath(anvil, "set-sector-pilot-clearance"), rating); status != http.StatusForbidden {
+	if status, answer := asGovernor.Do(ctx, http.MethodPost, sectorPath(anvil, "set-sector-pilot-clearance"), rating); status != http.StatusForbidden {
 		t.Errorf("acting as the governor, rating another pilot: status %d, want 403: %s", status, answer)
 	}
 	if got := readColumn[int64](ctx, t, s.db, "Pilots", spanner.Key{pilotVelaID}, "Clearance"); got != 5 {
@@ -378,7 +379,7 @@ func TestImpersonation_ownRecordActingAsAPerson(t *testing.T) {
 
 	// The sessions ended, the cadet's clearance is the one the registry gave them.
 	for _, b := range []*browser{asGovernor, yeomanAsGovernor} {
-		if status, answer := b.do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
+		if status, answer := b.Do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
 			t.Fatalf("ending a session that acts as a person: status %d, want 200: %s", status, answer)
 		}
 	}
@@ -426,7 +427,7 @@ func TestImpersonation_sectorDeletedActingAsAPerson(t *testing.T) {
 	if err := manager.AddUserRoles(ctx, global, governor, closer); err != nil {
 		t.Fatalf("access.UserManager.AddUserRoles(governor, %s) error = %v", closer, err)
 	}
-	if d := decisionFor(ctx, t, s.access.ForUser(governor), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
+	if d := accesstest.Decision(ctx, t, s.access.ForUser(governor), accesstypes.GlobalScope(), accesstypes.Delete, sectorsResource, time.Now().Add(15*time.Second)); !d.IsGranted() {
 		t.Fatalf("Delete on Sectors for the governor holding %s = %s, want granted before the sector is made", closer, d)
 	}
 	forge := foundSector(ctx, t, s, hq, "Forge", "Far frontier", "2226-11-20", "forge-founder")
@@ -446,7 +447,7 @@ func TestImpersonation_sectorDeletedActingAsAPerson(t *testing.T) {
 	if got := tableRows(ctx, t, s, "CrewUserRoles"); got != roles {
 		t.Errorf("CrewUserRoles holds %d row(s) after the refused delete, want the %d it held: nobody's role went", got, roles)
 	}
-	if status, answer := asGovernor.do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
+	if status, answer := asGovernor.Do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
 		t.Fatalf("ending the session that acts as the governor: status %d, want 200: %s", status, answer)
 	}
 
@@ -559,12 +560,12 @@ func TestImpersonation_ownSetActingAsAPerson(t *testing.T) {
 	// to run the same bay.
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
-	made, group := governor.do(ctx, http.MethodPost, sectorPath(anvil, "create-crew-sector-group"), []byte(`{"name":"Deck runners","description":"The people who run Anvil's dock."}`))
+	made, group := governor.Do(ctx, http.MethodPost, sectorPath(anvil, "create-crew-sector-group"), []byte(`{"name":"Deck runners","description":"The people who run Anvil's dock."}`))
 	if made != http.StatusOK {
 		t.Fatalf("the governor making a group of Anvil's: status %d, want 200: %s", made, group)
 	}
 	deckRunners := cell[string](t, decodeRow(t, group), "id")
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("add-crew-group-member"), fmt.Appendf(nil, `{"groupId":%q,"userId":%q}`, deckRunners, pilot)); status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("add-crew-group-member"), fmt.Appendf(nil, `{"groupId":%q,"userId":%q}`, deckRunners, pilot)); status != http.StatusNoContent {
 		t.Fatalf("the governor putting the pilot in the group: status %d, want 204: %s", status, answer)
 	}
 	if status, answer := writeRecords(ctx, governor, pass("groupId", deckRunners, "visit")); status != http.StatusOK {
@@ -899,20 +900,20 @@ func TestImpersonation_authorUnderARole(t *testing.T) {
 	}
 
 	for _, b := range []*browser{leadAsMarshal, agentAsMarshal} {
-		if status, answer := b.do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
+		if status, answer := b.Do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
 			t.Fatalf("ending a session that acts as a role: status %d, want 200: %s", status, answer)
 		}
 	}
 
 	// The sessions ended, each person holds an author's rights over the row the role's
 	// powers made, and none over the marshal's.
-	if status, answer := leadAsMarshal.do(ctx, http.MethodGet, sectorPath(anvil, "missions/"+leadsMission), nil); status != http.StatusOK {
+	if status, answer := leadAsMarshal.Do(ctx, http.MethodGet, sectorPath(anvil, "missions/"+leadsMission), nil); status != http.StatusOK {
 		t.Errorf("the flight lead, in their own session again, reading the mission they booked acting as a role: status %d, want 200: %s", status, answer)
 	}
-	if status, answer := leadAsMarshal.do(ctx, http.MethodGet, sectorPath(anvil, "missions/"+marshalsMission), nil); status != http.StatusNotFound {
+	if status, answer := leadAsMarshal.Do(ctx, http.MethodGet, sectorPath(anvil, "missions/"+marshalsMission), nil); status != http.StatusNotFound {
 		t.Errorf("the flight lead reading the mission the marshal booked: status %d, want 404: %s", status, answer)
 	}
-	status, listed := leadAsMarshal.do(ctx, http.MethodGet, sectorPath(anvil, "missions?columns=id&limit=200"), nil)
+	status, listed := leadAsMarshal.Do(ctx, http.MethodGet, sectorPath(anvil, "missions?columns=id&limit=200"), nil)
 	if status != http.StatusOK {
 		t.Fatalf("the flight lead listing missions: status %d, want 200: %s", status, listed)
 	}
@@ -923,10 +924,10 @@ func TestImpersonation_authorUnderARole(t *testing.T) {
 	standDown := func(mission string) []byte {
 		return fmt.Appendf(nil, `{"missionId":%q}`, mission)
 	}
-	if status, answer := agentAsMarshal.do(ctx, http.MethodPost, sectorPath(anvil, "stand-down-mission"), standDown(marshalsMission)); status != http.StatusForbidden {
+	if status, answer := agentAsMarshal.Do(ctx, http.MethodPost, sectorPath(anvil, "stand-down-mission"), standDown(marshalsMission)); status != http.StatusForbidden {
 		t.Errorf("the booking agent standing down the mission the marshal booked: status %d, want 403: %s", status, answer)
 	}
-	if status, answer := agentAsMarshal.do(ctx, http.MethodPost, sectorPath(anvil, "stand-down-mission"), standDown(agentsMission)); status != http.StatusOK {
+	if status, answer := agentAsMarshal.Do(ctx, http.MethodPost, sectorPath(anvil, "stand-down-mission"), standDown(agentsMission)); status != http.StatusOK {
 		t.Errorf("the booking agent, in their own session again, standing down the mission they booked acting as a role: status %d, want 200: %s", status, answer)
 	}
 	if got := readColumn[string](ctx, t, s.db, "Missions", spanner.Key{agentsMission}, "StatusId"); got != "stood_down" {

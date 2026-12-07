@@ -2,8 +2,6 @@ package config
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"log"
 	"os"
 	"time"
@@ -19,6 +17,7 @@ import (
 	database "github.com/impulseframework/impulse/resource/database/spanner"
 	"github.com/impulseframework/impulse/resource/live"
 	liveservice "github.com/impulseframework/impulse/resource/live/firestore"
+	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
 	"github.com/impulseframework/impulse/session/mail/workspace"
 	"github.com/sethvargo/go-envconfig"
@@ -111,9 +110,9 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		return nil, errors.Wrap(err, "database.Open()")
 	}
 
-	cookieKey, err := cookieKey(env.CookieKey)
+	cookieKey, err := session.CookieKey(env.CookieKey)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "session.CookieKey()")
 	}
 
 	// The same key material seals list cursors under its own derivation, so a
@@ -137,9 +136,9 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 
 	// The sender every auth mails through: the Workspace relay where the deployment names
 	// a mailbox, the log in development.
-	sender, err := openMailSender(env, core.Environment())
+	sender, err := workspace.Open(&workspace.Settings{Mailbox: env.MailMailbox, From: env.MailFrom, AppPassword: env.MailAppPassword, Name: staff.Application}, core.Environment())
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "workspace.Open()")
 	}
 	// The auth's default roles validate against the generated collection when its engine
 	// opens; the collection is passed in here, since the auth package imports no router.
@@ -291,21 +290,6 @@ func (c *DataConfiguration) TenantDeclarations() resource.TenantDeclarations {
 	return c.tenants.Declarations
 }
 
-// cookieKey returns the configured session cookie key, or an ephemeral one when none is
-// configured. An ephemeral key means sessions do not survive a restart.
-func cookieKey(configured string) (string, error) {
-	if configured != "" {
-		return configured, nil
-	}
-
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return "", errors.Wrap(err, "rand.Read()")
-	}
-
-	return base64.StdEncoding.EncodeToString(key), nil
-}
-
 // dataConfig holds the environment every database-opening process reads.
 type dataConfig struct {
 	Database DatabaseSettings
@@ -394,41 +378,4 @@ func (env *dataConfig) staffSettings(collection access.PermissionCollection, sig
 			RedirectURL:            env.StaffGoogleRedirectURL,
 		},
 	}
-}
-
-// developmentEnvironment is the name the development template gives the environment
-// (APP_ENVIRONMENT=development): the one environment whose mail the log may take.
-const developmentEnvironment = "development"
-
-// errNoMailbox refuses to open the data level outside development with no mailbox to
-// send as.
-var errNoMailbox = errors.New("the application has no mailbox to send as, so it does not start: APP_MAIL_MAILBOX and APP_MAIL_APP_PASSWORD are not both set, and mail is written to the log in development alone (APP_ENVIRONMENT=development), since the links and codes it carries are secrets. Give this environment its mailbox and the mailbox's app password, then start it again")
-
-// openMailSender opens the mail driver the auths send through: the Google Workspace
-// SMTP relay as the configured mailbox with its app password (APP_MAIL_MAILBOX,
-// APP_MAIL_APP_PASSWORD). In development, and nowhere else, the session library's
-// logging stand-in takes its place where the two are not both set: it writes each
-// message to the log, link included, and sends nothing, so development follows the link
-// from the log. Development is the environment the process is told it runs in
-// (APP_ENVIRONMENT=development, as the development template sets it). Anywhere else an
-// application with no mailbox, or with a mailbox and no app password yet, does not
-// start: the links and codes it mails are secrets, and a log is no place for them. The
-// log is no mailbox (mail.Delivers): while nobody of an auth holds the Super
-// Administrator role the migrate command refuses to invite its first administrator
-// through it, since an invitation's link is never written to a log, so the mailbox and
-// its app password come before the first release.
-func openMailSender(env *dataConfig, environment string) (mail.Sender, error) {
-	if env.MailMailbox == "" || env.MailAppPassword == "" {
-		if environment != developmentEnvironment {
-			return nil, errNoMailbox
-		}
-
-		return mail.Log{}, nil
-	}
-	sender, err := workspace.New(&workspace.Settings{Mailbox: env.MailMailbox, From: env.MailFrom, AppPassword: env.MailAppPassword, Name: staff.Application})
-	if err != nil {
-		return nil, errors.Wrap(err, "workspace.New()")
-	}
-
-	return sender, nil
 }

@@ -122,7 +122,7 @@ func TestImpersonation_ownRecordTakenWithARecord(t *testing.T) {
 		t.Helper()
 
 		for _, everythingUnder := range []bool{false, true} {
-			status, body := b.do(ctx, http.MethodPatch, target, remove(path, everythingUnder))
+			status, body := b.Do(ctx, http.MethodPatch, target, remove(path, everythingUnder))
 			if want := actingAsSomeoneElse + says + "."; status != http.StatusForbidden || refusalMessage(t, body) != want {
 				t.Errorf("%s (everythingUnder %v): status %d, want 403 saying %q: %s", name, everythingUnder, status, want, body)
 			}
@@ -139,7 +139,7 @@ func TestImpersonation_ownRecordTakenWithARecord(t *testing.T) {
 	askedThenTaken := func(name string, b *browser, target, path, question string, rows []takenRow) {
 		t.Helper()
 
-		status, body := b.do(ctx, http.MethodPatch, target, remove(path, false))
+		status, body := b.Do(ctx, http.MethodPatch, target, remove(path, false))
 		if status != http.StatusPreconditionRequired || refusalMessage(t, body) != question {
 			t.Errorf("%s, plain: status %d, want 428 asking %q: %s", name, status, question, body)
 		}
@@ -148,7 +148,7 @@ func TestImpersonation_ownRecordTakenWithARecord(t *testing.T) {
 				t.Errorf("%s: %s %v is gone after the question, though the delete was not made", name, row.table, row.key)
 			}
 		}
-		status, body = b.do(ctx, http.MethodPatch, target, removeOn(path, deleteToken(t, body)))
+		status, body = b.Do(ctx, http.MethodPatch, target, removeOn(path, deleteToken(t, body)))
 		if status != http.StatusOK {
 			t.Errorf("%s, saying it takes everything under it on the question's token: status %d, want 200: %s", name, status, body)
 		}
@@ -208,12 +208,12 @@ func TestImpersonation_ownRecordTakenWithARecord(t *testing.T) {
 	governor := actingBrowser(ctx, t, s, "governor", headquartersRole)
 	refused("the governor acting as Headquarters, a client whose contact he is", governor, clients, "/"+governorsClient,
 		"remove your own client contact record", governorRows)
-	if status, answer := governor.do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
+	if status, answer := governor.Do(ctx, http.MethodPost, consoleAPI+"/impersonate/end", nil); status != http.StatusOK {
 		t.Fatalf("the governor ending his session: status %d, want 200: %s", status, answer)
 	}
-	status, body := governor.do(ctx, http.MethodPatch, clients, remove("/"+governorsClient, false))
+	status, body := governor.Do(ctx, http.MethodPatch, clients, remove("/"+governorsClient, false))
 	assertStatus(t, status, http.StatusPreconditionRequired, body)
-	if status, body := governor.do(ctx, http.MethodPatch, clients, removeOn("/"+governorsClient, deleteToken(t, body))); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPatch, clients, removeOn("/"+governorsClient, deleteToken(t, body))); status != http.StatusOK {
 		t.Errorf("the governor in his own session again, a client whose contact he is: status %d, want 200: %s", status, body)
 	}
 	for _, row := range governorRows {
@@ -230,7 +230,7 @@ func TestImpersonation_ownRecordTakenWithARecord(t *testing.T) {
 	maskedClient, maskedContact := id("a90"), id("b90")
 	write(client(maskedClient), contact(maskedContact, maskedClient, yeoman))
 	for _, everythingUnder := range []bool{false, true} {
-		status, body := cadetAsGovernor.do(ctx, http.MethodPatch, clients, remove("/"+maskedClient, everythingUnder))
+		status, body := cadetAsGovernor.Do(ctx, http.MethodPatch, clients, remove("/"+maskedClient, everythingUnder))
 		if want := "This client has client contacts that you can't delete, so it can't be deleted."; status != http.StatusForbidden || refusalMessage(t, body) != want {
 			t.Errorf("the cadet as the governor, a client whose contact is the yeoman (everythingUnder %v): status %d, want 403 saying %q: %s", everythingUnder, status, want, body)
 		}

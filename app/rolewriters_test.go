@@ -42,12 +42,37 @@ func report(ctx context.Context, manager Manager) error {
 	return err
 }
 `
+	// library is the development bootstrap that hands the library each list's user
+	// manager (deployment.Logins), the members list's answering the members store.
+	const library = `package main
+
+import "github.com/impulseframework/impulse/deployment"
+
+func main() {
+	deployment.BootstrapMain(&deployment.Bootstrap[*Data]{
+		Logins: []deployment.Logins[*Data]{
+			{
+				Key: "users",
+				Roles: func(data *Data) access.UserManager {
+					return data.UserManager()
+				},
+			},
+			{
+				Key:   "members",
+				Roles: func(data *Data) access.UserManager { return data.Members().Access().UserManager() },
+			},
+		},
+	})
+}
+`
 	tests := []struct {
 		name string
 		auth string
 		src  string
 		want []int
 	}{
+		{name: "the members list of the library's bootstrap", auth: "members", src: library, want: []int{16}},
+		{name: "a list whose user manager is no auth's by name", auth: "staff", src: library, want: nil},
 		{name: "the members store's writers, direct, through a helper, and through a variable", auth: "members", src: bootstrap, want: []int{6, 12, 19}},
 		{name: "the staff store's writer", auth: "staff", src: bootstrap, want: []int{9}},
 		{name: "an auth nothing writes to", auth: "partners", src: bootstrap, want: nil},

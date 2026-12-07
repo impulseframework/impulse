@@ -3,16 +3,18 @@ package transition
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/ettle/strcase"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
-	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 )
 
 // The tenant declaration: who may enter a tenant, kept on the tenant record as the
@@ -182,13 +184,16 @@ func trackingConfig(a *app.App, resourceDir string) string {
 	return "resource.Config{TrackChanges: true}"
 }
 
-// editAuths sets the sign-in rule on every auth and hands each the generated reader:
-// the auth's Settings carry the reader, New refuses a nil one and sets the library's
-// tenant policy over it on the session, and the data level's settings literal passes
-// the reader in. The auth a tenant is made through (makesTenants) is handed the
-// generated maker too, over the roster the data level built ahead of it (early). Where
-// no tenant has a directory (NoDirectories) the reader is the one that reads whether
-// each tenant is disabled and nothing else, and no auth is handed a directory reader or sets a directory admission.
+// editAuths hands every auth the generated reader at the data level: the settings
+// literal passes the reader in, and the auth a tenant is made through (makesTenants) is
+// handed the generated maker too, over the roster the data level built ahead of it
+// (early). Where no tenant has a directory (NoDirectories) the reader is the one that
+// reads whether each tenant is disabled and nothing else, and no auth is handed a
+// directory reader. The auth's package is left as it is: its Settings carry the readers
+// and the maker already, and its generated opening sets the sign-in rule, the
+// password-disabled check and the directory admission, and hands the maker to the
+// identity client, from the generate program's declarations, once go generate has run.
+// An auth that opens itself is told what to write by hand.
 func (tn Tenancy) editAuths(a *app.App, site *app.Site, g *app.Generator, early *earlyRoster, ch *Change) error {
 	if len(a.AuthPackages) == 0 {
 		ch.skipf("no auth package constructs a session.Auth, so no sign-in rule was set; where one is, set signin.TenantPolicy(resource.SignInRoles(<engine>.UserManager()), <handlers>.%[1]s()) on the session with SetSignInPolicy before the first request, so a sign-in is admitted by what the person's tenants declare, and set signin.PasswordsDisabledByTenants(<engine>.UserManager(), resource.OutsideSignIn(<the Spanner client>, <handlers>.%[1]s())) on it with SetPasswordDisabledCheck, which the account page's Password line follows", tn.DeclarationReader())
@@ -215,9 +220,7 @@ func (tn Tenancy) editAuths(a *app.App, site *app.Site, g *app.Generator, early 
 		// tenant is made through when staff invite one person.
 		serves := servesRecord(site, pkg)
 		handlers := packageNameOf(a, g.HandlersDir())
-		if err := tn.editAuth(a, auth, pkg, serves, handlers+"."+tn.DeclarationReader(), handlers+"."+tn.DirectoryReader(), handlers+"."+tn.Maker(), ch); err != nil {
-			return err
-		}
+		tn.reportAuth(auth, pkg, serves, handlers, ch)
 		if err := tn.editSettings(a, g, auth, pkg, serves && setsAdmission(a, auth), early, ch); err != nil {
 			return err
 		}
@@ -240,32 +243,19 @@ func directoryAuthority(auth *app.Auth) bool {
 	return false
 }
 
-// identityClientRE matches where an auth's New builds the auth's identity client, as the
-// rendered auth packages name it: the client of the auth's generated management, whose
-// DirectorySeated hook the directory admission gives a default role through.
-var identityClientRE = regexp.MustCompile(`(?m)^\tidentityClient, err := \w+identity\.NewClient\(`)
-
-// identityClientHeadRE matches that call through its first two arguments, the engine and
-// the session's API, as the rendered auth packages write them: the maker of an invited
-// tenant is the client's third.
-var identityClientHeadRE = regexp.MustCompile(`(?m)^(\tidentityClient, err := \w+identity\.NewClient\(\w+, \w+\.API\(\))`)
-
-// identityClientCallRE matches the whole call that builds an auth's identity client, as
-// the rendered auth packages write it on one line, up to its closing parenthesis: the
-// identity package's options are the call's last arguments, so one more goes there.
-var identityClientCallRE = regexp.MustCompile(`(?m)^(\tidentityClient, err := \w+identity\.NewClient\(.*)\)$`)
-
 // oneTenantOption is the identity package's option that says a person belongs to one
 // tenant, as an auth's New passes it.
 const oneTenantOption = "identity.WithOneTenantPerPerson()"
 
 // declareOneTenant says a person belongs to one tenant on every auth whose roles the
-// application assigns: the identity client its New builds gains the identity package's
-// option, which every way a person comes to hold a role in a tenant is then held to (a
-// role given by hand and an invitation sent or accepted are refused; a directory's
-// default role moves the person from the other tenant). An auth whose directory writes
-// the roles gives none of its own, so it is left as it is; an auth whose New builds the
-// client in another form is recorded as the agent's.
+// application assigns: the options the auth hands its identity client (clientOptions,
+// which New hands the generated opening) gain the identity package's option, on the
+// file's syntax tree, which every way a person comes to hold a role in a tenant is then
+// held to (a role given by hand and an invitation sent or accepted are refused; a
+// directory's default role moves the person from the other tenant). An auth whose
+// directory writes the roles gives none of its own, so it is left as it is; an auth that
+// opens itself, or whose options are not written as the tool writes them, is recorded as
+// the agent's.
 func (tn Tenancy) declareOneTenant(a *app.App, ch *Change) error {
 	const rule = "a role in a second tenant is refused however it would be given, and the application's own people, who hold a role for the whole application or in every tenant, are outside the rule"
 	held := 0
@@ -283,25 +273,21 @@ func (tn Tenancy) declareOneTenant(a *app.App, ch *Change) error {
 			continue
 		}
 		held++
-		rel := auth.File
-		src, mode, err := readFile(a, rel)
-		if err != nil {
-			return err
-		}
-		call := identityClientCallRE.FindSubmatchIndex(src)
-		if call == nil {
-			ch.skipf("%s: New builds no identity client in the form the tool reads (identityClient, err := %sidentity.NewClient(...) on one line), so one tenant per person was not declared on the %s auth; pass %s among the options of its identity client: %s", rel, pkg.Name, pkg.Name, oneTenantOption, rule)
+		if auth.Opening == "" {
+			ch.skipf("%s: New opens the %s auth itself (it calls no generated opening), so one tenant per person was not declared on it; pass %s among the options of its identity client: %s", auth.File, pkg.Name, oneTenantOption, rule)
 
 			continue
 		}
-		edited := slices.Concat(src[:call[3]], []byte(", "+oneTenantOption), src[call[3]:])
-		if edited, err = app.AddImport(rel, edited, identityImportPath); err != nil {
+		rel, done, err := addClientOption(a, pkg, oneTenantOption)
+		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
-			return errors.Wrap(err, "os.WriteFile()")
+		if !done {
+			ch.skipf("%s: the %s auth declares no %s answering its identity client's options as the tool writes it (a function whose one return is a []identity.Option literal or nil), so one tenant per person was not declared on it; add %s to the options New hands its generated opening as Client: %s", pkg.Dir, pkg.Name, clientOptionsFunc, oneTenantOption, rule)
+
+			continue
 		}
-		ch.didf("%s: the %s auth's identity client is built with %s, so a person belongs to one tenant: %s", rel, pkg.Name, oneTenantOption, rule)
+		ch.didf("%s: the %s auth's identity client is built with %s (%s, which New hands its generated opening), so a person belongs to one tenant: %s", rel, pkg.Name, oneTenantOption, clientOptionsFunc, rule)
 	}
 	if held == 0 {
 		ch.skipf("no auth whose roles the application assigns constructs a session.Auth the scan reads, so one tenant per person was declared nowhere; where an auth builds its identity client, pass %s among its options: %s", oneTenantOption, rule)
@@ -338,210 +324,147 @@ func (tn Tenancy) makerAuth(a *app.App, site *app.Site) *app.AuthPackage {
 }
 
 // setsAdmission reports whether the directory admission is set on the auth: its roles
-// are the application's (no registration's directory writes them) and its New builds
-// the identity client the admission's hook comes from. An auth whose file the tool
-// cannot read sets none.
-func setsAdmission(a *app.App, auth *app.Auth) bool {
-	if directoryAuthority(auth) {
-		return false
-	}
-	src, _, err := readFile(a, auth.File)
-
-	return err == nil && identityClientRE.Match(src)
+// are the application's (no registration's directory writes them) and its New opens it
+// through its generated opening, which builds the identity client the admission's hook
+// comes from and sets the admission where the application's tenants take directories.
+// An auth that opens itself is judged as setting none.
+func setsAdmission(_ *app.App, auth *app.Auth) bool {
+	return !directoryAuthority(auth) && auth.Opening != ""
 }
 
-// editAuth gives the auth's Settings the readers (reader and directoryReader are their
-// constructors as the data level qualifies them) and its New the sign-in rule and, on
-// an auth whose roles the application assigns, the directory admission, worded as the
-// rendered auth packages word them. serves reports the auth whose session outlets
-// serve the tenant record: where the application assigns its roles and generates its
-// management, its people create a tenant of their own through the generated route, so
-// its rule admits a person who holds no tenant yet, and a tenant is made through it when
-// staff invite one person: its Settings carry the generated maker (maker is its
-// constructor as the data level qualifies it), New refuses a nil one and hands it to the
-// identity client.
-func (tn Tenancy) editAuth(a *app.App, auth *app.Auth, pkg *app.AuthPackage, serves bool, reader, directoryReader, maker string, ch *Change) error {
-	rel := auth.File
-	src, mode, err := readFile(a, rel)
-	if err != nil {
-		return err
-	}
-	spanner, err := app.ImportName(rel, src, spannerImportPath)
-	if err != nil {
-		return err
-	}
-	edited := src
-	if spanner == "" {
-		spanner = spannerImportName
-		if edited, err = app.AddNamedImport(rel, edited, spannerImportName, spannerImportPath); err != nil {
-			return err
-		}
-	}
-	field := fmt.Sprintf("// %[1]s reads what a tenant declares about who may enter it, in the\n// sign-in's transaction, which the sign-in rule decides with: the generated reader\n// over the %[2]s record and its directories (%[3]s).\n// Required; New refuses nil.\n%[1]s signin.DeclarationReader[*%[4]s.ReadWriteTransaction]", declarationsAccessor, tn.Record(), reader, spanner)
-	if tn.NoDirectories {
-		field = fmt.Sprintf("// %[1]s reads what a tenant declares about who may enter it, in the\n// sign-in's transaction, which the sign-in rule decides with: the generated reader\n// over the %[2]s record (%[3]s), which declares no\n// directories, so the reader reads whether each tenant is disabled and nothing else.\n// Required; New refuses nil.\n%[1]s signin.DeclarationReader[*%[4]s.ReadWriteTransaction]", declarationsAccessor, tn.Record(), reader, spanner)
-	}
-	// assigns reports an auth whose roles the application gives through the identity
-	// client its New builds: the auth a tenant can be made through, and, where a tenant
-	// can have a directory, the auth that sets the directory admission.
-	assigns := setsAdmission(a, auth)
-	admission := assigns && !tn.NoDirectories
-	if !assigns && !directoryAuthority(auth) && !tn.NoDirectories {
-		ch.skipf("%s: New builds no identity client (identityClient, err := %sidentity.NewClient(...), the client of the auth's generated management), so the directory admission was not set and a directory's default role gives nobody a role; generate the auth's management (GenerateIdentity on the generator program), build the client in New, and set %s.SetDirectoryAdmission(settings.%s, identityClient.DirectorySeated()) beside the sign-in rule", rel, pkg.Name, sessionVar(auth), directoriesAccessor)
-	}
-	edited, err = app.AddStructField(rel, edited, "Settings", field)
-	if errors.Is(err, app.ErrNoAnchor) {
-		ch.skipf("%s: no Settings struct to carry the reader; hand %s.%s() to the %s auth where it is built and set signin.TenantPolicy over it on its session, and signin.PasswordsDisabledByTenants over the same reader (through resource.OutsideSignIn) with SetPasswordDisabledCheck, which the account page's Password line follows", rel, pkg.Name, tn.DeclarationReader(), pkg.Name)
-
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if admission {
-		directoryField := fmt.Sprintf("// %[1]s reads every tenant's declaration of one directory with the\n// default seat its row carries, in the sign-in's transaction, which the directory\n// admission decides every sign-in through a tenant's directory with: the generated\n// reader (%[2]s). Required; New refuses nil.\n%[1]s signin.DirectoryReader[*%[3]s.ReadWriteTransaction]", directoriesAccessor, directoryReader, spanner)
-		if edited, err = app.AddStructField(rel, edited, "Settings", directoryField); err != nil {
-			return err
-		}
-	}
-	makes := assigns && serves
-	if makes {
-		if edited, makes, err = tn.carryMaker(rel, edited, pkg.Name, maker, ch); err != nil {
-			return err
-		}
-	}
-	for _, imp := range []string{signinImportPath, resourceImportPath} {
-		if edited, err = app.AddImport(rel, edited, imp); err != nil {
-			return err
-		}
-	}
-	edited, checked, err := tn.refuseNil(rel, edited, pkg.Name, reader, directoryReader, maker, admission, makes)
-	if err != nil {
-		return err
-	}
-	edited, set := tn.setRule(rel, edited, sessionVar(auth), admission, assigns && serves, ch)
-	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
-		return errors.Wrap(err, "os.WriteFile()")
-	}
-	ch.didf("%s: Settings carries %s", rel, authCarries(checked, set, admission, makes))
-
-	return nil
-}
-
-// setRule writes the auth's one sign-in rule, the tenant policy, before New's return and
-// reports whether it was set. An Auth has one sign-in rule, and a second SetSignInPolicy
-// call panics when the auth opens. An auth package rendered for an application without
-// tenants sets none, so the tenant policy is written as the Auth's rule, and the comment
-// saying it sets none (authpkg.NoSignInRule) is taken out. Where New set a rule already,
-// both calls stand and the change says they must become one; where New does not end as
-// the skeleton's does, no rule is written and the change says which to set. admission
-// says the directory admission is set beside the rule, and admitWithoutTenant that the
-// auth's people create a tenant of their own.
-func (tn Tenancy) setRule(rel string, edited []byte, session string, admission, admitWithoutTenant bool, ch *Change) (out []byte, set bool) {
-	loc := returnAuthRE.FindIndex(edited)
-	if loc == nil {
-		if bytes.Contains(edited, []byte(session+".SetSignInPolicy(")) {
-			// A rule stands, and the tool wrote none beside it: a second call would panic.
-			ch.skipf("%s: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does, so the sign-in rule was not changed, and New sets one already; an Auth has one rule and a second SetSignInPolicy call panics when the auth opens, so make the call New makes now the tenant policy with the rule that stood chained after it: %s.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.%s).Then(<the rule New sets now>)); and set the check the account page's Password line follows beside it: %s.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.%s)))", rel, session, declarationsAccessor, session, declarationsAccessor)
-
-			return edited, false
-		}
-		ch.skipf("%s: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does, so the sign-in rule was not set; call %s.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.%s)) before the first request, and %s.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.%s))) beside it, which the account page's Password line follows", rel, session, declarationsAccessor, session, declarationsAccessor)
-
-		return edited, false
-	}
-	if bytes.Contains(edited, []byte(session+".SetSignInPolicy(")) {
-		ch.skipf("%s: New set a sign-in rule before this change, and now sets the tenant policy beside it; an Auth has one rule and a second SetSignInPolicy call panics when the auth opens, so make the two one call: the tenant policy first, and the rule that stood chained after it with .Then", rel)
-	}
-	policy := signInRule(session, tn.oneLower(), admission, admitWithoutTenant, tn.NoDirectories)
-	edited = append(edited[:loc[0]:loc[0]], append([]byte(policy), edited[loc[0]:]...)...)
-
-	return bytes.Replace(edited, []byte("\n"+authpkg.NoSignInRule+"\n"), nil, 1), true
-}
-
-// carryMaker gives the auth a tenant is made through what makes one. The generated
-// client of that auth takes the maker as its third argument, so the call is rewritten
-// with the Settings field it comes from, and the field and the identity import are
-// added. It reports false, with the obligation, for an auth whose New builds the client
-// in another form, which is left for the agent.
-func (tn Tenancy) carryMaker(rel string, edited []byte, pkgName, maker string, ch *Change) (out []byte, made bool, err error) {
-	head := identityClientHeadRE.FindSubmatchIndex(edited)
-	if head == nil {
-		ch.skipf("%s: New builds its identity client in a form the tool does not read (identityClient, err := %sidentity.NewClient(accessClient, authSession.API(), ...)), so the auth is not handed what makes a %s from an accepted invitation; give Settings a %s identity.TenantMaker field, refuse a nil one in New, and pass it as the client's third argument (%s is its constructor)", rel, pkgName, tn.oneLower(), makerAccessor, maker)
-
-		return edited, false, nil
-	}
-	edited = append(edited[:head[3]:head[3]], append([]byte(", settings."+makerAccessor), edited[head[3]:]...)...)
-	makerField := fmt.Sprintf("// %[1]s makes a %[2]s from an accepted invitation: the generated maker over\n// the record's own create patch (%[3]s). Nobody creates a %[4]s\n// directly: staff invite one person with its details, which the auth's identity\n// client checks with the maker when the invitation is sent, and that person's first\n// sign-in makes the %[4]s with it. Required; New refuses nil.\n%[1]s identity.TenantMaker", makerAccessor, tn.Record(), maker, tn.oneLower())
-	if edited, err = app.AddStructField(rel, edited, "Settings", makerField); err != nil {
-		return nil, false, err
-	}
-	if edited, err = app.AddImport(rel, edited, identityImportPath); err != nil {
-		return nil, false, err
-	}
-
-	return edited, true, nil
-}
-
-// refuseNil has New refuse a nil reader, and a nil maker on the auth a tenant is made
-// through, ahead of its store, where the file imports the errors package the refusals
-// are written with. It answers the words the change's did line says it in, empty where
-// New was left as it is.
-func (tn Tenancy) refuseNil(rel string, src []byte, pkgName, reader, directoryReader, maker string, admission, makes bool) (edited []byte, checked string, err error) {
-	if ok, _ := app.HasImport(rel, src, errorsImportPath); !ok {
-		return src, "", nil
-	}
-	checks := nilReaderChecks(pkgName, reader, directoryReader, admission)
-	if makes {
-		checks += nilMakerCheck(pkgName, tn.Record(), maker)
-	}
-	edited, err = app.AddStatementsBeforeCall(rel, src, "", "New", "spannerstore.New", checks)
-	switch {
-	case errors.Is(err, app.ErrNoAnchor):
-		return src, "", nil
-	case err != nil:
-		return nil, "", err
-	}
-
-	return edited, ", New refuses a nil one", nil
-}
-
-// nilMakerCheck is the refusal New makes of a nil maker in its Settings, worded as the
-// rendered auth packages word it.
-func nilMakerCheck(pkgName, record, maker string) string {
-	return fmt.Sprintf("\n\tif settings.%[1]s == nil {\n\t\treturn nil, errors.New(\"%[2]s.Settings.%[1]s is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the %[3]s record (%[4]s), which the data level hands in\")\n\t}", makerAccessor, pkgName, record, maker)
-}
-
-// nilReaderChecks is the refusal New makes of a nil reader in its Settings: the
-// declaration reader, and the directory reader where the admission is set.
-func nilReaderChecks(pkgName, reader, directoryReader string, admission bool) string {
-	check := fmt.Sprintf("\tif settings.%[1]s == nil {\n\t\treturn nil, errors.New(\"%[2]s.Settings.%[1]s is nil: the sign-in rule reads what each tenant declares about who may enter it through the generated reader (%[3]s), which the data level hands in\")\n\t}", declarationsAccessor, pkgName, reader)
-	if admission {
-		check += fmt.Sprintf("\n\tif settings.%[1]s == nil {\n\t\treturn nil, errors.New(\"%[2]s.Settings.%[1]s is nil: the directory admission reads what the tenants declare about one directory, its default seat included, through the generated reader (%[3]s), which the data level hands in\")\n\t}", directoriesAccessor, pkgName, directoryReader)
-	}
-
-	return check
-}
-
-// authCarries words what the auth's Settings carries after the edit, for the change's
-// did line: the readers, the maker of an invited tenant on the auth a tenant is made
-// through, whether New refuses a nil one, and the rules New sets.
-func authCarries(checked string, ruleSet, admission, makes bool) string {
-	set := ""
-	if ruleSet {
-		set = ", and New sets the sign-in rule on the session (signin.TenantPolicy over the reader, the memberships read through resource.SignInRoles) with the password-disabled check beside it (signin.PasswordsDisabledByTenants over the same reader, through resource.OutsideSignIn)"
+// reportAuth says what tenancy means for one auth's package: an auth opened through its
+// generated opening is left as it is, its Settings carrying the readers and the maker
+// already and the opening setting the rule from the generate program's declarations once
+// go generate has run; an auth that opens itself is told what to write by hand. serves
+// marks the auth whose session outlets serve the tenant record, and handlers is the
+// package the generated readers and maker are qualified by.
+func (tn Tenancy) reportAuth(auth *app.Auth, pkg *app.AuthPackage, serves bool, handlers string, ch *Change) {
+	admission := !directoryAuthority(auth) && !tn.NoDirectories
+	makes := serves && !directoryAuthority(auth)
+	if auth.Opening != "" {
+		sets := "the sign-in rule (signin.TenantPolicy over the declaration reader its Settings carry) with the password-disabled check beside it"
 		if admission {
-			set += " and the directory admission (session.Auth.SetDirectoryAdmission over the directory reader, the default role given by the identity client's DirectorySeated in the transaction that creates the person)"
+			sets += " and the directory admission over the directory reader"
 		}
+		if makes {
+			sets += ", admits a person who holds no tenant yet (signin.AdmitWithoutTenant), and hands what makes a tenant from an accepted invitation to the identity client"
+		}
+		ch.didf("%s: the %s auth's package is left as it is: its generated opening (%s.Open) sets %s, from the generate program's declarations, once go generate has run", pkg.Dir, pkg.Name, path.Base(auth.Opening), sets)
+
+		return
 	}
-	carried := []string{"the declaration reader (" + declarationsAccessor + ")"}
+	session := auth.Var
+	if session == "" {
+		session = "authSession"
+	}
+	readers := fmt.Sprintf("a %s signin.DeclarationReader field (%s.%s), refused when nil", declarationsAccessor, handlers, tn.DeclarationReader())
 	if admission {
-		carried = append(carried, "the directory reader ("+directoriesAccessor+")")
+		readers += fmt.Sprintf(", a %s signin.DirectoryReader field (%s.%s), refused when nil, with %s.SetDirectoryAdmission(settings.%s, identityClient.DirectorySeated())", directoriesAccessor, handlers, tn.DirectoryReader(), session, directoriesAccessor)
 	}
+	without := ""
 	if makes {
-		carried = append(carried, "what makes a tenant from an accepted invitation ("+makerAccessor+", which New hands the identity client)")
+		without = ", signin.AdmitWithoutTenant()"
+		readers += fmt.Sprintf(", and a %s identity.TenantMaker field (%s.%s), refused when nil and passed to the identity client as its third argument", makerAccessor, handlers, tn.Maker())
+	}
+	ch.skipf("%s: New opens the %s auth itself (it calls no generated opening, <name>identity.Open), so its package was left as it is; give its Settings %s, and set the sign-in rule on its session before the first request: %s.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.%s%s)) and %s.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.%s)))", auth.File, pkg.Name, readers, session, declarationsAccessor, without, session, declarationsAccessor)
+}
+
+// clientOptionsFunc is the function of an auth package that answers the options New
+// hands its identity client through the generated opening (Client).
+const clientOptionsFunc = "clientOptions"
+
+// addClientOption adds an option to the ones an auth hands its identity client, on the
+// syntax tree of the file that declares clientOptions: the one return's []identity.Option
+// literal gains it, or a nil the function returns becomes a literal holding it. It answers
+// the file, and false where the package declares no such function, or the option is there
+// already.
+func addClientOption(a *app.App, pkg *app.AuthPackage, option string) (rel string, done bool, err error) {
+	entries, err := os.ReadDir(a.Abs(pkg.Dir))
+	if err != nil {
+		return "", false, errors.Wrap(err, "os.ReadDir()")
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		rel = path.Join(pkg.Dir, e.Name())
+		src, mode, err := readFile(a, rel)
+		if err != nil {
+			return "", false, err
+		}
+		edited, found, err := withClientOption(rel, src, option)
+		if err != nil {
+			return "", false, err
+		}
+		if !found {
+			continue
+		}
+		if bytes.Equal(edited, src) {
+			return rel, false, nil
+		}
+		if edited, err = app.AddImport(rel, edited, identityImportPath); err != nil {
+			return "", false, err
+		}
+		if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+			return "", false, errors.Wrap(err, "os.WriteFile()")
+		}
+
+		return rel, true, nil
 	}
 
-	return andList(carried) + checked + set
+	return "", false, nil
+}
+
+// withClientOption is one file with the option added to clientOptions' return, found
+// on the file's syntax tree; found is false where the file declares no such function
+// written as the tool writes it, and the source comes back as it was where the option is
+// there already.
+func withClientOption(rel string, src []byte, option string) (out []byte, found bool, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, false, errors.Wrap(err, "parser.ParseFile()")
+	}
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Name.Name != clientOptionsFunc || fn.Body == nil || len(fn.Body.List) == 0 {
+			continue
+		}
+		ret, ok := fn.Body.List[len(fn.Body.List)-1].(*ast.ReturnStmt)
+		if !ok || len(ret.Results) != 1 {
+			return src, false, nil
+		}
+		offset := func(p token.Pos) int { return fset.Position(p).Offset }
+		switch result := ret.Results[0].(type) {
+		case *ast.Ident:
+			if result.Name != "nil" {
+				return src, false, nil
+			}
+			out = slices.Concat(src[:offset(result.Pos())], []byte("[]identity.Option{"+option+"}"), src[offset(result.End()):])
+		case *ast.CompositeLit:
+			for _, elt := range result.Elts {
+				if string(src[offset(elt.Pos()):offset(elt.End())]) == option {
+					return src, true, nil
+				}
+			}
+			at := offset(result.Rbrace)
+			sep := ", "
+			if len(result.Elts) == 0 {
+				sep = ""
+			}
+			out = slices.Concat(src[:at], []byte(sep+option), src[at:])
+		default:
+			return src, false, nil
+		}
+		formatted, err := format.Source(out)
+		if err != nil {
+			return nil, false, errors.Wrap(err, "format.Source()")
+		}
+
+		return formatted, true, nil
+	}
+
+	return src, false, nil
 }
 
 // andList joins the parts of a sentence's list: "a", "a and b", "a, b and c".
@@ -551,46 +474,6 @@ func andList(parts []string) string {
 	}
 
 	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
-}
-
-// sessionVar is the variable the auth's New holds its session manager in: the one the
-// scan read, or the rendered auth packages' name.
-func sessionVar(auth *app.Auth) string {
-	if auth.Var != "" {
-		return auth.Var
-	}
-
-	return "authSession"
-}
-
-// signInRule is the source set before New's return: the tenant policy on the session,
-// the check that asks the same rule outside a sign-in whose password is disabled, and,
-// on an auth whose roles the application assigns where a tenant can have a directory
-// (admission), the directory admission. record is the tenant record's word in
-// a sentence. admitWithoutTenant marks the auth whose people create a tenant of their
-// own, which admits a person who holds none: a person who signed up through a method an
-// administrator opened. noDirectories words the rule for an application whose tenants
-// have no directories, where no tenant declares anything.
-func signInRule(session, record string, admission, admitWithoutTenant, noDirectories bool) string {
-	without, option := fmt.Sprintf("\t// A person who holds no tenant is refused (no_tenant): nobody signs up to this auth\n\t// and creates a %s of their own, since another auth's outlets serve the\n\t// record or a directory gives this one's roles.\n", record), ""
-	if admitWithoutTenant {
-		without = fmt.Sprintf("\t// A person who holds no tenant is admitted too (signin.AdmitWithoutTenant): a\n\t// person who signs up through a sign-in method an administrator opened signs in\n\t// first and creates a %s of their own, and keeps their account when the method\n\t// is made invite only again. Nobody gets an account that way while every method is\n\t// invite only, and the create-your-own route refuses while none is open.\n", record)
-		option = ", signin.AdmitWithoutTenant()"
-	}
-	admits := "\t// The sign-in rule: the library's tenant policy. A person's tenants are where they\n\t// hold a role (the engine's memberships), and what each tenant admits is its\n\t// declaration, read in the sign-in's transaction. A declaration restricts its own\n\t// tenant alone: a tenant that is not directory only admits everyone it seats,\n\t// however they signed in, and a directory-only tenant admits a sign-in through its\n\t// own directory (its method and the connection its identities carry) and nothing\n\t// else, so a person is refused only when every tenant that seats them is closed to\n\t// the way they signed in; a person who holds a role outside any one tenant (a\n\t// global role, or one held in every tenant) is admitted on the library's checks,\n\t// and a super administrator before any of it. An administrator of a directory-only\n\t// tenant, in that tenant itself, who signs in with a password is held for the code\n\t// sent to their email and then enters their own tenant: the way back in when the\n\t// directory has a problem.\n"
-	if admission {
-		admits += "\t// One part of a declaration reaches past its own tenant: an account that signs in\n\t// through a directory-only tenant's directory signs in through that directory\n\t// alone, whichever tenants seat the person. Any other sign-in of the account is\n\t// refused, a password too, with the two exceptions above: that tenant's own\n\t// administrator's password, held for the mailed code, and a super administrator.\n"
-	}
-	if noDirectories {
-		admits = "\t// The sign-in rule: the library's tenant policy. A person's tenants are where they\n\t// hold a role (the engine's memberships). No tenant has a directory in this\n\t// application (the tenant record declares none), so the reader the settings carry\n\t// reads whether each tenant is disabled and nothing else, and a tenant that is not\n\t// disabled admits everyone it seats, however they signed in: a sign-in method\n\t// through an organization's directory is a way for an invited person to sign in\n\t// and nothing more. A person who holds a role\n\t// outside any one tenant (a global role, or one held in every tenant) is admitted\n\t// on the library's checks, and a super administrator before any of it.\n"
-	}
-	policy := fmt.Sprintf("%[5]s%[3]s\t// Which tenants the session then reaches is decided again, tenant by tenant, where\n\t// its tenant list is computed (UserPermissions). The memberships are read outside\n\t// the sign-in's transaction (resource.SignInRoles): the Spanner client refuses the\n\t// engine's read under the transaction's context as a nested transaction.\n\t%[1]s.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.%[2]s%[4]s))\n", session, declarationsAccessor, without, option, admits)
-	policy += fmt.Sprintf("\n\t// The same rule, asked outside a sign-in, says whose password is disabled: a person\n\t// the rule would refuse a sign-in with a password as directory only. Their account\n\t// page draws no Password line and they are refused a first password\n\t// (SetPasswordDisabledCheck). The declarations are read with the sign-in's reader,\n\t// each in a transaction of its own (resource.OutsideSignIn).\n\t%s.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.%s)))\n", session, declarationsAccessor)
-	if admission {
-		policy += fmt.Sprintf("\n\t// The directory admission: what a person gets when they sign in through a\n\t// tenant's directory and hold nothing in the tenant, at every sign-in, before\n\t// the registration's account rule is reached. The row of the tenant whose\n\t// directory the identity came through decides. A row with a default seat\n\t// creates a stranger and gives them that role in the tenant in one transaction\n\t// (the identity client's DirectorySeated, which the session library runs inside\n\t// the sign-in's transaction), and the sign-in rule then finds the membership; a\n\t// row with none refuses a stranger (invitation_only) and no account is created,\n\t// unless they followed an invitation link, which is the way in. A person whose\n\t// account stood before is given the default seat too, at their next sign-in\n\t// through the directory, where they hold nothing in the tenant, whether the\n\t// account was tied to the directory before the tenant took it or not, and\n\t// whatever they hold in other tenants. A person an administrator removes from\n\t// the tenant is given it again the next time they sign in through the\n\t// directory: disabling their account keeps one person out while the tenant is\n\t// open, and making the tenant invite only keeps everyone out who is not\n\t// invited. A directory no tenant has falls to the registration's rule. The\n\t// auth's roles are the application's, so the admission is set here; an auth\n\t// whose directory writes the roles sets none.\n\t%s.SetDirectoryAdmission(settings.%s, identityClient.DirectorySeated())\n", session, directoriesAccessor)
-	}
-
-	return policy
 }
 
 // editSettings passes the generated readers in the data level's settings literal of
@@ -621,10 +504,7 @@ func (tn Tenancy) editSettings(a *app.App, g *app.Generator, auth *app.Auth, pkg
 
 		return nil
 	}
-	structName := ""
-	if env := envVarRE.FindSubmatch(src); env != nil {
-		structName = string(env[1])
-	}
+	structName := localStructOf(rel, src, dataConstructor, "env")
 	place := settingsPlace(rel, src, structName, pkg.Name)
 	edited, err := place.add(src, declarationsAccessor+": "+reader)
 	switch {
@@ -644,7 +524,7 @@ func (tn Tenancy) editSettings(a *app.App, g *app.Generator, auth *app.Auth, pkg
 		passed = append(passed, "the directory reader ("+directoryReader+")")
 	}
 	if makes {
-		withMaker, made, err := passMaker(rel, edited, place, pkg.Name, maker, early)
+		withMaker, made, err := passMaker(rel, edited, place, pkg.Path, maker, early)
 		if err != nil {
 			return err
 		}
@@ -671,10 +551,11 @@ func (tn Tenancy) editSettings(a *app.App, g *app.Generator, auth *app.Auth, pkg
 // its live service (early). Where the settings literal stands inline in
 // NewDataConfiguration the element is the maker's construction; where a settings
 // function builds it, the function gains a parameter the auth's construction passes the
-// maker through, as the skeletons' data level has it. made is the construction as
-// written, empty where nothing was changed: the level builds the roster after its auths,
-// or the settings function or the auth's construction is not in the skeleton's form.
-func passMaker(rel string, src []byte, place literalPlace, auth, maker string, early *earlyRoster) (edited []byte, made string, err error) {
+// maker through, as the skeletons' data level has it, both found on the file's syntax
+// tree. made is the construction as written, empty where nothing was changed: the level
+// builds the roster after its auths, or the settings function or the auth's construction
+// is not in the skeleton's form.
+func passMaker(rel string, src []byte, place literalPlace, authPath, maker string, early *earlyRoster) (edited []byte, made string, err error) {
 	if early == nil {
 		return src, "", nil
 	}
@@ -686,13 +567,16 @@ func passMaker(rel string, src []byte, place literalPlace, auth, maker string, e
 
 		return edited, made, nil
 	}
-	declared := regexp.MustCompile(`(?m)^(func \(\w+ \*?\w+\) ` + regexp.QuoteMeta(place.method) + `\([^()]*)(\) \*` + regexp.QuoteMeta(auth) + `\.Settings \{)$`)
-	built := regexp.MustCompile(`(?m)^(\t\w+, err := ` + regexp.QuoteMeta(auth) + `\.New\(.*\b\w+\.` + regexp.QuoteMeta(place.method) + `\(.*)(\)\))$`)
-	if !declared.Match(src) || !built.Match(src) {
+	edits, err := makerEdits(rel, src, place.method, authPath, made)
+	if err != nil {
+		return nil, "", err
+	}
+	if edits == nil {
 		return src, "", nil
 	}
-	edited = declared.ReplaceAll(src, []byte("${1}, tenants identity.TenantMaker${2}"))
-	edited = built.ReplaceAll(edited, []byte("${1}, "+made+"${2}"))
+	if edited, err = applyEdits(rel, src, edits); err != nil {
+		return nil, "", err
+	}
 	if edited, err = place.add(edited, makerAccessor+": tenants"); err != nil {
 		return nil, "", err
 	}
@@ -701,4 +585,96 @@ func passMaker(rel string, src []byte, place literalPlace, auth, maker string, e
 	}
 
 	return edited, made, nil
+}
+
+// makerEdits finds, on the file's syntax tree, where the maker is passed through the
+// auth's settings function: the one method of the name whose one result is
+// *<auth>.Settings gains the parameter tenants as its last, and the settings call inside
+// every call of <auth>.New gains the maker's construction (made) as its last argument.
+// It answers nil where the file does not import the auth's package, declares no such
+// method or more than one, or makes no such call.
+func makerEdits(rel string, src []byte, method, authPath, made string) ([]treeEdit, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, errors.Wrapf(err, "parser.ParseFile(): %s", rel)
+	}
+	auth := importedAs(file, authPath)
+	if auth == "" {
+		return nil, nil
+	}
+	var declared []*ast.FuncDecl
+	for _, decl := range file.Decls {
+		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && fd.Name.Name == method && returnsSettings(fd, auth) {
+			declared = append(declared, fd)
+		}
+	}
+	if len(declared) != 1 {
+		return nil, nil
+	}
+	params := declared[0].Type.Params
+	var lastParam ast.Node
+	if n := len(params.List); n > 0 {
+		if _, variadic := params.List[n-1].Type.(*ast.Ellipsis); variadic {
+			return nil, nil
+		}
+		lastParam = params.List[n-1]
+	}
+	edits := []treeEdit{appendedToList(fset, lastParam, params.Closing, "tenants identity.TenantMaker")}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !isSelector(call.Fun, auth, "New") {
+			return true
+		}
+		for _, arg := range call.Args {
+			inner, ok := arg.(*ast.CallExpr)
+			if !ok || inner.Ellipsis.IsValid() {
+				continue
+			}
+			if sel, ok := inner.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != method {
+				continue
+			}
+			var lastArg ast.Node
+			if n := len(inner.Args); n > 0 {
+				lastArg = inner.Args[n-1]
+			}
+			edits = append(edits, appendedToList(fset, lastArg, inner.Rparen, made))
+		}
+
+		return true
+	})
+	if len(edits) == 1 {
+		return nil, nil
+	}
+
+	return edits, nil
+}
+
+// appendedToList is the edit that adds an item as the last of a parameter or
+// argument list, given the list's last item (nil where it is empty) and its closing
+// parenthesis: at the parenthesis where the list is empty, after the last item with a
+// comma otherwise, on a line of its own where the list is wrapped over lines (its last
+// item then carries a comma of its own, which stays).
+func appendedToList(fset *token.FileSet, last ast.Node, closing token.Pos, item string) treeEdit {
+	if last == nil {
+		return inserted(fset.Position(closing).Offset, item)
+	}
+	end := fset.Position(last.End())
+	if fset.Position(closing).Line > end.Line {
+		return inserted(end.Offset, ",\n"+item)
+	}
+
+	return inserted(end.Offset, ", "+item)
+}
+
+// returnsSettings reports a function whose one result is *<auth>.Settings, auth being the
+// name the file imports the auth's package by.
+func returnsSettings(fd *ast.FuncDecl, auth string) bool {
+	results := fd.Type.Results
+	if results == nil || len(results.List) != 1 || len(results.List[0].Names) > 1 {
+		return false
+	}
+	star, ok := results.List[0].Type.(*ast.StarExpr)
+
+	return ok && isSelector(star.X, auth, "Settings")
 }

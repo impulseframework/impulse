@@ -66,7 +66,8 @@ on the crew manifest, through "Sign in with Lodestar", the fleet's Google direct
 "Sign in with Google", any Google account, as the pioneer, who holds nothing and charts her own sector once the
 governor has opened that method to sign-up (the console's Sign-in page, Open sign-up: every method starts invite only), or with
 "Sign in with Persona", the persona provider of the test environments, as a member of the cast
-(`pkg/auth/crew/cast.json`: `hq`, `warden`, `rookie`; in development the simulated provider signs
+(`pkg/auth/crew/cast.json`: `hq`, `warden`, `rookie`, whose accounts the bootstrap seeds after the
+demo logins and a deployment's migrate command seeds under `-seed`; in development the simulated provider signs
 `APP_PERSONA_USERNAME` in); browse
 http://127.0.0.1:4301/portal/ and sign in through the simulated directory as `client`.
 Both Go processes build with the session library's `skipAuth` tag, which simulates every
@@ -163,8 +164,8 @@ with a strong ETag, revalidated on each use, so no cache between the browser and
 server can hand the worker a stale build.
 
 When a new build is ready, the app says so. `provideAppUpdate()` from
-`@impulseframework/resource-angular/ui-app-update`, provided in each app config beside
-`provideServiceWorker`, raises one persistent notice, "A new version of this application
+`@impulseframework/resource-angular/ui-app-update`, which each app config's
+`provideApplication` provides beside the service worker, raises one persistent notice, "A new version of this application
 is ready.", with a Reload action in the alert area the shell renders; the app reloads only
 when the person chooses. It checks for a new build hourly while the tab is visible and
 once when the tab becomes visible again, and the worker itself checks after every page
@@ -333,8 +334,9 @@ How it is wired:
   console. So
   [`ships.config.ts`](web/console/src/app/configs/ships.config.ts) says nothing about it
   and the fleet board and its row page are live, while the pickers and the edit form on
-  them stay plain; [`app.config.ts`](web/console/src/app/app.config.ts) provides
-  `CHANGE_FEED` with the Firestore feed from `@impulseframework/resource-firestore`, and the
+  them stay plain; [`app.config.ts`](web/console/src/app/app.config.ts) hands
+  `provideApplication` the Firestore feed from `@impulseframework/resource-firestore` as its
+  change feed (`CHANGE_FEED`), and the
   library's `AuthService`
   starts the feed after login with the identity `live/token` answers and stops it at
   logout, unsubscribing everything first. The environments carry nothing
@@ -643,12 +645,12 @@ relays under it ([`distressCalls.config.ts`](web/console/src/app/configs/distres
 
 How it is wired:
 
-- The adapter. [`pkg/auth/signal.go`](pkg/auth/signal.go) builds the engines' change
-  signal with `access.ChangeSignalFunc` over the live service's `Signal` and `Subscribe`
-  on `resource.KindPolicy`: announce signals the kind after a policy write (the engine
-  logs a failed announce and the write stands), watch subscribes and blocks until the
-  engine's context ends. `pkg/config/data.go` builds it once over the live service and
-  hands it to both auths (`crew.Settings.ChangeSignal` and `members.Settings.ChangeSignal`,
+- The adapter. The library's `identity.PolicySignal` builds the engines' change signal
+  with `access.ChangeSignalFunc` over the live service's `Signal` and `Subscribe` on
+  `resource.KindPolicy`: announce signals the kind after a policy write (the engine logs
+  a failed announce and the write stands), watch subscribes and blocks until the
+  engine's context ends. [`pkg/config/data.go`](pkg/config/data.go) builds it once over
+  the live service and hands it to both auths (`crew.Settings.ChangeSignal` and `members.Settings.ChangeSignal`,
   both required), so the crew store and the members store ride one listener.
 - The route. A role is given and taken away in a sector through two methods of the
   management the generator writes for the crew
@@ -1488,8 +1490,8 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
   and `DistressCall.Position` writes no JSON methods of its own any more
   ([`typescript.generated-json-methods`](pkg/resources/distress_calls.go)).
 - `pkg/auth/crew` and `pkg/auth/members`: the two populations, each with its
-  `roles.json`, every grant in §7 per auth, embedded in the binary; `pkg/auth/signal.go`:
-  the policy signal both engines take, over the live service;
+  `roles.json`, every grant in §7 per auth, embedded in the binary; `pkg/config/data.go`:
+  the policy signal both engines take, the library's over the live service;
   `cmd/bootstrap/users.json`: the cast, each with the fixed `id` its account is created
   under: the personas (`users`, with their passwords and roles), the clients the demo
   world's rows name (`members`, who sign in through the directory and so carry neither),
@@ -1621,7 +1623,7 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
   unconditional grants over the empty schema and so never meets a condition;
   `test/integration`: the suites (§9), where every condition is proven over the seeded
   world through the real engines (each conditional grant names its case through
-  `provesGrant`, so `impulse check`'s conditions-proven check finds a grant no suite
+  `accesstest.ProvesGrant`, so `impulse check`'s conditions-proven check finds a grant no suite
   proves, and `grants_test.go` proves the deploy path serves every unconditional grant),
   including [`paging.nullable-sort`](test/integration/paging_test.go),
   [`rpc.armed-read`](test/integration/rpc_forms_test.go),

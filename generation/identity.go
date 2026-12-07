@@ -116,6 +116,14 @@ type identityInstance struct {
 	// application issues the auth's people tokens, so the description names the list
 	// of a person's tokens and the method that revokes one, and a page draws them.
 	issuesTokens bool
+	// machineOutlets are the names of the machine outlets that take their tokens from the
+	// auth: the program's own (Tokens), in declaration order, then those of the
+	// application's other programs it names (IssuesTokensFor), in the order named. The
+	// opening registers each on the Auth (identity_open.go).
+	machineOutlets []string
+	// handlerPackage is the name of the application's handler package (GenerateHandlers),
+	// where the readers and the maker the opening takes are generated.
+	handlerPackage string
 	// tenant is the application's tenant record, nil when it declares none: with one
 	// the instance carries the tenant's lists (identity_lists.go).
 	tenant *identityTenant
@@ -317,6 +325,13 @@ func (r *resourceGenerator) identityInstances() ([]*identityInstance, error) {
 			inst.issuesTokens = true
 		}
 	}
+	for _, inst := range instances {
+		inst.machineOutlets = r.machineOutletsOf(inst.importPath)
+		inst.handlerPackage = r.handler.Package()
+	}
+	if err := r.nameIssuedOutlets(byPath); err != nil {
+		return nil, err
+	}
 	for i, inst := range instances {
 		for _, prior := range instances[:i] {
 			if prior.auth == inst.auth {
@@ -329,6 +344,28 @@ func (r *resourceGenerator) identityInstances() ([]*identityInstance, error) {
 	}
 
 	return instances, nil
+}
+
+// nameIssuedOutlets appends to each instance's machine outlets those of the
+// application's other programs that this program names for its auth
+// (IssuesTokensFor), after the program's own, for the opening alone. A declaration of an
+// auth the program does not declare is refused, and so is a name the program's own
+// machine outlet of the auth carries: an Auth registers one machine outlet under a name.
+func (r *resourceGenerator) nameIssuedOutlets(byPath map[string]*identityInstance) error {
+	for _, issued := range r.issuedOutlets {
+		inst, ok := byPath[issued.importPath]
+		if !ok {
+			return errors.Newf("IssuesTokensFor(%q) names no auth the program declares: the declaration belongs in the program that generates the auth's management, beside the Auth(%q) of one of its session outlets", issued.importPath, issued.importPath)
+		}
+		for _, name := range issued.outlets {
+			if slices.Contains(inst.machineOutlets, name) {
+				return errors.Newf("IssuesTokensFor(%q) names the outlet %q, which this program declares itself with Tokens of the auth: the opening registers it already, and an Auth registers one machine outlet under a name; remove it here, or give the other program's outlet another name", issued.importPath, name)
+			}
+			inst.machineOutlets = append(inst.machineOutlets, name)
+		}
+	}
+
+	return nil
 }
 
 // newIdentityInstance derives one instance from its Auth declaration: the prefix is the
@@ -760,6 +797,7 @@ func (r *resourceGenerator) writeIdentitySources(inst *identityInstance) error {
 	files = append(files, r.groupListSources(inst)...)
 	files = append(files, []identitySourceFile{
 		{dir: inst.methods, name: "client", template: identityClientTemplate},
+		{dir: inst.methods, name: "open", template: identityOpenTemplate},
 		{dir: inst.methods, name: "store", template: identityStoreTemplate},
 		{dir: inst.methods, name: fileStem("Disable" + inst.auth + "User"), template: identityDisableUserTemplate, needs: []identityTable{identityUsers}},
 		{dir: inst.methods, name: fileStem("Delete" + inst.auth + "User"), template: identityDeleteUserTemplate, needs: []identityTable{identityUsers}},

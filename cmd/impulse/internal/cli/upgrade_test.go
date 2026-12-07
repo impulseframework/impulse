@@ -1140,6 +1140,12 @@ func TestRewriteWebPins(t *testing.T) {
 			wantMoved: map[string]string{},
 		},
 		{
+			name:      "a pin nested under another package's override moves; a member of the name outside the sections is not read",
+			data:      "{\n  \"config\": {\"@impulseframework/resource\": \"latest\"},\n  \"dependencies\": {\"@impulseframework/resource\": \"0.1.0\"},\n  \"overrides\": {\"some-table\": {\"@impulseframework/resource\": \"0.1.0\"}}\n}\n",
+			want:      "{\n  \"config\": {\"@impulseframework/resource\": \"latest\"},\n  \"dependencies\": {\"@impulseframework/resource\": \"0.2.0\"},\n  \"overrides\": {\"some-table\": {\"@impulseframework/resource\": \"0.2.0\"}}\n}\n",
+			wantMoved: map[string]string{"@impulseframework/resource": "0.1.0"},
+		},
+		{
 			name:      "a package not named is not added; the client's name is not the Angular package's",
 			data:      "{\n  \"dependencies\": {\"@impulseframework/resource\": \"0.1.0\"}\n}\n",
 			want:      "{\n  \"dependencies\": {\"@impulseframework/resource\": \"0.2.0\"}\n}\n",
@@ -1150,7 +1156,7 @@ func TestRewriteWebPins(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, moved := rewriteWebPins([]byte(tt.data), pins)
+			got, moved := rewriteWebPins([]byte(tt.data), []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides", "resolutions"}, pins)
 			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
 				t.Errorf("rewriteWebPins() mismatch (-want +got):\n%s", diff)
 			}

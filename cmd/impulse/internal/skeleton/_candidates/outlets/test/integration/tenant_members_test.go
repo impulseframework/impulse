@@ -9,6 +9,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/auth/members"
 )
@@ -46,28 +47,28 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 
 	// The conditional grants this test proves, pinned to the role file: impulse check
 	// reads these calls to find a conditional grant no test names.
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantUsers", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantUsers", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantIdentities", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantIdentities", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantTokens", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantTokens", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantSessionToken", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantSessions", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantSessions", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantSession", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DisableMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EnableMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DeleteMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RenameMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserName", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserEmail", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTrustedDevices", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantUserSessions", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTokens", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "UnlinkMembersTenantSessionIdentity", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RemoveMembersTenantRole", "everyDomain = false")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "WithdrawMembersTenantInvitation", "pending = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantSessionToken", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantSession", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DisableMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EnableMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DeleteMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RenameMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserName", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserEmail", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTrustedDevices", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantUserSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "UnlinkMembersTenantSessionIdentity", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RemoveMembersTenantRole", "everyDomain = false")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "WithdrawMembersTenantInvitation", "pending = true")
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
@@ -149,8 +150,8 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 		}
 	}
 
-	client := newBrowser(t, s, portalAPI)
-	if status, location := client.loginPortal(ctx, clientUser); status != http.StatusFound || location != portalPage {
+	client := s.portal.NewBrowser(t)
+	if status, location := loginPortal(ctx, t, client, clientUser); status != http.StatusFound || location != portalPage {
 		t.Fatalf("the client's portal login: status %d to %q, want %d to %q", status, location, http.StatusFound, portalPage)
 	}
 
@@ -160,8 +161,8 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 	// condition: north lists nora's and dana's, and no identity of sam, whose link it does
 	// not find. So are a member's API keys: north lists nora's and dana's, and not sam's;
 	// and so are a member's sessions.
-	northsKeys := tenantRows(ctx, t, client, north, "members-tenant-tokens")
-	northsSessions := tenantRows(ctx, t, client, north, "members-tenant-sessions")
+	northsKeys := tenantRows(ctx, t, client, portalAPI, north, "members-tenant-tokens")
+	northsSessions := tenantRows(ctx, t, client, portalAPI, north, "members-tenant-sessions")
 	for name, managed := range map[string]bool{"nora": true, "dana": true, "sam": false} {
 		if _, listed := northsKeys[keys[name]]; listed != managed {
 			t.Errorf("%s: north lists the member's API key = %v, want %v", name, listed, managed)
@@ -169,10 +170,10 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 		if _, listed := northsSessions[sessions[name]]; listed != managed {
 			t.Errorf("%s: north lists the member's live session = %v, want %v", name, listed, managed)
 		}
-		people := tenantRows(ctx, t, client, north, "members-tenant-users")
+		people := tenantRows(ctx, t, client, portalAPI, north, "members-tenant-users")
 		for where, row := range map[string]map[string]any{
 			"list": people[ids[name]],
-			"read": tenantRow(ctx, t, client, north, "members-tenant-users", ids[name]),
+			"read": tenantRow(ctx, t, client, portalAPI, north, "members-tenant-users", ids[name]),
 		} {
 			if row["username"] != name || row["name"] != name+" of north" {
 				t.Errorf("%s: the %s of north's members answers %v, want the member with the fields the grant carries with no condition, the name among them", name, where, row)
@@ -184,12 +185,12 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 				t.Errorf("%s: the date the account was created, in the %s, is answered = %v, want %v: %v", name, where, got, managed, row)
 			}
 		}
-		identities := tenantRows(ctx, t, client, north, "members-tenant-identities")
+		identities := tenantRows(ctx, t, client, portalAPI, north, "members-tenant-identities")
 		if !managed {
 			if row, listed := identities[links[name]]; listed {
 				t.Errorf("%s: north lists the identity of a member whose account it does not manage: %v", name, row)
 			}
-			if status, body := client.do(ctx, http.MethodGet, client.prefix+"/tenants/"+north+"/members-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
+			if status, body := client.Do(ctx, http.MethodGet, portalAPI+"/tenants/"+north+"/members-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
 				t.Errorf("%s: north's read of the identity: status %d, want 404: %s", name, status, body)
 			}
 
@@ -197,7 +198,7 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 		}
 		for where, row := range map[string]map[string]any{
 			"list": identities[links[name]],
-			"read": tenantRow(ctx, t, client, north, "members-tenant-identities", links[name]),
+			"read": tenantRow(ctx, t, client, portalAPI, north, "members-tenant-identities", links[name]),
 		} {
 			if row["method"] != "azure" || row["subject"] != "first-subject-of-"+name {
 				t.Errorf("%s: the %s of north's identities answers %v, want the link with its method and the directory's subject", name, where, row)
@@ -244,11 +245,11 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 	// An account north does not manage is not north's to change: every method is refused
 	// for sam, and nothing a refused call asked for was done.
 	for _, m := range accountMethods {
-		if status, body := tenantPost(ctx, client, north, m.method, m.body("sam")); status != http.StatusForbidden {
+		if status, body := tenantPost(ctx, t, client, portalAPI, north, m.method, m.body("sam")); status != http.StatusForbidden {
 			t.Errorf("%s on sam: status %d, want 403: %s", m.method, status, body)
 		}
 	}
-	if row := tenantRows(ctx, t, client, north, "members-tenant-users")[ids["sam"]]; row["username"] != "sam" || row["disabled"] != false {
+	if row := tenantRows(ctx, t, client, portalAPI, north, "members-tenant-users")[ids["sam"]]; row["username"] != "sam" || row["disabled"] != false {
 		t.Errorf("sam after the refused calls = %v, want the account as it was", row)
 	}
 	if _, err := s.db.Single().ReadRow(ctx, "MembersSessionIdentities", spanner.Key{links["sam"]}, []string{"Id"}); err != nil {
@@ -269,32 +270,32 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 			if m.method == "set-members-tenant-user-email" {
 				want = http.StatusOK
 			}
-			if status, body := tenantPost(ctx, client, north, m.method, m.body(name)); status != want {
+			if status, body := tenantPost(ctx, t, client, portalAPI, north, m.method, m.body(name)); status != want {
 				t.Fatalf("%s on %s: status %d, want %d: %s", m.method, name, status, want, body)
 			}
 		}
-		if row, listed := tenantRows(ctx, t, client, north, "members-tenant-users")[ids[name]]; listed {
+		if row, listed := tenantRows(ctx, t, client, portalAPI, north, "members-tenant-users")[ids[name]]; listed {
 			t.Errorf("%s is still one of north's members after the delete: %v", name, row)
 		}
 	}
 
 	// A role held in every tenant is not one tenant's to take; a role held in north
 	// itself is, whatever else the member holds: sam keeps the account and south's role.
-	if status, body := tenantPost(ctx, client, north, "remove-members-tenant-role", map[string]any{"userId": ids["eve"], "role": "TenantAdministrator"}); status != http.StatusForbidden {
+	if status, body := tenantPost(ctx, t, client, portalAPI, north, "remove-members-tenant-role", map[string]any{"userId": ids["eve"], "role": "TenantAdministrator"}); status != http.StatusForbidden {
 		t.Errorf("north taking a role held in every tenant: status %d, want 403: %s", status, body)
 	}
-	if roles := rolesHeldIn(ctx, t, client, north, "members-tenant-user-roles", "eve"); len(roles) != 1 {
+	if roles := rolesHeldIn(ctx, t, client, portalAPI, north, "members-tenant-user-roles", "eve"); len(roles) != 1 {
 		t.Errorf("eve's roles in north after the refusal = %v, want the one held in every tenant", roles)
 	}
-	if status, body := tenantPost(ctx, client, north, "remove-members-tenant-role", map[string]any{"userId": ids["sam"], "role": "TenantAdministrator"}); status != http.StatusNoContent {
+	if status, body := tenantPost(ctx, t, client, portalAPI, north, "remove-members-tenant-role", map[string]any{"userId": ids["sam"], "role": "TenantAdministrator"}); status != http.StatusNoContent {
 		t.Fatalf("north taking the role sam holds in north: status %d, want 204: %s", status, body)
 	}
-	if roles := rolesHeldIn(ctx, t, client, north, "members-tenant-user-roles", "sam"); len(roles) != 0 {
+	if roles := rolesHeldIn(ctx, t, client, portalAPI, north, "members-tenant-user-roles", "sam"); len(roles) != 0 {
 		t.Errorf("sam's roles in north after the role was taken = %v, want none", roles)
 	}
 
 	// An invitation is withdrawn while it stands.
-	status, body := tenantPost(ctx, client, north, "invite-members-tenant-user", map[string]any{"email": "regret@example.com", "roles": []string{"TenantAdministrator"}})
+	status, body := tenantPost(ctx, t, client, portalAPI, north, "invite-members-tenant-user", map[string]any{"email": "regret@example.com", "roles": []string{"TenantAdministrator"}})
 	if status != http.StatusOK {
 		t.Fatalf("inviting into north: status %d: %s", status, body)
 	}
@@ -305,11 +306,11 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 		t.Fatalf("the invitation answered %s (%v), want its id", body, err)
 	}
 	withdraw := map[string]any{"invitationId": invited.ID}
-	if status, body := tenantPost(ctx, client, north, "withdraw-members-tenant-invitation", withdraw); status != http.StatusNoContent {
+	if status, body := tenantPost(ctx, t, client, portalAPI, north, "withdraw-members-tenant-invitation", withdraw); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the invitation: status %d, want 204: %s", status, body)
 	}
 	// Withdrawn, it stands no more, and the grant no longer reaches it.
-	if status, body := tenantPost(ctx, client, north, "withdraw-members-tenant-invitation", withdraw); status != http.StatusForbidden {
+	if status, body := tenantPost(ctx, t, client, portalAPI, north, "withdraw-members-tenant-invitation", withdraw); status != http.StatusForbidden {
 		t.Errorf("withdrawing it a second time: status %d, want 403: %s", status, body)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // envTemplate verifies that every env tag without a default appears in the development
@@ -34,10 +35,6 @@ func (envTemplate) Name() string { return "env-template" }
 func (envTemplate) Describe() string {
 	return "every env tag without a default appears in the development environment template, and a versioned secret's first version is set by a line that makes it for the checkout in an ignored file, never written in the template"
 }
-
-// envAssignRE finds the variables a template names: assigned by a line, or by a line a
-// comment holds.
-var envAssignRE = regexp.MustCompile(`(?m)^\s*#?\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=`)
 
 // generatedSecretRE reads the value of a versioned secret's variable as the template
 // makes it for a checkout: the contents of a file, whose name it captures.
@@ -73,14 +70,7 @@ func shellTemplate(template string) bool {
 
 // ignoresFile reports whether a .gitignore's lines ignore the file at the root.
 func ignoresFile(gitignore, file string) bool {
-	for line := range strings.Lines(gitignore) {
-		switch strings.TrimSpace(line) {
-		case file, "/" + file:
-			return true
-		}
-	}
-
-	return false
+	return lines.ReadIgnore(gitignore).Has(file, "/"+file)
 }
 
 func (c envTemplate) Run(_ context.Context, env *Env) Result {
@@ -135,10 +125,7 @@ type envFindings struct {
 // a comment, and, for a versioned secret, set by a line that makes its first version for
 // the checkout.
 func (c envTemplate) read(a *app.App, template, gitignore string) *envFindings {
-	named := map[string]bool{}
-	for _, m := range envAssignRE.FindAllStringSubmatch(template, -1) {
-		named[m[1]] = true
-	}
+	read := lines.ReadEnv(template)
 
 	found := &envFindings{}
 	seen := map[string]bool{}
@@ -157,7 +144,7 @@ func (c envTemplate) read(a *app.App, template, gitignore string) *envFindings {
 		// A comment names a variable well enough: one a single process is given (the
 		// Procfile sets a site's port and bundle), or one another program reads, is
 		// written in the template as a comment, required or not.
-		if !named[name] {
+		if !read.Names(name) {
 			found.missing = append(found.missing, name)
 			found.details = append(found.details, fmt.Sprintf("%s is not in %s", at, a.EnvTemplate))
 		}
@@ -197,9 +184,9 @@ func (envTemplate) versionedAdvice(t app.EnvTag, generated bool) string {
 	if !generated {
 		return fmt.Sprintf("Take the line out, and set %s in the checkout's own environment file, which git ignores (openssl rand -base64 32 makes a value)", t.VersionedName(1))
 	}
-	lines := generatedSecretLines(t)
+	made := generatedSecretLines(t)
 
-	return fmt.Sprintf("Replace the line with the two that make a key for the checkout and keep it in %s, and have %s ignore that file: `%s` and `%s`", secretKeyFile(t), envGitignore, lines[0], lines[1])
+	return fmt.Sprintf("Replace the line with the two that make a key for the checkout and keep it in %s, and have %s ignore that file: `%s` and `%s`", secretKeyFile(t), envGitignore, made[0], made[1])
 }
 
 // mend writes what --fix adds: an empty assignment for each variable the template
@@ -209,11 +196,11 @@ func (envTemplate) versionedAdvice(t app.EnvTag, generated bool) string {
 func (envTemplate) mend(a *app.App, found *envFindings, gitignore string) error {
 	if len(found.missing) > 0 {
 		slices.Sort(found.missing)
-		lines := make([]string, 0, len(found.missing))
+		assignments := make([]string, 0, len(found.missing))
 		for _, n := range found.missing {
-			lines = append(lines, "export "+n+"=")
+			assignments = append(assignments, "export "+n+"=")
 		}
-		if err := appendLines(a.Abs(a.EnvTemplate), "# Added by impulse check --fix: set these for local development.", lines); err != nil {
+		if err := appendToTemplate(a.Abs(a.EnvTemplate), "# Added by impulse check --fix: set these for local development.", assignments); err != nil {
 			return err
 		}
 	}
@@ -221,7 +208,7 @@ func (envTemplate) mend(a *app.App, found *envFindings, gitignore string) error 
 	for _, t := range found.versioned {
 		file := secretKeyFile(t)
 		comment := fmt.Sprintf("# Added by impulse check --fix: %s is version 1 of %s for development, 32 random bytes made once for this checkout and kept in %s, which %s ignores.", t.VersionedName(1), t.Name, file, envGitignore)
-		if err := appendLines(a.Abs(a.EnvTemplate), comment, generatedSecretLines(t)); err != nil {
+		if err := appendToTemplate(a.Abs(a.EnvTemplate), comment, generatedSecretLines(t)); err != nil {
 			return err
 		}
 		if !ignoresFile(gitignore, file) {

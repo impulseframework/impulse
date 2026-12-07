@@ -4,7 +4,6 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { createApi } from '@app/service/zz_gen_api';
 import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
-import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { LoginMethods, TransportRequest } from '@impulseframework/resource';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { environment } from '@env';
@@ -35,9 +34,8 @@ const CONSOLE_METHODS: LoginMethods = {
 // The page composes the library's login component around the crew manifest: the component
 // reads the methods route through the application's client and renders the form and the
 // Google button from it; the page ends no session, prefills the component's form
-// from a manifest card, and on the component's signedIn starts the idle watch and navigates.
-// The sign-in itself (the XSRF re-read, the post, the pending step) is the library's and is
-// specified there.
+// from a manifest card, and on the component's signedIn navigates. The sign-in itself (the
+// XSRF re-read, the post, the pending step) is the library's and is specified there.
 
 describe('LoginComponent', () => {
   let fixture: ComponentFixture<LoginComponent>;
@@ -160,14 +158,10 @@ describe('LoginComponent', () => {
     expect(transport.requests.filter((request) => request.method === 'POST')).toHaveLength(0);
   });
 
-  it("on the component's signedIn starts the idle watch and moves to the page it is handed", () => {
-    const idle = TestBed.inject(IdleService);
-    const started = vi.spyOn(idle, 'start');
+  it("on the component's signedIn moves to the page it is handed", () => {
     const navigated = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture.componentInstance.go('/dashboard');
-    expect(started).toHaveBeenCalledTimes(1);
     expect(navigated).toHaveBeenCalledWith('/dashboard');
-    idle.stop();
   });
 });
 

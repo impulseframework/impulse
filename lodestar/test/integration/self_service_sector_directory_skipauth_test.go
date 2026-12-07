@@ -47,7 +47,7 @@ type sectorOffer struct {
 func offerOf(ctx context.Context, t *testing.T, b *browser) sectorOffer {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, createSectorRoute, nil)
+	status, body := b.Do(ctx, http.MethodGet, createSectorRoute, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s: status %d: %s", createSectorRoute, status, body)
 	}
@@ -70,7 +70,7 @@ func freeTheFleetWorkspace(ctx context.Context, t *testing.T, governor *browser)
 		t.Fatalf("Cinder's directory = %+v, want the seeded fleet Workspace", rows)
 	}
 	remove := `[{"op":"remove","path":"/sectors/` + cinder + `/sector-directories/` + rows[0].ID + `"}]`
-	if status, body := governor.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
 		t.Fatalf("taking the fleet's Workspace off Cinder: status %d: %s", status, body)
 	}
 }
@@ -82,7 +82,7 @@ func signedUpThroughWorkspace(ctx context.Context, t *testing.T, s *served, user
 	t.Helper()
 
 	b := newBrowser(t, s, consoleAPI)
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before %s's Google login: status %d: %s", user, status, body)
 	}
 	if status, location := b.loginConsoleGoogle(ctx, user); status != http.StatusFound || location != consolePage {
@@ -128,7 +128,7 @@ func TestSelfServiceSector_signUpTakesNoDirectory(t *testing.T) {
 		if offer := offerOf(ctx, t, b); !offer.Offered || offer.Warning != nil {
 			t.Errorf("%s's offer through the Workspace = %+v, want offered with no statement", user, offer)
 		}
-		status, body := b.do(ctx, http.MethodPost, createSectorRoute, []byte(chart))
+		status, body := b.Do(ctx, http.MethodPost, createSectorRoute, []byte(chart))
 		if status != http.StatusOK {
 			t.Fatalf("%s charts a sector through the Workspace: status %d, want 200: %s", user, status, body)
 		}
@@ -187,7 +187,7 @@ func TestSelfServiceSector_oneTenantPerPerson(t *testing.T) {
 		t.Errorf("the governor's offer by password carries the statement %+v, want none", offer.Warning)
 	}
 
-	status, body := ada.do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Ada's Reach","region":"Near frontier","established":"2226-10-20"}`))
+	status, body := ada.Do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Ada's Reach","region":"Near frontier","established":"2226-10-20"}`))
 	if status != http.StatusOK {
 		t.Fatalf("Ada charts a sector through the Workspace: status %d, want 200: %s", status, body)
 	}
@@ -202,7 +202,7 @@ func TestSelfServiceSector_oneTenantPerPerson(t *testing.T) {
 
 	// Her colleague is refused: the Workspace has a sector, and nothing is written.
 	sectors := tableRows(ctx, t, s, "Sectors")
-	status, body = bea.do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Bea's Reach","region":"Near frontier","established":"2226-10-21"}`))
+	status, body = bea.Do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Bea's Reach","region":"Near frontier","established":"2226-10-21"}`))
 	if status != http.StatusConflict || !strings.Contains(string(body), directoryHasASector) {
 		t.Errorf("Bea charts a sector through the same Workspace: status %d, want 409 saying %q: %s", status, directoryHasASector, body)
 	}
@@ -215,17 +215,17 @@ func TestSelfServiceSector_oneTenantPerPerson(t *testing.T) {
 
 	// A personal Google account is no organization's directory: its sector has none.
 	cal := newBrowser(t, s, consoleAPI)
-	if status, body := cal.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := cal.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before Cal's sign-up: status %d: %s", status, body)
 	}
 	if status, location := cal.loginConsoleSignUp(ctx, "cal"); status != http.StatusFound || !strings.Contains(location, "pending=mfa") {
 		t.Fatalf("Cal's sign-up with a personal account: status %d to %q, want %d to the second factor's wait", status, location, http.StatusFound)
 	}
-	cal.secondFactor(ctx, "cal")
+	cal.SecondFactor(ctx, "cal", false)
 	if offer := offerOf(ctx, t, cal); !offer.Offered || offer.Warning != nil {
 		t.Errorf("Cal's offer through a personal account = %+v, want offered with no statement", offer)
 	}
-	status, body = cal.do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Cal's Reach","region":"Near frontier","established":"2226-10-22"}`))
+	status, body = cal.Do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Cal's Reach","region":"Near frontier","established":"2226-10-22"}`))
 	if status != http.StatusOK {
 		t.Fatalf("Cal charts a sector with a personal account: status %d, want 200: %s", status, body)
 	}

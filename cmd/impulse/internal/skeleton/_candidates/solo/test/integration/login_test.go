@@ -31,14 +31,14 @@ func TestLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBrowser(t, s)
+			b := s.console.NewBrowser(t)
 
 			// The first request primes the XSRF cookie the login route requires.
-			if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+			if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 				t.Fatalf("GET /api/user/session before login: status %d: %s", status, body)
 			}
 
-			status, body := b.login(ctx, tt.user, tt.password)
+			status, body := b.PasswordLogin(ctx, tt.user, tt.password)
 			if status != tt.wantLogin {
 				t.Fatalf("login status = %d, want %d: %s", status, tt.wantLogin, body)
 			}
@@ -46,10 +46,10 @@ func TestLogin(t *testing.T) {
 				// The password admitted the login, and the session opens once the
 				// second factor the auth's sign-in setting requires is entered: the
 				// sign-in code the auth mailed.
-				b.secondFactor(ctx, tt.user, false)
+				b.SecondFactor(ctx, tt.user, false)
 			}
 
-			status, body = b.do(ctx, http.MethodGet, "/api/user/session", nil)
+			status, body = b.Do(ctx, http.MethodGet, "/api/user/session", nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET /api/user/session: status %d: %s", status, body)
 			}
@@ -64,7 +64,7 @@ func TestLogin(t *testing.T) {
 				t.Errorf("authenticated = %v, want %v", sess.Authenticated, tt.wantLogin == http.StatusOK)
 			}
 
-			status, body = b.do(ctx, http.MethodGet, "/api/permission-digest", nil)
+			status, body = b.Do(ctx, http.MethodGet, "/api/permission-digest", nil)
 			if status != tt.wantDigest {
 				t.Fatalf("GET /api/permission-digest: status %d, want %d: %s", status, tt.wantDigest, body)
 			}

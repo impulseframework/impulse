@@ -42,20 +42,18 @@ func TestLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBrowser(t, s)
+			b := s.console.NewBrowser(t)
 
 			// The first request primes the XSRF cookie the session middleware issues.
-			if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
-				t.Fatalf("GET /api/user/session before login: status %d: %s", status, body)
-			}
+			b.Prime(ctx)
 
 			if tt.wantRefused == "" {
-				b.signIn(ctx, tt.registration, tt.user)
-			} else if status, location := b.directoryRoundTrip(ctx, tt.registration, tt.user); status != http.StatusFound || location != "/login?code="+string(tt.wantRefused) {
+				b.SignInThroughDirectory(ctx, tt.registration, tt.user, landing)
+			} else if status, location := b.DirectoryRoundTrip(ctx, tt.registration, tt.user, landing); status != http.StatusFound || location != "/login?code="+string(tt.wantRefused) {
 				t.Fatalf("the sign-in through the %s registration: status %d to %q, want %d to the login page naming %s", tt.registration, status, location, http.StatusFound, tt.wantRefused)
 			}
 
-			sess := b.session(ctx)
+			sess := b.Session(ctx)
 			if sess.Authenticated != (tt.wantRefused == "") {
 				t.Errorf("authenticated = %v, want %v", sess.Authenticated, tt.wantRefused == "")
 			}
@@ -63,7 +61,7 @@ func TestLogin(t *testing.T) {
 				t.Errorf("the session is %s's, want %s's", sess.Username, tt.user)
 			}
 
-			status, body := b.do(ctx, http.MethodGet, "/api/permission-digest", nil)
+			status, body := b.Do(ctx, http.MethodGet, "/api/permission-digest", nil)
 			if status != tt.wantDigest {
 				t.Fatalf("GET /api/permission-digest: status %d, want %d: %s", status, tt.wantDigest, body)
 			}
@@ -98,8 +96,8 @@ func TestLoginMethods(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			b := newBrowser(t, tt.stack(ctx, t))
-			status, body := b.do(ctx, http.MethodGet, "/api/user/methods", nil)
+			b := tt.stack(ctx, t).console.NewBrowser(t)
+			status, body := b.Do(ctx, http.MethodGet, "/api/user/methods", nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET /api/user/methods: status %d: %s", status, body)
 			}

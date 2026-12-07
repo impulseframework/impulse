@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // Files wires the framework's file store into an application (resource/filestore): the
@@ -80,8 +80,6 @@ const (
 	appType              = "App"
 	appConstructor       = "New"
 	closeMethod          = "Close"
-	bootstrapRun         = "run"
-	seedCall             = "deploy.SeedDevelopmentData"
 	spannerClientCall    = "resource.NewSpannerClient"
 	jobDriverAlias       = "jobstarter"
 	rpcClientType        = "Client"
@@ -97,7 +95,7 @@ const (
 	jobsAccessor         = "Jobs"
 	schedulerAuth        = "SchedulerAuth"
 	configurerMarker     = "LogExporter"
-	envTemplateSiteSep   = "# --- site:"
+	envTemplateSiteLevel = "site"
 )
 
 // Command is the impulse command line for the transition.
@@ -175,9 +173,6 @@ func (f Files) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 
 	return ch, nil
 }
-
-// envVarRE finds the data level's environment struct: the variable envconfig fills.
-var envStructRE = regexp.MustCompile(`(?m)^\s*env := &(\w+)\{\}`)
 
 // editDataConfig wires the store into the data level: the file store settings and the
 // store's opening in a new file beside the configuration, and in the file declaring
@@ -259,16 +254,16 @@ func (Files) declareStore(e *sourceEdit) error {
 		return err
 	}
 	e.gained = append(e.gained, "the files field")
-	m := envStructRE.FindSubmatch(e.src)
-	if m == nil {
+	env := localStructOf(e.rel, e.src, dataConstructor, "env")
+	if env == "" {
 		e.skipped = append(e.skipped, fmt.Sprintf("%s: no environment struct (env := &T{}) to add FileStoreSettings to; read %s into one and pass it to openFileStore", e.rel, app.FileStoreVariable))
 
 		return nil
 	}
-	if err := e.apply(app.AddStructField(e.rel, e.src, string(m[1]), "\n// FileStores are the file stores' URLs ("+filesConfigFile+").\nFileStores FileStoreSettings")); err != nil {
+	if err := e.apply(app.AddStructField(e.rel, e.src, env, "\n// FileStores are the file stores' URLs ("+filesConfigFile+").\nFileStores FileStoreSettings")); err != nil {
 		return err
 	}
-	e.gained = append(e.gained, "FileStores on "+string(m[1]))
+	e.gained = append(e.gained, "FileStores on "+env)
 
 	return nil
 }
@@ -465,14 +460,20 @@ func (Files) writeEnvTemplate(a *app.App, ch *Change) error {
 		"# the bucket, gs://<bucket>. " + bootstrapDir + " empties a directory store before it seeds, and\n" +
 		"# " + jobsCmdDir + " " + cleanupCommand + " removes what no row holds.\n" +
 		"export " + app.FileStoreVariable + "=" + fileStoreDevURL + "\n"
-	text := string(data)
-	var out string
-	if at := strings.Index(text, envTemplateSiteSep); at >= 0 && (at == 0 || text[at-1] == '\n') {
-		out = strings.TrimRight(text[:at], "\n") + "\n" + block + "\n" + text[at:]
+	env := lines.ReadEnv(string(data))
+	if at, ok := env.Heading(envTemplateSiteLevel); ok {
+		// The lines before the site block lose their trailing empty lines, and the block
+		// stands one empty line above its heading.
+		from := at
+		for from > 0 && env.Lines()[from-1].Kind == lines.Blank {
+			from--
+		}
+		env.Remove(from, at)
+		env.InsertBefore(from, block+"\n")
 	} else {
-		out = strings.TrimRight(text, "\n") + "\n\n" + block
+		env.Append("\n" + block)
 	}
-	out, documented := documentJobsTemplate(out)
+	out, documented := documentJobsTemplate(env.String())
 	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(out), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
@@ -499,11 +500,9 @@ func (Files) writeGitignore(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	text := string(data)
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	if err := os.WriteFile(a.Abs(gitignoreFile), []byte(text+fileStoreDevDir+"\n"), mode); err != nil {
+	gitignore := lines.ReadIgnore(string(data))
+	gitignore.Append(fileStoreDevDir)
+	if err := os.WriteFile(a.Abs(gitignoreFile), []byte(gitignore.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: %s, the development store's directory", gitignoreFile, fileStoreDevDir)
@@ -514,22 +513,17 @@ func (Files) writeGitignore(a *app.App, ch *Change) error {
 // ignoresDir reports whether a .gitignore's lines ignore the directory, written any of
 // the ways git reads as the directory at the root or anywhere.
 func ignoresDir(gitignore, dir string) bool {
-	for line := range strings.Lines(gitignore) {
-		switch strings.TrimSpace(line) {
-		case dir, dir + "/", "/" + dir, "/" + dir + "/":
-			return true
-		}
-	}
-
-	return false
+	return lines.ReadIgnore(gitignore).Has(dir, dir+"/", "/"+dir, "/"+dir+"/")
 }
 
-// editBootstrap empties the development store before the seed: a new file beside the
-// bootstrap holds the emptying, and run calls it before the development seed is applied,
-// since no row holds a file at that point.
+// editBootstrap has the bootstrap empty the development store before the seed: a new
+// file beside the bootstrap names the application's file store (fileStores), and the
+// deployment.Bootstrap literal of the bootstrap hands it to the library (FileStores), on
+// the file's syntax tree, which empties a file:// store before the development seed is
+// applied, since no row holds a file at that point.
 func (f Files) editBootstrap(a *app.App, modulePath, configDir string, ch *Change) error {
 	if !slices.Contains(a.MainPackages, bootstrapDir) {
-		ch.skipf("no main package at %s, so nothing empties the development store before a seed; where the development database is seeded, empty a file:// store first (filestore.Open, Objects, Delete), since no row holds a file then", bootstrapDir)
+		ch.skipf("no main package at %s, so nothing empties the development store before a seed; where the development database is seeded, empty a file:// store first (deployment.EmptyFileStores), since no row holds a file then", bootstrapDir)
 
 		return nil
 	}
@@ -548,21 +542,24 @@ func (f Files) editBootstrap(a *app.App, modulePath, configDir string, ch *Chang
 	if err := writeGo(a, filesFile, f.bootstrapSource(modulePath, configDir, configPkg)); err != nil {
 		return err
 	}
-	statements := "// The file store is emptied before the seed (" + bootstrapFilesFile + "): no row holds a file yet.\nif err := emptyFileStore(ctx); err != nil {\n\treturn err\n}"
-	edited, err := app.AddStatementsBeforeCall(rel, src, "", bootstrapRun, seedCall, statements)
-	switch {
-	case errors.Is(err, app.ErrNoAnchor):
-		ch.didf("%s: emptyFileStore, which empties a file:// store", filesFile)
-		ch.skipf("%s: %s makes no %s call to empty the store before; call emptyFileStore(ctx) before the development data is seeded", rel, bootstrapRun, seedCall)
+	bootstrap, err := parseDeploymentLiteral(rel, src, "Bootstrap")
+	if err != nil {
+		return err
+	}
+	if bootstrap.lit == nil || bootstrap.field("FileStores") != nil {
+		ch.didf("%s: fileStores, which names the application's file store", filesFile)
+		ch.skipf("%s: declares no deployment.Bootstrap to hand the file store to; set FileStores to fileStores on the bootstrap, so a file:// store is emptied before the development data is seeded", rel)
 
 		return nil
-	case err != nil:
+	}
+	edited, err := bootstrap.addKey("// The file store is emptied before the seed (" + bootstrapFilesFile + "): no row holds a file yet.\nFileStores: fileStores")
+	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: emptyFileStore, which empties a file:// store; %s calls it before the development seed", filesFile, rel)
+	ch.didf("%s: fileStores, which names the application's file store; %s hands it to the bootstrap (FileStores), which empties a file:// store before the development seed", filesFile, rel)
 
 	return nil
 }
@@ -578,47 +575,21 @@ func (Files) bootstrapSource(modulePath, configDir, configPkg string) string {
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	%[1]s"%[2]s"
-	"github.com/impulseframework/impulse/resource/filestore"
 	"github.com/go-playground/errors/v5"
 )
 
-// emptyFileStore removes every object from the file store when it is a directory
-// (file://), so the seeded database starts with no file that no row holds: the bootstrap
-// runs before any row exists, and an object left behind would otherwise sit in the
-// development directory until the orphaned-file cleanup's window passed. A bucket store
-// is left alone: the bootstrap targets development, and a bucket's objects are the
-// cleanup's to judge. The store opens through filestore.Open, as the data level opens it.
-func emptyFileStore(ctx context.Context) error {
+// fileStores answers the application's file stores for the bootstrap, which empties a
+// store that is a directory (file://) before the development seed
+// (deployment.Bootstrap.FileStores): no row holds a file yet.
+func fileStores(ctx context.Context) ([]string, error) {
 	settings, err := %[3]s.LoadFileStoreSettings(ctx)
 	if err != nil {
-		return errors.Wrap(err, "%[3]s.LoadFileStoreSettings()")
+		return nil, errors.Wrap(err, "%[3]s.LoadFileStoreSettings()")
 	}
-	if !strings.HasPrefix(settings.Default, filestore.SchemeDir+"://") {
-		return nil
-	}
-	store, err := filestore.Open(ctx, settings.Default)
-	if err != nil {
-		return errors.Wrap(err, "filestore.Open()")
-	}
-	defer store.Close()
 
-	var keys []string
-	for obj, err := range store.Objects(ctx) {
-		if err != nil {
-			return errors.Wrap(err, "filestore.Store.Objects()")
-		}
-		keys = append(keys, obj.Key)
-	}
-	if err := store.Delete(ctx, keys); err != nil {
-		return errors.Wrap(err, "filestore.Store.Delete()")
-	}
-	fmt.Printf("Emptied the file store %%s (%%d objects)\n", settings.Default, len(keys))
-
-	return nil
+	return []string{settings.Default}, nil
 }
 `, alias, modulePath+"/"+configDir, configPkg)
 }

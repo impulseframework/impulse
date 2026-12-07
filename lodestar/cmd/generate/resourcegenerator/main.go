@@ -11,44 +11,10 @@
 package main
 
 import (
-	"context"
-	"flag"
-	"fmt"
-	"log"
-	"os"
-
-	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/generation"
 	"github.com/impulseframework/impulse/lodestar/cmd/generate"
 )
 
 func main() {
-	audit := flag.Bool("audit", false, "print the audit pass's findings after the warnings")
-	flag.Parse()
-
-	if err := run(context.Background(), *audit); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func run(ctx context.Context, audit bool) error {
-	generator, err := generate.NewGenerator(ctx)
-	if err != nil {
-		return errors.Wrap(err, "generate.NewGenerator()")
-	}
-	defer generator.Close()
-
-	if err := generator.Generate(); err != nil {
-		return errors.Wrap(err, "generation.Generator.Generate()")
-	}
-
-	for _, warning := range generator.Warnings() {
-		fmt.Fprintf(os.Stderr, "Warning: %s\n", warning)
-	}
-	if audit {
-		for _, finding := range generator.Audit() {
-			fmt.Fprintf(os.Stderr, "Audit: %s\n", finding)
-		}
-	}
-
-	return nil
+	generation.Main(generate.NewGenerator)
 }

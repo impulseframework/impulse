@@ -59,20 +59,17 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth"
 	"github.com/impulseframework/impulse/lodestar/pkg/identity/crewidentity"
-	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/google"
 	"github.com/impulseframework/impulse/session/oidc"
@@ -89,18 +86,21 @@ const (
 	// role file that carries another name, refuses to open, so renaming the auth
 	// renames the directory, this constant and the role file's "auth" together.
 	Name = "crew"
-	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns.
+	// TablePrefix is the name's PascalCase form, which prefixes every table the auth owns
+	// (session.TablesWithPrefix), which schema/migrations creates: the sessions and users
+	// of the Auth session, the identity links of its Google sign-ins, the auth events each
+	// session records, the pending sign-ins that wait for a confirmation or an MFA step,
+	// the impersonation record the library joins into every session read, so a view-as
+	// or act-as-role session carries who established it, the sign-in attempts the
+	// password method's attempt limiter counts per sign-in name, the mail links, the audit
+	// records, the second factor's codes and remembered browsers, and the bearer tokens
+	// and device authorizations of the droids' outlet.
 	TablePrefix = "Crew"
 
 	// XSRFCookie is the cookie the auth issues its XSRF token in. It carries the auth's name
 	// so two auths on one host never overwrite each other's token; the browser echoes it in
 	// the X-XSRF-TOKEN header, so the web app that binds to this auth names the same cookie.
 	XSRFCookie = Name + "-xsrf"
-	// TrustedDeviceCookie is the cookie a browser a crew member asked to be remembered
-	// after the sign-in code holds its token in, for the trusted-device period; it
-	// carries the auth's name for the same reason, since the members' cookie lives on
-	// the same host.
-	TrustedDeviceCookie = Name + "-trusted"
 
 	// GoogleRegistration is the name the Google method is registered under on the Auth:
 	// the segment of its login and callback routes (user/google/login) and, in
@@ -117,39 +117,6 @@ const (
 	// in development the registration whose simulated person APP_PERSONA_USERNAME names.
 	PersonaRegistration = "persona"
 
-	// The auth's tables, which schema/migrations creates: the sessions and users of the
-	// Auth session, the identity links of its Google sign-ins, the auth events each
-	// session records, the pending sign-ins that wait for a confirmation or an MFA step,
-	// and the impersonation record the library joins into every session read, so a
-	// view-as or act-as-role session carries who established it, the sign-in attempts
-	// the password method's attempt limiter counts per sign-in name, the mail links
-	// (the invitations, verifications and sign-ups the auth mails, each a single-use
-	// token), the audit records (the auth's audit log: one row for each act that changes
-	// an account, who holds what, or how people sign in), and the second factor's: the
-	// sign-in codes mailed for a pending sign-in and the browsers people asked to be
-	// remembered. The names are spelled out in full (not TablePrefix + "SessionUsers") so
-	// the tool's session-tables check, which reads the literals, finds their migrations.
-	sessionsTable       = "CrewSessions"
-	usersTable          = "CrewSessionUsers"
-	identitiesTable     = "CrewSessionIdentities"
-	eventsTable         = "CrewSessionAuthEvents"
-	pendingTable        = "CrewSessionPendingSignIns"
-	attemptsTable       = "CrewSessionSignInAttempts"
-	methodsTable        = "CrewSessionSignInMethods"
-	signInSettingsTable = "CrewSessionSignInSettings"
-	auditRecordsTable   = "CrewSessionAuditRecords"
-	mailLinksTable      = "CrewSessionMailLinks"
-	factorCodesTable    = "CrewSessionFactorCodes"
-	trustedDevicesTable = "CrewSessionTrustedDevices"
-	// The bearer tokens the auth issues for its machine outlet and the device
-	// authorizations command-line clients start, which the token page and the device
-	// flow keep.
-	tokensTable      = "CrewSessionTokens"
-	deviceCodesTable = "CrewSessionDeviceCodes"
-	// The records of the sessions held as someone else, which the watch desk lists
-	// through the auth's generated resource.
-	impersonationsTable = "CrewSessionImpersonations"
-
 	// DroidsOutlet is the machine outlet the auth issues tokens for: the droids'
 	// telemetry channel (/droids), which the generator program declares Tokens of this
 	// package, so the generated router composes the auth's token check in front of the
@@ -157,8 +124,8 @@ const (
 	// routes on the console. A request there carries a bearer token the auth issued: the
 	// droid service account's configured key, seeded as its application token
 	// (SeedToken), or a token a crew member issued on the console, or one a command-line
-	// client obtained with a crew member's approval. New registers the outlet on the
-	// Auth before the first request, as it registers the sign-in methods.
+	// client obtained with a crew member's approval. The generated opening registers the
+	// outlet on the Auth before the first request, as it registers the sign-in methods.
 	DroidsOutlet = "droids"
 	// seededTokenName names the application token SeedToken keeps for a service
 	// account's configured key.
@@ -258,11 +225,11 @@ type Settings struct {
 	// configuration passes it in. Required; New refuses nil, a nil
 	// pointer of a collection's type included (access.IsNilCollection).
 	Collection access.PermissionCollection
-	// ChangeSignal carries the engine's policy-change hints between the application's
-	// instances (auth.PolicySignal over the live service): the engine announces after
-	// every policy write it makes and rereads on every hint it receives, the heartbeat
-	// left as the backstop. Required.
-	ChangeSignal access.ChangeSignal
+	// Signals is the application's live service, which carries the engine's
+	// policy-change hints between the application's instances (identity.PolicySignal over
+	// it): the engine announces after every policy write it makes and rereads on every
+	// hint it receives, the heartbeat left as the backstop. Required.
+	Signals identity.PolicySignals
 	// TenantDeclarations reads what a sector declares about who may enter it, in the
 	// sign-in's transaction: the generated reader over the Sector record and its
 	// directories (app.NewSectorDeclarationReader), which the sign-in rule decides with.
@@ -280,30 +247,9 @@ type Settings struct {
 	TenantMaker identity.TenantMaker
 }
 
-// required refuses settings that lack what the auth is not built without, each refusal
-// saying what the missing piece is for.
-func (s *Settings) required() error {
-	switch {
-	case access.IsNilCollection(s.Collection):
-		return errors.New("crew.Settings.Collection is required: the permission engine holds every grant to the permission collection the release declares; pass the generated router's (router.Collection())")
-	case s.ChangeSignal == nil:
-		return errors.New("crew.Settings.ChangeSignal is required: the engine announces and watches policy changes through it")
-	case s.TenantDeclarations == nil:
-		return errors.New("crew.Settings.TenantDeclarations is required: the sign-in rule reads what each sector declares about who may enter it through the generated reader (app.NewSectorDeclarationReader)")
-	case s.TenantDirectories == nil:
-		return errors.New("crew.Settings.TenantDirectories is required: the directory admission reads what each sector declares about one directory, its default seat included, through the generated reader (app.NewSectorDirectoryReader)")
-	case s.TenantMaker == nil:
-		return errors.New("crew.Settings.TenantMaker is required: a sector is made by an invitation's first sign-in, through the generated maker over the Sector record (app.NewSectorMaker)")
-	case s.Mail.Sender == nil:
-		return errors.New("crew.Settings.Mail.Sender is required: the auth mails its invitations, address verifications and sign-up links through it (the configuration's driver, or mail.Log in development)")
-	}
-
-	return nil
-}
-
 // Session is the auth's session manager: one Auth session over the Spanner store, whose
-// hooks are typed to the store's transaction.
-type Session = session.Auth[session.NoCustomData, session.NoCustomData, *cloudspanner.ReadWriteTransaction]
+// hooks are typed to the store's transaction, as the generated opening builds it.
+type Session = crewidentity.Session
 
 // Auth is the crew auth: its permission store and its session manager with the sign-in
 // methods registered on it.
@@ -316,75 +262,14 @@ type Auth struct {
 }
 
 // Handlers is the auth's served surface, the shape the generated router names for the
-// console outlet (router.DefaultSession): the Auth's middleware and handlers, what the
-// login page is told, the pending sign-in handlers, and the handlers of each sign-in
-// method under its registration name. The App embeds it.
+// console outlet (router.DefaultSession): the generated opening's (the Auth's middleware
+// and handlers, what the login page is told, the pending sign-in handlers, the handlers
+// of each sign-in method under its registration name, and the droids outlet's token
+// check, DroidsTokens), and the store SeedToken writes a configured key through. The App
+// embeds it.
 type Handlers struct {
-	*Session
-	store    *sessionstorage.Auth[*cloudspanner.ReadWriteTransaction]
-	password *session.PasswordMethod
-	google   *google.Method
-	signUp   *google.Method
-	persona  *oidc.Method
-	droids   *session.MachineOutlet
-}
-
-// DroidsTokens returns the droids outlet's token check (router.DroidsTokens): the
-// machine outlet registered on the Auth under DroidsOutlet, whose ValidateToken binds
-// each request on /droids to the account its bearer token acts for.
-func (h *Handlers) DroidsTokens() *session.MachineOutlet {
-	return h.droids
-}
-
-// DeviceAuthorize starts a command-line client's device authorization ({"client_id",
-// "outlet"}, form-encoded or JSON): the client is told the code the person types and
-// the device code it polls with. The generated router mounts it under the droids
-// outlet, in front of the token check.
-func (h *Handlers) DeviceAuthorize() http.HandlerFunc {
-	return h.Device().Authorize()
-}
-
-// DeviceToken answers the client's polls (grant_type device_code) with its access and
-// refresh tokens once a crew member approved, and exchanges a refresh token for the
-// next pair (grant_type refresh_token); a rotated refresh token presented again revokes
-// the grant's family. Mounted beside DeviceAuthorize.
-func (h *Handlers) DeviceToken() http.HandlerFunc {
-	return h.Device().Token()
-}
-
-// DeviceLookup answers the console's approval page which client asks, for which
-// outlet, for the code the person typed (?userCode=).
-func (h *Handlers) DeviceLookup() http.HandlerFunc {
-	return h.Device().Lookup()
-}
-
-// DeviceApprove approves the device authorization the signed-in crew member's code
-// names ({"userCode"}), as them: the client's next poll receives tokens acting as them.
-func (h *Handlers) DeviceApprove() http.HandlerFunc {
-	return h.Device().Approve()
-}
-
-// DeviceDeny denies the device authorization the code names ({"userCode"}).
-func (h *Handlers) DeviceDeny() http.HandlerFunc {
-	return h.Device().Deny()
-}
-
-// TokensList lists the signed-in crew member's live tokens: the application tokens
-// they issued and the tokens of the device grants they approved, never a secret.
-func (h *Handlers) TokensList() http.HandlerFunc {
-	return h.ApplicationTokens().List()
-}
-
-// TokensCreate issues an application token for a program of the signed-in crew
-// member's own ({"name", "outlet", "expiresIn"}), the secret shown this once.
-func (h *Handlers) TokensCreate() http.HandlerFunc {
-	return h.ApplicationTokens().Create()
-}
-
-// TokensRevoke revokes one of the signed-in crew member's tokens ({"id"}), a device
-// grant's with its family.
-func (h *Handlers) TokensRevoke() http.HandlerFunc {
-	return h.ApplicationTokens().Revoke()
+	*crewidentity.Handlers
+	store *sessionstorage.Auth[*cloudspanner.ReadWriteTransaction]
 }
 
 // SeedToken makes secret the application token of the service account username on
@@ -453,527 +338,185 @@ func (h *Handlers) SeedToken(ctx context.Context, username, outlet, secret strin
 	return nil
 }
 
-// PasswordLogin is the password method's login: {"username", "password"} in, the session
-// cookie out.
-func (h *Handlers) PasswordLogin() http.HandlerFunc {
-	return h.password.Login()
-}
-
-// PasswordChange is the password method's change: {"oldPassword", "newPassword"} in
-// from a signed-in person, who may be one an administrator required a new password of,
-// which they choose before anything else is served. It validates the session itself, so the generated router
-// mounts it outside ValidateSession, behind the XSRF guard.
-func (h *Handlers) PasswordChange() http.HandlerFunc {
-	return h.password.ChangeUserPassword()
-}
-
-// PasswordRemove is the password method's removal: {"password"} in from a signed-in
-// person who has moved to signing in through the fleet's directory and no longer wants
-// the password as a second way in. A person with no directory link keeps it, since
-// nothing else would sign them in. It validates the session itself, as the change does,
-// so the generated router mounts it beside the change, outside ValidateSession, behind
-// the XSRF guard.
-func (h *Handlers) PasswordRemove() http.HandlerFunc {
-	return h.password.RemoveUserPassword()
-}
-
-// PasswordStrength answers how strong a password is while a person types it, before it is set.
-func (h *Handlers) PasswordStrength() http.HandlerFunc {
-	return h.password.Strength()
-}
-
-// FirstPasswordSendCode mails the signed-in person who has no password, because they
-// have only ever signed in through the fleet's directory, the code they choose their
-// first one with, at the address their login holds confirmed (no body in). It is how a
-// sector's marshal who came in through the directory gets the password a directory-only
-// sector asks of whoever turns the switch on, and keeps a way in if the directory fails.
-// Whoever asks must read that mailbox to finish, so the password is tied to it.
+// New opens the auth through its generated opening (crewidentity.Open), handing it what
+// the application alone knows: its settings, its role file, the words its mail says and
+// the registrations of its sign-in methods. The opening is written by the generator from
+// the generate program's declarations and is rewritten on every run. An Auth has one
+// sign-in rule, and the opening sets it here, the tenant rule: the crew hands it none of
+// their own to ask after it (SignInRule of the Opening), and a SetSignInPolicy call after
+// the opening would panic when the auth opens.
 //
-// Demonstrates: tenancy.directory-only.
-func (h *Handlers) FirstPasswordSendCode() http.HandlerFunc {
-	return h.FirstPassword().SendCode()
-}
-
-// FirstPasswordSet gives the signed-in person who has no password the one they choose,
-// with the code they were mailed ({"code", "password"}). A login that has a password
-// changes it with the old one (PasswordChange).
-func (h *Handlers) FirstPasswordSet() http.HandlerFunc {
-	return h.FirstPassword().Set()
-}
-
-// PasswordResetRequest takes a person's own request for a link that resets their
-// password ({"email"}), served while an administrator has turned that on: the answer is
-// the same whether or not the address has a login, and an address with none is mailed
-// nothing.
-func (h *Handlers) PasswordResetRequest() http.HandlerFunc {
-	return h.PasswordReset().Request()
-}
-
-// PasswordResetOpen opens a password reset link ({"token"}), the person's own or one an
-// administrator sent, and answers the username it resets the password of.
-func (h *Handlers) PasswordResetOpen() http.HandlerFunc {
-	return h.PasswordReset().Open()
-}
-
-// PasswordResetComplete sets the new password a reset link's reader chose ({"token",
-// "password"}): the link is spent, the old password is refused from then on, every
-// session of the person ends, and they sign in with the new password.
-func (h *Handlers) PasswordResetComplete() http.HandlerFunc {
-	return h.PasswordReset().Complete()
-}
-
-// GoogleLogin sends the browser to the fleet's Google directory. Nil where the method is
-// not registered: the generated router mounts the route and tells the login page of the
-// method only where it is.
-func (h *Handlers) GoogleLogin() http.HandlerFunc {
-	return h.google.Login()
-}
-
-// GoogleCallback receives the browser back from the directory, provisions or finds the
-// person, reconciles their roles and starts the session. Nil where the method is not
-// registered.
-func (h *Handlers) GoogleCallback() http.HandlerFunc {
-	return h.google.Callback()
-}
-
-// SignUpLogin sends the browser to Google to sign up with any Google account: the
-// crew's third way in, for a person the manifest and the directory do not know. Nil
-// where the method is not registered: the generated router mounts the route and tells
-// the login page of the method only where it is.
-func (h *Handlers) SignUpLogin() http.HandlerFunc {
-	return h.signUp.Login()
-}
-
-// SignUpCallback receives the browser back from Google, makes a crew login of a person
-// it has never seen (open sign-up) holding no role, and starts the session. Nil where
-// the method is not registered.
-func (h *Handlers) SignUpCallback() http.HandlerFunc {
-	return h.signUp.Callback()
-}
-
-// PersonaLogin sends the browser to the persona provider, where the person picks a
-// persona of this deployment's cast, or is signed in straight away as the persona the
-// login_hint query parameter names (the machine path). Nil where the method is not
-// registered: the generated router mounts the route and tells the login page of the
-// method only where it is, so the same build offers it in the test environments alone.
+// The opening validates the role file against the collection and refuses to start on a
+// file that does not parse or grants what the release does not declare, then blocks
+// until the first policy snapshot is loaded. Beside the role file's roles the engine
+// defines the framework's own in every auth, Super Administrator
+// (accesstypes.SuperAdministrator), held for the whole service alone, and is handed the
+// methods that give and take the crew's roles, as the generated management names them,
+// so a super administrator gives any role of the crew to anyone, in headquarters and in
+// every sector. The Auth is built knowing who holds the role: a holder signs in with a
+// second factor whatever the crew's sign-in setting says, held for the mailed code by a
+// rule of the library's own.
 //
-// Demonstrates: auth.persona.
-func (h *Handlers) PersonaLogin() http.HandlerFunc {
-	return h.persona.Login()
-}
-
-// PersonaCallback receives the browser back from the persona provider, links the
-// persona's identity to the crew login of the same name (the cast's seeded account) and
-// starts the session. Nil where the method is not registered.
-func (h *Handlers) PersonaCallback() http.HandlerFunc {
-	return h.persona.Callback()
-}
-
-// InvitationOpen opens the invitation the login page was sent to ({"token"}): it
-// answers the address and the sector the invitation names, and sets the cookie the
-// sign-in that follows carries, so whichever method the person signs in with accepts it.
-func (h *Handlers) InvitationOpen() http.HandlerFunc {
-	return h.Invitation().Open()
-}
-
-// InvitationAccept accepts the opened invitation as the signed-in person, who proved
-// they read the mailbox; the acceptance hook seats them with the roles it carries.
-func (h *Handlers) InvitationAccept() http.HandlerFunc {
-	return h.Invitation().Accept()
-}
-
-// InvitationSignUp creates the invited person's crew login with a password
-// ({"username", "password"}), the invitation's address verified, and signs them in with
-// the invitation accepted on the way.
-func (h *Handlers) InvitationSignUp() http.HandlerFunc {
-	return h.Invitation().SignUp()
-}
-
-// EmailAdd mails a verification link to the address the signed-in person gives
-// ({"email"}); the address is held unverified until the link is followed.
-func (h *Handlers) EmailAdd() http.HandlerFunc {
-	return h.Email().Add()
-}
-
-// EmailVerify marks the address verified from the mailed link's token ({"token"}).
-func (h *Handlers) EmailVerify() http.HandlerFunc {
-	return h.Email().Verify()
-}
-
-// EmailConfirm confirms an address an administrator set for a person, from the link
-// mailed to the new address ({"token"}): the login holds the address it had until then.
-// The reader of the link confirms it signed in or not, since they may have lost the
-// mailbox their sign-in code goes to.
-func (h *Handlers) EmailConfirm() http.HandlerFunc {
-	return h.Email().Confirm()
-}
-
-// SignUpStart mails a sign-up link to the address a stranger gives ({"email"}): the
-// password method's open sign-up, which answers alike whatever the address's state.
-func (h *Handlers) SignUpStart() http.HandlerFunc {
-	return h.SignUp().Start()
-}
-
-// SignUpOpen opens the sign-up link ({"token"}) and answers the address it was sent to.
-func (h *Handlers) SignUpOpen() http.HandlerFunc {
-	return h.SignUp().Open()
-}
-
-// SignUpComplete creates the crew login from the opened link with the username and
-// password the person chose ({"token", "username", "password"}), the address verified,
-// holding no role and no sector, and signs them in.
-func (h *Handlers) SignUpComplete() http.HandlerFunc {
-	return h.SignUp().Complete()
-}
-
-// PendingStatus reports the sign-in that waits for a password confirmation or for the
-// second factor, if any: for the factor, the state of the sign-in code (emailCode).
-func (h *Handlers) PendingStatus() http.HandlerFunc {
-	return h.Pending().Status()
-}
-
-// PendingConfirmWithPassword completes a waiting sign-in with the user's password.
-func (h *Handlers) PendingConfirmWithPassword() http.HandlerFunc {
-	return h.Pending().ConfirmWithPassword()
-}
-
-// PendingCancel discards a waiting sign-in.
-func (h *Handlers) PendingCancel() http.HandlerFunc {
-	return h.Pending().Cancel()
-}
-
-// PendingSendCode mails the sign-in code to the person whose sign-in waits for the
-// second factor: the address they hold, verified or not, which the code then verifies.
-func (h *Handlers) PendingSendCode() http.HandlerFunc {
-	return h.Pending().SendCode()
-}
-
-// PendingVerifyCode completes a waiting sign-in with the code entered ({"code",
-// "rememberDevice"}): a wrong code is refused (invalid_code) and the fifth kills the
-// code, a code entered while none stands asks for a new one (code_expired), and
-// rememberDevice keeps the browser trusted for the period.
-func (h *Handlers) PendingVerifyCode() http.HandlerFunc {
-	return h.Pending().VerifyCode()
-}
-
-// PendingEnrollEmail takes the address a person who holds none gives for the code
-// ({"email"}): the code is mailed there, and the address is written on them verified
-// once it is entered.
-func (h *Handlers) PendingEnrollEmail() http.HandlerFunc {
-	return h.Pending().EnrollEmail()
-}
-
-// New opens the auth's permission store and session manager over the database. The
-// permission engine validates the role file against the collection and refuses to start
-// on a file that does not parse or grants what the release does not declare; it then
-// blocks until its first policy snapshot is loaded. It announces its policy writes and
-// watches the other instances' through the change signal, which is required.
+// The engine is told who administers a sector as well (Engine below): a person who
+// holds SectorMarshal in the sector itself, by a membership of their own or through the
+// sector's own group (access.WithTenantAdministratorRoles over the roles
+// AdministratorRoles names for a sector). A directory-only sector still admits its own
+// marshal with a password and the mailed code, so Bastion's marshal has a way in when its
+// directory has a problem; the governor, who holds the role in every sector, administers
+// none of them in this sense and is kept out by the switch like anyone, but for the
+// Super Administrator role she also holds.
+//
+// The sign-in rule is the library's tenant policy. A sector's declaration restricts its
+// own door alone: a sector that is not directory only admits everyone it seats, however
+// they signed in, and a directory-only sector admits a sign-in through its own directory
+// and nothing else, so a person is refused only when every sector that seats them is
+// directory only and none has the way they signed in as its directory (the bosun, whose
+// only sector is Bastion, is refused directory_only by password). A person who holds no
+// sector is admitted too (signin.AdmitWithoutTenant), since the pioneer signs up first and
+// charts her sector after. Which sectors the session then reaches is decided again,
+// sector by sector, where its chart is computed (app.UserPermissions): every sector that
+// seats the person, but a directory-only sector whose directory they did not sign in
+// through, which stays on the chart, listed as not available, with the reason.
+//
+// The crew's identity client (pkg/identity, generated) knows the roles that administer a
+// sector (identity.WithAdministratorRoles, Client below), so a person who removes a role
+// from themselves in a sector is judged by the rule on its last administrator: nobody
+// leaves a sector without a marshal by giving up their own role. The store under it
+// writes a membership as a create that leaves a row that is there alone (the generated
+// create patch's OrSkip), so a role given twice is written once and keeps the time it
+// was first given. The client makes the sectors too: Headquarters invites one person with
+// the sector's details, and that person's first sign-in makes the sector through the
+// generated maker (settings.TenantMaker), seats them as its marshal and, where they came
+// through an organization's directory, makes that directory the sector's own.
+//
+// The hooks the opening sets give a person roles in the transaction of the step that
+// causes it: the directory admission (a row with a default seat creates a stranger and
+// seats them with it, Cinder seating them SectorCrew; a row with none refuses a stranger,
+// invitation_only), the invitation's acceptance, and the sign-up, which names no default
+// role since the fleet has sectors. What a sign-in clears is a hook too: a role, a place
+// in a group and a group's role given for a period count inside it alone, and go when
+// their person next signs in.
+//
+// Demonstrates: auth.super-administrator, tenancy.directory-only.
+// Demonstrates: tenancy.declaration, tenancy.directory-only.
+// Demonstrates: auth.generated-identity, OrSkip, tenancy.invited-tenant.
+// Demonstrates: tenancy.default-seat, auth.invitation, auth.open-sign-up.
+// Demonstrates: auth.periods.
 func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
-	if err := settings.required(); err != nil {
-		return nil, err
-	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(auditRecordsTable))
+	// The impersonation record rides beside the sessions, so StartImpersonatedSession can
+	// mint view-as and act-as-role sessions (Storage below), each capped at
+	// impersonationTimeout (Sessions below).
+	tables, err := session.TablesWithPrefix(TablePrefix)
 	if err != nil {
-		return nil, errors.Wrap(err, "spannerstore.New()")
+		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
 	}
-	// Beside the role file's roles the engine defines the framework's own in every
-	// auth, Super Administrator (accesstypes.SuperAdministrator), held for the whole
-	// service alone. What no role file takes from its holder is named here: the methods
-	// that give and take the crew's roles, as the generated management names them
-	// (access.WithSuperAdministratorMethods), so a super administrator gives any role of
-	// the crew to anyone, in headquarters and in every sector.
-	//
-	// The engine is told who administers a sector as well: a person who holds
-	// SectorMarshal in the sector itself, by a membership of their own or through the
-	// sector's own group (access.WithTenantAdministratorRoles over the roles
-	// AdministratorRoles names for a sector). A directory-only sector still admits its
-	// own marshal with a password and the mailed code, so Bastion's marshal has a way in
-	// when its directory has a problem; the governor, who holds the role in every
-	// sector, administers none of them in this sense and is kept out by the switch like
-	// anyone, but for the Super Administrator role she also holds.
-	//
-	// Demonstrates: auth.super-administrator, tenancy.directory-only.
-	accessClient, err := access.New(store, settings.Collection, access.WithDefaultRoles(Roles(), Name), access.WithChangeSignal(settings.ChangeSignal),
-		access.WithSuperAdministratorMethods(crewidentity.SuperAdministratorMethods()...),
-		access.WithTenantAdministratorRoles(sectorAdministratorRoles()...))
-	if err != nil {
-		return nil, errors.Wrap(err, "access.New()")
-	}
-	if err := accessClient.WaitReady(ctx); err != nil {
-		return nil, errors.Wrap(err, "access.Client.WaitReady()")
-	}
-
-	// The impersonation record rides beside the sessions, so StartImpersonatedSession
-	// can mint view-as and act-as-role sessions, and the auth events table records how
-	// each session was authenticated.
-	impersonation, err := sessionstorage.NewImpersonationTable(impersonationsTable)
+	impersonation, err := sessionstorage.NewImpersonationTable(tables.Impersonations)
 	if err != nil {
 		return nil, errors.Wrap(err, "sessionstorage.NewImpersonationTable()")
 	}
-	events, err := sessionstorage.NewAuthEventsTable(eventsTable)
+	opened, err := crewidentity.Open(ctx, db, &crewidentity.Opening{
+		Collection:         settings.Collection,
+		Signals:            settings.Signals,
+		Mail:               session.MailSettings{Sender: settings.Mail.Sender, Application: Application, LoginURL: settings.Mail.LoginURL},
+		CookieKey:          settings.CookieKey,
+		SessionTimeout:     settings.SessionTimeout,
+		XSRFCookie:         XSRFCookie,
+		Roles:              Roles(),
+		Methods:            settings,
+		DevicePage:         settings.DevicePage,
+		TenantDeclarations: settings.TenantDeclarations,
+		TenantDirectories:  settings.TenantDirectories,
+		TenantMaker:        settings.TenantMaker,
+		Engine:             []access.Option{access.WithTenantAdministratorRoles(sectorAdministratorRoles()...)},
+		Storage:            []sessionstorage.SpannerOption{sessionstorage.WithImpersonation(impersonation)},
+		Sessions:           []session.AuthOption{session.WithImpersonationTimeout(impersonationTimeout)},
+		Client:             []identity.Option{identity.WithAdministratorRoles(sectorAdministratorRoles())},
+	})
 	if err != nil {
-		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
+		return nil, errors.Wrap(err, "crewidentity.Open()")
 	}
 
-	// One Auth session that every method establishes, which mails as the fleet
-	// (session.MailSettings): the invitations the auth's generated management sends, the
-	// verification of an address a person adds, and the sign-up links, each leading to
-	// the console's login page with its token in the address's fragment.
-	//
-	// The Auth is built knowing who holds the Super Administrator role
-	// (session.SuperAdministratorsBy, an argument no Auth is built without): a holder
-	// signs in with a second factor whatever the crew's sign-in setting says, held for
-	// the mailed code by a rule of the library's own after the crew's. While the setting
-	// requires a second factor of everyone, the library's rule changes nothing a person
-	// sees; it is what keeps the factor on a super administrator once Headquarters turns
-	// the setting off.
-	sessionStore := sessionstorage.NewSpannerAuth(db, sessionstorage.WithImpersonation(impersonation), sessionstorage.WithAuthEvents(events))
-	crewSession, err := session.NewAuth[session.NoCustomData, session.NoCustomData](
-		sessionStore,
-		settings.CookieKey,
-		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
-		session.MailSettings{Sender: settings.Mail.Sender, Application: Application, LoginURL: settings.Mail.LoginURL},
-		session.WithSessionTableName(sessionsTable),
-		session.WithUserTableName(usersTable),
-		session.WithIdentitiesTableName(identitiesTable),
-		session.WithPendingSignInsTableName(pendingTable),
-		session.WithSignInAttemptsTableName(attemptsTable),
-		session.WithSignInMethodsTableName(methodsTable),
-		session.WithSignInSettingsTableName(signInSettingsTable),
-		session.WithAuditRecordsTableName(auditRecordsTable),
-		session.WithMailLinksTableName(mailLinksTable),
-		session.WithTokensTableName(tokensTable),
-		session.WithDeviceCodesTableName(deviceCodesTable),
-		session.WithFactorCodesTableName(factorCodesTable),
-		session.WithTrustedDevicesTableName(trustedDevicesTable),
-		session.WithTrustedDeviceCookieName(TrustedDeviceCookie),
-		session.WithCookieName(Name),
-		session.WithXSRFCookieName(XSRFCookie),
-		session.WithSessionTimeout(settings.SessionTimeout),
-		session.WithImpersonationTimeout(impersonationTimeout),
-		session.WithDeviceVerificationURL(settings.DevicePage),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "session.NewAuth()")
+	// The store SeedToken writes a configured key through: the crew's tokens table, as the
+	// Auth names it from the prefix. The opening's Auth keeps its own store; this one is
+	// opened beside it for the one write the session library makes no call for.
+	store := sessionstorage.NewSpannerAuth(db)
+	if err := store.SetTokensTableName(tables.Tokens); err != nil {
+		return nil, errors.Wrap(err, "sessionstorage.Auth.SetTokensTableName()")
 	}
-
-	// The methods, registered before the first request: the password method under the
-	// library's name, and the Google method under GoogleRegistration. The Google method's
-	// organization slot is the crew's one Workspace, named by the connection setting
-	// (the name every directory identity's link carries) and checked against the hosted
-	// domain, declared attesting where the deployment says the fleet administers it
-	// (auth.Directory.Administered), so a sign-in through it carries the Workspace's
-	// second factor and is never asked for the code. Its account rule is the library's standard one, members of the directory:
-	// a person the directory verifies for the first time becomes a crew member under the
-	// verified email, with no password (the directory is their way in) and no role until
-	// an operator seats them. The application is the authority for the crew's roles
-	// (google.DisableRoleSync): the sign-in neither reads nor writes them. A registration
-	// whose directory writes the roles stands alone on its auth, and the crew auth has
-	// three ways in; the members auth is the one whose directory ranks its people. A
-	// verified email that is a username a password persona already holds links the
-	// identity to that persona once their password confirms it (the directory's word
-	// alone is not enough), so the development login APP_GOOGLE_USERNAME names is one
-	// that is not on the manifest.
-	//
-	// Whether a method admits a person with no account and no invitation is no part of
-	// its registration: every method here starts invite only, and a fleet administrator
-	// opens one to sign-up, or makes it invite only again, on the console's Sign-in page
-	// (the row of the method in CrewSessionSignInMethods, which every sign-in reads in
-	// its own transaction). While the password method is open a stranger gives an
-	// address, follows the mailed link and chooses a username and a password, and the
-	// login holds no role and no sector until they chart their own or an operator
-	// seats them, exactly as a person who signs up through the sign-up registration
-	// does. The router mounts the sign-up routes whatever was chosen, and they answer
-	// 404 while the method is invite only.
-	password := session.PasswordSignIn(crewSession)
-	// The two Google registrations share one client (registerGoogle). The session library
-	// makes each only where the deployment gives that client: an empty client ID leaves
-	// both unregistered, so an environment with no client offers neither and nothing in the
-	// build differs. Nothing here checks for the client.
-	googleMethod, signUpMethod := registerGoogle(crewSession, settings)
-
-	// The persona method, under PersonaRegistration, where the provider is configured
-	// (registerPersona): the sign-in of the test environments.
-	personaMethod := registerPersona(crewSession, settings)
-
-	// The sign-in rule: the library's tenant policy. A person's sectors are where they
-	// hold a role (the engine's memberships), and what each sector admits is its
-	// declaration, read in the sign-in's transaction. A sector's declaration restricts
-	// its own door alone: a sector that is not directory only admits everyone it seats,
-	// however they signed in, and a directory-only sector admits a sign-in through its
-	// own directory and nothing else. So a person is refused only when every sector that
-	// seats them is directory only and none has the way they signed in as its directory
-	// (the bosun, whose only sector is Bastion, is refused directory_only by password).
-	// A super administrator is admitted whatever a sector declares; a directory-only
-	// sector's own marshal who signs in with a password is held for the mailed code and
-	// then enters that sector (the engine names who administers a sector); a person
-	// holding a role outside any one sector (a global role, or one held in every sector)
-	// is admitted and then enters a sector only where its declaration admits their
-	// session, as anyone does; a sign-in whose directory names the roles (the client's)
-	// is admitted on the library's checks; a person who holds no sector is admitted too
-	// (signin.AdmitWithoutTenant), since the pioneer signs up first and charts her
-	// sector after. One part of a sector's declaration reaches past its own door: an
-	// account that signs in through a directory-only sector's directory signs in through
-	// that directory alone, whichever sectors seat the person. Any other sign-in of the
-	// account is refused, a password too, with the two exceptions above: that sector's
-	// own marshal's password, held for the mailed code, and a super administrator.
-	// Which sectors the session then reaches is decided again, sector by sector, where
-	// its chart is computed (app.UserPermissions): every sector that seats the person,
-	// but a directory-only sector whose directory they did not sign in through, which
-	// stays on the chart, listed as not available, with the reason. The memberships are read
-	// outside the sign-in's transaction (resource.SignInRoles): the Spanner client
-	// refuses the engine's read under the transaction's context as a nested transaction.
-	// Whether a session then carries a second factor is the auth's sign-in setting (the
-	// Sign-in page), which the session library reads at every sign-in.
-	//
-	// Demonstrates: tenancy.declaration, tenancy.directory-only.
-	crewSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))
-
-	// The same rule, asked outside a sign-in, says whose password is disabled: a person
-	// the rule would refuse a sign-in with a password as directory only. Their account
-	// page draws no Password line and they are refused a first password
-	// (SetPasswordDisabledCheck). The declarations are read with the sign-in's reader,
-	// each in a transaction of its own (resource.OutsideSignIn).
-	crewSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))
-
-	// The crew's identity client (pkg/identity, generated): the rules that manage the
-	// auth's people, over the engine that reads its memberships and the API of the
-	// session manager that signs them in, which makes the link an invitation mails. A
-	// membership one of its methods commits is announced by that engine, on this
-	// instance at the commit and on every other through the policy signal. The client
-	// knows the roles that administer a sector (identity.WithAdministratorRoles, the
-	// ones held in every sector), so a person who removes a role from themselves in a
-	// sector is judged by the rule on its last administrator: nobody leaves a sector
-	// without a marshal by giving up their own role. The service as a whole is kept by
-	// the client's own rule on the last super administrator, whose role and account
-	// stay whoever asks. The store under it
-	// writes a membership as a create that leaves a row that is there alone (the
-	// generated create patch's OrSkip), so a role given twice is written once and keeps
-	// the time it was first given.
-	//
-	// The client makes the sectors too. Nobody charts a sector directly: Headquarters
-	// invites one person with the sector's details, which the client checks against the
-	// Sector record's own create under the sender's grants, and that person's first
-	// sign-in makes the sector through the generated maker (settings.TenantMaker), seats
-	// them with the roles that administer it and, where they came through an
-	// organization's directory, makes that directory the sector's own, all in the
-	// transaction that consumes the invitation.
-	//
-	// Demonstrates: auth.generated-identity, OrSkip, tenancy.invited-tenant.
-	identityClient, err := crewidentity.NewClient(accessClient, crewSession.API(), settings.TenantMaker, identity.WithAdministratorRoles(sectorAdministratorRoles()))
-	if err != nil {
-		return nil, errors.Wrap(err, "crewidentity.NewClient()")
-	}
-
-	// The two ways a sign-in gives a person roles, each a hook of the identity client
-	// that the session library runs inside the transaction of the step that causes it
-	// and hands that transaction, so the role is written with the step or not at all.
-	// They are set here, where the auth is built, so no crew auth is open without them.
-	//
-	// The directory admission: what a fleet member gets when they sign in through a
-	// sector's directory and hold nothing in the sector, at every sign-in, before the
-	// registration's account rule is reached. The row of the sector whose directory the
-	// identity came through decides: a row with a default seat creates a stranger and
-	// seats them with it in one transaction (Cinder seats them SectorCrew), and the
-	// sign-in rule then finds the membership; a row with none refuses a stranger
-	// (invitation_only), and no account is created, unless they followed an invitation
-	// link, which is the way in. A person whose account stood before is given the default
-	// seat too, at their next sign-in through the directory, where they hold nothing in
-	// the sector: a persona who signs in through the fleet's directory for the first time
-	// and confirms with their password is seated at Cinder then. A role a marshal removes
-	// is given again at the person's next sign-in through the directory, and disabling
-	// the account keeps a person out. A directory no sector has falls to
-	// the registration's rule as before (the pioneer's sign-up, a personal account,
-	// which is no sector's directory). The crew's roles are the application's, so the
-	// admission is set on this auth; an auth whose directory writes the roles (the
-	// members' directory) is the authority for everyone it holds and sets none.
-	//
-	// The invitation's acceptance: an accepted invitation seats the person with the
-	// roles it carries, in the sector it names or in the global partition, in the
-	// transaction that consumes the invitation, so the invitation is spent and its
-	// roles given together or neither is, and the sign-in rule sees the new seat: a
-	// stranger invited into Bastion signs in admitted.
-	//
-	// The sign-up: a person who signs up through a method an administrator opened is
-	// handed to the identity client in the transaction that makes their account
-	// (SignedUp). The fleet has sectors, so an open method names no default role and
-	// the person holds nothing until they chart a sector of their own.
-	//
-	// Demonstrates: tenancy.default-seat, auth.invitation, auth.open-sign-up.
-	crewSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())
-	crewSession.SetInvitationAccepted(identityClient.InvitationAccepted())
-	crewSession.SetSignUpSeated(identityClient.SignedUp())
-	// What a sign-in clears. A role, a place in a group and a group's role given for a
-	// period count inside it alone, and nothing is written when one ends: the row goes
-	// when its person next signs in. The session library calls this hook once the
-	// session is committed, and the identity client removes the person's ended roles and
-	// places, nothing else and never the account; a failure is logged and the session
-	// stands. The same hook announces the sign-in to the open pages: the session it made,
-	// the person's account, and the identities and roles a sign-in can write, so a list
-	// of accounts, a person's page and a tenant's people show them without a reload. The
-	// generated handlers hand the client the live service to announce through; until
-	// they do, nothing is announced. The members' roles are their directory's and carry
-	// no period, so their hook removes none.
-	//
-	// Demonstrates: auth.periods.
-	crewSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))
-
-	// A person's own tenants, on their account page: the session library asks the
-	// identity client which tenants the person holds something in, with the roles held
-	// in each, and has it take the person out of one at their own word (OwnTenants).
-	// The rules are the identity package's: a tenant's last administrator does not
-	// leave it, and an account left holding nothing stays.
-	crewSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))
-
-	// The machine outlet the auth issues tokens for, registered before the first
-	// request as the methods are: the droids' channel, whose token check the generated
-	// router composes in front of its routes. Registration closes with the first use of
-	// the Auth, so it happens here rather than where the App is built, which a bootstrap
-	// or a test harness may reach after creating users through the API.
-	droids := session.RegisterMachineOutlet(crewSession, DroidsOutlet)
 
 	return &Auth{
-		access:   accessClient,
-		handlers: &Handlers{Session: crewSession, store: sessionStore, password: password, google: googleMethod, signUp: signUpMethod, persona: personaMethod, droids: droids},
-		identity: identityClient,
+		access:   opened.Access,
+		handlers: &Handlers{Handlers: opened.Handlers, store: store},
+		identity: opened.Identity,
 	}, nil
 }
 
-// registerGoogle registers the crew's two Google registrations on the Auth, which share
-// the directory's client: the directory's own under GoogleRegistration and the sign-up
-// registration under SignUpRegistration. Where the deployment gives the directory no
-// client the session library makes neither, and both are nil.
-func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, signUpMethod *google.Method) {
-	googleMethod = google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.Directory.RedirectURL,
-		Workspaces:   settings.Directory.Workspace(),
-		RoleSync:     google.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
-	})
-	// The sign-up registration, under SignUpRegistration: any Google account
-	// (google.AnyGoogleAccount), which is how wide the method is, and the application as
-	// the authority for roles (google.DisableRoleSync: the sign-in neither reads nor
-	// writes roles). Once an administrator opens it to sign-up, a person the auth has
-	// never seen becomes a crew login under the verified email and holds nothing until
-	// they chart a sector of their own or an operator seats them; until then they are
-	// refused (not_invited). It shares the directory's client; only the callback is its
-	// own.
-	signUpMethod = google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.SignUpRedirectURL,
-		Workspaces:   google.AnyGoogleAccount(),
-		RoleSync:     google.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
-	})
-
-	return googleMethod, signUpMethod
+// RegisterPassword registers the password method on the Auth, before the first request,
+// under the library's name. Whether a method admits a person with no account and no
+// invitation is no part of its registration: every method here starts invite only, and a
+// fleet administrator opens one to sign-up, or makes it invite only again, on the
+// console's Sign-in page (the row of the method in CrewSessionSignInMethods, which every
+// sign-in reads in its own transaction). While the password method is open a stranger
+// gives an address, follows the mailed link and chooses a username and a password, and
+// the login holds no role and no sector until they chart their own or an operator seats
+// them, exactly as a person who signs up through the sign-up registration does. The
+// router mounts the sign-up routes whatever was chosen, and they answer 404 while the
+// method is invite only.
+func (*Settings) RegisterPassword(crewSession *Session, _ *access.Client) {
+	session.PasswordSignIn(crewSession)
 }
 
-// registerPersona registers the persona method on the Auth where the provider is
-// configured, and answers nil where it is not: the session library's generic OpenID
+// RegisterGoogle registers the directory's own Google registration under
+// GoogleRegistration. The organization slot is the crew's one Workspace, named by the
+// connection setting (the name every directory identity's link carries) and checked
+// against the hosted domain, declared attesting where the deployment says the fleet
+// administers it (auth.Directory.Administered), so a sign-in through it carries the
+// Workspace's second factor and is never asked for the code. Its account rule is the
+// library's standard one, members of the directory: a person the directory verifies for
+// the first time becomes a crew member under the verified email, with no password (the
+// directory is their way in) and no role until an operator seats them. The application is
+// the authority for the crew's roles (google.DisableRoleSync): the sign-in neither reads
+// nor writes them. A registration whose directory writes the roles stands alone on its
+// auth, and the crew auth has three ways in; the members auth is the one whose directory
+// ranks its people. A verified email that is a username a password persona already holds
+// links the identity to that persona once their password confirms it (the directory's
+// word alone is not enough), so the development login APP_GOOGLE_USERNAME names is one
+// that is not on the manifest. The session library makes the registration only where
+// the deployment gives the directory a client: an empty client ID leaves it unregistered,
+// and the Auth answers nil handlers under its name (session.Auth.SignInHandlers), so an
+// environment with no client offers it nowhere and nothing in the build differs.
+func (s *Settings) RegisterGoogle(crewSession *Session, _ *access.Client) {
+	google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
+		ClientID:     s.Directory.ClientID,
+		ClientSecret: s.Directory.ClientSecret,
+		RedirectURL:  s.Directory.RedirectURL,
+		Workspaces:   s.Directory.Workspace(),
+		RoleSync:     google.DisableRoleSync(),
+		LoginURL:     s.LoginURL,
+	})
+}
+
+// RegisterSignUp registers the sign-up registration under SignUpRegistration: any Google
+// account (google.AnyGoogleAccount), which is how wide the method is, and the application
+// as the authority for roles (google.DisableRoleSync: the sign-in neither reads nor writes
+// roles). Once an administrator opens it to sign-up, a person the auth has never seen
+// becomes a crew login under the verified email and holds nothing until they chart a
+// sector of their own or an operator seats them; until then they are refused
+// (not_invited). It shares the directory's client; only the callback is its own, so the
+// session library makes it only where the deployment gives the directory a client.
+func (s *Settings) RegisterSignUp(crewSession *Session, _ *access.Client) {
+	google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
+		ClientID:     s.Directory.ClientID,
+		ClientSecret: s.Directory.ClientSecret,
+		RedirectURL:  s.SignUpRedirectURL,
+		Workspaces:   google.AnyGoogleAccount(),
+		RoleSync:     google.DisableRoleSync(),
+		LoginURL:     s.LoginURL,
+	})
+}
+
+// RegisterPersona registers the persona method on the Auth where the provider is
+// configured, and nothing where it is not: the session library's generic OpenID
 // Connect method (oidc.SignIn) against the persona provider the placement names, the
 // application a public client (no secret; PKCE binds the code to the login that asked for
 // it). The provider attests (Attesting): the person signed in to the provider's host to
@@ -989,27 +532,22 @@ func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, sig
 // only through the directory of the one sector it belongs to, or with its own
 // invitation, and the cast holds its roles in every sector or in none. The library
 // registers nothing for a registration that declares seeded users where its issuer is
-// empty, and answers nil, so a later environment never offers the method and nothing in
-// the build differs. Nothing here checks for the issuer.
+// empty, and the Auth answers nil handlers under its name (session.Auth.SignInHandlers),
+// so a later environment never offers the method and nothing in the build differs.
+// Nothing here checks for the issuer.
 //
 // Demonstrates: auth.persona.
-func registerPersona(crewSession *Session, settings *Settings) *oidc.Method {
-	return oidc.SignIn(crewSession, PersonaRegistration, nil, &oidc.Config{
-		Issuer:      settings.Persona.Issuer,
-		ClientID:    settings.Persona.ClientID,
-		RedirectURL: settings.Persona.RedirectURL,
+func (s *Settings) RegisterPersona(crewSession *Session, _ *access.Client) {
+	oidc.SignIn(crewSession, PersonaRegistration, nil, &oidc.Config{
+		Issuer:      s.Persona.Issuer,
+		ClientID:    s.Persona.ClientID,
+		RedirectURL: s.Persona.RedirectURL,
 		Connection:  PersonaRegistration,
 		Attesting:   true,
 		RoleSync:    signin.DisableRoleSync(),
 		SeededUsers: true,
-		LoginURL:    settings.LoginURL,
+		LoginURL:    s.LoginURL,
 	})
-}
-
-// PersonaRegistered reports whether the persona method is registered on the Auth: the
-// persona provider is configured, as it is in the test environments alone.
-func (a *Auth) PersonaRegistered() bool {
-	return a.handlers.persona != nil
 }
 
 // Access returns the auth's permission engine: the handlers check against it, and its

@@ -117,10 +117,11 @@ func documented() map[string]func(t *testing.T) *app.App {
 		googleSlot    = "func googleSlot() google.WorkspaceSet {\n\treturn google.Workspaces(google.AnyWorkspace(), google.AnyGoogleAccount())\n}\n"
 	)
 	// oneTenant hands the staff auth's identity client the option that says a person
-	// belongs to one tenant, as impulse add tenancy --one-tenant-per-person writes it.
+	// belongs to one tenant, as impulse add tenancy --one-tenant-per-person writes it: among
+	// the auth's own options for its client (clientOptions, beside the foothold).
 	oneTenant := map[string]func(text string) string{
-		"pkg/auth/staff/staff.go": func(text string) string {
-			return strings.Replace(text, "identity.WithAdministratorRoles(tenantAdministrators))", "identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", 1)
+		"pkg/auth/staff/foothold.go": func(text string) string {
+			return strings.Replace(text, "identity.WithAdministratorRoles(tenantAdministrators)}", "identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson()}", 1)
 		},
 	}
 	// without is the edits and the removal of the skeleton's directories record: an
@@ -161,7 +162,7 @@ func documented() map[string]func(t *testing.T) *app.App {
 		"tenant-owned-users-by-directory": func(t *testing.T) *app.App {
 			t.Helper()
 
-			return rendered(t, "tenanted", byDirectory(t, oneTenant["pkg/auth/staff/staff.go"]))
+			return rendered(t, "tenanted", byDirectory(t, oneTenant["pkg/auth/staff/foothold.go"]))
 		},
 		"global-users-invite-only":         candidate("sites", without("apps/console/pkg/resources/tenant_directories.go", nil)),
 		"global-users-each-tenant-chooses": candidate("tenanted", nil),

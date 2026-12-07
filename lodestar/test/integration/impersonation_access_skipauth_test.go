@@ -234,7 +234,7 @@ func TestImpersonationMask_accessMethods(t *testing.T) {
 
 		for _, session := range sessions {
 			output.reset()
-			status, answer := session.browser.do(ctx, http.MethodPost, route, payload)
+			status, answer := session.browser.Do(ctx, http.MethodPost, route, payload)
 			if status != http.StatusForbidden || !strings.Contains(string(answer), session.says) {
 				t.Errorf("%s in %s: status %d, want 403 saying %q: %s", action, session.name, status, session.says, answer)
 			}
@@ -257,7 +257,7 @@ func TestImpersonationMask_accessMethods(t *testing.T) {
 
 	// The session that acts as the governor still does what its mask keeps: an action
 	// that is neither a credential action nor one that changes who may do what.
-	if status, body := sessions[2].browser.do(ctx, http.MethodPost, consoleAPI+"/issue-bulletin", []byte(`{"announcement":"All hands: drill at 0600"}`)); status != http.StatusOK {
+	if status, body := sessions[2].browser.Do(ctx, http.MethodPost, consoleAPI+"/issue-bulletin", []byte(`{"announcement":"All hands: drill at 0600"}`)); status != http.StatusOK {
 		t.Errorf("issue-bulletin in %s: status %d, want 200: the mask refuses the two classes alone: %s", sessions[2].name, status, body)
 	}
 }
@@ -321,15 +321,15 @@ func TestImpersonationMask_creatingASector(t *testing.T) {
 	// The pioneer signs up and holds nothing, so the route's own rules admit her: one
 	// sector per person, while sign-up is open.
 	pioneer := newBrowser(t, s, consoleAPI)
-	if status, body := pioneer.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := pioneer.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the sign-up: status %d: %s", status, body)
 	}
 	held := consoleLogin + "?pending=mfa&returnUrl=" + url.QueryEscape(consolePage)
 	if status, location := pioneer.loginConsoleSignUp(ctx, string(pioneerUser)); status != http.StatusFound || location != held {
 		t.Fatalf("console sign-up: status %d to %q, want %d to %q, the login page with the second factor's wait", status, location, http.StatusFound, held)
 	}
-	pioneer.secondFactor(ctx, string(pioneerUser))
-	status, answer := pioneer.do(ctx, http.MethodGet, createSectorRoute, nil)
+	pioneer.SecondFactor(ctx, string(pioneerUser), false)
+	status, answer := pioneer.Do(ctx, http.MethodGet, createSectorRoute, nil)
 	assertStatus(t, status, http.StatusOK, answer)
 	assertOffered(true)(t, "the pioneer in a session of her own, asking whether a sector can be created", answer)
 	pioneerID := crewAccountNamed(ctx, t, s, pioneerUser)
@@ -359,7 +359,7 @@ func TestImpersonationMask_creatingASector(t *testing.T) {
 		t.Fatalf("user-domains acting as the pioneer = %v, want none: the route's own refusal of a session that holds a sector would answer first", reached)
 	}
 	output.reset()
-	status, answer = standIn.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
+	status, answer = standIn.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
 	if got, want := refusalMessage(t, answer), "You are acting as someone else, and this session cannot create a sector."; status != http.StatusForbidden || got != want {
 		t.Errorf("acting as the pioneer, creating a sector: status %d saying %q, want 403 saying %q", status, got, want)
 	}
@@ -369,7 +369,7 @@ func TestImpersonationMask_creatingASector(t *testing.T) {
 	if got := written(); got != before {
 		t.Errorf("sectors and the crew's memberships after the call the mask refused = %v, want the %v there were: nothing is written", got, before)
 	}
-	status, answer = standIn.do(ctx, http.MethodGet, createSectorRoute, nil)
+	status, answer = standIn.Do(ctx, http.MethodGet, createSectorRoute, nil)
 	assertStatus(t, status, http.StatusOK, answer)
 	assertOffered(false)(t, "acting as the pioneer, asking whether a sector can be created", answer)
 
@@ -383,7 +383,7 @@ func TestImpersonationMask_creatingASector(t *testing.T) {
 		t.Fatalf("user-domains acting as the Bulletin Officer = %v, want none: the route's own refusal of a session that holds a sector would answer first", reached)
 	}
 	output.reset()
-	status, answer = asRole.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
+	status, answer = asRole.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
 	if want := actingAsSomeoneElse + "create a sector of your own."; status != http.StatusForbidden || !strings.Contains(string(answer), want) {
 		t.Errorf("acting as the Bulletin Officer, creating a sector: status %d, want 403 saying %q, the rule's own words: %s", status, want, answer)
 	}
@@ -393,14 +393,14 @@ func TestImpersonationMask_creatingASector(t *testing.T) {
 	if got := written(); got != before {
 		t.Errorf("sectors and the crew's memberships after the call the rule refused = %v, want the %v there were: nothing is written", got, before)
 	}
-	status, answer = asRole.do(ctx, http.MethodGet, createSectorRoute, nil)
+	status, answer = asRole.Do(ctx, http.MethodGet, createSectorRoute, nil)
 	assertStatus(t, status, http.StatusOK, answer)
 	assertOffered(false)(t, "acting as the Bulletin Officer, asking whether a sector can be created", answer)
 
 	// The pioneer herself, in a session with no mask: the creation the stand-in was
 	// refused is hers to make, and no mask is named.
 	output.reset()
-	status, answer = pioneer.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
+	status, answer = pioneer.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
 	if status != http.StatusOK {
 		t.Fatalf("the pioneer creating a sector in a session of her own: status %d, want 200: %s", status, answer)
 	}

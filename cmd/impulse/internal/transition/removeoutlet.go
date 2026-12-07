@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"go/ast"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // RemoveOutlet removes a router outlet: its declaration and, for a session outlet, its
@@ -256,25 +259,18 @@ func (r RemoveOutlet) unregisterScripts(a *app.App, webDir, project string, ch *
 
 		return
 	}
-	text := string(data)
-	edited := regexp.MustCompile(`(?m)^[ \t]*"(start|build|lint|test):`+regexp.QuoteMeta(project)+`":\s*"[^"]*",?\n`).ReplaceAllString(text, "")
-	var retracted []string
-	for _, script := range workspaceScripts {
-		before := edited
-		edited = regexp.MustCompile(` && ng `+script+` `+regexp.QuoteMeta(project)+`\b`+scriptFlags).ReplaceAllString(edited, "")
-		edited = regexp.MustCompile(`\bng `+script+` `+regexp.QuoteMeta(project)+`\b`+scriptFlags+` && `).ReplaceAllString(edited, "")
-		if edited != before {
-			retracted = append(retracted, script)
-		}
+	edited, retracted, err := withoutProjectScripts(data, project)
+	if err != nil {
+		ch.skipf("%s: not read (%v); remove the %s project's scripts", rel, err, project)
+
+		return
 	}
-	// A script removed from the end of the block leaves a comma JSON forbids.
-	edited = regexp.MustCompile(`,(\s*\n\s*})`).ReplaceAllString(edited, "$1")
-	if edited == text {
+	if bytes.Equal(edited, data) {
 		ch.skipf("%s: no scripts name the %s project", rel, project)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		ch.skipf("%s: not written (%v)", rel, err)
 
 		return
@@ -287,6 +283,53 @@ func (r RemoveOutlet) unregisterScripts(a *app.App, webDir, project string, ch *
 	ch.didf("%s: removed the %s project's scripts and its part of %s", rel, project, joinAnd(retracted))
 }
 
+// withoutProjectScripts takes the project's own scripts (start, build, lint and test, each
+// :<project>) out of package.json's scripts, one at a time so each removal reads the file
+// the one before it left, and then its segment out of each workspace script. It answers the
+// file and the workspace scripts it took a segment out of.
+func withoutProjectScripts(data []byte, project string) (edited []byte, retracted []string, err error) {
+	for _, script := range append([]string{"start"}, workspaceScripts...) {
+		doc, err := jsonedit.Parse(data)
+		if err != nil {
+			return nil, nil, err
+		}
+		scripts := doc.At("scripts")
+		if scripts == nil {
+			return data, nil, nil
+		}
+		if m := scripts.Member(script + ":" + project); m != nil {
+			if data, err = doc.Apply(jsonedit.RemoveMember(scripts, m)); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	scripts := doc.At("scripts")
+	if scripts == nil {
+		return data, nil, nil
+	}
+	var edits []jsonedit.Edit
+	for _, script := range workspaceScripts {
+		m := scripts.Member(script)
+		if m == nil || m.Value.Kind != jsonedit.String {
+			continue
+		}
+		segments := strings.Split(m.Value.Str, " && ")
+		kept := slices.DeleteFunc(slices.Clone(segments), func(segment string) bool { return runsProject(segment, script, project) })
+		if len(kept) == len(segments) {
+			continue
+		}
+		edits = append(edits, jsonedit.SetString(m.Value, strings.Join(kept, " && ")))
+		retracted = append(retracted, script)
+	}
+	edited, err = doc.Apply(edits...)
+
+	return edited, retracted, err
+}
+
 // unregisterProcess removes the Procfile process running the project's dev server.
 func (r RemoveOutlet) unregisterProcess(a *app.App, project string, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
@@ -295,24 +338,26 @@ func (r RemoveOutlet) unregisterProcess(a *app.App, project string, ch *Change) 
 
 		return
 	}
-	var out strings.Builder
+	procfile := lines.ReadProcfile(string(data))
+	entries := procfile.Entries()
 	removed := []string{}
-	for line := range strings.Lines(string(data)) {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "start:"+project) && !strings.Contains(trimmed, "start:"+project+"-") {
-			name, _, _ := strings.Cut(trimmed, ":")
-			removed = append(removed, strings.TrimSpace(name))
-
-			continue
+	for _, entry := range entries {
+		if slices.Contains(lines.CommandWords(entry.Command), "start:"+project) {
+			removed = append(removed, entry.Name)
 		}
-		out.WriteString(line)
+	}
+	// Taken out from the last, so the lines before keep their places.
+	for i := len(entries) - 1; i >= 0; i-- {
+		if slices.Contains(lines.CommandWords(entries[i].Command), "start:"+project) {
+			procfile.Remove(entries[i].Index)
+		}
 	}
 	if len(removed) == 0 {
 		ch.skipf("Procfile: no process runs start:%s; remove the %s outlet's process if one exists under another name, and the comments that describe it", project, r.Name)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(out.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
@@ -364,21 +409,11 @@ func (r RemoveOutlet) detachMembers(a *app.App, ch *Change) error {
 		if err != nil {
 			return err
 		}
-		edited := outletListRE.ReplaceAllStringFunc(string(data), func(m string) string {
-			sm := outletListRE.FindStringSubmatch(m)
-			var kept []string
-			for _, name := range strings.Split(sm[1], ",") {
-				if name = strings.TrimSpace(name); name != "" && name != r.Name {
-					kept = append(kept, name)
-				}
-			}
-			if len(kept) == 0 {
-				return m
-			}
-
-			return "@outlet(" + strings.Join(kept, ", ") + ")"
-		})
-		if err := os.WriteFile(a.Abs(f), []byte(edited), mode); err != nil {
+		edited := r.detachedOutletLists(f, data)
+		if bytes.Equal(edited, data) {
+			continue
+		}
+		if err := os.WriteFile(a.Abs(f), edited, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		names := make([]string, 0, len(byFile[f]))
@@ -392,6 +427,82 @@ func (r RemoveOutlet) detachMembers(a *app.App, ch *Change) error {
 	}
 
 	return nil
+}
+
+// detachedOutletLists is the file with the outlet out of every @outlet list the scanner
+// reads, in the comment of a type declaration or of a struct's field: a list of the outlet
+// alone is left. No other comment and no string of the file is read. A file that does not
+// parse comes back as it is.
+func (r RemoveOutlet) detachedOutletLists(rel string, data []byte) []byte {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, data, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return data
+	}
+	out := data
+	comments := annotatedComments(file)
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		text := outletListRE.ReplaceAllStringFunc(c.Text, func(m string) string {
+			sm := outletListRE.FindStringSubmatch(m)
+			var kept []string
+			for _, name := range strings.Split(sm[1], ",") {
+				if name = strings.TrimSpace(name); name != "" && name != r.Name {
+					kept = append(kept, name)
+				}
+			}
+			if len(kept) == 0 {
+				return m
+			}
+
+			return "@outlet(" + strings.Join(kept, ", ") + ")"
+		})
+		if text != c.Text {
+			start, end := fset.Position(c.Pos()).Offset, fset.Position(c.End()).Offset
+			out = slices.Concat(out[:start], []byte(text), out[end:])
+		}
+	}
+
+	return out
+}
+
+// annotatedComments are the comments of a file the scanner reads annotations from: those of
+// a type declaration, and those of a struct's field, its line comment too, in the file's
+// order.
+func annotatedComments(f *ast.File) []*ast.Comment {
+	var groups []*ast.CommentGroup
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.GenDecl:
+			if n.Tok == token.TYPE {
+				groups = append(groups, n.Doc)
+			}
+		case *ast.TypeSpec:
+			groups = append(groups, n.Doc, n.Comment)
+		case *ast.StructType:
+			for _, field := range n.Fields.List {
+				groups = append(groups, field.Doc, field.Comment)
+			}
+		}
+
+		return true
+	})
+	seen := map[*ast.Comment]bool{}
+	var comments []*ast.Comment
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		for _, c := range g.List {
+			if !seen[c] {
+				seen[c] = true
+				comments = append(comments, c)
+			}
+		}
+	}
+	slices.SortFunc(comments, func(x, y *ast.Comment) int { return int(x.Pos() - y.Pos()) })
+
+	return comments
 }
 
 // generatedFile reports whether the Go file carries Go's marker of a generated file before
@@ -421,14 +532,14 @@ func (r RemoveOutlet) noteEnvironment(a *app.App, ch *Change) {
 		return
 	}
 	marker := "APP_" + strings.ToUpper(r.Name) + "_"
-	var lines []string
+	var named []string
 	for line := range strings.Lines(string(data)) {
 		if strings.Contains(line, marker) {
-			lines = append(lines, strings.TrimSpace(line))
+			named = append(named, strings.TrimSpace(line))
 		}
 	}
-	if len(lines) > 0 {
-		ch.skipf("%s: these lines name the %s outlet's configuration; remove them with the configuration fields they fed:\n  %s", a.EnvTemplate, r.Name, strings.Join(lines, "\n  "))
+	if len(named) > 0 {
+		ch.skipf("%s: these named name the %s outlet's configuration; remove them with the configuration fields they fed:\n  %s", a.EnvTemplate, r.Name, strings.Join(named, "\n  "))
 	}
 }
 

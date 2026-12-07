@@ -29,7 +29,7 @@ import (
 // return a method type that is not generic. An external method registers through
 // signin.Core, which the Auth implements with RegisterExternal.
 type signInRegistry interface {
-	register(reg *signInRegistration) methodHandlers
+	register(reg *signInRegistration) *PasswordMethod
 }
 
 var (
@@ -48,14 +48,6 @@ type signInRegistration struct {
 	err error
 }
 
-// methodHandlers are the password method's handlers.
-type methodHandlers struct {
-	login              http.HandlerFunc
-	changeUserPassword http.HandlerFunc
-	removeUserPassword http.HandlerFunc
-	strength           http.HandlerFunc
-}
-
 // externalMethod is a registered redirect-based method with the account rule its
 // registration gave it, the application's own, nil for none.
 type externalMethod[Tx any] struct {
@@ -65,6 +57,9 @@ type externalMethod[Tx any] struct {
 	// seededUsers is the registration's declaration that its provider's names are the
 	// application's own (signin.Registration.SeededUsers).
 	seededUsers bool
+	// handlers are the login, callback and front-channel logout RegisterExternal built
+	// for the registration: what SignInHandlers answers under its name.
+	handlers signin.Handlers
 }
 
 // signInMethods are an Auth's registered sign-in methods. Registration writes them
@@ -123,6 +118,10 @@ type signInMethods[Tx any] struct {
 	// password is the password method's registration, nil until it is registered: its
 	// username shape.
 	password *sessioncore.PasswordSettings
+	// passwordHandlers are the password method's handlers, nil until it is registered:
+	// what PasswordSignIn returns, and what the Auth answers the generated router's
+	// PasswordLogin, PasswordChange, PasswordRemove and PasswordStrength with.
+	passwordHandlers *PasswordMethod
 	// outlets holds the names of the registered machine outlets (RegisterMachineOutlet),
 	// the only outlets tokens are issued for and accepted on.
 	outlets map[string]bool
@@ -364,8 +363,8 @@ func (a *Auth[S, U, Tx]) refuseBeside(name string, method sessioninfo.AuthMethod
 	}
 }
 
-// register registers the password method and returns its handlers.
-func (a *Auth[S, U, Tx]) register(reg *signInRegistration) methodHandlers {
+// register registers the password method and returns its handlers, which the Auth keeps.
+func (a *Auth[S, U, Tx]) register(reg *signInRegistration) *PasswordMethod {
 	if a == nil {
 		panic(fmt.Sprintf("session: the %s sign-in method is registered on a nil *Auth: pass the Auth NewAuth returned", reg.method))
 	}
@@ -383,14 +382,17 @@ func (a *Auth[S, U, Tx]) register(reg *signInRegistration) methodHandlers {
 	a.methods.password = &settings
 	a.storage.SetUsernameIsEmail(settings.UsernameIsEmail)
 
-	return methodHandlers{
+	a.methods.passwordHandlers = &PasswordMethod{
 		login: a.serving(a.passwordLogin()), changeUserPassword: a.serving(a.changeUserPasswordHandler()),
 		removeUserPassword: a.serving(a.removeUserPasswordHandler()), strength: a.serving(a.passwordStrengthHandler()),
 	}
+
+	return a.methods.passwordHandlers
 }
 
 // RegisterExternal registers a redirect-based sign-in method under its registration's
-// name and returns its handlers. It implements signin.Core: the method packages (azure,
+// name and returns its handlers, which the Auth keeps and answers by that name
+// (SignInHandlers). It implements signin.Core: the method packages (azure,
 // google; workos under internal) reach it through signin.Register, so an application never calls it
 // directly. It panics on a registration rule, as refuseRegistration documents, and when
 // a registration that synchronizes roles would stand beside another method, as
@@ -425,19 +427,18 @@ func (a *Auth[S, U, Tx]) RegisterExternal(reg *signin.Registration[Tx]) signin.H
 	if m.SyncRoles != nil {
 		a.methods.syncing = reg.Name
 	}
-	a.methods.registered[reg.Name] = true
-	a.methods.external[reg.Name] = &externalMethod[Tx]{Method: m, name: reg.Name, rule: reg.AccountRule, seededUsers: reg.SeededUsers}
-
 	h := signin.Handlers{Login: a.serving(a.externalLogin(m)), Callback: a.serving(a.externalCallback(reg.Name, reg.Issuers, m))}
 	if reg.FrontChannelLogout {
 		h.FrontChannelLogout = a.serving(a.frontChannelLogout(reg.Issuers))
 	}
+	a.methods.registered[reg.Name] = true
+	a.methods.external[reg.Name] = &externalMethod[Tx]{Method: m, name: reg.Name, rule: reg.AccountRule, seededUsers: reg.SeededUsers, handlers: h}
 
 	return h
 }
 
 // registerMethod registers reg on auth. The registration functions all go through it.
-func registerMethod(auth signInRegistry, reg *signInRegistration) methodHandlers {
+func registerMethod(auth signInRegistry, reg *signInRegistration) *PasswordMethod {
 	if auth == nil {
 		panic(fmt.Sprintf("session: the %s sign-in method is registered on a nil Auth: pass the Auth NewAuth returned", reg.method))
 	}
@@ -454,9 +455,11 @@ type PasswordMethod struct {
 }
 
 // PasswordSignIn registers username and password sign-in on auth and returns its
-// handlers. It takes the password options (HashAlgorithm, AutoUpgradeHashes,
-// AttemptLimit, MinimumPasswordStrength, UsernameIsEmail); cookie and session options
-// belong to NewAuth. Whether a person with no account may sign up with a password is no option:
+// handlers, which auth keeps and answers under the names the generated router asks for
+// (PasswordLogin, PasswordChange, PasswordRemove, PasswordStrength). It takes the
+// password options (HashAlgorithm, AutoUpgradeHashes, AttemptLimit,
+// MinimumPasswordStrength, UsernameIsEmail); cookie and session options belong to
+// NewAuth. Whether a person with no account may sign up with a password is no option:
 // an administrator opens the method in the running application (see "Sign-up" in the
 // README), and until then it is invite only.
 //
@@ -478,9 +481,8 @@ func PasswordSignIn(auth signInRegistry, options ...PasswordOption) *PasswordMet
 	if reg.err == nil && settings.MinimumStrength < 1 {
 		reg.err = errors.Newf("MinimumPasswordStrength(%d): the minimum is at least 1 bit", settings.MinimumStrength)
 	}
-	h := registerMethod(auth, reg)
 
-	return &PasswordMethod{login: h.login, changeUserPassword: h.changeUserPassword, removeUserPassword: h.removeUserPassword, strength: h.strength}
+	return registerMethod(auth, reg)
 }
 
 // Login accepts {"username", "password"}. On success it applies the sign-in policy and

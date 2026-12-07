@@ -29,6 +29,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/resource"
@@ -342,7 +343,7 @@ func TestTenantRemoval(t *testing.T) {
 	t.Run("a Marshal removes no other Marshal: the warning and the call are refused", func(t *testing.T) {
 		// The grant the refusal reads: the method that takes one role away keeps the
 		// Marshal's own role from a Marshal (conditions-proven).
-		provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
+		accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
 
 		status, body := w.askRemovalWarning(t, "mara")
 		assertStatus(t, status, http.StatusForbidden, body)

@@ -18,7 +18,7 @@ linters:
   - errcheck
   - errorlint
   - exhaustive
-  - exhaustruct
+  - exhaustruct_v5
   - forcetypeassert
   - funlen
   - gochecknoglobals
@@ -137,12 +137,14 @@ linters:
           - go/parser
           - go/token
           - go/types
+          - go.yaml.in/yaml/v3
           - golang.org/x/crypto/argon2
           - golang.org/x/crypto/bcrypt
           - golang.org/x/crypto/chacha20poly1305
           - golang.org/x/crypto/hkdf
           - golang.org/x/crypto/pbkdf2
           - golang.org/x/mod
+          - golang.org/x/net/html
           - golang.org/x/oauth2
           - golang.org/x/sync/errgroup
           - golang.org/x/sys/unix
@@ -244,8 +246,8 @@ linters:
       order:
       - json
       - spanner
-    exhaustruct:
-      exclude:
+    exhaustruct_v5:
+      ignore-patterns:
       - github.com/spf13/cobra.Command
       - github.com/sethvargo/go-envconfig.Config
     revive:
@@ -629,7 +631,7 @@ linters:
       text: e is heavy
     - linters:
       - bodyclose
-      - exhaustruct
+      - exhaustruct_v5
       - funlen
       - gochecknoglobals
       - gochecknoinits
@@ -767,7 +769,7 @@ linters:
       - copyloopvar
       path: (^accesstypes/|^logger/)
     - linters:
-      - exhaustruct
+      - exhaustruct_v5
       path: (^[^/]+\.go$|^accesstypes/|^tracer/|^securehash/|^cloud/|^generation/internal/cache/|^(resource/|generation/[^/]+\.go$|generation/parser/|generation/internal/gomod/)|^(cmd/impulse/|app/|ci/|deployhook/|cast/)|^httpio/|^logger/|^db/|^access/|^session/|^persona/)
     - linters:
       - gochecknoglobals

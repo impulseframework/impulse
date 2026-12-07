@@ -34,6 +34,25 @@ func TestConditions(t *testing.T) {
 	other.provesGrant(t, staff.Roles(), "Cadet", "List", "Missions", cadetRule)
 }
 `
+	// library calls the library's helper, beside a helper of the name from a package other
+	// than the library's, which is not counted.
+	const library = `package integration
+
+import (
+	"testing"
+
+	"example.com/harbor/pkg/auth/staff"
+	"example.com/harbor/test/other"
+	"github.com/impulseframework/impulse/access/accesstest"
+)
+
+func TestConditions(t *testing.T) {
+	accesstest.ProvesGrant(t, staff.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")
+	accesstest.ProvesGrant(t, staff.Roles(), "Cadet", "Read", "Wings", "")
+	other.ProvesGrant(t, staff.Roles(), "Cadet", "List", "Missions", "hazard IN (1, 2)")
+	accesstest.ProvesGrant(t, staff.Roles(), "Cadet", "List", "Missions")
+}
+`
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -51,6 +70,15 @@ func TestConditions(t *testing.T) {
 				{File: "test/integration/conditions_test.go", Line: 18, Problem: "argument roles is not an imported auth package's Roles()"},
 				{File: "test/integration/conditions_test.go", Line: 19, RolesPackage: "example.com/harbor/pkg/auth/staff", Problem: "argument role is not a literal or a constant of the file"},
 				{File: "test/integration/conditions_test.go", Line: 20, RolesPackage: "example.com/harbor/pkg/auth/staff", Role: "Cadet", Permission: "List", Resource: "Missions", Problem: "argument condition is not a literal or a constant of the file"},
+			},
+		},
+		{
+			name:  "the library's helper",
+			files: map[string]string{"test/integration/conditions_test.go": library},
+			want: []GrantProof{
+				{File: "test/integration/conditions_test.go", Line: 12, RolesPackage: "example.com/harbor/pkg/auth/staff", Role: "Cadet", Permission: "List", Resource: "Missions", Condition: "hazard IN (1, 2)"},
+				{File: "test/integration/conditions_test.go", Line: 13, RolesPackage: "example.com/harbor/pkg/auth/staff", Role: "Cadet", Permission: "Read", Resource: "Wings"},
+				{File: "test/integration/conditions_test.go", Line: 15, Problem: "takes 6 arguments, found 5"},
 			},
 		},
 		{

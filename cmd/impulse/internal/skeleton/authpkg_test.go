@@ -23,7 +23,7 @@ var candidateAuths = map[string][]authpkg.Spec{
 	"sites":    {staffSpec("sites")},
 	"outlets": {staffSpec("outlets"), {
 		Module: candidateModule("outlets"), AuthDir: "pkg/auth", Name: "members",
-		Doc: "the people who sign in through the organization's directory (OpenID Connect against Microsoft Entra), the portal's people",
+		Doc: "the portal's people",
 		// The portal's people are mailed in the portal's name, the one its brand declares
 		// (web/portal/brand.json), which impulse brand writes here.
 		Application: "Outlets Portal",
@@ -59,7 +59,7 @@ func staffSpec(candidate string) authpkg.Spec {
 
 	return authpkg.Spec{
 		Module: candidateModule(candidate), AuthDir: "pkg/auth", Name: PlaceholderAuth,
-		Doc:                     "the people who sign in to the console with a password",
+		Doc:                     "the people who sign in to the console",
 		Methods:                 []authpkg.Method{{Kind: app.MethodPassword}},
 		AdministratorRoles:      roles,
 		FirstAdministratorRoles: first,
@@ -111,7 +111,6 @@ func membersTenantPolicy() *authpkg.TenantPolicy {
 // holds no tenant, and creates one through the generated route.
 func tenantedStaffSpec() authpkg.Spec {
 	spec := staffSpec("tenanted")
-	spec.Doc = "the people who sign in to the console with a password, or with any Google account"
 	spec.Methods = append(spec.Methods, authpkg.Method{Kind: app.MethodGoogle, Name: "google", Slot: authpkg.SlotAny, Authority: app.AuthorityApplication})
 
 	return spec
@@ -142,8 +141,8 @@ func usernameIsEmail(spec *authpkg.Spec) bool {
 	return false
 }
 
-// TestAuthPackages holds each candidate's auth packages and their session migrations to
-// the authpkg rendering.
+// TestAuthPackages holds each candidate's auth packages and their three migrations (the
+// access tables, the users, the sessions) to the authpkg rendering, byte for byte.
 func TestAuthPackages(t *testing.T) {
 	t.Parallel()
 	update := os.Getenv("IMPULSE_UPDATE_AUTHPKG") != ""
@@ -160,8 +159,14 @@ func TestAuthPackages(t *testing.T) {
 				expected[filepath.Join(dir, name)] = data
 			}
 			numbers := candidateMigrations[candidate][spec.Name]
-			for j, m := range authpkg.Migrations(names.Pascal(spec.Name), spec.Name, usernameIsEmail(&spec)) {
-				base := filepath.Join("_candidates", candidate, "schema", "migrations", fmt.Sprintf("%06d_%s", numbers[j], m.Stem))
+			migrations, err := authpkg.Migrations(names.Pascal(spec.Name), spec.Name, usernameIsEmail(&spec))
+			if err != nil {
+				t.Fatalf("%s: authpkg.Migrations(%s) error = %v", candidate, spec.Name, err)
+			}
+			// The access migration comes before the users migration, then the sessions'.
+			sequence := []int{numbers[0] - 1, numbers[0], numbers[1]}
+			for j, m := range migrations {
+				base := filepath.Join("_candidates", candidate, "schema", "migrations", fmt.Sprintf("%06d_%s", sequence[j], m.Stem))
 				expected[base+".up.sql"] = []byte(m.Up)
 				expected[base+".down.sql"] = []byte(m.Down)
 			}

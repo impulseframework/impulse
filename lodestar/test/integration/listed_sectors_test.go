@@ -390,7 +390,7 @@ func TestListedSectorsInvitedThenMade(t *testing.T) {
 
 	listedNamed := func(name string) map[string]any {
 		t.Helper()
-		status, body := governor.do(ctx, http.MethodGet, listedSectorsPath+"?filter="+url.QueryEscape("name:eq:"+name), nil)
+		status, body := governor.Do(ctx, http.MethodGet, listedSectorsPath+"?filter="+url.QueryEscape("name:eq:"+name), nil)
 		assertStatus(t, status, http.StatusOK, body)
 		rows := decodeRows(t, body)
 		if len(rows) == 0 {
@@ -413,10 +413,10 @@ func TestListedSectorsInvitedThenMade(t *testing.T) {
 	_, token := lastMailTo(t, s, email, "invitation")
 	founder := newBrowser(t, s, consoleAPI)
 	openInvitation(ctx, t, founder, token)
-	if status, body := founder.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := founder.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation that makes Northwind: status %d: %s", status, body)
 	}
-	founder.secondFactor(ctx, username)
+	founder.SecondFactor(ctx, username, false)
 
 	if row := invitedSectorRow(ctx, t, governor, answer.ID); row != nil {
 		t.Errorf("the accepted invitation is still a row of the invitations that stand: %v", row)

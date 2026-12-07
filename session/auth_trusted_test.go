@@ -29,12 +29,13 @@ type trustedCookieHarness struct {
 	a *Auth[NoCustomData, NoCustomData, mockTx]
 }
 
-func newTrustedCookieHarness(t *testing.T) *trustedCookieHarness {
+// newTrustedCookieHarness is the harness over an Auth built with options.
+func newTrustedCookieHarness(t *testing.T, options ...AuthOption) *trustedCookieHarness {
 	t.Helper()
 
 	store := newAuthStoreMock(gomock.NewController(t))
 	store.EXPECT().SignInSettings(gomock.Any()).Return(&sessionstorage.SignInSettings{RequireSecondFactor: true, RememberBrowserDays: DefaultRememberedBrowserDays}, nil).AnyTimes()
-	a, err := NewAuth[NoCustomData, NoCustomData](store, cookieKey, NoSuperAdministrators(), quietMail())
+	a, err := NewAuth[NoCustomData, NoCustomData](store, cookieKey, NoSuperAdministrators(), quietMail(), options...)
 	if err != nil {
 		t.Fatalf("NewAuth() error = %v", err)
 	}

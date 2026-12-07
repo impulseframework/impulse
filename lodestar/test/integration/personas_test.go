@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -19,7 +20,7 @@ func TestDemoPersonaViews(t *testing.T) {
 	_, h, _ := sharedWorld(t)
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "BulletinOfficer", "Execute", "IssueBulletin", "now < '2099-06-30T00:00:00Z'")
+	accesstest.ProvesGrant(t, crew.Roles(), "BulletinOfficer", "Execute", "IssueBulletin", "now < '2099-06-30T00:00:00Z'")
 
 	tests := []struct {
 		name       string

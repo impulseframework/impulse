@@ -32,6 +32,19 @@ func TestVariable(t *testing.T) {
 	}
 }
 
+// TestUsernameVariableAndRolesVariable holds the registration's own two names to the
+// rule Variable follows, for a name with a hyphen.
+func TestUsernameVariableAndRolesVariable(t *testing.T) {
+	t.Parallel()
+
+	if got := UsernameVariable("lakeside-entra"); got != "APP_LAKESIDE_ENTRA_USERNAME" {
+		t.Errorf("UsernameVariable() = %q, want APP_LAKESIDE_ENTRA_USERNAME", got)
+	}
+	if got := RolesVariable("lakeside-entra"); got != "APP_LAKESIDE_ENTRA_ROLES" {
+		t.Errorf("RolesVariable() = %q, want APP_LAKESIDE_ENTRA_ROLES", got)
+	}
+}
+
 func TestUsernameAndRoles(t *testing.T) {
 	tests := []struct {
 		name         string

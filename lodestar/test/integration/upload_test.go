@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
@@ -104,7 +105,7 @@ func TestAttachMissionDocument(t *testing.T) {
 	t.Parallel()
 
 	// The Execute grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Dispatcher", "Execute", "AttachMissionDocument", "state NOT IN ('completed', 'failed', 'stood_down')")
+	accesstest.ProvesGrant(t, crew.Roles(), "Dispatcher", "Execute", "AttachMissionDocument", "state NOT IN ('completed', 'failed', 'stood_down')")
 
 	brief := uploadFile{name: "brief.pdf", contentType: "application/pdf", content: []byte("%PDF-1.7 escort brief")}
 	chart := uploadFile{name: "chart.png", contentType: "image/png", content: []byte("PNG chart")}
@@ -249,8 +250,8 @@ func TestMissionDocument_portalListing(t *testing.T) {
 	id := attachHaulerBrief(t, h)
 
 	// The portal grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, members.Roles(), "ClientPortal", "List", "MissionDocuments", "client = subject.client")
-	provesGrant(t, members.Roles(), "ClientPortal", "Read", "MissionDocuments", "client = subject.client")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "List", "MissionDocuments", "client = subject.client")
+	accesstest.ProvesGrant(t, members.Roles(), "ClientPortal", "Read", "MissionDocuments", "client = subject.client")
 
 	portalStatus, portalBody := doRequestAs(t, h, "client", http.MethodGet, "/portal/api/sectors/"+anvil+"/mission-documents", "")
 	assertStatus(t, portalStatus, http.StatusOK, portalBody)

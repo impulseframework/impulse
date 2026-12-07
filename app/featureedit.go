@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/go-playground/errors/v5"
 )
@@ -218,23 +221,84 @@ func dropImport(rel string, src []byte, importPath string) ([]byte, error) {
 	return src, nil
 }
 
+// annotationComments are the comments of a file the scanner reads annotations from: those of
+// a type declaration, and those of a struct's field, its line comment too. Comments are in
+// the file's order.
+func annotationComments(f *ast.File) []*ast.Comment {
+	var groups []*ast.CommentGroup
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.GenDecl:
+			if n.Tok == token.TYPE {
+				groups = append(groups, n.Doc)
+			}
+		case *ast.TypeSpec:
+			groups = append(groups, n.Doc, n.Comment)
+		case *ast.StructType:
+			for _, field := range n.Fields.List {
+				groups = append(groups, field.Doc, field.Comment)
+			}
+		}
+
+		return true
+	})
+	seen := map[*ast.Comment]bool{}
+	var comments []*ast.Comment
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		for _, c := range g.List {
+			if !seen[c] {
+				seen[c] = true
+				comments = append(comments, c)
+			}
+		}
+	}
+	slices.SortFunc(comments, func(a, b *ast.Comment) int { return int(a.Pos() - b.Pos()) })
+
+	return comments
+}
+
 // RemoveFeatureAnnotations returns the Go source without every @feature(<constant>)
-// annotation: a comment line that is the annotation alone goes whole, and the annotation
-// leaves a line it shares with other text. The count says how many went.
+// annotation the scanner reads: in the comment of a type declaration or of a struct's field
+// (its line comment too), and nowhere else. A comment line that is the annotation alone goes
+// whole, and the annotation leaves a line it shares with other text, with the blanks before
+// it. The count says how many went.
 func RemoveFeatureAnnotations(rel string, src []byte, constant string) (out []byte, removed int, err error) {
-	annotation := `@` + featureKeyword + `\([ \t]*` + regexp.QuoteMeta(constant) + `[ \t]*\)`
-	lineRE := regexp.MustCompile(`(?m)^[ \t]*//[ \t]*` + annotation + `[ \t]*\r?\n`)
-	tokenRE := regexp.MustCompile(`[ \t]*` + annotation)
-	out = src
-	for _, re := range []*regexp.Regexp{lineRE, tokenRE} {
-		matches := re.FindAllIndex(out, -1)
-		removed += len(matches)
-		out = re.ReplaceAll(out, nil)
+	annotation := regexp.MustCompile(`[ \t]*@` + featureKeyword + `\([ \t]*` + regexp.QuoteMeta(constant) + `[ \t]*\)`)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "parser.ParseFile()")
+	}
+	var spans []stringSpan
+	for _, c := range annotationComments(f) {
+		start, end := fset.Position(c.Pos()).Offset, fset.Position(c.End()).Offset
+		text := c.Text
+		found := annotation.FindAllStringIndex(text, -1)
+		if len(found) == 0 {
+			continue
+		}
+		removed += len(found)
+		if rest := strings.TrimSpace(strings.TrimPrefix(annotation.ReplaceAllString(text, ""), "//")); rest == "" && strings.HasPrefix(text, "//") {
+			lineStart := bytes.LastIndexByte(src[:start], '\n') + 1
+			if strings.TrimSpace(string(src[lineStart:start])) == "" {
+				lineEnd := end
+				if lineEnd < len(src) && src[lineEnd] == '\n' {
+					lineEnd++
+				}
+				spans = append(spans, stringSpan{start: lineStart, end: lineEnd})
+
+				continue
+			}
+		}
+		spans = append(spans, stringSpan{start: start, end: end, text: annotation.ReplaceAllString(text, "")})
 	}
 	if removed == 0 {
 		return src, 0, nil
 	}
-	formatted, err := format.Source(out)
+	formatted, err := format.Source(spliceSpans(src, spans))
 	if err != nil {
 		return nil, 0, errors.Wrapf(err, "format.Source(): %s after removing @%s(%s)", rel, featureKeyword, constant)
 	}

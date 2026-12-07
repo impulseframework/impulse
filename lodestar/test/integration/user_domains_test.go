@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 func TestUserDomains(t *testing.T) {
@@ -42,7 +43,7 @@ func TestUserDomains(t *testing.T) {
 			assertStatus(t, status, http.StatusOK, body)
 
 			var got []accesstypes.Domain
-			if err := unmarshalDomains(body, &got); err != nil {
+			if err := sessiontest.UnmarshalDomains(body, &got); err != nil {
 				t.Fatalf("unmarshaling domains %s: %v", body, err)
 			}
 			if !slices.Equal(got, tt.want) {
@@ -77,30 +78,6 @@ func TestUserDomainsNames(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("domains = %v, want %v", got, want)
 	}
-}
-
-// unmarshalDomains reads the user-domains answer, each tenant listed with its domain and
-// its name, into the domains of the tenants the session reaches, in the order listed. A
-// tenant the answer marks unavailable to the session is left out: the person holds a seat
-// in it, and the session cannot enter it (unavailableDomains reads those).
-func unmarshalDomains[T ~string](body []byte, domains *[]T) error {
-	var listed []struct {
-		Domain      string `json:"domain"`
-		Unavailable string `json:"unavailable"`
-	}
-	if err := json.Unmarshal(body, &listed); err != nil {
-		return fmt.Errorf("json.Unmarshal(): %w", err)
-	}
-	out := make([]T, 0, len(listed))
-	for _, entry := range listed {
-		if entry.Unavailable != "" {
-			continue
-		}
-		out = append(out, T(entry.Domain))
-	}
-	*domains = out
-
-	return nil
 }
 
 // unavailableDomains reads the tenants the user-domains answer marks unavailable to the

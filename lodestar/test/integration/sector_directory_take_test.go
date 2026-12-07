@@ -49,7 +49,7 @@ func TestSectorDirectoryTake_theMarshalStatesTheyAreAuthorized(t *testing.T) {
 	// The navigator comes through the fleet's Workspace, which seats him at Cinder as
 	// crew; the governor then takes the Workspace off Cinder, so no sector has it.
 	navigator := newBrowser(t, s, consoleAPI)
-	if status, body := navigator.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := navigator.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the navigator's login: status %d: %s", status, body)
 	}
 	if status, location := navigator.loginConsoleGoogle(ctx, navigatorUser); status != http.StatusFound || location != consolePage {
@@ -58,7 +58,7 @@ func TestSectorDirectoryTake_theMarshalStatesTheyAreAuthorized(t *testing.T) {
 	freeTheFleetWorkspace(ctx, t, governor)
 
 	take := func(b *browser, sector string) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(sector, "take-sector-directory"), []byte(`{}`))
+		return b.Do(ctx, http.MethodPost, sectorPath(sector, "take-sector-directory"), []byte(`{}`))
 	}
 	ask := func(b *browser, sector string) (int, []byte) {
 		return askCrewWarning(ctx, b, sectorPath(sector, "take-sector-directory"), `{}`)
@@ -91,7 +91,7 @@ func TestSectorDirectoryTake_theMarshalStatesTheyAreAuthorized(t *testing.T) {
 	// Made Anvil's marshal, the navigator asks for the statement: it is said in the
 	// Workspace's name, and nothing is written.
 	marshalOfAnvil := jsonBody(t, map[string]any{"userId": crewAccountID(ctx, t, governor, navigatorUser), "role": "SectorMarshal", "domain": anvil})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), marshalOfAnvil); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), marshalOfAnvil); status != http.StatusNoContent {
 		t.Fatalf("making the navigator Anvil's marshal: status %d: %s", status, body)
 	}
 	events := len(changeSources(ctx, t, s, "SectorDirectories"))
@@ -125,7 +125,7 @@ func TestSectorDirectoryTake_theMarshalStatesTheyAreAuthorized(t *testing.T) {
 	refusedAlike("taking the Workspace again for Anvil", navigator, anvil, http.StatusConflict,
 		"Google Workspace example is already this sector's directory.")
 	marshalOfCinder := jsonBody(t, map[string]any{"userId": crewAccountID(ctx, t, governor, navigatorUser), "role": "SectorMarshal", "domain": cinder})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), marshalOfCinder); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), marshalOfCinder); status != http.StatusNoContent {
 		t.Fatalf("making the navigator Cinder's marshal: status %d: %s", status, body)
 	}
 	refusedAlike("taking Anvil's Workspace for Cinder", navigator, cinder, http.StatusConflict,
@@ -135,14 +135,14 @@ func TestSectorDirectoryTake_theMarshalStatesTheyAreAuthorized(t *testing.T) {
 	// one and charted a sector of her own, is its marshal and is refused.
 	openCrewSignUp(ctx, t, governor, crew.SignUpRegistration)
 	cal := newBrowser(t, s, consoleAPI)
-	if status, body := cal.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := cal.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before Cal's sign-up: status %d: %s", status, body)
 	}
 	if status, location := cal.loginConsoleSignUp(ctx, "cal"); status != http.StatusFound || !strings.Contains(location, "pending=mfa") {
 		t.Fatalf("Cal's sign-up with a personal account: status %d to %q, want %d to the second factor's wait", status, location, http.StatusFound)
 	}
-	cal.secondFactor(ctx, "cal")
-	status, body = cal.do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Cal's Reach","region":"Near frontier","established":"2226-10-22"}`))
+	cal.SecondFactor(ctx, "cal", false)
+	status, body = cal.Do(ctx, http.MethodPost, createSectorRoute, []byte(`{"name":"Cal's Reach","region":"Near frontier","established":"2226-10-22"}`))
 	if status != http.StatusOK {
 		t.Fatalf("Cal charts a sector with a personal account: status %d, want 200: %s", status, body)
 	}
@@ -154,7 +154,7 @@ func TestSectorDirectoryTake_theMarshalStatesTheyAreAuthorized(t *testing.T) {
 	// the governor's alike.
 	create := []byte(`[{"op":"add","path":"/sectors/` + cinder + `/sector-directories","value":{}}]`)
 	for name, b := range map[string]*browser{"the navigator, Cinder's marshal": navigator, "the governor, marshal in every sector": governor} {
-		if status, body := b.do(ctx, http.MethodPatch, consoleAPI+"/resources", create); status != http.StatusForbidden {
+		if status, body := b.Do(ctx, http.MethodPatch, consoleAPI+"/resources", create); status != http.StatusForbidden {
 			t.Errorf("creating Cinder's directory as %s: status %d, want 403: %s", name, status, body)
 		}
 	}

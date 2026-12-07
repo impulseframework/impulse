@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -20,11 +22,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-playground/errors/v5"
+	"golang.org/x/mod/modfile"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
@@ -259,23 +264,27 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	ch.didf("%s: the %s site, moved from the root: %s%s", base, s.Existing, strings.Join(moved, ", "), mainsNote(mains))
 
 	// Every import of a moved package follows it.
-	rewrites := []rewrite{}
-	for _, dir := range dirs {
-		if dir == webDir {
-			continue
+	movedImport := func(importPath string) (string, bool) {
+		for _, dir := range dirs {
+			old := modulePath + "/" + dir
+			if dir != webDir && (importPath == old || strings.HasPrefix(importPath, old+"/")) {
+				return modulePath + "/" + path.Join(base, dir) + strings.TrimPrefix(importPath, old), true
+			}
 		}
-		rewrites = append(rewrites,
-			rewrite{`"` + modulePath + "/" + dir + `"`, `"` + modulePath + "/" + path.Join(base, dir) + `"`},
-			rewrite{`"` + modulePath + "/" + dir + "/", `"` + modulePath + "/" + path.Join(base, dir) + "/"},
-		)
+
+		return "", false
 	}
-	rewritten, err := rewriteGoFiles(a, rewrites)
+	rewritten, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
+		out, _, err := app.RewriteImports(rel, data, movedImport)
+
+		return out, err
+	})
 	if err != nil {
 		return err
 	}
 	ch.didf("%d Go file(s): imports of the moved packages now name %s/%s/...", rewritten, modulePath, base)
 	if webDir != "" {
-		if err := s.rewriteWebBoundary(a, modulePath, webDir, base); err != nil {
+		if err := s.rewriteWebBoundary(a, modulePath, webDir, base, ch); err != nil {
 			return err
 		}
 		s.nameWorkspace(a, path.Join(base, webDir), ch)
@@ -339,9 +348,9 @@ func rootMainFiles(a *app.App) ([]string, error) {
 	return files, nil
 }
 
-// rewriteGoFiles applies the textual rewrites to every Go file of the application, and
-// returns how many changed.
-func rewriteGoFiles(a *app.App, rewrites []rewrite) (int, error) {
+// eachGoFile hands every Go file of the application to edit and writes back the ones it
+// changed, returning how many.
+func eachGoFile(a *app.App, edit func(rel string, data []byte) ([]byte, error)) (int, error) {
 	root, err := os.OpenRoot(a.Root)
 	if err != nil {
 		return 0, errors.Wrap(err, "os.OpenRoot()")
@@ -367,23 +376,18 @@ func rewriteGoFiles(a *app.App, rewrites []rewrite) (int, error) {
 		if err != nil {
 			return errors.Wrap(err, "os.Root.ReadFile()")
 		}
-		text := string(data)
-		edited := text
-		for _, r := range rewrites {
-			edited = strings.ReplaceAll(edited, r.old, r.new)
+		edited, err := edit(p, data)
+		if err != nil {
+			return err
 		}
-		if edited == text {
+		if bytes.Equal(edited, data) {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return errors.Wrap(err, "fs.DirEntry.Info()")
 		}
-		formatted, err := formatRewritten(p, edited)
-		if err != nil {
-			return err
-		}
-		if err := root.WriteFile(name, formatted, info.Mode()); err != nil {
+		if err := root.WriteFile(name, edited, info.Mode()); err != nil {
 			return errors.Wrap(err, "os.Root.WriteFile()")
 		}
 		changed++
@@ -395,6 +399,120 @@ func rewriteGoFiles(a *app.App, rewrites []rewrite) (int, error) {
 	}
 
 	return changed, nil
+}
+
+// consoleDistTags are the tags of the file's struct fields whose env tag is the console's
+// bundle variable with the base's default.
+func consoleDistTags(rel string, src []byte) []*ast.BasicLit {
+	file, err := parser.ParseFile(token.NewFileSet(), rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	var tags []*ast.BasicLit
+	ast.Inspect(file, func(n ast.Node) bool {
+		field, ok := n.(*ast.Field)
+		if !ok || field.Tag == nil {
+			return true
+		}
+		if tag, err := strconv.Unquote(field.Tag.Value); err == nil && reflect.StructTag(tag).Get("env") == consoleDistTag {
+			tags = append(tags, field.Tag)
+		}
+
+		return true
+	})
+
+	return tags
+}
+
+// renamedDist is the file with the console's bundle field tagged per site, every identifier
+// of the console's bundle name renamed the site's, and, in its comments, each whole word
+// ConsoleDist Dist and consoleDist dist (a longer word that holds the name is left). A
+// file that does not parse comes back as it is.
+func renamedDist(rel string, src []byte) []byte {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return src
+	}
+	type span struct {
+		start, end int
+		text       string
+	}
+	var spans []span
+	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	tags := consoleDistTags(rel, src)
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			if to, ok := siteDistNames[n.Name]; ok {
+				spans = append(spans, span{off(n.Pos()), off(n.End()), to})
+			}
+		case *ast.BasicLit:
+			for _, tag := range tags {
+				if off(n.Pos()) == off(tag.Pos()) {
+					spans = append(spans, span{off(n.Pos()), off(n.End()), siteDistTag})
+				}
+			}
+		}
+
+		return true
+	})
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			renamed := renameWord(renameWord(c.Text, "ConsoleDist", "Dist"), "consoleDist", "dist")
+			if renamed != c.Text {
+				spans = append(spans, span{off(c.Pos()), off(c.End()), renamed})
+			}
+		}
+	}
+	if len(spans) == 0 {
+		return src
+	}
+	slices.SortFunc(spans, func(x, y span) int { return x.start - y.start })
+	var b bytes.Buffer
+	at := 0
+	for _, s := range spans {
+		b.Write(src[at:s.start])
+		b.WriteString(s.text)
+		at = s.end
+	}
+	b.Write(src[at:])
+	formatted, err := formatRewritten(rel, b.String())
+	if err != nil {
+		return src
+	}
+
+	return formatted
+}
+
+// renameWord writes a name in place of another wherever a comment holds the other as a word
+// of its own: no letter, digit or "_" on either side of it.
+func renameWord(text, name, to string) string {
+	var b strings.Builder
+	from := 0
+	for {
+		at := strings.Index(text[from:], name)
+		if at < 0 {
+			break
+		}
+		at += from
+		end := at + len(name)
+		b.WriteString(text[from:at])
+		if (at == 0 || !wordChar(text[at-1])) && (end == len(text) || !wordChar(text[end])) {
+			b.WriteString(to)
+		} else {
+			b.WriteString(name)
+		}
+		from = end
+	}
+	b.WriteString(text[from:])
+
+	return b.String()
+}
+
+// wordChar reports whether the byte is a letter, a digit or "_".
+func wordChar(c byte) bool {
+	return c == '_' || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
 }
 
 // formatRewritten formats a Go file whose import paths were rewritten textually, so it
@@ -418,8 +536,9 @@ func exists(a *app.App, rel string) bool {
 }
 
 // rewriteWebBoundary renames the browser workspace's module boundary (its go.mod, there
-// only to keep Go tooling out of node_modules) after the move.
-func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string) error {
+// only to keep Go tooling out of node_modules) after the move, where its module is the
+// workspace's path under the application's module; one named otherwise is listed.
+func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string, ch *Change) error {
 	rel := path.Join(base, webDir, "go.mod")
 	if !exists(a, rel) {
 		return nil // no boundary module: nothing to rename
@@ -428,8 +547,26 @@ func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string) erro
 	if err != nil {
 		return err
 	}
-	text := strings.Replace(string(data), "module "+modulePath+"/"+webDir, "module "+modulePath+"/"+path.Join(base, webDir), 1)
-	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
+	was, now := modulePath+"/"+webDir, modulePath+"/"+path.Join(base, webDir)
+	f, unread := modfile.Parse(rel, data, nil)
+	if unread == nil && f.Module != nil && f.Module.Mod.Path == was {
+		return writeModuleLine(a, rel, f, now, mode)
+	}
+	ch.skipf("%s: its module line is not %s, so it was left as it is; name the module %s", rel, was, now)
+
+	return nil
+}
+
+// writeModuleLine writes the go.mod with its module line naming the path.
+func writeModuleLine(a *app.App, rel string, f *modfile.File, now string, mode os.FileMode) error {
+	if err := f.AddModuleStmt(now); err != nil {
+		return errors.Wrap(err, "modfile.File.AddModuleStmt()")
+	}
+	text, err := f.Format()
+	if err != nil {
+		return errors.Wrap(err, "modfile.File.Format()")
+	}
+	if err := os.WriteFile(a.Abs(rel), text, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 
@@ -455,12 +592,15 @@ func (s Site) moveGenerator(a *app.App, g *app.Generator, base string, dirs []st
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	for _, dir := range dirs {
-		text = strings.ReplaceAll(text, `"`+dir+`"`, `"`+path.Join(base, dir)+`"`)
-		text = strings.ReplaceAll(text, `"`+dir+`/`, `"`+path.Join(base, dir)+`/`)
-	}
-	formatted, err := formatRewritten(file, text)
+	formatted, _, err := app.MoveGeneratorDirs(file, data, func(dir string) (string, bool) {
+		for _, moved := range dirs {
+			if dir == moved || strings.HasPrefix(dir, moved+"/") {
+				return path.Join(base, dir), true
+			}
+		}
+
+		return "", false
+	})
 	if err != nil {
 		return err
 	}
@@ -471,45 +611,100 @@ func (s Site) moveGenerator(a *app.App, g *app.Generator, base string, dirs []st
 
 	// The directive follows the directory.
 	if oldDir != newDir {
-		for _, d := range a.GoGenerate {
-			if !strings.Contains(d.Command, path.Base(oldDir)) {
-				continue
-			}
-			src, mode, err := readFile(a, d.File)
-			if err != nil {
-				return err
-			}
-			edited := strings.ReplaceAll(string(src), "./"+path.Base(oldDir), "./"+path.Base(newDir))
-			if err := os.WriteFile(a.Abs(d.File), []byte(edited), mode); err != nil {
-				return errors.Wrap(err, "os.WriteFile()")
-			}
-			ch.didf("%s: runs ./%s", d.File, path.Base(newDir))
-		}
+		return moveDirectives(a, "./"+path.Base(oldDir), "./"+path.Base(newDir), ch)
 	}
 
 	return nil
+}
+
+// moveDirectives points the generate directives the scanner found running the old
+// directory at the new one: in each file that holds one, on each line that is such a
+// directive, the word that is the old directory, between blanks, is the new one. A line
+// that is no directive is not read.
+func moveDirectives(a *app.App, old, moved string, ch *Change) error {
+	done := map[string]bool{}
+	for _, d := range a.GoGenerate {
+		if done[d.File] || !slices.Contains(strings.Fields(d.Command), old) {
+			continue
+		}
+		done[d.File] = true
+		src, mode, err := readFile(a, d.File)
+		if err != nil {
+			return err
+		}
+		fileLines := strings.SplitAfter(string(src), "\n")
+		for i, line := range fileLines {
+			if strings.HasPrefix(strings.TrimLeft(line, " \t"), "//go:generate ") {
+				fileLines[i] = withBlankWord(line, old, moved)
+			}
+		}
+		if err := os.WriteFile(a.Abs(d.File), []byte(strings.Join(fileLines, "")), mode); err != nil {
+			return errors.Wrap(err, "os.WriteFile()")
+		}
+		ch.didf("%s: runs %s", d.File, moved)
+	}
+
+	return nil
+}
+
+// withBlankWord is the line with each word between blanks that is old written as new.
+func withBlankWord(line, old, replacement string) string {
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		if line[i] == ' ' || line[i] == '\t' || line[i] == '\n' || line[i] == '\r' {
+			b.WriteByte(line[i])
+			i++
+
+			continue
+		}
+		end := i
+		for end < len(line) && line[end] != ' ' && line[end] != '\t' && line[end] != '\n' && line[end] != '\r' {
+			end++
+		}
+		if line[i:end] == old {
+			b.WriteString(replacement)
+		} else {
+			b.WriteString(line[i:end])
+		}
+		i = end
+	}
+
+	return b.String()
 }
 
 // The site level's bundle variable in the base and in the sites layout. The level is
 // SiteConfiguration in both; the base names the console's bundle (APP_CONSOLE_DIST, with a
 // default under web/), and a site names its own (APP_DIST, required), since the level is
 // declared once and every site's process supplies its own values.
-var siteDistRewrites = []rewrite{
-	{"ConsoleDist", "Dist"},
-	{"consoleDist", "dist"},
-	{`env:"APP_CONSOLE_DIST,default=web/dist/console"`, `env:"APP_DIST,required"`},
-}
+const (
+	consoleDistTag = "APP_CONSOLE_DIST,default=web/dist/console"
+	siteDistTag    = "`env:\"APP_DIST,required\"`"
+)
 
-// siteDist makes the site level's bundle variable the per-site APP_DIST across the Go files.
+// siteDistNames are the names the bundle's field and its accessor's variable take: the
+// console's, and the site's.
+var siteDistNames = map[string]string{"ConsoleDist": "Dist", "consoleDist": "dist"}
+
+// siteDist makes the site level's bundle variable the per-site APP_DIST across the Go files:
+// the field whose env tag reads APP_CONSOLE_DIST with the base's default takes the per-site
+// tag, and every identifier that is the console's name for the bundle takes the site's, and
+// so does that name where a comment spells it as a word of its own.
 func (Site) siteDist(a *app.App, ch *Change) {
-	changed, err := rewriteGoFiles(a, siteDistRewrites)
-	if err != nil {
-		ch.skipf("the site level's bundle variable could not be rewritten (%v); make SiteConfiguration read the bundle from APP_DIST, required per site process, in place of APP_CONSOLE_DIST", err)
+	tagged := 0
+	if _, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
+		tagged += len(consoleDistTags(rel, data))
+
+		return data, nil
+	}); err != nil || tagged == 0 {
+		ch.skipf("no field reads APP_CONSOLE_DIST with the default web/dist/console, so the bundle's variable was left as it is; make SiteConfiguration read the bundle from APP_DIST, required per site process, and name the field and its accessor Dist")
 
 		return
 	}
-	if changed == 0 {
-		ch.skipf("no file reads APP_CONSOLE_DIST; make SiteConfiguration read the bundle from APP_DIST, required per site process")
+	changed, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
+		return renamedDist(rel, data), nil
+	})
+	if err != nil {
+		ch.skipf("the site level's bundle variable could not be rewritten (%v); make SiteConfiguration read the bundle from APP_DIST, required per site process, in place of APP_CONSOLE_DIST", err)
 
 		return
 	}
@@ -519,8 +714,6 @@ func (Site) siteDist(a *app.App, ch *Change) {
 var (
 	// goRunRootRE is the flat Procfile's serve command.
 	goRunRootRE = regexp.MustCompile(`(\bgo run(?: -[^ ]+)* )\.(['"\s]|$)`)
-	// envPortRE is the environment template's PORT export.
-	envPortRE = regexp.MustCompile(`(?m)^export PORT=(\d+)\n`)
 	// portOnLineRE finds a PORT assignment on a process line, and apiPortOnLineRE the
 	// port a browser process hands its proxy.
 	portOnLineRE    = regexp.MustCompile(`\bPORT=(\d+)`)
@@ -535,12 +728,8 @@ var (
 	// distAssignRE and startScriptRE are what a copied process line carries of the first site.
 	distAssignRE  = regexp.MustCompile(`APP_DIST=[^ ]+`)
 	startScriptRE = regexp.MustCompile(`start:\w+`)
-	// publicURLAssignRE is the address a process line hands the links its site mails, and
-	// envPublicURLRE the environment template's export of it.
+	// publicURLAssignRE is the address a process line hands the links its site mails.
 	publicURLAssignRE = regexp.MustCompile(`\bAPP_PUBLIC_URL=[^ ]+`)
-	envPublicURLRE    = regexp.MustCompile(`(?m)^export APP_PUBLIC_URL=`)
-	// siteRouterImportRE is an aliased site router import in the deploy package.
-	siteRouterImportRE = regexp.MustCompile(`(?m)^\t\w+router "[^"]+"\n`)
 )
 
 // flatBrowserStart is how a flat application's browser process starts its development
@@ -592,17 +781,70 @@ func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
 		edited = siteBrowserStart(edited, port)
 		edited = strings.ReplaceAll(edited, "/dev/tcp/127.0.0.1/${PORT})", fmt.Sprintf("/dev/tcp/127.0.0.1/%d)", port))
 	}
-	if edited == text {
-		ch.skipf("Procfile: no `go run .` to make the %s site's process; run go run ./%s with PORT=%d, APP_DIST=%s, and APP_SERVICE_NAME=%s", s.Existing, base, port, dist, s.Existing)
+	if edited != text {
+		if err := os.WriteFile(a.Abs("Procfile"), []byte(edited), mode); err != nil {
+			ch.skipf("Procfile: not written (%v)", err)
+
+			return
+		}
+	}
+	s.reportPromotedProcfile(edited, base, webDir, dist, port, ch)
+}
+
+// reportPromotedProcfile holds the Procfile, as promoteProcfile left it, to what the
+// promotion means to write: the serve process is the existing site's (named for it, running
+// ./<base> with its APP_SERVICE_NAME and PORT), and, where the site has a browser
+// workspace, the browser process is the site's (named <site>-web, changing into the moved
+// workspace). What holds is said done; what does not is handed to the agent.
+func (s Site) reportPromotedProcfile(procfile, base, webDir, dist string, port int, ch *Change) {
+	served := fmt.Sprintf("the %s process runs ./%s with PORT=%d, APP_DIST=%s, and APP_SERVICE_NAME=%s inline", s.Existing, base, port, dist, s.Existing)
+	serveHalf := fmt.Sprintf("name the process `server` `%s`; in the serve process, `go run .` (with its flags) becomes `APP_SERVICE_NAME=%s PORT=%d APP_DIST=%s go run ./%s`", s.Existing, s.Existing, port, dist, base)
+	opening := fmt.Sprintf("the application is in the sites layout now and the Procfile still runs it from the root. Make its processes the %s site's: ", s.Existing)
+	serveHeld, webHeld := false, false
+	for _, entry := range lines.ReadProcfile(procfile).Entries() {
+		words := lines.CommandWords(entry.Command)
+		switch entry.Name {
+		case s.Existing:
+			serveHeld = serveHeld || (slices.Contains(words, "./"+base) && slices.Contains(words, "APP_SERVICE_NAME="+s.Existing) && slices.Contains(words, fmt.Sprintf("PORT=%d", port)))
+		case s.Existing + "-web":
+			webHeld = webHeld || followedBy(words, "cd", path.Join(base, webDir))
+		}
+	}
+	if webDir == "" {
+		if serveHeld {
+			ch.didf("Procfile: %s", served)
+
+			return
+		}
+		ch.handf("Procfile", "", "%s%s. A comment that describes the processes follows them.", opening, serveHalf)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(edited), mode); err != nil {
-		ch.skipf("Procfile: not written (%v)", err)
-
-		return
+	moved := path.Join(base, webDir)
+	webHalf := fmt.Sprintf("name the process `console` `%s-web`; in the browser process, `cd %s` becomes `cd %s`, `API_PORT=${PORT}` becomes `API_PORT=%d`, and the wait on `/dev/tcp/127.0.0.1/${PORT}` waits on `%d`", s.Existing, webDir, moved, port, port)
+	switch {
+	case serveHeld && webHeld:
+		ch.didf("Procfile: %s; the browser process, %s-web, changes into %s", served, s.Existing, moved)
+	case serveHeld:
+		ch.didf("Procfile: %s", served)
+		ch.handf("Procfile", "", "%s.", webHalf)
+	case webHeld:
+		ch.didf("Procfile: the browser process, %s-web, changes into %s", s.Existing, moved)
+		ch.handf("Procfile", "", "%s.", serveHalf)
+	default:
+		ch.handf("Procfile", "", "%sname the process `server` `%s` and the process `console` `%s-web`; in the serve process, `go run .` (with its flags) becomes `APP_SERVICE_NAME=%s PORT=%d APP_DIST=%s go run ./%s`; in the browser process, `cd %s` becomes `cd %s`, `API_PORT=${PORT}` becomes `API_PORT=%d`, and the wait on `/dev/tcp/127.0.0.1/${PORT}` waits on `%d`. A comment that describes the processes follows them.", opening, s.Existing, s.Existing, s.Existing, port, dist, base, webDir, moved, port, port)
 	}
-	ch.didf("Procfile: the %s process runs ./%s with PORT=%d, APP_DIST=%s, and APP_SERVICE_NAME=%s inline; the browser process, %s-web, changes into %s", s.Existing, base, port, dist, s.Existing, s.Existing, path.Join(base, webDir))
+}
+
+// followedBy reports whether a word of the command is first directly followed by second.
+func followedBy(words []string, first, second string) bool {
+	for i := 0; i+1 < len(words); i++ {
+		if words[i] == first && words[i+1] == second {
+			return true
+		}
+	}
+
+	return false
 }
 
 // templatePort reads the flat PORT from the environment template, or the base's default.
@@ -614,8 +856,8 @@ func (Site) templatePort(a *app.App) int {
 	if err != nil {
 		return 8080
 	}
-	if m := envPortRE.FindSubmatch(data); m != nil {
-		if p, err := strconv.Atoi(string(m[1])); err == nil {
+	if value, ok := lines.ReadEnv(string(data)).Value("PORT"); ok {
+		if p, err := strconv.Atoi(value); err == nil {
 			return p
 		}
 	}
@@ -646,11 +888,22 @@ func (s Site) promoteEnvTemplate(a *app.App, ch *Change) {
 	if err != nil {
 		return
 	}
-	text := string(data)
-	edited := envPortRE.ReplaceAllString(text, "# PORT and APP_DIST differ per site, so the Procfile sets them per process.\n# export PORT=\n")
-	edited = regexp.MustCompile(`(?m)^# export APP_CONSOLE_DIST=.*\n`).ReplaceAllString(edited, "# export APP_DIST=\n")
-	edited = strings.ReplaceAll(edited, "# --- site: the served site ---", "# --- site: one served site; per process, set by the Procfile ---")
-	if edited == text {
+	env := lines.ReadEnv(string(data))
+	// Each line is replaced by one or two, so the lines are walked from the last.
+	all := env.Lines()
+	for i := len(all) - 1; i >= 0; i-- {
+		l := all[i]
+		switch {
+		case l.Kind == lines.Assigned && l.Exported && l.Name == "PORT" && digits(l.Value):
+			env.Replace(i, "# PORT and APP_DIST differ per site, so the Procfile sets them per process.\n# export PORT=\n")
+		case l.Kind == lines.Offered && l.Name == "APP_CONSOLE_DIST":
+			env.Replace(i, "# export APP_DIST=\n")
+		case l.Kind == lines.Heading && l.Level == "site" && strings.TrimLeft(l.Text, " \t") == "# --- site: the served site ---":
+			env.Replace(i, "# --- site: one served site; per process, set by the Procfile ---\n")
+		}
+	}
+	edited := env.String()
+	if edited == string(data) {
 		return
 	}
 	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(edited), mode); err != nil {
@@ -661,17 +914,31 @@ func (s Site) promoteEnvTemplate(a *app.App, ch *Change) {
 	ch.didf("%s: PORT and APP_DIST are per site now, set by the Procfile per process", a.EnvTemplate)
 }
 
+// digits reports whether the value is a number written in digits alone.
+func digits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, c := range value {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// collectionFunc is the generated router's function that answers its permission collection.
+const collectionFunc = "Collection"
+
 // unionAnchor is the base data level's use of the one router's collection: the
 // expression the auths' settings take the collection they hand the permission engine
 // from.
 const unionAnchor = "router.Collection()"
 
-// unionNeedle is the call every data level in the sites layout makes: the union of the
-// sites' router collections, with one element per site.
-const unionNeedle = "access.UnionCollection("
-
-// secretRetirementNeedle is the call the deployment retires a version of the application
-// secret through, handed the secret holders of every resources package by name.
+// secretRetirementNeedle is the call an application made before the library's migrate
+// command retires a version of the application secret through, handed the secret holders
+// of every resources package by name.
 const secretRetirementNeedle = "RetireSecretVersion("
 
 // The packages the generated Collection() needs: the engine's collection type and the
@@ -691,41 +958,47 @@ const resourceImport = "github.com/impulseframework/impulse/resource"
 // collection on. The construction is looked for outside the sites: a site's App reads its
 // own router's collection for its session masks, and that use is the site's.
 func (s Site) union(a *app.App, modulePath, first string, ch *Change) error {
-	rel, data, mode, err := findFileCallingOutside(a, unionAnchor, sitesDir)
+	routerPath := modulePath + "/" + path.Join(sitesDir, first, "pkg/router")
+	rel, data, mode, err := goFileWhere(a, sitesDir, func(rel string, data []byte) (bool, error) {
+		return len(routerCollectionCalls(rel, data, routerPath).calls) > 0, nil
+	})
 	if err != nil {
 		return err
 	}
 	if rel == "" {
+		// Which line to say is read from the text: a file that passes the expression and
+		// imports no router at the moved path.
+		if rel, _, _, err = findFileCallingOutside(a, unionAnchor, sitesDir); err != nil {
+			return err
+		}
+		if rel != "" {
+			ch.skipf("%s: does not import %s, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel, strconv.Quote(routerPath))
+
+			return nil
+		}
 		ch.skipf("no package passes router.Collection() to an auth, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection, as the reference's pkg/config does")
 
 		return nil
 	}
-	text := string(data)
-	firstImport := `"` + modulePath + "/" + path.Join(sitesDir, first, "pkg/router") + `"`
-	if !strings.Contains(text, firstImport) {
-		ch.skipf("%s: does not import %s, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel, firstImport)
+	found := routerCollectionCalls(rel, data, routerPath)
+	if found.functions > 1 {
+		ch.skipf("%s: more than one function reads router.Collection(), so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel)
 
 		return nil
 	}
 	alias := first + "router"
-	text = strings.Replace(text, "\t"+firstImport, "\t"+alias+" "+firstImport, 1)
-	text, ok, err := readCollectionBefore(rel, text, unionAnchor)
-	if err != nil {
-		return err
-	}
+	text, ok := readCollectionBefore(data, found, alias)
 	if !ok {
 		ch.skipf("%s: the function passing router.Collection() returns no error to hand Collection()'s to, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel)
 
 		return nil
 	}
-	var missing []string
 	for _, importPath := range []string{accessImport, errorsImport} {
-		var imported bool
-		if text, imported = ensureImport(text, importPath); !imported {
-			missing = append(missing, strconv.Quote(importPath))
+		if text, err = app.AddImport(rel, text, importPath); err != nil {
+			return err
 		}
 	}
-	text = strings.TrimRight(text, "\n") + fmt.Sprintf(`
+	text = []byte(strings.TrimRight(string(text), "\n") + fmt.Sprintf(`
 
 // Collection is the application's whole permission registry: the union of every site's
 // generated collection. The sites share one policy store, so the permission engine holds
@@ -740,49 +1013,97 @@ func Collection() (access.PermissionCollection, error) {
 
 	return collection, nil
 }
-`, alias)
-	formatted, err := format.Source([]byte(text))
+`, alias))
+	formatted, err := format.Source(text)
 	if err != nil {
 		return errors.Wrap(err, "format.Source()")
 	}
 	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	if len(missing) > 0 {
-		ch.skipf("%s: has no import block to add %s to; import them for Collection()", rel, strings.Join(missing, " and "))
-	}
 	ch.didf("%s: the auths take Collection(), access.UnionCollection over every site's router collection (the %s site's to start)", rel, first)
 
 	return nil
 }
 
-// readCollectionBefore rewrites the statement using the anchored expression to read
-// Collection() first: the statement is preceded by the read and its error check at the
-// same indentation, returning the enclosing function's zero results with the error, and
-// the expression becomes the read's result, there and in every later use in the function:
-// the data level hands the expression to each auth it constructs, and each takes the
-// union. ok is false when the function enclosing the expression returns no error to hand
-// Collection()'s to.
-func readCollectionBefore(rel, text, anchor string) (edited string, ok bool, err error) {
-	at := strings.Index(text, anchor)
-	if at < 0 {
-		return text, true, nil
-	}
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, text, parser.SkipObjectResolution)
+// collectionCalls are a file's calls of Collection on the name the file imports a router
+// under, in code: the import's spec, the calls, and how many functions hold one.
+type collectionCalls struct {
+	fset      *token.FileSet
+	file      *ast.File
+	spec      *ast.ImportSpec
+	calls     []*ast.CallExpr
+	functions int
+}
+
+// routerCollectionCalls parses the file and finds its calls of Collection() on the name it
+// imports the router path under; none where it does not import the path or does not parse.
+func routerCollectionCalls(rel string, src []byte, routerPath string) collectionCalls {
+	found := collectionCalls{fset: token.NewFileSet()}
+	file, err := parser.ParseFile(found.fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
-		return "", false, errors.Wrap(err, "parser.ParseFile()")
+		return found
 	}
-	pos := fset.File(f.Pos()).Pos(at)
-	fn, stmt := enclosingStatement(f, pos)
+	found.file = file
+	local := ""
+	for _, spec := range file.Imports {
+		if p, err := strconv.Unquote(spec.Path.Value); err == nil && p == routerPath {
+			found.spec, local = spec, path.Base(p)
+			if spec.Name != nil {
+				local = spec.Name.Name
+			}
+		}
+	}
+	if found.spec == nil {
+		return found
+	}
+	for _, d := range file.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
+		}
+		before := len(found.calls)
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) != 0 {
+				return true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == collectionFunc {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == local {
+					found.calls = append(found.calls, call)
+				}
+			}
+
+			return true
+		})
+		if len(found.calls) > before {
+			found.functions++
+		}
+	}
+
+	return found
+}
+
+// readCollectionBefore rewrites the statement holding the first call of the router's
+// Collection() to read Collection() first: the statement is preceded by the read and its
+// error check at the same indentation, below any comment over it, returning the enclosing
+// function's zero results with the error, and every call of the router's Collection() from
+// that statement to the end of its function becomes the read's result: the data level
+// hands it to each auth it constructs, and each takes the union. The router's import takes
+// the alias. ok is false when the function returns no error to hand Collection()'s to.
+func readCollectionBefore(src []byte, found collectionCalls, alias string) (edited []byte, ok bool) {
+	fset := found.fset
+	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	fn, stmt := enclosingStatement(found.file, found.calls[0].Pos())
 	if fn == nil || stmt == nil {
-		return text, true, nil
+		return src, true
 	}
 	results := zeroResults(fn.Type.Results)
 	if results == "" {
-		return text, false, nil
+		return src, false
 	}
-	offset := fset.Position(stmt.Pos()).Offset
+	text := string(src)
+	offset := off(stmt.Pos())
 	lineStart := strings.LastIndex(text[:offset], "\n") + 1
 	line := text[lineStart:]
 	indent := line[:len(line)-len(strings.TrimLeft(line, "\t "))]
@@ -790,10 +1111,26 @@ func readCollectionBefore(rel, text, anchor string) (edited string, ok bool, err
 		indent + "if err != nil {\n" +
 		indent + "\treturn " + results + "\n" +
 		indent + "}\n\n"
-	end := fset.Position(fn.End()).Offset
-	rest := strings.ReplaceAll(text[lineStart:end], anchor, "collection")
+	type span struct {
+		start, end int
+		text       string
+	}
+	spans := []span{{off(found.spec.Pos()), off(found.spec.End()), alias + " " + found.spec.Path.Value}, {lineStart, lineStart, read}}
+	for _, call := range found.calls {
+		if call.Pos() >= stmt.Pos() && call.End() <= fn.End() {
+			spans = append(spans, span{off(call.Pos()), off(call.End()), "collection"})
+		}
+	}
+	var b strings.Builder
+	at := 0
+	for _, s := range spans {
+		b.WriteString(text[at:s.start])
+		b.WriteString(s.text)
+		at = s.end
+	}
+	b.WriteString(text[at:])
 
-	return text[:lineStart] + read + rest + text[end:], true, nil
+	return []byte(b.String()), true
 }
 
 // enclosingStatement finds the function declaration and the innermost statement of a
@@ -877,88 +1214,130 @@ func zeroValue(expr ast.Expr) string {
 	}
 }
 
-// ensureImport adds importPath to the file's first import block when no import of it is
-// there; ok is false when the file has no import block to add to.
-func ensureImport(text, importPath string) (edited string, ok bool) {
-	quoted := fmt.Sprintf("%q", importPath)
-	if strings.Contains(text, quoted) {
-		return text, true
-	}
-	i := strings.Index(text, "import (\n")
-	if i < 0 {
-		return text, false
-	}
-	at := i + len("import (\n")
-
-	return text[:at] + "\t" + quoted + "\n" + text[at:], true
+// unionCall is the access.UnionCollection call of a file, as its parse holds it.
+type unionCall struct {
+	fset *token.FileSet
+	file *ast.File
+	call *ast.CallExpr
 }
 
-// unionArguments locates the arguments of the access.UnionCollection call in text: the
-// indexes just inside its parentheses.
-func unionArguments(text string) (start, end int, ok bool) {
-	i := strings.Index(text, unionNeedle)
-	if i < 0 {
-		return 0, 0, false
+// unionCallOf parses the file and finds its first call of UnionCollection on the name it
+// imports the access package under, in code; nil where it has none or does not parse.
+func unionCallOf(rel string, src []byte) *unionCall {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil
 	}
-	start = i + len(unionNeedle)
-	depth := 1
-	for j := start; j < len(text); j++ {
-		switch text[j] {
-		case '(':
-			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				return start, j, true
+	local := ""
+	for _, spec := range file.Imports {
+		if p, err := strconv.Unquote(spec.Path.Value); err == nil && p == accessImport {
+			local = path.Base(p)
+			if spec.Name != nil {
+				local = spec.Name.Name
 			}
 		}
 	}
+	if local == "" {
+		return nil
+	}
+	var found *ast.CallExpr
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || found != nil {
+			return found == nil
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "UnionCollection" {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == local {
+				found = call
+			}
+		}
 
-	return 0, 0, false
+		return found == nil
+	})
+	if found == nil {
+		return nil
+	}
+
+	return &unionCall{fset: fset, file: file, call: found}
 }
 
-// addUnionElement appends element to the access.UnionCollection call's arguments.
-func addUnionElement(text, element string) (edited string, ok bool) {
-	start, end, ok := unionArguments(text)
-	if !ok {
-		return text, false
-	}
-	arguments := strings.TrimSpace(text[start:end])
-	if arguments != "" {
-		arguments += ", "
+// findUnionFile finds the first hand-written Go file that calls access.UnionCollection in
+// code, with its contents, its mode and the call.
+func findUnionFile(a *app.App) (rel string, data []byte, mode os.FileMode, union *unionCall, err error) {
+	rel, data, mode, err = goFileWhere(a, "", func(rel string, data []byte) (bool, error) {
+		return unionCallOf(rel, data) != nil, nil
+	})
+	if err != nil || rel == "" {
+		return rel, data, mode, nil, err
 	}
 
-	return text[:start] + arguments + element + text[end:], true
+	return rel, data, mode, unionCallOf(rel, data), nil
 }
 
-// removeUnionElement takes element out of the access.UnionCollection call's arguments;
-// ok is false when the call or the element is not there.
-func removeUnionElement(text, element string) (edited string, ok bool) {
-	start, end, ok := unionArguments(text)
-	if !ok {
-		return text, false
-	}
-	var kept []string
-	found := false
-	for _, argument := range strings.Split(text[start:end], ",") {
-		switch argument = strings.TrimSpace(argument); argument {
-		case "":
-		case element:
-			found = true
-		default:
-			kept = append(kept, argument)
+// appendedArgument is the file with the argument appended to the call's arguments, after
+// the last one, a call written an argument a line included.
+func (u *unionCall) appendedArgument(src []byte, argument string) []byte {
+	rparen := u.fset.Position(u.call.Rparen).Offset
+	text := argument
+	if n := len(u.call.Args); n > 0 {
+		text = ", " + argument
+		if bytes.Contains(src[u.fset.Position(u.call.Args[n-1].End()).Offset:rparen], []byte(",")) {
+			text = argument + ",\n"
 		}
 	}
-	if !found {
-		return text, false
+
+	return slices.Concat(src[:rparen], []byte(text), src[rparen:])
+}
+
+// withoutArgument is the file with the call's argument that is a call of Collection() on
+// the alias cut, with the comma that joined it, the other arguments left on the lines they
+// stand on; false where the call has no such argument.
+func (u *unionCall) withoutArgument(src []byte, alias string) ([]byte, bool) {
+	args := u.call.Args
+	i := slices.IndexFunc(args, func(arg ast.Expr) bool {
+		call, ok := arg.(*ast.CallExpr)
+		if !ok || len(call.Args) != 0 {
+			return false
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != collectionFunc {
+			return false
+		}
+		x, ok := sel.X.(*ast.Ident)
+
+		return ok && x.Name == alias
+	})
+	if i < 0 {
+		return src, false
+	}
+	off := func(pos token.Pos) int { return u.fset.Position(pos).Offset }
+	from, to := off(args[i].Pos()), off(args[i].End())
+	switch {
+	case i < len(args)-1:
+		to = off(args[i+1].Pos())
+	case i > 0:
+		from = off(args[i-1].End())
 	}
 
-	return text[:start] + strings.Join(kept, ", ") + text[end:], true
+	return slices.Concat(src[:from], src[to:]), true
+}
+
+// aliasesSiteRouter reports whether the file imports a site's router under an alias.
+func aliasesSiteRouter(file *ast.File) bool {
+	for _, spec := range file.Imports {
+		p, err := strconv.Unquote(spec.Path.Value)
+		if err == nil && spec.Name != nil && strings.HasSuffix(spec.Name.Name, "router") && strings.HasSuffix(p, "/pkg/router") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // extendUnion adds a site's router collection to an existing union.
 func (s Site) extendUnion(a *app.App, modulePath string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, unionNeedle)
+	rel, data, mode, union, err := findUnionFile(a)
 	if err != nil {
 		return err
 	}
@@ -967,44 +1346,79 @@ func (s Site) extendUnion(a *app.App, modulePath string, ch *Change) error {
 
 		return nil
 	}
-	text := string(data)
 	alias := s.Name + "router"
-	importLine := fmt.Sprintf("\t%s %q\n", alias, modulePath+"/"+path.Join(sitesDir, s.Name, "pkg/router"))
-	all := siteRouterImportRE.FindAllStringIndex(text, -1)
-	if all == nil {
+	if !aliasesSiteRouter(union.file) {
 		ch.skipf("%s: no aliased site router import to add %s beside; import %s/%s/pkg/router and add its Collection() to the union", rel, alias, sitesDir, s.Name)
 
 		return nil
 	}
-	last := all[len(all)-1]
-	text = text[:last[1]] + importLine + text[last[1]:]
-	text, ok := addUnionElement(text, alias+".Collection()")
-	if !ok {
+	edited, unformed := app.AddNamedImport(rel, union.appendedArgument(data, alias+".Collection()"), alias, modulePath+"/"+path.Join(sitesDir, s.Name, "pkg/router"))
+	switch {
+	case unformed != nil:
 		ch.skipf("%s: the access.UnionCollection call is not in the shape the tool edits; add %s.Collection() to it by hand", rel, alias)
-
-		return nil
+	default:
+		if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+			return errors.Wrap(err, "os.WriteFile()")
+		}
+		ch.didf("%s: the %s site's router collection joins the union", rel, s.Name)
 	}
-	formatted, err := format.Source([]byte(text))
-	if err != nil {
-		return errors.Wrap(err, "format.Source()")
-	}
-	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
-		return errors.Wrap(err, "os.WriteFile()")
-	}
-	ch.didf("%s: the %s site's router collection joins the union", rel, s.Name)
 
 	return nil
 }
 
-// findFileCalling finds the first non-test, non-generated Go file whose text contains
-// needle, with its contents and mode.
-func findFileCalling(a *app.App, needle string) (rel string, data []byte, mode os.FileMode, err error) {
-	return findFileCallingOutside(a, needle, "")
+// directiveLine is one go:generate directive of a file: its words after the directive, and
+// the byte range of its line, the line end included.
+type directiveLine struct {
+	words      []string
+	start, end int
 }
 
-// findFileCallingOutside is findFileCalling over the files that do not lie under the
-// root-relative directory dir; an empty dir leaves none out.
+// runs reports whether the directive is "go run ./<dir>".
+func (d directiveLine) runs(dir string) bool {
+	return len(d.words) == 3 && goRunAt(d.words, 0) && d.words[2] == "./"+dir
+}
+
+// goGenerateLines reads a Go file's go:generate directives from the comments its parse
+// holds.
+func goGenerateLines(rel string, src []byte) ([]directiveLine, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrap(err, "parser.ParseFile()")
+	}
+	var directives []directiveLine
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			command, ok := strings.CutPrefix(c.Text, "//go:generate ")
+			if !ok {
+				continue
+			}
+			start := fset.Position(c.Pos()).Offset
+			start = bytes.LastIndexByte(src[:start], '\n') + 1
+			end := fset.Position(c.End()).Offset
+			if end < len(src) && src[end] == '\n' {
+				end++
+			}
+			directives = append(directives, directiveLine{words: strings.Fields(command), start: start, end: end})
+		}
+	}
+
+	return directives, nil
+}
+
+// findFileCallingOutside finds the first non-test, non-generated Go file, not under the
+// root-relative directory dir (an empty dir leaves none out), whose text contains needle,
+// with its contents and mode: a read that decides what a line says.
 func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []byte, mode os.FileMode, err error) {
+	return goFileWhere(a, dir, func(_ string, data []byte) (bool, error) {
+		return strings.Contains(string(data), needle), nil
+	})
+}
+
+// goFileWhere finds the first Go file of the application, neither a test nor generated
+// nor under the root-relative directory dir (an empty dir leaves none out), that match
+// takes, with its contents and mode.
+func goFileWhere(a *app.App, dir string, match func(rel string, data []byte) (bool, error)) (rel string, data []byte, mode os.FileMode, err error) {
 	for _, f := range a.GoFiles() {
 		if strings.HasSuffix(f, "_test.go") || strings.HasPrefix(path.Base(f), "zz_gen_") {
 			continue
@@ -1019,7 +1433,11 @@ func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []
 		if err != nil {
 			return "", nil, 0, err
 		}
-		if strings.Contains(string(d), needle) {
+		matched, err := match(f, d)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		if matched {
 			return f, d, m, nil
 		}
 	}
@@ -1028,144 +1446,93 @@ func findFileCallingOutside(a *app.App, needle, dir string) (rel string, data []
 }
 
 // handSecretHolders hands the retirement of a secret version the secret holders of the
-// resources package in dir: the element <name>.SecretHolders() joins the call, where name
-// is how the file imports the package, or the given name, under which the import is added
-// when the file has none. The call is edited in the shapes the base writes alone; in any
-// other, the file is left and a skipped line says what to add. An application that retires
-// no version is left to impulse check, which says what that means.
+// resources package in dir: <name>.SecretHolders() joins the SecretHolders of the Command
+// the application declares its migrate command with, where name is how the file imports
+// the package, or the given name, under which the import is added when the file has none.
+// The value is edited on the file's syntax tree, in the shapes the base writes alone; in
+// any other, the file is left and a skipped line says what to add. An application made
+// before the library's migrate command, which retires a version itself, is left with a
+// skipped line too; one that retires no version is left to impulse check, which says what
+// that means.
 func (Site) handSecretHolders(a *app.App, dir, name string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, secretRetirementNeedle)
+	command, mode, err := commandHoldersFile(a)
 	if err != nil {
 		return err
 	}
-	if rel == "" {
-		return nil
-	}
-	text := string(data)
-	r, ok, err := readSecretRetirement(rel, text)
-	if err != nil {
-		return err
-	}
-	importPath := a.GoMod.Module.Mod.Path + "/" + dir
-	imported, isImported := r.imports[importPath]
-	if isImported {
-		name = imported
-	}
-	if !ok || !strings.Contains(text, "import (\n") {
-		ch.skipf("%s: resource.RetireSecretVersion is not handed its holders as the base writes the call (one package's SecretHolders()..., or several joined by slices.Concat), so %s was not added; hand the call %s.SecretHolders() too, which impulse check holds it to (secret-holders)", rel, dir, name)
+	if command == nil {
+		rel, err := retiringFile(a)
+		if err != nil {
+			return err
+		}
+		if rel != "" {
+			ch.skipf("%s: the application retires a secret version itself (resource.RetireSecretVersion) and declares no deployment.Command, so %s was not added; hand the call %s.SecretHolders() too, which impulse check holds it to (secret-holders)", rel, dir, name)
+		}
 
 		return nil
 	}
+	rel := command.rel
+	importPath := a.GoMod.Module.Mod.Path + "/" + dir
+	if imported := importedAs(command.file, importPath); imported != "" {
+		name = imported
+	}
 	element := name + ".SecretHolders()"
-	if slices.Contains(r.elements, element) {
+	edited, ok, err := command.joinHolders(element)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		ch.skipf("%s: the command's SecretHolders is not written as the base writes it (one package's SecretHolders(), or several joined by slices.Concat), so %s was not added; join %s.SecretHolders() to it, which impulse check holds it to (secret-holders)", rel, dir, name)
+
 		return nil
 	}
-	if r.joined {
-		arguments := strings.TrimSuffix(strings.TrimSpace(text[r.concatOpen:r.concatClose]), ",")
-		if arguments != "" {
-			arguments += ", "
-		}
-		text = text[:r.concatOpen] + arguments + element + text[r.concatClose:]
-	} else {
-		slicesName := r.slices
-		if slicesName == "" {
-			slicesName = "slices"
-		}
-		text = text[:r.argStart] + slicesName + ".Concat(" + text[r.argStart:r.argEnd] + ", " + element + ")" + text[r.argEnd:]
-		if r.slices == "" {
-			text, _ = ensureImport(text, "slices")
-		}
+	if edited == nil {
+		return nil
 	}
-	if !isImported {
-		spec := strconv.Quote(importPath)
-		if name != path.Base(importPath) {
-			spec = name + " " + spec
-		}
-		text = addModuleImport(text, a.GoMod.Module.Mod.Path, spec)
+	alias := ""
+	if name != importName(&ast.ImportSpec{}, importPath) {
+		alias = name
 	}
-	formatted, err := format.Source([]byte(text))
-	if err != nil {
-		return errors.Wrap(err, "format.Source()")
+	if edited, err = app.AddNamedImport(rel, edited, alias, importPath); err != nil {
+		return err
 	}
-	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: the retirement of a secret version reads the %s package too (%s joins the call), so a secret a resource of that package comes to store is written again when a version is retired", rel, dir, element)
+	ch.didf("%s: the retirement of a secret version reads the %s package too (%s joins the command's SecretHolders), so a secret a resource of that package comes to store is written again when a version is retired", rel, dir, element)
 
 	return nil
 }
 
-// secretRetirement is where a file's first resource.RetireSecretVersion call is handed its
-// secret holders, in a shape the tool edits: one package's SecretHolders()..., or several
-// joined by slices.Concat(...)....
-type secretRetirement struct {
-	// imports are the file's imports by path, each with the name the file refers to it by.
-	imports map[string]string
-	// slices is the name the file refers to the slices package by, empty when it does not
-	// import it.
-	slices string
-	// argStart and argEnd are the offsets of the holders argument, its ellipsis left out.
-	argStart, argEnd int
-	// joined reports the slices.Concat shape, whose arguments lie between the offsets
-	// concatOpen and concatClose.
-	joined                  bool
-	concatOpen, concatClose int
-	// elements are the source text of the packages' holders the argument names.
-	elements []string
-}
-
-// readSecretRetirement reads the file's first resource.RetireSecretVersion call; ok is
-// false when there is none or its holders are not in a shape the tool edits.
-func readSecretRetirement(rel, text string) (r secretRetirement, ok bool, err error) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, text, parser.SkipObjectResolution)
-	if err != nil {
-		return secretRetirement{}, false, errors.Wrap(err, "parser.ParseFile()")
-	}
-	r.imports = map[string]string{}
-	for _, spec := range f.Imports {
-		importPath, err := strconv.Unquote(spec.Path.Value)
+// retiringFile is the first Go file of the application, neither a test nor generated, that
+// calls resource.RetireSecretVersion itself, as the migrate command of an application made
+// before the library's did; empty where none does.
+func retiringFile(a *app.App) (string, error) {
+	rel, _, _, err := goFileWhere(a, "", func(rel string, data []byte) (bool, error) {
+		if !strings.Contains(string(data), secretRetirementNeedle) {
+			return false, nil
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, rel, data, parser.SkipObjectResolution)
 		if err != nil {
-			continue
+			return false, errors.Wrap(err, "parser.ParseFile()")
 		}
-		r.imports[importPath] = importName(spec, importPath)
-	}
-	r.slices = r.imports["slices"]
-	resourceName := r.imports[resourceImport]
-	if resourceName == "" {
-		return r, false, nil
-	}
-	var call *ast.CallExpr
-	ast.Inspect(f, func(n ast.Node) bool {
-		if c, isCall := n.(*ast.CallExpr); isCall && call == nil && isSelector(c.Fun, resourceName, strings.TrimSuffix(secretRetirementNeedle, "(")) {
-			call = c
+		resourceName := importedAs(f, resourceImport)
+		if resourceName == "" {
+			return false, nil
 		}
+		found := false
+		ast.Inspect(f, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok && isSelector(call.Fun, resourceName, strings.TrimSuffix(secretRetirementNeedle, "(")) {
+				found = true
+			}
 
-		return call == nil
+			return !found
+		})
+
+		return found, nil
 	})
-	if call == nil || !call.Ellipsis.IsValid() || len(call.Args) == 0 {
-		return r, false, nil
-	}
-	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
-	last, isCall := call.Args[len(call.Args)-1].(*ast.CallExpr)
-	if !isCall {
-		return r, false, nil
-	}
-	r.argStart, r.argEnd = offset(last.Pos()), offset(last.End())
-	switch {
-	case len(last.Args) == 0 && isHoldersCall(last):
-		r.elements = []string{text[r.argStart:r.argEnd]}
-	case r.slices != "" && isSelector(last.Fun, r.slices, "Concat"):
-		r.joined = true
-		r.concatOpen, r.concatClose = offset(last.Lparen)+1, offset(last.Rparen)
-		for _, arg := range last.Args {
-			r.elements = append(r.elements, text[offset(arg.Pos()):offset(arg.End())])
-		}
-	default:
-		return r, false, nil
-	}
 
-	return r, true, nil
+	return rel, err
 }
 
 // isHoldersCall reports a call of an imported package's SecretHolders().
@@ -1179,24 +1546,10 @@ func isHoldersCall(call *ast.CallExpr) bool {
 	return ok
 }
 
-// addModuleImport adds the import spec to the file's first import block, after its last
-// import of a package of the module so that gofmt sorts it among them, or at the block's
-// top when the file imports none.
-func addModuleImport(text, modulePath, spec string) string {
-	all := regexp.MustCompile(`(?m)^\t(?:\w+ )?"`+regexp.QuoteMeta(modulePath)+`/[^"]*"\n`).FindAllStringIndex(text, -1)
-	at := strings.Index(text, "import (\n") + len("import (\n")
-	if all != nil {
-		at = all[len(all)-1][1]
-	}
-
-	return text[:at] + "\t" + spec + "\n" + text[at:]
-}
-
 // sharedGenerator lays in the shared resource package and its generator: it reads
 // pkg/sharedresources and emits its TypeScript into every site's browser application, and
 // the directive runs it after the sites'.
 func (s Site) sharedGenerator(a *app.App, ch *Change) error {
-	modulePath := a.GoMod.Module.Mod.Path
 	if err := writeNew(a, path.Join(sharedPackage, "sharedresources.go"), `// Package sharedresources holds what every site's browser application needs in the
 // same shape: the enumerations. The shared generator reads this package and emits its
 // TypeScript into each site's web application; no handlers or routes are generated
@@ -1265,7 +1618,7 @@ func newGenerator(ctx context.Context) (generation.Generator, error) {
 	if err := writeNew(a, path.Join(dir, "main.go"), fmt.Sprintf(runnerProgram, "the shared vocabulary")); err != nil {
 		return err
 	}
-	if err := writeNew(a, path.Join(dir, "warnings_test.go"), fmt.Sprintf(warningsTest, modulePath)); err != nil {
+	if err := writeNew(a, path.Join(dir, "warnings_test.go"), warningsTest); err != nil {
 		return err
 	}
 	file := path.Join(dir, "generator.go")
@@ -1297,16 +1650,18 @@ func (s Site) addDirective(a *app.App, genDir string, ch *Change) error {
 		return err
 	}
 	line := "//go:generate go run ./" + genDir
-	text := string(data)
-	if strings.Contains(text, line) {
+	directives, err := goGenerateLines(rel, data)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(directives, func(d directiveLine) bool { return d.runs(genDir) }) {
 		return nil
 	}
 	// The shared generator runs last; a site's generator goes before it.
-	shared := "//go:generate go run ./" + sharedGenName
-	if genDir != sharedGenName && strings.Contains(text, shared) {
-		text = strings.Replace(text, shared, line+"\n"+shared, 1)
-	} else {
-		text = strings.TrimRight(text, "\n") + "\n" + line + "\n"
+	text := strings.TrimRight(string(data), "\n") + "\n" + line + "\n"
+	if i := slices.IndexFunc(directives, func(d directiveLine) bool { return d.runs(sharedGenName) }); genDir != sharedGenName && i >= 0 {
+		at := directives[i].start
+		text = string(data[:at]) + line + "\n" + string(data[at:])
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
@@ -1465,7 +1820,7 @@ func (s Site) addSharedTarget(a *app.App, shared *app.Generator, clientDir strin
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(string(src), strconv.Quote(target)) {
+	if there, err := app.OptionText(shared.File, src, "GenerateTypescript", target); err != nil || there == "" {
 		option := fmt.Sprintf("generation.GenerateTypescript(%q, generation.GenerateEnums())", target)
 		edited, err := app.InsertOptions(shared.File, src, "GenerateTypescript", []string{option})
 		switch {
@@ -1581,7 +1936,7 @@ func (s Site) copyWorkspace(a *app.App, from, to string, managed bool, ch *Chang
 	// The project takes the site's name: its directory, and its name in the workspace
 	// configuration (not in the sources, where the word may mean something else).
 	project = old.Name
-	if old.Name != s.Name && old.Root != "" && old.Root != "." && s.renameProject(a, to, &old, port) {
+	if old.Name != s.Name && old.Root != "" && old.Root != "." && s.renameProject(a, to, &old, port, ch) {
 		project = s.Name
 	}
 	still := "its titles and API prefix"
@@ -1703,7 +2058,7 @@ func (s Site) dropFrom(a *app.App, rel string, ch *Change) bool {
 	}
 	edited, drop := dropIdentityRoutes(string(data))
 	if len(drop.left) > 0 {
-		ch.skipf("%s: still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", rel, strings.Join(drop.left, ", "), s.Name)
+		ch.handf(rel, "", "still calls %s where the tool does not rewrite it (a call that shares its line with other code); take it out, since the %s site's program generates no management and its API description names no such page", strings.Join(drop.left, ", "), s.Name)
 	}
 	if len(drop.taken) == 0 {
 		return false
@@ -1728,6 +2083,8 @@ func (s Site) dropUnplacedTest(a *app.App, rel string, ch *Change) {
 	}
 	edited, held := withoutUnplacedTest(string(data))
 	if !held {
+		handUnplacedTest(rel, string(data), ch)
+
 		return
 	}
 	if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
@@ -1785,8 +2142,8 @@ func (s Site) nameWorkspace(a *app.App, webDir string, ch *Change) {
 	}
 }
 
-// renameWorkspaceFiles renames the workspace in package.json and bun.lock, returning the
-// files it changed.
+// renameWorkspaceFiles renames the workspace in package.json, where its top object's name
+// is the workspace's, and in bun.lock, returning the files it changed.
 func renameWorkspaceFiles(a *app.App, webDir, from, to string, ch *Change) []string {
 	var renamed []string
 	for _, name := range []string{"package.json", "bun.lock"} {
@@ -1795,11 +2152,18 @@ func renameWorkspaceFiles(a *app.App, webDir, from, to string, ch *Change) []str
 		if err != nil {
 			continue
 		}
-		edited := names.RenameWorkspace(string(data), from, to)
-		if edited == string(data) {
+		edited := []byte(names.RenameWorkspace(string(data), from, to))
+		if name == "package.json" {
+			if edited, err = withWorkspaceName(data, from, to); err != nil {
+				ch.skipf("%s: not written (%v); name the workspace %s", rel, err, to)
+
+				continue
+			}
+		}
+		if bytes.Equal(edited, data) {
 			continue
 		}
-		if err := os.WriteFile(a.Abs(rel), []byte(edited), mode); err != nil {
+		if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 			ch.skipf("%s: not written (%v); name the workspace %s", rel, err, to)
 
 			continue
@@ -1808,6 +2172,105 @@ func renameWorkspaceFiles(a *app.App, webDir, from, to string, ch *Change) []str
 	}
 
 	return renamed
+}
+
+// withWorkspaceName answers package.json with its top object's name set to the new one,
+// where it is the old.
+func withWorkspaceName(data []byte, from, to string) ([]byte, error) {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if name := doc.At("name"); name != nil && name.Kind == jsonedit.String && name.Str == from {
+		return doc.Apply(jsonedit.SetString(name, to))
+	}
+
+	return data, nil
+}
+
+// renamedPackage answers a copied workspace's package.json with the project renamed where
+// it names it: each part of its name between hyphens that is the old project's name, the
+// key of each script that ends :<old>, and in each script's value each word, between
+// blanks, that is the old name or ends :<old>. Nothing else in the file is read.
+func renamedPackage(data []byte, from, to string) ([]byte, error) {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	var edits []jsonedit.Edit
+	if name := doc.At("name"); name != nil && name.Kind == jsonedit.String {
+		parts := strings.Split(name.Str, "-")
+		for i, part := range parts {
+			if part == from {
+				parts[i] = to
+			}
+		}
+		if renamed := strings.Join(parts, "-"); renamed != name.Str {
+			edits = append(edits, jsonedit.SetString(name, renamed))
+		}
+	}
+	if scripts := doc.At("scripts"); scripts != nil && scripts.Kind == jsonedit.Object {
+		for i := range scripts.Members {
+			m := &scripts.Members[i]
+			if word, ok := strings.CutSuffix(m.Key, ":"+from); ok {
+				edits = append(edits, jsonedit.RenameKey(m, word+":"+to))
+			}
+			if m.Value.Kind != jsonedit.String {
+				continue
+			}
+			if renamed := renameScriptWords(m.Value.Str, from, to); renamed != m.Value.Str {
+				edits = append(edits, jsonedit.SetString(m.Value, renamed))
+			}
+		}
+	}
+
+	return doc.Apply(edits...)
+}
+
+// renameScriptWords writes each word of a script, between blanks, that is from or ends
+// :<from> with to in from's place, every other byte kept.
+func renameScriptWords(script, from, to string) string {
+	var b strings.Builder
+	for i := 0; i < len(script); {
+		if script[i] == ' ' || script[i] == '\t' {
+			b.WriteByte(script[i])
+			i++
+
+			continue
+		}
+		end := i
+		for end < len(script) && script[end] != ' ' && script[end] != '\t' {
+			end++
+		}
+		word := script[i:end]
+		if stem, ok := strings.CutSuffix(word, ":"+from); ok {
+			word = stem + ":" + to
+		} else if word == from {
+			word = to
+		}
+		b.WriteString(word)
+		i = end
+	}
+
+	return b.String()
+}
+
+// renamedIgnore answers a copied workspace's .prettierignore with each line whose first
+// path segment is the old project's name led by the new one.
+func renamedIgnore(data []byte, from, to string) []byte {
+	ignore := lines.ReadIgnore(string(data))
+	for i, line := range ignore.Lines() {
+		first, rest, under := strings.Cut(line, "/")
+		switch {
+		case first != from:
+		case under:
+			ignore.Replace(i, to+"/"+rest)
+		default:
+			ignore.Replace(i, to)
+		}
+	}
+
+	return []byte(ignore.String())
 }
 
 // workspaceName reads the name field of a package.json, or "" when it has none.
@@ -1824,40 +2287,90 @@ func workspaceName(pkg []byte) string {
 
 // renameProject moves the copied project's directory to the site's name and renames the
 // project where the workspace configuration spells it, with the next dev port in
-// angular.json, and reports whether the move succeeded. The lockfile spells the workspace
-// name too, and only there does the word mean the workspace (a dependency named like the
-// site keeps its name), so it follows package.json's name rather than the word.
-func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port int) bool {
+// angular.json, and reports whether the move succeeded; an angular.json it could not edit
+// is listed. The lockfile spells the workspace name too, and only there does the word mean
+// the workspace (a dependency named like the site keeps its name), so it follows
+// package.json's name rather than the word.
+func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port int, ch *Change) bool {
 	if err := moveTree(a, path.Join(to, old.Root), path.Join(to, s.Name)); err != nil {
 		return false
 	}
 	pkgBefore, _, _ := readFile(a, path.Join(to, "package.json"))
+	if rel := path.Join(to, "angular.json"); exists(a, rel) {
+		if err := s.renameInAngular(a, rel, old, port); err != nil {
+			ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
+		}
+	}
+	if rel := path.Join(to, "package.json"); exists(a, rel) {
+		if data, mode, err := readFile(a, rel); err == nil {
+			edited, err := renamedPackage(data, old.Name, s.Name)
+			if err == nil && !bytes.Equal(edited, data) {
+				err = os.WriteFile(a.Abs(rel), edited, mode)
+			}
+			if err != nil {
+				ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
+			}
+		}
+	}
+	if rel := path.Join(to, ".prettierignore"); exists(a, rel) {
+		if data, mode, err := readFile(a, rel); err == nil {
+			if edited := renamedIgnore(data, old.Name, s.Name); !bytes.Equal(edited, data) {
+				if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+					ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
+				}
+			}
+		}
+	}
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(old.Name) + `\b`)
-	for _, name := range []string{"angular.json", "package.json", "tsconfig.json", "eslint.config.js", ".prettierignore"} {
+	for _, name := range []string{"tsconfig.json", "eslint.config.js"} {
 		rel := path.Join(to, name)
-		data, mode, err := readFile(a, rel)
-		if err != nil {
+		data, _, err := readFile(a, rel)
+		if err != nil || !word.Match(data) {
 			continue
 		}
-		edited := word.ReplaceAllString(string(data), s.Name)
-		if name == "angular.json" && old.DevPort > 0 && port > 0 {
-			edited = strings.Replace(edited, fmt.Sprintf(`"port": %d`, old.DevPort), fmt.Sprintf(`"port": %d`, port), 1)
+		if name == "tsconfig.json" {
+			ch.skipf("%s: it names the %s project, and the command does not edit a file of this kind; rename it to %s where it means the project", rel, old.Name, s.Name)
+
+			continue
 		}
-		if edited != string(data) {
-			_ = os.WriteFile(a.Abs(rel), []byte(edited), mode)
-		}
+		ch.skipf("%s: it names the %s project, and the command does not edit a file of this kind; rename it to %s where it means the project, yourself: the handoff's verification refuses an agent's change of a lint configuration", rel, old.Name, s.Name)
 	}
 	pkgAfter, _, err := readFile(a, path.Join(to, "package.json"))
 	if err != nil {
 		return true
 	}
 	if wsFrom, wsTo := workspaceName(pkgBefore), workspaceName(pkgAfter); wsFrom != "" && wsFrom != wsTo {
-		if lock, mode, err := readFile(a, path.Join(to, "bun.lock")); err == nil {
-			_ = os.WriteFile(a.Abs(path.Join(to, "bun.lock")), []byte(names.RenameWorkspace(string(lock), wsFrom, wsTo)), mode)
+		rel := path.Join(to, "bun.lock")
+		if lock, mode, err := readFile(a, rel); err == nil {
+			edited := names.RenameWorkspace(string(lock), wsFrom, wsTo)
+			switch err := os.WriteFile(a.Abs(rel), []byte(edited), mode); {
+			case err != nil:
+				ch.skipf("%s: not written (%v); name the workspace %s", rel, err, wsTo)
+			case !regexp.MustCompile(`"name":\s*"` + regexp.QuoteMeta(wsTo) + `"`).MatchString(edited):
+				ch.handf(rel, "", "it records the workspace under the name `%s`, and `package.json` now names it `%s`: run `bun install` in `%s`, which writes the lock again.", wsFrom, wsTo, to)
+			}
 		}
 	}
 
 	return true
+}
+
+// renameInAngular renames the project in the copied workspace's angular.json, with its
+// development server on the next port.
+func (s Site) renameInAngular(a *app.App, rel string, old *app.AngularProject, port int) error {
+	data, mode, err := readFile(a, rel)
+	if err != nil {
+		return err
+	}
+	edited, err := renameAngularProject(data, old.Name, s.Name, old.DevPort, port)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return nil
 }
 
 // copyGenerator writes the new site's generator program as a copy of the first site's
@@ -1932,30 +2445,42 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 
 		return
 	}
-	lines, err := processLinesOf(string(data))
+	processes, err := processLinesOf(string(data))
 	if err != nil {
 		ch.skipf("Procfile: %v", err)
 
 		return
 	}
-	serve, web, firstPort, port := firstSiteProcesses(lines, from, webDir)
+	serve, web, firstPort, port := firstSiteProcesses(processes, from, webDir)
+	newWebDir := strings.Replace(webDir, from, to, 1)
+	dist := path.Join(to, strings.TrimPrefix(webDir, from+"/"), "dist", project)
+	wanted := siteProcesses{site: s.Name, first: first.Name, from: from, to: to, webDir: newWebDir, project: project, dist: dist, port: port, webPort: webPort, namesScript: web == "" || startScriptRE.MatchString(web)}
 	if serve == "" {
-		ch.skipf("Procfile: no process runs go run ./%s to copy; add one running go run ./%s with its own PORT, APP_DIST, APP_SERVICE_NAME, and APP_PUBLIC_URL (the address the links it mails open)", from, to)
+		ch.handf("Procfile", "", "%s", wanted.sentence(webDir != ""))
 
 		return
 	}
 	newServe := strings.Replace(serve, "./"+from, "./"+to, 1)
 	newServe = strings.Replace(newServe, "APP_SERVICE_NAME="+first.Name, "APP_SERVICE_NAME="+s.Name, 1)
 	newServe = portOnLineRE.ReplaceAllString(newServe, fmt.Sprintf("PORT=%d", port))
-	newServe = distAssignRE.ReplaceAllString(newServe, "APP_DIST="+path.Join(to, strings.TrimPrefix(webDir, from+"/"), "dist", project))
+	newServe = distAssignRE.ReplaceAllString(newServe, "APP_DIST="+dist)
 	newServe = withPublicURL(newServe, webPort)
 	newServe = strings.Replace(newServe, "go run ./cmd/bootstrap && ", "", 1)
 	newServe = strings.Replace(newServe, "${SPANNER_EMULATOR_PORT}", strconv.Itoa(firstPort), 1)
 	name, _, _ := strings.Cut(newServe, ":")
 	newServe = s.Name + strings.TrimPrefix(newServe, strings.TrimSpace(name))
+	if firstPort <= 0 || !wanted.serveRight(newServe) {
+		ch.handf("Procfile", "", "%s", wanted.sentence(webDir != ""))
+
+		return
+	}
 	added := []string{newServe}
+	webAdded := false
 	if web != "" {
-		added = append(added, s.webProcess(web, webDir, from, to, project, firstPort, port))
+		if newWeb := s.webProcess(web, webDir, from, to, project, firstPort, port); wanted.webRight(newWeb) {
+			added = append(added, newWeb)
+			webAdded = true
+		}
 	}
 	text := strings.TrimRight(string(data), "\n") + "\n" + strings.Join(added, "\n") + "\n"
 	if err := os.WriteFile(a.Abs("Procfile"), []byte(text), mode); err != nil {
@@ -1963,12 +2488,110 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 
 		return
 	}
+	did := fmt.Sprintf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up", s.Name, to, port, first.Name)
 	if webPort > 0 {
-		ch.didf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up, with APP_PUBLIC_URL=http://127.0.0.1:%d, the address the links it mails open, and %s-web serves its browser application on %d", s.Name, to, port, first.Name, webPort, s.Name, webPort)
-
-		return
+		did += fmt.Sprintf(", with APP_PUBLIC_URL=http://127.0.0.1:%d, the address the links it mails open", webPort)
 	}
-	ch.didf("Procfile: the %s process serves ./%s on PORT=%d after the %s site is up, and %s-web serves its browser application on %d", s.Name, to, port, first.Name, s.Name, webPort)
+	if webAdded {
+		did += fmt.Sprintf(", and %s-web serves its browser application on %d", s.Name, webPort)
+	}
+	ch.didf("%s", did)
+	if webDir != "" && !webAdded {
+		ch.handf("Procfile", "", "%s", wanted.webSentence())
+	}
+}
+
+// siteProcesses is what a new site's two processes are to be, as addProcesses copies them
+// from the first site's: the site, the first site, their directories, the new site's
+// browser workspace, project and bundle, its port and its browser application's.
+type siteProcesses struct {
+	site, first, from, to, webDir, project, dist string
+	port, webPort                                int
+	// namesScript says the first site's browser process starts a script named for its
+	// project (start:<project>), as a flat application's promoted process does, where one
+	// that runs the workspace's own start script names none.
+	namesScript bool
+}
+
+// serveRight reports whether the new serve process line is the new site's: named for it,
+// its last go run running ./<to>, no word naming the first site's directory, and its PORT
+// and APP_SERVICE_NAME the new site's.
+func (p *siteProcesses) serveRight(line string) bool {
+	entries := lines.ReadProcfile(line).Entries()
+	if len(entries) != 1 || entries[0].Name != p.site {
+		return false
+	}
+	words := lines.CommandWords(entries[0].Command)
+	target := ""
+	for i := range words {
+		if !goRunAt(words, i) {
+			continue
+		}
+		j := i + 2
+		for j < len(words) && strings.HasPrefix(words[j], "-") {
+			j++
+		}
+		if j < len(words) {
+			target = words[j]
+		}
+	}
+	if target != "./"+p.to {
+		return false
+	}
+	for _, word := range words {
+		if word == "./"+p.from || strings.HasPrefix(word, "./"+p.from+"/") {
+			return false
+		}
+		if _, value, ok := strings.Cut(word, "="); ok && strings.Contains(value, p.from+"/") {
+			return false
+		}
+	}
+
+	return slices.Contains(words, fmt.Sprintf("PORT=%d", p.port)) && slices.Contains(words, "APP_SERVICE_NAME="+p.site)
+}
+
+// webRight reports whether the new browser process line is the new site's: named
+// <site>-web, changing into the new site's workspace, and starting its project where the
+// project is known and the first site's process names its own.
+func (p *siteProcesses) webRight(line string) bool {
+	entries := lines.ReadProcfile(line).Entries()
+	if len(entries) != 1 || entries[0].Name != p.site+"-web" {
+		return false
+	}
+	words := lines.CommandWords(entries[0].Command)
+
+	return followedBy(words, "cd", p.webDir) && (p.startScript() == "" || slices.Contains(words, "start:"+p.project))
+}
+
+// sentence is the edit of the new site's processes handed whole: the serve process, and
+// the browser process where the site has a browser workspace.
+func (p *siteProcesses) sentence(web bool) string {
+	address := ""
+	if p.webPort > 0 {
+		address = fmt.Sprintf(", `APP_PUBLIC_URL=http://127.0.0.1:%d` (the address the links it mails open), set or added after `PORT`", p.webPort)
+	}
+	serve := fmt.Sprintf("`%[1]s` is the `%[2]s` site's serve process with `./%[3]s` written `./%[4]s`, `APP_SERVICE_NAME=%[1]s`, a `PORT` no other process uses (the first above the %[2]s site's), `APP_DIST=%[5]s`%[6]s, without `go run ./cmd/bootstrap &&`, and waiting on the %[2]s site's port where the copy waits on `${SPANNER_EMULATOR_PORT}`.", p.site, p.first, p.from, p.to, p.dist, address)
+	if !web {
+		return fmt.Sprintf("add the %s site's process after the others. %s", p.site, serve)
+	}
+
+	return fmt.Sprintf("add the %s site's two processes after the others. %s `%s-web` is the `%s-web` process with `cd %s`, the same port as its `PORT`, its `API_PORT` and the port it waits on%s.", p.site, serve, p.site, p.first, p.webDir, p.startScript())
+}
+
+// webSentence is the edit of the new site's browser process handed alone, once its serve
+// process is written.
+func (p *siteProcesses) webSentence() string {
+	return fmt.Sprintf("add the %[1]s site's browser process after the others. `%[1]s-web` is the `%[2]s-web` process with `cd %[3]s`, the %[1]s process's port, %[4]d, as its `PORT`, its `API_PORT` and the port it waits on%[5]s.", p.site, p.first, p.webDir, p.port, p.startScript())
+}
+
+// startScript is the clause naming the script the browser process starts, where the
+// project is known and the first site's process names its own.
+func (p *siteProcesses) startScript() string {
+	if p.project == "" || !p.namesScript {
+		return ""
+	}
+
+	return fmt.Sprintf(", and `start:%s`", p.project)
 }
 
 // markFirstSiteAddress says in the environment template whose address its APP_PUBLIC_URL
@@ -1984,13 +2607,21 @@ func (Site) markFirstSiteAddress(a *app.App, first *app.Site, webPort int, ch *C
 
 		return
 	}
-	text := string(data)
-	loc := envPublicURLRE.FindStringIndex(text)
-	if loc == nil || strings.Contains("\n"+text, "\n# The "+first.Name+" site's dev server;") {
+	env := lines.ReadEnv(string(data))
+	at, marked := -1, false
+	for _, l := range env.Lines() {
+		switch {
+		case l.Kind == lines.Assigned && l.Exported && l.Name == publicURLVariable && at < 0:
+			at = l.Index
+		case l.Kind == lines.Comment && strings.HasPrefix(strings.TrimLeft(l.Text, " \t"), "# The "+first.Name+" site's dev server;"):
+			marked = true
+		}
+	}
+	if at < 0 || marked {
 		return
 	}
-	comment := fmt.Sprintf("# The %s site's dev server; the Procfile hands each other site its own.\n", first.Name)
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text[:loc[0]]+comment+text[loc[0]:]), mode); err != nil {
+	env.InsertBefore(at, fmt.Sprintf("# The %s site's dev server; the Procfile hands each other site its own.\n", first.Name))
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		ch.skipf("%s: not written (%v)", a.EnvTemplate, err)
 
 		return
@@ -2000,15 +2631,15 @@ func (Site) markFirstSiteAddress(a *app.App, first *app.Site, webPort int, ch *C
 
 // firstSiteProcesses finds the first site's serve and browser process lines, its port,
 // and the next port no process uses.
-func firstSiteProcesses(lines []string, from, webDir string) (serve, web string, firstPort, next int) {
+func firstSiteProcesses(processLines []string, from, webDir string) (serve, web string, firstPort, next int) {
 	used := map[int]bool{}
-	for _, l := range lines {
+	for _, l := range processLines {
 		if m := portOnLineRE.FindStringSubmatch(l); m != nil {
 			p, _ := strconv.Atoi(m[1])
 			used[p] = true
 		}
 	}
-	for _, l := range lines {
+	for _, l := range processLines {
 		if strings.HasPrefix(strings.TrimSpace(l), "#") {
 			continue
 		}
@@ -2119,61 +2750,22 @@ const runnerProgram = `// Package main is %s's generate program: it runs the res
 // flag) never prints; impulse audit runs every program that way.
 package main
 
-import (
-	"context"
-	"flag"
-	"fmt"
-	"log"
-	"os"
-
-	"github.com/go-playground/errors/v5"
-)
+import "github.com/impulseframework/impulse/generation"
 
 func main() {
-	audit := flag.Bool("audit", false, "print the audit pass's findings after the warnings")
-	flag.Parse()
-
-	if err := run(context.Background(), *audit); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func run(ctx context.Context, audit bool) error {
-	generator, err := newGenerator(ctx)
-	if err != nil {
-		return err
-	}
-	defer generator.Close()
-
-	if err := generator.Generate(); err != nil {
-		return errors.Wrap(err, "generation.Generator.Generate()")
-	}
-
-	for _, warning := range generator.Warnings() {
-		fmt.Fprintf(os.Stderr, "Warning: %%s\n", warning)
-	}
-	if audit {
-		for _, finding := range generator.Audit() {
-			fmt.Fprintf(os.Stderr, "Audit: %%s\n", finding)
-		}
-	}
-
-	return nil
+	generation.Main(newGenerator)
 }
 `
 
 // warningsTest pins the schema warnings a program raises, none to start, in the
-// skeletons' shape; %[1]s is the application's module path (the test takes the module's
-// generation lock, cmd/generate/internal/regen, before it regenerates).
+// skeletons' shape: the library's test of them (generationtest.Warnings), which takes
+// the module's generation lock before it regenerates.
 const warningsTest = `package main
 
 import (
-	"reflect"
 	"testing"
 
-	"github.com/impulseframework/impulse/generation"
-
-	"%[1]s/cmd/generate/internal/regen"
+	"github.com/impulseframework/impulse/generation/generationtest"
 )
 
 // TestSchemaWarnings pins the schema warnings the generator raises over this
@@ -2190,42 +2782,13 @@ import (
 // generated guards its changes (generation.SubjectPathWarning). And one is about what a
 // virtual resource's changes are published from: a @changedBy declaration that differs
 // from the tables its query reads (generation.ChangedByWarning). This test makes the
-// accepted set explicit, so a new one fails CI until it is either fixed as its line
-// says (add the index it names, carry the tenant key on the row, declare the table) or
-// accepted by adding its typed value to want, which records the acceptance in code.
-// Runs the generator in-process, so it regenerates the tree like go generate does.
-// Requires the Spanner emulator (podman/docker), like the rest of this module's tests.
+// accepted set explicit, so a new one fails CI until it is either fixed as its line says
+// (add the index it names, carry the tenant key on the row, declare the table) or
+// accepted by listing its typed value in the last argument, which records the acceptance
+// in code. Runs the generator in-process, so it regenerates the tree like go generate
+// does. Requires the Spanner emulator (podman/docker), like the rest of this module's
+// tests.
 func TestSchemaWarnings(t *testing.T) {
-	if testing.Short() {
-		t.Skip("generation requires the Spanner emulator")
-	}
-	// The generator rewrites the tree, as cmd/generate's test does from another test
-	// process: one generation at a time.
-	regen.Exclusive(t)
-
-	generator, err := newGenerator(t.Context())
-	if err != nil {
-		t.Fatalf("newGenerator() error = %%v", err)
-	}
-	defer generator.Close()
-
-	if err := generator.Generate(); err != nil {
-		t.Fatalf("Generate() error = %%v", err)
-	}
-
-	var want []generation.Warning
-	got := generator.Warnings()
-	if len(want) == 0 && len(got) == 0 {
-		return
-	}
-	if !reflect.DeepEqual(want, got) {
-		t.Errorf("Warnings() = %%d, want %%d:", len(got), len(want))
-		for _, w := range got {
-			// The line, and the value to pin it with: the typed value carries fields the
-			// line leaves out.
-			t.Logf("got:  %%s\n      %%#v", w, w)
-		}
-		t.Logf("want: %%v", want)
-	}
+	generationtest.Warnings(t, newGenerator, nil)
 }
 `

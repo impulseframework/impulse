@@ -13,7 +13,7 @@ func newRemove() *cobra.Command {
 		Short: "Remove an option from the application: files deleted and generator edits, then a handoff for the unwiring",
 		Long: `remove takes an option out the way add puts one in: the deterministic half is made (the
 option's files deleted, the generator program and the registrations edited, go generate
-run), staged, and checked, and what still names the option in the hand-written code is
+run), committed, and checked, and what still names the option in the hand-written code is
 handed to an agent with a brief at ` + handoff.File + `, the rendered reference showing
 what the option's wiring looks like so it is recognizable on the way out.`,
 	}

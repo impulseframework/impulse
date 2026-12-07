@@ -36,6 +36,7 @@ Every package below lives at the module root unless its path says otherwise.
 | `app` | Discovers the shape of an Impulse application from its code, for the tool and for bedrock. |
 | `ci` | Renders an application's CI workflows from its code, and owns them. |
 | `deployhook` | The contract between an application's hooks program and the deploy pipeline. |
+| `deployment` | An application's migrate command and the database steps of a release: the schema migrations, the role check, each auth's first administrator's invitation and the feature flags, run over the `Command` literal the application declares in its deploy package. |
 | `cmd/impulse` | The command-line tool, `impulse`; see [cmd/impulse/README.md](cmd/impulse/README.md). |
 | `lodestar/` | A nested module: the demonstration application (below). |
 | `web/` | The bun and Angular workspace that builds the three browser packages (below). |

@@ -239,7 +239,7 @@ generated router test proves the route sits behind the token check.
   it. Every grant in either file is proven live by `test/integration/grants_test.go`, which
   opens each auth the way the deployment does and asks its engine about each
   unconditional grant; a conditional grant is proven by a test case that names it through
-  `provesGrant`, and `impulse check` fails on one no case names.
+  `accesstest.ProvesGrant`, and `impulse check` fails on one no case names.
 - `pkg/identity` holds each auth's management of its people, written by the generator
   (`GenerateIdentity`) as code of this application; the generator owns the tree whole.
   Each auth has two sides. The whole application's: the lists (`StaffSessionUsers`,
@@ -320,9 +320,6 @@ generated router test proves the route sits behind the token check.
   stored value needs it (see "Secret fields").
 - `test/authz` is the generated authorization matrix over the generated test router;
   `test/integration` drives the served stack (real router, session, engine) end to end.
-  How a tenant comes to exist is held in both: `test/integration/invited_tenant_test.go`
-  plays the invitation that makes a tenant from the sending to the first sign-in, and
-  `test/authz/invited_tenant_test.go` holds the sending to the Create grant on the record.
 - `web/` is the Angular workspace, one project per browser application (`console`,
   `portal`); each has its own generated client (`GenerateTypescript` per outlet).
   `web/go.mod` exists only to keep Go tooling out of `node_modules`.

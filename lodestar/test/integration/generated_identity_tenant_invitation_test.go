@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 )
@@ -35,9 +36,9 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 	s := newServed(ctx, t)
 
 	// The Execute grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "InviteCrewSectorUser", "new.role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "WithdrawCrewSectorInvitation", "pending = true AND role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RequireCrewSectorPasswordChange", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "InviteCrewSectorUser", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "WithdrawCrewSectorInvitation", "pending = true AND role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RequireCrewSectorPasswordChange", "managedHere = true")
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -48,7 +49,7 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 	cadet.signIn(ctx, "cadet")
 
 	post := func(b *browser, sector, method, body string) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(sector, method), []byte(body))
+		return b.Do(ctx, http.MethodPost, sectorPath(sector, method), []byte(body))
 	}
 	consumed := func(id string) bool {
 		return readColumn[spanner.NullTime](ctx, t, s.db, "CrewSessionMailLinks", spanner.Key{id}, "ConsumedAt").Valid
@@ -97,7 +98,7 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 
 	// The sector's list holds it, standing, and its row answers that the Marshal may
 	// withdraw it.
-	status, body = marshal.do(ctx, http.MethodGet, sectorPath(anvil, sectorInvitationsPath+"/"+answer.ID+"?capabilities=Execute"), nil)
+	status, body = marshal.Do(ctx, http.MethodGet, sectorPath(anvil, sectorInvitationsPath+"/"+answer.ID+"?capabilities=Execute"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	listed := decodeRow(t, body)
 	if cell[string](t, listed, "email") != email || !cell[bool](t, listed, "pending") {
@@ -110,16 +111,16 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 
 	// Whoever follows the link and signs up holds the role in Anvil, and nowhere else.
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation: status %d: %s", status, body)
 	}
-	stranger.secondFactor(ctx, username)
+	stranger.SecondFactor(ctx, username, false)
 	if got, want := crewHolds(t, s.db, username), []string{"domain/" + anvil + " Cadet"}; !slices.Equal(got, want) {
 		t.Errorf("the invited person holds %v, want %v", got, want)
 	}
@@ -175,7 +176,7 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 	amongOthers := inviteCrew(ctx, t, hq, `{"email":"deputy@example.com","roles":["Cadet","SectorMarshal"],"domain":"`+anvil+`"}`)
 	asPilot := inviteCrew(ctx, t, hq, `{"email":"wingmate@example.com","roles":["Pilot","Cadet"],"domain":"`+anvil+`"}`)
 	withdrawable := func(id string) bool {
-		status, body := marshal.do(ctx, http.MethodGet, sectorPath(anvil, sectorInvitationsPath+"/"+id+"?capabilities=Execute"), nil)
+		status, body := marshal.Do(ctx, http.MethodGet, sectorPath(anvil, sectorInvitationsPath+"/"+id+"?capabilities=Execute"), nil)
 		assertStatus(t, status, http.StatusOK, body)
 		caps, _ := decodeRow(t, body)["zzCapabilities"].(map[string]any)
 		methods, _ := caps["Execute"].([]any)
@@ -201,7 +202,7 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 	if !consumed(asPilot.ID) {
 		t.Error("the invitation in two roles the Marshal gives still stands")
 	}
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+asMarshal.ID+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+asMarshal.ID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	if !consumed(asMarshal.ID) {
 		t.Error("the invitation in the Marshal's role still stands after Headquarters withdrew it")
@@ -217,13 +218,13 @@ func TestGeneratedIdentitySectorInvitationsAndPassword(t *testing.T) {
 	if got := readColumn[bool](ctx, t, s.db, "CrewSessionUsers", spanner.Key{recruitID}, "PasswordChangeRequired"); !got {
 		t.Error("the recruit is not marked to change the password")
 	}
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusForbidden || !strings.Contains(string(body), string(sessioninfo.RefusedPasswordChangeRequired)) {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusForbidden || !strings.Contains(string(body), string(sessioninfo.RefusedPasswordChangeRequired)) {
 		t.Errorf("the recruit's next request once a new password is required: status %d, want 403 naming %s: %s", status, sessioninfo.RefusedPasswordChangeRequired, body)
 	}
 
 	// Once the recruit holds a role at Bastion too, Anvil no longer manages the account:
 	// the Marshal requires nothing of it.
-	if status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+recruitID+`","role":"Pilot","domain":"`+bastion+`"}`)); status != http.StatusNoContent {
+	if status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", []byte(`{"userId":"`+recruitID+`","role":"Pilot","domain":"`+bastion+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("seating the recruit at Bastion: status %d: %s", status, body)
 	}
 	if status, body := post(marshal, anvil, "require-crew-sector-password-change", `{"userId":"`+recruitID+`"}`); status != http.StatusForbidden {

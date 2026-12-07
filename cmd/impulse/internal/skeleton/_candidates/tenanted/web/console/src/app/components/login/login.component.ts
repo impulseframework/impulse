@@ -2,7 +2,6 @@ import { Component, inject } from '@angular/core';
 import { MatCardModule } from '@angular/material/card';
 import { Router } from '@angular/router';
 import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';
-import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';
 
 /**
@@ -16,6 +15,11 @@ import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release'
  * shows the sentence the library holds for the code, nothing for a code it does not know,
  * and the confirmation form for a step that waits. The page keeps what is its own: the
  * branding, the development notes, and where a sign-in lands.
+ *
+ * The page ends no session: the component's first request, the methods list, primes the
+ * XSRF cookie the sign-in's post needs, and a session the browser arrives with is the
+ * component's to offer Continue or Sign out, or to accept a mailed link with. Signing out
+ * is the sign-out route's.
  */
 @Component({
   selector: 'app-login',
@@ -25,21 +29,9 @@ import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release'
 })
 export class LoginComponent {
   private router = inject(Router);
-  private idle = inject(IdleService);
 
-  /**
-   * The page ends no session: the component's first request, the methods list, primes the
-   * XSRF cookie the sign-in's post needs, and a session the browser arrives with is the
-   * component's to offer Continue or Sign out, or to accept a mailed link with. Signing out
-   * is the sign-out route's.
-   */
-  constructor() {
-    this.idle.stop();
-  }
-
-  /** Signed in and the session checked: the idle watch starts and the browser moves to the page the guard turned away from, else the home the page hands the sign-in component. */
+  /** Signed in and the session checked: the browser moves to the page the guard turned away from, else the home the page hands the sign-in component. */
   go(page: string): void {
-    this.idle.start();
     void this.router.navigateByUrl(page);
   }
 }

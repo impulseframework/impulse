@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -105,7 +104,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if got := warden.unavailable(ctx); len(got) != 0 {
 		t.Errorf("the sectors the warden's chart lists as not available = %v, want none", got)
 	}
-	if status, body := warden.do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodGet, sectorPath(bastion, "wings"), nil); status != http.StatusOK {
 		t.Errorf("GET Bastion's wings as the warden, signed in through its directory: status %d, want 200: %s", status, body)
 	}
 	byPassword := map[string]string{bastion: "Bastion admits only people who sign in through its own directory. You signed in with a password."}
@@ -135,7 +134,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 		}
 	}
 	slices.Sort(saying)
-	listStatus, listBody := warden.do(ctx, http.MethodGet, sectorPath(bastion, sectorPeoplePath+"?filter=outsideDirectory:eq:true&limit=200"), nil)
+	listStatus, listBody := warden.Do(ctx, http.MethodGet, sectorPath(bastion, sectorPeoplePath+"?filter=outsideDirectory:eq:true&limit=200"), nil)
 	assertStatus(t, listStatus, http.StatusOK, listBody)
 	var filtered []string
 	for _, row := range decodeRows(t, listBody) {
@@ -186,12 +185,12 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	// read under the grant of either.
 	method := map[bool]string{true: "make-sector-directory-only", false: "end-sector-directory-only"}
 	turn := func(b *browser, sector string, on bool) (int, []byte) {
-		return b.do(ctx, http.MethodPost, sectorPath(sector, method[on]), []byte(`{}`))
+		return b.Do(ctx, http.MethodPost, sectorPath(sector, method[on]), []byte(`{}`))
 	}
 	// state reads the switch as it stands. What the read says turning it on takes of
 	// the reader (its conditions) is left out here, and held where it is asked below.
 	state := func(b *browser, sector string) (int, string) {
-		status, body := b.do(ctx, http.MethodGet, sectorPath(sector, "sign-in-settings"), nil)
+		status, body := b.Do(ctx, http.MethodGet, sectorPath(sector, "sign-in-settings"), nil)
 		var read struct {
 			DirectoryOnly *bool `json:"directoryOnly"`
 		}
@@ -236,7 +235,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	// administrator.
 	riggerID := crewUserID(ctx, t, governor, "rigger").String()
 	asMarshal := jsonBody(t, map[string]any{"userId": riggerID, "role": "SectorMarshal", "everyDomain": true})
-	if status, body := governor.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", asMarshal); status != http.StatusOK && status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", asMarshal); status != http.StatusOK && status != http.StatusNoContent {
 		t.Fatalf("giving the rigger the marshal's role in every sector as the governor: status %d: %s", status, body)
 	}
 	if got, want := rigger.domains(ctx), []string{anvil, cinder}; !slices.Equal(got, want) {
@@ -250,7 +249,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 		"turning it on":        func() (int, []byte) { return turn(rigger, bastion, true) },
 		"asking for a warning": func() (int, []byte) { return warns(rigger, bastion) },
 		"reading the switch": func() (int, []byte) {
-			return rigger.do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil)
+			return rigger.Do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil)
 		},
 	} {
 		if status, body := call(); status != http.StatusNotFound || strings.Contains(string(body), "Persona") {
@@ -261,7 +260,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 		t.Fatalf("Bastion's switch after the calls of a marshal it keeps out: status %d %s, want 200 %s: nothing was written", status, got, on)
 	}
 	takeBack := jsonBody(t, map[string]any{"userId": riggerID, "role": "SectorMarshal", "everyDomain": true})
-	if status, body := governor.do(ctx, http.MethodPost, consoleAPI+"/remove-crew-role", takeBack); status != http.StatusOK && status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, consoleAPI+"/remove-crew-role", takeBack); status != http.StatusOK && status != http.StatusNoContent {
 		t.Fatalf("taking the marshal's role in every sector back from the rigger: status %d: %s", status, body)
 	}
 
@@ -304,14 +303,14 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	// where the invitation that makes it says so, and that invitation is accepted through
 	// the directory the sector will be only of (TestInvitedSector).
 	patchRecord := jsonBody(t, []map[string]any{{"op": "patch", "path": "/sectors/" + bastion, "value": map[string]any{"directoryOnly": true}}})
-	if status, body := governor.do(ctx, http.MethodPatch, consoleAPI+"/resources", patchRecord); status != http.StatusBadRequest {
+	if status, body := governor.Do(ctx, http.MethodPatch, consoleAPI+"/resources", patchRecord); status != http.StatusBadRequest {
 		t.Errorf("patching the Sectors record's directoryOnly as the governor: status %d, want 400, the record does not take the flag: %s", status, body)
 	}
 	chartClosed := jsonBody(t, []map[string]any{{"op": "add", "path": "/sectors", "value": map[string]any{"name": "Flint", "region": "Near frontier", "established": "2226-11-02", "directoryOnly": true}}})
-	if status, body := governor.do(ctx, http.MethodPatch, consoleAPI+"/resources", chartClosed); status != http.StatusBadRequest || !strings.Contains(string(body), "a sector is not created directly") {
+	if status, body := governor.Do(ctx, http.MethodPatch, consoleAPI+"/resources", chartClosed); status != http.StatusBadRequest || !strings.Contains(string(body), "a sector is not created directly") {
 		t.Errorf("charting a sector that is directory only from the start: status %d, want 400 saying how a sector is made: %s", status, body)
 	}
-	if status, body := governor.do(ctx, http.MethodGet, consoleAPI+"/sectors", nil); status != http.StatusOK || strings.Contains(string(body), "Flint") {
+	if status, body := governor.Do(ctx, http.MethodGet, consoleAPI+"/sectors", nil); status != http.StatusOK || strings.Contains(string(body), "Flint") {
 		t.Errorf("the sectors after the refused chart: status %d, want 200 and no Flint: %s", status, body)
 	}
 	if status, got := state(warden, bastion); status != http.StatusOK || got != off {
@@ -372,7 +371,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if status, body := warns(rookie, bastion); status != http.StatusForbidden || saysTheRule(body) {
 		t.Errorf("asking what directory only would do as the rookie: status %d, want 403 that says nothing of the rule: %s", status, body)
 	}
-	if status, body := rookie.do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusForbidden || saysTheRule(body) {
+	if status, body := rookie.Do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusForbidden || saysTheRule(body) {
 		t.Errorf("reading Bastion's switch as the rookie: status %d, want 403 that says nothing of the switch: %s", status, body)
 	}
 	for name, call := range map[string]func() (int, []byte){
@@ -426,7 +425,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 			ToDo     string `json:"toDo"`
 		} `json:"conditions"`
 	}
-	if status, body := warden.do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusOK || json.Unmarshal(body, &asked) != nil {
+	if status, body := warden.Do(ctx, http.MethodGet, sectorPath(bastion, "sign-in-settings"), nil); status != http.StatusOK || json.Unmarshal(body, &asked) != nil {
 		t.Fatalf("reading Bastion's switch as the warden: status %d: %s", status, body)
 	}
 	if len(asked.Conditions) != 2 {
@@ -450,31 +449,31 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 		return jsonBody(t, map[string]string{"code": code, "password": personaPassword})
 	}
 	firstPassword := consoleAPI + "/user/first-password"
-	if status, body := rigger.do(ctx, http.MethodPost, firstPassword+"/code", nil); status != http.StatusConflict || !strings.Contains(string(body), "Your account already has a password. To change it, enter the one you have and the new one") {
+	if status, body := rigger.Do(ctx, http.MethodPost, firstPassword+"/code", nil); status != http.StatusConflict || !strings.Contains(string(body), "Your account already has a password. To change it, enter the one you have and the new one") {
 		t.Errorf("asking for the code of a first password as the rigger, who has a password: status %d, want 409 saying the account has one: %s", status, body)
 	}
 	// The warden's account is told it has no confirmed address, when he asks for the
 	// code and when he posts a password, and what to do about it: he adds his address
 	// and confirms it from the link mailed to it. The code goes there.
 	noAddress := "Your account has no confirmed email address"
-	if status, body := warden.do(ctx, http.MethodPost, firstPassword+"/code", nil); status != http.StatusConflict || !strings.Contains(string(body), noAddress) {
+	if status, body := warden.Do(ctx, http.MethodPost, firstPassword+"/code", nil); status != http.StatusConflict || !strings.Contains(string(body), noAddress) {
 		t.Errorf("asking for the code of a first password before the warden has a confirmed address: status %d, want 409 saying the account has no confirmed address: %s", status, body)
 	}
-	if status, body := warden.do(ctx, http.MethodPost, firstPassword, chosen("000000")); status != http.StatusConflict || !strings.Contains(string(body), noAddress) {
+	if status, body := warden.Do(ctx, http.MethodPost, firstPassword, chosen("000000")); status != http.StatusConflict || !strings.Contains(string(body), noAddress) {
 		t.Errorf("choosing a first password before the warden has a confirmed address: status %d, want 409 saying the account has no confirmed address: %s", status, body)
 	}
 	const wardensAddress = "warden@fleet.example"
-	if status, body := warden.do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": wardensAddress})); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": wardensAddress})); status != http.StatusOK {
 		t.Fatalf("adding the warden's address: status %d: %s", status, body)
 	}
 	_, token := lastMailTo(t, s, wardensAddress, "verify")
-	if status, body := warden.do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("confirming the warden's address from the mailed link: status %d: %s", status, body)
 	}
 	// His address is confirmed and no code has been asked for: a password posted now is
 	// refused, saying to ask for a code, and so is one posted with a code that is not
 	// the one mailed.
-	if status, body := warden.do(ctx, http.MethodPost, firstPassword, chosen("000000")); status != http.StatusConflict || !strings.Contains(string(body), "That code has expired or was already used. Ask for a new one") {
+	if status, body := warden.Do(ctx, http.MethodPost, firstPassword, chosen("000000")); status != http.StatusConflict || !strings.Contains(string(body), "That code has expired or was already used. Ask for a new one") {
 		t.Errorf("choosing a first password before any code was mailed: status %d, want 409 saying to ask for a code: %s", status, body)
 	}
 	code := firstPasswordCode(ctx, t, warden)
@@ -482,7 +481,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if code == wrong {
 		wrong = "111111"
 	}
-	if status, body := warden.do(ctx, http.MethodPost, firstPassword, chosen(wrong)); status != http.StatusBadRequest || !strings.Contains(string(body), "That is not the code we sent. Check it and try again") {
+	if status, body := warden.Do(ctx, http.MethodPost, firstPassword, chosen(wrong)); status != http.StatusBadRequest || !strings.Contains(string(body), "That is not the code we sent. Check it and try again") {
 		t.Errorf("choosing a first password with a code that was not the one mailed: status %d, want 400 saying so: %s", status, body)
 	}
 	for name, call := range map[string]func() (int, []byte){
@@ -493,7 +492,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 			t.Errorf("%s of turning Bastion's directory only on after the refused first passwords: status %d, want 409 saying %q, no password was set: %s", name, status, noPassword, body)
 		}
 	}
-	if status, body := warden.do(ctx, http.MethodPost, firstPassword, chosen(code)); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, firstPassword, chosen(code)); status != http.StatusOK {
 		t.Fatalf("choosing a first password with the code that was mailed: status %d: %s", status, body)
 	}
 	if sess := warden.session(ctx); sess["authenticated"] != true || sess["username"] != "warden" {
@@ -502,7 +501,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if got := sessionDirectory(t, warden.session(ctx)); got == nil || got.Connection != crew.PersonaRegistration {
 		t.Errorf("the warden's session after he chose a password reports the directory %+v, want the persona provider still: the session is the one his directory opened", got)
 	}
-	if status, body := warden.do(ctx, http.MethodPost, firstPassword+"/code", nil); status != http.StatusConflict || !strings.Contains(string(body), "Your account already has a password") {
+	if status, body := warden.Do(ctx, http.MethodPost, firstPassword+"/code", nil); status != http.StatusConflict || !strings.Contains(string(body), "Your account already has a password") {
 		t.Errorf("asking for the code of a first password once the warden has a password: status %d, want 409 saying the account has one: %s", status, body)
 	}
 
@@ -513,7 +512,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	// admits its directory alone among them.
 	const wardensNext = "a lantern over the yard"
 	change := jsonBody(t, map[string]string{"oldPassword": personaPassword, "newPassword": wardensNext})
-	if status, body := warden.do(ctx, http.MethodPost, consoleAPI+"/user/password/change", change); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, consoleAPI+"/user/password/change", change); status != http.StatusOK {
 		t.Fatalf("the warden changing his password: status %d: %s", status, body)
 	}
 	if sess := warden.session(ctx); sess["authenticated"] != true || sess["username"] != "warden" {
@@ -525,10 +524,10 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 
 	// The method that the old body named is gone, and neither method takes a body that
 	// says which way: each turns the switch one way. A dry run writes nothing.
-	if status, body := warden.do(ctx, http.MethodPost, sectorPath(bastion, "set-sector-directory-only"), []byte(`{"directoryOnly":true}`)); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+	if status, body := warden.Do(ctx, http.MethodPost, sectorPath(bastion, "set-sector-directory-only"), []byte(`{"directoryOnly":true}`)); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 		t.Errorf("calling the method that took a body saying which way: status %d, want it gone: %s", status, body)
 	}
-	if status, body := warden.do(ctx, http.MethodPost, sectorPath(bastion, method[true]), []byte(`{"directoryOnly":false}`)); status != http.StatusBadRequest {
+	if status, body := warden.Do(ctx, http.MethodPost, sectorPath(bastion, method[true]), []byte(`{"directoryOnly":false}`)); status != http.StatusBadRequest {
 		t.Errorf("calling the method that turns the switch on with a body that says off: status %d, want 400: the method takes no such field: %s", status, body)
 	}
 	dry := warden.doWith(ctx, http.MethodPost, sectorPath(bastion, method[true]), []byte(`{}`), map[string]string{"X-Dry-Run": "true"})
@@ -664,7 +663,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	ownMarshals := []string{crewUserID(ctx, t, governor, "warden").String(), crewUserID(ctx, t, governor, "marshal").String()}
 	for _, user := range ownMarshals {
 		atBastion := jsonBody(t, map[string]any{"userId": user, "role": "SectorMarshal", "domain": bastion})
-		if status, body := governor.do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", atBastion); status != http.StatusOK && status != http.StatusNoContent {
+		if status, body := governor.Do(ctx, http.MethodPost, consoleAPI+"/assign-crew-role", atBastion); status != http.StatusOK && status != http.StatusNoContent {
 			t.Fatalf("giving %s the marshal's role at Bastion as the governor: status %d: %s", user, status, body)
 		}
 	}
@@ -679,13 +678,13 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 		Says:  "1 invitation that has not been accepted gives a role that administers this sector. Whoever accepts it can choose a password and enter without the directory. Withdraw it first if it should not stand.",
 		Names: []string{"successor@example.com"},
 	}})
-	if status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+successor.ID+`"}`)); status != http.StatusNoContent {
+	if status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/withdraw-crew-invitation", []byte(`{"invitationId":"`+successor.ID+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the invitation in the marshal's role as Headquarters: status %d: %s", status, body)
 	}
 	reads("once the invitation in the marshal's role is withdrawn", []warningNote{marshals})
 	for _, user := range ownMarshals {
 		atBastion := jsonBody(t, map[string]any{"userId": user, "role": "SectorMarshal", "domain": bastion})
-		if status, body := governor.do(ctx, http.MethodPost, consoleAPI+"/remove-crew-role", atBastion); status != http.StatusOK && status != http.StatusNoContent {
+		if status, body := governor.Do(ctx, http.MethodPost, consoleAPI+"/remove-crew-role", atBastion); status != http.StatusOK && status != http.StatusNoContent {
 			t.Fatalf("taking the marshal's role at Bastion back from %s as the governor: status %d: %s", user, status, body)
 		}
 	}
@@ -699,7 +698,7 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 	if status, got := state(warden, bastion); status != http.StatusOK || got != on {
 		t.Errorf("Bastion's switch once it is turned on: status %d %s, want 200 %s", status, got, on)
 	}
-	if status, body := governor.do(ctx, http.MethodGet, consoleAPI+"/sectors/"+bastion, nil); status != http.StatusOK || !strings.Contains(string(body), `"directoryOnly":true`) {
+	if status, body := governor.Do(ctx, http.MethodGet, consoleAPI+"/sectors/"+bastion, nil); status != http.StatusOK || !strings.Contains(string(body), `"directoryOnly":true`) {
 		t.Errorf("the Sectors record of Bastion once it is turned on: status %d, want 200 showing the flag: %s", status, body)
 	}
 	if got, want := rigger.domains(ctx), []string{anvil}; !slices.Equal(got, want) {
@@ -760,16 +759,14 @@ func cannotEnter(ctx context.Context, t *testing.T, b *browser) map[string]strin
 
 // firstPasswordCode asks, as the browser's user, for the code a person chooses their
 // first password with, and reads it from the message the auth mailed to their confirmed
-// address. One request at a time asks for a code on the stack, so the message read is
-// this one's.
+// address. The test's stack is its own and nothing else on it asks for a code meanwhile,
+// so the message read is this one's.
 func firstPasswordCode(ctx context.Context, t *testing.T, b *browser) string {
 	t.Helper()
 
 	s := b.served
-	s.codeMu.Lock()
-	defer s.codeMu.Unlock()
 	before := len(s.mail.Messages())
-	if status, body := b.do(ctx, http.MethodPost, b.prefix+"/user/first-password/code", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, b.prefix+"/user/first-password/code", nil); status != http.StatusOK {
 		t.Fatalf("asking for the code of a first password: status %d: %s", status, body)
 	}
 	for _, m := range s.mail.Messages()[before:] {
@@ -792,15 +789,10 @@ func firstPasswordCode(ctx context.Context, t *testing.T, b *browser) string {
 func (b *browser) signInAsPersona(ctx context.Context, login string) {
 	b.t.Helper()
 
-	if status, body := b.do(ctx, http.MethodGet, b.prefix+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user/session", nil); status != http.StatusOK {
 		b.t.Fatalf("GET session before %s's login: status %d: %s", login, status, body)
 	}
-	simulatedLogin.Lock()
-	defer simulatedLogin.Unlock()
-	if err := os.Setenv("APP_PERSONA_USERNAME", login); err != nil {
-		b.t.Fatal(err)
-	}
-	if status, location := b.loginThrough(ctx, "/user/"+crew.PersonaRegistration+"/login", consolePage); status != http.StatusFound || location != consolePage {
+	if status, location := b.DirectoryRoundTrip(ctx, crew.PersonaRegistration, login, consolePage); status != http.StatusFound || location != consolePage {
 		b.t.Fatalf("%s's persona login: status %d to %q, want %d to %q", login, status, location, http.StatusFound, consolePage)
 	}
 	if sess := b.session(ctx); sess["authenticated"] != true || sess["username"] != login {

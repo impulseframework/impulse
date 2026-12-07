@@ -3,13 +3,13 @@ package transition
 import (
 	"context"
 	"fmt"
-	"go/format"
 	"net/url"
 	"os"
 	"path"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ettle/strcase"
@@ -19,6 +19,8 @@ import (
 	"github.com/impulseframework/impulse/cast"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -266,24 +268,14 @@ func (d *DirectoryStart) Apply(ctx context.Context, a *app.App, exec check.Exece
 	return ch, nil
 }
 
-// spec is the first auth as impulse new renders it, with the step's methods and what
-// the package comment says of its people in the password's place.
+// spec is the first auth as impulse new renders it, with the step's methods in the
+// password's place. The package comment says who the auth's people are and not how they
+// sign in, so it is the first auth's as it is.
 func (d *DirectoryStart) spec(a *app.App, pkg *app.AuthPackage) *authpkg.Spec {
 	spec := authpkg.FirstAuth(modulePath(a), d.Auth)
 	spec.AuthDir = path.Dir(pkg.Dir)
 	spec.Application = applicationName(a, &authSource{Name: d.Auth, Dir: pkg.Dir})
 	spec.Methods = d.methods()
-	var ways []string
-	for i := range spec.Methods {
-		m := &spec.Methods[i]
-		if m.Persona() {
-			// The persona method is the test environments', and no way the auth's
-			// people sign in.
-			continue
-		}
-		ways = append(ways, signInHow(m))
-	}
-	spec.Doc = "the people who sign in to the console " + strings.Join(ways, " or ")
 
 	return &spec
 }
@@ -320,7 +312,11 @@ func (d *DirectoryStart) writePackage(a *app.App, pkg *app.AuthPackage, auth *ap
 		m := &spec.Methods[i]
 		described = append(described, fmt.Sprintf("%s (%s, %s, role membership the %s's)", m.Name, m.Kind, slotSentence(m), m.Authority))
 	}
-	ch.didf("%s: the %s auth written again with no password method, as %s starts: %s, each in its own file, registered in New (%s); %s removed", pkg.Dir, d.Auth, d.ShapeName, strings.Join(described, ", "), strings.Join(authpkg.FileNames(spec), ", "), strings.Join(removed, " and "))
+	registered := "registered in New"
+	if spec.IdentityDir != "" {
+		registered = "each registered through the Register method its file declares on Settings, which the generated opening calls"
+	}
+	ch.didf("%s: the %s auth written again with no password method, as %s starts: %s, each in its own file, %s (%s); %s removed", pkg.Dir, d.Auth, d.ShapeName, strings.Join(described, ", "), registered, strings.Join(authpkg.FileNames(spec), ", "), strings.Join(removed, " and "))
 	if !d.persona() {
 		return nil
 	}
@@ -346,15 +342,12 @@ func developmentCast(spec *authpkg.Spec) string {
 	return fmt.Sprintf("{\n  \"personas\": [\n    {\"login\": %q, \"name\": \"Development Administrator\", \"email\": \"%s@example.com\", \"roles\": [%s]}\n  ]\n}\n", DevelopmentPersona, DevelopmentPersona, strings.Join(quoted, ", "))
 }
 
-// passwordDeclarationRE matches the password method's declaration on an Auth option of
-// a generator program, with whatever it chains, and the comma that follows it.
-var passwordDeclarationRE = regexp.MustCompile(`generation\.PasswordMethod\(\)(?:\.\w+\([^()]*\))*,\s*`)
-
 // declare puts the methods' declarations in the password's place on every outlet bound
 // to the auth in the generator programs, so the generated router mounts their routes
 // and the auth's generated management serves nothing of a password.
 func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg.Spec, ch *Change) error {
 	var files []string
+	declaredIn := 0
 	declared := make([]string, 0, len(spec.Methods))
 	for i := range spec.Methods {
 		declared = append(declared, spec.Methods[i].Declaration())
@@ -376,33 +369,36 @@ func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg
 		if edited == 0 {
 			continue
 		}
-		out = passwordDeclarationRE.ReplaceAll(out, nil)
-		if out, err = format.Source(out); err != nil {
-			return errors.Wrapf(err, "format.Source(): %s without the password method's declaration", g.File)
+		var removed int
+		if out, removed, err = app.RemoveAuthMethod(g.File, out, pkg.Path, app.PasswordRegistration); err != nil {
+			return err
 		}
 		if err := os.WriteFile(a.Abs(g.File), out, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
+		declaredIn++
+		if removed == 0 {
+			ch.skipf("%s: generation.PasswordMethod() is still declared on the %s auth's outlet; take it out", g.File, d.Auth)
+
+			continue
+		}
 		files = append(files, g.File)
 	}
-	if len(files) == 0 {
+	if declaredIn == 0 {
 		ch.skipf("no outlet declares Auth(%q, ...), so the methods' routes are mounted nowhere; declare %s on the Auth option of the outlet that serves the %s auth, in the password method's place", pkg.Path, strings.Join(declared, ", "), d.Auth)
 
 		return nil
 	}
-	ch.didf("%s: the %s auth's outlets declare %s in the place of generation.PasswordMethod(), so the generated router mounts each method's login and callback and the methods route offers them", strings.Join(files, ", "), d.Auth, strings.Join(declared, ", "))
+	if len(files) > 0 {
+		ch.didf("%s: the %s auth's outlets declare %s in the place of generation.PasswordMethod(), so the generated router mounts each method's login and callback and the methods route offers them", strings.Join(files, ", "), d.Auth, strings.Join(declared, ", "))
+	}
 
 	return nil
 }
 
-// bootstrapPasswordRE matches what the base's bootstrap carries of a development
-// login's password: the field of its identities file, and the request's.
-var (
-	bootstrapFieldRE   = regexp.MustCompile("(?m)^\\s*Password\\s+string\\s+`json:\"password\"`\\n")
-	bootstrapRequestRE = regexp.MustCompile(`(?m)^\s*Password:\s*&user\.Password,\n`)
-	bootstrapSeedRE    = regexp.MustCompile(`(?m)^(\tif err := seedIdentities\(ctx, data\); err != nil \{\n\t\treturn errors\.Wrap\(err, "seedIdentities\(\)"\)\n\t\}\n)`)
-	usersPasswordRE    = regexp.MustCompile(`(?m)^\s*"password":\s*"[^"]*",?\n`)
-)
+// baseLoginsKey is the list of the identities file the base's bootstrap creates its
+// development logins from, with their passwords (deployment.Logins under "users").
+const baseLoginsKey = "users"
 
 // bootstrapUsers is the development identities file of the base, by its path, and
 // bootstrapMain the program that reads it.
@@ -432,26 +428,27 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 	if err != nil {
 		return err
 	}
-	text := string(data)
+	env := lines.ReadEnv(string(data))
 	switch {
 	case d.persona():
 		variable := "APP_" + strings.ToUpper(authpkg.PersonaRegistration) + "_USERNAME"
-		text = strings.TrimRight(text, "\n") + fmt.Sprintf("\n\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable)
+		env.Append(fmt.Sprintf("\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable))
 		ch.didf("%s: %s=%s, so a development run signs its administrator in as the cast's persona", a.EnvTemplate, variable, DevelopmentPersona)
 	case d.syncsRoles():
 		roles := strings.Join(append([]string{"SuperAdministrator"}, spec.FirstAdministratorRoles.Global...), ",")
-		if !strings.Contains(text, "export APP_ROLES=\n") {
+		at := assignedLine(env, "APP_ROLES", "")
+		if at < 0 {
 			ch.skipf("%s: no empty APP_ROLES to fill in; set APP_ROLES to the roles the simulated directory asserts for the development person (%s), since nothing in the application gives a role", a.EnvTemplate, roles)
 
 			break
 		}
-		text = strings.Replace(text, "export APP_ROLES=\n", "export APP_ROLES="+roles+"\n", 1)
+		env.Replace(at, "export APP_ROLES="+roles+"\n")
 		ch.didf("%s: APP_ROLES=%s, the roles the simulated directory asserts for the development person (APP_USERNAME): the directory gives every role, so no account is seeded and nothing in the application gives one", a.EnvTemplate, roles)
 	}
 	if d.syncsRoles() && d.Organization != "" {
-		text = d.nameOrganization(a, text, &spec.Methods[0], ch)
+		d.nameOrganization(a, env, &spec.Methods[0], ch)
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 
@@ -461,7 +458,7 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 // nameOrganization writes the one organization the author named as the development
 // value of the method's organization setting, in the placeholder's place: a Workspace's
 // domain, an Entra tenant's id, or another identity provider's issuer.
-func (d *DirectoryStart) nameOrganization(a *app.App, text string, m *authpkg.Method, ch *Change) string {
+func (d *DirectoryStart) nameOrganization(a *app.App, env *lines.Env, m *authpkg.Method, ch *Change) {
 	fields := m.Fields()
 	for i := range fields {
 		f := &fields[i]
@@ -469,17 +466,28 @@ func (d *DirectoryStart) nameOrganization(a *app.App, text string, m *authpkg.Me
 			continue
 		}
 		variable := m.Variable(d.Auth, f)
-		placeholder := "export " + variable + "=" + devValue(m, f, d.Auth) + "\n"
-		if !strings.Contains(text, placeholder) {
+		at := assignedLine(env, variable, devValue(m, f, d.Auth))
+		if at < 0 {
 			break
 		}
 		ch.didf("%s: %s=%s, the one organization whose directory gives the roles; a deployment names its own per environment", a.EnvTemplate, variable, d.Organization)
+		env.Replace(at, "export "+variable+"="+d.Organization+"\n")
 
-		return strings.Replace(text, placeholder, "export "+variable+"="+d.Organization+"\n", 1)
+		return
 	}
 	ch.skipf("%s: the %s method's organization setting was not found as the tool writes it, so %s is not named there; set it by hand", a.EnvTemplate, m.Name, d.Organization)
+}
 
-	return text
+// assignedLine is the index of the first line of the environment template that exports the
+// variable set to the value, -1 where no line does.
+func assignedLine(env *lines.Env, variable, value string) int {
+	for _, l := range env.Lines() {
+		if l.Kind == lines.Assigned && l.Exported && l.Name == variable && l.Value == value {
+			return l.Index
+		}
+	}
+
+	return -1
 }
 
 // emptyIdentities leaves the bootstrap's identities file with no account: the base's
@@ -491,7 +499,7 @@ func (d *DirectoryStart) emptyIdentities(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	if !usersPasswordRE.Match(data) {
+	if !seedsAPassword(data) {
 		ch.skipf("%s: no development login with a password as the base writes it; seed no account with a password, since the %s auth has no password method", bootstrapUsers, d.Auth)
 
 		return nil
@@ -504,8 +512,24 @@ func (d *DirectoryStart) emptyIdentities(a *app.App, ch *Change) error {
 	return nil
 }
 
-// editBootstrap takes the password out of the bootstrap program, and has it seed the
-// cast where the auth registers the persona method.
+// seedsAPassword reports whether the bootstrap's identities file seeds an account with a
+// password: an element of its users with a member password.
+func seedsAPassword(data []byte) bool {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return false
+	}
+	users := doc.At("users")
+	if users == nil || users.Kind != jsonedit.Array {
+		return false
+	}
+
+	return slices.ContainsFunc(users.Elems, func(u *jsonedit.Node) bool { return u.Member("password") != nil })
+}
+
+// editBootstrap takes the password out of the bootstrap's development logins, and has the
+// bootstrap seed the cast after the logins where the auth registers the persona method,
+// each an edit of the deployment.Bootstrap literal on the file's syntax tree.
 func (d *DirectoryStart) editBootstrap(a *app.App, ch *Change) error {
 	data, mode, err := readFile(a, bootstrapMain)
 	if err != nil {
@@ -513,31 +537,69 @@ func (d *DirectoryStart) editBootstrap(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	if !bootstrapFieldRE.Match(data) || !bootstrapRequestRE.Match(data) {
-		ch.skipf("%s: does not create its development logins as the base's does (a password field read from %s and handed to CreateSessionUser); give no development account a password%s", bootstrapMain, bootstrapUsers, d.seedCastByHand())
+	bootstrap, err := parseDeploymentLiteral(bootstrapMain, data, "Bootstrap")
+	if err != nil {
+		ch.skipf("%s: not read (%v); give no development account a password%s", bootstrapMain, errors.Cause(err), d.seedCastByHand())
 
 		return nil
 	}
-	out := bootstrapRequestRE.ReplaceAll(bootstrapFieldRE.ReplaceAll(data, nil), nil)
-	did := fmt.Sprintf("%s: a development login carries no password (the identities file's field and the request's are gone), so an account the file names is made with its username alone and signs in through a method of the auth", bootstrapMain)
+	out := data
+	var did []string
+	logins := bootstrap.listElement("Logins", "Key", strconv.Quote(baseLoginsKey))
+	if logins == nil || keyOf(logins, "Passwords") == nil {
+		ch.skipf("%s: does not create its development logins as the base's does (the Logins under %q of its deployment.Bootstrap, with Passwords); give no development account a password", bootstrapMain, baseLoginsKey)
+	} else {
+		if out, err = bootstrap.withoutKey(logins, "Passwords"); err != nil {
+			return err
+		}
+		did = append(did, fmt.Sprintf("a development login carries no password (Passwords is gone from the bootstrap's %s logins), so an account the file names is made with its username alone and signs in through a method of the auth", baseLoginsKey))
+	}
 	if d.persona() {
-		if !bootstrapSeedRE.Match(out) {
-			ch.skipf("%s: the call of seedIdentities is not as the base writes it, so the cast is not seeded; call data.%s().SeedCast(ctx, os.Stdout) after it", bootstrapMain, names.Pascal(d.Auth))
+		seeded, err := d.seedCastAfterLogins(out)
+		if err != nil {
+			return err
+		}
+		if seeded == nil {
+			ch.skipf("%s: declares no deployment.Bootstrap as the base writes it, so the cast is not seeded; set AfterLogins on the bootstrap to a function that calls data.%s().SeedCast(ctx, out)", bootstrapMain, names.Pascal(d.Auth))
 		} else {
-			seed := fmt.Sprintf("${1}\n\t// The cast of the persona sign-in: a development run signs its administrator in as\n\t// the cast's persona, whose account this seeds.\n\tif _, err := data.%[1]s().SeedCast(ctx, os.Stdout); err != nil {\n\t\treturn errors.Wrap(err, \"%[2]s.Auth.SeedCast()\")\n\t}\n", names.Pascal(d.Auth), d.Auth)
-			out = bootstrapSeedRE.ReplaceAll(out, []byte(seed))
-			did += fmt.Sprintf(", and the bootstrap seeds the cast (data.%s().SeedCast), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth))
+			out = seeded
+			did = append(did, fmt.Sprintf("the bootstrap seeds the cast (data.%s().SeedCast), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth)))
 		}
 	}
-	if out, err = format.Source(out); err != nil {
-		return errors.Wrapf(err, "format.Source(): %s", bootstrapMain)
+	if len(did) == 0 {
+		return nil
 	}
 	if err := os.WriteFile(a.Abs(bootstrapMain), out, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s", did)
+	ch.didf("%s: %s", bootstrapMain, strings.Join(did, ", and "))
 
 	return nil
+}
+
+// seedCastAfterLogins is the bootstrap with AfterLogins set on its deployment.Bootstrap
+// literal to a function that seeds the auth's cast, with the imports it reads; nil where
+// the file declares no literal, or one that sets AfterLogins already.
+func (d *DirectoryStart) seedCastAfterLogins(src []byte) ([]byte, error) {
+	bootstrap, err := parseDeploymentLiteral(bootstrapMain, src, "Bootstrap")
+	if err != nil {
+		return nil, err
+	}
+	dataType := bootstrap.dataType()
+	if bootstrap.lit == nil || dataType == "" || bootstrap.field("AfterLogins") != nil {
+		return nil, nil
+	}
+	out, err := bootstrap.addKey(fmt.Sprintf("// The cast of the persona sign-in: a development run signs its administrator in as\n// the cast's persona, whose account this seeds.\nAfterLogins: func(ctx context.Context, data %[3]s, out io.Writer) error {\nif _, err := data.%[1]s().SeedCast(ctx, out); err != nil {\nreturn errors.Wrap(err, \"%[2]s.Auth.SeedCast()\")\n}\n\nreturn nil\n}", names.Pascal(d.Auth), d.Auth, dataType))
+	if err != nil {
+		return nil, err
+	}
+	for _, std := range []string{"context", "io"} {
+		if out, err = addStandardImport(bootstrapMain, out, std); err != nil {
+			return nil, err
+		}
+	}
+
+	return app.AddNamedImport(bootstrapMain, out, "", "github.com/go-playground/errors/v5")
 }
 
 // seedCastByHand names the cast's seeding for a bootstrap the step could not edit.
@@ -546,7 +608,7 @@ func (d *DirectoryStart) seedCastByHand() string {
 		return ""
 	}
 
-	return fmt.Sprintf(", and seed the cast after the development logins (data.%s().SeedCast(ctx, os.Stdout)), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth))
+	return fmt.Sprintf(", and seed the cast after the development logins (AfterLogins on the bootstrap, a function that calls data.%s().SeedCast(ctx, out)), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth))
 }
 
 // generatedHandlers lists the generated handler files of an auth's management, by name,
@@ -566,13 +628,6 @@ func generatedHandlers(a *app.App, dir string) map[string]bool {
 	return files
 }
 
-// grantRE matches one grant of a role file as the tool writes them: an object naming a
-// resource, with its fields and condition where it has them, and the comma after it.
-var grantRE = regexp.MustCompile(`(?s)\s*\{\s*"resource":\s*"(\w+)"[^{}]*\},?`)
-
-// trailingCommaRE matches the comma a removed last grant leaves before its list's end.
-var trailingCommaRE = regexp.MustCompile(`,(\s*\])`)
-
 // pruneRoles takes out of the auth's role file every grant on a resource or a method
 // the auth's generated management served before the regeneration and serves no more:
 // what set, removed or reset a password, and, where a directory gives the roles, what
@@ -587,13 +642,33 @@ func (d *DirectoryStart) pruneRoles(a *app.App, pkg *app.AuthPackage, before, af
 
 		return nil
 	}
-	pruned, err := pruneGrants(a, rel, gone, func(file []byte) []byte {
-		return []byte(strings.Replace(string(file), ", keeps groups of people, and mails password reset links.", ", and keeps groups of people.", 1))
-	})
+	pruned, err := pruneGrants(a, rel, gone, administratorMailsNoResets)
 	if err != nil || len(pruned) == 0 {
 		return err
 	}
 	ch.didf("%s: %d grant(s) taken out, on what the %s auth's generated management no longer serves (%s): the permission engine refuses a role file that grants a resource the application does not serve", rel, len(pruned), d.Auth, strings.Join(pruned, ", "))
+
+	return nil
+}
+
+// administratorMailsNoResets brings the description of the role named Administrator among
+// a role file's global roles up to the grants a start left it: where it ends saying the
+// role mails password reset links, it ends saying the role keeps groups of people.
+func administratorMailsNoResets(doc *jsonedit.Doc) []jsonedit.Edit {
+	const was, now = ", keeps groups of people, and mails password reset links.", ", and keeps groups of people."
+	roles := doc.At("roles", "global")
+	if roles == nil || roles.Kind != jsonedit.Array {
+		return nil
+	}
+	for _, role := range roles.Elems {
+		name, description := role.Member("name"), role.Member("description")
+		if name == nil || name.Value.Str != "Administrator" || description == nil || description.Value.Kind != jsonedit.String {
+			continue
+		}
+		if stem, ok := strings.CutSuffix(description.Value.Str, was); ok {
+			return []jsonedit.Edit{jsonedit.SetString(description.Value, stem+now)}
+		}
+	}
 
 	return nil
 }
@@ -613,30 +688,64 @@ func removedHandlers(before, after map[string]bool) map[string]bool {
 
 // pruneGrants takes out of a role file every grant on a resource or a method whose
 // generated handler is gone, named by the handler's file, and returns the resources
-// whose grants were taken out, each once and in order. retell, where one is given,
-// brings the file's own words up to what is left. A file that carries no such grant is
-// left as it is.
-func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(file []byte) []byte) ([]string, error) {
+// whose grants were taken out, each once and in order. A grant is an element of the grants
+// of a permission of a role, global or held in a tenant: an object whose resource is the
+// resource, however its members are ordered and whatever they nest; it goes with the comma
+// that joined it, and no other byte of the file changes. retell, where one is given, brings
+// the file's own words up to what is left. A file that carries no such grant is left as it
+// is.
+func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(doc *jsonedit.Doc) []jsonedit.Edit) ([]string, error) {
 	data, mode, err := readFile(a, rel)
 	if err != nil {
 		return nil, err
 	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, err
+	}
 	var pruned []string
-	out := grantRE.ReplaceAllFunc(data, func(grant []byte) []byte {
-		resource := string(grantRE.FindSubmatch(grant)[1])
-		if !gone["zz_gen_"+strcase.ToSnake(resource)+".go"] {
-			return grant
+	var edits []jsonedit.Edit
+	for _, scope := range []string{"global", domainKey} {
+		roles := doc.At("roles", scope)
+		if roles == nil || roles.Kind != jsonedit.Array {
+			continue
 		}
-		pruned = append(pruned, resource)
+		for _, role := range roles.Elems {
+			permissions := role.Member("permissions")
+			if permissions == nil || permissions.Value.Kind != jsonedit.Object {
+				continue
+			}
+			for _, p := range permissions.Value.Members {
+				if p.Value.Kind != jsonedit.Array {
+					continue
+				}
+				edits = append(edits, removedElements(p.Value, func(grant *jsonedit.Node) bool {
+					resource := grant.Member("resource")
+					if resource == nil || resource.Value.Kind != jsonedit.String || !gone["zz_gen_"+strcase.ToSnake(resource.Value.Str)+".go"] {
+						return false
+					}
+					pruned = append(pruned, resource.Value.Str)
 
-		return nil
-	})
+					return true
+				})...)
+			}
+		}
+	}
 	if len(pruned) == 0 {
 		return nil, nil
 	}
-	out = trailingCommaRE.ReplaceAll(out, []byte("$1"))
+	out, err := doc.Apply(edits...)
+	if err != nil {
+		return nil, err
+	}
 	if retell != nil {
-		out = retell(out)
+		told, err := jsonedit.Parse(out)
+		if err != nil {
+			return nil, err
+		}
+		if out, err = told.Apply(retell(told)...); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.WriteFile(a.Abs(rel), out, mode); err != nil {
 		return nil, errors.Wrap(err, "os.WriteFile()")
@@ -646,11 +755,42 @@ func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(file 
 	return distinct(pruned), nil
 }
 
+// removedElements are the edits that take out of an array the elements remove says go,
+// each run of them with the comma that joined it to the elements kept: from the end of the
+// kept element before it, or, where it leads the array, up to the kept element after it, or,
+// where nothing is kept, everything inside the brackets but what follows the last.
+func removedElements(array *jsonedit.Node, remove func(element *jsonedit.Node) bool) []jsonedit.Edit {
+	elems := array.Elems
+	var edits []jsonedit.Edit
+	for i := 0; i < len(elems); {
+		if elems[i].Kind != jsonedit.Object || !remove(elems[i]) {
+			i++
+
+			continue
+		}
+		last := i
+		for last+1 < len(elems) && elems[last+1].Kind == jsonedit.Object && remove(elems[last+1]) {
+			last++
+		}
+		switch {
+		case i > 0:
+			edits = append(edits, jsonedit.Edit{Start: elems[i-1].End, End: elems[last].End})
+		case last+1 < len(elems):
+			edits = append(edits, jsonedit.Edit{Start: elems[i].Start, End: elems[last+1].Start})
+		default:
+			edits = append(edits, jsonedit.Edit{Start: array.Start + 1, End: elems[last].End})
+		}
+		i = last + 1
+	}
+
+	return edits
+}
+
 // distinct drops the repeats of a list, keeping each line where it first stood.
-func distinct(lines []string) []string {
-	seen := make(map[string]bool, len(lines))
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
+func distinct(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, line := range items {
 		if seen[line] {
 			continue
 		}
@@ -673,19 +813,9 @@ func distinct(lines []string) []string {
 // and application where the application does, and a test with nothing to say of a start
 // is left out of it. {auth} stands for the first auth's name.
 var passwordSuites = []struct{ file, fate, directory, application string }{
-	{file: integrationHarness, fate: "signs a person in by posting a username and a password, which no route takes now; sign in through a method of the auth under -tags skipAuth, as the reference's test/integration/portal_login_skipauth_test.go does (APP_<REGISTRATION>_USERNAME, then user/<registration>/login to the callback), and move the suites that sign in to files built under that tag"},
+	{file: integrationHarness, fate: "signs a person in by posting a username and a password, which no route takes now; sign in through a method of the auth with the library's simulated sign-in (sessiontest.Browser.SignInThroughDirectory), which runs under -tags skipAuth and skips the test, saying so, under the default build"},
 	{file: "test/authz/harness_test.go", fate: "signs each generated authorization case in with a password; sign in the same way the integration harness now does"},
 	{file: "test/integration/login_test.go", fate: "proves the password login and its refusals; remove it, and prove the sign-in through each method the auth registers"},
-	{file: passwordResetSuite, fate: "proves the reset of a forgotten password; remove it, since no account has a password to reset"},
-	{file: "test/integration/second_factor_test.go", fate: "proves the sign-in code after a password; a sign-in through a directory the deployment does not administer is asked for the same code, so prove it there or remove the file"},
-	{file: signUpSuite, fate: "proves sign-up with a password; remove it"},
-	{file: signUpRoleSuite, fate: "proves the role a person who signs up with a password is given; remove it"},
-	{
-		file: firstAdministratorSuite, fate: "has the first administrator choose a password from the invitation's link",
-		directory:   "nobody is invited to this auth, whose directory gives every role, so remove it",
-		application: "the invitation is accepted through a method of the auth instead (the link, then user/<registration>/login), so prove that",
-	},
-	{file: "test/integration/groups_test.go", fate: "signs in with a password through the harness; it follows the harness"},
 	{
 		file: migrateTest, fate: "constructs the auth with the base's settings; give the construction each registration's settings, as the change's lines above say",
 		directory: "it also names the first administrator's address by {auth}.AdministratorVariable, which the auth no longer has, so it does not compile: take out the cases that invite or reinvite a first administrator, the refusals of -reinvite-administrator among them, since the command has no such flag now",
@@ -734,17 +864,17 @@ func (d *DirectoryStart) noteBaseSuites(a *app.App, ch *Change, settled map[stri
 // Meaning explains the start and names the wiring left to do, as it is for a new
 // application, whose tests the start writes for the sign-in the auth has.
 func (d *DirectoryStart) Meaning() string {
-	set, _, _ := d.suiteSet()
+	set, _ := d.suiteSet()
 
 	return d.meaning(set)
 }
 
 // MeaningIn is Meaning for the application the start was applied to: it says the tests
-// were written where they were, which the sign-in through the simulated directory among
-// the application's tests shows, and hands them on where they were not.
+// were written where they were, which the integration harness among the application's
+// tests shows, and hands them on where they were not.
 func (d *DirectoryStart) MeaningIn(a *app.App) string {
-	set, _, _ := d.suiteSet()
-	if _, err := os.Stat(a.Abs(simulatedSignIn)); err != nil {
+	set, _ := d.suiteSet()
+	if !exists(a, integrationHarness) {
 		set = ""
 	}
 
@@ -811,7 +941,7 @@ func (d *DirectoryStart) meaning(set string) string {
 	b.WriteString("\n\nLeft to wire:\n\n")
 	tests := "Bring the tests to the sign-in the auth has. The change names each of the base's tests that signs in with a password or names what the auth no longer has, with what becomes of it; the harness comes first, since the others sign in through it."
 	if set != "" {
-		tests = "Read the tests the start wrote. The application's Go tests sign in through the simulated directory, so run them as the Procfile and CI do, with `go test -tags skipAuth ./...`: under the default build the cases that sign in are skipped. The spec of the browser application's login page (`" + loginPageSpec + "`) is the start's too: it answers the methods route with the methods the auth registers, and expects a button for each and no password form. The change names the tests of the base it took out, each with the reason, and lists any it left as it found it."
+		tests = "Read the tests the start wrote. The application's Go tests sign in through the simulated directory, so run them as the Procfile and CI do, with `go test -tags skipAuth ./...`: under the default build the cases that sign in are skipped. The spec of the browser application's login page (`" + loginPageSpec + "`) is the start's too: it answers the methods route with the methods the auth registers, and expects a button for each and no password form. The change lists any test it left as it found it."
 	}
 	readme := "the development login, the first administrator's password"
 	if d.syncsRoles() {
@@ -829,7 +959,7 @@ func (d *DirectoryStart) meaning(set string) string {
 		)
 	} else if d.persona() {
 		items = append(items,
-			fmt.Sprintf("Seed the cast where a deployment takes the seed: in `cmd/deployment/migrate`, under `-seed`, once the data level is open and before `InviteAdministrators`, call `data.%s().SeedCast(ctx, out)`. `impulse check` refuses a cast seeded after the invitation (`first-administrator`).", names.Pascal(d.Auth)),
+			fmt.Sprintf("Seed the cast where a deployment takes the seed: in `pkg/deploy/deploy.go`, set `Seeded` on the command to a function that calls `data.%s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, before it invites a first administrator.", names.Pascal(d.Auth)),
 			"Name the persona provider in `placement.json` (a `persona` block with `issuer` and `clientId`) for the environments that sign in as a persona, or leave it out: the method is then registered nowhere but a development run.",
 		)
 	}

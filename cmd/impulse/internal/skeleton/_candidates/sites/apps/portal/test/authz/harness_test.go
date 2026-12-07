@@ -1,7 +1,6 @@
 package authz
 
 import (
-	"context"
 	"encoding/base64"
 	"net/http"
 	"testing"
@@ -9,7 +8,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/apps/portal/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/apps/portal/pkg/router"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/auth/staff"
@@ -17,7 +16,7 @@ import (
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
-	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // testUser is the assumed identity every request carries; the suites script what it is
@@ -31,52 +30,6 @@ const (
 	testUser    = "authz-user"
 	testAccount = "7e57ac00-0000-4000-8000-000000000000"
 )
-
-// fakeAccess scripts access.Controller's permission checks. Every Controller method
-// the pipeline does not consume panics through the embedded nil interface, keeping the
-// fake honest about what the pipeline actually draws on.
-type fakeAccess struct {
-	access.Controller
-	g grants
-}
-
-func (f *fakeAccess) ForUser(user accesstypes.User) *access.UserChecker {
-	return access.NewUserChecker(f, user)
-}
-
-func (f *fakeAccess) ForRole(role accesstypes.Role) *access.RoleChecker {
-	return access.NewRoleChecker(f, role)
-}
-
-// UserHasGrants answers the concealed-domain foothold question the generated DomainGuard
-// and the consolidated dispatcher ask after the tenant roster: the scripted table is
-// domain-blind, so any grant at all is a foothold in the matrix's domain, and a case
-// carrying no grants has no foothold and is answered as if the domain did not exist, per
-// the generated suite's contract.
-func (f *fakeAccess) UserHasGrants(_ context.Context, _ accesstypes.User, _ accesstypes.Scope) (bool, error) {
-	return len(f.g) > 0, nil
-}
-
-func (f *fakeAccess) CheckUserResources(_ context.Context, _ accesstypes.Environment, _ accesstypes.User, _ accesstypes.Scope, perm accesstypes.Permission, resources ...accesstypes.Resource) (accesstypes.Decisions, error) {
-	return f.decide(perm, resources), nil
-}
-
-func (f *fakeAccess) CheckRoleResources(_ context.Context, _ accesstypes.Environment, _ accesstypes.Role, _ accesstypes.Scope, perm accesstypes.Permission, resources ...accesstypes.Resource) (accesstypes.Decisions, error) {
-	return f.decide(perm, resources), nil
-}
-
-func (f *fakeAccess) decide(perm accesstypes.Permission, resources []accesstypes.Resource) accesstypes.Decisions {
-	decisions := make(accesstypes.Decisions, len(resources))
-	for _, res := range resources {
-		if f.g[perm] {
-			decisions[res] = accesstypes.Granted()
-		} else {
-			decisions[res] = accesstypes.Denied()
-		}
-	}
-
-	return decisions
-}
 
 // testConfigurer implements app.Configurer over the test dependencies, so the App is
 // assembled through the same seam main assembles it through. Session is nil: the App
@@ -104,7 +57,7 @@ func (c *testConfigurer) CursorKey() *resource.CursorKey {
 }
 
 func (c *testConfigurer) Access() access.Controller {
-	return &fakeAccess{g: c.g}
+	return accesstest.Scripted(c.g, nil)
 }
 
 func (c *testConfigurer) Staff() *staff.Auth { return nil }
@@ -180,18 +133,5 @@ func newTestHandler(t *testing.T, db *initiator.SpannerDB, g grants) http.Handle
 		t.Fatalf("impulse.UUIDFromString(%s) error = %v", testAccount, err)
 	}
 
-	return withIdentity(testUser, account, router.NewTestRouter(a))
-}
-
-// withIdentity seeds the session identity the way the session middleware would, making
-// the pipeline's identity assumption explicit: these suites test authorization, never
-// authentication.
-func withIdentity(user string, account impulse.UUID, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), sessioninfo.CtxSessionInfo, &sessioninfo.SessionData{
-			SessionInfo: &sessioninfo.SessionInfo{Username: user},
-			UserID:      impulse.NullUUIDFromUUID(account),
-		})
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+	return sessiontest.SignedIn(testUser, account, router.NewTestRouter(a))
 }

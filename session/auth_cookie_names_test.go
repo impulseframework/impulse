@@ -26,34 +26,39 @@ func TestNewAuth_CookieNames(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name                                    string
-		options                                 []AuthOption
-		wantPending, wantInvitation, wantSeated string
-		wantErrHas                              string
+		name                                                 string
+		options                                              []AuthOption
+		wantPending, wantInvitation, wantSeated, wantTrusted string
+		wantErrHas                                           string
 	}{
 		{
 			name:        "an Auth that names no cookie keeps the names it always had",
-			wantPending: "auth-pending", wantInvitation: "auth-invitation", wantSeated: "auth-invitation-seated",
+			wantPending: "auth-pending", wantInvitation: "auth-invitation", wantSeated: "auth-invitation-seated", wantTrusted: "auth-trusted",
 		},
 		{
-			name:        "an Auth that names its session cookie names its pending and invitation cookies after it",
+			name:        "an Auth that names its session cookie names its pending, invitation and trusted device cookies after it",
 			options:     []AuthOption{WithCookieName("staff")},
-			wantPending: "staff-pending", wantInvitation: "staff-invitation", wantSeated: "staff-invitation-seated",
+			wantPending: "staff-pending", wantInvitation: "staff-invitation", wantSeated: "staff-invitation-seated", wantTrusted: "staff-trusted",
 		},
 		{
 			name:        "a pending cookie the application names keeps its name, whichever option comes first",
 			options:     []AuthOption{WithPendingCookieName("held"), WithCookieName("staff")},
-			wantPending: "held", wantInvitation: "staff-invitation", wantSeated: "staff-invitation-seated",
+			wantPending: "held", wantInvitation: "staff-invitation", wantSeated: "staff-invitation-seated", wantTrusted: "staff-trusted",
 		},
 		{
 			name:        "an invitation cookie the application names keeps its name, and the cookie beside it follows",
 			options:     []AuthOption{WithCookieName("staff"), WithInvitationCookieName("opened")},
-			wantPending: "staff-pending", wantInvitation: "opened", wantSeated: "opened-seated",
+			wantPending: "staff-pending", wantInvitation: "opened", wantSeated: "opened-seated", wantTrusted: "staff-trusted",
 		},
 		{
 			name:        "both cookies named by the application on an Auth that names no session cookie",
 			options:     []AuthOption{WithPendingCookieName("held"), WithInvitationCookieName("opened")},
-			wantPending: "held", wantInvitation: "opened", wantSeated: "opened-seated",
+			wantPending: "held", wantInvitation: "opened", wantSeated: "opened-seated", wantTrusted: "auth-trusted",
+		},
+		{
+			name:        "a trusted device cookie the application names keeps its name, whichever option comes first",
+			options:     []AuthOption{WithTrustedDeviceCookieName("remembered"), WithCookieName("staff")},
+			wantPending: "staff-pending", wantInvitation: "staff-invitation", wantSeated: "staff-invitation-seated", wantTrusted: "remembered",
 		},
 		{
 			name:       "an empty pending cookie name is used as written and refused",
@@ -101,6 +106,9 @@ func TestNewAuth_CookieNames(t *testing.T) {
 			if got := a.seatedCookie(); got != tt.wantSeated {
 				t.Errorf("the cookie beside the invitation cookie is named %q, want %q", got, tt.wantSeated)
 			}
+			if got := a.settings.factors.trustedCookie; got != tt.wantTrusted {
+				t.Errorf("the trusted device cookie is named %q, want %q", got, tt.wantTrusted)
+			}
 		})
 	}
 }
@@ -143,6 +151,39 @@ func TestAuth_TwoAuthsOnOneHost(t *testing.T) {
 			}
 			if err := json.Unmarshal(rr.Body.Bytes(), &status); err != nil || status.Email != tc.wantEmail {
 				t.Errorf("the %s Auth's Status() = %s, want the pending sign-in of %s", tc.name, rr.Body.String(), tc.wantEmail)
+			}
+		}
+	})
+
+	t.Run("a browser remembered by each", func(t *testing.T) {
+		t.Parallel()
+		staff := newTrustedCookieHarness(t, WithCookieName("staff"))
+		members := newTrustedCookieHarness(t, WithCookieName("members"))
+		pat, sam := staff.newUser(), members.newUser()
+		_, patToken := staff.newToken()
+		_, samToken := members.newToken()
+
+		staffRemembered := staff.entriesWritten(map[string]trustedEntry{pat.String(): {Token: patToken, At: 1}})
+		membersRemembered := members.entriesWritten(map[string]trustedEntry{sam.String(): {Token: samToken, At: 2}})
+		if !carriesCookie(staffRemembered, "staff-trusted") || !carriesCookie(membersRemembered, "members-trusted") {
+			t.Errorf("the two Auths remembered the browser in the cookies %v and %v, want staff-trusted and members-trusted", cookieNames(staffRemembered), cookieNames(membersRemembered))
+		}
+		browser := browserCookies(staffRemembered, membersRemembered)
+		for _, tc := range []struct {
+			name           string
+			h              *trustedCookieHarness
+			remembered     impulse.UUID
+			rememberedElse impulse.UUID
+		}{
+			{name: "staff", h: staff, remembered: pat, rememberedElse: sam},
+			{name: "members", h: members, remembered: sam, rememberedElse: pat},
+		} {
+			ctx := tc.h.ctxWith(browser)
+			if _, ok := trustedHashFor(ctx, tc.remembered); !ok {
+				t.Errorf("the %s Auth does not read the browser it remembered for its own person", tc.name)
+			}
+			if _, ok := trustedHashFor(ctx, tc.rememberedElse); ok {
+				t.Errorf("the %s Auth reads the browser the other Auth remembered", tc.name)
 			}
 		}
 	})

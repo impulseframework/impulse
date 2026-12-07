@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -149,6 +150,7 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 	pkg := localImportName(f, sessionImportPath)
 	storage := localImportName(f, sessionStorageImportPath)
 	consts := fileConstStrings(f)
+	imports := fileImports(f)
 	methodPkgs := map[string]string{} // local import name -> method constructors' package path
 	for importPath := range methodConstructors {
 		if local := localImportName(f, importPath); local != "" {
@@ -167,6 +169,7 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 		if fn, ok := decl.(*ast.FuncDecl); ok {
 			body = fn.Body
 		}
+		consts := withPrefixedTables(consts, body, pkg)
 		ast.Inspect(decl, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -181,6 +184,23 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 				return true
 			}
 			local, name := pkgIdent.Name, sel.Sel.Name
+			if opening, lit, ok := openingCall(call, imports); ok {
+				// An Auth opened by its generated opening: the call stands for the
+				// construction, read from the opening after the walk (resolveOpenings).
+				auth := Auth{
+					File: rel, Line: fset.Position(call.Pos()).Line, Var: assignedName(call, body), Opening: opening,
+					SessionTable: DefaultSessionTable, UserTable: DefaultUserTable,
+					IdentitiesTable: DefaultIdentitiesTable, PendingTable: DefaultPendingTable,
+					AttemptsTable: DefaultAttemptsTable, SignInMethodsTable: DefaultSignInMethodsTable,
+					SignInSettingsTable: DefaultSignInSettingsTable, AuditRecordsTable: DefaultAuditRecordsTable, MailLinksTable: DefaultMailLinksTable,
+					TokensTable: DefaultTokensTable, DeviceCodesTable: DefaultDeviceCodesTable,
+					FactorCodesTable: DefaultFactorCodesTable, TrustedDevicesTable: DefaultTrustedDevicesTable,
+				}
+				readOpeningLiteral(&auth, lit, pkg, storage, consts, body)
+				auths = append(auths, auth)
+
+				return true
+			}
 			switch {
 			case pkg != "" && local == pkg && name == authConstructor:
 				auth := Auth{
@@ -192,7 +212,11 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 					TokensTable: DefaultTokensTable, DeviceCodesTable: DefaultDeviceCodesTable,
 					FactorCodesTable: DefaultFactorCodesTable, TrustedDevicesTable: DefaultTrustedDevicesTable, OptionsForwarded: call.Ellipsis.IsValid(),
 				}
-				for _, arg := range call.Args {
+				args := appendedArgs(call.Args)
+				if prefix, ok := tablePrefixArg(args, pkg, consts, body); ok {
+					auth.prefixTables(prefix)
+				}
+				for _, arg := range args {
 					readAuthArg(&auth, arg, pkg, storage, consts, body)
 				}
 				if len(call.Args) > superAdministratorsArg {
@@ -209,6 +233,27 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 	unattached = attachMethods(auths, methods)
 
 	return auths, unattached, nil
+}
+
+// appendedArgs answers a call's arguments with an option list built by appending to a
+// literal (append([]session.AuthOption{...}, more...)) read as the literal's options in
+// its place, the way a construction that adds a caller's options to its own writes them.
+func appendedArgs(args []ast.Expr) []ast.Expr {
+	var out []ast.Expr
+	for _, arg := range args {
+		if call, ok := arg.(*ast.CallExpr); ok && len(call.Args) > 0 {
+			fun, isIdent := ast.Unparen(call.Fun).(*ast.Ident)
+			lit, isLit := call.Args[0].(*ast.CompositeLit)
+			if isIdent && isLit && fun.Name == appendBuiltin {
+				out = append(out, lit.Elts...)
+
+				continue
+			}
+		}
+		out = append(out, arg)
+	}
+
+	return out
 }
 
 // readMethodCall reads a registration: the method's kind, the Auth it is registered on
@@ -834,6 +879,101 @@ func readAuthArg(auth *Auth, arg ast.Expr, pkg, storage string, consts map[strin
 	readStorageArg(auth, call, storage, consts, body, 0)
 }
 
+// tablePrefixArg reads the prefix an Auth's construction names its tables from
+// (session.WithTablePrefix), written in the call or assigned to an identifier the call
+// takes, when it is a literal or a constant of the file.
+func tablePrefixArg(args []ast.Expr, pkg string, consts map[string]string, body *ast.BlockStmt) (string, bool) {
+	for _, arg := range args {
+		if id, ok := arg.(*ast.Ident); ok {
+			arg = assignedValue(id, body)
+		}
+		call, ok := arg.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			continue
+		}
+		if name, ok := qualifiedName(call.Fun, pkg); ok && name == "WithTablePrefix" {
+			return constString(call.Args[0], consts)
+		}
+	}
+
+	return "", false
+}
+
+// prefixTables names every table an Auth reads under its table prefix as the session
+// library does (session.WithTablePrefix): the library's own name led by the prefix. A
+// table-name option in the same call names its one table over it, as it does in the
+// library, so the options are read after this.
+func (a *Auth) prefixTables(prefix string) {
+	for _, table := range []struct {
+		name *string
+		def  string
+	}{
+		{&a.SessionTable, DefaultSessionTable},
+		{&a.UserTable, DefaultUserTable},
+		{&a.IdentitiesTable, DefaultIdentitiesTable},
+		{&a.PendingTable, DefaultPendingTable},
+		{&a.AttemptsTable, DefaultAttemptsTable},
+		{&a.SignInMethodsTable, DefaultSignInMethodsTable},
+		{&a.SignInSettingsTable, DefaultSignInSettingsTable},
+		{&a.AuditRecordsTable, DefaultAuditRecordsTable},
+		{&a.MailLinksTable, DefaultMailLinksTable},
+		{&a.TokensTable, DefaultTokensTable},
+		{&a.DeviceCodesTable, DefaultDeviceCodesTable},
+		{&a.FactorCodesTable, DefaultFactorCodesTable},
+		{&a.TrustedDevicesTable, DefaultTrustedDevicesTable},
+	} {
+		*table.name = prefix + table.def
+	}
+}
+
+// tablesFields are the fields of the session library's Tables, by the library's default
+// name of the table each names.
+var tablesFields = map[string]string{
+	"Sessions": DefaultSessionTable, "Users": DefaultUserTable, "Identities": DefaultIdentitiesTable,
+	"PendingSignIns": DefaultPendingTable, "SignInAttempts": DefaultAttemptsTable, "SignInMethods": DefaultSignInMethodsTable,
+	"SignInSettings": DefaultSignInSettingsTable, "MailLinks": DefaultMailLinksTable, "FactorCodes": DefaultFactorCodesTable,
+	"TrustedDevices": DefaultTrustedDevicesTable, "Tokens": DefaultTokensTable, "DeviceCodes": DefaultDeviceCodesTable,
+	"AuthEvents": DefaultAuthEventsTable, "Impersonations": DefaultImpersonationTable, "AuditRecords": DefaultAuditRecordsTable,
+}
+
+// withPrefixedTables answers the file's constants with the table names a function body
+// reads from the session library's TablesWithPrefix, under the field that names each
+// (tables.AuthEvents after tables, err := session.TablesWithPrefix(TablePrefix)), where
+// the prefix is a literal or a constant of the file; consts itself where the body asks
+// for none.
+func withPrefixedTables(consts map[string]string, body *ast.BlockStmt, pkg string) map[string]string {
+	if body == nil || pkg == "" {
+		return consts
+	}
+	with := consts
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) == 0 {
+			return true
+		}
+		id, isIdent := assign.Lhs[0].(*ast.Ident)
+		call, isCall := assign.Rhs[0].(*ast.CallExpr)
+		if !isIdent || !isCall || len(call.Args) != 1 {
+			return true
+		}
+		if name, ok := qualifiedName(call.Fun, pkg); !ok || name != "TablesWithPrefix" {
+			return true
+		}
+		prefix, ok := constString(call.Args[0], consts)
+		if !ok {
+			return true
+		}
+		with = maps.Clone(with)
+		for field, def := range tablesFields {
+			with[id.Name+"."+field] = prefix + def
+		}
+
+		return true
+	})
+
+	return with
+}
+
 // maxStorageSteps bounds how many assignments the reader follows from a storage to the
 // names it was built from.
 const maxStorageSteps = 8
@@ -995,6 +1135,14 @@ func foldString(expr ast.Expr, specs map[string]ast.Expr, visiting map[string]bo
 		return evalConst(e.Name, specs, visiting)
 	case *ast.ParenExpr:
 		return foldString(e.X, specs, visiting)
+	case *ast.SelectorExpr:
+		// A field of the tables a function read from the session library under a prefix
+		// (withPrefixedTables), held under its dotted name.
+		if x, ok := e.X.(*ast.Ident); ok {
+			return evalConst(x.Name+"."+e.Sel.Name, specs, visiting)
+		}
+
+		return "", false
 	case *ast.BinaryExpr:
 		if e.Op != token.ADD {
 			return "", false
