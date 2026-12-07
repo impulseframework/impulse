@@ -18,7 +18,7 @@ linters:
   - errcheck
   - errorlint
   - exhaustive
-  - exhaustruct
+  - exhaustruct_v5
   - forcetypeassert
   - funlen
   - gochecknoglobals
@@ -244,8 +244,8 @@ linters:
       order:
       - json
       - spanner
-    exhaustruct:
-      exclude:
+    exhaustruct_v5:
+      ignore-patterns:
       - github.com/spf13/cobra.Command
       - github.com/sethvargo/go-envconfig.Config
     revive:
@@ -629,7 +629,7 @@ linters:
       text: e is heavy
     - linters:
       - bodyclose
-      - exhaustruct
+      - exhaustruct_v5
       - funlen
       - gochecknoglobals
       - gochecknoinits
@@ -767,7 +767,7 @@ linters:
       - copyloopvar
       path: (^accesstypes/|^logger/)
     - linters:
-      - exhaustruct
+      - exhaustruct_v5
       path: (^[^/]+\.go$|^accesstypes/|^tracer/|^securehash/|^cloud/|^generation/internal/cache/|^(resource/|generation/[^/]+\.go$|generation/parser/|generation/internal/gomod/)|^(cmd/impulse/|app/|ci/|deployhook/|cast/)|^httpio/|^logger/|^db/|^access/|^session/|^persona/)
     - linters:
       - gochecknoglobals
