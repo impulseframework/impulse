@@ -815,19 +815,21 @@ func TestAuthApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				pkg := read(t, a, "pkg/auth/partners/directory.go")
-				for _, want := range []string{`const DirectoryRegistration = "directory"`, "type DirectorySettings struct", "azure.Tenant(settings.Directory.TenantID)", "signin.DisableRoleSync()", "the method is invite only until an administrator opens it to sign-up", "func (h *Handlers) DirectoryFrontChannelLogout()"} {
+				for _, want := range []string{`const DirectoryRegistration = "directory"`, "type DirectorySettings struct", "azure.Tenant(settings.Directory.TenantID)", "signin.DisableRoleSync()", "the method is invite only until an administrator opens it to sign-up", "func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) {\n"} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("directory.go lacks %q", want)
 					}
 				}
 				main := read(t, a, "pkg/auth/partners/partners.go")
-				for _, want := range []string{"\tdirectory *azure.Method\n", "handlers.directory = registerDirectory(authSession, accessClient, settings)", "\tLoginURL string\n", "\tDirectory DirectorySettings\n"} {
+				for _, want := range []string{"\tregisterDirectory(authSession, accessClient, settings)\n", "\tLoginURL string\n", "\tDirectory DirectorySettings\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("partners.go lacks %q", want)
 					}
 				}
-				if strings.Contains(main, "handlers.directory, err = registerDirectory(") {
-					t.Errorf("partners.go takes an error from registerDirectory, which returns the method alone")
+				for _, unwanted := range []string{"handlers.directory", "*azure.Method", "session/azure"} {
+					if strings.Contains(main, unwanted) {
+						t.Errorf("partners.go holds %q: the method keeps no handle, its handlers read from the Auth by the registration's name", unwanted)
+					}
 				}
 				got := read(t, a, "pkg/config/data.go")
 				for _, want := range []string{

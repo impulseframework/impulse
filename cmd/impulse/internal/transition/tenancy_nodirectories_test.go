@@ -243,7 +243,7 @@ func TestTenancyApply_overAMethodThroughADirectory(t *testing.T) {
 		// The method is registered as it was, and the sign-in rule and the password-disabled
 		// check are set, in both.
 		for _, want := range []string{
-			"\thandlers.google = registerGoogle(",
+			"\tregisterGoogle(authSession, accessClient, settings)\n",
 			"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant())",
 			"\tauthSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))\n",
 		} {

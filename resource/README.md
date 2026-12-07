@@ -1261,9 +1261,11 @@ what sits in front of every REST handler, readable without the code beneath it.
 `Handlers` is the full surface the router needs: the generated handlers of every outlet;
 each session outlet's session surface as an interface the generator writes for it,
 `<Outlet>Session`: the `Auth`'s middleware and session routes, `Methods`, the pending
-sign-in's three handlers, and each declared method's handlers under its registration
-name (`PasswordLogin`; `GoogleLogin` and `GoogleCallback` for a method named `google`;
-`LakesideEntraLogout` too for an Azure one), the default outlet's embedded
+sign-in's three handlers, the password method's handlers under its registration name
+(`PasswordLogin`), and, where the outlet has a redirect sign-in, `SignInHandlers(name)`,
+from which the router reads each one's handlers by its registration's name
+(`SignInHandlers("google").Login` and `.Callback` for a method named `google`,
+`.FrontChannelLogout` too for an Azure one), the default outlet's embedded
 (`DefaultSession`) and each additional one's through a getter named after it
 (`Portal() PortalSession`); `<Outlet>Tokens` per machine outlet (`Droids() DroidsTokens`,
 embedded as `DefaultTokens` for a default machine outlet), the token check the issuing

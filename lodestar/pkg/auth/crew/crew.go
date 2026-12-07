@@ -59,7 +59,6 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
@@ -323,9 +322,6 @@ type Handlers struct {
 	*Session
 	store    *sessionstorage.Auth[*cloudspanner.ReadWriteTransaction]
 	password *session.PasswordMethod
-	google   *google.Method
-	signUp   *google.Method
-	persona  *oidc.Method
 	droids   *session.MachineOutlet
 }
 
@@ -400,53 +396,6 @@ func (h *Handlers) SeedToken(ctx context.Context, username, outlet, secret strin
 	}
 
 	return nil
-}
-
-// GoogleLogin sends the browser to the fleet's Google directory. Nil where the method is
-// not registered: the generated router mounts the route and tells the login page of the
-// method only where it is.
-func (h *Handlers) GoogleLogin() http.HandlerFunc {
-	return h.google.Login()
-}
-
-// GoogleCallback receives the browser back from the directory, provisions or finds the
-// person, reconciles their roles and starts the session. Nil where the method is not
-// registered.
-func (h *Handlers) GoogleCallback() http.HandlerFunc {
-	return h.google.Callback()
-}
-
-// SignUpLogin sends the browser to Google to sign up with any Google account: the
-// crew's third way in, for a person the manifest and the directory do not know. Nil
-// where the method is not registered: the generated router mounts the route and tells
-// the login page of the method only where it is.
-func (h *Handlers) SignUpLogin() http.HandlerFunc {
-	return h.signUp.Login()
-}
-
-// SignUpCallback receives the browser back from Google, makes a crew login of a person
-// it has never seen (open sign-up) holding no role, and starts the session. Nil where
-// the method is not registered.
-func (h *Handlers) SignUpCallback() http.HandlerFunc {
-	return h.signUp.Callback()
-}
-
-// PersonaLogin sends the browser to the persona provider, where the person picks a
-// persona of this deployment's cast, or is signed in straight away as the persona the
-// login_hint query parameter names (the machine path). Nil where the method is not
-// registered: the generated router mounts the route and tells the login page of the
-// method only where it is, so the same build offers it in the test environments alone.
-//
-// Demonstrates: auth.persona.
-func (h *Handlers) PersonaLogin() http.HandlerFunc {
-	return h.persona.Login()
-}
-
-// PersonaCallback receives the browser back from the persona provider, links the
-// persona's identity to the crew login of the same name (the cast's seeded account) and
-// starts the session. Nil where the method is not registered.
-func (h *Handlers) PersonaCallback() http.HandlerFunc {
-	return h.persona.Callback()
 }
 
 // New opens the auth's permission store and session manager over the database. The
@@ -576,11 +525,11 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// makes each only where the deployment gives that client: an empty client ID leaves
 	// both unregistered, so an environment with no client offers neither and nothing in the
 	// build differs. Nothing here checks for the client.
-	googleMethod, signUpMethod := registerGoogle(crewSession, settings)
+	registerGoogle(crewSession, settings)
 
 	// The persona method, under PersonaRegistration, where the provider is configured
 	// (registerPersona): the sign-in of the test environments.
-	personaMethod := registerPersona(crewSession, settings)
+	registerPersona(crewSession, settings)
 
 	// The sign-in rule: the library's tenant policy. A person's sectors are where they
 	// hold a role (the engine's memberships), and what each sector admits is its
@@ -720,7 +669,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 
 	return &Auth{
 		access:   accessClient,
-		handlers: &Handlers{Session: crewSession, store: sessionStore, password: password, google: googleMethod, signUp: signUpMethod, persona: personaMethod, droids: droids},
+		handlers: &Handlers{Session: crewSession, store: sessionStore, password: password, droids: droids},
 		identity: identityClient,
 	}, nil
 }
@@ -728,9 +677,10 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 // registerGoogle registers the crew's two Google registrations on the Auth, which share
 // the directory's client: the directory's own under GoogleRegistration and the sign-up
 // registration under SignUpRegistration. Where the deployment gives the directory no
-// client the session library makes neither, and both are nil.
-func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, signUpMethod *google.Method) {
-	googleMethod = google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
+// client the session library makes neither, and the Auth answers nil handlers under both
+// names (session.Auth.SignInHandlers).
+func registerGoogle(crewSession *Session, settings *Settings) {
+	google.SignIn(crewSession, GoogleRegistration, nil, &google.Config{
 		ClientID:     settings.Directory.ClientID,
 		ClientSecret: settings.Directory.ClientSecret,
 		RedirectURL:  settings.Directory.RedirectURL,
@@ -746,7 +696,7 @@ func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, sig
 	// they chart a sector of their own or an operator seats them; until then they are
 	// refused (not_invited). It shares the directory's client; only the callback is its
 	// own.
-	signUpMethod = google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
+	google.SignIn(crewSession, SignUpRegistration, nil, &google.Config{
 		ClientID:     settings.Directory.ClientID,
 		ClientSecret: settings.Directory.ClientSecret,
 		RedirectURL:  settings.SignUpRedirectURL,
@@ -754,12 +704,10 @@ func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, sig
 		RoleSync:     google.DisableRoleSync(),
 		LoginURL:     settings.LoginURL,
 	})
-
-	return googleMethod, signUpMethod
 }
 
 // registerPersona registers the persona method on the Auth where the provider is
-// configured, and answers nil where it is not: the session library's generic OpenID
+// configured, and nothing where it is not: the session library's generic OpenID
 // Connect method (oidc.SignIn) against the persona provider the placement names, the
 // application a public client (no secret; PKCE binds the code to the login that asked for
 // it). The provider attests (Attesting): the person signed in to the provider's host to
@@ -775,12 +723,13 @@ func registerGoogle(crewSession *Session, settings *Settings) (googleMethod, sig
 // only through the directory of the one sector it belongs to, or with its own
 // invitation, and the cast holds its roles in every sector or in none. The library
 // registers nothing for a registration that declares seeded users where its issuer is
-// empty, and answers nil, so a later environment never offers the method and nothing in
-// the build differs. Nothing here checks for the issuer.
+// empty, and the Auth answers nil handlers under its name (session.Auth.SignInHandlers),
+// so a later environment never offers the method and nothing in the build differs.
+// Nothing here checks for the issuer.
 //
 // Demonstrates: auth.persona.
-func registerPersona(crewSession *Session, settings *Settings) *oidc.Method {
-	return oidc.SignIn(crewSession, PersonaRegistration, nil, &oidc.Config{
+func registerPersona(crewSession *Session, settings *Settings) {
+	oidc.SignIn(crewSession, PersonaRegistration, nil, &oidc.Config{
 		Issuer:      settings.Persona.Issuer,
 		ClientID:    settings.Persona.ClientID,
 		RedirectURL: settings.Persona.RedirectURL,
@@ -795,7 +744,7 @@ func registerPersona(crewSession *Session, settings *Settings) *oidc.Method {
 // PersonaRegistered reports whether the persona method is registered on the Auth: the
 // persona provider is configured, as it is in the test environments alone.
 func (a *Auth) PersonaRegistered() bool {
-	return a.handlers.persona != nil
+	return a.handlers.SignInHandlers(PersonaRegistration).Login != nil
 }
 
 // Access returns the auth's permission engine: the handlers check against it, and its

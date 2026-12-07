@@ -57,6 +57,9 @@ type externalMethod[Tx any] struct {
 	// seededUsers is the registration's declaration that its provider's names are the
 	// application's own (signin.Registration.SeededUsers).
 	seededUsers bool
+	// handlers are the login, callback and front-channel logout RegisterExternal built
+	// for the registration: what SignInHandlers answers under its name.
+	handlers signin.Handlers
 }
 
 // signInMethods are an Auth's registered sign-in methods. Registration writes them
@@ -388,7 +391,8 @@ func (a *Auth[S, U, Tx]) register(reg *signInRegistration) *PasswordMethod {
 }
 
 // RegisterExternal registers a redirect-based sign-in method under its registration's
-// name and returns its handlers. It implements signin.Core: the method packages (azure,
+// name and returns its handlers, which the Auth keeps and answers by that name
+// (SignInHandlers). It implements signin.Core: the method packages (azure,
 // google; workos under internal) reach it through signin.Register, so an application never calls it
 // directly. It panics on a registration rule, as refuseRegistration documents, and when
 // a registration that synchronizes roles would stand beside another method, as
@@ -423,13 +427,12 @@ func (a *Auth[S, U, Tx]) RegisterExternal(reg *signin.Registration[Tx]) signin.H
 	if m.SyncRoles != nil {
 		a.methods.syncing = reg.Name
 	}
-	a.methods.registered[reg.Name] = true
-	a.methods.external[reg.Name] = &externalMethod[Tx]{Method: m, name: reg.Name, rule: reg.AccountRule, seededUsers: reg.SeededUsers}
-
 	h := signin.Handlers{Login: a.serving(a.externalLogin(m)), Callback: a.serving(a.externalCallback(reg.Name, reg.Issuers, m))}
 	if reg.FrontChannelLogout {
 		h.FrontChannelLogout = a.serving(a.frontChannelLogout(reg.Issuers))
 	}
+	a.methods.registered[reg.Name] = true
+	a.methods.external[reg.Name] = &externalMethod[Tx]{Method: m, name: reg.Name, rule: reg.AccountRule, seededUsers: reg.SeededUsers, handlers: h}
 
 	return h
 }

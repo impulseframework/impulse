@@ -39,6 +39,7 @@ import (
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/shipped"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/signin"
 	"github.com/impulseframework/impulse/tracer"
 )
 
@@ -287,10 +288,10 @@ type PortalSession interface {
 	EmailVerify() http.HandlerFunc
 	// An address an administrator set for a person, confirmed from the link mailed to it (session.EmailHandlers.Confirm).
 	EmailConfirm() http.HandlerFunc
-	// The directory registration's login, callback and front-channel logout (azure.Method), where the Auth registered it: the handlers are nil where the registration's client ID is empty.
-	DirectoryLogin() http.HandlerFunc
-	DirectoryCallback() http.HandlerFunc
-	DirectoryFrontChannelLogout() http.HandlerFunc
+	// SignInHandlers answers the login, callback and front-channel logout of the
+	// redirect sign-in registered under name (session.Auth.SignInHandlers): nil handlers
+	// where the Auth registered none under it.
+	SignInHandlers(name string) signin.Handlers
 }
 
 // DevicesTokens is the devices outlet's token surface: the token check of the machine
@@ -525,10 +526,10 @@ func New(h Handlers, hooks Hooks) *chi.Mux {
 		// the login page is told of it only where it is, in the order the outlet declares
 		// its methods.
 		methods := make([]session.AdvertisedMethod, 0, 1)
-		if login := portalSession.DirectoryLogin(); login != nil {
+		if login := portalSession.SignInHandlers("directory").Login; login != nil {
 			bounded.Get("/portal/api/user/directory/login", login)
-			bounded.Get("/portal/api/user/directory/callback", portalSession.DirectoryCallback())
-			bounded.Get("/portal/api/user/directory/logout", portalSession.DirectoryFrontChannelLogout())
+			bounded.Get("/portal/api/user/directory/callback", portalSession.SignInHandlers("directory").Callback)
+			bounded.Get("/portal/api/user/directory/logout", portalSession.SignInHandlers("directory").FrontChannelLogout)
 			methods = append(methods, session.AdvertisedMethod{Name: "directory", Label: "Microsoft", Path: "/portal/api/user/directory/login"})
 		}
 		bounded.Get("/portal/api/user/methods", portalSession.Methods(&session.MethodList{

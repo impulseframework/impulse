@@ -44,7 +44,6 @@ package members
 import (
 	"context"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
@@ -184,25 +183,11 @@ type Auth struct {
 
 // Handlers is the auth's served surface, the shape the generated router names for the
 // portal outlet (router.PortalSession): the Auth's middleware and handlers, what the
-// login page is told, the pending sign-in handlers, and the directory's handlers under
-// its registration name.
+// login page is told, the pending sign-in handlers, and the directory's handlers, which
+// the generated router reads from the Auth by the registration's name
+// (session.Auth.SignInHandlers).
 type Handlers struct {
 	*Session
-	directory *google.Method
-}
-
-// DirectoryLogin sends the browser to the company's directory. Nil where the method is
-// not registered: the generated router mounts the route and tells the login page of the
-// method only where it is.
-func (h *Handlers) DirectoryLogin() http.HandlerFunc {
-	return h.directory.Login()
-}
-
-// DirectoryCallback receives the browser back from the directory, provisions or finds
-// the person, reconciles their roles and starts the session. Nil where the method is not
-// registered.
-func (h *Handlers) DirectoryCallback() http.HandlerFunc {
-	return h.directory.Callback()
 }
 
 // New opens the auth's permission store and session manager over the database. The
@@ -311,7 +296,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// where the deployment gives it a client: an empty client ID leaves it unregistered,
 	// whatever the directory's other settings hold, so an environment with no client does
 	// not offer it and nothing in the build differs. Nothing here checks for the client.
-	directory := google.SignIn(membersSession, DirectoryRegistration, nil, &google.Config{
+	google.SignIn(membersSession, DirectoryRegistration, nil, &google.Config{
 		ClientID:     settings.Directory.ClientID,
 		ClientSecret: settings.Directory.ClientSecret,
 		RedirectURL:  settings.Directory.RedirectURL,
@@ -358,7 +343,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// writes this auth's roles, so none is given for a period and the hook removes none.
 	membersSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))
 
-	return &Auth{access: accessClient, handlers: &Handlers{Session: membersSession, directory: directory}, identity: identityClient}, nil
+	return &Auth{access: accessClient, handlers: &Handlers{Session: membersSession}, identity: identityClient}, nil
 }
 
 // Access returns the auth's permission engine: the handlers check against it, and its

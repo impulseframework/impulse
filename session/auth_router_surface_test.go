@@ -1,12 +1,17 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/impulseframework/impulse/session/azure"
+	"github.com/impulseframework/impulse/session/google"
+	"github.com/impulseframework/impulse/session/mock/mock_azure"
+	"github.com/impulseframework/impulse/session/signin"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -24,7 +29,8 @@ func (panickingReporter) Fatalf(format string, args ...any) {
 }
 
 // servedOutcome serves h one request that carries no session, no pending sign-in and an
-// empty body, and says what came of it: the status and body written, or the panic.
+// empty body, and says what came of it: the status, where it redirects and the body
+// written, or the panic.
 func servedOutcome(h http.HandlerFunc) (outcome string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -36,7 +42,7 @@ func servedOutcome(h http.HandlerFunc) (outcome string) {
 	r.Header.Set("Content-Type", "application/json")
 	h(w, r)
 
-	return fmt.Sprintf("%d %s", w.Code, strings.TrimSpace(w.Body.String()))
+	return fmt.Sprintf("%d %s %s", w.Code, w.Header().Get("Location"), strings.TrimSpace(w.Body.String()))
 }
 
 // TestAuth_routerSurface holds each flat name the generated router asks an outlet's
@@ -103,6 +109,49 @@ func TestAuth_routerSurface(t *testing.T) {
 	} {
 		if h != nil {
 			t.Errorf("%s() on an Auth with no password method is a handler, want nil", name)
+		}
+	}
+}
+
+// TestAuth_SignInHandlers holds the handlers the Auth answers by a registration's name
+// to the ones its registration built: the login, callback and front-channel logout of a
+// Microsoft registration answer as the method's own do, a name nothing is registered
+// under answers every handler nil, and so does a Google registration given no client
+// ID, which its method package does not make.
+func TestAuth_SignInHandlers(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	f := newAuthFixture(t, ctrl)
+	authn := mock_azure.NewMockAuthenticator(ctrl)
+	authn.EXPECT().AuthCodeURL(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("https://login.example/authorize", nil).AnyTimes()
+	authn.EXPECT().Verify(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", "", errors.New("the provider refused the round trip")).AnyTimes()
+	authn.EXPECT().LoginURL().Return("/login").AnyTimes()
+	entra := azure.SignIn(f.auth, "entra", resolveAll[azure.Identity](), &azure.Config{
+		RoleSync: signin.DisableRoleSync(), Authority: testAuthority, Tenants: azure.Tenant(tenantLake), Authenticator: authn,
+	})
+	google.SignIn(f.auth, "workspace", resolveAll[google.Identity](), &google.Config{RoleSync: google.DisableRoleSync(), Workspaces: google.Workspace("lab", "lab.example")})
+
+	got := f.auth.SignInHandlers("entra")
+	for _, tt := range []struct {
+		name       string
+		got, built http.HandlerFunc
+	}{
+		{name: "Login", got: got.Login, built: entra.Login()},
+		{name: "Callback", got: got.Callback, built: entra.Callback()},
+		{name: "FrontChannelLogout", got: got.FrontChannelLogout, built: entra.FrontChannelLogout()},
+	} {
+		if tt.got == nil {
+			t.Errorf("SignInHandlers(%q).%s = nil, want the handler its registration built", "entra", tt.name)
+
+			continue
+		}
+		if answered, want := servedOutcome(tt.got), servedOutcome(tt.built); answered != want {
+			t.Errorf("SignInHandlers(%q).%s answered %q, want %q, as the method's own handler answers", "entra", tt.name, answered, want)
+		}
+	}
+	for _, name := range []string{"nobody", "workspace", "password"} {
+		if h := f.auth.SignInHandlers(name); h.Login != nil || h.Callback != nil || h.FrontChannelLogout != nil {
+			t.Errorf("SignInHandlers(%q) holds a handler, want every handler nil: nothing is registered as a redirect sign-in under it", name)
 		}
 	}
 }

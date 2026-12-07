@@ -1234,7 +1234,8 @@ outlets and bearer tokens" below.
 The generated router asks the Auth for each of these handlers under one flat name
 (PendingStatus, InvitationOpen, EmailAdd, PasswordLogin and so on), which the Auth
 answers itself, so an application's handlers type embeds the Auth and writes none of
-them.
+them. A redirect sign-in's handlers are read from the Auth by its registration's name
+(SignInHandlers), so the code that registers a method keeps no handle to serve it.
 
 The pending handlers and the API's pending methods read the pending identity
 `StartSession` found, so they must run behind it; the POSTs belong behind

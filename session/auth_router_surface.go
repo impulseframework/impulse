@@ -1,6 +1,10 @@
 package session
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/impulseframework/impulse/session/signin"
+)
 
 // The generated router asks an outlet's session surface for each of the Auth's handlers
 // under one flat name (PendingStatus, InvitationOpen, EmailAdd, PasswordLogin and so on).
@@ -267,6 +271,25 @@ func (a *Auth[S, U, Tx]) PasswordStrength() http.HandlerFunc {
 	}
 
 	return password.Strength()
+}
+
+// SignInHandlers answers the login, callback and front-channel logout of the redirect
+// sign-in registered under name (RegisterExternal, which the method packages' SignIn
+// reaches): the generated router reads a redirect sign-in's handlers here by its
+// registration's name, so the code that registers a method keeps no handle to serve it.
+// Where nothing is registered under name, as for a registration its method package did
+// not make for want of a client, every handler is nil, and the router mounts none of its
+// routes.
+func (a *Auth[S, U, Tx]) SignInHandlers(name string) signin.Handlers {
+	a.methods.mu.Lock()
+	defer a.methods.mu.Unlock()
+
+	external, ok := a.methods.external[name]
+	if !ok {
+		return signin.Handlers{}
+	}
+
+	return external.handlers
 }
 
 // passwordMethod is the password method's handlers as PasswordSignIn registered them,

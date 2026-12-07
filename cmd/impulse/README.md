@@ -1868,9 +1868,12 @@ impulse add auth visitors --method password --method google:google --shape open-
 `persona` (the persona sign-in of the test environments, below), under the registration
 name given (the kind's name when none is given; an identity provider always gives one,
 and the password method is always `password`). The method is a file of its own in the auth's package,
-`pkg/auth/<auth>/<registration>.go`, holding its registration constant, its settings, its
-handlers and the `register<Registration>` call New makes before the first request; the
-Auth file's `Handlers` and `Settings` gain it, its package comment lists the registration,
+`pkg/auth/<auth>/<registration>.go`, holding its registration constant, its settings and
+the `register<Registration>` call New makes before the first request, and none of its
+handlers: the session library's Auth answers them, a directory method's by its
+registration's name (`session.Auth.SignInHandlers`); the Auth file's `Settings` gain a
+directory method's settings and its `Handlers` the password method's handle, its package
+comment lists the registration,
 and where that comment's first sentence says how the auth's people sign in (the base's
 says "with a password") the new way joins it, so the sentence stays true of the methods
 the auth has; the data level reads a directory method's

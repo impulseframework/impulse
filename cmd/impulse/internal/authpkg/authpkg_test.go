@@ -482,29 +482,29 @@ func TestFiles_castSeed(t *testing.T) {
 
 // TestFiles_noCheckOfItsOwn holds a Google, Microsoft, identity-provider and persona
 // method file to the plain form: its register function hands the registration's
-// settings to the session library and returns the method alone, and each handler is the
-// one call to the method. The rule that a registration the deployment gives no client
-// (the persona: no issuer) is left unregistered, with nil handlers, is the session
-// library's; a method file that checked for its own client would be a second copy of
-// it. The password method's file holds no check either.
+// settings to the session library and returns nothing, and the file writes no handler:
+// the generated router reads the method's handlers from the Auth by the registration's
+// name (session.Auth.SignInHandlers). The rule that a registration the deployment gives
+// no client (the persona: no issuer) is left unregistered, with nil handlers, is the
+// session library's; a method file that checked for its own client would be a second
+// copy of it. The password method's file holds no check either.
 func TestFiles_noCheckOfItsOwn(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		method   Method
-		field    string
-		hands    string
-		handlers []string
+		name   string
+		method Method
+		field  string
+		hands  string
 	}{
-		{name: "a Microsoft method of one tenant", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityApplication}, field: "directory", hands: "ClientID:     settings.Directory.ClientID,", handlers: []string{"Login", "Callback", "FrontChannelLogout"}},
-		{name: "a Microsoft method of any tenant", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotAny, Authority: app.AuthorityApplication}, field: "directory", hands: "ClientID:     settings.Directory.ClientID,", handlers: []string{"Login", "Callback", "FrontChannelLogout"}},
-		{name: "a Microsoft method of personal accounts", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotPersonal, Authority: app.AuthorityApplication}, field: "directory", hands: "ClientID:     settings.Directory.ClientID,", handlers: []string{"Login", "Callback", "FrontChannelLogout"}},
-		{name: "a Google method of one Workspace", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotOne, Authority: app.AuthorityApplication}, field: "workspace", hands: "ClientID:     settings.Workspace.ClientID,", handlers: []string{"Login", "Callback"}},
-		{name: "a Google method of any account", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotAny, Authority: app.AuthorityApplication}, field: "workspace", hands: "ClientID:     settings.Workspace.ClientID,", handlers: []string{"Login", "Callback"}},
-		{name: "a Google method of one Workspace whose groups give the roles", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotOne, Authority: app.AuthorityDirectory}, field: "workspace", hands: "ClientID:     settings.Workspace.ClientID,", handlers: []string{"Login", "Callback"}},
-		{name: "an organization's identity provider", method: Method{Kind: app.MethodOIDC, Name: "okta", Authority: app.AuthorityApplication}, field: "okta", hands: "ClientID:     settings.Okta.ClientID,", handlers: []string{"Login", "Callback"}},
-		{name: "the persona method", method: Method{Kind: app.MethodPersona, Name: PersonaRegistration}, field: "persona", hands: "Issuer:      settings.Persona.Issuer,", handlers: []string{"Login", "Callback"}},
+		{name: "a Microsoft method of one tenant", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityApplication}, field: "directory", hands: "ClientID:     settings.Directory.ClientID,"},
+		{name: "a Microsoft method of any tenant", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotAny, Authority: app.AuthorityApplication}, field: "directory", hands: "ClientID:     settings.Directory.ClientID,"},
+		{name: "a Microsoft method of personal accounts", method: Method{Kind: app.MethodAzure, Name: "directory", Slot: SlotPersonal, Authority: app.AuthorityApplication}, field: "directory", hands: "ClientID:     settings.Directory.ClientID,"},
+		{name: "a Google method of one Workspace", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotOne, Authority: app.AuthorityApplication}, field: "workspace", hands: "ClientID:     settings.Workspace.ClientID,"},
+		{name: "a Google method of any account", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotAny, Authority: app.AuthorityApplication}, field: "workspace", hands: "ClientID:     settings.Workspace.ClientID,"},
+		{name: "a Google method of one Workspace whose groups give the roles", method: Method{Kind: app.MethodGoogle, Name: "workspace", Slot: SlotOne, Authority: app.AuthorityDirectory}, field: "workspace", hands: "ClientID:     settings.Workspace.ClientID,"},
+		{name: "an organization's identity provider", method: Method{Kind: app.MethodOIDC, Name: "okta", Authority: app.AuthorityApplication}, field: "okta", hands: "ClientID:     settings.Okta.ClientID,"},
+		{name: "the persona method", method: Method{Kind: app.MethodPersona, Name: PersonaRegistration}, field: "persona", hands: "Issuer:      settings.Persona.Issuer,"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -517,20 +517,17 @@ func TestFiles_noCheckOfItsOwn(t *testing.T) {
 			pascal := tt.method.Pascal()
 			name := tt.field + ".go"
 			src := string(files[name])
-			fset, file := parseRendered(t, name, files[name])
-			for _, handler := range tt.handlers {
-				want := "return h." + tt.field + "." + handler + "()"
-				if got := onlyStatement(t, fset, file, pascal+handler); got != want {
-					t.Errorf("%s%s's body is %q, want the one statement %q", pascal, handler, got, want)
-				}
+			_, file := parseRendered(t, name, files[name])
+			if strings.Contains(src, "func (h *Handlers)") {
+				t.Errorf("%s writes a handler, which the Auth answers by the registration's name:\n%s", name, src)
 			}
 			for _, check := range []string{"ClientID == \"\"", "Issuer == \"\"", "h." + tt.field + " == nil"} {
 				if strings.Contains(src, check) {
 					t.Errorf("%s holds a check of its own, %q", name, check)
 				}
 			}
-			if results := funcDecl(t, file, "register"+pascal).Type.Results.NumFields(); results != 1 {
-				t.Errorf("register%s has %d results, want the method alone", pascal, results)
+			if results := funcDecl(t, file, "register"+pascal).Type.Results.NumFields(); results != 0 {
+				t.Errorf("register%s has %d results, want none: the Auth keeps the method's handlers", pascal, results)
 			}
 			if !strings.Contains(src, tt.hands) {
 				t.Errorf("%s does not hand the library its setting, %q:\n%s", name, tt.hands, src)
