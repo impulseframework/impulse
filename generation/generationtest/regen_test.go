@@ -1,6 +1,6 @@
 //go:build unix
 
-package regen
+package generationtest
 
 import (
 	"crypto/sha256"

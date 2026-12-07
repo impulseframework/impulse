@@ -11,44 +11,8 @@
 // flag) never prints; impulse audit runs every program that way.
 package main
 
-import (
-	"context"
-	"flag"
-	"fmt"
-	"log"
-	"os"
-
-	"github.com/go-playground/errors/v5"
-)
+import "github.com/impulseframework/impulse/generation"
 
 func main() {
-	audit := flag.Bool("audit", false, "print the audit pass's findings after the warnings")
-	flag.Parse()
-
-	if err := run(context.Background(), *audit); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func run(ctx context.Context, audit bool) error {
-	generator, err := newGenerator(ctx)
-	if err != nil {
-		return err
-	}
-	defer generator.Close()
-
-	if err := generator.Generate(); err != nil {
-		return errors.Wrap(err, "generation.Generator.Generate()")
-	}
-
-	for _, warning := range generator.Warnings() {
-		fmt.Fprintf(os.Stderr, "Warning: %s\n", warning)
-	}
-	if audit {
-		for _, finding := range generator.Audit() {
-			fmt.Fprintf(os.Stderr, "Audit: %s\n", finding)
-		}
-	}
-
-	return nil
+	generation.Main(newGenerator)
 }

@@ -74,8 +74,9 @@ func (a *App) ProgramDir(g *Generator) string {
 }
 
 // readsWarnings reports whether the program reads Warnings(): a call with no arguments
-// on any receiver in the program's own directory or in a main package of the module
-// that imports the program's package, test files left out.
+// on any receiver, or a call of the generation package's Main, which reads them, in the
+// program's own directory or in a main package of the module that imports the program's
+// package, test files left out.
 func (a *App) readsWarnings(g *Generator) bool {
 	pkgDir := path.Dir(g.File)
 	dirs := []string{pkgDir}
@@ -94,7 +95,7 @@ func (a *App) readsWarnings(g *Generator) bool {
 }
 
 // dirCallsWarnings reports whether a non-test Go file in the directory calls Warnings()
-// on something.
+// on something, or hands its generator to generation.Main.
 func (a *App) dirCallsWarnings(dir string) bool {
 	entries, err := os.ReadDir(a.Abs(dir))
 	if err != nil {
@@ -111,12 +112,20 @@ func (a *App) dirCallsWarnings(dir string) bool {
 			continue
 		}
 		found := false
+		generation := localImportName(f, generationImportPath)
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) != 0 {
+			if !ok {
 				return !found
 			}
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == warningsMethod {
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return !found
+			}
+			if len(call.Args) == 0 && sel.Sel.Name == warningsMethod {
+				found = true
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && generation != "" && id.Name == generation && sel.Sel.Name == generationMain {
 				found = true
 			}
 
@@ -130,8 +139,12 @@ func (a *App) dirCallsWarnings(dir string) bool {
 	return false
 }
 
-// warningsMethod is the generator method a program reads after a clean run.
-const warningsMethod = "Warnings"
+// warningsMethod is the generator method a program reads after a clean run, and
+// generationMain the generation package's main, which reads it.
+const (
+	warningsMethod = "Warnings"
+	generationMain = "Main"
+)
 
 // mainPackageImports reports whether dir holds a main package of the module whose
 // non-test Go files import the module package at pkgDir. A file that does not parse

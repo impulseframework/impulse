@@ -1,14 +1,19 @@
-// Package regen serializes the tests that regenerate the tree. go test runs each
-// package's tests in its own process, in parallel with the other packages', and this
+// Package generationtest is what an application's tests of its generation run on: the
+// module's generation lock (Exclusive), the test of a generate program's accepted schema
+// warnings (Warnings), and the test that the committed tree is what generation writes
+// (Committed).
+//
+// Exclusive serializes the tests that regenerate the tree. go test runs each package's
+// tests in its own process, in parallel with the other packages', and an application's
 // module has two kinds of test that regenerate: cmd/generate's, which runs go generate
-// ./..., and each generate program's warnings test, which runs the generator
-// in-process. Two generations over one module at once race in the generated files and
-// in the generation cache, so each of those tests takes the module's generation lock
-// first. Whichever of them takes the lock first regenerates the tree, and the ones
-// after it find it already regenerated, so no one test can hold the comparison:
-// Exclusive hashes the generated files when it has the lock and again when the test
-// ends, and fails the test whose generation changed one.
-package regen
+// ./..., and each generate program's warnings test, which runs the generator in-process.
+// Two generations over one module at once race in the generated files and in the
+// generation cache, so each of those tests takes the module's generation lock first.
+// Whichever of them takes the lock first regenerates the tree, and the ones after it find
+// it already regenerated, so no one test can hold the comparison: Exclusive hashes the
+// generated files when it has the lock and again when the test ends, and fails the test
+// whose generation changed one.
+package generationtest
 
 import (
 	"bytes"
@@ -38,16 +43,16 @@ func Exclusive(t *testing.T) {
 
 	root, err := moduleRoot()
 	if err != nil {
-		t.Fatalf("regen.Exclusive: %v", err)
+		t.Fatalf("generationtest.Exclusive: %v", err)
 	}
 	finish, err := exclusive(root)
 	if err != nil {
-		t.Fatalf("regen.Exclusive: %v", err)
+		t.Fatalf("generationtest.Exclusive: %v", err)
 	}
 	t.Cleanup(func() {
 		changed, err := finish()
 		if err != nil {
-			t.Errorf("regen.Exclusive: %v", err)
+			t.Errorf("generationtest.Exclusive: %v", err)
 		}
 		if len(changed) > 0 {
 			t.Errorf("generator output differs from the state on disk; if the change is intentional, commit the regenerated files:\n%s", strings.Join(changed, "\n"))

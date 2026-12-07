@@ -865,9 +865,9 @@ that starts from it and the line this section prints for it.
 Findings never fail the command: it exits 0 with or without them. A program that fails
 exits 1 with its output tail, and a program that does not take `-audit` exits 1 saying to
 adopt the runner shape: the skeletons' generate program is three files in one directory,
-`generator.go` declaring the generator (`newGenerator`), `main.go` running it and
-printing the `Warning:` lines and, under `-audit`, the `Audit:` lines, and
-`warnings_test.go` pinning the accepted warnings. It regenerates the tree like
+`generator.go` declaring the generator (`newGenerator`), `main.go` handing it to
+`generation.Main`, which prints the `Warning:` lines and, under `-audit`, the `Audit:`
+lines, and `warnings_test.go` pinning the accepted warnings (`generationtest.Warnings`). It regenerates the tree like
 `go generate` does, so it needs the Spanner emulator. It is a command of its own and not
 a check: the check is the gate on every change, and the audit is read by decision, before
 a release, or when a stated limitation is in question.
