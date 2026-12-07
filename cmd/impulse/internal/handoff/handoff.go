@@ -2,10 +2,11 @@
 // cannot do mechanically. The tool lays in what files and AST edits can do reliably, runs
 // impulse check, and the failing checks are exactly the obligations left. The brief
 // written here hands those obligations to an agent verbatim, with the rules; the agent
-// edits, regenerates, and re-runs the check until it is clean; and Verify then re-runs
-// the check itself and compares the guardrails (the generator option set and the lint
-// configuration) against the version control index, so a weakened check is a failure and
-// not a pass. The gate after that is the pull request.
+// edits, regenerates, re-runs the check until it is clean, and commits its work in a
+// commit of its own; and Verify then re-runs the check itself and compares the guardrails
+// (the generator option set and the lint configuration) against the version control
+// index, so a weakened check is a failure and not a pass. The gate after that is the pull
+// request.
 //
 // The brief is a file the agent reads; the tool never reads it back. What the tool needs
 // afterwards it reads from the tree and the index.

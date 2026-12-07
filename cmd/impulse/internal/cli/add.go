@@ -175,8 +175,9 @@ handlers, router, resources (empty to start), authorization suite, and browser w
 under apps/<name>/, copied from the first site with the imports renamed; its generator
 program and directive; its serve and browser processes on the next ports, the serve
 process with the site's own address (APP_PUBLIC_URL, the development server of its browser
-application), so that the links the site mails in development open that site; its
-TypeScript target in the shared generator; and its router collection in the union the
+application), so that the links the site mails in development open that site (a copy that
+would run the first site's program, or wait on no port, is not written, and the brief hands
+the agent the processes to add); its TypeScript target in the shared generator; and its router collection in the union the
 roles are reconciled against. The name is one word of lowercase letters and digits
 starting with a letter, at most 25 characters, since it is the second segment of every
 per-site resource name bedrock renders and of the site's default hostname label
@@ -304,8 +305,9 @@ angular.json, the package scripts, and the Procfile. A console that was alone at
 to /console with its API at /console/api, since no browser application is mounted at /
 beside another (an installed application's scope is every URL under its start), and the
 regenerated router answers the root alone with a redirect there; the App's served browser
-app, the login pages the console's auth names, and the application's own Go and prose that
-named /api follow, and the brief lists each line. A machine outlet (--tokens <name>) is a
+app and the login pages the console's auth names follow, and the brief hands the agent the
+console's old API path in its project's proxy and environments and in the application's own
+Go and prose, each line that names /api. A machine outlet (--tokens <name>) is a
 surface with no browser whose requests carry the bearer tokens the named auth issues to
 its people and their programs: the generator program gains WithRouterOutlet with
 Tokens(<pkg/auth/name>), the generated router composes the token check in front of the

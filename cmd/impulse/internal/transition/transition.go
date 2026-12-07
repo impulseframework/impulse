@@ -1,7 +1,8 @@
 // Package transition holds the changes impulse add makes to an application: the half of
 // each option that files and source edits do reliably, applied before the rest is handed
 // to an agent with the failing checks as its obligations. A transition records what it
-// did and what it could not do, and the brief carries both.
+// did, what it could not do and the edits it leaves to the agent, each with the file, the
+// place and the text, and the brief carries them.
 package transition
 
 import (
