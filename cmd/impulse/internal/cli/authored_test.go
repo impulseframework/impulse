@@ -122,6 +122,33 @@ func (a *authoredApplication) committed(t *testing.T, command, said string) {
 	}
 }
 
+// handsTheConsolesRename holds the brief impulse add outlet wrote, where it moved the
+// console off the root, to the rename it leaves to the agent: one handed edit of the
+// console's project directory, and one of the application that names at least one line of
+// a Go test file among the lines that name the old path.
+func (a *authoredApplication) handsTheConsolesRename(t *testing.T) {
+	t.Helper()
+
+	brief := a.read(t, handoff.File)
+	if !regexp.MustCompile("(?m)^- `[^`]+`: the console project serves under `/console/` now, with its API at `/console/api`\\.").MatchString(brief) {
+		t.Errorf("the brief hands no edit of the console's project directory:\n%s", brief)
+	}
+	at := strings.Index(brief, "- `.`: the console's API moved from `/api` to `/console/api`.")
+	if at < 0 {
+		t.Fatalf("the brief hands no rename of the console's old API path:\n%s", brief)
+	}
+	block := brief[at:]
+	if open := strings.Index(block, "  ```\n"); open >= 0 {
+		block = block[open+len("  ```\n"):]
+		if end := strings.Index(block, "  ```\n"); end >= 0 {
+			block = block[:end]
+		}
+	}
+	if !regexp.MustCompile(`(?m)^ {2}\S+_test\.go: lines \d`).MatchString(block) {
+		t.Errorf("the rename of the console's old API path names no line of a Go test file:\n%s", block)
+	}
+}
+
 // author makes an application under the name with impulse new, given the sign-in
 // shape (none for an application that starts as the base does, with a password and no
 // tenants) and what else the start takes (the provider and the organization of Directory
@@ -1013,6 +1040,9 @@ func TestAuthoredApplication(t *testing.T) {
 				t.Fatalf("impulse add %s %s error = %v\n%s", step.add.Name(), strings.Join(step.args, " "), err, said.String())
 			}
 			made.committed(t, "impulse add "+step.add.Name(), said.String())
+			if step.add.Name() == "outlet" {
+				made.handsTheConsolesRename(t)
+			}
 		}
 		vetsAsMade(t, made)
 	})
