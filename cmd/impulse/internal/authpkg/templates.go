@@ -264,16 +264,11 @@ type Auth struct {
 
 // Handlers is the auth's served surface, the shape the generated router names for the
 // outlet bound to it: the Auth's middleware and handlers, what the login page is told,
-// the pending sign-in handlers, each method's handlers under its registration name
-// (in the method's own file){{if .Outlets}}, and the token check of each machine outlet whose tokens
+// the pending sign-in handlers and each method's handlers, which the Auth answers under
+// the names the router asks for{{if .Outlets}}, and the token check of each machine outlet whose tokens
 // the auth issues{{end}}.
 type Handlers struct {
 	*Session
-{{- range .Methods}}
-{{- if not .Directory}}
-	{{.Field}} {{.Type}}
-{{- end}}
-{{- end}}
 {{- range .Outlets}}
 	{{.Name}} *session.MachineOutlet
 {{- end}}
@@ -417,7 +412,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 {{- if .Directory}}
 	register{{.Pascal}}(authSession, accessClient, settings)
 {{- else}}
-	handlers.{{.Field}} = register{{.Pascal}}(authSession)
+	register{{.Pascal}}(authSession)
 {{- end}}
 {{- end}}
 {{- range .Outlets}}
@@ -711,8 +706,8 @@ const {{.Registration}} = "password"
 // The sign-in name is the person's email address (session.UsernameIsEmail): the users
 // surface derives the address from it, and a verified change of address renames the user.
 {{- end}}
-func register{{.Pascal}}(authSession *Session) *session.PasswordMethod {
-	return session.PasswordSignIn(authSession{{if .UsernameIsEmail}}, session.UsernameIsEmail(){{end}})
+func register{{.Pascal}}(authSession *Session) {
+	session.PasswordSignIn(authSession{{if .UsernameIsEmail}}, session.UsernameIsEmail(){{end}})
 }
 `
 

@@ -554,7 +554,7 @@ func TestAuthApply(t *testing.T) {
 					t.Errorf("pkg/auth/partners/roles.json = %q, want %q: the new auth's empty file, carrying its name", got, want)
 				}
 				pkg := read(t, a, "pkg/auth/partners/partners.go")
-				for _, want := range []string{"package partners", `Name = "partners"`, `TablePrefix = "Partners"`, "session.NewAuth[session.NoCustomData, session.NoCustomData](", `sessionsTable       = "PartnersSessions"`, "handlers.password = registerPassword(authSession)"} {
+				for _, want := range []string{"package partners", `Name = "partners"`, `TablePrefix = "Partners"`, "session.NewAuth[session.NoCustomData, session.NoCustomData](", `sessionsTable       = "PartnersSessions"`, "\thandlers := &Handlers{Session: authSession}\n\tregisterPassword(authSession)\n"} {
 					if !strings.Contains(pkg, want) {
 						t.Errorf("partners.go lacks %q", want)
 					}
@@ -562,7 +562,7 @@ func TestAuthApply(t *testing.T) {
 				if strings.Contains(pkg, "staff") || strings.Contains(pkg, "Staff") {
 					t.Error("partners.go still mentions staff")
 				}
-				if got := read(t, a, "pkg/auth/partners/password.go"); !strings.Contains(got, "func registerPassword(authSession *Session) *session.PasswordMethod") {
+				if got := read(t, a, "pkg/auth/partners/password.go"); !strings.Contains(got, "func registerPassword(authSession *Session) {\n\tsession.PasswordSignIn(authSession)\n}") {
 					t.Errorf("password.go = %q", got)
 				}
 				if diff := cmp.Diff(wantConfig, read(t, a, "pkg/config/data.go")); diff != "" {

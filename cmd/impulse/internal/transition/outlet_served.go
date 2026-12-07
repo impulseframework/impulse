@@ -483,9 +483,10 @@ var (
 	// newAuthEndRE ends with the parenthesis closing the Auth's construction, whose
 	// options are written one to a line.
 	newAuthEndRE = regexp.MustCompile(`(?s)session\.NewAuth\[.*?\n\t\)\n`)
-	// registrationsRE ends after the last registration New makes on the Auth, and
-	// captures the Auth's variable.
-	registrationsRE = regexp.MustCompile(`(?m)^\thandlers := &Handlers\{Session: (\w+)\}\n(?:(?:\t//.*\n)*\thandlers\.\w+(?:, err)? = .*\n(?:\tif err != nil \{\n\t\treturn nil, err\n\t\}\n)?)*`)
+	// registrationsRE ends after the last registration New makes on the Auth, a sign-in
+	// method's register<Registration> call or an outlet's handle, and captures the Auth's
+	// variable.
+	registrationsRE = regexp.MustCompile(`(?m)^\thandlers := &Handlers\{Session: (\w+)\}\n(?:(?:\t//.*\n)*(?:\tregister\w+\(.*\)\n|\thandlers\.\w+(?:, err)? = .*\n(?:\tif err != nil \{\n\t\treturn nil, err\n\t\}\n)?))*`)
 )
 
 // The auth file's text for a machine outlet, as authpkg's template renders it: the
@@ -497,8 +498,8 @@ const (
 	checkMethodText    = "\n// %[1]sTokens returns the %[2]s outlet's token check (router.%[1]sTokens): the\n// machine outlet registered on the Auth under %[1]sOutlet, whose ValidateToken binds\n// each request under the outlet's prefix to the person its bearer token acts for.\nfunc (h *Handlers) %[1]sTokens() *session.MachineOutlet {\n\treturn h.%[2]s\n}\n"
 	registrationText   = "\t// The %[2]s outlet, registered before the first request as the methods are: its\n\t// token check is what the generated router composes in front of the outlet's routes.\n\t// Registration closes with the first use of the Auth, so it happens here rather than\n\t// where the App is built, which a bootstrap or a test harness may reach after\n\t// creating users through the API.\n\thandlers.%[2]s = session.RegisterMachineOutlet(%[3]s, %[1]sOutlet)\n"
 	verificationOption = "\t\tsession.WithDeviceVerificationURL(settings.DevicePage),\n"
-	handlersDocEnd     = "// (in the method's own file).\n"
-	handlersDocChecks  = "// (in the method's own file), and the token check of each machine outlet whose tokens\n// the auth issues.\n"
+	handlersDocEnd     = "// the names the router asks for.\n"
+	handlersDocChecks  = "// the names the router asks for, and the token check of each machine outlet whose tokens\n// the auth issues.\n"
 )
 
 // issueTokens wires a machine outlet into the application: the auth whose tokens the
@@ -546,8 +547,8 @@ func authFileAt(a *app.App, importPath string) (pkg *app.AuthPackage, file strin
 }
 
 // holderFree refuses a machine outlet whose name the auth's Handlers holds something else
-// under: the outlet's token check is held in a field of the outlet's name, beside the
-// sign-in methods' handles, so an outlet named as a method's field is cannot be held.
+// under: the outlet's token check is held in a field of the outlet's name, so an outlet
+// named as a field the Handlers already holds cannot be held.
 func (o Outlet) holderFree(a *app.App, auth *app.OutletAuth) error {
 	_, file := authFileAt(a, auth.ImportPath)
 	if file == "" {
@@ -572,7 +573,7 @@ func (o Outlet) holderFree(a *app.App, auth *app.OutletAuth) error {
 		return nil
 	}
 
-	return errors.Newf("outlet name %q: %s holds something else under that name in its Handlers (a sign-in method's handle), where the outlet's token check would be held; name the outlet otherwise", o.Name, file)
+	return errors.Newf("outlet name %q: %s holds something else under that name in its Handlers, where the outlet's token check would be held; name the outlet otherwise", o.Name, file)
 }
 
 // registerOnAuth registers the outlet in the auth file as the tool renders one for an

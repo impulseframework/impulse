@@ -15,6 +15,6 @@ const PasswordRegistration = "password"
 // registerPassword registers the password method on the Auth, before the first request.
 // Whether a stranger may sign up through it is no option here: the method is invite
 // only until an administrator opens it to sign-up in the running application.
-func registerPassword(authSession *Session) *session.PasswordMethod {
-	return session.PasswordSignIn(authSession)
+func registerPassword(authSession *Session) {
+	session.PasswordSignIn(authSession)
 }

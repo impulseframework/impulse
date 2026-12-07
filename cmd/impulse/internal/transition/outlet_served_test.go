@@ -475,13 +475,22 @@ func TestOutletApplyKeepsWhatIsThere(t *testing.T) {
 
 // TestOutletValidateRefusesAHeldName pins that a machine outlet is refused a name the
 // auth's Handlers holds something else under, where the outlet's token check would be
-// held: the base's auth holds its password method's handle as password.
+// held: here the password method's handle as password, written by hand, the shape of an
+// application an earlier release made.
 func TestOutletValidateRefusesAHeldName(t *testing.T) {
 	t.Parallel()
 
 	a := newBase(t, "staff")
-	err := Outlet{Name: "password", Prefix: "password/api"}.Validate(a)
-	want := `outlet name "password": pkg/auth/staff/staff.go holds something else under that name in its Handlers (a sign-in method's handle), where the outlet's token check would be held; name the outlet otherwise`
+	const rel = "pkg/auth/staff/staff.go"
+	held, err := app.AddStructField(rel, []byte(read(t, a, rel)), "Handlers", "password *session.PasswordMethod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a.Abs(rel), held, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = Outlet{Name: "password", Prefix: "password/api"}.Validate(a)
+	want := `outlet name "password": pkg/auth/staff/staff.go holds something else under that name in its Handlers, where the outlet's token check would be held; name the outlet otherwise`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Validate() error = %v, want %q", err, want)
 	}

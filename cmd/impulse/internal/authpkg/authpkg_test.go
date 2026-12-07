@@ -1180,8 +1180,8 @@ func TestFiles_strangerThroughMethod(t *testing.T) {
 
 // TestFiles_passwordStrength holds that no file of a smoke package writes a handler the
 // session library's Auth answers under the name the generated router asks for, the
-// password strength question among them: the password method's file keeps its
-// registration and nothing it serves.
+// password strength question among them, nor keeps the password method's handle: the
+// password method's file keeps its registration and nothing it serves.
 func TestFiles_passwordStrength(t *testing.T) {
 	t.Parallel()
 	for _, spec := range smokeSpecs() {
@@ -1194,6 +1194,10 @@ func TestFiles_passwordStrength(t *testing.T) {
 				if strings.Contains(string(data), "func (h *Handlers) "+name+"()") {
 					t.Errorf("%s: %s writes %s, which the session library's Auth answers", spec.Name, path, name)
 				}
+			}
+			// The Auth keeps the password method it registered, so nothing keeps a handle.
+			if strings.Contains(string(data), "*session.PasswordMethod") {
+				t.Errorf("%s: %s keeps the password method's handle, which the Auth keeps itself", spec.Name, path)
 			}
 		}
 	}

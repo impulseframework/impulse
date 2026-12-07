@@ -320,9 +320,8 @@ type Auth struct {
 // method under its registration name. The App embeds it.
 type Handlers struct {
 	*Session
-	store    *sessionstorage.Auth[*cloudspanner.ReadWriteTransaction]
-	password *session.PasswordMethod
-	droids   *session.MachineOutlet
+	store  *sessionstorage.Auth[*cloudspanner.ReadWriteTransaction]
+	droids *session.MachineOutlet
 }
 
 // DroidsTokens returns the droids outlet's token check (router.DroidsTokens): the
@@ -520,7 +519,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	// seats them, exactly as a person who signs up through the sign-up registration
 	// does. The router mounts the sign-up routes whatever was chosen, and they answer
 	// 404 while the method is invite only.
-	password := session.PasswordSignIn(crewSession)
+	session.PasswordSignIn(crewSession)
 	// The two Google registrations share one client (registerGoogle). The session library
 	// makes each only where the deployment gives that client: an empty client ID leaves
 	// both unregistered, so an environment with no client offers neither and nothing in the
@@ -669,7 +668,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 
 	return &Auth{
 		access:   accessClient,
-		handlers: &Handlers{Session: crewSession, store: sessionStore, password: password, droids: droids},
+		handlers: &Handlers{Session: crewSession, store: sessionStore, droids: droids},
 		identity: identityClient,
 	}, nil
 }

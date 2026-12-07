@@ -122,7 +122,7 @@ func TestMethodApply(t *testing.T) {
 					}
 				}
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				for _, want := range []string{"\t*Session\n\tpassword *session.PasswordMethod\n}\n", "\thandlers.password = registerPassword(authSession)\n", "\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n\tregisterWorkspace(authSession, accessClient, settings)\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil", "\tWorkspace WorkspaceSettings\n", "\tLoginURL string\n"} {
+				for _, want := range []string{"type Handlers struct {\n\t*Session\n}\n", "\thandlers := &Handlers{Session: authSession}\n\tregisterPassword(authSession)\n", "\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n\tregisterWorkspace(authSession, accessClient, settings)\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil", "\tWorkspace WorkspaceSettings\n", "\tLoginURL string\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -309,7 +309,7 @@ func TestMethodApply(t *testing.T) {
 				if want := "// Package staff is the staff auth: the people who sign in to the console with a password,\n// or through the organization's own identity provider, who hold their roles in the staff\n// permission store.\n//\n"; !strings.HasPrefix(main, want) {
 					t.Errorf("staff.go starts %q, want %q", main[:min(len(main), 300)], want)
 				}
-				for _, want := range []string{"\t*Session\n\tpassword *session.PasswordMethod\n}\n", "\tregisterOkta(authSession, accessClient, settings)\n", "\tOkta OktaSettings\n", "\tLoginURL string\n"} {
+				for _, want := range []string{"type Handlers struct {\n\t*Session\n}\n", "\tregisterOkta(authSession, accessClient, settings)\n", "\tOkta OktaSettings\n", "\tLoginURL string\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -398,7 +398,7 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf("cast.json = %q", got)
 				}
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				for _, want := range []string{"\t*Session\n\tpassword *session.PasswordMethod\n}\n", "\tregisterPersona(authSession, accessClient, settings)\n", "\tPersona PersonaSettings\n", "\tLoginURL string\n"} {
+				for _, want := range []string{"type Handlers struct {\n\t*Session\n}\n", "\tregisterPersona(authSession, accessClient, settings)\n", "\tPersona PersonaSettings\n", "\tLoginURL string\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -414,15 +414,14 @@ func TestMethodApply(t *testing.T) {
 			name:   "a password method whose sign-in name is the address sets no rename hook",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPassword, UsernameIsEmail: true}},
 			extra: map[string]string{
-				"pkg/auth/staff/staff.go": strings.Replace(strings.Replace(staffPackage(t, "staff.go"),
-					"\tpassword *session.PasswordMethod\n", "", 1),
-					"\thandlers.password = registerPassword(authSession)\n", "", 1),
+				"pkg/auth/staff/staff.go": strings.Replace(staffPackage(t, "staff.go"),
+					"\tregisterPassword(authSession)\n", "", 1),
 			},
 			without: []string{"pkg/auth/staff/password.go"},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				if want := "\thandlers.password = registerPassword(authSession)\n"; !strings.Contains(main, want) {
+				if want := "\tregisterPassword(authSession)\n\n\treturn &Auth{"; !strings.Contains(main, want) {
 					t.Errorf("staff.go lacks %q:\n%s", want, main)
 				}
 				for _, gone := range []string{"SetUserRenamed", "RolesFollowRename"} {

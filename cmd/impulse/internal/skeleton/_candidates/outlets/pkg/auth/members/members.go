@@ -208,8 +208,8 @@ type Auth struct {
 
 // Handlers is the auth's served surface, the shape the generated router names for the
 // outlet bound to it: the Auth's middleware and handlers, what the login page is told,
-// the pending sign-in handlers, each method's handlers under its registration name
-// (in the method's own file).
+// the pending sign-in handlers and each method's handlers, which the Auth answers under
+// the names the router asks for.
 type Handlers struct {
 	*Session
 }

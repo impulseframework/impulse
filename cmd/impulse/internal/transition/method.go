@@ -278,23 +278,15 @@ func slotSentence(m *authpkg.Method) string {
 	}
 }
 
-// editAuth adds the method to the Auth file: the registration in New, the password
-// method's Handlers field, a directory method's settings field and the login page for the
-// first directory method. A directory method keeps no handle: the generated router reads
-// its handlers from the Auth by its registration's name (session.Auth.SignInHandlers).
+// editAuth adds the method to the Auth file: the registration in New, a directory
+// method's settings field and the login page for the first directory method. No method
+// keeps a handle: the session library's Auth answers its handlers, a directory method's by
+// its registration's name (session.Auth.SignInHandlers).
 func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *Change) error {
 	rel := auth.File
-	src, mode, err := readFile(a, rel)
+	edited, mode, err := readFile(a, rel)
 	if err != nil {
 		return err
-	}
-	field := lowerFirst(spec.Pascal())
-	edited := src
-	if !spec.Directory() {
-		edited, err = app.AddStructField(rel, src, "Handlers", field+" "+passwordMethodType)
-		if err != nil {
-			return err
-		}
 	}
 	if spec.Directory() {
 		edited, err = app.AddStructField(rel, edited, "Settings", fmt.Sprintf("// %s is the %s registration's settings: how the application is known to\n// %s, read from the environment (%s).\n%s %s", spec.Pascal(), spec.Name, spec.Provider(), strings.Join(methodVariables(m.Auth, spec), ", "), spec.Pascal(), spec.SettingsType()))
@@ -306,9 +298,9 @@ func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *
 			return err
 		}
 	}
-	registration, setsHandle := fmt.Sprintf("\thandlers.%s = register%s(authSession)\n", field, spec.Pascal()), fmt.Sprintf(" and set handlers.%s", field)
+	registration := fmt.Sprintf("\tregister%s(authSession)\n", spec.Pascal())
 	if spec.Directory() {
-		registration, setsHandle = fmt.Sprintf("\tregister%s(authSession, accessClient, settings)\n", spec.Pascal()), ""
+		registration = fmt.Sprintf("\tregister%s(authSession, accessClient, settings)\n", spec.Pascal())
 	}
 	listed := ""
 	if here := hereRE.FindSubmatchIndex(edited); here != nil {
@@ -321,18 +313,14 @@ func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *
 	}
 	loc := returnAuthRE.FindIndex(edited)
 	if loc == nil {
-		ch.skipf("%s: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does (identity where the application generates the auth's management), so the %s method is not registered; call register%s in New%s", rel, spec.Name, spec.Pascal(), setsHandle)
+		ch.skipf("%s: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does (identity where the application generates the auth's management), so the %s method is not registered; call register%s in New", rel, spec.Name, spec.Pascal())
 	} else {
 		edited = append(edited[:loc[0]:loc[0]], append([]byte(registration), edited[loc[0]:]...)...)
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	if spec.Directory() {
-		ch.didf("%s: New registers the %s method (register%s)%s%s", rel, spec.Name, spec.Pascal(), settingsNote(spec), listed)
-	} else {
-		ch.didf("%s: Handlers holds the %s method (%s %s), New registers it (register%s)%s%s", rel, spec.Name, field, passwordMethodType, spec.Pascal(), settingsNote(spec), listed)
-	}
+	ch.didf("%s: New registers the %s method (register%s)%s%s", rel, spec.Name, spec.Pascal(), settingsNote(spec), listed)
 
 	return nil
 }
@@ -458,9 +446,6 @@ func settingsNote(spec *authpkg.Method) string {
 	return ", and Settings carries its " + spec.SettingsType() + " and the LoginURL"
 }
 
-// passwordMethodType is the Go type of the password method's handle, the one method
-// whose handle the Auth file's Handlers keeps.
-const passwordMethodType = "*session.PasswordMethod"
 
 func lowerFirst(s string) string {
 	if s == "" {

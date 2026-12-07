@@ -1311,8 +1311,8 @@ construction of the auth's `Settings` names the device page, a test harness's to
 `New` refuses an empty one; the console gains the device page (`app/components/ui/device/`,
 from the reference) and its route among the signed-in pages; and a new file of the App's
 package declares the outlet's token check. The command refuses a machine outlet named like
-something the auth's `Handlers` holds already (a sign-in method's handle, such as
-`password`), since the outlet's token check is held under the outlet's name. Where a file
+something the auth's `Handlers` holds already, since the outlet's token check is held
+under the outlet's name. Where a file
 does not read as the tool writes it (no `Configurer` interface, an App that holds no
 handlers of the auth, an auth file whose `New` is laid out otherwise, routes that do not
 open the frame's children as the skeletons do, a file of the outlet's name there already),
@@ -1872,8 +1872,7 @@ and the password method is always `password`). The method is a file of its own i
 the `register<Registration>` call New makes before the first request, and none of its
 handlers: the session library's Auth answers them, a directory method's by its
 registration's name (`session.Auth.SignInHandlers`); the Auth file's `Settings` gain a
-directory method's settings and its `Handlers` the password method's handle, its package
-comment lists the registration,
+directory method's settings, its package comment lists the registration,
 and where that comment's first sentence says how the auth's people sign in (the base's
 says "with a password") the new way joins it, so the sentence stays true of the methods
 the auth has; the data level reads a directory method's

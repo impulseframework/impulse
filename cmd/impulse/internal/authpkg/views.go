@@ -81,14 +81,10 @@ type methodView struct {
 	// Auth is the auth's name and AuthPascal its table prefix.
 	Auth       string
 	AuthPascal string
-	// Field is the method's name as an unexported identifier (password, directory,
-	// entraOne): the password method's Handlers field, and the prefix of a directory
-	// method's slot function.
+	// Field is the method's name as an unexported identifier (directory, entraOne): the
+	// prefix of a directory method's slot function. No method keeps a field on Handlers:
+	// the session library's Auth answers every method's handlers.
 	Field string
-	// Type is the password method's Go type (*session.PasswordMethod), the one method the
-	// Handlers keeps a field for: the generated router reads a directory method's
-	// handlers from the Auth by the registration's name.
-	Type string
 	// SlotKind is the slot's normalized name and SlotWords the slot in words, rendering
 	// the function every directory method builds its slot in (<field>Slot), the one
 	// place bedrock reads a Microsoft registration's tenant shape from.
@@ -266,7 +262,6 @@ func newMethodView(spec *Spec, m *Method) *methodView {
 	settings := "settings." + m.Pascal()
 	switch m.Kind {
 	case app.MethodPassword:
-		mv.Type = "*session.PasswordMethod"
 		mv.Imports = []string{"github.com/impulseframework/impulse/session"}
 	case app.MethodAzure:
 		azureView(mv, m)

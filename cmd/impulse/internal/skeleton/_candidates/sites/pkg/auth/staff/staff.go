@@ -207,11 +207,10 @@ type Auth struct {
 
 // Handlers is the auth's served surface, the shape the generated router names for the
 // outlet bound to it: the Auth's middleware and handlers, what the login page is told,
-// the pending sign-in handlers, each method's handlers under its registration name
-// (in the method's own file).
+// the pending sign-in handlers and each method's handlers, which the Auth answers under
+// the names the router asks for.
 type Handlers struct {
 	*Session
-	password *session.PasswordMethod
 }
 
 // New opens the auth's permission store and session manager over the database and
@@ -308,7 +307,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	}
 
 	handlers := &Handlers{Session: authSession}
-	handlers.password = registerPassword(authSession)
+	registerPassword(authSession)
 
 	// The sign-in rule: the library's tenant policy. A person's tenants are where they
 	// hold a role (the engine's memberships), and what each tenant admits is its
