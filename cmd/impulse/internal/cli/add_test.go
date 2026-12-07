@@ -63,10 +63,6 @@ func Test_meaningOf(t *testing.T) {
 	}
 }
 
-// Test_parseMethods reads add auth's --method flags: the password method when none is
-// given, a registration named after its kind when a Microsoft, Google or persona method
-// gives none, and an identity provider under the name the application gives it, which has
-// no default.
 // Test_writeTransitionReport holds what add and remove say of a run: the checks that
 // failed or warned, the starting point where --shape named one, what a change wrote
 // without reading the code under "To read:", and then the sentence that says the command
@@ -196,6 +192,10 @@ func Test_writeTransitionReport(t *testing.T) {
 	}
 }
 
+// Test_parseMethods reads add auth's --method flags: the password method when none is
+// given, a registration named after its kind when a Microsoft, Google or persona method
+// gives none, and an identity provider under the name the application gives it, which has
+// no default.
 func Test_parseMethods(t *testing.T) {
 	t.Parallel()
 
