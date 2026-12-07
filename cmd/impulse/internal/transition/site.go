@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-playground/errors/v5"
+	"golang.org/x/mod/modfile"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/ci"
@@ -278,7 +279,7 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	}
 	ch.didf("%d Go file(s): imports of the moved packages now name %s/%s/...", rewritten, modulePath, base)
 	if webDir != "" {
-		if err := s.rewriteWebBoundary(a, modulePath, webDir, base); err != nil {
+		if err := s.rewriteWebBoundary(a, modulePath, webDir, base, ch); err != nil {
 			return err
 		}
 		s.nameWorkspace(a, path.Join(base, webDir), ch)
@@ -421,8 +422,9 @@ func exists(a *app.App, rel string) bool {
 }
 
 // rewriteWebBoundary renames the browser workspace's module boundary (its go.mod, there
-// only to keep Go tooling out of node_modules) after the move.
-func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string) error {
+// only to keep Go tooling out of node_modules) after the move, where its module is the
+// workspace's path under the application's module; one named otherwise is listed.
+func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string, ch *Change) error {
 	rel := path.Join(base, webDir, "go.mod")
 	if !exists(a, rel) {
 		return nil // no boundary module: nothing to rename
@@ -431,8 +433,21 @@ func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string) erro
 	if err != nil {
 		return err
 	}
-	text := strings.Replace(string(data), "module "+modulePath+"/"+webDir, "module "+modulePath+"/"+path.Join(base, webDir), 1)
-	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
+	was, now := modulePath+"/"+webDir, modulePath+"/"+path.Join(base, webDir)
+	f, err := modfile.Parse(rel, data, nil)
+	if err != nil || f.Module == nil || f.Module.Mod.Path != was {
+		ch.skipf("%s: its module line is not %s, so it was left as it is; name the module %s", rel, was, now)
+
+		return nil
+	}
+	if err := f.AddModuleStmt(now); err != nil {
+		return errors.Wrap(err, "modfile.File.AddModuleStmt()")
+	}
+	text, err := f.Format()
+	if err != nil {
+		return errors.Wrap(err, "modfile.File.Format()")
+	}
+	if err := os.WriteFile(a.Abs(rel), text, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/go-playground/errors/v5"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
@@ -832,57 +833,87 @@ func allowImport(a *app.App, ch *Change, importPath, what string) error {
 	return nil
 }
 
-// admitInAllowList adds the path to the first depguard allow list of the configuration,
-// after its last entry and at the entries' indentation. It answers the text unchanged
-// and false when the list admits the path already, and empty and false when the
-// configuration has no list.
+// admitInAllowList adds the path to the depguard allow list of the configuration: the
+// sequence at linters.settings.depguard.rules.<rule>.allow of the first rule, in the file's
+// order, that has one, read with the YAML parser. The item is written as a line of its own
+// after the last item's line, at the items' column, and nothing else of the file is written
+// again. It answers the text unchanged and false when an item admits the path already (the
+// path, or a prefix of it), and empty and false when the configuration has no such list.
 func admitInAllowList(text, importPath string) (string, bool) {
-	lines := strings.Split(text, "\n")
-	start := -1
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "allow:" {
-			start = i
-
-			break
-		}
-	}
-	if start < 0 {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil || len(doc.Content) == 0 {
 		return "", false
 	}
-	last, indent := start, ""
-	for i := start + 1; i < len(lines); i++ {
-		entry, ok := allowListEntry(lines[i])
-		if !ok {
-			if strings.TrimSpace(lines[i]) == "" {
-				continue
-			}
-
-			break
-		}
-		if entry == importPath || !strings.HasPrefix(entry, "$") && strings.HasPrefix(importPath, entry+"/") {
+	rules := yamlAt(doc.Content[0], "linters", "settings", "depguard", "rules")
+	if rules == nil || rules.Kind != yaml.MappingNode {
+		return "", false
+	}
+	var key, allow *yaml.Node
+	for i := 1; i < len(rules.Content) && allow == nil; i += 2 {
+		key, allow = allowList(rules.Content[i])
+	}
+	if allow == nil {
+		return "", false
+	}
+	for _, item := range allow.Content {
+		if item.Value == importPath || !strings.HasPrefix(item.Value, "$") && strings.HasPrefix(importPath, item.Value+"/") {
 			return text, false
 		}
-		last, indent = i, leadingSpace(lines[i])
 	}
-	if last == start {
-		indent = leadingSpace(lines[start]) + "  "
+	// The new item's line follows the last item's, at its column; in an empty list, the
+	// key's line, two columns in.
+	lines := strings.SplitAfter(text, "\n")
+	after, indent := key.Line, strings.Repeat(" ", key.Column+1)
+	if n := len(allow.Content); n > 0 {
+		item := lines[allow.Content[n-1].Line-1]
+		after, indent = allow.Content[n-1].Line, item[:len(item)-len(strings.TrimLeft(item, " \t"))]
 	}
-	out := slices.Insert(slices.Clone(lines), last+1, indent+"- "+importPath)
+	if !strings.HasSuffix(lines[after-1], "\n") {
+		lines[after-1] += "\n"
+	}
 
-	return strings.Join(out, "\n"), true
+	return strings.Join(slices.Insert(lines, after, indent+"- "+importPath+"\n"), ""), true
 }
 
-// leadingSpace is the line's indentation.
-func leadingSpace(line string) string {
-	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-}
-
-// allowListEntry reads one "- path" list item, as depguard's allow list writes them.
-func allowListEntry(line string) (string, bool) {
-	trimmed := strings.TrimSpace(line)
-	if !strings.HasPrefix(trimmed, "- ") {
-		return "", false
+// allowList is a depguard rule's allow list and its key: a list written a line an item, or
+// a key with nothing after it, an empty list; nil where the rule has neither.
+func allowList(rule *yaml.Node) (key, list *yaml.Node) {
+	if rule.Kind != yaml.MappingNode {
+		return nil, nil
+	}
+	for i := 0; i+1 < len(rule.Content); i += 2 {
+		if rule.Content[i].Value != "allow" {
+			continue
+		}
+		v := rule.Content[i+1]
+		switch {
+		case v.Kind == yaml.SequenceNode && v.Style&yaml.FlowStyle == 0 && len(v.Content) > 0:
+			return rule.Content[i], v
+		case v.Kind == yaml.ScalarNode && v.Tag == "!!null" && v.Value == "":
+			return rule.Content[i], &yaml.Node{Kind: yaml.SequenceNode}
+		}
 	}
 
-	return strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")), true
+	return nil, nil
+}
+
+// yamlAt is the value at the keys under a mapping node, nil where a key is missing or a node
+// on the way is no mapping.
+func yamlAt(n *yaml.Node, keys ...string) *yaml.Node {
+	for _, key := range keys {
+		if n == nil || n.Kind != yaml.MappingNode {
+			return nil
+		}
+		var next *yaml.Node
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == key {
+				next = n.Content[i+1]
+
+				break
+			}
+		}
+		n = next
+	}
+
+	return n
 }

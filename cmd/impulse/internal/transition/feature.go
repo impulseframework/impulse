@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 
+	"cloud.google.com/go/spanner/spansql"
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
@@ -448,52 +448,206 @@ func (r RemoveFeature) removeSeedRows(a *app.App, ch *Change) error {
 		if up == "" {
 			continue
 		}
-		removedUp, err := removeStatements(a, up, featureRowRE(r.Name))
-		if err != nil {
-			return err
+		var cut []string
+		for _, file := range []string{up, down} {
+			removed, err := r.removeStatements(a, file, ch)
+			if err != nil {
+				return err
+			}
+			if removed {
+				cut = append(cut, file)
+			}
 		}
-		removedDown, err := removeStatements(a, down, featureRemovalRE(r.Name))
-		if err != nil {
-			return err
+		where := ""
+		switch len(cut) {
+		case 2:
+			where = up + " and .down.sql"
+		case 1:
+			where = cut[0]
+		default:
+			continue
 		}
-		if removedUp+removedDown > 0 {
-			ch.didf("%s and .down.sql: removed the %q row; the table's row goes at the next deploy, when MigrateFeatures deletes what the release no longer declares, and its FeatureFlagChanges rows stay as the audit", up, r.Name)
-		}
+		ch.didf("%s: removed the %q row; the table's row goes at the next deploy, when MigrateFeatures deletes what the release no longer declares, and its FeatureFlagChanges rows stay as the audit", where, r.Name)
 	}
 
 	return nil
 }
 
-// featureRowRE matches the seed's INSERT of one flag, with the blank line before it.
-func featureRowRE(name string) *regexp.Regexp {
-	return regexp.MustCompile(`\n*INSERT INTO ` + featureFlagsTable + `[^;]*'` + regexp.QuoteMeta(name) + `'[^;]*;\n?`)
-}
-
-// featureRemovalRE matches the seed's DELETE of one flag, with the blank line before it.
-func featureRemovalRE(name string) *regexp.Regexp {
-	return regexp.MustCompile(`\n*DELETE FROM ` + featureFlagsTable + ` WHERE Name = '` + regexp.QuoteMeta(name) + `';\n?`)
-}
-
-// removeStatements deletes every statement the pattern matches from a seed file and
-// reports how many went. A missing file holds nothing to remove.
-func removeStatements(a *app.App, rel string, re *regexp.Regexp) (int, error) {
+// removeStatements cuts from a seed file, with the empty lines before each, the statements
+// that are the flag's: in an up file an insert into the flags' table of the flag's one row,
+// in a down file the delete of the flag's row. An insert of several rows, one the flag's, is
+// left and listed, as is a file that holds no statement of the flag's. A statement that does
+// not parse is passed over, and a missing file holds nothing to remove. It reports whether
+// it cut a statement.
+func (r RemoveFeature) removeStatements(a *app.App, rel string, ch *Change) (bool, error) {
 	data, mode, err := readFile(a, rel)
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		return false, nil
 	}
 	if err != nil {
-		return 0, err
+		return false, err
 	}
-	matches := re.FindAllIndex(data, -1)
-	if len(matches) == 0 {
-		return 0, nil
+	src := string(data)
+	down := strings.HasSuffix(rel, ".down.sql")
+	var b strings.Builder
+	at, cut, found := 0, false, false
+	for _, st := range seedStatements(src) {
+		stmt, err := spansql.ParseDMLStmt(src[st.start:st.semicolon])
+		if err != nil {
+			continue
+		}
+		mine, several := false, false
+		switch s := stmt.(type) {
+		case *spansql.Insert:
+			mine, several = r.insertsFlag(s)
+			mine = mine && !down
+			several = several && !down
+		case *spansql.Delete:
+			mine = down && r.deletesFlag(s)
+		}
+		found = found || mine || several
+		if several {
+			ch.skipf("%s: the %s flag's row is one of several in one INSERT, so the statement was left as it is; take the row out of it", rel, r.Name)
+		}
+		if !mine {
+			continue
+		}
+		from := max(cutFrom(src, st), at)
+		b.WriteString(src[at:from])
+		at, cut = st.end, true
 	}
-	out := strings.TrimRight(string(re.ReplaceAll(data, []byte("\n"))), "\n") + "\n"
-	if err := os.WriteFile(a.Abs(rel), []byte(out), mode); err != nil {
-		return 0, errors.Wrap(err, "os.WriteFile()")
+	if !found {
+		ch.skipf("%s: no statement inserts the %s flag; if its row is written another way, take it out", rel, r.Name)
+	}
+	if !cut {
+		return false, nil
+	}
+	b.WriteString(src[at:])
+	if err := os.WriteFile(a.Abs(rel), []byte(b.String()), mode); err != nil {
+		return false, errors.Wrap(err, "os.WriteFile()")
 	}
 
-	return len(matches), nil
+	return true, nil
+}
+
+// insertsFlag reports whether an insert is into the flags' table with the flag's name as
+// the first value of a row: alone (mine), or as one of several rows (several).
+func (r RemoveFeature) insertsFlag(s *spansql.Insert) (mine, several bool) {
+	values, ok := s.Input.(spansql.Values)
+	if !ok || string(s.Table) != featureFlagsTable {
+		return false, false
+	}
+	for _, row := range values {
+		if len(row) > 0 && row[0] == spansql.StringLiteral(r.Name) {
+			return len(values) == 1, len(values) > 1
+		}
+	}
+
+	return false, false
+}
+
+// deletesFlag reports whether a delete is from the flags' table of the row whose Name is
+// the flag's.
+func (r RemoveFeature) deletesFlag(s *spansql.Delete) bool {
+	where, ok := s.Where.(spansql.ComparisonOp)
+
+	return ok && string(s.Table) == featureFlagsTable && where.Op == spansql.Eq && where.LHS == spansql.ID("Name") && where.RHS == spansql.StringLiteral(r.Name)
+}
+
+// seedStatement is one statement of a seed file: its text from the end of the statement
+// before it (start) up to its semicolon, and the end of its line after the semicolon (end).
+type seedStatement struct {
+	start, semicolon, end int
+}
+
+// seedStatements splits a seed file into its statements: each ends at a semicolon outside a
+// quoted string ('...', a doubled quote inside it) and outside a comment (-- to the line's
+// end, /* */). Text after the last semicolon is no statement.
+func seedStatements(src string) []seedStatement {
+	var statements []seedStatement
+	start := 0
+	for i := 0; i < len(src); i++ {
+		switch {
+		case src[i] == '\'':
+			for i++; i < len(src); i++ {
+				if src[i] == '\'' {
+					if i+1 < len(src) && src[i+1] == '\'' {
+						i++
+
+						continue
+					}
+
+					break
+				}
+			}
+		case strings.HasPrefix(src[i:], "--"):
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+		case strings.HasPrefix(src[i:], "/*"):
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return statements
+			}
+			i += 2 + end + 1
+		case src[i] == ';':
+			end := i + 1
+			if end < len(src) && src[end] == '\n' {
+				end++
+			}
+			statements = append(statements, seedStatement{start: start, semicolon: i, end: end})
+			start = end
+			i = end - 1
+		}
+	}
+
+	return statements
+}
+
+// cutFrom is where a statement's cut begins: the start of its first word's line, and of the
+// empty lines above it, where nothing else stands before the word on its line; the word
+// itself otherwise. A comment above the statement stays.
+func cutFrom(src string, st seedStatement) int {
+	word := st.start
+	for word < st.semicolon {
+		switch {
+		case src[word] == ' ' || src[word] == '\t' || src[word] == '\r' || src[word] == '\n':
+			word++
+		case strings.HasPrefix(src[word:], "--"):
+			for word < st.semicolon && src[word] != '\n' {
+				word++
+			}
+		case strings.HasPrefix(src[word:], "/*"):
+			end := strings.Index(src[word+2:st.semicolon], "*/")
+			if end < 0 {
+				return word
+			}
+			word += 2 + end + 2
+		default:
+			return lineAndBlanksAbove(src, word)
+		}
+	}
+
+	return word
+}
+
+// lineAndBlanksAbove is the start of the line the position stands on, and of the empty lines
+// directly above it, where only blanks stand before the position on its line; the position
+// otherwise.
+func lineAndBlanksAbove(src string, at int) int {
+	line := strings.LastIndexByte(src[:at], '\n') + 1
+	if strings.Trim(src[line:at], " \t") != "" {
+		return at
+	}
+	for line > 0 {
+		above := strings.LastIndexByte(src[:line-1], '\n') + 1
+		if strings.Trim(src[above:line-1], " \t\r") != "" {
+			break
+		}
+		line = above
+	}
+
+	return line
 }
 
 // Meaning explains what a removal leaves.
