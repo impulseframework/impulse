@@ -660,7 +660,7 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 	}
 }
 
-// TestAuthoredApplication makes eleven applications the way their author does, with the
+// TestAuthoredApplication makes twelve applications the way their author does, with the
 // commands and nothing else, and holds what the commands left to each application's own
 // formatting and lint and to the brief (author). The commands leave obligations, and
 // the brief is where each is named, so the test holds that nothing else is left. Each
@@ -748,6 +748,13 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // passes go vet and its tests as the command left it and is held to every step
 // (everyStepAsMade), its check reading the two sites, the outlet mounted in each, the
 // two browser applications and the administrator invited into each auth.
+//
+// The eleventh is an application whose first auth a tenant is made through, and whose
+// second browser application is given an auth of its own: impulse new with the shape
+// Global users, each tenant chooses, then impulse add outlet for the staff auth and
+// impulse add auth for the outlet. No tenant is made through the added auth, so the
+// test configurers build its identity client without the maker of a tenant the staff
+// auth's takes, and the application passes go vet as the commands left it.
 //
 // It costs about forty-five minutes and up to eleven gigabytes on a machine whose Go caches
 // and emulator image are warm: each command regenerates against the emulator (about
