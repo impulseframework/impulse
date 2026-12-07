@@ -101,7 +101,7 @@ func TestMethodApply(t *testing.T) {
 			name:   "a Google method under the application authority",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}},
 			wantDid: []string{
-				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, its handlers (WorkspaceLogin and the rest), and registerWorkspace, which registers it on the Auth",
+				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, and registerWorkspace, which registers it on the Auth",
 				"pkg/auth/staff/staff.go: New registers the workspace method (registerWorkspace), and Settings carries its WorkspaceSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in with an account of the organization's Google Workspace",
 				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it, where the registration has a client ID`,
 				"Procfile: 2 go run command(s) build with -tags skipAuth, so the staff auth's directory is simulated in development",
@@ -136,7 +136,7 @@ func TestMethodApply(t *testing.T) {
 			name:   "a Google method whose roles the application assigns starts invite only, and the brief names the grants",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}},
 			wantDid: []string{
-				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, its handlers (WorkspaceLogin and the rest), and registerWorkspace, which registers it on the Auth",
+				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, and registerWorkspace, which registers it on the Auth",
 				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it, where the registration has a client ID`,
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -160,7 +160,7 @@ func TestMethodApply(t *testing.T) {
 			name:   "a Google method admitting any Google account is as wide as the slot says and no wider in code: it starts invite only too",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "sign-up", Slot: authpkg.SlotAny, Authority: AuthorityApplication}},
 			wantDid: []string{
-				"pkg/auth/staff/sign-up.go: the sign-up method (google, any Google account, role membership the application's): its registration constant, its settings, its handlers (SignUpLogin and the rest), and registerSignUp, which registers it on the Auth",
+				"pkg/auth/staff/sign-up.go: the sign-up method (google, any Google account, role membership the application's): its registration constant, its settings, and registerSignUp, which registers it on the Auth",
 				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("sign-up") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/sign-up/login and the callback and the methods route offers it, where the registration has a client ID`,
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -196,7 +196,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityApplication}},
 			extra:  map[string]string{"pkg/config/data.go": authConfigEnv},
 			wantDid: []string{
-				"pkg/auth/staff/directory.go: the directory method (azure, one tenant, role membership the application's): its registration constant, its settings, its handlers (DirectoryLogin and the rest), and registerDirectory, which registers it on the Auth",
+				"pkg/auth/staff/directory.go: the directory method (azure, one tenant, role membership the application's): its registration constant, its settings, and registerDirectory, which registers it on the Auth",
 				"pkg/config/data.go: dataConfig reads the staff auth's directory registration from APP_STAFF_DIRECTORY_TENANT_ID, APP_STAFF_DIRECTORY_ADMINISTERED_TENANTS, APP_STAFF_DIRECTORY_CLIENT_ID, APP_STAFF_DIRECTORY_CLIENT_SECRET, APP_STAFF_DIRECTORY_REDIRECT_URL, and the staff.Settings literal in NewDataConfiguration (an application composed before the staffSettings method) passes them",
 				`cmd/generate/resourcegenerator/main.go: generation.AzureMethod("directory") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/directory/login, the callback and the front-channel logout and the methods route offers it, where the registration has a client ID`,
 			},
@@ -267,7 +267,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodOIDC, Name: "okta", Authority: AuthorityApplication}},
 			extra:  map[string]string{"pkg/config/data.go": authConfigSettings},
 			wantDid: []string{
-				"pkg/auth/staff/okta.go: the okta method (oidc, one organization's identity provider, role membership the application's): its registration constant, its settings, its handlers (OktaLogin and the rest), and registerOkta, which registers it on the Auth",
+				"pkg/auth/staff/okta.go: the okta method (oidc, one organization's identity provider, role membership the application's): its registration constant, its settings, and registerOkta, which registers it on the Auth",
 				"pkg/auth/staff/staff.go: New registers the okta method (registerOkta), and Settings carries its OktaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in through the organization's own identity provider",
 				"pkg/config/data.go: dataConfig reads the staff auth's okta registration from APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL, and dataConfig.staffSettings passes them",
 				`cmd/generate/resourcegenerator/main.go: generation.OIDCMethod("okta") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/okta/login and the callback and the methods route offers it, where the registration has a client ID`,
@@ -360,7 +360,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"}},
 			extra:  map[string]string{".envrc.template": "export PORT=8090\n"},
 			wantDid: []string{
-				"pkg/auth/staff/persona.go: the persona method (persona, the persona provider, role membership the application's): its registration constant, its settings, its handlers (PersonaLogin and the rest), and registerPersona, which registers it on the Auth",
+				"pkg/auth/staff/persona.go: the persona method (persona, the persona provider, role membership the application's): its registration constant, its settings, and registerPersona, which registers it on the Auth",
 				"pkg/auth/staff/cast.json and pkg/auth/staff/cast.go: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)",
 				"pkg/auth/staff/staff.go: New registers the persona method (registerPersona), and Settings carries its PersonaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in as a persona of the test environments",
 				`cmd/generate/resourcegenerator/main.go: generation.PersonaMethod("persona") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/persona/login and the callback and the methods route offers it, where the provider is configured`,
@@ -386,7 +386,7 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf("persona.go checks its own issuer, where the rule is the session library's:\n%s", file)
 				}
 				cast := read(t, a, "pkg/auth/staff/cast.go")
-				for _, want := range []string{"//go:embed cast.json", "func Cast() (*cast.Cast, error)", "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)", "httpio.HasNotFound(err)", "accesstypes.GlobalPolicyScope()", "accesstypes.EveryDomainPolicyScope()"} {
+				for _, want := range []string{"//go:embed cast.json", "func Cast() (*cast.Cast, error)", "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)", "identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}"} {
 					if !strings.Contains(cast, want) {
 						t.Errorf("cast.go lacks %q:\n%s", want, cast)
 					}

@@ -345,7 +345,8 @@ func functionsOf(t *testing.T, src []byte, names ...string) string {
 // built with the methods that give and take the auth's roles where the application
 // generates them; the first administrator's invitation gives the role, through the
 // identity library, which names the role first (identity.FirstAdministrator.RoleNames);
-// and a persona the cast names a super administrator is seated in the global partition. An auth whose
+// and a persona the cast names a super administrator is seated, by the identity
+// library's seed (identity.CastSeed), in the global partition. An auth whose
 // roles the directory writes says the directory decides who is a super administrator,
 // and promises no second factor of the library's own.
 func TestFiles_superAdministrator(t *testing.T) {
@@ -354,7 +355,7 @@ func TestFiles_superAdministrator(t *testing.T) {
 		told    = "\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n"
 		methods = "access.WithSuperAdministratorMethods(%sidentity.SuperAdministratorMethods()...),"
 		invited = "return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
-		seated  = "case role == accesstypes.SuperAdministrator, definesRole(roles.Roles.Global, role):"
+		seated  = "return (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)"
 		tenants = "identity.WithAdministratorRoles(tenantAdministrators)"
 		// What the package says of the holder's sign-in: the library's factor where
 		// the application gives the roles, the directory's word where it writes them.
@@ -439,14 +440,11 @@ func TestFiles_superAdministrator(t *testing.T) {
 	}
 }
 
-// TestFiles_castSeed holds the cast's seed to how it treats a persona seeded earlier. It
-// takes the writer it says each role on and refuses to run with none; it seeds a cast
-// file read and checked as cast.json is, the package's own or one handed to it; it looks
-// for the persona's account under the id the seed chose, and passes over a user of
-// another id under the persona's login before any role is written; it reads what the
-// account holds in each place and writes a role only where the account does not hold it,
-// so an unchanged cast writes nothing; it says each role it gives on a line; and it takes
-// nothing, a role that left the cast included.
+// TestFiles_castSeed holds the cast file's package to handing its seed to the identity
+// library (identity.CastSeed.Seed), whose tests hold how a persona seeded earlier is
+// treated: it takes the writer it says each role on, seeds the package's own cast as a
+// cast file handed to it, builds the seed from the auth's name, role file, session API
+// and user manager, and takes nothing, a role that left the cast included.
 func TestFiles_castSeed(t *testing.T) {
 	t.Parallel()
 	files, err := Files(&Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "crew", IdentityDir: "pkg/identity", Methods: []Method{
@@ -462,14 +460,7 @@ func TestFiles_castSeed(t *testing.T) {
 	}{
 		{name: "the seed takes the writer it says each role on", want: "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)"},
 		{name: "the seed of the package's own cast is the seed of a cast file", want: "return a.SeedCastFile(ctx, out, castFile)"},
-		{name: "a seed with no writer is refused before anything is read or written", want: "func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {\n\tif out == nil {\n\t\treturn 0, errors.New(\"the cast's seed was handed no writer to say the roles it gives on: hand it the command's output, or io.Discard to say nothing\")\n\t}"},
-		{name: "a cast file handed to the seed is read and checked as cast.json is", want: "declared, err := cast.ReadCast(file)"},
-		{name: "the persona's account is the one under the id the seed chose", want: "\tif _, err := api.User(ctx, id); err == nil {\n\t\treturn true, false, nil\n\t}"},
-		{name: "a user of another id under the login is passed over before any role is written", want: "\t\tif taken {\n\t\t\tcontinue\n\t\t}\n\t\tif err := a.seatPersona(ctx, out, roles, p, id); err != nil {"},
-		{name: "an account seeded earlier is given its roles and is not created again", want: "\t\tif err := a.seatPersona(ctx, out, roles, p, id); err != nil {\n\t\t\treturn created, err\n\t\t}\n\t\tif seeded {\n\t\t\tcontinue\n\t\t}"},
-		{name: "what the account holds in a place is read", want: "held, err := manager.UserRoles(ctx, user, scope)"},
-		{name: "a role the account holds is not written again", want: "\t\tif slices.Contains(holds, role) {\n\t\t\tcontinue\n\t\t}\n\t\tif err := manager.AddUserRoles(ctx, scope, user, role); err != nil {"},
-		{name: "each role given is said on a line", want: `fmt.Fprintf(out, "Gave the %s auth's persona %s the role %s%s\n", Name, login, role, where)`},
+		{name: "a cast file is seeded by the identity library over the auth's own", want: "func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {\n\treturn (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)\n}"},
 	} {
 		if !strings.Contains(seed, tt.want) {
 			t.Errorf("%s: %s lacks %q", tt.name, CastGoFile, tt.want)

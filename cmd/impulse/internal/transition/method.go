@@ -196,7 +196,7 @@ func (m *Method) writeFile(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	} else if s := passwordShape(spec); s != "" {
 		shape = " (" + s + ")"
 	}
-	ch.didf("%s: the %s method%s: its registration constant, its settings, its handlers (%sLogin and the rest), and register%s, which registers it on the Auth", rel, spec.Name, shape, spec.Pascal(), spec.Pascal())
+	ch.didf("%s: the %s method%s: its registration constant, its settings, and register%s, which registers it on the Auth", rel, spec.Name, shape, spec.Pascal())
 
 	return nil
 }
