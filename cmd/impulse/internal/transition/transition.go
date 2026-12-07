@@ -85,10 +85,10 @@ func (c *Change) skipf(format string, args ...any) {
 	c.Skipped = append(c.Skipped, fmt.Sprintf(format, args...))
 }
 
-// hand leaves one edit of file to the agent: What is the formatted sentence that says the
+// handf leaves one edit of file to the agent: What is the formatted sentence that says the
 // place and the change, and text the exact text to write there, "" where the sentence
 // holds all of it.
-func (c *Change) hand(file, text, format string, args ...any) {
+func (c *Change) handf(file, text, format string, args ...any) {
 	c.Handed = append(c.Handed, Handed{File: file, What: fmt.Sprintf(format, args...), Text: text})
 }
 

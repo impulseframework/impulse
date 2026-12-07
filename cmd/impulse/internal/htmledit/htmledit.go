@@ -125,42 +125,64 @@ func attrs(raw string, offset int) []Attr {
 		if i >= len(raw) || raw[i] == '>' {
 			break
 		}
-		start := i
-		for i < len(raw) && !blank(raw[i]) && raw[i] != '=' && raw[i] != '>' && !(raw[i] == '/' && i+1 < len(raw) && raw[i+1] == '>') {
-			i++
-		}
-		a := Attr{Name: raw[start:i], ValueStart: offset + i, ValueEnd: offset + i}
-		j := i
-		for j < len(raw) && blank(raw[j]) {
-			j++
-		}
-		if j < len(raw) && raw[j] == '=' {
-			j++
-			for j < len(raw) && blank(raw[j]) {
-				j++
-			}
-			a.HasValue = true
-			if j < len(raw) && (raw[j] == '"' || raw[j] == '\'') {
-				quote := raw[j]
-				end := j + 1
-				for end < len(raw) && raw[end] != quote {
-					end++
-				}
-				a.Value, a.ValueStart, a.ValueEnd = html.UnescapeString(raw[j+1:end]), offset+j+1, offset+end
-				i = min(end+1, len(raw))
-			} else {
-				end := j
-				for end < len(raw) && !blank(raw[end]) && raw[end] != '>' {
-					end++
-				}
-				a.Value, a.ValueStart, a.ValueEnd = html.UnescapeString(raw[j:end]), offset+j, offset+end
-				i = end
-			}
-		}
+		var a Attr
+		a, i = attr(raw, i, offset)
 		out = append(out, a)
 	}
 
 	return out
+}
+
+// attr reads the attribute that begins at i in the tag's bytes, and answers it and where
+// the next one may begin.
+func attr(raw string, i, offset int) (a Attr, next int) {
+	start := i
+	for i < len(raw) && !endsName(raw, i) {
+		i++
+	}
+	a = Attr{Name: raw[start:i], ValueStart: offset + i, ValueEnd: offset + i}
+	j := i
+	for j < len(raw) && blank(raw[j]) {
+		j++
+	}
+	if j >= len(raw) || raw[j] != '=' {
+		return a, i
+	}
+	j++
+	for j < len(raw) && blank(raw[j]) {
+		j++
+	}
+	a.HasValue = true
+	end := j
+	switch {
+	case j < len(raw) && (raw[j] == '"' || raw[j] == '\''):
+		end = j + 1
+		for end < len(raw) && raw[end] != raw[j] {
+			end++
+		}
+		j, next = j+1, min(end+1, len(raw))
+	default:
+		for end < len(raw) && !blank(raw[end]) && raw[end] != '>' {
+			end++
+		}
+		next = end
+	}
+	a.Value, a.ValueStart, a.ValueEnd = html.UnescapeString(raw[j:end]), offset+j, offset+end
+
+	return a, next
+}
+
+// endsName reports whether the byte at i ends an attribute's name: a blank, "=", the tag's
+// end, or the "/" of a self-closing tag's "/>".
+func endsName(raw string, i int) bool {
+	switch raw[i] {
+	case '=', '>':
+		return true
+	case '/':
+		return i+1 < len(raw) && raw[i+1] == '>'
+	}
+
+	return blank(raw[i])
 }
 
 // blank reports whether the byte is white space between attributes.

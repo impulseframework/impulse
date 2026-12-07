@@ -796,7 +796,7 @@ func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page 
 	if local == "" {
 		local = src.Name
 	}
-	copied := authCopy{from: src.Name, pkg: local, to: au.Name, makes: spec.MakesTenants(), page: page, address: addresses.newAuthField()}
+	copied := &authCopy{from: src.Name, pkg: local, to: au.Name, makes: spec.MakesTenants(), page: page, address: addresses.newAuthField()}
 	statements, receiver, ok := copied.construction(rel, data)
 	settings := ""
 	if !ok {
@@ -864,7 +864,7 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 // application composed before the function) keeps the literal in the copy. The directory
 // methods' settings then go where the literal is. It returns the construction, the words
 // the did line names the settings by, and the file.
-func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements, receiver string, copied authCopy, spec *authpkg.Spec, page string, ch *Change) (construction, settings string, file []byte, err error) {
+func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements, receiver string, copied *authCopy, spec *authpkg.Spec, page string, ch *Change) (construction, settings string, file []byte, err error) {
 	if receiver == "" {
 		statements, edited, err = au.methodSettings(rel, edited, statements, spec, page, ch)
 		if err != nil {
@@ -884,7 +884,7 @@ func (au Auth) copySettings(rel string, edited []byte, src *authSource, statemen
 	if err != nil {
 		return "", "", nil, err
 	}
-	ch.hand(rel, "", "the comment over `%s` is the one over `%s`, copied word for word: reword it for the %s auth (it names the %s auth, and where it says what makes a tenant, that holds for the %s auth alone). Read the method's values too: one that names the %s auth, or reads a setting of its own from the environment, was copied as it is.", method, srcMethod, au.Name, src.Name, src.Name, src.Name)
+	ch.handf(rel, "", "the comment over `%s` is the one over `%s`, copied word for word: reword it for the %s auth (it names the %s auth, and where it says what makes a tenant, that holds for the %s auth alone). Read the method's values too: one that names the %s auth, or reads a setting of its own from the environment, was copied as it is.", method, srcMethod, au.Name, src.Name, src.Name, src.Name)
 	fields, edited, err := au.directoryFields(rel, edited, structName, spec, page, ch)
 	if err != nil {
 		return "", "", nil, err

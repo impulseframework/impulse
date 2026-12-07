@@ -458,7 +458,7 @@ func (r RemoveFeature) removeSeedRows(a *app.App, ch *Change) error {
 				cut = append(cut, file)
 			}
 		}
-		where := ""
+		var where string
 		switch len(cut) {
 		case 2:
 			where = up + " and .down.sql"

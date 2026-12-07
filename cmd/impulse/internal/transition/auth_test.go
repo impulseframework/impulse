@@ -1650,8 +1650,12 @@ func TestAuthCopyWithoutRegistrations(t *testing.T) {
 		t.Fatalf("the outlets skeleton's membersSettings no longer carries the registration as %q, which the copy cuts", carried)
 	}
 
-	got := authCopy{from: "members", pkg: "members", to: "partners", makes: true}.method(method)
-	doc := method[:strings.Index(method, "func ")]
+	got := (&authCopy{from: "members", pkg: "members", to: "partners", makes: true}).method(method)
+	at := strings.Index(method, "func ")
+	if at < 0 {
+		t.Fatal("membersSettings has no declaration")
+	}
+	doc := method[:at]
 	want := doc + strings.Replace(strings.ReplaceAll(strings.Replace(method[len(doc):], page+registration, "", 1), "members.", "partners."), "membersSettings", "partnersSettings", 1)
 	if got != want {
 		t.Errorf("method() took out more or less than the page and the registration (-want +got):\n%s", cmp.Diff(want, got))
@@ -1764,14 +1768,18 @@ func TestAuthCopyWithoutMaker(t *testing.T) {
 			t.Fatalf("the tenanted skeleton's staffSettings no longer carries the maker as %q, which the copy cuts", carried)
 		}
 	}
-	copied := authCopy{from: "staff", pkg: "staff", to: "partners"}
+	copied := &authCopy{from: "staff", pkg: "staff", to: "partners"}
 	got := copied.method(method)
+	at, from := strings.Index(got, "func "), strings.Index(method, "func ")
+	if at < 0 || from < 0 {
+		t.Fatalf("method() = %q, want a method", got)
+	}
 	for _, left := range []string{"TenantMaker", "identity."} {
-		if strings.Contains(got[strings.Index(got, "func "):], left) {
+		if strings.Contains(got[at:], left) {
 			t.Errorf("method() left %q behind:\n%s", left, got)
 		}
 	}
-	if doc := method[:strings.Index(method, "func ")]; !strings.HasPrefix(got, doc) {
+	if doc := method[:from]; !strings.HasPrefix(got, doc) {
 		t.Errorf("method() did not keep the doc comment word for word:\n%s", got)
 	}
 	if want := "func (env *dataConfig) partnersSettings(collection access.PermissionCollection, signals partners.Signals, cookieKey string, sender mail.Sender) *partners.Settings {\n"; !strings.Contains(got, want) {

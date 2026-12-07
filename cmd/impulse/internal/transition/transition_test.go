@@ -220,14 +220,14 @@ func TestChange_Obligations(t *testing.T) {
 	}
 }
 
-// TestChange_hand holds what hand records: the file, the formatted sentence and the text,
+// TestChange_handf holds what handf records: the file, the formatted sentence and the text,
 // in the order the edits were handed.
-func TestChange_hand(t *testing.T) {
+func TestChange_handf(t *testing.T) {
 	t.Parallel()
 
 	var ch Change
-	ch.hand("web/console/src/app/app.menus.ts", "{ label: 'Tenants', route: 'tenants' },", "In the menu list, add the %s entry after the %s entry:", "Tenants", "Users")
-	ch.hand("README.md", "", "In the opening paragraph, say the application is tenanted.")
+	ch.handf("web/console/src/app/app.menus.ts", "{ label: 'Tenants', route: 'tenants' },", "In the menu list, add the %s entry after the %s entry:", "Tenants", "Users")
+	ch.handf("README.md", "", "In the opening paragraph, say the application is tenanted.")
 	want := []Handed{
 		{File: "web/console/src/app/app.menus.ts", What: "In the menu list, add the Tenants entry after the Users entry:", Text: "{ label: 'Tenants', route: 'tenants' },"},
 		{File: "README.md", What: "In the opening paragraph, say the application is tenanted."},

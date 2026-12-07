@@ -315,7 +315,7 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 				return err
 			}
 			if err == nil {
-				ch.hand(rel, "", "the comment over `%sDist()` is the one over `%s()`, copied word for word: reword it for the %s's bundle.", pascal, consoleDistAccessor, o.Name)
+				ch.handf(rel, "", "the comment over `%sDist()` is the one over `%s()`, copied word for word: reword it for the %s's bundle.", pascal, consoleDistAccessor, o.Name)
 			}
 		}
 	}
@@ -351,7 +351,7 @@ func (o Outlet) documentDist(a *app.App, dist string, ch *Change) error {
 	var opening string
 	for _, l := range env.Lines() {
 		if (l.Kind == lines.Assigned || l.Kind == lines.Offered) && bundleVariable(l.Name) {
-			last, opening = l.Index, lineOpening(l)
+			last, opening = l.Index, lineOpening(&l)
 		}
 	}
 	if last >= 0 {
@@ -390,7 +390,7 @@ func bundleVariable(name string) bool {
 
 // lineOpening is what an environment template's line writes before the variable it assigns
 // or offers: "# export " or "# " where it is offered, "export " or nothing where it is set.
-func lineOpening(l lines.EnvLine) string {
+func lineOpening(l *lines.EnvLine) string {
 	opening := ""
 	if l.Kind == lines.Offered {
 		opening = "# "

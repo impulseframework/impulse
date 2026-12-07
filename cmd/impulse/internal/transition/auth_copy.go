@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// The names a copy of an auth's wiring reads: its Settings type and the keys of the pages
+// its people sign in on.
+const (
+	settingsName    = "Settings"
+	loginURLKey     = "LoginURL"
+	mailLoginURLKey = "MailLoginURL"
+)
+
 // snippet is Go text parsed on its own inside a head that makes it a file, so a node's
 // offset less the head's length is its offset in the text, and the edits made at nodes'
 // positions.
@@ -120,7 +128,7 @@ type authCopy struct {
 // after it, statements of the function's own block, and answers its text as the new auth's
 // copy reads, and the variable a call of the first auth's settings method is made on among
 // New's arguments ("" where it makes none). It answers false where there is no such pair.
-func (c authCopy) construction(rel string, src []byte) (text, receiver string, ok bool) {
+func (c *authCopy) construction(rel string, src []byte) (text, receiver string, ok bool) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
 	if err != nil {
@@ -166,7 +174,7 @@ func (c authCopy) construction(rel string, src []byte) (text, receiver string, o
 
 // constructs answers the variable of a statement "<v>, err := <pkg>.New(...)", "" for any
 // other statement.
-func (c authCopy) constructs(stmt ast.Stmt) string {
+func (c *authCopy) constructs(stmt ast.Stmt) string {
 	assign, ok := stmt.(*ast.AssignStmt)
 	if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != 2 || len(assign.Rhs) != 1 {
 		return ""
@@ -203,7 +211,7 @@ func checksErr(stmt ast.Stmt) bool {
 	x, xOK := cond.X.(*ast.Ident)
 	y, yOK := cond.Y.(*ast.Ident)
 
-	return xOK && yOK && x.Name == "err" && y.Name == "nil"
+	return xOK && yOK && x.Name == "err" && y.Name == nilValue
 }
 
 // method answers the copy of the first auth's settings method, its doc comment kept word
@@ -212,7 +220,7 @@ func checksErr(stmt ast.Stmt) bool {
 // auth, the first auth's directory registrations and their login page cut from the Settings
 // literal, and the mailed links' page and address. The text comes back as it is where it
 // does not parse.
-func (c authCopy) method(text string) string {
+func (c *authCopy) method(text string) string {
 	s := parseSnippet(methodHeader, text, "")
 	if s == nil || len(s.file.Decls) != 1 {
 		return text
@@ -221,7 +229,7 @@ func (c authCopy) method(text string) string {
 	if !ok {
 		return text
 	}
-	s.replace(fd.Name, c.to+"Settings")
+	s.replace(fd.Name, c.to+settingsName)
 	if params := fd.Type.Params; !c.makes && params != nil {
 		cutRuns(s, params.List, func(i int) bool { return isTenantMaker(params.List[i].Type) }, params.Opening, params.Closing)
 	}
@@ -237,7 +245,7 @@ func (c authCopy) method(text string) string {
 // page and the site's address. It answers the variable the settings method is called on, ""
 // where it is not called. In a settings method's copy (method), the first auth's directory
 // registrations and their login page are cut from the Settings literal too.
-func (c authCopy) edit(s *snippet, variable string, method bool) (receiver string) {
+func (c *authCopy) edit(s *snippet, variable string, method bool) (receiver string) {
 	selected := map[*ast.Ident]bool{}
 	ast.Inspect(s.file, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -271,9 +279,9 @@ func (c authCopy) edit(s *snippet, variable string, method bool) (receiver strin
 // call renames a call of the first auth's settings method and answers the variable it is
 // called on, and cuts the maker of a tenant from the call's arguments where no tenant is
 // made through the new auth.
-func (c authCopy) call(s *snippet, call *ast.CallExpr, receiver string) string {
-	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == c.from+"Settings" {
-		s.replace(sel.Sel, c.to+"Settings")
+func (c *authCopy) call(s *snippet, call *ast.CallExpr, receiver string) string {
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == c.from+settingsName {
+		s.replace(sel.Sel, c.to+settingsName)
 		if x, ok := sel.X.(*ast.Ident); ok && receiver == "" {
 			receiver = x.Name
 		}
@@ -294,14 +302,14 @@ func (c authCopy) call(s *snippet, call *ast.CallExpr, receiver string) string {
 // the directory registrations and their login page, all in one cut so neighbors join
 // right; the login page its people sign in on as LoginURL and as the path the mailed links
 // open, and the field of its site's address as the address those links are joined to.
-func (c authCopy) settingsLiteral(s *snippet, lit *ast.CompositeLit, method bool) {
+func (c *authCopy) settingsLiteral(s *snippet, lit *ast.CompositeLit, method bool) {
 	cutRuns(s, lit.Elts, func(i int) bool {
 		kv, ok := lit.Elts[i].(*ast.KeyValueExpr)
 		if !ok {
 			return false
 		}
 
-		return !c.makes && keyName(kv) == makerAccessor || method && (keyName(kv) == "LoginURL" || c.isRegistration(kv.Value))
+		return !c.makes && keyName(kv) == makerAccessor || method && (keyName(kv) == loginURLKey || c.isRegistration(kv.Value))
 	}, lit.Lbrace, lit.Rbrace)
 	for _, elt := range lit.Elts {
 		kv, ok := elt.(*ast.KeyValueExpr)
@@ -309,11 +317,11 @@ func (c authCopy) settingsLiteral(s *snippet, lit *ast.CompositeLit, method bool
 			continue
 		}
 		switch keyName(kv) {
-		case "LoginURL":
+		case loginURLKey:
 			if value, ok := kv.Value.(*ast.BasicLit); ok && value.Kind == token.STRING && c.page != "" {
 				s.replace(value, strconv.Quote(c.page))
 			}
-		case "MailLoginURL":
+		case mailLoginURLKey:
 			if last := lastString(kv.Value); last != nil && c.page != "" && strings.HasPrefix(last.Value, `"/`) {
 				s.replace(last, strconv.Quote(c.page))
 			}
@@ -326,7 +334,7 @@ func (c authCopy) settingsLiteral(s *snippet, lit *ast.CompositeLit, method bool
 
 // isRegistration reports whether a Settings element's value is one of the first auth's
 // directory registrations: a literal, or its address, of a type <pkg>.<X>Settings.
-func (c authCopy) isRegistration(value ast.Expr) bool {
+func (c *authCopy) isRegistration(value ast.Expr) bool {
 	if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
 		value = unary.X
 	}
@@ -335,7 +343,7 @@ func (c authCopy) isRegistration(value ast.Expr) bool {
 		return false
 	}
 	sel, ok := lit.Type.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name == "Settings" || !strings.HasSuffix(sel.Sel.Name, "Settings") {
+	if !ok || sel.Sel.Name == settingsName || !strings.HasSuffix(sel.Sel.Name, settingsName) {
 		return false
 	}
 	pkg, ok := sel.X.(*ast.Ident)

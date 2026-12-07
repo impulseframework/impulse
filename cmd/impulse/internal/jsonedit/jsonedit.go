@@ -125,7 +125,11 @@ func (p *parser) value() (*Node, error) {
 				if err != nil {
 					return nil, err
 				}
-				n.Members = append(n.Members, Member{Key: key.(string), KeyStart: keyStart, KeyEnd: keyEnd, Value: v})
+				name, ok := key.(string)
+				if !ok {
+					return nil, errors.Newf("an object's key at byte %d is not a string", keyStart)
+				}
+				n.Members = append(n.Members, Member{Key: name, KeyStart: keyStart, KeyEnd: keyEnd, Value: v})
 			}
 		} else {
 			n.Kind = Array

@@ -287,7 +287,7 @@ func (r RemoveOutlet) unregisterScripts(a *app.App, webDir, project string, ch *
 // :<project>) out of package.json's scripts, one at a time so each removal reads the file
 // the one before it left, and then its segment out of each workspace script. It answers the
 // file and the workspace scripts it took a segment out of.
-func withoutProjectScripts(data []byte, project string) ([]byte, []string, error) {
+func withoutProjectScripts(data []byte, project string) (edited []byte, retracted []string, err error) {
 	for _, script := range append([]string{"start"}, workspaceScripts...) {
 		doc, err := jsonedit.Parse(data)
 		if err != nil {
@@ -312,7 +312,6 @@ func withoutProjectScripts(data []byte, project string) ([]byte, []string, error
 		return data, nil, nil
 	}
 	var edits []jsonedit.Edit
-	var retracted []string
 	for _, script := range workspaceScripts {
 		m := scripts.Member(script)
 		if m == nil || m.Value.Kind != jsonedit.String {
@@ -326,7 +325,7 @@ func withoutProjectScripts(data []byte, project string) ([]byte, []string, error
 		edits = append(edits, jsonedit.SetString(m.Value, strings.Join(kept, " && ")))
 		retracted = append(retracted, script)
 	}
-	edited, err := doc.Apply(edits...)
+	edited, err = doc.Apply(edits...)
 
 	return edited, retracted, err
 }
@@ -533,14 +532,14 @@ func (r RemoveOutlet) noteEnvironment(a *app.App, ch *Change) {
 		return
 	}
 	marker := "APP_" + strings.ToUpper(r.Name) + "_"
-	var lines []string
+	var named []string
 	for line := range strings.Lines(string(data)) {
 		if strings.Contains(line, marker) {
-			lines = append(lines, strings.TrimSpace(line))
+			named = append(named, strings.TrimSpace(line))
 		}
 	}
-	if len(lines) > 0 {
-		ch.skipf("%s: these lines name the %s outlet's configuration; remove them with the configuration fields they fed:\n  %s", a.EnvTemplate, r.Name, strings.Join(lines, "\n  "))
+	if len(named) > 0 {
+		ch.skipf("%s: these named name the %s outlet's configuration; remove them with the configuration fields they fed:\n  %s", a.EnvTemplate, r.Name, strings.Join(named, "\n  "))
 	}
 }
 

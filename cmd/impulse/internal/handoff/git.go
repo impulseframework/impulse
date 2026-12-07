@@ -187,16 +187,14 @@ func (r Repo) ClearHandoff(ctx context.Context) error {
 // HandoffCommit reads the commit HandoffRef names: the commit the handoff standing in the
 // tree started from. It answers ok false where there is no such ref.
 func (r Repo) HandoffCommit(ctx context.Context) (commit string, ok bool, err error) {
-	out, err := r.Exec.Run(ctx, r.Root, nil, "git", "rev-parse", "--verify", "--quiet", HandoffRef+"^{commit}")
-	if err != nil {
-		return "", false, nil
-	}
+	// A ref that is not there fails the command, and is no error.
+	out, missing := r.Exec.Run(ctx, r.Root, nil, "git", "rev-parse", "--verify", "--quiet", HandoffRef+"^{commit}")
 	commit = strings.TrimSpace(string(out))
-	if commit == "" {
-		return "", false, nil
+	if missing == nil && commit != "" {
+		return commit, true, nil
 	}
 
-	return commit, true, nil
+	return "", false, nil
 }
 
 // Commit commits what is staged under the message, which is written to a file outside the

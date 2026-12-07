@@ -1388,7 +1388,7 @@ func TestAuthCopyLoginPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			copied := authCopy{from: "staff", pkg: "staff", to: "portal", makes: true, page: "/portal/login"}
+			copied := &authCopy{from: "staff", pkg: "staff", to: "portal", makes: true, page: "/portal/login"}
 			want := strings.Replace(fmt.Sprintf(method, tt.want), "staff", "portal", 3)
 			if got := copied.method(fmt.Sprintf(method, tt.text)); got != want {
 				t.Errorf("method() = %q, want %q", got, want)

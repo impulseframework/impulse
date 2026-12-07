@@ -19,7 +19,7 @@ func dataLevel(body string) []byte {
 func TestAuthCopyConstruction(t *testing.T) {
 	t.Parallel()
 
-	copied := authCopy{from: "staff", pkg: "staff", to: "members", makes: true}
+	copied := &authCopy{from: "staff", pkg: "staff", to: "members", makes: true}
 	tests := []struct {
 		name   string
 		body   string
@@ -60,7 +60,7 @@ func TestAuthCopyMethodKeepsValues(t *testing.T) {
 	t.Parallel()
 
 	const method = "// staffSettings builds the staff auth's settings.\nfunc (env *dataConfig) staffSettings(cookieKey string) *staff.Settings {\n\treturn &staff.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
-	got := authCopy{from: "staff", pkg: "staff", to: "members", makes: true}.method(method)
+	got := (&authCopy{from: "staff", pkg: "staff", to: "members", makes: true}).method(method)
 	want := "// staffSettings builds the staff auth's settings.\nfunc (env *dataConfig) membersSettings(cookieKey string) *members.Settings {\n\treturn &members.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
 	if got != want {
 		t.Errorf("method() = %q, want %q", got, want)

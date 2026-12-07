@@ -30,11 +30,9 @@ import (
 // auth is told, and the old prefix where the application's Go and prose name it as a
 // path. What it cannot read is listed for the author as before.
 
-var (
-	// programAtRootRE matches the generator program's comment saying where the default
-	// outlet's browser application is, as the base writes it.
-	programAtRootRE = regexp.MustCompile(`(browser application\s+(?://\s*)?at )/\.`)
-)
+// programAtRootRE matches the generator program's comment saying where the default
+// outlet's browser application is, as the base writes it.
+var programAtRootRE = regexp.MustCompile(`(browser application\s+(?://\s*)?at )/\.`)
 
 // bundleAtRoot is how the base's App says where the console's bundle is served.
 const bundleAtRoot = "built bundle at /:"

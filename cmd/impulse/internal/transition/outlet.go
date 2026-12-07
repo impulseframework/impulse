@@ -891,15 +891,15 @@ func (o Outlet) moveConsole(a *app.App, site *app.Site, ch *Change) (*consoleLin
 		return nil, err
 	}
 
-	lines := &consoleLines{did: len(ch.Did), skipped: len(ch.Skipped)}
-	if lines.rewrite, err = followConsole(a, site, oldPrefix, prefix, mount, ch); err != nil {
+	console := &consoleLines{did: len(ch.Did), skipped: len(ch.Skipped)}
+	if console.rewrite, err = followConsole(a, site, oldPrefix, prefix, mount, ch); err != nil {
 		return nil, err
 	}
-	if lines.scan, err = listOldPrefix(a, oldPrefix, prefix, mount); err != nil {
+	if console.scan, err = listOldPrefix(a, oldPrefix, prefix, mount); err != nil {
 		return nil, err
 	}
 
-	return lines, nil
+	return console, nil
 }
 
 // consoleLines is what the console's move noted of the application's own sources by line:
@@ -1024,9 +1024,9 @@ func (m mentions) sorted() []mention {
 }
 
 // lineList renders line numbers as "12" or "12, 40".
-func lineList(lines []int) string {
-	parts := make([]string, 0, len(lines))
-	for _, l := range lines {
+func lineList(numbers []int) string {
+	parts := make([]string, 0, len(numbers))
+	for _, l := range numbers {
 		parts = append(parts, strconv.Itoa(l))
 	}
 

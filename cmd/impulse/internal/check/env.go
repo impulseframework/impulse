@@ -184,9 +184,9 @@ func (envTemplate) versionedAdvice(t app.EnvTag, generated bool) string {
 	if !generated {
 		return fmt.Sprintf("Take the line out, and set %s in the checkout's own environment file, which git ignores (openssl rand -base64 32 makes a value)", t.VersionedName(1))
 	}
-	lines := generatedSecretLines(t)
+	made := generatedSecretLines(t)
 
-	return fmt.Sprintf("Replace the line with the two that make a key for the checkout and keep it in %s, and have %s ignore that file: `%s` and `%s`", secretKeyFile(t), envGitignore, lines[0], lines[1])
+	return fmt.Sprintf("Replace the line with the two that make a key for the checkout and keep it in %s, and have %s ignore that file: `%s` and `%s`", secretKeyFile(t), envGitignore, made[0], made[1])
 }
 
 // mend writes what --fix adds: an empty assignment for each variable the template

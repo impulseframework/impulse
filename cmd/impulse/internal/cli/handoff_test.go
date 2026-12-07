@@ -58,7 +58,7 @@ func TestHandoff(t *testing.T) {
 	markerChange := "`impulse upgrade (recipe marker, step 2)` made these changes and staged them:\n\n- moved the marker to its new form\n"
 	const (
 		mark          = "git update-ref refs/impulse/handoff HEAD"
-		clear         = "git update-ref -d refs/impulse/handoff"
+		cleared       = "git update-ref -d refs/impulse/handoff"
 		marked        = "git rev-parse --verify --quiet refs/impulse/handoff^{commit}"
 		lint          = "version: '2'\n"
 		cleanTreeRule = ". The working tree was clean when this brief was written. When the check is clean, and not before, commit your work as one commit of its own"
@@ -114,7 +114,7 @@ func TestHandoff(t *testing.T) {
 			wantOut:     []string{"Runs the agent on the brief, or read the brief and do the work yourself."},
 			wantBrief:   true,
 			wantInBrief: ". Do not stage or commit.",
-			wantCalls:   []string{clear},
+			wantCalls:   []string{cleared},
 		},
 		{
 			name:  "--verify with the mark compares with its commit: the work committed",
@@ -124,7 +124,7 @@ func TestHandoff(t *testing.T) {
 			lint:      lint,
 			results:   passing,
 			wantOut:   []string{"Clean, and nothing is left uncommitted. Review the commits and open the pull request."},
-			wantCalls: []string{marked, "git show abc123def4567890:.golangci.yml", "git status --porcelain --untracked-files=all", clear},
+			wantCalls: []string{marked, "git show abc123def4567890:.golangci.yml", "git status --porcelain --untracked-files=all", cleared},
 		},
 		{
 			name:    "--verify with the mark: paths left uncommitted",

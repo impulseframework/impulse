@@ -3,6 +3,7 @@ package handoff
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -27,7 +28,7 @@ func (f *recordingGit) Run(_ context.Context, _ string, _ []string, name string,
 	if len(args) == 4 && slices.Equal(args[:3], []string{"commit", "-q", "-F"}) {
 		data, err := os.ReadFile(args[3])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("os.ReadFile(): %w", err)
 		}
 		f.message = string(data)
 		line = "git commit -q -F <file>"

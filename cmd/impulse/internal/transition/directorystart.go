@@ -705,7 +705,7 @@ func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(doc *
 	}
 	var pruned []string
 	var edits []jsonedit.Edit
-	for _, scope := range []string{"global", "domain"} {
+	for _, scope := range []string{"global", domainKey} {
 		roles := doc.At("roles", scope)
 		if roles == nil || roles.Kind != jsonedit.Array {
 			continue
@@ -787,10 +787,10 @@ func removedElements(array *jsonedit.Node, remove func(element *jsonedit.Node) b
 }
 
 // distinct drops the repeats of a list, keeping each line where it first stood.
-func distinct(lines []string) []string {
-	seen := make(map[string]bool, len(lines))
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
+func distinct(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, line := range items {
 		if seen[line] {
 			continue
 		}

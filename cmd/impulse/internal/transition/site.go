@@ -538,12 +538,17 @@ func (Site) rewriteWebBoundary(a *app.App, modulePath, webDir, base string, ch *
 		return err
 	}
 	was, now := modulePath+"/"+webDir, modulePath+"/"+path.Join(base, webDir)
-	f, err := modfile.Parse(rel, data, nil)
-	if err != nil || f.Module == nil || f.Module.Mod.Path != was {
-		ch.skipf("%s: its module line is not %s, so it was left as it is; name the module %s", rel, was, now)
-
-		return nil
+	f, unread := modfile.Parse(rel, data, nil)
+	if unread == nil && f.Module != nil && f.Module.Mod.Path == was {
+		return writeModuleLine(a, rel, f, now, mode)
 	}
+	ch.skipf("%s: its module line is not %s, so it was left as it is; name the module %s", rel, was, now)
+
+	return nil
+}
+
+// writeModuleLine writes the go.mod with its module line naming the path.
+func writeModuleLine(a *app.App, rel string, f *modfile.File, now string, mode os.FileMode) error {
 	if err := f.AddModuleStmt(now); err != nil {
 		return errors.Wrap(err, "modfile.File.AddModuleStmt()")
 	}
@@ -602,10 +607,10 @@ func (s Site) moveGenerator(a *app.App, g *app.Generator, base string, dirs []st
 	return nil
 }
 
-// moveDirectives points the go:generate directives the scanner found running the old
-// directory at the new one: in each file that holds one, on each line that is a
-// go:generate directive, the word that is the old directory, between blanks, is the new
-// one. A line that is no directive is not read.
+// moveDirectives points the generate directives the scanner found running the old
+// directory at the new one: in each file that holds one, on each line that is such a
+// directive, the word that is the old directory, between blanks, is the new one. A line
+// that is no directive is not read.
 func moveDirectives(a *app.App, old, moved string, ch *Change) error {
 	done := map[string]bool{}
 	for _, d := range a.GoGenerate {
@@ -617,13 +622,13 @@ func moveDirectives(a *app.App, old, moved string, ch *Change) error {
 		if err != nil {
 			return err
 		}
-		lines := strings.SplitAfter(string(src), "\n")
-		for i, line := range lines {
+		fileLines := strings.SplitAfter(string(src), "\n")
+		for i, line := range fileLines {
 			if strings.HasPrefix(strings.TrimLeft(line, " \t"), "//go:generate ") {
-				lines[i] = withBlankWord(line, old, moved)
+				fileLines[i] = withBlankWord(line, old, moved)
 			}
 		}
-		if err := os.WriteFile(a.Abs(d.File), []byte(strings.Join(lines, "")), mode); err != nil {
+		if err := os.WriteFile(a.Abs(d.File), []byte(strings.Join(fileLines, "")), mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		ch.didf("%s: runs %s", d.File, moved)
@@ -688,7 +693,7 @@ func (Site) siteDist(a *app.App, ch *Change) {
 	changed, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
 		out, commented := renamedDist(rel, data)
 		if commented {
-			ch.hand(rel, "", "a comment still says `ConsoleDist` (or `consoleDist`): the field and its accessor are `Dist` (`dist`) now, read from APP_DIST; reword the comment.")
+			ch.handf(rel, "", "a comment still says `ConsoleDist` (or `consoleDist`): the field and its accessor are `Dist` (`dist`) now, read from APP_DIST; reword the comment.")
 		}
 
 		return out, nil
@@ -865,6 +870,9 @@ func digits(value string) bool {
 	return true
 }
 
+// collectionFunc is the generated router's function that answers its permission collection.
+const collectionFunc = "Collection"
+
 // unionAnchor is the base data level's use of the one router's collection: the
 // expression the auths' settings take the collection they hand the permission engine
 // from.
@@ -921,10 +929,7 @@ func (s Site) union(a *app.App, modulePath, first string, ch *Change) error {
 		return nil
 	}
 	alias := first + "router"
-	text, ok, err := readCollectionBefore(rel, data, found, alias)
-	if err != nil {
-		return err
-	}
+	text, ok := readCollectionBefore(data, found, alias)
 	if !ok {
 		ch.skipf("%s: the function passing router.Collection() returns no error to hand Collection()'s to, so the collection was not made the union; hand the auths access.UnionCollection over every site's router collection", rel)
 
@@ -1005,7 +1010,7 @@ func routerCollectionCalls(rel string, src []byte, routerPath string) collection
 			if !ok || len(call.Args) != 0 {
 				return true
 			}
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Collection" {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == collectionFunc {
 				if x, ok := sel.X.(*ast.Ident); ok && x.Name == local {
 					found.calls = append(found.calls, call)
 				}
@@ -1028,16 +1033,16 @@ func routerCollectionCalls(rel string, src []byte, routerPath string) collection
 // that statement to the end of its function becomes the read's result: the data level
 // hands it to each auth it constructs, and each takes the union. The router's import takes
 // the alias. ok is false when the function returns no error to hand Collection()'s to.
-func readCollectionBefore(rel string, src []byte, found collectionCalls, alias string) (edited []byte, ok bool, err error) {
+func readCollectionBefore(src []byte, found collectionCalls, alias string) (edited []byte, ok bool) {
 	fset := found.fset
 	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
 	fn, stmt := enclosingStatement(found.file, found.calls[0].Pos())
 	if fn == nil || stmt == nil {
-		return src, true, nil
+		return src, true
 	}
 	results := zeroResults(fn.Type.Results)
 	if results == "" {
-		return src, false, nil
+		return src, false
 	}
 	text := string(src)
 	offset := off(stmt.Pos())
@@ -1067,7 +1072,7 @@ func readCollectionBefore(rel string, src []byte, found collectionCalls, alias s
 	}
 	b.WriteString(text[at:])
 
-	return []byte(b.String()), true, nil
+	return []byte(b.String()), true
 }
 
 // enclosingStatement finds the function declaration and the innermost statement of a
@@ -1238,7 +1243,7 @@ func (u *unionCall) withoutArgument(src []byte, alias string) ([]byte, bool) {
 			return false
 		}
 		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "Collection" {
+		if !ok || sel.Sel.Name != collectionFunc {
 			return false
 		}
 		x, ok := sel.X.(*ast.Ident)
@@ -1323,7 +1328,7 @@ func goGenerateLines(rel string, src []byte) ([]directiveLine, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "parser.ParseFile()")
 	}
-	var lines []directiveLine
+	var directives []directiveLine
 	for _, group := range file.Comments {
 		for _, c := range group.List {
 			command, ok := strings.CutPrefix(c.Text, "//go:generate ")
@@ -1336,11 +1341,11 @@ func goGenerateLines(rel string, src []byte) ([]directiveLine, error) {
 			if end < len(src) && src[end] == '\n' {
 				end++
 			}
-			lines = append(lines, directiveLine{words: strings.Fields(command), start: start, end: end})
+			directives = append(directives, directiveLine{words: strings.Fields(command), start: start, end: end})
 		}
 	}
 
-	return lines, nil
+	return directives, nil
 }
 
 // findFileCallingOutside finds the first non-test, non-generated Go file, not under the
@@ -2369,13 +2374,13 @@ func (s Site) addProcesses(a *app.App, first *app.Site, from, to, webDir, projec
 
 		return
 	}
-	lines, err := processLinesOf(string(data))
+	processes, err := processLinesOf(string(data))
 	if err != nil {
 		ch.skipf("Procfile: %v", err)
 
 		return
 	}
-	serve, web, firstPort, port := firstSiteProcesses(lines, from, webDir)
+	serve, web, firstPort, port := firstSiteProcesses(processes, from, webDir)
 	if serve == "" {
 		ch.skipf("Procfile: no process runs go run ./%s to copy; add one running go run ./%s with its own PORT, APP_DIST, APP_SERVICE_NAME, and APP_PUBLIC_URL (the address the links it mails open)", from, to)
 
@@ -2445,15 +2450,15 @@ func (Site) markFirstSiteAddress(a *app.App, first *app.Site, webPort int, ch *C
 
 // firstSiteProcesses finds the first site's serve and browser process lines, its port,
 // and the next port no process uses.
-func firstSiteProcesses(lines []string, from, webDir string) (serve, web string, firstPort, next int) {
+func firstSiteProcesses(processLines []string, from, webDir string) (serve, web string, firstPort, next int) {
 	used := map[int]bool{}
-	for _, l := range lines {
+	for _, l := range processLines {
 		if m := portOnLineRE.FindStringSubmatch(l); m != nil {
 			p, _ := strconv.Atoi(m[1])
 			used[p] = true
 		}
 	}
-	for _, l := range lines {
+	for _, l := range processLines {
 		if strings.HasPrefix(strings.TrimSpace(l), "#") {
 			continue
 		}

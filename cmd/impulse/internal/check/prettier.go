@@ -157,7 +157,7 @@ func readOrNothing(abs string) ([]byte, error) {
 // writeAppended writes the file with what was appended to it, keeping the mode of a file
 // that was there.
 func writeAppended(abs, text string) error {
-	if err := os.WriteFile(abs, []byte(text), 0o644); err != nil { //nolint:gosec // an ignore file or the environment template, which the repository tracks and every process reads
+	if err := os.WriteFile(abs, []byte(text), 0o644); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 

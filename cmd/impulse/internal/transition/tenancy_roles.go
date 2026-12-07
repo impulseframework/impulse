@@ -971,6 +971,10 @@ func (tn Tenancy) holdDeployTest(a *app.App, ch *Change) error {
 	return nil
 }
 
+// domainKey is the key a role file's tenant roles, and the deployment test's row of them,
+// are written under.
+const domainKey = "domain"
+
 // deployTestPlaces reads the deployment test for the two places holdDeployTest edits, each in
 // the file exactly once: the blank of the read "<auth>Global, _ := <auth>.FirstAdministratorRoles()",
 // and the end of the value of the row's element "global: <auth>Global", in a literal with no
@@ -1040,7 +1044,7 @@ func globalRow(lit *ast.CompositeLit, global string) ast.Expr {
 			continue
 		}
 		switch keyName(kv) {
-		case "domain":
+		case domainKey:
 			return nil
 		case "global":
 			if id, ok := kv.Value.(*ast.Ident); ok && id.Name == global {
