@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
@@ -174,7 +175,8 @@ func TestTenancyBrowser(t *testing.T) {
 	wantNoTenantPageFiles(t, a)
 
 	wantContains(t, a, "web/console/src/app/app.config.ts", []string{
-		"    provideFrame({\n      name: 'Solo',\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: appMenus,\n    }),\n",
+		// The name is the brand file's, as the base reads it, and stays so.
+		"    provideFrame({\n      name: brandName,\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: appMenus,\n    }),\n",
 		tenantedSentence,
 	}, []string{untenantedSentence})
 
@@ -307,7 +309,7 @@ func TestTenancyBrowserFrame(t *testing.T) {
 
 	const (
 		config  = "web/console/src/app/app.config.ts"
-		oneLine = "provideFrame({ name: 'Solo', home: 'dashboard', menus: appMenus })"
+		oneLine = "provideFrame({ name: brandName, home: 'dashboard', menus: appMenus })"
 		ending  = "Help, and the person's own menu. The\n    // application has no tenants, so there is one place and no switcher."
 		named   = "web/console/src/app/app.config.ts: the frame names the place outside every tenant"
 	)
@@ -318,20 +320,28 @@ func TestTenancyBrowserFrame(t *testing.T) {
 		}
 	}
 	noMenusKey := strings.Replace(base, oneLine, "provideFrame(frame)", 1)
+	quotedName := strings.Replace(base, oneLine, "provideFrame({ name: 'Solo', home: 'dashboard', menus: appMenus })", 1)
 	reworded := strings.Replace(base, ending, "Help and the person's own menu. There\n    // are no tenants yet, so one place and no switcher.", 1)
 	tests := []struct {
 		name      string
 		config    string
 		wantNamed bool
-		want      Handed
+		// wantHolds is what the file holds once the place is named.
+		wantHolds []string
+		want      []Handed
 	}{
 		{
 			name: "a frame configuration that names no menus key is left", config: noMenusKey,
-			want: Handed{File: config, What: "provideFrame names no menus key to put the place outside every tenant beside, so it was not named; add outside: { label: 'Configuration', icon: 'settings' } to it"},
+			want: []Handed{{File: config, What: "provideFrame names no menus key to put the place outside every tenant beside, so it was not named; add outside: { label: 'Configuration', icon: 'settings' } to it"}},
 		},
 		{
 			name: "a frame configuration whose comment is not the skeleton's names the place and keeps the comment", config: reworded, wantNamed: true,
-			want: Handed{File: config, What: "the comment over `provideFrame(...)` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, so there is one place and no switcher, say what holds now. The skeleton's words for its ending:", Text: tenantedSentence},
+			wantHolds: []string{"      name: brandName,\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n", "Help and the person's own menu. There\n    // are no tenants yet"},
+			want:      []Handed{{File: config, What: "the comment over `provideFrame(...)` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, so there is one place and no switcher, say what holds now. The skeleton's words for its ending:", Text: tenantedSentence}},
+		},
+		{
+			name: "a one-line frame that names the application in quotes keeps the quoted name", config: quotedName, wantNamed: true,
+			wantHolds: []string{"    provideFrame({\n      name: 'Solo',\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: appMenus,\n    }),\n", tenantedSentence},
 		},
 	}
 	for _, tt := range tests {
@@ -343,7 +353,7 @@ func TestTenancyBrowserFrame(t *testing.T) {
 			}))
 			got := read(t, a, config)
 			if tt.wantNamed {
-				wantContains(t, a, config, []string{"      outside: { label: 'Configuration', icon: 'settings' },\n", "Help and the person's own menu. There\n    // are no tenants yet"}, []string{tenantedSentence})
+				wantContains(t, a, config, tt.wantHolds, nil)
 			} else if got != tt.config {
 				t.Errorf("%s = %q, want it left", config, got)
 			}
@@ -354,7 +364,7 @@ func TestTenancyBrowserFrame(t *testing.T) {
 				t.Errorf("Skipped speaks of %s beside the handed edit:\n%s", config, skipped)
 			}
 			configHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != config })
-			if diff := cmp.Diff([]Handed{tt.want}, configHanded); diff != "" {
+			if diff := cmp.Diff(tt.want, configHanded, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("the frame configuration's handed edits mismatch (-want +got):\n%s", diff)
 			}
 		})

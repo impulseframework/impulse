@@ -18,6 +18,7 @@ import { ImpersonationBannerComponent } from '@components/shared/impersonation-b
 import { environment } from '@env';
 import { appMenus, personMenu } from './app.menus';
 import { routes } from './app.routes';
+import { brandName, brandPalette } from './brand';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -73,7 +74,7 @@ export const appConfig: ApplicationConfig = {
     //
     // Demonstrates: frame.place-switcher.
     provideFrame({
-      name: 'Lodestar',
+      name: brandName,
       home: 'dashboard',
       outside: { label: 'Headquarters', icon: 'apartment' },
       menus: appMenus,
@@ -106,18 +107,14 @@ export const appConfig: ApplicationConfig = {
       },
     },
     // The look the person chose, light, dark or as their device is set, and one of the
-    // palettes named here, the ids of theme.scss's palette map in the same order, applied
-    // before the first page renders, remembered in the browser and kept with the person's
-    // account, so it follows them to another device (the frame writes it there);
-    // Appearance in the person's menu is where they choose.
+    // palettes named here, the first read from ./brand, the ids of theme.scss's palette map
+    // in the same order, applied before the first page renders, remembered in the browser
+    // and kept with the person's account, so it follows them to another device (the frame
+    // writes it there); Appearance in the person's menu is where they choose.
     //
     // Demonstrates: webapp.theme-choice.
     provideTheme({
-      palettes: [
-        { id: 'brand', label: 'Lodestar' },
-        { id: 'workspace', label: 'Workspace' },
-        { id: 'violet', label: 'Violet' },
-      ],
+      palettes: [brandPalette, { id: 'workspace', label: 'Workspace' }, { id: 'violet', label: 'Violet' }],
     }),
   ],
 };

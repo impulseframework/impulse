@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -50,8 +49,6 @@ const (
 	largeIcon      = "icons/icon-512.png"
 	maskableIcon   = "icons/icon-512-maskable.png"
 	manifestFile   = "manifest.webmanifest"
-	appConfigFile  = "app/app.config.ts"
-	themeFile      = "theme.scss"
 	paletteFile    = "_theme-colors.scss"
 	brandPaletteID = "brand"
 )
@@ -240,8 +237,8 @@ func (w *writer) backgroundStands(r *declared) bool {
 	return ok && strings.EqualFold(background, r.declaration.Background())
 }
 
-// pages writes the names and the colors into the browser application's manifest, its
-// entry document and its application configuration.
+// pages writes the names and the colors into the browser application's manifest and its
+// entry document.
 func (w *writer) pages(r *declared) error {
 	d := r.declaration
 	if err := w.edit(path.Join(r.Public, manifestFile), "the installed application's names and colors", func(text string) (string, []string) {
@@ -249,23 +246,11 @@ func (w *writer) pages(r *declared) error {
 	}); err != nil {
 		return err
 	}
-	if err := w.edit(r.Index, "the page's title, theme-color and icon links", func(text string) (string, []string) {
-		return setIndex(text, d, r.svg != nil)
-	}); err != nil {
-		return err
-	}
 
-	return w.edit(path.Join(r.Source, appConfigFile), "the name the frame draws", func(text string) (string, []string) {
-		return setFrameName(text, d.Name)
+	return w.edit(r.Index, "the page's title, theme-color and icon links", func(text string) (string, []string) {
+		return setIndex(text, d, r.svg != nil)
 	})
 }
-
-// quoted matches a JSON string, a double-quoted TypeScript string, or a single-quoted
-// TypeScript string.
-const (
-	doubleQuoted = `"(?:[^"\\]|\\.)*"`
-	singleQuoted = `'(?:[^'\\]|\\.)*'`
-)
 
 // jsonString spells a value as a JSON string, leaving the characters HTML would escape as
 // they are: the manifest is not HTML.
@@ -420,177 +405,4 @@ func ownLine(text string, t *htmledit.Token) (from, to int, indent string, alone
 	}
 
 	return from, t.End + next + 1, indent, true
-}
-
-// replaceFirst replaces the first match of the expression with the template.
-func replaceFirst(re *regexp.Regexp, text, template string) string {
-	at := re.FindStringSubmatchIndex(text)
-	if at == nil {
-		return text
-	}
-
-	return text[:at[0]] + string(re.ExpandString(nil, template, text, at)) + text[at[1]:]
-}
-
-// dollars spells a value so a replacement template takes it as it is.
-func dollars(value string) string {
-	return strings.ReplaceAll(value, "$", "$$")
-}
-
-// frameName is the name the frame is given in the application configuration: the first
-// name of provideFrame's own keys.
-var frameName = regexp.MustCompile(`(provideFrame\(\{[^{}]*?\bname:\s*)(?:` + singleQuoted + `|` + doubleQuoted + `)`)
-
-// setFrameName writes the name the frame draws into the application configuration.
-func setFrameName(text, name string) (written string, notes []string) {
-	if !frameName.MatchString(text) {
-		return text, []string{fmt.Sprintf("it gives the frame no name the command could find (provideFrame({ name: '...' })); write the name there: name: %s", tsString(name))}
-	}
-
-	return replaceFirst(frameName, text, "${1}"+dollars(tsString(name))), nil
-}
-
-// tsString spells a value as a TypeScript string the way the skeletons' prettier leaves
-// one: in single quotes, unless the value holds more of them than double quotes.
-func tsString(value string) string {
-	quote := `'`
-	if strings.Count(value, `'`) > strings.Count(value, `"`) {
-		quote = `"`
-	}
-	escaped := strings.ReplaceAll(value, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, quote, `\`+quote)
-
-	return quote + escaped + quote
-}
-
-// The palettes an application offers, as its configuration lists them for the picker:
-// the list provideTheme is given, and one entry of it.
-var (
-	themePalettes = regexp.MustCompile(`provideTheme\(\{\s*palettes:\s*\[`)
-	paletteEntry  = regexp.MustCompile(`\{\s*id:\s*'([^']*)',\s*label:\s*(?:` + singleQuoted + `|` + doubleQuoted + `)\s*\}`)
-)
-
-// setPaletteLabel names the brand's palette in the list the picker offers: the entry
-// with the brand's id takes the brand's name as its label, and where no entry has that
-// id the first one becomes it, as the theme's first palette became the brand's. A
-// configuration that lists no palettes is left as it is.
-func setPaletteLabel(text, name string) (written string, notes []string) {
-	entry := fmt.Sprintf("{ id: '%s', label: %s }", brandPaletteID, tsString(name))
-	missing := []string{fmt.Sprintf("the palettes it lists for the picker name none the command could find ({ id: '...', label: '...' }); list the brand's first: %s", entry)}
-	start := themePalettes.FindStringIndex(text)
-	if start == nil {
-		// An application offering one palette lists none: its picker offers light and
-		// dark alone, and there is no name to write.
-		return text, nil
-	}
-	end := strings.Index(text[start[1]:], "]")
-	if end < 0 {
-		return text, missing
-	}
-	list := text[start[1] : start[1]+end]
-	entries := paletteEntry.FindAllStringSubmatchIndex(list, -1)
-	if entries == nil {
-		return text, missing
-	}
-	chosen := entries[0]
-	for _, e := range entries {
-		if list[e[2]:e[3]] == brandPaletteID {
-			chosen = e
-
-			break
-		}
-	}
-	list = list[:chosen[0]] + entry + list[chosen[1]:]
-
-	return text[:start[1]] + list + text[start[1]+end:], nil
-}
-
-// The theme sheet's own places: its module uses, the palettes it hands the library's
-// mixin, and one palette of them by its quoted id.
-var (
-	sassUse       = regexp.MustCompile(`(?m)^@use [^;]*;[ \t]*\n`)
-	paletteUse    = regexp.MustCompile(`(?m)^@use\s+['"](?:\./)?theme-colors['"]`)
-	palettesMixin = regexp.MustCompile(`@include\s+[\w-]+\.palettes\(`)
-	paletteKey    = regexp.MustCompile(`(?m)^([ \t]*)'([^']+)'\s*:\s*\(`)
-)
-
-// paletteUseLine is how the theme sheet takes the generated palette, under the name the
-// brand's entry reads it by.
-const paletteUseLine = "@use './theme-colors' as brand;\n"
-
-// setTheme makes the brand's palette the theme's first: the sheet uses the generated
-// palette file, and the first palette it hands the library's mixin becomes the brand's,
-// reading the generated primary and tertiary. A sheet that already carries the brand's
-// palette is left as it is: only the generated file changes with the color.
-func setTheme(text string) (written string, notes []string) {
-	mixin := palettesMixin.FindStringIndex(text)
-	if mixin == nil {
-		return text, []string{"it hands no palettes to the library's mixin (@include theme.palettes((...))); make the brand's the theme's first palette: " + brandEntry("", " ")}
-	}
-	body := text[mixin[1]:]
-	keys := paletteKey.FindAllStringSubmatchIndex(body, -1)
-	if keys == nil {
-		return text, []string{"the palettes it hands the library's mixin name none the command could find ('id': (...)); make the brand's the first: " + brandEntry("", " ")}
-	}
-	for _, key := range keys {
-		if body[key[4]:key[5]] == brandPaletteID {
-			return useGenerated(text)
-		}
-	}
-	first := keys[0]
-	end := closing(body, first[1]-1)
-	if end < 0 {
-		return text, []string{"its first palette does not close; make the brand's the first: " + brandEntry("", " ")}
-	}
-	indent := body[first[2]:first[3]]
-	body = body[:first[0]] + brandEntry(indent, "\n") + body[end+1:]
-
-	return useGenerated(text[:mixin[1]] + body)
-}
-
-// brandEntry is the brand's palette as the theme sheet hands it to the library's mixin,
-// indented as its place is and broken as separator says.
-func brandEntry(indent, separator string) string {
-	inner := indent + "  "
-	if separator == " " {
-		inner = ""
-	}
-
-	return indent + "'" + brandPaletteID + "': (" + separator +
-		inner + "primary: brand.$primary-palette," + separator +
-		inner + "tertiary: brand.$tertiary-palette," + separator +
-		indent + ")"
-}
-
-// useGenerated adds the use of the generated palette file after the sheet's last use,
-// where the sheet does not take it yet.
-func useGenerated(text string) (written string, notes []string) {
-	if paletteUse.MatchString(text) {
-		return text, nil
-	}
-	uses := sassUse.FindAllStringIndex(text, -1)
-	if uses == nil {
-		return text, []string{"it uses no module the command could add the generated palette after; add at its top: " + strings.TrimSpace(paletteUseLine)}
-	}
-	at := uses[len(uses)-1][1]
-
-	return text[:at] + paletteUseLine + text[at:], nil
-}
-
-// closing finds the parenthesis that closes the one at open, or -1.
-func closing(text string, open int) int {
-	depth := 0
-	for i := open; i < len(text); i++ {
-		switch text[i] {
-		case '(':
-			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-
-	return -1
 }

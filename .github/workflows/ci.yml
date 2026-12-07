@@ -881,11 +881,11 @@ jobs:
       - name: impulse brand over the rendered application
         # impulse brand over the declarations the skeleton carries, where the browser
         # packages are installed: Angular Material's theme-color schematic generates the
-        # palette of every browser application with every answer a flag, the theme takes
-        # it as its first palette, and each web root builds again with it, so a release of
-        # Angular Material that changes the schematic's flags or what it writes fails
-        # here. What the command wrote is then held to the prettier check, and a second
-        # run over the same declarations changes nothing.
+        # palette of every browser application with every answer a flag, the theme reads
+        # it through _brand.scss as its first palette, and each web root builds again with
+        # it, so a release of Angular Material that changes the schematic's flags or what it
+        # writes fails here. What the command wrote is then held to the prettier check, and
+        # a second run over the same declarations changes nothing.
         if: ${{ env.RUN == 'true' && matrix.framework == 'head' && env.BROWSER_PART == 'true' }}
         run: |
           palette_files() { find app -path '*/node_modules' -prune -o -name '_theme-colors.scss' -print | wc -l; }

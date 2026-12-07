@@ -948,9 +948,10 @@ func importOf(imported []string, module string) string {
 }
 
 // The frame's configuration as an untenanted skeleton renders it: one place, so no
-// outside, and the sentence saying so.
+// outside, and the sentence saying so. The name is the brand file's (brandName) or a
+// quoted string, and is written back as it was read.
 var (
-	frameOneLineRE  = regexp.MustCompile(`provideFrame\(\{ name: '([^']*)', home: '([^']*)', menus: (\w+) \}\)`)
+	frameOneLineRE  = regexp.MustCompile(`provideFrame\(\{ name: ('[^']*'|\w+), home: '([^']*)', menus: (\w+) \}\)`)
 	frameMenusKeyRE = regexp.MustCompile(`(?m)^(\s*)menus: \w+,?\n`)
 )
 
@@ -983,7 +984,7 @@ func (tn Tenancy) editFrameConfig(a *app.App, source string, ch *Change) error {
 	if !strings.Contains(text, "provideFrame(") || strings.Contains(text, "outside:") {
 		return nil
 	}
-	edited := frameOneLineRE.ReplaceAllString(text, "provideFrame({\n      name: '${1}',\n      home: '${2}',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: ${3},\n    })")
+	edited := frameOneLineRE.ReplaceAllString(text, "provideFrame({\n      name: ${1},\n      home: '${2}',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: ${3},\n    })")
 	if edited == text {
 		edited = frameMenusKeyRE.ReplaceAllString(text, "${1}outside: { label: 'Configuration', icon: 'settings' },\n$0")
 	}

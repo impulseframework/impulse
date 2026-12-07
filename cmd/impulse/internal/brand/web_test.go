@@ -69,56 +69,6 @@ func TestEdits(t *testing.T) {
 				`it links no icon (no <link rel="icon"> on a line of its own); add to its head: <link rel="icon" type="image/png" sizes="96x96" href="favicon.png" />`,
 			},
 		},
-		{
-			name: "the frame's name over several lines, in the quotes the formatter would choose",
-			edit: func(text string) (string, []string) { return setFrameName(text, "Joe's Harbor") },
-			text: "    provideFrame({\n      name: 'Tenanted',\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n    }),\n    provideOther({ name: 'kept' }),\n",
-			want: "    provideFrame({\n      name: \"Joe's Harbor\",\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n    }),\n    provideOther({ name: 'kept' }),\n",
-		},
-		{
-			name:      "a configuration giving the frame no name is told where it goes",
-			edit:      func(text string) (string, []string) { return setFrameName(text, "Harbor") },
-			text:      "    provideFrame(frameOptions),\n",
-			want:      "    provideFrame(frameOptions),\n",
-			wantNotes: []string{"it gives the frame no name the command could find (provideFrame({ name: '...' })); write the name there: name: 'Harbor'"},
-		},
-		{
-			name: "the picker's list: the brand's entry is renamed where it is, wherever it stands",
-			edit: func(text string) (string, []string) { return setPaletteLabel(text, "Harbor") },
-			text: "    provideTheme({\n      palettes: [\n        { id: 'workspace', label: 'Workspace' },\n        { id: 'brand', label: 'Solo' },\n      ],\n    }),\n",
-			want: "    provideTheme({\n      palettes: [\n        { id: 'workspace', label: 'Workspace' },\n        { id: 'brand', label: 'Harbor' },\n      ],\n    }),\n",
-		},
-		{
-			name: "the picker's list on one line: the first entry becomes the brand's",
-			edit: func(text string) (string, []string) { return setPaletteLabel(text, "Harbor") },
-			text: "provideTheme({ palettes: [{ id: 'blue', label: 'Blue' }, { id: 'workspace', label: 'Workspace' }] })",
-			want: "provideTheme({ palettes: [{ id: 'brand', label: 'Harbor' }, { id: 'workspace', label: 'Workspace' }] })",
-		},
-		{
-			name: "a configuration listing no palettes is left without a word",
-			edit: func(text string) (string, []string) { return setPaletteLabel(text, "Harbor") },
-			text: "    provideTheme(),\n",
-			want: "    provideTheme(),\n",
-		},
-		{
-			name: "a theme sheet: the first palette becomes the brand's and the others stay",
-			edit: setTheme,
-			text: "@use '@angular/material' as mat;\n@use '@impulseframework/resource-angular/theme';\n\n@include theme.palettes(\n  (\n    'blue': (\n      primary: mat.$azure-palette,\n      tertiary: mat.$blue-palette,\n    ),\n    'night': (\n      primary: mat.$violet-palette,\n    ),\n  )\n);\n",
-			want: "@use '@angular/material' as mat;\n@use '@impulseframework/resource-angular/theme';\n@use './theme-colors' as brand;\n\n@include theme.palettes(\n  (\n    'brand': (\n      primary: brand.$primary-palette,\n      tertiary: brand.$tertiary-palette,\n    ),\n    'night': (\n      primary: mat.$violet-palette,\n    ),\n  )\n);\n",
-		},
-		{
-			name: "a theme sheet carrying the brand's palette is left as it is, wherever the palette stands",
-			edit: setTheme,
-			text: "@use '@angular/material' as mat;\n@use './theme-colors' as brand;\n\n@include theme.palettes(\n  (\n    'night': (\n      primary: mat.$violet-palette,\n    ),\n    'brand': (\n      primary: brand.$primary-palette,\n      tertiary: mat.$orange-palette,\n    ),\n  )\n);\n",
-			want: "@use '@angular/material' as mat;\n@use './theme-colors' as brand;\n\n@include theme.palettes(\n  (\n    'night': (\n      primary: mat.$violet-palette,\n    ),\n    'brand': (\n      primary: brand.$primary-palette,\n      tertiary: mat.$orange-palette,\n    ),\n  )\n);\n",
-		},
-		{
-			name:      "a theme sheet handing the mixin no palettes is told what to add",
-			edit:      setTheme,
-			text:      "@use '@angular/material' as mat;\n\nhtml {\n  @include mat.theme((color: mat.$azure-palette));\n}\n",
-			want:      "@use '@angular/material' as mat;\n\nhtml {\n  @include mat.theme((color: mat.$azure-palette));\n}\n",
-			wantNotes: []string{"it hands no palettes to the library's mixin (@include theme.palettes((...))); make the brand's the theme's first palette: 'brand': ( primary: brand.$primary-palette, tertiary: brand.$tertiary-palette, )"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

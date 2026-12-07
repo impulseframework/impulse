@@ -96,15 +96,16 @@ func authSource(rel string) bool {
 var envTemplates = map[string]bool{".envrc.template": true, ".env.template": true, ".env.example": true}
 
 // browserSource reports a file of a browser application's source tree that may show
-// the application's name as a title: the page, the components, and the application
-// configuration, where the frame is given the name it draws (provideFrame).
+// the application's name as a title: the page, the components, the application
+// configuration, and the brand file impulse brand writes (brand.ts), which holds the name
+// the frame draws.
 func browserSource(rel string) bool {
 	base := path.Base(rel)
 	if !strings.Contains(rel, "/src/") {
 		return false
 	}
 
-	return base == "index.html" || base == "app.config.ts" || strings.HasSuffix(base, ".component.ts") || strings.HasSuffix(base, ".component.html")
+	return base == "index.html" || base == "app.config.ts" || base == "brand.ts" || strings.HasSuffix(base, ".component.ts") || strings.HasSuffix(base, ".component.html")
 }
 
 // Display is the application name as a title: each hyphenated word capitalized, the

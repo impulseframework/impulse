@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,11 +208,13 @@ const (
 // TestApply runs the command over the solo skeleton's console with a brand of its own and
 // reads every file it writes from the declaration; then runs it again, over the same
 // declaration and over one changed a field at a time, and holds each run to writing what
-// the declaration changed and nothing else.
+// the declaration changed and nothing else. The application configuration and the theme
+// sheet are never opened: the brand reaches them through the two generated files.
 func TestApply(t *testing.T) {
 	t.Parallel()
 
 	a := rendered(t, skeleton.Base)
+	config, theme := read(t, a, "web/console/src/app/app.config.ts"), read(t, a, "web/console/src/theme.scss")
 	red := color.NRGBA{R: 0xb3, G: 0x26, B: 0x1e, A: 0xff}
 	put(t, a, "web/console/brand.json", []byte(harbor))
 	put(t, a, "web/console/mark.png", disc(t, 640, 640, red))
@@ -234,9 +237,9 @@ func TestApply(t *testing.T) {
 		"written web/console/public/icons/icon-512-maskable.png",
 		"written web/console/public/manifest.webmanifest",
 		"written web/console/src/index.html",
-		"written web/console/src/app/app.config.ts",
 		"written web/console/src/_theme-colors.scss",
-		"written web/console/src/theme.scss",
+		"written web/console/src/app/brand.ts",
+		"written web/console/src/_brand.scss",
 	}
 	if diff := cmp.Diff(wantWrites, states(result.Apps[0].Writes)); diff != "" {
 		t.Errorf("the console's writes mismatch (-want +got):\n%s", diff)
@@ -310,11 +313,8 @@ func TestApply(t *testing.T) {
 			"<title>Harbor Works</title>", `<meta name="theme-color" content="#b3261e" />`,
 			"    <link rel=\"icon\" type=\"image/png\" sizes=\"96x96\" href=\"favicon.png\" />\n    <link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\" />\n    <link rel=\"manifest\"",
 		},
-		"web/console/src/app/app.config.ts": {"provideFrame({ name: 'Harbor Works', home: 'dashboard', menus: appMenus }),", "        { id: 'brand', label: 'Harbor Works' },\n        { id: 'workspace', label: 'Workspace' },\n"},
-		"web/console/src/theme.scss": {
-			"@use '@impulseframework/resource-angular/palettes';\n@use './theme-colors' as brand;\n",
-			"    'brand': (\n      primary: brand.$primary-palette,\n      tertiary: brand.$tertiary-palette,\n    ),\n    'workspace': (\n      primary: palettes.$workspace-primary,",
-		},
+		"web/console/src/app/brand.ts":       {"export const brandName = 'Harbor Works';\n", "export const brandPalette = { id: 'brand', label: 'Harbor Works' };\n"},
+		"web/console/src/_brand.scss":        {"@use './theme-colors' as colors;\n\n$id: 'brand';\n"},
 		"web/console/src/_theme-colors.scss": {"generated from primary: #b3261e"},
 		"pkg/brand/brand.go":                 {"// ConsoleName is the name web/console/brand.json declares.\nconst ConsoleName = \"Harbor Works\"\n", "//go:embed console.png\nvar consoleLogo []byte\n", "func Console() maintenance.Brand {\n\treturn maintenance.Brand{Name: ConsoleName, Logo: consoleLogo}\n}\n"},
 		"pkg/auth/staff/staff.go":            {"\tApplication = \"Harbor Works\"\n"},
@@ -326,10 +326,15 @@ func TestApply(t *testing.T) {
 			}
 		}
 	}
+	for file, was := range map[string]string{"web/console/src/app/app.config.ts": config, "web/console/src/theme.scss": theme} {
+		if got := read(t, a, file); got != was {
+			t.Errorf("%s changed; the command reaches it through the generated files alone:\n%s", file, got)
+		}
+	}
 	for file, lacks := range map[string][]string{
-		"web/console/src/theme.scss":        {"'blue'", "azure-palette"},
-		"web/console/src/app/app.config.ts": {"'blue'", "'Solo'"},
-		"web/console/src/index.html":        {"Solo"},
+		"web/console/src/app/brand.ts": {"'blue'", "'Solo'"},
+		"web/console/src/_brand.scss":  {"'blue'", "azure-palette"},
+		"web/console/src/index.html":   {"Solo"},
 	} {
 		got := read(t, a, file)
 		for _, lack := range lacks {
@@ -360,7 +365,7 @@ func TestApply(t *testing.T) {
 			name:        "the name",
 			declaration: strings.Replace(harbor, "Harbor Works", "Harbor & Sons", 1),
 			want: []string{
-				"written web/console/public/manifest.webmanifest", "written web/console/src/index.html", "written web/console/src/app/app.config.ts",
+				"written web/console/public/manifest.webmanifest", "written web/console/src/index.html", "written web/console/src/app/brand.ts",
 				"written pkg/brand/brand.go", "written pkg/auth/staff/staff.go",
 			},
 		},
@@ -401,7 +406,7 @@ func TestApply(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"web/console/public/manifest.webmanifest": {`"name": "Harbor & Sons",`},
 		"web/console/src/index.html":              {"<title>Harbor &amp; Sons</title>", "    <link rel=\"icon\" type=\"image/png\" sizes=\"96x96\" href=\"favicon.png\" />\n    <link rel=\"manifest\""},
-		"web/console/src/app/app.config.ts":       {"name: 'Harbor & Sons',", "{ id: 'brand', label: 'Harbor & Sons' },"},
+		"web/console/src/app/brand.ts":            {"export const brandName = 'Harbor & Sons';\n", "{ id: 'brand', label: 'Harbor & Sons' }"},
 		"pkg/brand/brand.go":                      {`const ConsoleName = "Harbor & Sons"`},
 	} {
 		got := read(t, a, file)
@@ -548,15 +553,14 @@ func TestApplyTwoBrowserApps(t *testing.T) {
 		"web/portal/public/manifest.webmanifest":  {`"name": "Harbor for Partners",`, `"theme_color": "#2040c0",`, `"background_color": "#eef2ff",`, `"id": "/portal/",`},
 		"web/console/src/index.html":              {"<title>Harbor</title>", `content="#008040"`},
 		"web/portal/src/index.html":               {"<title>Harbor for Partners</title>", `content="#2040c0"`},
-		"web/console/src/app/app.config.ts":       {"name: 'Harbor',", "{ id: 'brand', label: 'Harbor' },"},
-		// The portal offers one palette and lists none, so only its frame is named.
-		"web/portal/src/app/app.config.ts":   {"name: 'Harbor for Partners',", "provideTheme(),"},
-		"web/console/src/_theme-colors.scss": {"generated from primary: #008040"},
-		"web/portal/src/_theme-colors.scss":  {"generated from primary: #2040c0"},
-		"web/portal/src/theme.scss":          {"@use './theme-colors' as brand;\n", "    'brand': (\n      primary: brand.$primary-palette,\n      tertiary: brand.$tertiary-palette,\n    ),\n"},
-		"pkg/brand/brand.go":                 {`const ConsoleName = "Harbor"`, `const PortalName = "Harbor for Partners"`, "//go:embed console.png", "//go:embed portal.png", "func Console() maintenance.Brand {", "func Portal() maintenance.Brand {"},
-		"pkg/auth/staff/staff.go":            {"\tApplication = \"Harbor\"\n"},
-		"pkg/auth/members/members.go":        {"\tApplication = \"Harbor for Partners\"\n"},
+		"web/console/src/app/brand.ts":            {"export const brandName = 'Harbor';\n", "{ id: 'brand', label: 'Harbor' }"},
+		"web/portal/src/app/brand.ts":             {"export const brandName = 'Harbor for Partners';\n", "{ id: 'brand', label: 'Harbor for Partners' }"},
+		"web/console/src/_theme-colors.scss":      {"generated from primary: #008040"},
+		"web/portal/src/_theme-colors.scss":       {"generated from primary: #2040c0"},
+		"web/portal/src/_brand.scss":              {"@use './theme-colors' as colors;\n\n$id: 'brand';\n"},
+		"pkg/brand/brand.go":                      {`const ConsoleName = "Harbor"`, `const PortalName = "Harbor for Partners"`, "//go:embed console.png", "//go:embed portal.png", "func Console() maintenance.Brand {", "func Portal() maintenance.Brand {"},
+		"pkg/auth/staff/staff.go":                 {"\tApplication = \"Harbor\"\n"},
+		"pkg/auth/members/members.go":             {"\tApplication = \"Harbor for Partners\"\n"},
 	} {
 		got := read(t, a, file)
 		for _, want := range wants {
@@ -645,9 +649,10 @@ func TestApplySites(t *testing.T) {
 }
 
 // TestApplyWithoutPackages runs the command where the workspace's packages are not
-// installed: everything is written but the palette, which is left with what to do, the
-// theme keeps the palette it had, and the result says the brand is not whole. A palette
-// already generated from the declared color stands.
+// installed: everything is written but the palette, which is left with what to do, brand.ts
+// names the name and the skeleton's palette, _brand.scss is left as the application
+// started with it, unsaid, and the result says the brand is not whole. A palette already
+// generated from the declared color stands, and the generated files read it.
 func TestApplyWithoutPackages(t *testing.T) {
 	t.Parallel()
 
@@ -655,6 +660,9 @@ func TestApplyWithoutPackages(t *testing.T) {
 	put(t, a, "web/console/brand.json", []byte(`{"name": "Harbor", "logo": "logo.png", "primaryColor": "#008040"}`))
 	put(t, a, "web/console/logo.png", disc(t, 512, 512, color.NRGBA{G: 0x80, B: 0x40, A: 0xff}))
 	theme := read(t, a, "web/console/src/theme.scss")
+	// A palette of the application's own, set before the brand: the command leaves it.
+	const own = "@use '@angular/material' as mat;\n\n$id: 'cyan';\n$primary-palette: mat.$cyan-palette;\n$tertiary-palette: mat.$orange-palette;\n"
+	put(t, a, "web/console/src/_brand.scss", []byte(own))
 	workspace := &installedWorkspace{t: t, a: a}
 
 	result, err := Apply(context.Background(), a, workspace)
@@ -666,11 +674,22 @@ func TestApplyWithoutPackages(t *testing.T) {
 	}
 	wantLeft := "left web/console/src/_theme-colors.scss: the palette is generated by Angular Material's theme-color schematic, which comes with the packages of web, and they are not installed (no web/node_modules/.bin/ng); install them and run impulse brand again"
 	writes := states(result.Apps[0].Writes)
-	if writes[len(writes)-1] != wantLeft {
-		t.Errorf("the palette's line = %q, want %q", writes[len(writes)-1], wantLeft)
+	if !slices.Contains(writes, wantLeft) {
+		t.Errorf("the writes lack the palette's line %q:\n%s", wantLeft, strings.Join(writes, "\n"))
 	}
 	if got := read(t, a, "web/console/src/theme.scss"); got != theme {
-		t.Errorf("theme.scss changed without a palette to read:\n%s", got)
+		t.Errorf("theme.scss changed:\n%s", got)
+	}
+	if got, want := read(t, a, "web/console/src/app/brand.ts"), brandTS("web/console/brand.json", "Harbor", false); got != want {
+		t.Errorf("brand.ts = %q, want the name with the skeleton's palette %q", got, want)
+	}
+	if got := read(t, a, "web/console/src/_brand.scss"); got != own {
+		t.Errorf("_brand.scss = %q, want it as the application had it, %q", got, own)
+	}
+	for _, line := range writes {
+		if strings.Contains(line, "_brand.scss") {
+			t.Errorf("the command speaks of _brand.scss with no palette generated: %q", line)
+		}
 	}
 	if got := read(t, a, "web/console/src/index.html"); !strings.Contains(got, "<title>Harbor</title>") {
 		t.Errorf("index.html lacks the name, which needs no packages:\n%s", got)
@@ -689,8 +708,11 @@ func TestApplyWithoutPackages(t *testing.T) {
 	if len(result.Incomplete()) != 0 {
 		t.Errorf("Incomplete() = %v, want none: the palette of the declared color is there", result.Incomplete())
 	}
-	if got := read(t, a, "web/console/src/theme.scss"); !strings.Contains(got, "'brand': (") {
-		t.Errorf("theme.scss does not read the palette that is there:\n%s", got)
+	if got, want := read(t, a, "web/console/src/_brand.scss"), brandSass("web/console/brand.json"); got != want {
+		t.Errorf("_brand.scss = %q, want it to read the palette that is there, %q", got, want)
+	}
+	if got, want := read(t, a, "web/console/src/app/brand.ts"), brandTS("web/console/brand.json", "Harbor", true); got != want {
+		t.Errorf("brand.ts = %q, want the brand's palette listed, %q", got, want)
 	}
 }
 
