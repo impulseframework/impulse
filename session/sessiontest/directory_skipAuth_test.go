@@ -22,10 +22,11 @@ func TestBrowser_DirectoryRoundTrip(t *testing.T) {
 	t.Setenv(simulated.UsernameVariable("lakeside-entra"), "")
 	t.Setenv(simulated.RolesVariable("lakeside-entra"), "")
 
-	var user string
+	var user, sentTo string
 	var roles []string
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/user/lakeside-entra/login", func(w http.ResponseWriter, r *http.Request) {
+		sentTo = r.URL.Query().Get("returnUrl")
 		http.Redirect(w, r, "/api/user/lakeside-entra/callback", http.StatusFound)
 	})
 	// The callback sends the browser on to the page the test names, as a real one sends it
@@ -45,8 +46,11 @@ func TestBrowser_DirectoryRoundTrip(t *testing.T) {
 	if user != "ada@lakeside.example" || strings.Join(roles, ",") != "Pilot,Cadet" {
 		t.Errorf("the callback read %q holding %q, want the person and the roles named", user, roles)
 	}
-	b.DirectoryRoundTrip(ctx, "lakeside-entra", "bea@lakeside.example", "/dashboard")
+	b.DirectoryRoundTrip(ctx, "lakeside-entra", "bea@lakeside.example", "/dashboard?tab=crew&page=2")
 	if user != "bea@lakeside.example" || len(roles) != 0 {
 		t.Errorf("the callback read %q holding %q, want bea holding nothing: the shared APP_ROLES does not stand in", user, roles)
+	}
+	if sentTo != "/dashboard?tab=crew&page=2" {
+		t.Errorf("the login route was sent returnUrl %q, want the page named, escaped whole", sentTo)
 	}
 }

@@ -25,9 +25,10 @@ func newServer(t *testing.T) *httptest.Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/user/session", func(w http.ResponseWriter, _ *http.Request) {
-		// The stand-in serves plain HTTP, where a Secure cookie is never sent back.
-		// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
-		http.SetCookie(w, &http.Cookie{Name: xsrfCookie, Value: "token-1", Path: "/", HttpOnly: true}) //nolint:gosec // the stand-in serves plain HTTP, where a Secure cookie is never sent back
+		// The XSRF cookie as the real one is issued: a page's script reads it, so it is not
+		// HttpOnly, and the stand-in serves plain HTTP, where a Secure cookie is never sent back.
+		// nosemgrep: go.lang.security.audit.net.cookie-missing-httponly.cookie-missing-httponly, go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
+		http.SetCookie(w, &http.Cookie{Name: xsrfCookie, Value: "token-1", Path: "/"}) //nolint:gosec // a page's script reads the XSRF cookie, here over the test server's plain HTTP
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("POST /api/xsrf", func(w http.ResponseWriter, r *http.Request) {
