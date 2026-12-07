@@ -157,15 +157,6 @@ func (a *authApp[Tx]) address(ctx context.Context, t *testing.T, username string
 	return *user.Email, user.EmailVerified()
 }
 
-// wrongCode is a code that is not code.
-func wrongCode(code string) string {
-	if code == "000000" {
-		return "111111"
-	}
-
-	return "000000"
-}
-
 // assertCodeEnded enters a wrong code in b until the code that stands is ended: four
 // are refused as wrong, the fifth ends the code, and the right one, code, is dead with
 // it.
