@@ -159,6 +159,18 @@ func TestIdentityOpen(t *testing.T) {
 			wantNotContains: []string{factor, own, accepted, signedUp, admits, reads, "and its sign-up links"},
 		},
 		{
+			name:            "an auth whose directory writes the roles and whose outlets serve the tenant record",
+			shape:           openingShape{signIns: []identitySignIn{{Name: "company-sso", syncsRoles: true}}, rolesSynced: true, tenant: true, directories: true, creates: true},
+			wantContains:    []string{declared, rule, check, refused, noMaker, signedIn},
+			wantNotContains: []string{admitted, "AdmitWithoutTenant", admits, reads, own, accepted, signedUp},
+		},
+		{
+			name:            "another auth of an application whose tenants take directories, the application giving its roles",
+			shape:           openingShape{signIns: []identitySignIn{{Name: "azure"}}, tenant: true, directories: true},
+			wantContains:    []string{declared, reads, rule, check, admits, refused, noMaker, signedIn, own, accepted, signedUp},
+			wantNotContains: []string{noRule, admitted, "AdmitWithoutTenant", makes, maker},
+		},
+		{
 			name:  "an auth whose tokens a machine outlet takes, with methods registered in the order declared",
 			shape: openingShape{signIns: []identitySignIn{{Name: password}, {Name: "google-one"}, {Name: "sign-up"}}, password: true, tokenOutlets: []string{"devices"}},
 			wantContains: []string{

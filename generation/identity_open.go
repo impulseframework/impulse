@@ -52,10 +52,12 @@ func registrationPascal(name string) string {
 }
 
 // AdmitsWithoutTenant reports the auth whose people create a tenant of their own (the
-// session outlets that serve the tenant record are its): its sign-in rule admits a person
-// who holds no tenant (signin.AdmitWithoutTenant).
+// session outlets that serve the tenant record are its, and the application gives its
+// roles): its sign-in rule admits a person who holds no tenant
+// (signin.AdmitWithoutTenant). An auth whose directory writes the roles admits none:
+// nobody signs up to it, and no create-your-tenant route is generated for it.
 func (d *identitySourceData) AdmitsWithoutTenant() bool {
-	return d.createsTenant
+	return d.createsTenant && !d.rolesSynced
 }
 
 // DirectoryAdmission reports an auth that sets the library's directory admission over the
