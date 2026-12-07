@@ -286,8 +286,8 @@ jobs:
         # with them. The job that runs the rest of impulse check on Lodestar installs
         # none, so there the check says it was not run. It is this job's last step, so a
         # file that is not formatted fails the job after the build, the lint and the specs
-        # have reported. A check that did not run reports SKIP and exits 0, which is no
-        # proof, so the report must read PASS. impulse check --app lodestar --only prettier
+        # have reported. A check that did not run reports WARN or SKIP and exits 0, which is
+        # no proof, so the report must read PASS. impulse check --app lodestar --only prettier
         # --fix, with Lodestar's packages installed, formats what the check names.
         run: |
           go run ./cmd/impulse check --app lodestar --only prettier | tee "$RUNNER_TEMP/prettier-report"
@@ -863,7 +863,7 @@ jobs:
                 "$RUNNER_TEMP/impulse" check --app "$dir" --only prettier --fix
               fi
               "$RUNNER_TEMP/impulse" check --app "$dir" --only prettier | tee "$RUNNER_TEMP/prettier-report"
-              # A check that did not run reports SKIP and exits 0, which is no proof.
+              # A check that did not run reports WARN or SKIP and exits 0, which is no proof.
               grep -q '^PASS  prettier' "$RUNNER_TEMP/prettier-report" || { echo "::error::$dir: the prettier check did not run over an installed web root"; exit 1; }
             fi
           done
