@@ -1029,7 +1029,7 @@ func TestOutletMeaningSaysWhoRenamesTheOldPath(t *testing.T) {
 
 	const (
 		rewritten = "The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list."
-		handed    = "The console's old API path is renamed nowhere, since nothing in the text tells the console's `/api` from another service's: the changes hand the rename to you in two edits, the project's proxy and environments, and every line of the hand-written Go (tests included), the README, the process files and the environment template that names `/api`."
+		handed    = "The command renames the console's old API path in no other file, since nothing in the text tells the console's `/api` from another service's: the changes hand the rename to you in two edits, the project's proxy and environments, and every line of the hand-written Go (tests included), the README, the process files and the environment template that names `/api`."
 		freshMove = "(the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element)"
 		addedMove = "(the generator program, the project's `baseHref` and `servePath`, its manifest's id and base element)"
 	)
