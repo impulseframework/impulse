@@ -1071,6 +1071,10 @@ bedrock's checks read what the walk writes (the drivers' settings the configurat
 the release file, the processes), and the walk reads nothing bedrock renders; the code after
 a step may need what only the newer stack provides.
 
+A walk prints each step's heading as the step starts, the checks that failed or warned,
+and last where the application stands. What each step moved is in its commit (`git log`,
+`git show`); `--dry-run` prints the plan without walking it.
+
 The impulse to upgrade to is run, not pinned first: a `go get -tool` ahead of the walk
 would skip the steps' recipes. The walk refuses to start on a working tree that is not
 clean, so each step is one commit, and refuses to start when it moves web pins and bun

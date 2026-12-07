@@ -218,8 +218,9 @@ func (p *plan) end() string {
 	return p.afterSteps()
 }
 
-// run reads the position and the tool pin, prints the plan, and walks it: the pending
-// steps in order, then the tool-only move.
+// run reads the position and the tool pin and walks the plan: the pending steps in order,
+// then the tool-only move. The plan is printed under --dry-run alone; a walk prints each
+// step's heading, what failed or warned, and last where the application stands.
 func (u *upgrader) run(ctx context.Context, f *transitionFlags, dryRun bool) error {
 	a, err := app.Discover(f.appDir)
 	if err != nil {
@@ -242,19 +243,23 @@ func (u *upgrader) run(ctx context.Context, f *transitionFlags, dryRun bool) err
 
 		return nil
 	}
-	fmt.Fprintf(u.out, "%s stands %s and pins %s; the walk:\n", appLabel(a), at, pinned)
-	for i := range p.pending {
-		fmt.Fprintf(u.out, "  %s\n", planLine(u.steps, p.position+1+i))
+	if dryRun {
+		fmt.Fprintf(u.out, "%s stands %s and pins %s; the walk:\n", appLabel(a), at, pinned)
+		for i := range p.pending {
+			fmt.Fprintf(u.out, "  %s\n", planLine(u.steps, p.position+1+i))
+		}
+		if p.movesTool() {
+			fmt.Fprintf(u.out, "  %s: %s\n", framework.Label(p.release), toolPinNote)
+		}
+		u.printWebRoots(p)
 	}
-	if p.movesTool() {
-		fmt.Fprintf(u.out, "  %s: %s\n", framework.Label(p.release), toolPinNote)
-	}
-	u.printWebRoots(p)
+	// What the walk will not do is said in a walk too.
 	if p.release == "" {
 		fmt.Fprintf(u.out, "This impulse was built from a checkout (%s), so the pin-only move does not apply: the pin ends where the last step leaves it.\n", u.running.Version)
 	}
-	fmt.Fprintln(u.out)
 	if dryRun {
+		fmt.Fprintln(u.out)
+
 		return nil
 	}
 	repo := handoff.For(a, u.exec)
@@ -288,7 +293,7 @@ func (u *upgrader) run(ctx context.Context, f *transitionFlags, dryRun bool) err
 		// go.mod decides: another requirement may have carried the pin beyond the step.
 		ends = ledger.Pin(after.GoMod)
 	}
-	fmt.Fprintf(u.out, "%s stands at step %d of %d and pins %s. Review the commits and open the pull request.\n", appLabel(a), len(u.steps), len(u.steps), framework.Label(ends))
+	fmt.Fprintf(u.out, "\n%s stands at step %d of %d and pins %s. Review the commits and open the pull request.\n", appLabel(a), len(u.steps), len(u.steps), framework.Label(ends))
 
 	return nil
 }
@@ -444,8 +449,6 @@ func (u *upgrader) step(ctx context.Context, f *transitionFlags, repo handoff.Re
 		if err := u.bumpPin(ctx, a, s.Impulse); err != nil {
 			return err
 		}
-	} else {
-		fmt.Fprintf(u.out, "%s is at %s already.\n", ledger.FrameworkModule, ledger.Pin(a.GoMod))
 	}
 	webMoves, err := u.bumpWebPins(ctx, a, s.Web())
 	if err != nil {
@@ -561,21 +564,16 @@ func (u *upgrader) finish(ctx context.Context, f *transitionFlags, repo handoff.
 	if out, err := u.exec.Run(ctx, a.Root, nil, gitCommand, "commit", "-q", "-m", c.subject, "-m", c.body); err != nil {
 		return errors.Wrapf(err, "git commit: %s", lastLine(out))
 	}
-	fmt.Fprintf(u.out, "Committed: %s.\n\n", c.subject)
 
 	return nil
 }
 
 // check renders the owned files, regenerates, and runs the checks in process, by the
-// running impulse, and reports them; a generation that failed is the outcome, reported as
-// the regen check reports it, and the checks do not run.
+// running impulse, and reports those that failed or warned; a generation that failed is
+// the outcome, reported as the regen check reports it, and the checks do not run.
 func (u *upgrader) check(ctx context.Context, f *transitionFlags, a *app.App) (*outcome, error) {
-	written, err := u.owned(a)
-	if err != nil {
+	if _, err := u.owned(a); err != nil {
 		return nil, err
-	}
-	if len(written) > 0 {
-		fmt.Fprintf(u.out, "Rewrote %s from the code.\n", ci.List(written))
 	}
 	if !f.skipGenerate {
 		o, err := u.regenerate(ctx, a)
@@ -584,18 +582,19 @@ func (u *upgrader) check(ctx context.Context, f *transitionFlags, a *app.App) (*
 		}
 	}
 	results := u.verify(ctx, u.env(f, a))
-	check.Report(u.out, results)
+	check.ReportProblems(u.out, results)
 
 	return &outcome{results: results, failed: check.Failed(results)}, nil
 }
 
 // checkPinned renders the owned files and runs the check through the impulse go.mod pins
 // (go tool impulse), so a step is rendered and checked by the release that added it, and
-// reports how it ended. The regeneration is the application's own generator program,
-// built against its pins, and runs as always; one that failed is the outcome, and the
-// check does not run. A pinned release that writes its own brief (handoffStaged) says how
-// its check ended by its exit status, failedExit for a failing check, and its report is
-// printed and not read, since the brief comes from that release's own check; an earlier
+// reports how it ended: of the check's report, the checks that failed or warned are
+// printed. The regeneration is the application's own generator program, built against
+// its pins, and runs as always; one that failed is the outcome, and the check does not
+// run. A pinned release that writes its own brief (handoffStaged) says how its check
+// ended by its exit status, failedExit for a failing check, and its report is printed and
+// not read into results, since the brief comes from that release's own check; an earlier
 // release's report is read back into results for the brief the walk writes. A check the
 // pinned impulse could not run at all is an error, not a failure.
 func (u *upgrader) checkPinned(ctx context.Context, f *transitionFlags, a *app.App, pinned string) (*outcome, error) {
@@ -604,7 +603,6 @@ func (u *upgrader) checkPinned(ctx context.Context, f *transitionFlags, a *app.A
 	if err != nil {
 		return nil, errors.Wrapf(err, "go tool impulse render: %s", lastLine(out))
 	}
-	fmt.Fprint(u.out, string(out))
 	if !f.skipGenerate {
 		o, err := u.regenerate(ctx, a)
 		if err != nil || o != nil {
@@ -629,7 +627,7 @@ func (u *upgrader) checkPinned(ctx context.Context, f *transitionFlags, a *app.A
 	if err != nil && !failed {
 		return nil, errors.Wrapf(err, "go tool impulse check: %s", lastLine(out))
 	}
-	fmt.Fprint(u.out, string(out))
+	check.ReportProblems(u.out, check.ParseReport(out))
 
 	return &outcome{results: results, failed: failed}, nil
 }
@@ -710,7 +708,6 @@ func (u *upgrader) commitCleared(ctx context.Context, repo handoff.Repo, a *app.
 	if out, err := u.exec.Run(ctx, a.Root, nil, gitCommand, "commit", "-q", "-m", c.subject, "-m", body); err != nil {
 		return errors.Wrapf(err, "git commit: %s", lastLine(out))
 	}
-	fmt.Fprintf(u.out, "Committed: %s (the agent cleared the step).\n\n", c.subject)
 
 	return nil
 }
@@ -778,20 +775,16 @@ func (u *upgrader) recipes(ctx context.Context, appDir string, s *ledger.Step, n
 			return nil, nil, errors.Wrapf(err, "recipe %s", recipe.Name())
 		}
 		if len(found) == 0 {
-			fmt.Fprintf(u.out, "Recipe %s: nothing in the old form.\n", recipe.Name())
-
 			continue
-		}
-		fmt.Fprintf(u.out, "Recipe %s finds %d place(s) in the old form:\n", recipe.Name(), len(found))
-		for _, line := range found {
-			fmt.Fprintf(u.out, "  - %s\n", line)
 		}
 		change, err := recipe.Apply(ctx, a, u.exec)
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "recipe %s", recipe.Name())
 		}
 		change.Command = fmt.Sprintf("impulse upgrade (recipe %s, step %d)", recipe.Name(), number)
-		writeChange(u.out, change)
+		// What the recipe changed is the step's commit; what it left is said here, since a
+		// step that ends clean is committed and writes no brief.
+		writeLeft(u.out, change)
 		changes = append(changes, change.Text())
 		meanings = append(meanings, recipe.Meaning())
 	}
@@ -805,7 +798,6 @@ func (u *upgrader) recipes(ctx context.Context, appDir string, s *ledger.Step, n
 // own words a release no list holds. Then go mod tidy settles the requirements and go.mod
 // is read back (holdPin).
 func (u *upgrader) bumpPin(ctx context.Context, a *app.App, release string) error {
-	fmt.Fprintf(u.out, "Pin %s to %s.\n", ledger.FrameworkModule, release)
 	if out, err := u.exec.Run(ctx, a.Root, nil, goCommand, "get", "-tool", check.ImpulseModule+"@"+release); err != nil {
 		return errors.Wrapf(err, "go get -tool %s@%s: %s", check.ImpulseModule, release, lastLine(out))
 	}
@@ -876,10 +868,7 @@ func (u *upgrader) bumpWebPins(ctx context.Context, a *app.App, web map[string]s
 		edited, moves := rewriteWebPins(data, web)
 		for _, name := range ledger.WebNames(web) {
 			if _, ok := moves[name]; ok {
-				fmt.Fprintf(u.out, "Pin %s in %s to %s.\n", name, r.File, web[name])
 				moved[name] = true
-			} else if have := r.Spec(name); have != "" {
-				fmt.Fprintf(u.out, "%s in %s is at %s already.\n", name, r.File, have)
 			}
 		}
 		if len(moves) == 0 {

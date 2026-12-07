@@ -79,6 +79,22 @@ func (markerRecipe) Apply(_ context.Context, a *app.App, _ check.Execer) (*trans
 
 func (markerRecipe) Meaning() string { return "The marker names the form the step expects." }
 
+// leavingRecipe is the marker recipe with a line its change could not make, left to the
+// agent.
+type leavingRecipe struct {
+	markerRecipe
+}
+
+func (r leavingRecipe) Apply(ctx context.Context, a *app.App, exec check.Execer) (*transition_.Change, error) {
+	change, err := r.markerRecipe.Apply(ctx, a, exec)
+	if err != nil {
+		return nil, err
+	}
+	change.Skipped = []string{"pkg/marker_test.go still reads the old form"}
+
+	return change, nil
+}
+
 // upgradeExec records the commands of a walk and answers git as a clean repository, with
 // go get -tool moving the framework pin in go.mod as the real one would: to the release
 // asked for, or to where hold says the module lands whatever is asked, as go lands a
@@ -434,12 +450,7 @@ func TestUpgrade(t *testing.T) {
 			steps:   upgradeLedger(),
 			running: check.Build{Version: "v0.3.0", FromModule: true},
 			verify:  passing,
-			wantOut: []string{
-				"Pin github.com/impulseframework/impulse to v0.3.0.\n",
-				"@impulseframework/resource in apps/portal/web/package.json is at 0.3.0 already.\n@impulseframework/resource-angular in apps/portal/web/package.json is at 0.3.0 already.\n@impulseframework/resource-firestore in apps/portal/web/package.json is at 0.3.0 already.\n",
-				"Pin @impulseframework/resource in web/package.json to 0.3.0.\nPin @impulseframework/resource-angular in web/package.json to 0.3.0.\nPin @impulseframework/resource-firestore in web/package.json to 0.3.0.\nRunning bun install in web\n",
-				"Committed: upgrade: impulse, @impulseframework/resource, @impulseframework/resource-angular, @impulseframework/resource-firestore.",
-			},
+			wantOut: []string{"Running bun install in web\n"},
 			wantCalls: []string{
 				"bun --version",
 				toolGet + "v0.3.0", "go mod tidy", "bun install", "go generate ./...", stageAll,
@@ -456,11 +467,7 @@ func TestUpgrade(t *testing.T) {
 			steps:   upgradeLedger(),
 			running: check.Build{Version: "v0.3.0", FromModule: true},
 			verify:  passing,
-			wantOut: []string{
-				"The browser packages' pins move in 1 web root(s):\n  web/package.json: @impulseframework/resource 0.2.0 to 0.3.0, @impulseframework/resource-angular 0.2.0 to 0.3.0, @impulseframework/resource-firestore 0.4.0 stays, ahead of 0.3.0\n",
-				"Pin @impulseframework/resource in web/package.json to 0.3.0.\nPin @impulseframework/resource-angular in web/package.json to 0.3.0.\n@impulseframework/resource-firestore in web/package.json is at 0.4.0 already.\nRunning bun install in web\n",
-				"Committed: upgrade: impulse v0.3.0, @impulseframework/resource 0.3.0, @impulseframework/resource-angular 0.3.0.",
-			},
+			wantOut: []string{"Running bun install in web\n"},
 			wantCalls: []string{
 				"bun --version",
 				toolGet + "v0.3.0", "go mod tidy", "bun install", "go generate ./...", stageAll,
@@ -470,12 +477,12 @@ func TestUpgrade(t *testing.T) {
 			wantBunDirs: []string{"web"},
 		},
 		{
-			name:    "no web root names the browser packages: the plan says so, and no bun runs",
-			goMod:   upgradeGoMod("v0.2.0"),
-			steps:   upgradeLedger(),
-			running: check.Build{Version: "v0.3.0", FromModule: true},
-			verify:  passing,
-			wantOut: []string{"No web root names the browser packages, so their pins have nowhere to move.\n", "Committed: upgrade: impulse v0.3.0."},
+			name:      "no web root names the browser packages: no bun runs, and the walk prints no plan",
+			goMod:     upgradeGoMod("v0.2.0"),
+			steps:     upgradeLedger(),
+			running:   check.Build{Version: "v0.3.0", FromModule: true},
+			verify:    passing,
+			wantNoOut: []string{"No web root names the browser packages", "the walk:"},
 			wantCalls: []string{
 				toolGet + "v0.3.0", "go mod tidy", "go generate ./...", stageAll,
 				"git commit -q -m upgrade: impulse v0.3.0 -m no code change is needed",
@@ -549,21 +556,14 @@ func TestUpgrade(t *testing.T) {
 			verify:  passing,
 			wantOut: []string{
 				"=== step 2: the marker moves to its new form ===",
-				"Recipe marker finds 1 place(s) in the old form:\n  - pkg/marker.txt:1: the marker is in the old form",
-				"moved the marker to its new form",
-				"Pin github.com/impulseframework/impulse to v0.2.0.",
 				"The pinned impulse v0.2.0 renders the owned files and checks the step.",
 				"Running go generate ./...\n  Warning: Lantern resolves its tenant through HarborId",
-				"PASS  pins  ok",
-				"Committed: upgrade: impulse v0.2.0 (recipe marker).",
 				"=== step 3: no code change is needed ===",
-				"Pin github.com/impulseframework/impulse to v0.3.0.",
 				"The pinned impulse v0.3.0 renders the owned files and checks the step.",
-				"Committed: upgrade: impulse v0.3.0.",
-				"=== impulse v0.3.1: " + toolPinNote + " ===\nPin github.com/impulseframework/impulse to v0.3.1.",
-				"Committed: upgrade: impulse v0.3.1.",
-				"beacon stands at step 3 of 3 and pins impulse v0.3.1. Review the commits and open the pull request.",
+				"=== impulse v0.3.1: " + toolPinNote + " ===",
+				"\nbeacon stands at step 3 of 3 and pins impulse v0.3.1. Review the commits and open the pull request.",
 			},
+			wantNoOut:   []string{"Recipe marker finds", "Changed:", "Pin github.com", "PASS  pins  ok", "Committed:", "the walk:"},
 			wantCalls:   concat(markerStepCalls, lastStepCalls, toolMoveCalls),
 			wantCommits: []string{"step 2, impulse v0.2.0", "step 3, impulse v0.3.0", "step 3, impulse v0.3.1"},
 			wantMarker:  "new\n",
@@ -576,8 +576,7 @@ func TestUpgrade(t *testing.T) {
 			running: check.Build{Version: "v0.2.0", FromModule: true},
 			verify:  passing,
 			wantOut: []string{
-				"Pin github.com/impulseframework/impulse to v0.2.0.\nRunning go generate ./...",
-				"Committed: upgrade: impulse v0.2.0 (recipe marker).",
+				"=== step 2: the marker moves to its new form ===\nRunning go generate ./...",
 				"beacon stands at step 2 of 2 and pins impulse v0.2.0. Review the commits and open the pull request.",
 			},
 			wantCalls: []string{
@@ -594,7 +593,8 @@ func TestUpgrade(t *testing.T) {
 			steps:      upgradeLedger()[:2],
 			running:    check.Build{Version: "v0.2.0", FromModule: true},
 			verify:     passing,
-			wantOut:    []string{"Recipe marker: nothing in the old form.", "Pin github.com/impulseframework/impulse to v0.2.0.", "Committed: upgrade: impulse v0.2.0 (recipe marker)."},
+			wantOut:    []string{"=== step 2: the marker moves to its new form ===\nRunning go generate ./..."},
+			wantNoOut:  []string{"Recipe marker"},
 			wantCalls:  []string{toolGet + "v0.2.0", "go mod tidy", "go generate ./...", stageAll, "git commit -q -m upgrade: impulse v0.2.0 (recipe marker) -m the marker moves to its new form\n\nRecipes applied by impulse upgrade: marker."},
 			wantMarker: "new\n",
 		},
@@ -604,15 +604,67 @@ func TestUpgrade(t *testing.T) {
 			steps:   append(upgradeLedger(), ledger.Step{Impulse: "v0.3.1", Note: "the sign-out route is added by hand"}),
 			running: check.Build{Version: "v0.3.1", FromModule: true},
 			verify:  passing,
-			wantOut: []string{
-				"beacon stands at step 3 of 4 and pins impulse v0.3.0; the walk:\n  step 4, impulse v0.3.1, web " + webAt("0.3.1") + ": the sign-out route is added by hand",
-				"Committed: upgrade: impulse v0.3.1.",
-			},
+			wantOut: []string{"=== step 4: the sign-out route is added by hand ==="},
 			wantCalls: []string{
 				toolGet + "v0.3.1", "go mod tidy", "go generate ./...", stageAll,
 				"git commit -q -m upgrade: impulse v0.3.1 -m the sign-out route is added by hand",
 			},
 			wantCommits: []string{"step 4, impulse v0.3.1"},
+		},
+		{
+			name:    "a recipe whose change lists what it could not make, at a step that ends clean: what it left is written, what it changed is not",
+			goMod:   upgradeGoMod("v0.1.0"),
+			marker:  "old\n",
+			steps:   []ledger.Step{{Impulse: "v0.1.0", Note: "the first release"}, {Impulse: "v0.2.0", Recipes: []ledger.Recipe{leavingRecipe{}}, Note: "the marker moves to its new form"}},
+			running: check.Build{Version: "v0.2.0", FromModule: true},
+			verify:  passing,
+			wantOut: []string{
+				"=== step 2: the marker moves to its new form ===\nLeft to the agent:\n  - pkg/marker_test.go still reads the old form\n",
+				"beacon stands at step 2 of 2 and pins impulse v0.2.0. Review the commits and open the pull request.",
+			},
+			wantNoOut: []string{"Changed:", "moved the marker to its new form"},
+			wantCalls: []string{
+				toolGet + "v0.2.0", "go mod tidy", "go generate ./...", stageAll,
+				"git commit -q -m upgrade: impulse v0.2.0 (recipe marker) -m the marker moves to its new form\n\nRecipes applied by impulse upgrade: marker.",
+			},
+			wantCommits: []string{"step 2, impulse v0.2.0"},
+			wantMarker:  "new\n",
+		},
+		{
+			name:    "a step checked by the pinned impulse whose report holds a warning among passes: the warning and its lines are written, no pass",
+			goMod:   upgradeGoMod("v0.2.0"),
+			steps:   upgradeLedger(),
+			running: check.Build{Version: "v0.3.1", FromModule: true},
+			verify:  passing,
+			report:  "PASS  pins   ok\nWARN  brand  the skeleton's icon\n      web/console: logo.png is the skeleton's\nPASS  gofmt  1 Go file(s) gofmt-formatted\n",
+			wantOut: []string{
+				"The pinned impulse v0.3.0 renders the owned files and checks the step.",
+				"WARN  brand  the skeleton's icon\n      web/console: logo.png is the skeleton's\n",
+			},
+			wantNoOut: []string{"PASS"},
+			wantCalls: []string{
+				toolGet + "v0.3.0", "go mod tidy", "go tool impulse render", "go generate ./...", "go tool impulse check --fix", stageAll,
+				"git commit -q -m upgrade: impulse v0.3.0 -m no code change is needed",
+				toolGet + "v0.3.1", "go mod tidy", "go generate ./...", stageAll,
+				"git commit -q -m upgrade: impulse v0.3.1 -m " + toolPinNote,
+			},
+			wantCommits: []string{"step 3, impulse v0.3.0", "step 3, impulse v0.3.1"},
+		},
+		{
+			name:    "a real walk by an impulse built from a checkout says the pin-only move does not apply, and prints no plan",
+			goMod:   upgradeGoMod("v0.2.0"),
+			steps:   upgradeLedger(),
+			running: check.Build{Version: "v0.3.1-0.20261008120000-0702ef849363+dirty"},
+			wantOut: []string{
+				"This impulse was built from a checkout (v0.3.1-0.20261008120000-0702ef849363+dirty), so the pin-only move does not apply: the pin ends where the last step leaves it.\n=== step 3: no code change is needed ===\n",
+				"\nbeacon stands at step 3 of 3 and pins impulse v0.3.0. Review the commits and open the pull request.",
+			},
+			wantNoOut: []string{"the walk:"},
+			wantCalls: []string{
+				toolGet + "v0.3.0", "go mod tidy", "go tool impulse render", "go generate ./...", "go tool impulse check --fix", stageAll,
+				"git commit -q -m upgrade: impulse v0.3.0 -m no code change is needed",
+			},
+			wantCommits: []string{"step 3, impulse v0.3.0"},
 		},
 		{
 			name:         "the walk's --skip-generate reaches the pinned check, and no generate runs",
@@ -676,11 +728,9 @@ func TestUpgrade(t *testing.T) {
 				"The pinned impulse v0.2.0 renders the owned files and checks the step.",
 				"FAIL  paging  1 offset\n      pkg/x.go:3: Offset",
 				"The pinned impulse v0.2.0 writes the brief, runs the agent and verifies its work, through go tool impulse handoff --staged.",
-				"Committed: upgrade: impulse v0.2.0 (recipe marker) (the agent cleared the step).",
 				"=== step 3",
-				"Committed: upgrade: impulse v0.3.0 (the agent cleared the step).",
 			},
-			wantNoOut: []string{"The agent is not launched", "Wrote the brief", "left the check failing"},
+			wantNoOut: []string{"The agent is not launched", "Wrote the brief", "left the check failing", "Committed:"},
 			wantCalls: []string{
 				toolGet + "v0.2.0", "go mod tidy", "go tool impulse render", "go generate ./...", "go tool impulse check --fix", stageAll,
 				"go tool impulse handoff --staged --change " + markerChange + " --meaning The marker names the form the step expects. --agent --agent-command claude --agent-arg --model --agent-arg sonnet",
@@ -751,7 +801,7 @@ func TestUpgrade(t *testing.T) {
 			running:  check.Build{Version: "v0.2.0", FromModule: true},
 			generate: generateOut,
 			wantOut: []string{
-				"Pin github.com/impulseframework/impulse to v0.2.0.\nRunning go generate ./...\n" + generateReport,
+				"=== step 2: the marker moves to its new form ===\nRunning go generate ./...\n" + generateReport,
 				"Wrote the brief to .impulse-handoff.md: 3 obligation(s) under 1 failing check(s).",
 			},
 			wantCalls:   []string{toolGet + "v0.2.0", "go mod tidy", "go generate ./...", stageAll},
@@ -797,7 +847,8 @@ func TestUpgrade(t *testing.T) {
 			steps:     upgradeLedger(),
 			running:   check.Build{Version: "v0.3.0", FromModule: true},
 			refusal:   "go: github.com/impulseframework/impulse@v0.3.0: reading github.com/impulseframework/impulse/go.mod at revision v0.3.0: unknown revision v0.3.0",
-			wantOut:   []string{"Pin github.com/impulseframework/impulse to v0.3.0."},
+			wantOut:   []string{"=== step 3: no code change is needed ==="},
+			wantNoOut: []string{"Pin github.com"},
 			wantCalls: []string{toolGet + "v0.3.0"},
 			wantErr:   toolGet + "v0.3.0: go: github.com/impulseframework/impulse@v0.3.0: reading github.com/impulseframework/impulse/go.mod at revision v0.3.0: unknown revision v0.3.0",
 		},
@@ -826,9 +877,8 @@ func TestUpgrade(t *testing.T) {
 			running: check.Build{Version: "v0.3.0", FromModule: true},
 			hold:    "v0.3.1",
 			wantOut: []string{
-				"Pin github.com/impulseframework/impulse to v0.3.0.\ngithub.com/impulseframework/impulse moved to v0.3.1, beyond the step's v0.3.0: another requirement carries it.",
+				"=== step 3: no code change is needed ===\ngithub.com/impulseframework/impulse moved to v0.3.1, beyond the step's v0.3.0: another requirement carries it.",
 				"The pinned impulse v0.3.1 renders the owned files and checks the step.",
-				"Committed: upgrade: impulse v0.3.0.",
 			},
 			wantCalls: []string{
 				toolGet + "v0.3.0", "go mod tidy", "go tool impulse render", "go generate ./...", "go tool impulse check --fix", stageAll,
