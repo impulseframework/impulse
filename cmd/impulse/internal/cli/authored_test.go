@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/spf13/cobra"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
@@ -964,6 +965,36 @@ func TestAuthoredApplication(t *testing.T) {
 		everyStepAsMade(t, made, []string{
 			"3 browser application(s) bound to their outlets' auths",
 		})
+	})
+
+	t.Run("an auth added beside one a tenant is made through", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
+		made := author(t, checkout, "slip", "global-users-each-tenant-chooses", nil, nil)
+		// A tenant is made through the staff auth, so its identity client takes the maker
+		// of a tenant and the test configurers build it with one. The author lays in an
+		// outlet for the staff auth and gives it an auth of its own, through which no
+		// tenant is made: the configurers build that auth's client without the maker, so
+		// the application vets as the commands left it.
+		for _, step := range []struct {
+			add  *cobra.Command
+			args []string
+		}{
+			{add: newAddOutlet(), args: []string{"portal", "--prefix", "portal/api", "--auth", "staff", "--app", made.dir}},
+			{add: newAddAuth(), args: []string{"members", "--outlet", "portal", "--app", made.dir}},
+		} {
+			var said bytes.Buffer
+			step.add.SetOut(&said)
+			step.add.SetErr(&said)
+			step.add.SetArgs(step.args)
+			if err := step.add.Execute(); err != nil {
+				t.Fatalf("impulse add %s %s error = %v\n%s", step.add.Name(), strings.Join(step.args, " "), err, said.String())
+			}
+			for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "checkpoint: impulse add " + step.add.Name()}} {
+				if out, err := made.run(t, "git", args...); err != nil {
+					t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+				}
+			}
+		}
+		vetsAsMade(t, made)
 	})
 
 	t.Run("an auth added to the second site", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says

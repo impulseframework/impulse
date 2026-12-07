@@ -813,7 +813,10 @@ func (w *authWiring) reportHarness(h *harness, opened, held bool, built *donatio
 	case built != nil && built.from != "":
 		ch.didf("%s (%s): answers %s() with none, and builds the %s auth's identity client as %s builds the %s auth's, over the scripted engine (%s copied with it), so the authorization matrix drives the routes of the %s auth's generated management", h.file, h.typeName, pascal, name, built.from, w.src.Name, joinAnd(built.types), name)
 	default:
-		if built != nil && built.unserved {
+		switch {
+		case built != nil && built.wantsMaker:
+			ch.skipf("%s (%s): answers no identity client for the %s auth: a tenant is made through the %s auth, so its client is not built without what makes a tenant, and no test configurer of the application builds one with it for the command to copy. A route of the %s auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (%sidentity.NewClient over the suite's engine, a stand-in for the session manager and the maker of a tenant)", h.file, h.typeName, name, name, name, name)
+		case built != nil && built.unserved:
 			ch.skipf("%s (%s): answers no identity client for the %s auth: no test configurer of the application builds one without an auth for the command to copy. A route of the %s auth's generated management that reaches the client stops at a nil pointer in this suite until the configurer builds one (%sidentity.NewClient over the suite's engine and a stand-in for the session manager)", h.file, h.typeName, name, name, name)
 		}
 
@@ -857,10 +860,14 @@ func (w *authWiring) ofAnotherSite(a *app.App, rel string, src []byte) (bool, er
 // donation is how answerNone built the added auth's identity client: from the file of
 // another test configurer (from, with the types copied with it), or not at all where the
 // program generates the auth's management and no harness builds one to copy (unserved).
+// wantsMaker says why none was copied where a builder stood: a tenant is made through
+// the added auth, whose client is not built without the maker of a tenant, and the
+// builder hands NewClient none.
 type donation struct {
-	from     string
-	types    []string
-	unserved bool
+	from       string
+	types      []string
+	unserved   bool
+	wantsMaker bool
 }
 
 // answerNone gives a test configurer the two accessors where its harness opens no added
@@ -871,14 +878,22 @@ type donation struct {
 // the copy holds (copyBuilder).
 func (w *authWiring) answerNone(h *harness, e *sourceEdit, donor *harnessSource) (*donation, error) {
 	name, pascal := w.au.Name, w.au.Pascal()
-	copied := w.identityPath != "" && bytes.Contains(w.identityBuilder(h, e.src), []byte("NewClient("))
+	own := w.identityBuilder(h, e.src)
+	copied := w.identityPath != "" && bytes.Contains(own, []byte("NewClient("))
+	var built *donation
+	if copied && w.wantsMaker(own) {
+		copied, built = false, &donation{unserved: true, wantsMaker: true}
+	}
 	if copied {
-		if err := e.apply(app.CopyMethod(h.file, e.src, h.typeName, w.src.Pascal+"Identity", w.renamed)); err != nil {
+		if err := e.apply(app.CopyMethod(h.file, e.src, h.typeName, w.src.Pascal+"Identity", w.copiedBuilder)); err != nil {
 			return nil, err
 		}
 	}
-	var built *donation
-	if w.identityPath != "" && !copied {
+	switch {
+	case w.identityPath == "" || copied || built != nil:
+	case donor != nil && w.wantsMaker(w.identityBuilder(&donor.h, donor.src)):
+		built = &donation{unserved: true, wantsMaker: true}
+	default:
 		types, ok, err := w.copyBuilder(h, e, donor)
 		if err != nil {
 			return nil, err
@@ -1001,6 +1016,11 @@ func (w *authWiring) readBuilderCopy(h *harness, e *sourceEdit, donor *harnessSo
 	if c.builder == nil {
 		return nil, false, nil
 	}
+	// A maker the copy leaves out names nothing the copy needs: neither a type to copy
+	// nor an import.
+	if client, at := tenantMaker(c.builder); at >= 0 && !w.makesTenants() {
+		client.Args = slices.Delete(slices.Clone(client.Args), at, at+1)
+	}
 	if c.types, ok = copiedTypes(c.df, c.builder, packageNames(c.own)); !ok {
 		return nil, false, nil
 	}
@@ -1105,7 +1125,7 @@ func (w *authWiring) copiedTexts(h *harness, c *builderCopy) (texts []string, ad
 		}
 		text := string(c.donor.src[c.fset.Position(start).Offset:c.fset.Position(d.End()).Offset])
 		if d == c.builder {
-			text = w.renamed(text)
+			text = w.copiedBuilder(text)
 		}
 		texts = append(texts, text)
 	}
@@ -1232,4 +1252,130 @@ func declDoc(d ast.Decl) *ast.CommentGroup {
 // renamed is a method written for the first auth as the added auth's copy reads.
 func (w *authWiring) renamed(text string) string {
 	return names.Rename(text, w.src.Name, w.au.Name)
+}
+
+// makesTenants reports whether a tenant is made through the added auth, whose generated
+// NewClient then takes the maker of a tenant.
+func (w *authWiring) makesTenants() bool {
+	return slices.Contains(w.tenantSettings, "TenantMaker")
+}
+
+// wantsMaker reports whether the builder of the first auth's identity client (a method's
+// text) cannot be copied for the added auth: a tenant is made through the added auth, so
+// its NewClient takes the maker of a tenant, and the builder hands NewClient none.
+func (w *authWiring) wantsMaker(builder []byte) bool {
+	if !w.makesTenants() {
+		return false
+	}
+	fd := parsedMethod(string(builder))
+	if fd == nil {
+		return false
+	}
+	_, at := tenantMaker(fd)
+
+	return at < 0
+}
+
+// copiedBuilder is the text of the first auth's identity builder, its doc comment
+// included, as the added auth's copy reads: renamed, and, where it hands NewClient the
+// maker of a tenant and no tenant is made through the added auth, whose NewClient takes
+// none, without that argument and under a doc comment that says so. Nothing else of the
+// body changes.
+func (w *authWiring) copiedBuilder(text string) string {
+	fset := token.NewFileSet()
+	fd := parsedMethodIn(fset, text)
+	if fd == nil || w.makesTenants() {
+		return w.renamed(text)
+	}
+	client, at := tenantMaker(fd)
+	if at < 0 {
+		return w.renamed(text)
+	}
+	offset := func(pos token.Pos) int {
+		return fset.Position(pos).Offset - len(methodHeader)
+	}
+	from, to := offset(client.Args[at].Pos()), offset(client.Args[at].End())
+	switch {
+	case at > 0:
+		from = offset(client.Args[at-1].End())
+	case len(client.Args) > 1:
+		to = offset(client.Args[1].Pos())
+	}
+	body := text[offset(fd.Type.Func):from] + text[to:]
+	doc := fmt.Sprintf("// %[1]sIdentity is the %[2]s auth's identity client, built as %[3]sIdentity builds the\n// %[4]s auth's but without what makes a tenant: no tenant is made through the %[2]s auth.\n", w.au.Pascal(), w.au.Name, w.src.Pascal, w.src.Name)
+
+	return doc + w.renamed(body)
+}
+
+// methodHeader opens the file a method's text is parsed in on its own.
+const methodHeader = "package p\n\n"
+
+// parsedMethod is the declaration of the method whose text is given, nil where the text
+// is not one function declaration.
+func parsedMethod(text string) *ast.FuncDecl {
+	return parsedMethodIn(token.NewFileSet(), text)
+}
+
+// parsedMethodIn parses the method's text, its doc comment kept, in a file of its own
+// that opens with methodHeader, so a position's offset less the header's length is its
+// offset in the text.
+func parsedMethodIn(fset *token.FileSet, text string) *ast.FuncDecl {
+	f, err := parser.ParseFile(fset, "", methodHeader+text, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil || len(f.Decls) != 1 {
+		return nil
+	}
+	fd, isFunc := f.Decls[0].(*ast.FuncDecl)
+	if !isFunc {
+		return nil
+	}
+
+	return fd
+}
+
+// makerName is the name of the function that makes the maker of a tenant, as the data
+// level qualifies the generated one (app.NewCustomerMaker).
+var makerName = regexp.MustCompile(`^New\w+Maker$`)
+
+// tenantMaker finds the argument of the builder's call of NewClient that is the maker of a
+// tenant: a call of a function makerName matches, by its bare name or the name a selector
+// ends in. It answers the NewClient call and the argument's index, -1 where the builder
+// hands none.
+func tenantMaker(fd *ast.FuncDecl) (client *ast.CallExpr, at int) {
+	at = -1
+	if fd.Body == nil {
+		return nil, at
+	}
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		call, isCall := n.(*ast.CallExpr)
+		if !isCall || at >= 0 {
+			return at < 0
+		}
+		if sel, isSel := call.Fun.(*ast.SelectorExpr); !isSel || sel.Sel.Name != "NewClient" {
+			return true
+		}
+		for i, arg := range call.Args {
+			if inner, isCall := arg.(*ast.CallExpr); isCall && makerName.MatchString(calledName(inner.Fun)) {
+				client, at = call, i
+
+				return false
+			}
+		}
+
+		return true
+	})
+
+	return client, at
+}
+
+// calledName is the name a call's function is written by: a bare name, or the name a
+// selector ends in.
+func calledName(fun ast.Expr) string {
+	switch fun := fun.(type) {
+	case *ast.Ident:
+		return fun.Name
+	case *ast.SelectorExpr:
+		return fun.Sel.Name
+	}
+
+	return ""
 }
