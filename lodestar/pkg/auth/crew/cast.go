@@ -13,8 +13,9 @@ import (
 // castFile is the cast of the persona sign-in: the personas the test environments offer,
 // declared beside this package in cast.json (login, name, address and roles, each role
 // one the role file defines). The pipeline registers the cast with the persona provider
-// after traffic (bedrock deploy persona register), and the application seeds its
-// accounts at start where the method is registered (SeedCast). The logins are on no
+// after traffic (bedrock deploy persona register), and the migrate command seeds its
+// accounts in the environments that take the seed, as the bootstrap does in development
+// (SeedCast). The logins are on no
 // manifest: hq holds Headquarters, the fleet's global administration; warden holds
 // SectorMarshal in every sector, and the three roles of the whole application that list
 // what a marshal's writes pick from (CrewCommon, ClientBrowser and BriefingClerk); rookie
@@ -36,8 +37,8 @@ func Cast() (*cast.Cast, error) {
 }
 
 // SeedCast seeds the cast file this package embeds (SeedCastFile over cast.json): the
-// application calls it at start where the persona method is registered, and out is
-// where it says each role it gives.
+// migrate command calls it in the environments that take the seed and the bootstrap
+// after the demo logins, and out is where it says each role it gives.
 func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error) {
 	return a.SeedCastFile(ctx, out, castFile)
 }

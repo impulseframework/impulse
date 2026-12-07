@@ -66,7 +66,8 @@ on the crew manifest, through "Sign in with Lodestar", the fleet's Google direct
 "Sign in with Google", any Google account, as the pioneer, who holds nothing and charts her own sector once the
 governor has opened that method to sign-up (the console's Sign-in page, Open sign-up: every method starts invite only), or with
 "Sign in with Persona", the persona provider of the test environments, as a member of the cast
-(`pkg/auth/crew/cast.json`: `hq`, `warden`, `rookie`; in development the simulated provider signs
+(`pkg/auth/crew/cast.json`: `hq`, `warden`, `rookie`, whose accounts the bootstrap seeds after the
+demo logins and a deployment's migrate command seeds under `-seed`; in development the simulated provider signs
 `APP_PERSONA_USERNAME` in); browse
 http://127.0.0.1:4301/portal/ and sign in through the simulated directory as `client`.
 Both Go processes build with the session library's `skipAuth` tag, which simulates every

@@ -281,6 +281,12 @@ func run(ctx context.Context, reset bool) error {
 		return errors.Wrap(err, "seedIdentities()")
 	}
 
+	// The cast of the persona sign-in: a development run signs in as a persona of the
+	// cast, whose accounts this seeds.
+	if _, err := data.Crew().SeedCast(ctx, os.Stdout); err != nil {
+		return errors.Wrap(err, "crew.Auth.SeedCast()")
+	}
+
 	return nil
 }
 

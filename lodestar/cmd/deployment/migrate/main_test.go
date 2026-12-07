@@ -17,6 +17,8 @@ import (
 	"github.com/impulseframework/impulse"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/eventsource"
+	"github.com/impulseframework/impulse/httpio"
+	"github.com/impulseframework/impulse/lodestar/pkg/config"
 	"github.com/impulseframework/impulse/lodestar/pkg/resources"
 	"github.com/impulseframework/impulse/resource"
 )
@@ -121,11 +123,31 @@ func TestExecute(t *testing.T) {
 		wantErr string
 		// wantAfter is what -version reports once the case has run; empty skips the check.
 		wantAfter string
+		// check reads the database once the case has run; nil reads nothing.
+		check func(t *testing.T)
 	}{
 		{
-			name:      "the migrations with the seed apply every schema and data migration",
+			name:      "the migrations with the seed apply every schema and data migration and seed the persona cast",
+			args:      []string{"-seed"},
+			wantOut:   castSeeded,
+			wantAfter: fmt.Sprintf("schema: version %d\ndata: %s\n", last, seededData(t)),
+		},
+		{
+			name: "a second run with the seed seeds no persona again and says nothing",
+			prepare: func(t *testing.T, db *initiator.SpannerDB) {
+				t.Helper()
+				t.Setenv("GOOGLE_CLOUD_SPANNER_DATABASE_NAME", path.Base(db.DatabaseName()))
+				var stdout, stderr bytes.Buffer
+				if code := execute(t.Context(), []string{"-seed"}, &stdout, &stderr); code != 0 || stdout.String() != castSeeded {
+					t.Fatalf("the first run with the seed = %d, said %q; stderr:\n%s", code, stdout.String(), stderr.String())
+				}
+			},
 			args:      []string{"-seed"},
 			wantAfter: fmt.Sprintf("schema: version %d\ndata: %s\n", last, seededData(t)),
+		},
+		{
+			name:  "the migrations without the seed seed no persona",
+			check: noPersona("hq"),
 		},
 		{
 			name:    "the report on a fresh database",
@@ -267,6 +289,9 @@ func TestExecute(t *testing.T) {
 			}
 			if tt.wantErr == "" && stderr.Len() != 0 {
 				t.Errorf("stderr = %q, want none", stderr.String())
+			}
+			if tt.check != nil {
+				tt.check(t)
 			}
 			if tt.wantAfter == "" {
 				return
@@ -411,6 +436,33 @@ func TestExecute_retireSecret(t *testing.T) {
 	for _, key := range keys {
 		if strings.Contains(stdout+again+past, key) {
 			t.Errorf("a retirement printed a key")
+		}
+	}
+}
+
+// castSeeded is what the seed says on a database that holds none of the persona cast's
+// accounts: every role of Lodestar's cast (pkg/auth/crew/cast.json), a persona's roles of
+// the whole application before its roles of every tenant domain.
+const castSeeded = "Gave the crew auth's persona hq the role Headquarters\n" +
+	"Gave the crew auth's persona warden the role CrewCommon\n" +
+	"Gave the crew auth's persona warden the role ClientBrowser\n" +
+	"Gave the crew auth's persona warden the role BriefingClerk\n" +
+	"Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n" +
+	"Gave the crew auth's persona rookie the role Cadet in every tenant domain\n"
+
+// noPersona reads, through the data level the command opens in the case's environment,
+// that no account carries the persona's login.
+func noPersona(login string) func(t *testing.T) {
+	return func(t *testing.T) {
+		t.Helper()
+		data, err := config.NewDataConfiguration(t.Context())
+		if err != nil {
+			t.Fatalf("config.NewDataConfiguration() error = %v", err)
+		}
+		defer data.Close()
+		user, err := data.Crew().Session().API().UserByUsername(t.Context(), login)
+		if !httpio.HasNotFound(err) {
+			t.Errorf("UserByUsername(%s) = %v, %v; want no account: only a run with the seed seeds the cast", login, user, err)
 		}
 	}
 }

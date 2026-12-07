@@ -184,8 +184,8 @@ export APP_CREW_SIGN_UP_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/sign
 # and nowhere else; deployed, bedrock sets it in a pull-request environment and the first
 # environment alone, from the placement's persona block, and derives the client ID and the
 # callback. Here the simulated provider stands in: every sign-in through it is
-# APP_PERSONA_USERNAME, a login of the cast, which the application seeds at start where the
-# method is registered.
+# APP_PERSONA_USERNAME, a login of the cast, whose accounts the bootstrap seeds after the
+# demo logins.
 export APP_PERSONA_USERNAME=rookie
 export APP_CREW_PERSONA_ISSUER=https://persona.example.com
 export APP_CREW_PERSONA_CLIENT_ID=lodestar-dev

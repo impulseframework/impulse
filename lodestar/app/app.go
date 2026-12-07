@@ -9,7 +9,6 @@ package app
 import (
 	"context"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -175,7 +174,6 @@ type App struct {
 	// the App's own routes reach the session middleware and the impersonation API
 	// directly. portal is the portal outlet's: the members auth's, with the directory.
 	*crew.Handlers
-	crew           *crew.Auth
 	portal         *members.Handlers
 	resourceClient resource.Client
 	cursorKey      *resource.CursorKey
@@ -264,7 +262,6 @@ func New(cfg Configurer) *App {
 	// The authorization suites bind no auth: they compose the API surface through the
 	// test router, and nothing on that path touches the session.
 	if crewAuth := cfg.Crew(); crewAuth != nil {
-		a.crew = crewAuth
 		a.Handlers = crewAuth.Handlers()
 	}
 	if membersAuth := cfg.Members(); membersAuth != nil {
@@ -523,17 +520,6 @@ func (a *App) Start(ctx context.Context) error {
 	if a.Handlers != nil && a.droidsAPIKey != "" {
 		if err := a.SeedToken(ctx, droidUser, crew.DroidsOutlet, a.droidsAPIKey); err != nil {
 			return errors.Wrap(err, "crew.Handlers.SeedToken()")
-		}
-	}
-	// The persona cast: where the persona method is registered (the test environments),
-	// the cast's logins exist for the persona sign-in to link to, seated in their roles;
-	// a login seeded already is given the roles its entry names that it does not hold,
-	// each said on the standard output, and keeps what it holds.
-	//
-	// Demonstrates: auth.persona.
-	if a.crew != nil && a.crew.PersonaRegistered() {
-		if _, err := a.crew.SeedCast(ctx, os.Stdout); err != nil {
-			return errors.Wrap(err, "crew.Auth.SeedCast()")
 		}
 	}
 

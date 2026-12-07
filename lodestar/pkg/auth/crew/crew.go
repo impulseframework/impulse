@@ -740,12 +740,6 @@ func registerPersona(crewSession *Session, settings *Settings) {
 	})
 }
 
-// PersonaRegistered reports whether the persona method is registered on the Auth: the
-// persona provider is configured, as it is in the test environments alone.
-func (a *Auth) PersonaRegistered() bool {
-	return a.handlers.SignInHandlers(PersonaRegistration).Login != nil
-}
-
 // Access returns the auth's permission engine: the handlers check against it, and its
 // UserManager writes roles, grants, and role assignments.
 func (a *Auth) Access() *access.Client {

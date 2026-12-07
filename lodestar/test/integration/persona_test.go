@@ -96,7 +96,7 @@ func TestPersonaMethod(t *testing.T) {
 // one the seed chose for the login (session.SeedUserID): the seed writes the roles under
 // it first and creates the login under it last. So a run that stopped after a persona's
 // roles and before its login is repeated by the next run, which writes no second set of
-// roles; a second run finds every login, creates none and says nothing, so every start
+// roles; a second run finds every login, creates none and says nothing, so every release
 // seeds the cast again harmlessly; and a persona seeded earlier that does not hold a
 // role its entry names is given it, under the name it was seeded with or under another
 // since. The seed says each role it gives, one line each, and no role it found held.

@@ -1,7 +1,9 @@
 // Package main is the deployment's migration step: it applies the schema migrations
 // and checks each auth's policy store against the release's role file, printing what a
 // deploy should hear about before the release takes traffic. It reads the core and
-// data configuration levels and nothing above them.
+// data configuration levels and nothing above them. With -seed it also applies the demo
+// world and seeds the crew auth's persona cast, so a test environment holds the accounts
+// the persona sign-in links to.
 //
 // Three flags make it the instrument for the states the migration runner refuses to
 // guess at. -version prints what each migrations table (schema, data) says about the
@@ -164,7 +166,7 @@ func run(ctx context.Context, o *options, out io.Writer) error {
 		return retireSecret(ctx, o.retireSecret, out)
 	}
 
-	return migrate(ctx, settings, o.seed)
+	return migrate(ctx, settings, o.seed, out)
 }
 
 // report prints one line per migrations table: what it says about the database.
@@ -241,8 +243,8 @@ func retireSecret(ctx context.Context, variable string, out io.Writer) error {
 	return nil
 }
 
-// migrate is the deployment's migration step itself.
-func migrate(ctx context.Context, settings config.DatabaseSettings, seed bool) error {
+// migrate is the deployment's migration step itself. What the seed says goes to out.
+func migrate(ctx context.Context, settings config.DatabaseSettings, seed bool, out io.Writer) error {
 	// The schema goes first, before any client opens: the tables the data level's
 	// clients read may not exist yet.
 	if err := deploy.MigrateSchema(ctx, settings); err != nil {
@@ -274,6 +276,18 @@ func migrate(ctx context.Context, settings config.DatabaseSettings, seed bool) e
 	}
 	if err := deploy.CheckRoles(ctx, data.Members().Access(), members.Name); err != nil {
 		return errors.Wrap(err, "deploy.CheckRoles(members)")
+	}
+
+	// The persona cast, in the environments that take the seed: the cast's logins exist
+	// for the persona sign-in to link to, seated in their roles; a login seeded already is
+	// given the roles its entry names that it does not hold, each said on the command's
+	// output, and keeps what it holds.
+	//
+	// Demonstrates: auth.persona.
+	if seed {
+		if _, err := data.Crew().SeedCast(ctx, out); err != nil {
+			return errors.Wrap(err, "crew.Auth.SeedCast()")
+		}
 	}
 
 	// The feature flags are the release's too: the table takes this release's
