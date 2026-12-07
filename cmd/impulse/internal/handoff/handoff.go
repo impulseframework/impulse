@@ -4,12 +4,14 @@
 // written here hands those obligations to an agent verbatim, with the rules; the agent
 // edits, regenerates, re-runs the check until it is clean, and commits its work in a
 // commit of its own; and Verify then re-runs the check itself and compares the guardrails
-// (the generator option set and the lint configuration) against the version control
-// index, so a weakened check is a failure and not a pass. The gate after that is the pull
-// request.
+// (the generator option set and the lint configuration) against the commit the handoff
+// started from, or against the version control index where the change under review is
+// staged, so a weakened check is a failure and not a pass. The gate after that is the
+// pull request.
 //
 // The brief is a file the agent reads; the tool never reads it back. What the tool needs
-// afterwards it reads from the tree and the index.
+// afterwards it reads from the tree, the index, and the commit it marked when it wrote the
+// brief (HandoffRef).
 package handoff
 
 import (
