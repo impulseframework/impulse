@@ -697,6 +697,17 @@ func tagProcfile(a *app.App, auth string, ch *Change) error {
 
 			return "go run -tags skipAuth "
 		})
+		var missed []string
+		for _, run := range procfileGoRuns(text) {
+			if !run.tagged && !slices.Contains(missed, run.process) {
+				missed = append(missed, run.process)
+			}
+		}
+		if len(missed) > 0 {
+			ch.handf("Procfile", "", "the %s auth's directory is simulated in development by the session library's `skipAuth` build tag, and %d process(es) run Go without it (%s): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`).", auth, len(missed), strings.Join(missed, ", "))
+
+			return nil
+		}
 		if err := os.WriteFile(a.Abs("Procfile"), []byte(text), mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}

@@ -799,6 +799,10 @@ func TestTagProcfile(t *testing.T) {
 			wantHanded: []Handed{{File: "Procfile", What: "the staff auth's directory is simulated in development by the session library's `skipAuth` build tag, and 1 process(es) run Go without it (worker): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`)."}},
 		},
 		{
+			name: "a go run the pattern does not find, two blanks apart", procfile: "server: bash -c 'go  run .'\n", want: "server: bash -c 'go  run .'\n",
+			wantHanded: []Handed{{File: "Procfile", What: "the staff auth's directory is simulated in development by the session library's `skipAuth` build tag, and 1 process(es) run Go without it (server): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`)."}},
+		},
+		{
 			name: "a go run with -tags dev alone", procfile: devOnly, want: devOnly,
 			wantHanded: []Handed{{File: "Procfile", What: "the staff auth's directory is simulated in development by the session library's `skipAuth` build tag, and 1 process(es) run Go without it (server): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`)."}},
 		},
