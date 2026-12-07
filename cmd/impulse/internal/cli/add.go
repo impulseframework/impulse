@@ -30,7 +30,7 @@ func newAdd() *cobra.Command {
 		Use:   "add",
 		Short: "Add an option to the application: files and generator edits, then a handoff for the wiring",
 		Long: `add makes the deterministic half of an option (files laid in, the generator program and
-the seams edited at the source level, go generate run), stages it, and runs impulse check. The checks that fail are
+the seams edited at the source level, go generate run), runs impulse check, and commits its own change. The checks that fail are
 exactly the obligations of the option just enabled, and add hands them to an agent the
 way impulse handoff does: a brief at ` + handoff.File + ` with what changed, what the
 option means, the failing checks verbatim, and a rendered reference application; --agent
