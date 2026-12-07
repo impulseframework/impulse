@@ -4,12 +4,14 @@ import (
 	"go/format"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
@@ -489,9 +491,9 @@ func TestSiteApplyPromotesIdentityTree(t *testing.T) {
 			t.Errorf("Did lacks %q:\n%s", want, did)
 		}
 	}
-	for _, line := range ch.Skipped {
-		if strings.Contains(line, "still calls") {
-			t.Errorf("Skipped names a call the tool took out: %q", line)
+	for _, h := range ch.Handed {
+		if strings.Contains(h.What, "still calls") {
+			t.Errorf("Handed names a call the tool took out: %+v", h)
 		}
 	}
 }
@@ -708,9 +710,9 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 					t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
 				}
 			}
-			for _, line := range ch.Skipped {
-				if strings.Contains(line, "still calls") {
-					t.Errorf("Skipped names a call the tool took out: %q", line)
+			for _, h := range ch.Handed {
+				if strings.Contains(h.What, "still calls") {
+					t.Errorf("Handed names a call the tool took out: %+v", h)
 				}
 			}
 			// The copied test of the dialogs asks for no page of the management, or is named
@@ -736,6 +738,61 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSiteApplyHandsWhatItCouldNotTakeOut holds a second site made beside a console whose
+// program generates the management to what the copy's drop could not take out: a call for
+// the pages that shares its line with other code is left, and so is a test of a page no
+// menu places laid out otherwise than the skeleton writes it, and each is handed to the
+// agent.
+func TestSiteApplyHandsWhatItCouldNotTakeOut(t *testing.T) {
+	t.Parallel()
+
+	const (
+		portal     = "apps/portal/web/portal/src/"
+		staffPages = "      ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),\n"
+	)
+	routes := skeletonWeb(t, appRoutesFile)
+	shared := strings.Replace(routes, staffPages, strings.TrimSuffix(staffPages, "\n")+" { path: 'orders', redirectTo: 'dashboard' },\n", 1)
+	spec := skeletonWeb(t, appMenusSpecFile)
+	quoted := strings.Replace(spec, unplacedTestOpening, "  it(\""+unplacedTestName+"\", () => {\n", 1)
+	if shared == routes || quoted == spec {
+		t.Fatal("the skeleton's routes or menu spec no longer read as this test changes them")
+	}
+	files := managedSiteFiles(t)
+	for _, rel := range siteWebFiles {
+		files["web/console/src/"+rel] = skeletonWeb(t, rel)
+	}
+	files["web/console/src/"+appRoutesFile] = shared
+	files["web/console/src/"+appMenusSpecFile] = quoted
+	a := beacon(t, files)
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+
+	if got := read(t, a, portal+appRoutesFile); !strings.Contains(got, "...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }), { path: 'orders', redirectTo: 'dashboard' },\n") {
+		t.Errorf("the portal site's routes lost the call the drop leaves:\n%s", got)
+	}
+	if got := read(t, a, portal+appMenusSpecFile); got != quoted {
+		t.Errorf("the portal site's menu spec =\n%s\nwant it as the console's", got)
+	}
+	want := []Handed{
+		{File: portal + appRoutesFile, What: "still calls identityRoutes where the tool does not rewrite it (a call that shares its line with other code); take it out, since the portal site's program generates no management and its API description names no such page"},
+		{File: portal + appMenusSpecFile, What: "its test named 'names a page the routes carry and no menu places' is not laid out as the skeleton writes it, so it was left: take it out, since the routes carry no such page now."},
+	}
+	portalHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, portal) })
+	if diff := cmp.Diff(want, portalHanded); diff != "" {
+		t.Errorf("the portal site's handed edits mismatch (-want +got):\n%s", diff)
+	}
+	for _, line := range append(slices.Clone(ch.Did), ch.Skipped...) {
+		if strings.HasPrefix(line, portal+appRoutesFile) || strings.HasPrefix(line, portal+appMenusSpecFile) {
+			t.Errorf("a line speaks of a file whose edit is handed: %q", line)
+		}
+	}
+	if did := strings.Join(ch.Did, "\n"); !strings.Contains(did, portal+appMenusFile+": without the pages of the auths' generated management (the identityMenuPages spreads") {
+		t.Errorf("Did lacks the menu file's drop:\n%s", did)
 	}
 }
 
@@ -839,6 +896,201 @@ func TestSiteApplyAddsToSites(t *testing.T) {
 	sites := siteNames(p)
 	if len(p.Sites) != 3 || !strings.Contains(sites, "kiosk") {
 		t.Errorf("profile sites = %s", sites)
+	}
+}
+
+// TestSiteApplyPromotedProcfileHeldToWhatItWrote holds the promotion's edit of the
+// Procfile to what it means to write: the serve process the existing site's and its
+// browser process the site's. Where both are, the did line says so; where the author
+// renamed the serve process, the browser process is made, and the serve process's half of
+// the edit is handed to the agent.
+func TestSiteApplyPromotedProcfileHeldToWhatItWrote(t *testing.T) {
+	t.Parallel()
+
+	const (
+		served  = "Procfile: the console process runs ./apps/console with PORT=8090, APP_DIST=apps/console/web/dist/console, and APP_SERVICE_NAME=console inline"
+		browser = "the browser process, console-web, changes into apps/console/web"
+	)
+	renamed := strings.Replace(siteProcfile, "\nserver: ", "\napi: ", 1)
+	if renamed == siteProcfile {
+		t.Fatal("the fixture Procfile no longer names a server process")
+	}
+	tests := []struct {
+		name       string
+		procfile   string
+		wantDid    string
+		wantHanded []Handed
+	}{
+		{name: "the skeleton's processes are both made the site's", procfile: siteProcfile, wantDid: served + "; " + browser},
+		{
+			name: "a serve process the author renamed: the browser process is made, the serve process handed", procfile: renamed,
+			wantDid:    "Procfile: " + browser,
+			wantHanded: []Handed{{File: "Procfile", What: "name the process `server` `console`; in the serve process, `go run .` (with its flags) becomes `APP_SERVICE_NAME=console PORT=8090 APP_DIST=apps/console/web/dist/console go run ./apps/console`."}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := flatSiteFiles(t)
+			files["Procfile"] = tt.procfile
+			a := beacon(t, files)
+			ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			promoted := slices.DeleteFunc(slices.Clone(ch.Did), func(line string) bool {
+				return !strings.HasPrefix(line, "Procfile: the console") && !strings.HasPrefix(line, "Procfile: the browser")
+			})
+			if diff := cmp.Diff([]string{tt.wantDid}, promoted); diff != "" {
+				t.Errorf("the promotion's did line mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantHanded, ch.Handed, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("Handed mismatch (-want +got):\n%s", diff)
+			}
+			if got := read(t, a, "Procfile"); !strings.Contains(got, "\nconsole-web: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.5; done; cd apps/console/web && bun install && API_PORT=8090 env -u PORT bun run start:console'\n") {
+				t.Errorf("the browser process is not the console site's:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestSiteApplyLaterProcessesHeldToWhatTheyWrite holds a later site's processes to what
+// they are to be before a line is written: copied from a Procfile as the promotion leaves
+// it, both are appended, byte for byte. A copy that would run the first site's program (a
+// bundle path ahead of the program spelled ./apps/console) or wait on no port (a first
+// site's PORT that is no number) is not written, and the whole edit is handed; with no
+// browser process to copy, the serve process is written and the browser process handed.
+func TestSiteApplyLaterProcessesHeldToWhatTheyWrite(t *testing.T) {
+	t.Parallel()
+
+	const (
+		kiosk    = "kiosk: bash -c 'for i in {1..300}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.1; done; APP_SERVICE_NAME=kiosk PORT=8092 APP_PUBLIC_URL=http://127.0.0.1:4302 APP_DIST=apps/kiosk/web/dist/kiosk go run ./apps/kiosk'\n"
+		kioskWeb = "kiosk-web: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8092) >/dev/null 2>&1 && break || sleep 0.5; done; cd apps/kiosk/web && bun install && API_PORT=8092 env -u PORT bun run start:kiosk'\n"
+		upDid    = "Procfile: the kiosk process serves ./apps/kiosk on PORT=8092 after the console site is up, with APP_PUBLIC_URL=http://127.0.0.1:4302, the address the links it mails open"
+		whole    = "add the kiosk site's two processes after the others. `kiosk` is the `console` site's serve process with `./apps/console` written `./apps/kiosk`, `APP_SERVICE_NAME=kiosk`, a `PORT` no other process uses (the first above the console site's), `APP_DIST=apps/kiosk/web/dist/kiosk`, `APP_PUBLIC_URL=http://127.0.0.1:4302` (the address the links it mails open), set or added after `PORT`, without `go run ./cmd/bootstrap &&`, and waiting on the console site's port where the copy waits on `${SPANNER_EMULATOR_PORT}`. `kiosk-web` is the `console-web` process with `cd apps/kiosk/web`, the same port as its `PORT`, its `API_PORT` and the port it waits on, and `start:kiosk`."
+		webAlone = "add the kiosk site's browser process after the others. `kiosk-web` is the `console-web` process with `cd apps/kiosk/web`, the kiosk process's port, 8092, as its `PORT`, its `API_PORT` and the port it waits on, and `start:kiosk`."
+		dist     = "APP_DIST=apps/console/web/dist/console"
+		port     = "APP_SERVICE_NAME=console PORT=8090 "
+	)
+	consoleWebRE := regexp.MustCompile(`(?m)^console-web:.*\n`)
+	tests := []struct {
+		name string
+		// edit changes the Procfile the promotion left.
+		edit func(procfile string) string
+		// wantAdded is what the Procfile gains; wantDid the did line, empty where none.
+		wantAdded, wantDid string
+		wantHanded         []Handed
+	}{
+		{name: "as the promotion leaves it", edit: func(p string) string { return p }, wantAdded: kiosk + kioskWeb, wantDid: upDid + ", and kiosk-web serves its browser application on 4302"},
+		{
+			name:      "a browser process that runs the workspace's own start script, as the sites skeleton's does",
+			edit:      func(p string) string { return strings.Replace(p, "bun run start:console'", "bun run start'", 1) },
+			wantAdded: kiosk + strings.Replace(kioskWeb, "bun run start:kiosk'", "bun run start'", 1),
+			wantDid:   upDid + ", and kiosk-web serves its browser application on 4302",
+		},
+		{
+			name:       "a bundle path spelled ./apps/console ahead of the program",
+			edit:       func(p string) string { return strings.Replace(p, dist, "APP_DIST=./apps/console/web/dist/console", 1) },
+			wantHanded: []Handed{{File: "Procfile", What: whole}},
+		},
+		{
+			name: "a first site's port that is no number",
+			edit: func(p string) string {
+				return strings.Replace(p, port, "APP_SERVICE_NAME=console PORT=${CONSOLE_PORT} ", 1)
+			},
+			wantHanded: []Handed{{File: "Procfile", What: whole}},
+		},
+		{
+			name:       "no browser process to copy",
+			edit:       func(p string) string { return consoleWebRE.ReplaceAllString(p, "") },
+			wantAdded:  kiosk,
+			wantDid:    upDid,
+			wantHanded: []Handed{{File: "Procfile", What: webAlone}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := beacon(t, flatSiteFiles(t))
+			if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+				t.Fatalf("promotion: %v", err)
+			}
+			promoted := read(t, a, "Procfile")
+			if strings.Count(promoted, dist) != 1 || strings.Count(promoted, port) != 1 || len(consoleWebRE.FindAllString(promoted, -1)) != 1 {
+				t.Fatalf("the promoted Procfile no longer reads as this test changes it:\n%s", promoted)
+			}
+			before := tt.edit(promoted)
+			if err := os.WriteFile(a.Abs("Procfile"), []byte(before), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ch, err := Site{Name: "kiosk"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			if diff := cmp.Diff(before+tt.wantAdded, read(t, a, "Procfile")); diff != "" {
+				t.Errorf("Procfile mismatch (-want +got):\n%s", diff)
+			}
+			var wantDid []string
+			if tt.wantDid != "" {
+				wantDid = []string{tt.wantDid}
+			}
+			gotDid := slices.DeleteFunc(slices.Clone(ch.Did), func(line string) bool { return !strings.HasPrefix(line, "Procfile:") })
+			if diff := cmp.Diff(wantDid, gotDid, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("the Procfile's did lines mismatch (-want +got):\n%s", diff)
+			}
+			gotHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != "Procfile" })
+			if diff := cmp.Diff(tt.wantHanded, gotHanded, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("the Procfile's handed edits mismatch (-want +got):\n%s", diff)
+			}
+			for _, line := range ch.Skipped {
+				if strings.HasPrefix(line, "Procfile:") {
+					t.Errorf("Skipped speaks of the Procfile: %q", line)
+				}
+			}
+		})
+	}
+}
+
+// TestSiteApplyWorkspaceFilesItDoesNotEdit holds the copy of a workspace to the files it
+// edits: a lock file whose workspace name the rename does not find is left, and running bun
+// install in the copy is handed to the agent; a TypeScript or lint configuration that names
+// the first site's project is copied as it was, and a skipped line says to rename it.
+func TestSiteApplyWorkspaceFilesItDoesNotEdit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lock     = "{\n  \"lockfileVersion\": 1,\n}\n"
+		tsconfig = "{\n  \"compilerOptions\": { \"paths\": { \"@console/*\": [\"console/src/*\"] } }\n}\n"
+		eslint   = "export default [{ rules: { 'no-console': 'warn' } }];\n"
+	)
+	files := flatSiteFiles(t)
+	files["web/bun.lock"] = lock
+	files["web/tsconfig.json"] = tsconfig
+	files["web/eslint.config.js"] = eslint
+	a := beacon(t, files)
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	for rel, want := range map[string]string{"apps/portal/web/bun.lock": lock, "apps/portal/web/tsconfig.json": tsconfig, "apps/portal/web/eslint.config.js": eslint} {
+		if got := read(t, a, rel); got != want {
+			t.Errorf("%s = %q, want it as the console's", rel, got)
+		}
+	}
+	wantHanded := []Handed{{File: "apps/portal/web/bun.lock", What: "it records the workspace under the name `beacon-console-web`, and `package.json` now names it `beacon-portal-web`: run `bun install` in `apps/portal/web`, which writes the lock again."}}
+	gotHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, "apps/portal/web/") })
+	if diff := cmp.Diff(wantHanded, gotHanded); diff != "" {
+		t.Errorf("the copy's handed edits mismatch (-want +got):\n%s", diff)
+	}
+	for _, want := range []string{
+		"apps/portal/web/tsconfig.json: it names the console project, and the command does not edit a file of this kind; rename it to portal where it means the project",
+		"apps/portal/web/eslint.config.js: it names the console project, and the command does not edit a file of this kind; rename it to portal where it means the project, yourself: the handoff's verification refuses an agent's change of a lint configuration",
+	} {
+		if !slices.Contains(ch.Skipped, want) {
+			t.Errorf("Skipped lacks %q:\n%s", want, strings.Join(ch.Skipped, "\n"))
+		}
 	}
 }
 

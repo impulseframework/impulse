@@ -383,9 +383,10 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 }
 
 // TestThemeChoiceSurface pins how the console and the portal offer the person's choice of
-// look: theme.scss hands its palettes to the library's palettes mixin under quoted ids,
-// app.config.ts names the same ids to provideTheme (the portal, with one palette, names
-// none), and the library's frame, which every signed-in page of both sits in, offers the
+// look: theme.scss hands its palettes to the library's palettes mixin under their ids, the
+// first the brand's, read from _brand.scss, which impulse brand writes; app.config.ts names
+// the same ids to provideTheme, the first through brand.ts, which impulse brand writes too
+// (the portal, with one palette, names none); and the library's frame, which every signed-in page of both sits in, offers the
 // choice under Appearance in the person's menu: light, dark or as their device is set,
 // and the colors where the application names more than one palette. The frame keeps the
 // choice with the person's account, which look_test.go holds on the served stack.
@@ -410,9 +411,9 @@ func TestThemeChoiceSurface(t *testing.T) {
 			file: "console/src/theme.scss",
 			want: []string{
 				"@use '@impulseframework/resource-angular/palettes';",
-				"@use './theme-colors' as brand;",
+				"@use './brand' as brand;",
 				"@include theme.palettes(",
-				"'brand': (",
+				"brand.$id: (",
 				"primary: brand.$primary-palette,",
 				"tertiary: brand.$tertiary-palette,",
 				"'workspace': (",
@@ -428,10 +429,19 @@ func TestThemeChoiceSurface(t *testing.T) {
 			file: "console/src/app/app.config.ts",
 			want: []string{
 				"import { provideTheme } from '@impulseframework/resource-angular/ui-theme';",
-				"{ id: 'brand', label: 'Lodestar' },",
-				"{ id: 'workspace', label: 'Workspace' },",
-				"{ id: 'violet', label: 'Violet' },",
+				"import { brandName, brandPalette } from './brand';",
+				"palettes: [brandPalette, { id: 'workspace', label: 'Workspace' }, { id: 'violet', label: 'Violet' }],",
 			},
+		},
+		{
+			name: "the console's brand files name the brand's palette, generated from its primary color",
+			file: "console/src/app/brand.ts",
+			want: []string{"export const brandName = 'Lodestar';", "export const brandPalette = { id: 'brand', label: 'Lodestar' };"},
+		},
+		{
+			name: "the console's theme reads the generated palette under the brand's id",
+			file: "console/src/_brand.scss",
+			want: []string{"@use './theme-colors' as colors;", "$id: 'brand';", "$primary-palette: colors.$primary-palette;", "$tertiary-palette: colors.$tertiary-palette;"},
 		},
 		{
 			name: "the console's signed-in pages sit in the frame, whose person's menu offers the choice",
@@ -441,7 +451,7 @@ func TestThemeChoiceSurface(t *testing.T) {
 		{
 			name: "the portal offers one palette and names none to provideTheme",
 			file: "portal/src/theme.scss",
-			want: []string{"@use './theme-colors' as brand;", "@include theme.palettes(", "'brand': (", "primary: brand.$primary-palette,", "tertiary: brand.$tertiary-palette,"},
+			want: []string{"@use './brand' as brand;", "@include theme.palettes(", "brand.$id: (", "primary: brand.$primary-palette,", "tertiary: brand.$tertiary-palette,"},
 		},
 		{
 			name: "the portal starts the service with no palette",

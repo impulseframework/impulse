@@ -26,8 +26,8 @@ func newHandoff() *cobra.Command {
 brief for an agent: the failing checks verbatim as the obligations, the option set in
 force, and the rules. With --agent it launches Claude Code on the brief and, when the
 agent returns, re-runs the check and compares the guardrails (the generator programs'
-option set and the lint configuration) against the index, so a weakened check is a
-failure and not a pass. Without --agent it prints the command to run the agent by hand,
+option set and the lint configuration) against the commit the handoff started from, so a
+weakened check is a failure and not a pass. Without --agent it prints the command to run the agent by hand,
 and --verify does the same verification afterwards.
 
 With --staged the change under review is what is staged in the index, and the working
@@ -41,7 +41,14 @@ to the release that added it: the walk stages the step and runs go tool impulse 
 the brief, the agent and the verification are that release's.
 
 The brief is written to ` + handoff.File + ` at the application root. It is transient:
-the verification removes it when everything is clean, and it is never committed.`,
+the verification removes it when everything is clean, and it is never committed. Where
+nothing at all has changed since the handoff began (the latest commit is the one it started
+from and nothing is uncommitted), the verification keeps the brief and says its work is
+still to do, since the check cannot see an edit the brief hands over. A
+command that changes the application (impulse add, impulse remove, impulse new with
+options) commits its own change before it writes the brief, and the agent commits its work
+in a commit of its own after it, so each commit says where it came from. With --staged
+nothing is committed by either: the walk that staged the step commits it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			h := &handoffer{
@@ -76,7 +83,7 @@ type handoffFlags struct {
 
 func (f *handoffFlags) bind(cmd *cobra.Command) {
 	f.transitionFlags.bind(cmd)
-	cmd.Flags().BoolVar(&f.verify, "verify", false, "verify a handoff done by hand: re-run the check and compare the guardrails against the index")
+	cmd.Flags().BoolVar(&f.verify, "verify", false, "verify a handoff done by hand: re-run the check and compare the guardrails against the commit the handoff started from (against the index where the change under review is staged)")
 	cmd.Flags().StringVar(&f.reference, "reference", "", "path of a finished application with the same options wired, for the agent to read")
 	cmd.Flags().BoolVar(&f.staged, "staged", false, "the change under review is what is staged in the index: the tree may hold it, and the brief lists its paths")
 	cmd.Flags().StringArrayVar(&f.changes, "change", nil, "with --staged, what was changed, for the brief (repeatable; impulse upgrade passes each recipe's)")
@@ -108,7 +115,17 @@ func (h *handoffer) run(ctx context.Context, f *handoffFlags) error {
 	}
 	env := &check.Env{App: a, Exec: h.exec, SkipGenerate: f.skipGenerate, Out: h.err, Ledger: ledger.Current{}}
 	if f.verify {
-		return verifyHandoff(ctx, env, repo, nil, h.out)
+		// A handoff that started from a commit marked it; one of the staged change did not.
+		var base *handoff.Baseline
+		commit, ok, err := repo.HandoffCommit(ctx)
+		if err != nil {
+			return err
+		}
+		if ok {
+			base = &handoff.Baseline{Head: commit, Committed: true}
+		}
+
+		return verifyHandoff(ctx, env, repo, base, h.checks, h.out)
 	}
 	if err := refuseDirty(ctx, repo, f.staged); err != nil {
 		return err
@@ -119,13 +136,14 @@ func (h *handoffer) run(ctx context.Context, f *handoffFlags) error {
 	if !check.Failed(results) {
 		fmt.Fprintf(h.out, "\nNothing to hand off: the check is clean.\n")
 
-		return removeBrief(a)
+		return removeBrief(ctx, repo, a)
 	}
 	guard, err := handoff.Take(a, handoff.FromTree(a))
 	if err != nil {
 		return err
 	}
-	brief := &handoff.Brief{App: a, Results: results, Reference: f.reference, Guard: guard}
+	// Without --staged the tree was held clean, so the handoff starts from a commit.
+	brief := &handoff.Brief{App: a, Results: results, Reference: f.reference, Guard: guard, Committed: !f.staged}
 	if f.staged {
 		brief.Change = strings.Join(f.changes, "\n")
 		brief.Meaning = strings.Join(f.meanings, "\n\n")
@@ -135,7 +153,7 @@ func (h *handoffer) run(ctx context.Context, f *handoffFlags) error {
 	}
 	ag := &handoff.Agent{Command: f.agentCommand, ExtraArgs: f.agentArgs}
 
-	return completeHandoff(ctx, h.out, f.appDir, env, repo, brief, ag, f.agent)
+	return handOver(ctx, h.out, f.appDir, env, repo, brief, newHandoffReport(brief, ag, isTerminal(h.out)), f.agent, h.checks)
 }
 
 // refuseDirty holds the tree to the handoff's premise, that the index is the tree at the
@@ -166,35 +184,58 @@ func refuseDirty(ctx context.Context, repo handoff.Repo, staged bool) error {
 // completeHandoff writes the brief and either prints the command to run the agent or
 // launches it and verifies its work. It is the tail every transition shares.
 func completeHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, ag *handoff.Agent, launch bool) error {
-	if err := writeBrief(env.App, brief); err != nil {
+	report := newHandoffReport(brief, ag, isTerminal(out))
+
+	return handOver(ctx, out, appDir, env, repo, brief, report, launch, runAllChecks)
+}
+
+// handOver is completeHandoff with the report given, for a caller that adds to it what it
+// did before the brief (the commit a transition made, or git's refusal of it), and the
+// checks a launched agent's work is verified with.
+func handOver(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport, launch bool, checks func(ctx context.Context, env *check.Env) []check.Result) error {
+	if err := writeBrief(ctx, repo, env.App, brief); err != nil {
 		return err
 	}
-	report := handoffReport{results: brief.Results, left: brief.Left, agent: ag, reference: brief.Reference, styled: isTerminal(out)}
 	if !launch {
 		report.write(out)
 
 		return nil
 	}
 
-	return launchHandoff(ctx, out, appDir, env, repo, brief, &report)
+	return launchHandoff(ctx, out, appDir, env, repo, brief, report, checks)
 }
 
-// writeBrief writes the brief's file at the application's root.
-func writeBrief(a *app.App, brief *handoff.Brief) error {
+// writeBrief writes the brief's file at the application's root, and marks the commit the
+// handoff starts from where the tree at the handoff is a commit (clearing a mark an earlier
+// handoff left where it is not), so a verification in a later process compares with it.
+func writeBrief(ctx context.Context, repo handoff.Repo, a *app.App, brief *handoff.Brief) error {
 	if err := os.WriteFile(a.Abs(handoff.File), []byte(brief.String()), 0o600); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
+	if brief.Committed {
+		return repo.MarkHandoff(ctx)
+	}
 
-	return nil
+	return clearMark(ctx, repo)
+}
+
+// clearMark removes the mark of the commit a handoff started from, where one stands.
+func clearMark(ctx context.Context, repo handoff.Repo) error {
+	if _, marked, err := repo.HandoffCommit(ctx); err != nil || !marked {
+		return err
+	}
+
+	return repo.ClearHandoff(ctx)
 }
 
 // launchHandoff records the baseline the agent's work is compared with, launches the agent
 // on the brief with its stream to out, and verifies the tree it returns.
-func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport) error {
+func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check.Env, repo handoff.Repo, brief *handoff.Brief, report *handoffReport, checks func(ctx context.Context, env *check.Env) []check.Result) error {
 	base, err := handoff.Record(ctx, repo)
 	if err != nil {
 		return err
 	}
+	base.Committed = brief.Committed
 	fmt.Fprintf(out, "\nHanding %s to %s.\n\n", report.obligations(), report.agent.Args()[0])
 	if err := report.agent.Run(ctx, env.App.Root, brief.String(), out); err != nil {
 		return err
@@ -206,13 +247,14 @@ func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check
 		return err
 	}
 
-	return verifyHandoff(ctx, env, repo, base, out)
+	return verifyHandoff(ctx, env, repo, base, checks, out)
 }
 
-// verifyHandoff re-runs the check and the guardrail comparison and reports both. A clean
-// result removes the brief.
-func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base *handoff.Baseline, out io.Writer) error {
-	results := check.Run(ctx, env, check.All())
+// verifyHandoff re-runs the check (checks, every check in production) and the guardrail
+// comparison and reports both. A clean result removes the brief; where the handoff started
+// from a commit, it says whether anything is left uncommitted.
+func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base *handoff.Baseline, checks func(ctx context.Context, env *check.Env) []check.Result, out io.Writer) error {
+	results := checks(ctx, env)
 	guard, err := handoff.Verify(ctx, env.App, repo, base)
 	if err != nil {
 		return err
@@ -224,17 +266,41 @@ func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base 
 
 		return exitError{code: failedExit}
 	}
-	fmt.Fprintf(out, "\nClean. Review the diff and open the pull request.\n")
+	if base != nil && base.Committed {
+		head, err := repo.Head(ctx)
+		if err != nil {
+			return err
+		}
+		dirty, err := repo.Dirty(ctx)
+		if err != nil {
+			return err
+		}
+		if head == base.Head && len(dirty) == 0 {
+			// Nothing at all changed since the handoff began: the check cannot see an edit
+			// the brief hands over, so its work is still to do.
+			fmt.Fprintf(out, "\nNothing has changed since the handoff began: the check is clean, and what the brief lists for you under \"What changed\" is still to do. %s stays in place. Do that work, or remove the brief yourself if none of it is wanted, and verify again.\n", handoff.File)
 
-	return removeBrief(env.App)
+			return exitError{code: failedExit}
+		}
+		if len(dirty) > 0 {
+			fmt.Fprintf(out, "\nClean. %d path(s) are not committed: commit them in a commit of their own (an agent's with a subject that begins `impulse handoff (agent): `), then open the pull request.\n", len(dirty))
+		} else {
+			fmt.Fprintf(out, "\nClean, and nothing is left uncommitted. Review the commits and open the pull request.\n")
+		}
+	} else {
+		fmt.Fprintf(out, "\nClean. Review the diff and open the pull request.\n")
+	}
+
+	return removeBrief(ctx, repo, env.App)
 }
 
-func removeBrief(a *app.App) error {
+// removeBrief removes the brief and the mark of the commit its handoff started from.
+func removeBrief(ctx context.Context, repo handoff.Repo, a *app.App) error {
 	if err := os.Remove(a.Abs(handoff.File)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.Wrap(err, "os.Remove()")
 	}
 
-	return nil
+	return clearMark(ctx, repo)
 }
 
 // handoffReport tells the user what was written and how to run the agent by hand.
@@ -246,7 +312,19 @@ type handoffReport struct {
 	agent *handoff.Agent
 	// reference is the finished application the brief points at, or empty.
 	reference string
+	// agentCommits says the brief is Committed: the tree at the handoff is a commit, and
+	// the agent commits its own work after it.
+	agentCommits bool
+	// committed is the subject of the commit the command made of its own change, "" where
+	// it made none; refused is git's refusal of that commit, with what it leaves.
+	committed string
+	refused   string
 	styled    bool
+}
+
+// newHandoffReport is the report of a brief handed to the agent.
+func newHandoffReport(brief *handoff.Brief, ag *handoff.Agent, styled bool) *handoffReport {
+	return &handoffReport{results: brief.Results, left: brief.Left, agent: ag, reference: brief.Reference, agentCommits: brief.Committed, styled: styled}
 }
 
 // obligations counts the failing checks' detail lines and the checks they fall under,
@@ -268,7 +346,14 @@ func (r *handoffReport) obligations() string {
 }
 
 func (r *handoffReport) write(w io.Writer) {
-	fmt.Fprintf(w, "\nWrote the brief to %s: %s.\n", handoff.File, r.obligations())
+	fmt.Fprintln(w)
+	if r.committed != "" {
+		fmt.Fprintf(w, "Committed what the command changed: %s.\n", r.committed)
+	}
+	if r.refused != "" {
+		fmt.Fprintf(w, "%s\n", r.refused)
+	}
+	fmt.Fprintf(w, "Wrote the brief to %s: %s.\n", handoff.File, r.obligations())
 	list := &stepList{w: w, styled: r.styled}
 	list.heading()
 	r.steps(list)
@@ -278,9 +363,17 @@ func (r *handoffReport) write(w io.Writer) {
 // then the verification, with the reference the brief points at where there is one.
 func (r *handoffReport) steps(list *stepList) {
 	list.nextf("%s", r.agent.CommandLine())
-	list.notef("Runs the agent on the brief, or read the brief and do the work yourself.")
+	if r.agentCommits {
+		list.notef("Runs the agent on the brief, which commits its work when the check is clean; or read the brief, do the work yourself and commit it.")
+	} else {
+		list.notef("Runs the agent on the brief, or read the brief and do the work yourself.")
+	}
 	list.nextf("impulse handoff --verify")
-	list.notef("Re-runs the check and compares the generator programs and lint configuration against the index.")
+	if r.agentCommits {
+		list.notef("Re-runs the check and compares the generator programs and lint configuration against the commit the handoff started from.")
+	} else {
+		list.notef("Re-runs the check and compares the generator programs and lint configuration against the index.")
+	}
 	if r.reference != "" {
 		list.notef("The brief points the agent at %s for the finished shape; delete it when done.", r.reference)
 	}

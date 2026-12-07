@@ -958,20 +958,102 @@ func (tn Tenancy) holdDeployTest(a *app.App, ch *Change) error {
 	}
 	global := seat.Name + "Global"
 	everyDomain := seat.Name + "EveryDomain"
-	read := fmt.Sprintf("%s, _ := %s.%s()", global, seat.Name, firstAdministratorRolesFunc)
-	row := fmt.Sprintf("global: %s}", global)
-	text := string(data)
-	if strings.Count(text, read) != 1 || strings.Count(text, row) != 1 {
+	blankStart, blankEnd, rowEnd, ok := deployTestPlaces(deployTest, data, seat.Name, global)
+	if !ok {
 		return nil
 	}
-	text = strings.Replace(text, read, fmt.Sprintf("%s, %s := %s.%s()", global, everyDomain, seat.Name, firstAdministratorRolesFunc), 1)
-	text = strings.Replace(text, row, fmt.Sprintf("global: %s, domain: %s}", global, everyDomain), 1)
-	if err := os.WriteFile(a.Abs(deployTest), []byte(text), mode); err != nil {
+	text := slices.Concat(data[:blankStart], []byte(everyDomain), data[blankEnd:rowEnd], []byte(", domain: "+everyDomain), data[rowEnd:])
+	if err := os.WriteFile(a.Abs(deployTest), text, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: the test of the first administrator's roles holds the role given in every %s to the role file too", deployTest, tn.oneLower())
 
 	return nil
+}
+
+// domainKey is the key a role file's tenant roles, and the deployment test's row of them,
+// are written under.
+const domainKey = "domain"
+
+// deployTestPlaces reads the deployment test for the two places holdDeployTest edits, each in
+// the file exactly once: the blank of the read "<auth>Global, _ := <auth>.FirstAdministratorRoles()",
+// and the end of the value of the row's element "global: <auth>Global", in a literal with no
+// element keyed domain. It answers false where either is not there once.
+func deployTestPlaces(rel string, src []byte, auth, global string) (blankStart, blankEnd, rowEnd int, ok bool) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	var blanks, rows []ast.Node
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if blank := rolesRead(n, auth, global); blank != nil {
+				blanks = append(blanks, blank)
+			}
+		case *ast.CompositeLit:
+			if value := globalRow(n, global); value != nil {
+				rows = append(rows, value)
+			}
+		}
+
+		return true
+	})
+	if len(blanks) != 1 || len(rows) != 1 {
+		return 0, 0, 0, false
+	}
+	off := func(pos token.Pos) int { return fset.Position(pos).Offset }
+
+	return off(blanks[0].Pos()), off(blanks[0].End()), off(rows[0].End()), true
+}
+
+// rolesRead answers the blank of "<global>, _ := <auth>.FirstAdministratorRoles()", nil for
+// any other statement.
+func rolesRead(assign *ast.AssignStmt, auth, global string) *ast.Ident {
+	if assign.Tok != token.DEFINE || len(assign.Lhs) != 2 || len(assign.Rhs) != 1 {
+		return nil
+	}
+	first, firstOK := assign.Lhs[0].(*ast.Ident)
+	blank, blankOK := assign.Lhs[1].(*ast.Ident)
+	if !firstOK || !blankOK || first.Name != global || blank.Name != "_" {
+		return nil
+	}
+	call, ok := assign.Rhs[0].(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return nil
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != firstAdministratorRolesFunc {
+		return nil
+	}
+	if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != auth {
+		return nil
+	}
+
+	return blank
+}
+
+// globalRow answers the value of a literal's element "global: <global>", nil where the
+// literal has none or has an element keyed domain.
+func globalRow(lit *ast.CompositeLit, global string) ast.Expr {
+	var value ast.Expr
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		switch keyName(kv) {
+		case domainKey:
+			return nil
+		case "global":
+			if id, ok := kv.Value.(*ast.Ident); ok && id.Name == global {
+				value = kv.Value
+			}
+		}
+	}
+
+	return value
 }
 
 // grantsWords is what the brief says the role a tenant's administrator holds carries:

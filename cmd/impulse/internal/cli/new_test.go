@@ -621,10 +621,9 @@ func TestNewComposes(t *testing.T) {
 				t.Fatalf("output holds %d lists of next steps, want 1:\n%s", n, said)
 			}
 			_, list, _ := strings.Cut(said, "Next steps\n")
-			steps := []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "git add -A && git commit", "cp .envrc.template .envrc && direnv allow", "overmind start"}
+			steps := []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "cp .envrc.template .envrc && direnv allow", "overmind start"}
 			if tt.refuse {
-				steps = slices.DeleteFunc(steps, func(s string) bool { return s == "git add -A && git commit" })
-				if strings.Contains(list, "git commit") {
+				if strings.Contains(list, ". git add -A && git commit\n") {
 					t.Errorf("the list has a step that commits, and the options were left staged:\n%s", list)
 				}
 			}
@@ -675,6 +674,10 @@ func TestNewComposes(t *testing.T) {
 				if want := "made these changes and staged them:"; !strings.Contains(string(brief), want) {
 					t.Errorf("the brief does not say %q:\n%s", want, brief)
 				}
+				// The options are staged, so the agent stages and commits nothing.
+				if want := ". Do not stage or commit."; !strings.Contains(string(brief), want) {
+					t.Errorf("the brief does not say %q:\n%s", want, brief)
+				}
 
 				return
 			}
@@ -689,6 +692,10 @@ func TestNewComposes(t *testing.T) {
 				t.Errorf("the second commit's message mismatch (-want +got):\n%s", cmp.Diff(want, got))
 			}
 			if want := "made these changes and committed them:"; !strings.Contains(string(brief), want) {
+				t.Errorf("the brief does not say %q:\n%s", want, brief)
+			}
+			// The options are committed, so the agent commits its own work after them.
+			if want := ". The command committed its own changes before it wrote this brief"; !strings.Contains(string(brief), want) {
 				t.Errorf("the brief does not say %q:\n%s", want, brief)
 			}
 		})
@@ -766,9 +773,9 @@ func TestComposedOptions(t *testing.T) {
 			name: "tenancy then outlets, in the order given", opts: composedOptions{tenancy: true, tenantTable: "Tenants", outlets: []string{"portal=portal/api", "kiosk=kiosk/api"}, apiOutlets: []string{"machines=machines"}},
 			want: []transition{
 				transition_.Tenancy{Table: "Tenants"},
-				transition_.Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
-				transition_.Outlet{Name: "kiosk", Prefix: "kiosk/api", Sessions: true},
-				transition_.Outlet{Name: "machines", Prefix: "machines"},
+				transition_.Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Fresh: true},
+				transition_.Outlet{Name: "kiosk", Prefix: "kiosk/api", Sessions: true, Fresh: true},
+				transition_.Outlet{Name: "machines", Prefix: "machines", Fresh: true},
 			},
 			wantDescribe:  "tenancy (Tenants), the session outlet portal=portal/api, the session outlet kiosk=kiosk/api, the machine outlet machines=machines",
 			wantReference: transition_.ReferenceCandidate,
@@ -786,7 +793,7 @@ func TestComposedOptions(t *testing.T) {
 		{
 			name: "the file store composes after the outlets and before the sites", opts: composedOptions{files: true, apiOutlets: []string{"machines=machines"}, sites: []string{"console", "portal"}},
 			want: []transition{
-				transition_.Outlet{Name: "machines", Prefix: "machines"},
+				transition_.Outlet{Name: "machines", Prefix: "machines", Fresh: true},
 				transition_.Files{},
 				transition_.Site{Name: "portal", Existing: "console"},
 			},

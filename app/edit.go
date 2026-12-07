@@ -275,6 +275,55 @@ func AddAuthMethod(rel string, src []byte, importPath, name, declaration string)
 	return out, len(inserts), nil
 }
 
+// RemoveAuthMethod returns the program's source without the declaration of the named
+// sign-in method (PasswordMethod() for password, with whatever is chained on it) in every
+// Auth option naming importPath, each cut with the comma that joined it to the arguments
+// beside it, and how many went. The result is formatted where any went.
+func RemoveAuthMethod(rel string, src []byte, importPath, name string) (out []byte, removed int, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := generationLocalName(f)
+	call := findGeneratorCall(f, pkg)
+	if pkg == "" || call == nil {
+		return src, 0, nil
+	}
+	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	var spans []stringSpan
+	ast.Inspect(call, func(n ast.Node) bool {
+		ce, ok := n.(*ast.CallExpr)
+		if !ok || !isQualified(ce.Fun, pkg, optAuth) || len(ce.Args) < 1 {
+			return true
+		}
+		if s, ok := stringLit(ce.Args[0]); !ok || s != importPath {
+			return true
+		}
+		for i := 1; i < len(ce.Args); i++ {
+			if !declaresMethod(ce.Args[i], pkg, name) {
+				continue
+			}
+			from, to := offset(ce.Args[i-1].End()), offset(ce.Args[i].End())
+			if i < len(ce.Args)-1 {
+				from, to = offset(ce.Args[i].Pos()), offset(ce.Args[i+1].Pos())
+			}
+			spans = append(spans, stringSpan{start: from, end: to})
+		}
+
+		return true
+	})
+	if len(spans) == 0 {
+		return src, 0, nil
+	}
+	out, err = format.Source(spliceSpans(src, spans))
+	if err != nil {
+		return nil, 0, errors.Wrapf(err, "format.Source(): %s after removing the %s method", rel, name)
+	}
+
+	return out, len(spans), nil
+}
+
 // declaresMethod reports whether an Auth option's argument declares the registration
 // name: a method constructor taking it as its name, or PasswordMethod() for password,
 // whatever label and flags are chained on it.
@@ -485,6 +534,156 @@ func findOutletCall(call *ast.CallExpr, pkg, outlet string) *ast.CallExpr {
 	}
 
 	return nil
+}
+
+// CloneTypescriptOption answers the text of the generator's GenerateTypescript option whose
+// first argument is the directory, with that argument the new directory and extra put in
+// as the second argument: on a line of its own, at the next argument's indentation, where
+// the option's arguments stand a line each, after a comma and a blank otherwise. It answers
+// "" where the generator declares no such option.
+func CloneTypescriptOption(rel string, src []byte, dir, newDir, extra string) (string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return "", errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := generationLocalName(f)
+	call := findGeneratorCall(f, pkg)
+	if pkg == "" || call == nil {
+		return "", nil
+	}
+	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	for _, arg := range call.Args[min(positionalArgs, len(call.Args)):] {
+		option, ok := arg.(*ast.CallExpr)
+		if !ok || !isQualified(option.Fun, pkg, optGenerateTypescript) || len(option.Args) == 0 {
+			continue
+		}
+		if first, ok := stringLit(option.Args[0]); !ok || first != dir {
+			continue
+		}
+		start, end := offset(option.Pos()), offset(option.End())
+		firstStart, firstEnd := offset(option.Args[0].Pos()), offset(option.Args[0].End())
+		joined := ", " + extra
+		if len(option.Args) > 1 && fset.Position(option.Args[1].Pos()).Line != fset.Position(option.Args[0].Pos()).Line {
+			next := offset(option.Args[1].Pos())
+			lineStart := bytes.LastIndexByte(src[:next], '\n') + 1
+			joined = ",\n" + string(src[lineStart:next]) + extra
+		}
+
+		return string(src[start:firstStart]) + strconv.Quote(newDir) + joined + string(src[firstEnd:end]), nil
+	}
+
+	return "", nil
+}
+
+// RewriteImports rewrites the file's import paths: each import spec whose path the
+// function answers true for has its path literal replaced by the answer. A path quoted in
+// a string or a comment is not read. The file is formatted where any changed; changed
+// counts the specs rewritten.
+func RewriteImports(rel string, src []byte, rewrite func(importPath string) (string, bool)) (out []byte, changed int, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ImportsOnly|parser.ParseComments)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "parser.ParseFile()")
+	}
+	var spans []stringSpan
+	for _, spec := range f.Imports {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		if to, ok := rewrite(importPath); ok && to != importPath {
+			spans = append(spans, stringSpan{fset.Position(spec.Path.Pos()).Offset, fset.Position(spec.Path.End()).Offset, strconv.Quote(to)})
+		}
+	}
+	if len(spans) == 0 {
+		return src, 0, nil
+	}
+	out, err = format.Source(spliceSpans(src, spans))
+	if err != nil {
+		return nil, 0, errors.Wrapf(err, "format.Source(): %s after rewriting its imports", rel)
+	}
+
+	return out, len(spans), nil
+}
+
+// generatorDirOptions are the options of the generator whose first argument, a string, is a
+// directory of the application.
+var generatorDirOptions = []string{optGenerateHandlers, "GenerateHandlerTests", "GenerateIdentity", optGenerateRoutes, optGenerateTypescript, "WithVirtualResources", "WithComputedResources", "WithRPC", "WithTypes"}
+
+// MoveGeneratorDirs moves the directories the generator program names: in its
+// NewResourceGenerator call, each positional argument that is a string, and the first
+// argument, where it is a string, of each option generatorDirOptions lists, is handed to
+// move and replaced where it answers true. Nothing else of the call is read (an outlet's
+// name and prefix, GenerateRoutes' prefix). The file is formatted where any moved; moved
+// counts them.
+func MoveGeneratorDirs(rel string, src []byte, move func(dir string) (string, bool)) (out []byte, moved int, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "parser.ParseFile()")
+	}
+	pkg := generationLocalName(f)
+	call := findGeneratorCall(f, pkg)
+	if pkg == "" || call == nil {
+		return src, 0, nil
+	}
+	offset := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	var spans []stringSpan
+	consider := func(arg ast.Expr) {
+		dir, ok := stringLit(arg)
+		if !ok {
+			return
+		}
+		if to, ok := move(dir); ok && to != dir {
+			spans = append(spans, stringSpan{offset(arg.Pos()), offset(arg.End()), strconv.Quote(to)})
+		}
+	}
+	for i, arg := range call.Args {
+		if i < positionalArgs {
+			consider(arg)
+
+			continue
+		}
+		option, ok := arg.(*ast.CallExpr)
+		if !ok || len(option.Args) == 0 {
+			continue
+		}
+		for _, name := range generatorDirOptions {
+			if isQualified(option.Fun, pkg, name) {
+				consider(option.Args[0])
+			}
+		}
+	}
+	if len(spans) == 0 {
+		return src, 0, nil
+	}
+	out, err = format.Source(spliceSpans(src, spans))
+	if err != nil {
+		return nil, 0, errors.Wrapf(err, "format.Source(): %s after moving its directories", rel)
+	}
+
+	return out, len(spans), nil
+}
+
+// stringSpan is a byte range of a file and the text written in its place.
+type stringSpan struct {
+	start, end int
+	text       string
+}
+
+// spliceSpans writes the spans, in the file's order, in place of their ranges.
+func spliceSpans(src []byte, spans []stringSpan) []byte {
+	var b bytes.Buffer
+	at := 0
+	for _, s := range spans {
+		b.Write(src[at:s.start])
+		b.WriteString(s.text)
+		at = s.end
+	}
+	b.Write(src[at:])
+
+	return b.Bytes()
 }
 
 // MoveDefaultOutlet returns the program's source with the default outlet's declaration

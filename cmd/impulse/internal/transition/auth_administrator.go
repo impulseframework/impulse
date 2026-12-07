@@ -1,15 +1,14 @@
 package transition
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path"
-	"strings"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // administratorPlan is what invites one auth's first administrator outside the auth's
@@ -241,12 +240,13 @@ func (au Auth) administratorEnv(a *app.App, src *authSource, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Contains(data, []byte(variable+"=")) {
+	env := lines.ReadEnv(string(data))
+	if env.Names(variable) {
 		return nil
 	}
 	block := fmt.Sprintf("# %[1]s is the email address of the %[2]s auth's first administrator\n# (%[3]s, InviteAdministrator): while nobody of the auth holds the Super Administrator\n# role the migrate command has an invitation mailed there, and the person signs in from\n# its link. A deployment names it per environment, with the mailbox (APP_MAIL_MAILBOX),\n# since the link is never written to a log; no release runs in development, so it stays\n# unset here.\n# export %[1]s=\n", variable, au.Name, path.Join(src.AuthDir, au.Name))
-	text := strings.TrimRight(string(data), "\n") + "\n" + block
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	env.Append(block)
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: the %s auth's first administrator's variable (%s), unset: a deployment names the address per environment", a.EnvTemplate, au.Name, variable)

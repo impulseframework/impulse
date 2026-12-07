@@ -755,3 +755,79 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 		})
 	}
 }
+
+// TestTagProcfile pins how a directory sign-in builds the development processes with the
+// skipAuth tag, as the Procfile's processes read: a Procfile with no Go run hands the tag
+// to the agent; one whose every Go run is tagged is left and said so; one with no -tags
+// anywhere takes the tag on every go run, a comment that names the tag beside untagged
+// processes changing nothing of that; and one where a Go run carries a -tags without the
+// tag is left, and the processes that run Go without it are handed, since a second -tags
+// would leave the go command with only the last.
+func TestTagProcfile(t *testing.T) {
+	t.Parallel()
+
+	const (
+		untagged = "spanner: podman run --rm gcr.io/cloud-spanner-emulator/emulator\nserver: bash -c 'go run ./cmd/bootstrap && go run .'\n"
+		tagged   = "spanner: podman run --rm gcr.io/cloud-spanner-emulator/emulator\nserver: bash -c 'go run -tags skipAuth ./cmd/bootstrap && go run -tags skipAuth .'\n"
+		mixed    = "server: go run -tags skipAuth .\nworker: go run -tags dev ./cmd/worker\n"
+		devOnly  = "server: go run -tags dev .\n"
+		comment  = "# skipAuth simulates the directory in development.\nserver: bash -c 'go run .'\n"
+	)
+	tests := []struct {
+		name, procfile, want string
+		wantDid              []string
+		wantHanded           []Handed
+	}{
+		{
+			name: "no process runs Go", procfile: "spanner: podman run --rm gcr.io/cloud-spanner-emulator/emulator\n", want: "spanner: podman run --rm gcr.io/cloud-spanner-emulator/emulator\n",
+			wantHanded: []Handed{{File: "Procfile", What: "no `go run` to tag; build the development server with -tags skipAuth so the staff auth's directory is simulated"}},
+		},
+		{
+			name: "every Go run is tagged", procfile: "server: go run -tags skipAuth .\nworker: go run -tags=dev,skipAuth ./cmd/worker\n", want: "server: go run -tags skipAuth .\nworker: go run -tags=dev,skipAuth ./cmd/worker\n",
+			wantDid: []string{"Procfile: already builds with -tags skipAuth, so the staff auth's directory is simulated in development"},
+		},
+		{
+			name: "no Go run has tags", procfile: untagged, want: tagged,
+			wantDid: []string{"Procfile: 2 go run command(s) build with -tags skipAuth, so the staff auth's directory is simulated in development"},
+		},
+		{
+			name: "a comment names the tag beside untagged processes", procfile: comment, want: "# skipAuth simulates the directory in development.\nserver: bash -c 'go run -tags skipAuth .'\n",
+			wantDid: []string{"Procfile: 1 go run command(s) build with -tags skipAuth, so the staff auth's directory is simulated in development"},
+		},
+		{
+			name: "one of two tagged, the other carrying -tags dev", procfile: mixed, want: mixed,
+			wantHanded: []Handed{{File: "Procfile", What: "the staff auth's directory is simulated in development by the session library's `skipAuth` build tag, and 1 process(es) run Go without it (worker): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`)."}},
+		},
+		{
+			name: "a go run the pattern does not find, two blanks apart", procfile: "server: bash -c 'go  run .'\n", want: "server: bash -c 'go  run .'\n",
+			wantHanded: []Handed{{File: "Procfile", What: "the staff auth's directory is simulated in development by the session library's `skipAuth` build tag, and 1 process(es) run Go without it (server): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`)."}},
+		},
+		{
+			name: "a go run with -tags dev alone", procfile: devOnly, want: devOnly,
+			wantHanded: []Handed{{File: "Procfile", What: "the staff auth's directory is simulated in development by the session library's `skipAuth` build tag, and 1 process(es) run Go without it (server): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`)."}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := beacon(t, map[string]string{"Procfile": tt.procfile})
+			ch := &Change{}
+			if err := tagProcfile(a, "staff", ch); err != nil {
+				t.Fatalf("tagProcfile() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, read(t, a, "Procfile")); diff != "" {
+				t.Errorf("Procfile mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantDid, ch.Did); diff != "" {
+				t.Errorf("Did mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantHanded, ch.Handed); diff != "" {
+				t.Errorf("Handed mismatch (-want +got):\n%s", diff)
+			}
+			if len(ch.Skipped) != 0 {
+				t.Errorf("Skipped = %q, want none", ch.Skipped)
+			}
+		})
+	}
+}

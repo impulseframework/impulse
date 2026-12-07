@@ -47,10 +47,13 @@ From each declaration brand writes: the favicon (favicon.png, and favicon.svg wh
 brand has an SVG) and the three app icons (192 and 512 pixels, and the 512 a device cuts to
 its own shape, the logo in its central 80% on the background color); the manifest's name,
 short_name, theme_color and background_color; the page's title, theme-color and icon
-links; the name the frame draws (provideFrame in app.config.ts); and the theme's first
-palette, generated from the primary color by Angular Material's own generator (the
-theme-color schematic of the installed version, written beside the theme as
-_theme-colors.scss), with its name in the list the picker offers. For the server it writes
+links; and two generated files the application reads, written again on every run:
+app/brand.ts, the name the frame draws and the brand's palette as the picker lists it,
+which app.config.ts hands to provideFrame and provideTheme, and _brand.scss, the theme's
+first palette, which theme.scss reads (the application's own until a palette is generated). The palette is generated from the primary color by
+Angular Material's own generator (the theme-color schematic of the installed version,
+written beside the theme as _theme-colors.scss). brand never edits app.config.ts or
+theme.scss. For the server it writes
 the package ` + brand.ServerPackage + `, each brand's name as a constant and its logo embedded, which a
 main hands to the maintenance page (maintenance.Serve), and the name the mail an auth
 sends says (the Application constant of pkg/auth/<name>), from the brand of the browser

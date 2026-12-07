@@ -11,13 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // The Go half of add outlet under the generated router. The regenerated router's Handlers
@@ -290,9 +290,9 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 	edit := &sourceEdit{rel: rel, src: src}
 	field := fmt.Sprintf("// %[1]sDist is the directory holding the %[2]s's built Angular bundle.\n%[1]sDist string `env:\"%[3]s,default=%[4]s\"`", pascal, o.Name, variable, dist)
 	leftField := fmt.Sprintf("the site's environment struct is not built as the base builds it (env := &<type>{}), so %s is not read; read the directory the %s's built bundle is served from, %s by default", variable, o.Name, dist)
-	if m := envStructRE.FindSubmatch(src); m != nil {
-		out, err := app.AddStructField(rel, edit.src, string(m[1]), field)
-		if err := edit.gain(out, err, fmt.Sprintf("%s reads %s (%s by default)", string(m[1]), variable, dist), leftField); err != nil {
+	if env := localStructOf(rel, src, siteConstructor, "env"); env != "" {
+		out, err := app.AddStructField(rel, edit.src, env, field)
+		if err := edit.gain(out, err, fmt.Sprintf("%s reads %s (%s by default)", env, variable, dist), leftField); err != nil {
 			return err
 		}
 	} else {
@@ -303,9 +303,17 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 		return err
 	}
 	if !slices.Contains(declared, pascal+"Dist") {
-		out, err := app.CopyMethod(rel, edit.src, siteConfigType, consoleDistAccessor, strings.NewReplacer(consoleDistAccessor, pascal+"Dist", "the console's", "the "+o.Name+"'s").Replace)
-		if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s declares no %s() to copy, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, consoleDistAccessor, pascal, variable, configurerType)); err != nil {
-			return err
+		start, end, declares := methodRange(rel, edit.src, siteConfigType, consoleDistAccessor)
+		switch {
+		case declares && !readsField(string(edit.src[start:end]), consoleDistAccessor):
+			edit.skipped = append(edit.skipped, fmt.Sprintf("%s: %s() reads no field named %s, so %sDist() was not written as its copy; return the %sDist field, the directory the %s's built bundle is served from", rel, consoleDistAccessor, consoleDistAccessor, pascal, pascal, o.Name))
+		default:
+			out, err := app.CopyMethod(rel, edit.src, siteConfigType, consoleDistAccessor, func(text string) string {
+				return copiedDistAccessor(text, pascal+"Dist", o.Name)
+			})
+			if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s declares no %s() to copy, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, consoleDistAccessor, pascal, variable, configurerType)); err != nil {
+				return err
+			}
 		}
 	}
 	if len(edit.gained) > 0 {
@@ -318,10 +326,6 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 
 	return nil
 }
-
-// distVariableRE matches an environment template's line naming a bundle directory, set or
-// commented out, as the base's names the console's.
-var distVariableRE = regexp.MustCompile(`(?m)^.*\bAPP_[A-Z0-9_]+_DIST=.*\n`)
 
 // documentDist names the outlet's bundle directory in the environment template, after the
 // line that names the console's and written as that line is, or at the end.
@@ -336,24 +340,111 @@ func (o Outlet) documentDist(a *app.App, dist string, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	if strings.Contains(text, variable+"=") {
+	env := lines.ReadEnv(string(data))
+	if env.Names(variable) {
 		return nil
 	}
-	if all := distVariableRE.FindAllStringIndex(text, -1); len(all) > 0 {
-		last := all[len(all)-1]
-		// The new line opens as the last one does, commented out or set.
-		opening, _, _ := strings.Cut(text[last[0]:last[1]], "APP_")
-		text = text[:last[1]] + opening + variable + "=" + dist + "\n" + text[last[1]:]
-	} else {
-		text = strings.TrimRight(text, "\n") + "\n\n# " + variable + " is the directory the " + o.Name + "'s built bundle is served from.\n# export " + variable + "=" + dist + "\n"
+	last := -1
+	var opening string
+	for _, l := range env.Lines() {
+		if (l.Kind == lines.Assigned || l.Kind == lines.Offered) && bundleVariable(l.Name) {
+			last, opening = l.Index, lineOpening(&l)
+		}
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if last >= 0 {
+		// The new line opens as the last one does, commented out or set.
+		env.InsertBefore(last+1, opening+variable+"="+dist+"\n")
+	} else {
+		env.Append("\n# " + variable + " is the directory the " + o.Name + "'s built bundle is served from.\n# export " + variable + "=" + dist + "\n")
+	}
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: names %s, the directory the %s's built bundle is served from, with its default %s", a.EnvTemplate, variable, o.Name, dist)
 
 	return nil
+}
+
+// bundleVariable reports whether the name is a browser application's bundle directory as
+// the base names the console's: APP_, then letters, digits or underscores, then _DIST.
+func bundleVariable(name string) bool {
+	middle, ok := strings.CutPrefix(name, "APP_")
+	if !ok {
+		return false
+	}
+	middle, ok = strings.CutSuffix(middle, "_DIST")
+	if !ok || middle == "" {
+		return false
+	}
+	for _, c := range middle {
+		if c != '_' && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+
+	return true
+}
+
+// lineOpening is what an environment template's line writes before the variable it assigns
+// or offers: "# export " or "# " where it is offered, "export " or nothing where it is set.
+func lineOpening(l *lines.EnvLine) string {
+	opening := ""
+	if l.Kind == lines.Offered {
+		opening = "# "
+	}
+	if l.Exported {
+		opening += "export "
+	}
+
+	return opening
+}
+
+// readsField reports whether a method's text reads a field of the name: a selector of it.
+func readsField(text, field string) bool {
+	s := parseSnippet(methodHeader, text, "")
+	if s == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == field {
+			found = true
+		}
+
+		return !found
+	})
+
+	return found
+}
+
+// copiedDistAccessor is the console's bundle accessor copied for an outlet, on a parse of
+// its text: the method's name, and every selector of the console's field, the outlet's; in
+// its doc comment, and nowhere else, ConsoleDist is the outlet's accessor and "the
+// console's" the outlet's.
+func copiedDistAccessor(text, name, outlet string) string {
+	s := parseSnippet(methodHeader, text, "")
+	if s == nil || len(s.file.Decls) != 1 {
+		return text
+	}
+	fd, ok := s.file.Decls[0].(*ast.FuncDecl)
+	if !ok {
+		return text
+	}
+	s.replace(fd.Name, name)
+	if fd.Doc != nil {
+		// The doc comment is renamed by its text, in the comment alone.
+		doc := s.text[s.off(fd.Doc.Pos()):s.off(fd.Doc.End())]
+		s.replace(fd.Doc, strings.NewReplacer(consoleDistAccessor, name, "the console's", "the "+outlet+"'s").Replace(doc))
+	}
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == consoleDistAccessor {
+			s.replace(sel.Sel, name)
+		}
+
+		return true
+	})
+
+	return s.result()
 }
 
 // answerNoDist writes the accessor into the configurer's file, answering no directory: on

@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
@@ -1360,12 +1361,13 @@ func TestAuth_Apply_declaresASiteAddressOnce(t *testing.T) {
 	})
 }
 
-// Test_withLoginPage: copied settings take the added auth's login page as the path their
+// TestAuthCopyLoginPage: copied settings take the added auth's login page as the path their
 // MailLoginURL joins to an address. A MailLoginURL that quotes a whole address is the
 // application's own and is left as it is: the page alone would leave its links no host.
-func Test_withLoginPage(t *testing.T) {
+func TestAuthCopyLoginPage(t *testing.T) {
 	t.Parallel()
 
+	const method = "func (env *dataConfig) staffSettings(sender mail.Sender) *staff.Settings {\n\treturn &staff.Settings{\n\t\tMail:         sender,\n%s\t}\n}"
 	tests := []struct {
 		name string
 		text string
@@ -1373,21 +1375,23 @@ func Test_withLoginPage(t *testing.T) {
 	}{
 		{
 			name: "a path joined to an address",
-			text: "\t\tMailLoginURL:   env.PublicURL + \"/login\",\n",
-			want: "\t\tMailLoginURL:   env.PublicURL + \"/portal/login\",\n",
+			text: "\t\tMailLoginURL: env.PublicURL + \"/login\",\n",
+			want: "\t\tMailLoginURL: env.PublicURL + \"/portal/login\",\n",
 		},
 		{
 			name: "a whole address",
-			text: "\t\tMailLoginURL:   \"https://staff.example/login\",\n",
-			want: "\t\tMailLoginURL:   \"https://staff.example/login\",\n",
+			text: "\t\tMailLoginURL: \"https://staff.example/login\",\n",
+			want: "\t\tMailLoginURL: \"https://staff.example/login\",\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := withLoginPage(tt.text, "/portal/login"); got != tt.want {
-				t.Errorf("withLoginPage() = %q, want %q", got, tt.want)
+			copied := &authCopy{from: "staff", pkg: "staff", to: "portal", makes: true, page: "/portal/login"}
+			want := strings.Replace(fmt.Sprintf(method, tt.want), "staff", "portal", 3)
+			if got := copied.method(fmt.Sprintf(method, tt.text)); got != want {
+				t.Errorf("method() = %q, want %q", got, want)
 			}
 		})
 	}

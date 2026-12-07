@@ -18,6 +18,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -38,10 +39,6 @@ const (
 	unreadAddress   = `its settings do not write the address as a field of the environment struct joined with the page's path (env.PublicURL + "/login")`
 	noAddressStruct = "DataConfiguration keeps no environment struct (a field env *T) to declare the address on"
 )
-
-// siteMailLoginRE is a MailLoginURL element that joins a field of a struct to the page's
-// path, the shape whose field the command points at a site's address.
-var siteMailLoginRE = regexp.MustCompile(`(\bMailLoginURL:\s*\w+\.)\w+(\s*\+\s*")`)
 
 // siteAddresses is what impulse add auth gives the auths of an application of several
 // sites, read from the profile and the data level as the command finds them, before the
@@ -278,17 +275,6 @@ func (sa *siteAddresses) siteNamed(name string) *app.Site {
 	}
 
 	return nil
-}
-
-// withSiteAddress is copied settings with the MailLoginURL pointed at the site's address:
-// the field a MailLoginURL joins to the page's path becomes the one named. With no field,
-// or a MailLoginURL of another shape, the settings come back as they are.
-func withSiteAddress(text, field string) string {
-	if field == "" {
-		return text
-	}
-
-	return siteMailLoginRE.ReplaceAllString(text, "${1}"+field+"${2}")
 }
 
 // reportSiteAddress says where the links the new auth mails open in an application of
@@ -584,10 +570,10 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 	if err != nil {
 		return err
 	}
-	text := string(data)
+	env := lines.ReadEnv(string(data))
 	for _, site := range sites {
 		variable := siteVariable(site)
-		if strings.Contains(text, variable+"=") {
+		if env.Names(variable) {
 			continue
 		}
 		port := sa.devPort(a, site)
@@ -596,7 +582,7 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 			export = "# export " + variable + "="
 		}
 		block := fmt.Sprintf("# %[1]s is the %[2]s site's address as a browser reaches it, scheme and host with no\n# path, the same in every process: the links of an auth that the %[2]s site signs in,\n# and not every site, open the login page under it whichever process mails them\n# (APP_PUBLIC_URL is the address of the site the process serves). The site's dev server\n# here; a deployment sets the site's served hostname.\n%[3]s\n", variable, site, export)
-		text = strings.TrimRight(text, "\n") + "\n" + block
+		env.Append(block)
 		if port == 0 {
 			ch.skipf("%s: %s is left unset: the %s site's browser workspace names no development port to read its address from; set it to the address the site's browser application is served on in development", a.EnvTemplate, variable, site)
 
@@ -604,10 +590,10 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 		}
 		ch.didf("%s: %s, the %s site's address, set to the development server of its browser application (http://127.0.0.1:%d)", a.EnvTemplate, variable, site, port)
 	}
-	if text == string(data) {
+	if env.String() == string(data) {
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 

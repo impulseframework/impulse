@@ -30,14 +30,9 @@ import (
 // auth is told, and the old prefix where the application's Go and prose name it as a
 // path. What it cannot read is listed for the author as before.
 
-var (
-	// browserAppAtRootRE matches the App building a served browser app at the root, the
-	// mount path being the call's last argument.
-	browserAppAtRootRE = regexp.MustCompile(`(NewBrowserApp\(.*,\s*)"/"\)`)
-	// programAtRootRE matches the generator program's comment saying where the default
-	// outlet's browser application is, as the base writes it.
-	programAtRootRE = regexp.MustCompile(`(browser application\s+(?://\s*)?at )/\.`)
-)
+// programAtRootRE matches the generator program's comment saying where the default
+// outlet's browser application is, as the base writes it.
+var programAtRootRE = regexp.MustCompile(`(browser application\s+(?://\s*)?at )/\.`)
 
 // bundleAtRoot is how the base's App says where the console's bundle is served.
 const bundleAtRoot = "built bundle at /:"
@@ -46,9 +41,17 @@ const bundleAtRoot = "built bundle at /:"
 // root to its mount path, and keeps what it rewrote for the change.
 type consoleMove struct {
 	oldPrefix, prefix, mount string
-	// mounted are the lines that built the console's served browser app at the root, and
-	// renamed the lines that named the old prefix as a path.
-	mounted, renamed mentions
+	// rename says the old prefix is renamed where a line names it as a path: inside
+	// impulse new alone (Outlet.Fresh).
+	rename bool
+	// bundleWorded says a hand-written Go file said the console's bundle is served at the
+	// root, and programWorded that the generator program said where its browser
+	// application is, as the skeleton's do: the rewrite rewords them.
+	bundleWorded, programWorded bool
+	// mounted are the lines that built the console's served browser app at the root,
+	// renamed the lines that named the old prefix as a path, and named those lines where
+	// the old prefix is not renamed (without rename), for the agent.
+	mounted, renamed, named mentions
 	// left is each file those lines are in, as the rewrite left it: the text their numbers
 	// are of, which the report places them from.
 	left map[string][]byte
@@ -59,16 +62,19 @@ type consoleMove struct {
 // told are under it, and hand-written Go, the README, the process files and the
 // environment template name the new prefix where they named the old one as a path. It
 // returns the rewrite, whose lines the command reports after its last edit.
-func followConsole(a *app.App, site *app.Site, oldPrefix, prefix, mount string, ch *Change) (*consoleMove, error) {
-	mv := &consoleMove{oldPrefix: oldPrefix, prefix: prefix, mount: mount, mounted: mentions{}, renamed: mentions{}, left: map[string][]byte{}}
+func followConsole(a *app.App, site *app.Site, oldPrefix, prefix, mount string, rename bool, ch *Change) (*consoleMove, error) {
+	mv := &consoleMove{oldPrefix: oldPrefix, prefix: prefix, mount: mount, rename: rename, mounted: mentions{}, renamed: mentions{}, named: mentions{}, left: map[string][]byte{}}
+	programSeen := false
 	err := walkOwnSources(a, func(root *os.Root, rel string, mode fs.FileMode, isGo, _ bool) error {
 		local := filepath.FromSlash(rel)
 		data, err := root.ReadFile(local)
 		if err != nil {
 			return errors.Wrap(err, "os.Root.ReadFile()")
 		}
-		out := mv.rewrite(rel, data, isGo, rel == site.Generator.File)
-		if len(mv.mounted[rel])+len(mv.renamed[rel]) > 0 {
+		isProgram := rel == site.Generator.File
+		programSeen = programSeen || isProgram
+		out := mv.rewrite(rel, data, isGo, isProgram)
+		if len(mv.mounted[rel])+len(mv.renamed[rel])+len(mv.named[rel]) > 0 {
 			mv.left[rel] = out
 		}
 		if bytes.Equal(out, data) {
@@ -83,35 +89,79 @@ func followConsole(a *app.App, site *app.Site, oldPrefix, prefix, mount string, 
 	if err != nil {
 		return nil, err
 	}
+	if !mv.bundleWorded {
+		for _, m := range mv.mounted.sorted() {
+			ch.handf(m.file, "", "no comment here says the console's bundle is served \"at /\" as the skeleton's does, so none was reworded: where one still says so, it is served under `%s` now.", mount)
+		}
+	}
+	if programSeen && !mv.programWorded {
+		ch.handf(site.Generator.File, "", "its comment does not say the default outlet's browser application is \"at /.\" as the skeleton's does, so it was not reworded: where it still says the application is at the root, it is at `%s` now. Change the comment and nothing else in the file.", mount)
+	}
 
 	return mv, moveLoginPages(a, site, mount, ch)
 }
 
+// mountBrowserApps serves under the mount path each browser app a hand-written Go file
+// builds at the root: a call of NewBrowserApp whose last argument is the string "/", however
+// the call is laid out. Each is noted by the call's line; a file that does not parse is left
+// as it is.
+func (mv *consoleMove) mountBrowserApps(rel string, data []byte) []byte {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, data, parser.SkipObjectResolution)
+	if err != nil {
+		return data
+	}
+	var roots []*ast.BasicLit
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || calledName(call.Fun) != "NewBrowserApp" || len(call.Args) == 0 {
+			return true
+		}
+		if last, ok := call.Args[len(call.Args)-1].(*ast.BasicLit); ok && last.Kind == token.STRING && last.Value == `"/"` {
+			roots = append(roots, last)
+			mv.mounted.add(rel, fset.Position(call.Pos()).Line)
+		}
+
+		return true
+	})
+	for i := len(roots) - 1; i >= 0; i-- {
+		at, end := fset.Position(roots[i].Pos()).Offset, fset.Position(roots[i].End()).Offset
+		data = slices.Concat(data[:at], []byte(strconv.Quote(mv.mount)), data[end:])
+	}
+
+	return data
+}
+
 // rewrite is one file after the move. Hand-written Go outside the tests builds the
 // console's served browser app under the mount path where it built it at the root, every
-// file names the new prefix where it named the old one as a path, and the generator
-// program's comment says where the browser application is now.
+// file names the new prefix where it named the old one as a path (inside impulse new
+// alone), and the generator program's comment says where the browser application is now.
 func (mv *consoleMove) rewrite(rel string, data []byte, isGo, isProgram bool) []byte {
 	served := isGo && !inTestFile(rel)
+	if served {
+		data = mv.mountBrowserApps(rel, data)
+	}
 	var b strings.Builder
 	n := 0
 	for line := range strings.Lines(string(data)) {
 		n++
-		if served && browserAppAtRootRE.MatchString(line) {
-			line = browserAppAtRootRE.ReplaceAllString(line, "${1}"+strconv.Quote(mv.mount)+")")
-			mv.mounted.add(rel, n)
-		}
-		if renamed, changed := renamePath(line, "/"+mv.oldPrefix, "/"+mv.prefix); changed {
+		renamed, changed := renamePath(line, "/"+mv.oldPrefix, "/"+mv.prefix)
+		switch {
+		case changed && mv.rename:
 			line = renamed
 			mv.renamed.add(rel, n)
+		case changed:
+			mv.named.add(rel, n)
 		}
 		b.WriteString(line)
 	}
 	out := b.String()
-	if served {
+	if served && strings.Contains(out, bundleAtRoot) {
+		mv.bundleWorded = true
 		out = strings.ReplaceAll(out, bundleAtRoot, "built bundle under "+mv.mount+":")
 	}
-	if isProgram {
+	if isProgram && programAtRootRE.MatchString(out) {
+		mv.programWorded = true
 		out = programAtRootRE.ReplaceAllString(out, "${1}"+mv.mount+".")
 	}
 
@@ -165,7 +215,7 @@ func partOfPath(c byte, before bool) bool {
 // with the count of them and their files to read (ToRead). Each line is named where it is
 // in the application now.
 func (mv *consoleMove) report(a *app.App, ch *Change) error {
-	if err := placeLines(a, mv.left, mv.mounted, mv.renamed); err != nil {
+	if err := placeLines(a, mv.left, mv.mounted, mv.renamed, mv.named); err != nil {
 		return err
 	}
 	for _, m := range mv.mounted.sorted() {
@@ -184,7 +234,7 @@ func (mv *consoleMove) report(a *app.App, ch *Change) error {
 		count += len(m.lines)
 	}
 	ch.didf("the console's API was under /%s and is under /%s, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: %s", mv.oldPrefix, mv.prefix, strings.Join(lines, "; "))
-	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%d line(s) that named /%s were rewritten as text to name /%s; read them (git diff --staged): %s", count, mv.oldPrefix, mv.prefix, strings.Join(files, "; ")))
+	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%d line(s) that named /%s were rewritten as text to name /%s; read them (git show): %s", count, mv.oldPrefix, mv.prefix, strings.Join(files, "; ")))
 
 	return nil
 }

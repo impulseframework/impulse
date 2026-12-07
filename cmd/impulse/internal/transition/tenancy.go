@@ -280,10 +280,12 @@ func (tn Tenancy) retellReadme(a *app.App, ch *Change) error {
 	if err != nil {
 		return err
 	}
+	opening := fmt.Sprintf("tenancy as data: the `%[1]s` record (`@tenant`) over the\n`%[2]s` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/%[3]s/{%[4]sID}/`.", tn.Record(), tn.Table, tn.Segment(), lowerFirst(tn.Record()))
 	if !untenantedOpeningRE.Match(src) {
+		ch.handf(readmeFile, opening, "its opening is not the skeleton's, so it was left as it is: where it still says the application has no tenancy, say what it holds now. The skeleton's words for it:")
+
 		return nil
 	}
-	opening := fmt.Sprintf("tenancy as data: the `%[1]s` record (`@tenant`) over the\n`%[2]s` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/%[3]s/{%[4]sID}/`.", tn.Record(), tn.Table, tn.Segment(), lowerFirst(tn.Record()))
 	edited := untenantedOpeningRE.ReplaceAllLiteral(src, []byte(opening))
 	if err := os.WriteFile(a.Abs(readmeFile), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
@@ -694,25 +696,9 @@ type earlyRoster struct {
 // it ahead of an auth.
 const earlyRosterVar = "tenants"
 
-// The names the roster's early construction reads: a variable, or a field of one, as a
-// configuration literal names it; the level's field a client expression reads on a
-// method's receiver; and a statement that declares or assigns the roster's variable.
-var (
-	localNameRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
-	receiverFieldRE = regexp.MustCompile(`\bc\.(\w+)`)
-	rosterVarRE     = regexp.MustCompile(`(?m)^\s*` + earlyRosterVar + `\b[^\n]*:?= `)
-)
-
-// literalValue is the value the first "field: value," line of a keyed literal gives the
-// field, as the file writes it; empty when the file has no such line.
-func literalValue(src []byte, field string) string {
-	m := regexp.MustCompile(`(?m)^\s+` + regexp.QuoteMeta(field) + `:\s+(.+),$`).FindSubmatch(src)
-	if m == nil {
-		return ""
-	}
-
-	return string(m[1])
-}
+// receiverFieldRE is the level's field a client expression of the command's own reads on a
+// method's receiver.
+var receiverFieldRE = regexp.MustCompile(`\bc\.(\w+)`)
 
 // buildRosterEarly builds the roster where the data level opens, ahead of the auth a
 // tenant is made through: that auth's identity client is constructed over the generated
@@ -738,8 +724,19 @@ func (tn Tenancy) buildRosterEarly(a *app.App, site *app.Site, rel, handlersPath
 	if field == nil {
 		return nil, nil
 	}
-	clientLocal, liveLocal := literalValue(src, field[1]), literalValue(src, liveField)
-	if !localNameRE.MatchString(clientLocal) || !localNameRE.MatchString(liveLocal) || rosterVarRE.Match(src) {
+	clientLocal, err := app.LiteralElementValue(rel, src, dataConstructor, dataConfigType, field[1])
+	if err != nil {
+		return nil, err
+	}
+	liveLocal, err := app.LiteralElementValue(rel, src, dataConstructor, dataConfigType, liveField)
+	if err != nil {
+		return nil, err
+	}
+	built, err := app.DeclaresLocal(rel, src, dataConstructor, earlyRosterVar)
+	if err != nil {
+		return nil, err
+	}
+	if !identOrSelector(clientLocal) || !identOrSelector(liveLocal) || built {
 		return nil, nil
 	}
 	construction := fmt.Sprintf("\t// The tenant roster is built ahead of the %[1]s auth: a tenant is made through that\n\t// auth, by the first sign-in of a person its staff invited, so the auth's identity\n\t// client is constructed over the generated maker, and the maker over the roster.\n\t// %[2]s starts it once the configuration is built.\n\t%[3]s := %[4]s(%[5]s, resource.WithTenantSignals(%[6]s))",
@@ -1058,7 +1055,10 @@ func (tn Tenancy) editPermissions(a *app.App, rel string, ch *Change) error {
 	default:
 		// The function's comment says what it does now, which is true once the
 		// declarations are handed to it too.
-		edited = tn.retellPermissions(withDeclarations)
+		var told bool
+		if edited, told = tn.retellPermissions(withDeclarations); !told {
+			ch.handf(rel, tn.tenantedPermissionsText(), "the comment over `UserPermissions` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, say what holds now. The skeleton's words for it:")
+		}
 		handed = "the roster's Domains and the declarations"
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
@@ -1095,12 +1095,24 @@ var (
 // carries, which says the application has no tenants, to what the function does once
 // it is handed the roster and the declarations: the reference's words where a tenant
 // can have a directory, and the words of an application whose tenants have none.
-func (tn Tenancy) retellPermissions(src []byte) []byte {
-	if tn.NoDirectories {
-		return untenantedPermissionsRE.ReplaceAll(src, []byte(tenantedOpenPermissions))
+// It reports whether the comment read as the skeleton rendered it.
+func (tn Tenancy) retellPermissions(src []byte) ([]byte, bool) {
+	if !untenantedPermissionsRE.Match(src) {
+		return src, false
 	}
 
-	return untenantedPermissionsRE.ReplaceAll(src, []byte(tenantedPermissions))
+	return untenantedPermissionsRE.ReplaceAll(src, []byte(tn.tenantedPermissionsText())), true
+}
+
+// tenantedPermissionsText is the end of the UserPermissions comment for the application:
+// the reference's words where a tenant can have a directory, the words of an application
+// whose tenants have none otherwise.
+func (tn Tenancy) tenantedPermissionsText() string {
+	if tn.NoDirectories {
+		return tenantedOpenPermissions
+	}
+
+	return tenantedPermissions
 }
 
 // rolesAccessor is the generated contract's accessor of the roles the tenant record's
@@ -1571,7 +1583,7 @@ func (tn Tenancy) meaning(a *app.App) string {
 		"Tenant-scoped resources. Decide which existing resources belong to a tenant: give each a `TenantId` column referencing the tenant table (`STRING(36)`, the tenant's id; a migration, with a data step assigning existing rows to a tenant; the foreign key carries no delete rule, since rows are deleted in code only and `no-delete-cascade` fails on `ON DELETE CASCADE`: the generated delete of a tenant takes the tenant's rows in code, each through its resource's own delete), type the field `impulse.UUID`, annotate the struct `@permissionScope(domain)` and the column `// @domain`, then run `go generate ./...`. A table that reaches its tenant through another row (`// @domain(via: ...)` on the column that names that row) is taken by the tenant's delete the same way, and its foreign key to that row carries no delete rule either. If none of the application's resources is tenant-scoped yet, add a first one so the option is observable from the first sign-in; the reference has one. `tenancy-wired` requires at least one.",
 		tn.harnessItem(a),
 		tn.testsItem(),
-		fmt.Sprintf("The browser app mirrors the API's shape, in the library's frame (`provideFrame`, `@impulseframework/resource-angular/auth-frame`, which provides the %[1]s the URL names as every library page's tenant), and this command wrote it where the files were as the skeleton rendered them; the did and skipped lines say which. The routes: the %[2]s segment (`%[3]s/:%[4]sID`, the generated `DomainRoutePath`) with the library's `tenantGuard` on it, the refusal page ahead of it (`refusedRoute(DomainRoutePath)`), the place outside every %[1]s (`outsideGuard`) routed before the segment so the record's own page (`%[3]s/<id>`) is reached, and `homeGuard` at the root, with the dashboard, every %[1]s-scoped page and `frameRoutes()` under the segment and the pages of the place outside every %[1]s beside it, All %[5]s among them (`tenantsRoute(apiDescriptor, resourceMeta, { auth })`, the library's page); routes edited since the skeleton rendered them were left, and take this shape by hand, as the tenanted skeleton's routes have it. The menu file: the %[6]s menu (All %[5]s, `tenantsPage(apiDescriptor, resourceMeta, { auth })`, the library's page, which lists each %[1]s with its directory, its people and since when, and Invite %[8]s…, `inviteTenantAction`, which opens the invitation from the menu; the list draws no Create button, since nobody creates a %[1]s directly: staff bring a %[1]s in by inviting one person, from the button above the list or from the menu, and the invitations still waiting are listed above the %[5]s)%[7]s, each showing in its place only; a %[1]s-scoped page the routes gain goes in a menu of its own or one of these, and the menu file's test names a page the routes carry and no menu places. The menu file's test (`app/app.menus.spec.ts`), where it holds the base skeleton's test of a page no menu places, has that test written again as the reference's, which takes the %[6]s menu away: the base's takes the System menu away, which now places the %[1]s's pages too. The test of the dialogs (`app/app.dialogs.spec.ts`), where it is as the skeleton rendered it, is written again as the tenanted skeleton's, which has no test of the dialog that invites a person: the base's expects that dialog to ask for no place, and it now asks for the %[1]s; one edited since is left, and a skipped line says what its test must expect. The configuration: the place outside every %[1]s is Configuration with a gear (`outside` in `provideFrame`), which the application may rename. The frame's place switcher shows itself once the session has %[5]s and opens the same page under the chosen one, and the tenant word on screen is the generator's, from the record. The dashboard is the application's: it shows the global digest in every place until it reads the %[1]s the page is open in (`TenantService`), as the tenanted skeleton's does, and it offers a person who holds no %[1]s the library's dialog (`openCreateTenantDialog(dialog, apiDescriptor)`), as the tenanted skeleton's card does, since a person who signs up creates their own. %[9]s", tn.oneLower(), tn.oneLower(), tn.Segment(), lowerFirst(tn.Record()), tn.manyLower(), tn.many(), menuPlaces, words.WithArticle(tn.oneLower()), formatSentence(a)),
+		fmt.Sprintf("The browser app mirrors the API's shape, in the library's frame (`provideFrame`, `@impulseframework/resource-angular/auth-frame`, which provides the %[1]s the URL names as every library page's tenant), and this command wrote it where the files were as the skeleton rendered them; the did lines and the edits it leaves to you say which. The routes: the %[2]s segment (`%[3]s/:%[4]sID`, the generated `DomainRoutePath`) with the library's `tenantGuard` on it, the refusal page ahead of it (`refusedRoute(DomainRoutePath)`), the place outside every %[1]s (`outsideGuard`) routed before the segment so the record's own page (`%[3]s/<id>`) is reached, and `homeGuard` at the root, with the dashboard, every %[1]s-scoped page and `frameRoutes()` under the segment and the pages of the place outside every %[1]s beside it, All %[5]s among them (`tenantsRoute(apiDescriptor, resourceMeta, { auth })`, the library's page); routes edited since the skeleton rendered them were left, and take this shape by hand, as the tenanted skeleton's routes have it. The menu file: the %[6]s menu (All %[5]s, `tenantsPage(apiDescriptor, resourceMeta, { auth })`, the library's page, which lists each %[1]s with its directory, its people and since when, and Invite %[8]s…, `inviteTenantAction`, which opens the invitation from the menu; the list draws no Create button, since nobody creates a %[1]s directly: staff bring a %[1]s in by inviting one person, from the button above the list or from the menu, and the invitations still waiting are listed above the %[5]s)%[7]s, each showing in its place only; a %[1]s-scoped page the routes gain goes in a menu of its own or one of these, and the menu file's test names a page the routes carry and no menu places. The menu file's test (`app/app.menus.spec.ts`), where it holds the base skeleton's test of a page no menu places, has that test written again as the reference's, which takes the %[6]s menu away: the base's takes the System menu away, which now places the %[1]s's pages too. The test of the dialogs (`app/app.dialogs.spec.ts`), where it is as the skeleton rendered it, is written again as the tenanted skeleton's, which has no test of the dialog that invites a person: the base's expects that dialog to ask for no place, and it now asks for the %[1]s; one edited since is left, and a skipped line says what its test must expect. The configuration: the place outside every %[1]s is Configuration with a gear (`outside` in `provideFrame`), which the application may rename. The frame's place switcher shows itself once the session has %[5]s and opens the same page under the chosen one, and the tenant word on screen is the generator's, from the record. The dashboard is the application's: it shows the global digest in every place until it reads the %[1]s the page is open in (`TenantService`), as the tenanted skeleton's does, and it offers a person who holds no %[1]s the library's dialog (`openCreateTenantDialog(dialog, apiDescriptor)`), as the tenanted skeleton's card does, since a person who signs up creates their own. %[9]s", tn.oneLower(), tn.oneLower(), tn.Segment(), lowerFirst(tn.Record()), tn.manyLower(), tn.many(), menuPlaces, words.WithArticle(tn.oneLower()), formatSentence(a)),
 		tn.declarationItem(),
 		tn.makingItem(rec),
 	}

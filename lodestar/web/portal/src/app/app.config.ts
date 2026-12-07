@@ -8,6 +8,7 @@ import { provideFrame } from '@impulseframework/resource-angular/auth-frame';
 import { provideTheme } from '@impulseframework/resource-angular/ui-theme';
 import { environment } from '@env';
 import { routes } from './app.routes';
+import { brandName } from './brand';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -49,7 +50,7 @@ export const appConfig: ApplicationConfig = {
     // person's own menu (Your account, Appearance and Sign out; the client signs in through
     // their company's directory, so the account page shows their account with nothing to change). The
     // portal has no menus of its own. The sector the URL names is the tenant the library's pages work in.
-    provideFrame({ name: 'Lodestar Client Portal', home: 'tracker', menus: [] }),
+    provideFrame({ name: brandName, home: 'tracker', menus: [] }),
     // The look the person chose, light, dark or as their device is set, applied before
     // the first page renders, remembered in the browser and kept with the person's
     // account, so it follows them to another device (the frame writes it there);

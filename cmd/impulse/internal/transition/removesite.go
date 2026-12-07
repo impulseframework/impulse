@@ -3,18 +3,19 @@ package transition
 import (
 	"context"
 	"fmt"
-	"go/format"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // RemoveSite removes a site from an application in the sites layout: its tree under
@@ -165,10 +166,12 @@ func (r RemoveSite) removeGenerator(a *app.App, g *app.Generator, ch *Change) er
 	}
 	ch.didf("deleted %s: the %s site's generator", genDir, r.Name)
 	needle := "./" + path.Base(genDir)
+	done := map[string]bool{}
 	for _, d := range a.GoGenerate {
-		if !directiveRuns(d.Command, needle) {
+		if done[d.File] || !slices.Contains(strings.Fields(d.Command), needle) {
 			continue
 		}
+		done[d.File] = true
 		data, mode, err := readFile(a, d.File)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -177,26 +180,23 @@ func (r RemoveSite) removeGenerator(a *app.App, g *app.Generator, ch *Change) er
 
 			return err
 		}
-		var out strings.Builder
-		for line := range strings.Lines(string(data)) {
-			if strings.HasPrefix(strings.TrimSpace(line), "//go:generate") && directiveRuns(line, needle) {
-				continue
-			}
-			out.WriteString(line)
+		directives, err := goGenerateLines(d.File, data)
+		if err != nil {
+			return err
 		}
-		if err := os.WriteFile(a.Abs(d.File), []byte(out.String()), mode); err != nil {
+		out := data
+		for i := len(directives) - 1; i >= 0; i-- {
+			if slices.Contains(directives[i].words, needle) {
+				out = slices.Concat(out[:directives[i].start], out[directives[i].end:])
+			}
+		}
+		if err := os.WriteFile(a.Abs(d.File), out, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		ch.didf("%s: no longer runs %s", d.File, needle)
 	}
 
 	return nil
-}
-
-// directiveRuns reports whether a directive's command line runs the generator directory,
-// as a whole word.
-func directiveRuns(command, dir string) bool {
-	return regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(dir) + `(\s|$)`).MatchString(command)
 }
 
 // removeSharedTarget takes the site's TypeScript target out of a shared generator.
@@ -232,7 +232,7 @@ func (r RemoveSite) removeSharedTarget(a *app.App, shared *app.Generator, siteDi
 // leaveUnion takes the site's router collection out of the union: its aliased import and
 // its element of the access.UnionCollection call.
 func (r RemoveSite) leaveUnion(a *app.App, modulePath, siteDir string, ch *Change) error {
-	rel, data, mode, err := findFileCalling(a, unionNeedle)
+	rel, data, mode, union, err := findUnionFile(a)
 	if err != nil {
 		return err
 	}
@@ -241,24 +241,25 @@ func (r RemoveSite) leaveUnion(a *app.App, modulePath, siteDir string, ch *Chang
 
 		return nil
 	}
-	text := string(data)
-	importRE := regexp.MustCompile(`(?m)^\t(\w+) ` + regexp.QuoteMeta(fmt.Sprintf("%q", modulePath+"/"+path.Join(siteDir, "pkg/router"))) + `\n`)
-	m := importRE.FindStringSubmatch(text)
-	if m == nil {
+	alias, err := app.ImportName(rel, data, modulePath+"/"+path.Join(siteDir, "pkg/router"))
+	if err != nil {
+		return err
+	}
+	if alias == "" {
 		ch.skipf("%s: does not import %s/%s/pkg/router under an alias, so the %s site's collection was not taken out of the union; remove it by hand", rel, modulePath, siteDir, r.Name)
 
 		return nil
 	}
-	alias := m[1]
-	text = importRE.ReplaceAllString(text, "")
 	element := alias + ".Collection()"
-	text, ok := removeUnionElement(text, element)
+	cut, ok := union.withoutArgument(data, alias)
 	if !ok {
 		ch.skipf("%s: the access.UnionCollection call has no %s element in the shape the tool edits; remove the %s site's collection by hand", rel, element, r.Name)
+
+		return nil
 	}
-	formatted, err := format.Source([]byte(text))
+	formatted, err := finishSource(rel, data, cut)
 	if err != nil {
-		return errors.Wrap(err, "format.Source()")
+		return err
 	}
 	if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
@@ -307,30 +308,48 @@ func (r RemoveSite) removeProcesses(a *app.App, siteDir string, ch *Change) {
 
 		return
 	}
-	mention := regexp.MustCompile(`(\./|\bcd )` + regexp.QuoteMeta(siteDir) + `([^A-Za-z0-9_-]|$)`)
-	var out strings.Builder
+	procfile := lines.ReadProcfile(string(data))
+	entries := procfile.Entries()
 	var removed []string
-	for line := range strings.Lines(string(data)) {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") && mention.MatchString(trimmed) {
-			name, _, _ := strings.Cut(trimmed, ":")
-			removed = append(removed, strings.TrimSpace(name))
-
-			continue
+	for _, entry := range entries {
+		if runsSite(entry.Command, siteDir) {
+			removed = append(removed, entry.Name)
 		}
-		out.WriteString(line)
+	}
+	// Taken out from the last, so the lines before keep their places.
+	for i := len(entries) - 1; i >= 0; i-- {
+		if runsSite(entries[i].Command, siteDir) {
+			procfile.Remove(entries[i].Index)
+		}
 	}
 	if len(removed) == 0 {
 		ch.skipf("Procfile: no process runs %s; remove the %s site's processes if they exist under another shape, and the comments that describe them", siteDir, r.Name)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(out.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
 	}
 	ch.didf("Procfile: removed the %s process(es); the comments that describe them are still there", strings.Join(removed, " and "))
+}
+
+// runsSite reports whether a process's command runs the site in the directory: one of its
+// words is ./<directory> or a path under it, or the word after a cd is the directory or a
+// path under it.
+func runsSite(command, siteDir string) bool {
+	words := lines.CommandWords(command)
+	for i, word := range words {
+		if word == "./"+siteDir || strings.HasPrefix(word, "./"+siteDir+"/") {
+			return true
+		}
+		if i > 0 && words[i-1] == "cd" && (word == siteDir || strings.HasPrefix(word, siteDir+"/")) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // noteImports records the Go files, tests included, that still import the site's

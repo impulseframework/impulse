@@ -15,12 +15,14 @@ import (
 )
 
 // fakeGit answers git commands from a table keyed by the command line; a `git show`
-// answers from files, so the index is a directory of the test's making.
+// answers from files, so the index and a commit are directories of the test's making.
 type fakeGit struct {
 	t       *testing.T
 	answers map[string]string
 	// index holds the files `git show :<path>` returns.
 	index map[string]string
+	// commits holds, by commit, the files `git show <commit>:<path>` returns.
+	commits map[string]map[string]string
 }
 
 func (f fakeGit) Run(_ context.Context, _ string, _ []string, name string, args ...string) ([]byte, error) {
@@ -29,6 +31,15 @@ func (f fakeGit) Run(_ context.Context, _ string, _ []string, name string, args 
 		content, ok := f.index[rel]
 		if !ok {
 			return nil, errors.New("fatal: path does not exist in the index")
+		}
+
+		return []byte(content), nil
+	}
+	if spec, ok := strings.CutPrefix(line, "git show "); ok {
+		commit, rel, _ := strings.Cut(spec, ":")
+		content, ok := f.commits[commit][rel]
+		if !ok {
+			return nil, errors.New("fatal: path does not exist in the commit")
 		}
 
 		return []byte(content), nil
@@ -71,13 +82,19 @@ func TestVerify(t *testing.T) {
 	}
 	index := map[string]string{flatProgram: string(program), "web/console/eslint.config.js": string(eslint)}
 	same := map[string]string{"git rev-parse HEAD": "abc123def4567890\n", "git diff --cached --name-only": ""}
+	// The commit the handoff started from holds the files; the index the agent's work
+	// left holds none of them, so a comparison with it would find every one added.
+	commits := map[string]map[string]string{"abc123def4567890": index}
+	committed := &Baseline{Head: "abc123def4567890", Committed: true}
 
 	tests := []struct {
 		name    string
 		edit    func(t *testing.T, a *app.App)
 		answers map[string]string
-		base    *Baseline
-		want    check.Result
+		// fromCommit has the index empty and the files at the baseline's commit.
+		fromCommit bool
+		base       *Baseline
+		want       check.Result
 	}{
 		{
 			name: "nothing moved, no baseline",
@@ -127,6 +144,28 @@ func TestVerify(t *testing.T) {
 				"the staged paths changed: the agent staged its work, so the index no longer holds the tree at the handoff",
 			}},
 		},
+		{
+			name:       "the handoff started from a commit, and the agent committed and staged: no finding",
+			answers:    map[string]string{"git rev-parse HEAD": "fedcba9876543210\n", "git diff --cached --name-only": "pkg/resources/beacons.go\n"},
+			fromCommit: true,
+			base:       committed,
+			want:       check.Result{Name: "guardrails", Status: check.Pass, Summary: "1 generator program(s) and 1 lint configuration(s) unchanged against the commit the handoff started from"},
+		},
+		{
+			name: "the handoff started from a commit, and an option was removed from the program since",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				edited := strings.Replace(string(program), "\t\tgeneration.WithRPC(\"pkg/rpc\"),\n", "", 1)
+				if err := os.WriteFile(a.Abs(flatProgram), []byte(edited), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			fromCommit: true,
+			base:       committed,
+			want: check.Result{Name: "guardrails", Status: check.Fail, Summary: "1 guardrail(s) moved during the handoff", Details: []string{
+				flatProgram + `: removed WithRPC("pkg/rpc")`,
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,7 +175,11 @@ func TestVerify(t *testing.T) {
 			if tt.edit != nil {
 				tt.edit(t, a)
 			}
-			repo := Repo{Root: a.Root, Exec: fakeGit{t: t, answers: tt.answers, index: index}}
+			git := fakeGit{t: t, answers: tt.answers, index: index}
+			if tt.fromCommit {
+				git.index, git.commits = nil, commits
+			}
+			repo := Repo{Root: a.Root, Exec: git}
 			got, err := Verify(t.Context(), a, repo, tt.base)
 			if err != nil {
 				t.Fatalf("Verify() error = %v", err)

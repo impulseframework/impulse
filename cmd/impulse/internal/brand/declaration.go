@@ -4,12 +4,15 @@
 // layout, where it is the web root) beside its logo: a name, the logo, a primary color
 // and, optionally, a background color. From the declaration impulse brand writes the
 // favicon and the app icons, the manifest's names and colors, the page's title and
-// theme-color, the name the frame draws, the theme's first palette, and, for the server,
-// the name the mail an auth sends says and the name and logo of the maintenance page. One
+// theme-color, the name the frame draws and the theme's first palette, into two files of
+// its own the application reads (app/brand.ts and _brand.scss), and, for the server, the
+// name the mail an auth sends says and the name and logo of the maintenance page. One
 // brand per browser application: a console and a portal of one application carry their
 // own, whether they share a workspace or have one each.
 //
-// The files are the application's after the first write: the command runs when asked,
+// The files are the application's after the first write, but the two generated files:
+// brand.ts is written again on every run, and _brand.scss on every run once a palette is
+// generated (the application's own stands until then). The command runs when asked,
 // never as part of a rendering, and writes only what the declaration changed, so an icon
 // tuned by hand stays until the logo it was cut from changes.
 package brand

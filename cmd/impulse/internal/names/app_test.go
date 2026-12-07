@@ -101,6 +101,8 @@ func TestRenameApp(t *testing.T) {
 		{name: "the component's title field", rel: "web/console/src/app/app.component.ts", text: "  title = 'Solo';\n", want: "  title = 'Beacon';\n"},
 		{name: "the name the frame draws", rel: "web/console/src/app/app.config.ts", text: "    provideFrame({ name: 'Solo', home: 'dashboard', menus: appMenus }),\n", want: "    provideFrame({ name: 'Beacon', home: 'dashboard', menus: appMenus }),\n"},
 		{name: "the portal's frame keeps its suffix", rel: "web/portal/src/app/app.config.ts", text: "      name: 'Solo Portal',\n", want: "      name: 'Beacon Portal',\n"},
+		{name: "the name the brand file holds", rel: "web/console/src/app/brand.ts", text: "export const brandName = 'Solo';\n", want: "export const brandName = 'Beacon';\n"},
+		{name: "the portal's brand file keeps its suffix", rel: "web/portal/src/app/brand.ts", text: "export const brandName = 'Solo Portal';\n", want: "export const brandName = 'Beacon Portal';\n"},
 		{name: "the portal's login heading keeps its suffix", rel: "apps/portal/web/src/app/components/login/login.component.html", text: "<mat-card-title>Solo Portal</mat-card-title>", want: "<mat-card-title>Beacon Portal</mat-card-title>"},
 		{name: "the login card's heading", rel: "web/console/src/app/components/login/login.component.html", text: "      <mat-card-title>Solo</mat-card-title>\n", want: "      <mat-card-title>Beacon</mat-card-title>\n"},
 		{name: "a word that only starts with the name is not the title", rel: "web/console/src/index.html", text: "<title>Solomon</title> 'Solo'", want: "<title>Solomon</title> 'Beacon'"},

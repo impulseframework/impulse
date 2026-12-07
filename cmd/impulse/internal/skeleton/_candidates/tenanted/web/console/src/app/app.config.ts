@@ -10,6 +10,7 @@ import { firestoreChangeFeed } from '@impulseframework/resource-firestore';
 import { environment } from '@env';
 import { appMenus } from './app.menus';
 import { routes } from './app.routes';
+import { brandName, brandPalette } from './brand';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -41,21 +42,18 @@ export const appConfig: ApplicationConfig = {
     // pages work in (the frame provides RESOURCE_DOMAIN from it): a tenant's people ask that
     // tenant's digest and bind their requests to it.
     provideFrame({
-      name: 'Tenanted',
+      name: brandName,
       home: 'dashboard',
       outside: { label: 'Configuration', icon: 'settings' },
       menus: appMenus,
     }),
     // The look the person chose, light, dark or as their device is set, and one of the
-    // palettes named here, the ids of theme.scss's palette map in the same order, applied
-    // before the first page renders, remembered in the browser and kept with the person's
-    // account, so it follows them to another device (the frame writes it there);
-    // Appearance in the person's menu is where they choose.
+    // palettes named here, the first read from ./brand, the ids of theme.scss's palette map
+    // in the same order, applied before the first page renders, remembered in the browser
+    // and kept with the person's account, so it follows them to another device (the frame
+    // writes it there); Appearance in the person's menu is where they choose.
     provideTheme({
-      palettes: [
-        { id: 'blue', label: 'Blue' },
-        { id: 'workspace', label: 'Workspace' },
-      ],
+      palettes: [brandPalette, { id: 'workspace', label: 'Workspace' }],
     }),
   ],
 };

@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // directoryRoles is a new application whose first auth, staff, signs in through a Google
@@ -135,7 +136,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		if got := read(t, a, migrateCommandFile); got != command {
 			t.Errorf("%s changed, and it is the library's command over pkg/deploy's declaration:\n%s", migrateCommandFile, cmp.Diff(command, got))
 		}
-		if template := read(t, a, baseEnvTemplate); !strings.HasSuffix(template, "\n"+partnersEnvBlock) || len(administratorEnvRE("APP_PARTNERS_ADMINISTRATOR").FindAllString(template, -1)) != 1 {
+		if template := read(t, a, baseEnvTemplate); !strings.HasSuffix(template, "\n"+partnersEnvBlock) || len(administratorEnvRuns(lines.ReadEnv(template), "APP_PARTNERS_ADMINISTRATOR")) != 1 {
 			t.Errorf("%s does not end in the variable's block, as the base writes one:\n%s", baseEnvTemplate, template)
 		}
 		for _, did := range []string{partnersSettingDid, partnersDeployDid, partnersEnvDid, partnersTestHeld} {

@@ -1249,10 +1249,13 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	const (
 		renderedConfig = portalConfig + ": its HttpClient names the members auth's XSRF cookie (members-xsrf) in place of the staff auth's; the rest of the file is as it was"
 		ownTreeDid     = portalProgram + `: generation.GenerateIdentity("apps/portal/pkg/identity") added: the program generated no management, and the members auth is the only auth it declares, so the management of the auth's people is generated into apps/portal/pkg/identity and the auth's package builds its identity client from it`
-		noPages        = portalRoutes + ": asks the library for no pages of the staff auth's management, so nothing was rewritten and the members auth's people have no page; spread identityRoutes(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' }) among the routes behind the login guard, as the base skeleton's routes do: the library builds the accounts, the invitations, the sessions and the failed sign-ins from the API description"
-		noMenuPages    = portalMenus + ": asks the library for no pages of the staff auth's management, so nothing was rewritten and the members auth's people have no page; spread identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' }) among a menu's entries, as the base skeleton's menu file does: the library builds the accounts, the invitations, the sessions and the failed sign-ins from the API description"
 		staffPages     = "      ...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }),\n"
+		// noLongerServed is why a call for the staff auth's pages goes from the portal once
+		// its program generates no management of the members auth.
+		noLongerServed = "take it out, since the outlet's program generates no management of the members auth and its API description names no such page"
 	)
+	noPages := Handed{File: portalRoutes, What: "asks the library for no pages of the staff auth's management, so nothing was rewritten and the members auth's people have no page; spread identityRoutes(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' }) among the routes behind the login guard, as the base skeleton's routes do: the library builds the accounts, the invitations, the sessions and the failed sign-ins from the API description"}
+	noMenuPages := Handed{File: portalMenus, What: "asks the library for no pages of the staff auth's management, so nothing was rewritten and the members auth's people have no page; spread identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Members', scope: 'global' }) among a menu's entries, as the base skeleton's menu file does: the library builds the accounts, the invitations, the sessions and the failed sign-ins from the API description"}
 	// A provider of the site's own in its application configuration, and a page of the
 	// site's own among its routes: the files are no longer the skeleton's.
 	provider := func(text string) string {
@@ -1277,6 +1280,23 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	keptSpec := func(string) string {
 		return menusSpec
 	}
+	// The skeleton's routes with the spread of the staff's pages sharing its line with a
+	// route of the application's own, which the drop does not take apart.
+	sharedLine := strings.Replace(skeletonWeb(t, appRoutesFile), staffPages, strings.TrimSuffix(staffPages, "\n")+" { path: 'orders', redirectTo: 'dashboard' },\n", 1)
+	sharedPages := func(string) string {
+		return sharedLine
+	}
+	// The skeleton's menu spec with the test of a page no menu places named in double
+	// quotes, which the drop does not find.
+	quotedSpec := strings.Replace(menusSpec, unplacedTestOpening, "  it(\""+unplacedTestName+"\", () => {\n", 1)
+	quotedTest := func(string) string {
+		return quotedSpec
+	}
+	for name, changed := range map[string][2]string{"the routes": {sharedLine, skeletonWeb(t, appRoutesFile)}, "the spec": {quotedSpec, menusSpec}} {
+		if changed[0] == changed[1] {
+			t.Fatalf("the skeleton's %s no longer reads as this test changes it", name)
+		}
+	}
 
 	tests := []struct {
 		name        string
@@ -1284,17 +1304,18 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 		edits       map[string]func(text string) string
 		wantDid     []string
 		wantSkipped []string
+		wantHanded  []Handed
 		// wantText and neverText are the substrings each file carries and lacks after
 		// the change.
 		wantText  map[string][]string
 		neverText map[string][]string
 	}{
 		{
-			name:        "the portal, a copy of the console that serves no management, takes a tree of its own and the auth's cookie",
-			auth:        members,
-			edits:       map[string]func(string) string{portalSpec: keptSpec},
-			wantDid:     []string{ownTreeDid, renderedConfig},
-			wantSkipped: []string{noPages, noMenuPages},
+			name:       "the portal, a copy of the console that serves no management, takes a tree of its own and the auth's cookie",
+			auth:       members,
+			edits:      map[string]func(string) string{portalSpec: keptSpec},
+			wantDid:    []string{ownTreeDid, renderedConfig},
+			wantHanded: []Handed{noPages, noMenuPages},
 			wantText: map[string][]string{
 				portalProgram:                 {"\t\tgeneration.GenerateHandlers(\"apps/portal/app\"),\n\t\t// The management of the members auth's people is generated into apps/portal/pkg/identity, a tree this\n", "\t\tgeneration.GenerateIdentity(\"apps/portal/pkg/identity\"),\n"},
 				portalConfig:                  {"withXsrfConfiguration({ cookieName: 'members-xsrf' })", "the members auth's (pkg/auth/members, XSRFCookie)"},
@@ -1321,10 +1342,28 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 			neverText: map[string][]string{portalConfig: {"staff"}},
 		},
 		{
-			name:        "an application configuration naming no cookie of the auth is left to the agent",
-			auth:        members,
-			edits:       map[string]func(string) string{portalConfig: func(string) string { return "export const appConfig = { providers: [] };\n" }},
-			wantSkipped: []string{portalConfig + ": names no XSRF cookie of the staff auth, so nothing was rewritten; name the members auth's (members-xsrf) in withXsrfConfiguration, since the browser echoes that cookie in X-XSRF-TOKEN and the server verifies the echo"},
+			name:       "an application configuration naming no cookie of the auth is left to the agent",
+			auth:       members,
+			edits:      map[string]func(string) string{portalConfig: func(string) string { return "export const appConfig = { providers: [] };\n" }},
+			wantHanded: []Handed{{File: portalConfig, What: "names no XSRF cookie of the staff auth, so nothing was rewritten; name the members auth's (members-xsrf) in withXsrfConfiguration, since the browser echoes that cookie in X-XSRF-TOKEN and the server verifies the echo"}},
+		},
+		{
+			name:  "a call for the pages of the auth it no longer serves that shares its line is left, and handed",
+			auth:  members,
+			edits: map[string]func(string) string{portalProgram: secondOutlet, portalRoutes: sharedPages, portalMenus: keptMenus, portalSpec: keptSpec},
+			wantDid: []string{
+				portalMenus + ": without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the members auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+			},
+			wantHanded: []Handed{{File: portalRoutes, What: "still calls identityRoutes where the tool does not rewrite it (a call that shares its line with other code); " + noLongerServed}},
+			wantText:   map[string][]string{portalRoutes: {sharedLine}},
+		},
+		{
+			name:       "a test of a page no menu places laid out otherwise is left, and its taking out handed",
+			auth:       members,
+			edits:      map[string]func(string) string{portalProgram: secondOutlet, portalRoutes: keptPages, portalMenus: keptMenus, portalSpec: quotedTest},
+			wantHanded: []Handed{{File: portalSpec, What: "its test named 'names a page the routes carry and no menu places' is not laid out as the skeleton writes it, so it was left: take it out, since the routes carry no such page now."}},
+			wantText:   map[string][]string{portalSpec: {quotedSpec}},
+			neverText:  map[string][]string{portalRoutes: {"identityRoutes"}, portalMenus: {"identityMenuPages"}},
 		},
 		{
 			name:  "a program that declares another auth gains no tree, and the pages of the auth it no longer serves are taken out",
@@ -1398,6 +1437,16 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 			for _, want := range tt.wantSkipped {
 				if !slices.Contains(ch.Skipped, want) {
 					t.Errorf("Skipped lacks %q; got:\n%s", want, strings.Join(ch.Skipped, "\n"))
+				}
+			}
+			for _, want := range tt.wantHanded {
+				if !slices.Contains(ch.Handed, want) {
+					t.Errorf("Handed lacks %+v; got:\n%+v", want, ch.Handed)
+				}
+				for _, line := range ch.Skipped {
+					if strings.HasPrefix(line, want.File+":") {
+						t.Errorf("Skipped speaks of %s beside the handed edit: %q", want.File, line)
+					}
 				}
 			}
 			for rel, wants := range tt.wantText {
@@ -1621,14 +1670,14 @@ func Test_servesTenantRecord(t *testing.T) {
 	}
 }
 
-// TestWithoutRegistrations pins what a copy of the settings function of an auth that signs
-// in through a directory leaves behind: the login page the directory sends a person back
-// to and the registration's settings, elements of the function's Settings literal as the
+// TestAuthCopyWithoutRegistrations pins what a copy of the settings method of an auth that
+// signs in through a directory leaves behind: the login page the directory sends a person
+// back to and the registration's settings, elements of the method's Settings literal as the
 // outlets skeleton's data level writes them for its members auth. The Settings of an auth
-// with no directory method have neither field, so a copy that kept them would not
-// compile. Everything else of the copy stands, the page a mailed link opens among it, and
-// so does a literal of another auth's.
-func TestWithoutRegistrations(t *testing.T) {
+// with no directory method have neither field, so a copy that kept them would not compile.
+// Everything else of the copy stands, the page a mailed link opens among it, and the doc
+// comment names the partners auth where it named the members auth.
+func TestAuthCopyWithoutRegistrations(t *testing.T) {
 	t.Parallel()
 
 	sub, err := skeleton.FS("outlets")
@@ -1639,30 +1688,51 @@ func TestWithoutRegistrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	level := string(data)
+	method := methodText(t, string(data), "membersSettings")
 	const (
 		page         = "\t\tLoginURL:       \"/portal/login\",\n"
 		registration = "\t\tDirectory: members.DirectorySettings{\n\t\t\tTenantID:            env.MembersDirectoryTenantID,\n\t\t\tAdministeredTenants: env.MembersDirectoryAdministeredTenants,\n\t\t\tClientID:            env.MembersDirectoryClientID,\n\t\t\tClientSecret:        env.MembersDirectoryClientSecret,\n\t\t\tRedirectURL:         env.MembersDirectoryRedirectURL,\n\t\t},\n"
 		before       = "\t\tMailLoginURL:   env.PublicURL + \"/portal/login\",\n"
 		after        = "\t\tTenantDeclarations: app.NewTenantDeclarationReader(),\n"
 	)
-	if carried := before + page + registration + after; !strings.Contains(level, carried) {
-		t.Fatalf("the outlets skeleton's data level no longer carries the members auth's registration as %q, which withoutRegistrations reads", carried)
+	if carried := before + page + registration + after; !strings.Contains(method, carried) {
+		t.Fatalf("the outlets skeleton's membersSettings no longer carries the registration as %q, which the copy cuts", carried)
 	}
 
-	got := withoutRegistrations(level, "members")
-	if !strings.Contains(got, before+after) {
-		t.Errorf("withoutRegistrations() does not leave %q:\n%s", before+after, got)
+	got := (&authCopy{from: "members", pkg: "members", to: "partners", makes: true}).method(method)
+	at := strings.Index(method, "func ")
+	if at < 0 {
+		t.Fatal("membersSettings has no declaration")
 	}
-	if want := strings.Replace(level, page+registration, "", 1); got != want {
-		t.Errorf("withoutRegistrations() took out more or less than the page and the registration (-want +got):\n%s", cmp.Diff(want, got))
+	doc := method[:at]
+	want := names.Rename(doc, "members", "partners") + strings.Replace(strings.ReplaceAll(strings.Replace(method[len(doc):], page+registration, "", 1), "members.", "partners."), "membersSettings", "partnersSettings", 1)
+	if got != want {
+		t.Errorf("method() took out more or less than the page and the registration (-want +got):\n%s", cmp.Diff(want, got))
 	}
+}
 
-	// Under another auth's name the registration is not the copy's own to lose: the page
-	// alone goes.
-	if got, want := withoutRegistrations(level, "staff"), strings.Replace(level, page, "", 1); got != want {
-		t.Errorf("withoutRegistrations() under another auth's name (-want +got):\n%s", cmp.Diff(want, got))
+// methodText is a method's text in a Go file, its doc comment included.
+func methodText(t *testing.T, src, name string) string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "data.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, d := range file.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == name {
+			start := fd.Pos()
+			if fd.Doc != nil {
+				start = fd.Doc.Pos()
+			}
+
+			return src[fset.Position(start).Offset:fset.Position(fd.End()).Offset]
+		}
+	}
+	t.Fatalf("no method %s", name)
+
+	return ""
 }
 
 // TestAuthApply_settingsBesideADirectoryAuth holds the settings function impulse add auth
@@ -1718,13 +1788,14 @@ func TestAuthApply_settingsBesideADirectoryAuth(t *testing.T) {
 	}
 }
 
-// TestWithoutMaker pins what a copy of the wiring of the auth a tenant is made through
-// leaves behind for an auth that makes none: the settings function's parameter and the
-// paragraph of its comment that names it, the element of its Settings literal, and the
-// construction's argument, as the tenanted skeleton's data level writes them. The Settings
-// of an auth a tenant is not made through have no TenantMaker field, so a copy that kept
-// any of them would not compile. Everything else of the copy stands.
-func TestWithoutMaker(t *testing.T) {
+// TestAuthCopyWithoutMaker pins what a copy of the wiring of the auth a tenant is made
+// through leaves behind for an auth that makes none: the settings method's parameter, the
+// element of its Settings literal, and the construction's argument, as the tenanted
+// skeleton's data level writes them, and the paragraph of the method's doc comment that
+// names it, with the comment lines after it; the comment names the partners auth. The Settings of an auth a
+// tenant is not made through have no TenantMaker field, so a copy that kept any of them
+// would not compile. Everything else of the copy stands.
+func TestAuthCopyWithoutMaker(t *testing.T) {
 	t.Parallel()
 
 	sub, err := skeleton.FS("tenanted")
@@ -1736,39 +1807,48 @@ func TestWithoutMaker(t *testing.T) {
 		t.Fatal(err)
 	}
 	level := string(data)
+	method := methodText(t, level, "staffSettings")
 	for _, carried := range []string{
 		"//\n// tenants is what makes a tenant from an accepted invitation",
 		"sender mail.Sender, tenants identity.TenantMaker) *staff.Settings {",
 		"\t\tTenantMaker:        tenants,\n",
-		"sender, app.NewTenantMaker(tenants, liveService)))\n",
 	} {
-		if !strings.Contains(level, carried) {
-			t.Fatalf("the tenanted skeleton's data level no longer carries the maker as %q, which withoutMaker reads", carried)
+		if !strings.Contains(method, carried) {
+			t.Fatalf("the tenanted skeleton's staffSettings no longer carries the maker as %q, which the copy cuts", carried)
 		}
 	}
-
-	got := withoutMaker(level)
-	for _, left := range []string{"TenantMaker", "NewTenantMaker", "tenants is what makes a tenant"} {
-		if strings.Contains(got, left) {
-			t.Errorf("withoutMaker() left %q behind:\n%s", left, got)
+	copied := &authCopy{from: "staff", pkg: "staff", to: "partners"}
+	got := copied.method(method)
+	at, from := strings.Index(got, "func "), strings.Index(method, "func ")
+	if at < 0 || from < 0 {
+		t.Fatalf("method() = %q, want a method", got)
+	}
+	for _, left := range []string{"TenantMaker", "identity."} {
+		if strings.Contains(got[at:], left) {
+			t.Errorf("method() left %q behind:\n%s", left, got)
 		}
 	}
-	for _, kept := range []string{
-		"// so the constructor stays one call per auth.\nfunc (env *dataConfig) staffSettings(collection access.PermissionCollection, signals staff.Signals, cookieKey string, sender mail.Sender) *staff.Settings {\n",
-		"\t\tTenantDeclarations: app.NewTenantDeclarationReader(),\n\t\tTenantDirectories:  app.NewTenantDirectoryReader(),\n\t\tSessionTimeout:     env.SessionTimeout,\n",
-		"\tstaffAuth, err := staff.New(ctx, db.SpannerClient, env.staffSettings(router.Collection(), liveService, cookieKey, sender))\n",
-		"\ttenants := app.NewTenantRoster(db.ResourceClient, resource.WithTenantSignals(liveService))\n",
-	} {
-		if !strings.Contains(got, kept) {
-			t.Errorf("withoutMaker() result lacks %q:\n%s", kept, got)
+	for _, left := range []string{"tenants is what makes a tenant", "staffSettings", "staff auth"} {
+		if strings.Contains(got[:at], left) {
+			t.Errorf("method()'s doc comment left %q behind:\n%s", left, got[:at])
 		}
 	}
-
-	// A construction carrying its Settings literal inline, as an application composed
-	// before the settings function has it.
-	inline := "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader(), TenantMaker: app.NewTenantMaker(tenants, liveService)})\n"
-	if got, want := withoutMaker(inline), "\tpartnersAuth, err := partners.New(ctx, spannerClient, &partners.Settings{CookieKey: cookieKey, TenantDeclarations: app.NewTenantDeclarationReader()})\n"; got != want {
-		t.Errorf("withoutMaker() of an inline literal = %q, want %q", got, want)
+	paragraph := strings.Index(method, "//\n// tenants is what makes a tenant")
+	if paragraph < 0 {
+		t.Fatal("the tenanted skeleton's staffSettings comment no longer holds the maker's paragraph")
+	}
+	if want := names.Rename(method[:paragraph], "staff", "partners"); !strings.HasPrefix(got, want) {
+		t.Errorf("method()'s doc comment is not the staff auth's renamed up to the maker's paragraph, %q:\n%s", want, got)
+	}
+	if want := "func (env *dataConfig) partnersSettings(collection access.PermissionCollection, signals partners.Signals, cookieKey string, sender mail.Sender) *partners.Settings {\n"; !strings.Contains(got, want) {
+		t.Errorf("method() lacks %q:\n%s", want, got)
+	}
+	construction, receiver, ok := copied.construction("data.go", data)
+	if !ok || receiver != "env" {
+		t.Fatalf("construction() = %v, %q, want the staff auth's construction, its settings called on env", ok, receiver)
+	}
+	if want := "partnersAuth, err := partners.New(ctx, db.SpannerClient, env.partnersSettings(router.Collection(), liveService, cookieKey, sender))\nif err != nil {\n\treturn nil, errors.Wrap(err, \"partners.New()\")\n}"; construction != want {
+		t.Errorf("construction() = %q, want %q", construction, want)
 	}
 }
 

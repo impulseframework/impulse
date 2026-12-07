@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -29,7 +30,7 @@ func newAdd() *cobra.Command {
 		Use:   "add",
 		Short: "Add an option to the application: files and generator edits, then a handoff for the wiring",
 		Long: `add makes the deterministic half of an option (files laid in, the generator program and
-the seams edited at the source level, go generate run), stages it, and runs impulse check. The checks that fail are
+the seams edited at the source level, go generate run), runs impulse check, and commits its own change. The checks that fail are
 exactly the obligations of the option just enabled, and add hands them to an agent the
 way impulse handoff does: a brief at ` + handoff.File + ` with what changed, what the
 option means, the failing checks verbatim, and a rendered reference application; --agent
@@ -174,8 +175,9 @@ handlers, router, resources (empty to start), authorization suite, and browser w
 under apps/<name>/, copied from the first site with the imports renamed; its generator
 program and directive; its serve and browser processes on the next ports, the serve
 process with the site's own address (APP_PUBLIC_URL, the development server of its browser
-application), so that the links the site mails in development open that site; its
-TypeScript target in the shared generator; and its router collection in the union the
+application), so that the links the site mails in development open that site (a copy that
+would run the first site's program, or wait on no port, is not written, and the brief hands
+the agent the processes to add); its TypeScript target in the shared generator; and its router collection in the union the
 roles are reconciled against. The name is one word of lowercase letters and digits
 starting with a letter, at most 25 characters, since it is the second segment of every
 per-site resource name bedrock renders and of the site's default hostname label
@@ -303,8 +305,9 @@ angular.json, the package scripts, and the Procfile. A console that was alone at
 to /console with its API at /console/api, since no browser application is mounted at /
 beside another (an installed application's scope is every URL under its start), and the
 regenerated router answers the root alone with a redirect there; the App's served browser
-app, the login pages the console's auth names, and the application's own Go and prose that
-named /api follow, and the brief lists each line. A machine outlet (--tokens <name>) is a
+app and the login pages the console's auth names follow, and the brief hands the agent the
+console's old API path in its project's proxy and environments and in the application's own
+Go and prose, each line that names /api. A machine outlet (--tokens <name>) is a
 surface with no browser whose requests carry the bearer tokens the named auth issues to
 its people and their programs: the generator program gains WithRouterOutlet with
 Tokens(<pkg/auth/name>), the generated router composes the token check in front of the
@@ -809,20 +812,25 @@ func meaningOf(t transition, a *app.App) string {
 }
 
 // runTransitions applies the transitions in order, each on the tree the one before it
-// left, then runs the check once, stages everything, and hands what is left to the agent
-// in one brief. add runs one this way; impulse new composes its options from the same
-// parts (composeOptions) and reports them in its own words.
+// left, then runs the check once, stages everything and commits its own change, whether or
+// not a brief follows. Where it hands what is left to the agent, it then writes the one
+// brief, so the agent starts from a clean tree. add runs one this way; impulse new composes its options from the
+// same parts (composeOptions) and reports them in its own words.
 func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, ts []transition, reference string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	runner := &transitionRunner{exec: check.OSExec{}, checks: runAllChecks}
-	// The account of the change is not printed: git shows what changed, and the brief,
-	// where one is written, holds the account.
-	run, err := runner.apply(ctx, f, ts, io.Discard)
+	// The account of the change is not printed: where a brief is written the change is the
+	// commit the command makes, whose message the account is, and the brief holds it.
+	var told bytes.Buffer
+	run, err := runner.apply(ctx, f, ts, &told)
 	if err != nil {
 		return err
 	}
-	if err := runner.settle(ctx, f, repo, run, io.Discard, cmd.ErrOrStderr()); err != nil {
+	if err := runner.settle(ctx, f, repo, run, &told, cmd.ErrOrStderr()); err != nil {
+		return err
+	}
+	if run.committed, run.refused, err = commitRun(ctx, runner.exec, run, told.String()); err != nil {
 		return err
 	}
 	if writeTransitionReport(out, f, run, len(ts)) {
@@ -832,8 +840,40 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 	if err != nil {
 		return err
 	}
+	brief.Committed = run.committed != ""
+	report := newHandoffReport(brief, ag, isTerminal(out))
+	report.committed, report.refused = run.committed, run.refused
 
-	return completeHandoff(ctx, out, f.appDir, run.env, repo, brief, ag, f.agent)
+	return handOver(ctx, out, f.appDir, run.env, repo, brief, report, f.agent, runner.checks)
+}
+
+// commitRun commits what the run staged, before its brief is written: the subject is the
+// first change's command line, with the count of the steps after it where the run has more,
+// and the body is what the steps told (what each changed, left and handed over). Where git
+// makes the commit, every change says it is committed and the subject is returned. Where
+// git refuses, nothing fails: the refusal is returned with what it leaves, and the change
+// stays staged.
+func commitRun(ctx context.Context, exec check.Execer, run *transitionRun, told string) (committed, refused string, err error) {
+	if len(run.changes) == 0 {
+		return "", "", nil
+	}
+	subject := run.changes[0].Command
+	if more := len(run.changes) - 1; more > 0 {
+		subject += fmt.Sprintf(" (and %d more step(s))", more)
+	}
+	message := subject + "\n\n" + strings.TrimRight(told, "\n") + "\n"
+	refusal, err := handoff.For(run.a, exec).Commit(ctx, message)
+	if err != nil {
+		return "", "", err
+	}
+	if refusal != "" {
+		return "", refusal + " The change is staged: commit it yourself.", nil
+	}
+	for _, change := range run.changes {
+		change.Committed = true
+	}
+
+	return subject, "", nil
 }
 
 // writeTransitionReport writes what add and remove say of a run: the checks that failed
@@ -862,11 +902,17 @@ func writeTransitionReport(out io.Writer, f *transitionFlags, run *transitionRun
 	}
 	switch {
 	case f.removing:
-		fmt.Fprintf(out, "\nThe check is clean: the option is removed. Review the diff and open the pull request.\n")
+		fmt.Fprintf(out, "\nThe check is clean: the option is removed.\n")
 	case steps == 1:
-		fmt.Fprintf(out, "\nThe check is clean: the option is wired. Review the diff and open the pull request.\n")
+		fmt.Fprintf(out, "\nThe check is clean: the option is wired.\n")
 	default:
-		fmt.Fprintf(out, "\nThe check is clean: the %d options are wired. Review the diff and open the pull request.\n", steps)
+		fmt.Fprintf(out, "\nThe check is clean: the %d options are wired.\n", steps)
+	}
+	switch {
+	case run.refused != "":
+		fmt.Fprintf(out, "%s\n", run.refused)
+	case run.committed != "":
+		fmt.Fprintf(out, "Committed what the command changed: %s. Review the commit and open the pull request.\n", run.committed)
 	}
 
 	return true
@@ -897,6 +943,9 @@ type transitionRun struct {
 	a       *app.App
 	env     *check.Env
 	results []check.Result
+	// committed is the subject of the commit the run made of its own change, and refused
+	// git's refusal of it with what that leaves; at most one is set.
+	committed, refused string
 }
 
 // apply applies the transitions in order, each on the tree the one before it left,
@@ -998,13 +1047,20 @@ func writeDid(w io.Writer, change *transition_.Change) {
 	}
 }
 
-// writeLeft writes what the transition left: to the agent, and to the author where the
-// change names uses of theirs.
+// writeLeft writes what the transition left: to the agent (what it could not make, then
+// what it hands over by design, by file and place, its text being the brief's), and to the
+// author where the change names uses of theirs.
 func writeLeft(w io.Writer, change *transition_.Change) {
 	if len(change.Skipped) > 0 {
 		fmt.Fprintf(w, "Left to the agent:\n")
 		for _, s := range change.Skipped {
 			fmt.Fprintf(w, "  - %s\n", s)
+		}
+	}
+	if len(change.Handed) > 0 {
+		fmt.Fprintf(w, "Handed to the agent:\n")
+		for _, h := range change.Handed {
+			fmt.Fprintf(w, "  - %s: %s\n", h.File, h.What)
 		}
 	}
 	if len(change.Left) > 0 {

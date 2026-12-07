@@ -307,29 +307,18 @@ func (r *renderReport) writeComposed(w io.Writer) {
 	}
 }
 
-// writeSteps writes the one list of next steps: the steps that finish the creation (the
-// agent on a brief that stands, its verification, and the commit of the agent's work on
-// top of the two impulse new made) before the steps that run the application, since some
-// shapes do not start until the brief's work is done.
+// writeSteps writes the one list of next steps: the steps that finish the creation (the agent
+// on a brief that stands, and its verification) before the steps that run the application,
+// since some shapes do not start until the brief's work is done. It names no commit: whoever
+// does the brief's work commits it, as the brief's rule says, and the verification says what is
+// left uncommitted.
 func (r *renderReport) writeSteps(w io.Writer) {
 	list := &stepList{w: w, styled: r.styled}
 	list.heading()
 	next, note := list.nextf, list.notef
 	next("cd %s", r.dir)
-	if c := r.composed; c != nil && c.handoff != nil {
-		switch {
-		case !c.verified:
-			c.handoff.steps(list)
-			if c.committed {
-				next("git add -A && git commit")
-				note("Once the verification is clean: the agent's work is a commit of its own, on top of the two")
-				note("impulse new made.")
-			}
-		case c.committed:
-			next("git add -A && git commit")
-			note("The agent's work verified clean and is in the working tree: review the diff, then commit")
-			note("it on top of the two impulse new made.")
-		}
+	if c := r.composed; c != nil && c.handoff != nil && !c.verified {
+		c.handoff.steps(list)
 	}
 	next("cp .envrc.template .envrc && direnv allow")
 	if ports := r.portsNote(); ports != "" {

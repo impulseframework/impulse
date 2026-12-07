@@ -194,6 +194,20 @@ func TestChange_Obligations(t *testing.T) {
 			},
 			want: 3,
 		},
+		{
+			name:   "an edit handed to the agent by design",
+			change: Change{Handed: []Handed{{File: "web/console/src/app/app.menus.ts", What: "In the menu list, add the Tenants entry."}}},
+			want:   1,
+		},
+		{
+			name: "all three",
+			change: Change{
+				Skipped: []string{"README.md describes the application as it was rendered", "pkg/config/data.go: LoginURL is set to /login"},
+				Handed:  []Handed{{File: "Procfile", What: "After the console's line, add the portal's.", Text: "portal: run"}},
+				Left:    []string{"web/console/src/app/app.ts:12: names the removed flag"},
+			},
+			want: 4,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,5 +217,22 @@ func TestChange_Obligations(t *testing.T) {
 				t.Errorf("Obligations() = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestChange_handf holds what handf records: the file, the formatted sentence and the text,
+// in the order the edits were handed.
+func TestChange_handf(t *testing.T) {
+	t.Parallel()
+
+	var ch Change
+	ch.handf("web/console/src/app/app.menus.ts", "{ label: 'Tenants', route: 'tenants' },", "In the menu list, add the %s entry after the %s entry:", "Tenants", "Users")
+	ch.handf("README.md", "", "In the opening paragraph, say the application is tenanted.")
+	want := []Handed{
+		{File: "web/console/src/app/app.menus.ts", What: "In the menu list, add the Tenants entry after the Users entry:", Text: "{ label: 'Tenants', route: 'tenants' },"},
+		{File: "README.md", What: "In the opening paragraph, say the application is tenanted."},
+	}
+	if diff := cmp.Diff(want, ch.Handed); diff != "" {
+		t.Errorf("Handed mismatch (-want +got):\n%s", diff)
 	}
 }

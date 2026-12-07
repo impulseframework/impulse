@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
 
@@ -77,13 +80,13 @@ func Test_writeTransitionReport(t *testing.T) {
 		warned  = check.Result{Name: "brand", Status: check.Warn, Summary: "the default palette", Details: []string{"web/console: logo.png"}}
 		failed  = check.Result{Name: "feature-flags", Status: check.Fail, Summary: "1 feature flag problem(s)", Details: []string{"pkg/resources/features.go:13: Reports"}}
 		start   = &startingPoint{shape: *methodsShape(t, "open-sign-up"), says: []string{"The google method admits any Google account."}}
-		blind   = []*transition_.Change{{Did: []string{"copied the console browser project to web/portal"}, ToRead: []string{"web/portal is a copy of the console browser project: its titles still say console", "2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md"}}}
+		blind   = []*transition_.Change{{Did: []string{"copied the console browser project to web/portal"}, ToRead: []string{"web/portal is a copy of the console browser project: its titles still say console", "2 line(s) that named /api were rewritten as text to name /console/api; read them (git show): Procfile; README.md"}}}
 	)
 	const (
 		warnLines  = "WARN  brand  the default palette\n      web/console: logo.png\n"
 		startLines = "Starting point: 4 Open sign-up.\n  - The google method admits any Google account.\n"
-		wired      = "The check is clean: the option is wired. Review the diff and open the pull request.\n"
-		toRead     = "To read:\n  - web/portal is a copy of the console browser project: its titles still say console\n  - 2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md\n"
+		wired      = "The check is clean: the option is wired.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n"
+		toRead     = "To read:\n  - web/portal is a copy of the console browser project: its titles still say console\n  - 2 line(s) that named /api were rewritten as text to name /console/api; read them (git show): Procfile; README.md\n"
 	)
 	tests := []struct {
 		name     string
@@ -95,7 +98,7 @@ func Test_writeTransitionReport(t *testing.T) {
 	}{
 		{
 			name:     "a pass, a skip and a warn, nothing left",
-			run:      transitionRun{results: []check.Result{passed, skipped, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, skipped, warned}},
 			steps:    1,
 			wantOut:  warnLines + "\n" + wired,
 			wantDone: true,
@@ -103,7 +106,7 @@ func Test_writeTransitionReport(t *testing.T) {
 		{
 			name:     "a starting point stands between the warn and the sentence",
 			flags:    transitionFlags{start: start},
-			run:      transitionRun{results: []check.Result{passed, skipped, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, skipped, warned}},
 			steps:    1,
 			wantOut:  warnLines + "\n" + startLines + "\n" + wired,
 			wantDone: true,
@@ -111,16 +114,16 @@ func Test_writeTransitionReport(t *testing.T) {
 		{
 			name:     "removing",
 			flags:    transitionFlags{removing: true},
-			run:      transitionRun{results: []check.Result{passed, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}},
 			steps:    1,
-			wantOut:  warnLines + "\nThe check is clean: the option is removed. Review the diff and open the pull request.\n",
+			wantOut:  warnLines + "\nThe check is clean: the option is removed.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n",
 			wantDone: true,
 		},
 		{
 			name:     "two steps",
-			run:      transitionRun{results: []check.Result{passed, warned}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}},
 			steps:    2,
-			wantOut:  warnLines + "\nThe check is clean: the 2 options are wired. Review the diff and open the pull request.\n",
+			wantOut:  warnLines + "\nThe check is clean: the 2 options are wired.\nCommitted what the command changed: impulse add files. Review the commit and open the pull request.\n",
 			wantDone: true,
 		},
 		{
@@ -137,7 +140,7 @@ func Test_writeTransitionReport(t *testing.T) {
 		},
 		{
 			name:     "a change with two lines to read and a clean check: they stand between the checks' lines and the sentence",
-			run:      transitionRun{results: []check.Result{passed, warned}, changes: blind},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}, changes: blind},
 			steps:    1,
 			wantOut:  warnLines + "\n" + toRead + "\n" + wired,
 			wantDone: true,
@@ -145,7 +148,7 @@ func Test_writeTransitionReport(t *testing.T) {
 		{
 			name:     "lines to read with a starting point: the starting point first",
 			flags:    transitionFlags{start: start},
-			run:      transitionRun{results: []check.Result{passed, warned}, changes: blind},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, warned}, changes: blind},
 			steps:    1,
 			wantOut:  warnLines + "\n" + startLines + "\n" + toRead + "\n" + wired,
 			wantDone: true,
@@ -158,14 +161,21 @@ func Test_writeTransitionReport(t *testing.T) {
 		},
 		{
 			name:     "a change with no line to read: no heading",
-			run:      transitionRun{results: []check.Result{passed}, changes: []*transition_.Change{{Did: []string{"the file store is wired"}}}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed}, changes: []*transition_.Change{{Did: []string{"the file store is wired"}}}},
 			steps:    1,
 			wantOut:  "\n" + wired,
 			wantDone: true,
 		},
 		{
+			name:     "git refused the commit: the clean sentence, then the refusal",
+			run:      transitionRun{refused: "git commit failed (exit status 1): a hook refused the commit. The change is staged: commit it yourself.", results: []check.Result{passed}},
+			steps:    1,
+			wantOut:  "\nThe check is clean: the option is wired.\ngit commit failed (exit status 1): a hook refused the commit. The change is staged: commit it yourself.\n",
+			wantDone: true,
+		},
+		{
 			name:     "nothing to report and nothing left: the sentence alone",
-			run:      transitionRun{results: []check.Result{passed, skipped}},
+			run:      transitionRun{committed: "impulse add files", results: []check.Result{passed, skipped}},
 			steps:    1,
 			wantOut:  "\n" + wired,
 			wantDone: true,
@@ -186,6 +196,147 @@ func Test_writeTransitionReport(t *testing.T) {
 			for _, never := range []string{"Changed:", "PASS", "SKIP"} {
 				if strings.Contains(out.String(), never) {
 					t.Errorf("writeTransitionReport() writes %q:\n%s", never, out.String())
+				}
+			}
+		})
+	}
+}
+
+// Test_writeLeft holds what the terminal says a change left: the edits it could not make,
+// then the edits it hands to the agent by design with their file and place (their text
+// is the brief's alone), then the uses that are the author's.
+func Test_writeLeft(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		change transition_.Change
+		want   string
+	}{
+		{
+			name:   "nothing left",
+			change: transition_.Change{Did: []string{"a"}},
+		},
+		{
+			name:   "an edit handed alone",
+			change: transition_.Change{Handed: []transition_.Handed{{File: "Procfile", What: "After the console's line, add the portal's.", Text: "portal: run"}}},
+			want:   "Handed to the agent:\n  - Procfile: After the console's line, add the portal's.\n",
+		},
+		{
+			name: "skipped, handed and yours, in that order",
+			change: transition_.Change{
+				Skipped: []string{"README.md describes the application as it was rendered"},
+				Handed: []transition_.Handed{
+					{File: "web/console/src/app/app.menus.ts", What: "In the menu list, add the Tenants entry.", Text: "{ label: 'Tenants', route: 'tenants' },"},
+					{File: "README.md", What: "In the opening paragraph, say the application is tenanted."},
+				},
+				Left:     []string{"web/console/src/app/app.ts:12: names the removed flag"},
+				LeftNote: "the uses of the removed flag",
+			},
+			want: "Left to the agent:\n  - README.md describes the application as it was rendered\n" +
+				"Handed to the agent:\n  - web/console/src/app/app.menus.ts: In the menu list, add the Tenants entry.\n  - README.md: In the opening paragraph, say the application is tenanted.\n" +
+				"Yours (the uses of the removed flag):\n  - web/console/src/app/app.ts:12: names the removed flag\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+			writeLeft(&out, &tt.change)
+			if diff := cmp.Diff(tt.want, out.String()); diff != "" {
+				t.Errorf("writeLeft() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// commitExec is git as commitRun meets it: it reads a commit's message from its file, and
+// refuses the commit, as a hook would, where refuse says so.
+type commitExec struct {
+	refuse  bool
+	message string
+	commits int
+}
+
+func (f *commitExec) Run(_ context.Context, _ string, _ []string, name string, args ...string) ([]byte, error) {
+	if name != gitCommand || len(args) != 4 || !slices.Equal(args[:3], []string{"commit", "-q", "-F"}) {
+		return nil, errors.Newf("the test does not answer %s %s", name, strings.Join(args, " "))
+	}
+	f.commits++
+	data, err := os.ReadFile(args[3])
+	if err != nil {
+		return nil, errors.Wrap(err, "os.ReadFile()")
+	}
+	f.message = string(data)
+	if f.refuse {
+		return []byte("a hook refused the commit\n"), errors.New("exit status 1")
+	}
+
+	return nil, nil
+}
+
+// Test_commitRun holds the commit a run makes of its own change before its brief: the
+// first change's command line as the subject, with the count of the steps after it, and
+// what the steps told as the body, every change then saying it is committed; and a git that
+// refuses the commit, which fails nothing, leaves the change staged and says so.
+func Test_commitRun(t *testing.T) {
+	t.Parallel()
+
+	const told = "Changed:\n  - cmd/generate/main.go: added the portal site\nHanded to the agent:\n  - Procfile: After the console's processes, add the portal's.\n\n"
+	tests := []struct {
+		name          string
+		commands      []string
+		refuse        bool
+		wantCommitted string
+		wantRefused   string
+	}{
+		{
+			name:          "one step",
+			commands:      []string{"impulse add tenancy --tenant-table Customers"},
+			wantCommitted: "impulse add tenancy --tenant-table Customers",
+		},
+		{
+			name:          "three steps",
+			commands:      []string{"impulse add site portal", "impulse add site kiosk", "impulse add site depot"},
+			wantCommitted: "impulse add site portal (and 2 more step(s))",
+		},
+		{
+			name:        "git refuses the commit",
+			commands:    []string{"impulse add tenancy --tenant-table Customers"},
+			refuse:      true,
+			wantRefused: "git commit failed (exit status 1): a hook refused the commit. The change is staged: commit it yourself.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := &transitionRun{a: &app.App{Root: t.TempDir()}}
+			for _, command := range tt.commands {
+				run.changes = append(run.changes, &transition_.Change{Command: command})
+			}
+			git := &commitExec{refuse: tt.refuse}
+			committed, refused, err := commitRun(t.Context(), git, run, told)
+			if err != nil {
+				t.Fatalf("commitRun() error = %v", err)
+			}
+			if committed != tt.wantCommitted || refused != tt.wantRefused {
+				t.Errorf("commitRun() = %q, %q, want %q, %q", committed, refused, tt.wantCommitted, tt.wantRefused)
+			}
+			if git.commits != 1 {
+				t.Fatalf("git committed %d time(s), want once", git.commits)
+			}
+			subject := tt.wantCommitted
+			if tt.refuse {
+				subject = tt.commands[0]
+			}
+			if want := subject + "\n\n" + strings.TrimRight(told, "\n") + "\n"; git.message != want {
+				t.Errorf("the commit's message mismatch (-want +got):\n%s", cmp.Diff(want, git.message))
+			}
+			for _, change := range run.changes {
+				if change.Committed == tt.refuse {
+					t.Errorf("the change %q says it is committed: %v, want %v", change.Command, change.Committed, !tt.refuse)
 				}
 			}
 		})

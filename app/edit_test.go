@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -488,6 +489,153 @@ func run() {
 			}
 			if n == 0 && string(out) != src {
 				t.Errorf("nothing to chain, but the source changed:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestRewriteImports(t *testing.T) {
+	t.Parallel()
+
+	const src = `package app
+
+import (
+	cfg "example.com/acme/beacon/pkg/config"
+	. "example.com/acme/beacon/pkg/router"
+	"example.com/acme/beacon/pkg/routerx"
+	"example.com/acme/other/pkg/router"
+)
+
+// The site used to import "example.com/acme/beacon/pkg/router".
+var help = "example.com/acme/beacon/pkg/config"
+`
+	moved := func(importPath string) (string, bool) {
+		for _, dir := range []string{"pkg/config", "pkg/router"} {
+			old := "example.com/acme/beacon/" + dir
+			if importPath == old || strings.HasPrefix(importPath, old+"/") {
+				return "example.com/acme/beacon/apps/console/" + dir + strings.TrimPrefix(importPath, old), true
+			}
+		}
+
+		return "", false
+	}
+	out, changed, err := RewriteImports("app.go", []byte(src), moved)
+	if err != nil {
+		t.Fatalf("RewriteImports() error = %v", err)
+	}
+	want := `package app
+
+import (
+	cfg "example.com/acme/beacon/apps/console/pkg/config"
+	. "example.com/acme/beacon/apps/console/pkg/router"
+	"example.com/acme/beacon/pkg/routerx"
+	"example.com/acme/other/pkg/router"
+)
+
+// The site used to import "example.com/acme/beacon/pkg/router".
+var help = "example.com/acme/beacon/pkg/config"
+`
+	if changed != 2 || string(out) != want {
+		t.Errorf("RewriteImports() = %d,\n%s\nwant 2,\n%s", changed, out, want)
+	}
+}
+
+func TestMoveGeneratorDirs(t *testing.T) {
+	t.Parallel()
+
+	const src = `package main
+
+import "github.com/impulseframework/impulse/generation"
+
+func main() {
+	generation.NewResourceGenerator(ctx, "pkg/resources", "schema/migrations",
+		generation.GenerateHandlers("app"),
+		generation.GenerateHandlerTests("app"),
+		generation.GenerateIdentity("pkg/identity"),
+		generation.GenerateRoutes("pkg/router", "app/api"),
+		generation.GenerateTypescript("web/console/src/app/core/service"),
+		generation.WithVirtualResources("pkg/resources/virtual"),
+		generation.WithComputedResources("pkg/resources/computed"),
+		generation.WithRPC("pkg/rpc"),
+		generation.WithTypes("pkg/types"),
+		generation.WithRouterOutlet("app", "app/api"),
+	)
+}
+`
+	move := func(dir string) (string, bool) {
+		for _, moved := range []string{"app", "pkg", "web"} {
+			if dir == moved || strings.HasPrefix(dir, moved+"/") {
+				return "apps/console/" + dir, true
+			}
+		}
+
+		return "", false
+	}
+	out, moved, err := MoveGeneratorDirs("main.go", []byte(src), move)
+	if err != nil {
+		t.Fatalf("MoveGeneratorDirs() error = %v", err)
+	}
+	want := strings.NewReplacer(
+		`"pkg/resources", "schema`, `"apps/console/pkg/resources", "schema`,
+		`Handlers("app")`, `Handlers("apps/console/app")`,
+		`HandlerTests("app")`, `HandlerTests("apps/console/app")`,
+		`("pkg/identity")`, `("apps/console/pkg/identity")`,
+		`Routes("pkg/router", "app/api")`, `Routes("apps/console/pkg/router", "app/api")`,
+		`("web/console`, `("apps/console/web/console`,
+		`("pkg/resources/virtual")`, `("apps/console/pkg/resources/virtual")`,
+		`("pkg/resources/computed")`, `("apps/console/pkg/resources/computed")`,
+		`("pkg/rpc")`, `("apps/console/pkg/rpc")`,
+		`("pkg/types")`, `("apps/console/pkg/types")`,
+	).Replace(src)
+	if moved != 10 || string(out) != want {
+		t.Errorf("MoveGeneratorDirs() = %d,\n%s\nwant 10,\n%s", moved, out, want)
+	}
+}
+
+func TestCloneTypescriptOption(t *testing.T) {
+	t.Parallel()
+
+	const program = "package main\n\nimport \"github.com/impulseframework/impulse/generation\"\n\nfunc main() {\n\tgeneration.NewResourceGenerator(ctx, \"pkg/resources\", \"schema\",\n%s\t)\n}\n"
+	tests := []struct {
+		name, option, want string
+	}{
+		{name: "an argument a line", option: "\t\tgeneration.GenerateTypescript(\"web/console/src/app/core/service\",\n\t\t\tgeneration.GenerateEnums(),\n\t\t),\n", want: "generation.GenerateTypescript(\"web/portal/src/app/core/service\",\n\t\t\tgeneration.ForOutlet(\"portal\"),\n\t\t\tgeneration.GenerateEnums(),\n\t\t)"},
+		{name: "on one line", option: "\t\tgeneration.GenerateTypescript(\"web/console/src/app/core/service\", generation.GenerateEnums()),\n", want: "generation.GenerateTypescript(\"web/portal/src/app/core/service\", generation.ForOutlet(\"portal\"), generation.GenerateEnums())"},
+		{name: "a raw string", option: "\t\tgeneration.GenerateTypescript(`web/console/src/app/core/service`),\n", want: "generation.GenerateTypescript(\"web/portal/src/app/core/service\", generation.ForOutlet(\"portal\"))"},
+		{name: "no such option", option: "\t\tgeneration.GenerateTypescript(\"web/other\"),\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := CloneTypescriptOption("main.go", []byte(fmt.Sprintf(program, tt.option)), "web/console/src/app/core/service", "web/portal/src/app/core/service", `generation.ForOutlet("portal")`)
+			if err != nil || got != tt.want {
+				t.Errorf("CloneTypescriptOption() = %q, %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestRemoveAuthMethod(t *testing.T) {
+	t.Parallel()
+
+	const program = "package main\n\nimport \"github.com/impulseframework/impulse/generation\"\n\nfunc main() {\n\tgeneration.NewResourceGenerator(ctx, \"pkg/resources\", \"schema\",\n\t\tgeneration.GenerateRoutes(\"pkg/router\", \"api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\", %s),\n\t\t),\n\t)\n}\n"
+	tests := []struct {
+		name, args, want string
+	}{
+		{name: "the last argument", args: "generation.GoogleMethod(\"google\"), generation.PasswordMethod()", want: "generation.GoogleMethod(\"google\")"},
+		{name: "a chained call that takes a call", args: "generation.PasswordMethod().Labeled(label(\"Password\")), generation.GoogleMethod(\"google\")", want: "generation.GoogleMethod(\"google\")"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			out, removed, err := RemoveAuthMethod("main.go", []byte(fmt.Sprintf(program, tt.args)), "example.com/acme/beacon/pkg/auth/staff", PasswordRegistration)
+			if err != nil {
+				t.Fatalf("RemoveAuthMethod() error = %v", err)
+			}
+			if want := fmt.Sprintf(program, tt.want); removed != 1 || string(out) != want {
+				t.Errorf("RemoveAuthMethod() = %d,\n%s\nwant 1,\n%s", removed, out, want)
 			}
 		})
 	}

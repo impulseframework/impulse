@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // Files wires the framework's file store into an application (resource/filestore): the
@@ -95,7 +95,7 @@ const (
 	jobsAccessor         = "Jobs"
 	schedulerAuth        = "SchedulerAuth"
 	configurerMarker     = "LogExporter"
-	envTemplateSiteSep   = "# --- site:"
+	envTemplateSiteLevel = "site"
 )
 
 // Command is the impulse command line for the transition.
@@ -173,9 +173,6 @@ func (f Files) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 
 	return ch, nil
 }
-
-// envVarRE finds the data level's environment struct: the variable envconfig fills.
-var envStructRE = regexp.MustCompile(`(?m)^\s*env := &(\w+)\{\}`)
 
 // editDataConfig wires the store into the data level: the file store settings and the
 // store's opening in a new file beside the configuration, and in the file declaring
@@ -257,16 +254,16 @@ func (Files) declareStore(e *sourceEdit) error {
 		return err
 	}
 	e.gained = append(e.gained, "the files field")
-	m := envStructRE.FindSubmatch(e.src)
-	if m == nil {
+	env := localStructOf(e.rel, e.src, dataConstructor, "env")
+	if env == "" {
 		e.skipped = append(e.skipped, fmt.Sprintf("%s: no environment struct (env := &T{}) to add FileStoreSettings to; read %s into one and pass it to openFileStore", e.rel, app.FileStoreVariable))
 
 		return nil
 	}
-	if err := e.apply(app.AddStructField(e.rel, e.src, string(m[1]), "\n// FileStores are the file stores' URLs ("+filesConfigFile+").\nFileStores FileStoreSettings")); err != nil {
+	if err := e.apply(app.AddStructField(e.rel, e.src, env, "\n// FileStores are the file stores' URLs ("+filesConfigFile+").\nFileStores FileStoreSettings")); err != nil {
 		return err
 	}
-	e.gained = append(e.gained, "FileStores on "+string(m[1]))
+	e.gained = append(e.gained, "FileStores on "+env)
 
 	return nil
 }
@@ -463,14 +460,20 @@ func (Files) writeEnvTemplate(a *app.App, ch *Change) error {
 		"# the bucket, gs://<bucket>. " + bootstrapDir + " empties a directory store before it seeds, and\n" +
 		"# " + jobsCmdDir + " " + cleanupCommand + " removes what no row holds.\n" +
 		"export " + app.FileStoreVariable + "=" + fileStoreDevURL + "\n"
-	text := string(data)
-	var out string
-	if at := strings.Index(text, envTemplateSiteSep); at >= 0 && (at == 0 || text[at-1] == '\n') {
-		out = strings.TrimRight(text[:at], "\n") + "\n" + block + "\n" + text[at:]
+	env := lines.ReadEnv(string(data))
+	if at, ok := env.Heading(envTemplateSiteLevel); ok {
+		// The lines before the site block lose their trailing empty lines, and the block
+		// stands one empty line above its heading.
+		from := at
+		for from > 0 && env.Lines()[from-1].Kind == lines.Blank {
+			from--
+		}
+		env.Remove(from, at)
+		env.InsertBefore(from, block+"\n")
 	} else {
-		out = strings.TrimRight(text, "\n") + "\n\n" + block
+		env.Append("\n" + block)
 	}
-	out, documented := documentJobsTemplate(out)
+	out, documented := documentJobsTemplate(env.String())
 	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(out), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
@@ -497,11 +500,9 @@ func (Files) writeGitignore(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	text := string(data)
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	if err := os.WriteFile(a.Abs(gitignoreFile), []byte(text+fileStoreDevDir+"\n"), mode); err != nil {
+	gitignore := lines.ReadIgnore(string(data))
+	gitignore.Append(fileStoreDevDir)
+	if err := os.WriteFile(a.Abs(gitignoreFile), []byte(gitignore.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: %s, the development store's directory", gitignoreFile, fileStoreDevDir)
@@ -512,14 +513,7 @@ func (Files) writeGitignore(a *app.App, ch *Change) error {
 // ignoresDir reports whether a .gitignore's lines ignore the directory, written any of
 // the ways git reads as the directory at the root or anywhere.
 func ignoresDir(gitignore, dir string) bool {
-	for line := range strings.Lines(gitignore) {
-		switch strings.TrimSpace(line) {
-		case dir, dir + "/", "/" + dir, "/" + dir + "/":
-			return true
-		}
-	}
-
-	return false
+	return lines.ReadIgnore(gitignore).Has(dir, dir+"/", "/"+dir, "/"+dir+"/")
 }
 
 // editBootstrap has the bootstrap empty the development store before the seed: a new

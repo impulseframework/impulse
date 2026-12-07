@@ -26,8 +26,18 @@ func beacon(t *testing.T) *app.App {
 const preamble = "# Impulse handoff: example.com/acme/beacon\n\n" +
 	"You are working in an Impulse application (Go services built on the Impulse Framework, with its resource package generating the handlers, routes, and browser clients from annotated resource structs; a listed resource declares its order with `@order` on the struct or every page of it names a `sort`, since a paged request with neither is refused). The application root is `/w/beacon`, and it is your working directory.\n\n"
 
-const rulesTail = "5. Do not stage or commit. Leave your work in the working tree; the pull request is the review.\n" +
-	"6. Anything the running release uses is retired in one release and removed in the next, never both at once: a schema object (a column, a table), an environment variable, a secret, a file store. A secret or a file store is retired by naming its variable in `retired` in `infrastructure/terraform.tfvars` while its declaration stays; the next release removes the declaration and the name together. A release that destroys an un-retired one is refused at its plan.\n" +
+// stagedRule is rule 5 where the change under review is staged or uncommitted;
+// committedRule is rule 5 where the command committed its change and the tree at the
+// handoff is that commit, and cleanTreeRule where the command changed nothing. rulesTail
+// follows each.
+const (
+	stagedRule    = "5. Do not stage or commit. Leave your work in the working tree; the pull request is the review.\n"
+	commitWork    = " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- :/ ':(exclude,glob)**/.impulse-handoff.md'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there.\n"
+	committedRule = "5. The command committed its own changes before it wrote this brief, so the working tree was clean when you started." + commitWork
+	cleanTreeRule = "5. The working tree was clean when this brief was written." + commitWork
+)
+
+const rulesTail = "6. Anything the running release uses is retired in one release and removed in the next, never both at once: a schema object (a column, a table), an environment variable, a secret, a file store. A secret or a file store is retired by naming its variable in `retired` in `infrastructure/terraform.tfvars` while its declaration stays; the next release removes the declaration and the name together. A release that destroys an un-retired one is refused at its plan.\n" +
 	"7. Keep the tests table-driven and the suite passing: `go test ./...`.\n" +
 	"8. Stop when the check is clean. In your final message, say what you changed and what a reviewer should look at.\n"
 
@@ -63,7 +73,7 @@ func TestBriefWrite(t *testing.T) {
 				"2. Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.\n" +
 				"3. Do not edit the generator program(s): `cmd/generate/main.go`. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
 				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
-				rulesTail +
+				stagedRule + rulesTail +
 				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
 		},
 		{
@@ -115,6 +125,77 @@ func TestBriefWrite(t *testing.T) {
 				"5. Keep the tests table-driven and the suite passing: `go test ./...`.\n" +
 				"6. Stop when the check is clean. In your final message, say what you changed and what a reviewer should look at.\n" +
 				"\n## Done when\n\n`impulse check` reports no FAIL.\n",
+		},
+		{
+			name: "a change that hands an edit to the agent, with a clean check",
+			brief: Brief{
+				Change: "`impulse add tenancy` made these changes and staged them:\n\n- annotated the Tenant record @tenant\n\n" +
+					"It leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n" +
+					"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n  ```\n  { label: 'Tenants', route: 'tenants' },\n  ```\n\n",
+				Results: []check.Result{optionsPass},
+				Guard:   guard,
+				Left:    1,
+			},
+			want: preamble +
+				"## What changed\n\n`impulse add tenancy` made these changes and staged them:\n\n- annotated the Tenant record @tenant\n\n" +
+				"It leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n" +
+				"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n  ```\n  { label: 'Tenants', route: 'tenants' },\n  ```\n\n" +
+				"## The option set in force\n\nflat layout, 1 site(s); tenanted (record Tenant); no outlets\n- beacon (cmd/generate/main.go): resources pkg/resources, handlers app\n\n" +
+				"This is read from the generator programs, never from a record. It must read the same when you are done.\n\n" +
+				"## The failing checks\n\n`impulse check` reports no FAIL. The obligations are the lines listed under \"What changed\", which the check cannot see.\n\n" +
+				"## Rules\n\n" +
+				"1. Run `impulse check` from the application root until it reports no FAIL. The regen check runs go generate, which needs the Spanner emulator through podman or docker; if neither is available, run `impulse check --skip-generate` and say so in your final message.\n" +
+				"2. Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.\n" +
+				"3. Do not edit the generator program(s): `cmd/generate/main.go`, beyond an edit this brief lists as yours in one of them. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
+				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
+				stagedRule + rulesTail +
+				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
+		},
+		{
+			name: "the command committed its change: rule 5 has the agent commit its own, and Done when says so",
+			brief: Brief{
+				Change:    "`impulse add tenancy` made these changes and committed them:\n\n- annotated the Tenant record @tenant\n",
+				Results:   []check.Result{optionsPass, tenancy},
+				Guard:     guard,
+				Committed: true,
+			},
+			want: preamble +
+				"## What changed\n\n`impulse add tenancy` made these changes and committed them:\n\n- annotated the Tenant record @tenant\n\n" +
+				"## The option set in force\n\nflat layout, 1 site(s); tenanted (record Tenant); no outlets\n- beacon (cmd/generate/main.go): resources pkg/resources, handlers app\n\n" +
+				"This is read from the generator programs, never from a record. It must read the same when you are done.\n\n" +
+				"## The failing checks\n\nThis is the output of `impulse check`, failing checks only. Each line under a check is one obligation.\n\n```\n" +
+				"FAIL  tenancy-wired  2 tenancy wiring problem(s)\n" +
+				"      pkg/resources/tenants.go:8: no file outside tests calls NewTenantRoster, the generated constructor of the tenant roster over Tenant\n" +
+				"      cmd/generate/main.go: no struct in pkg/resources is annotated @permissionScope(domain): every resource is global, and the tenant segment serves nothing\n" +
+				"```\n\n" +
+				"## Rules\n\n" +
+				"1. Run `impulse check` from the application root until it reports no FAIL. The regen check runs go generate, which needs the Spanner emulator through podman or docker; if neither is available, run `impulse check --skip-generate` and say so in your final message.\n" +
+				"2. Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.\n" +
+				"3. Do not edit the generator program(s): `cmd/generate/main.go`. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
+				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
+				committedRule + rulesTail +
+				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n" +
+				"\nThen your work is in a commit of its own, as rule 5 says.\n",
+		},
+		{
+			name:  "a committed brief where the command changed nothing and no guardrail to name: the rule says the tree was clean, and Done when names it by its number",
+			brief: Brief{Results: []check.Result{tenancy}, Committed: true},
+			want: preamble +
+				"## What changed\n\nNothing was changed by the tool. `impulse check` found the obligations below in the tree as it is.\n\n" +
+				"## The failing checks\n\nThis is the output of `impulse check`, failing checks only. Each line under a check is one obligation.\n\n```\n" +
+				"FAIL  tenancy-wired  2 tenancy wiring problem(s)\n" +
+				"      pkg/resources/tenants.go:8: no file outside tests calls NewTenantRoster, the generated constructor of the tenant roster over Tenant\n" +
+				"      cmd/generate/main.go: no struct in pkg/resources is annotated @permissionScope(domain): every resource is global, and the tenant segment serves nothing\n" +
+				"```\n\n" +
+				"## Rules\n\n" +
+				"1. Run `impulse check` from the application root until it reports no FAIL. The regen check runs go generate, which needs the Spanner emulator through podman or docker; if neither is available, run `impulse check --skip-generate` and say so in your final message.\n" +
+				"2. Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.\n" +
+				"3" + strings.TrimPrefix(cleanTreeRule, "5") +
+				"4. Anything the running release uses is retired in one release and removed in the next, never both at once: a schema object (a column, a table), an environment variable, a secret, a file store. A secret or a file store is retired by naming its variable in `retired` in `infrastructure/terraform.tfvars` while its declaration stays; the next release removes the declaration and the name together. A release that destroys an un-retired one is refused at its plan.\n" +
+				"5. Keep the tests table-driven and the suite passing: `go test ./...`.\n" +
+				"6. Stop when the check is clean. In your final message, say what you changed and what a reviewer should look at.\n" +
+				"\n## Done when\n\n`impulse check` reports no FAIL.\n" +
+				"\nThen your work is in a commit of its own, as rule 3 says.\n",
 		},
 		{
 			name:  "the staged change under review, a pin bump alone",

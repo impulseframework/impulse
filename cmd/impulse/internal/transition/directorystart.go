@@ -3,7 +3,6 @@ package transition
 import (
 	"context"
 	"fmt"
-	"go/format"
 	"net/url"
 	"os"
 	"path"
@@ -20,6 +19,8 @@ import (
 	"github.com/impulseframework/impulse/cast"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -341,15 +342,12 @@ func developmentCast(spec *authpkg.Spec) string {
 	return fmt.Sprintf("{\n  \"personas\": [\n    {\"login\": %q, \"name\": \"Development Administrator\", \"email\": \"%s@example.com\", \"roles\": [%s]}\n  ]\n}\n", DevelopmentPersona, DevelopmentPersona, strings.Join(quoted, ", "))
 }
 
-// passwordDeclarationRE matches the password method's declaration on an Auth option of
-// a generator program, with whatever it chains, and the comma that follows it.
-var passwordDeclarationRE = regexp.MustCompile(`generation\.PasswordMethod\(\)(?:\.\w+\([^()]*\))*,\s*`)
-
 // declare puts the methods' declarations in the password's place on every outlet bound
 // to the auth in the generator programs, so the generated router mounts their routes
 // and the auth's generated management serves nothing of a password.
 func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg.Spec, ch *Change) error {
 	var files []string
+	declaredIn := 0
 	declared := make([]string, 0, len(spec.Methods))
 	for i := range spec.Methods {
 		declared = append(declared, spec.Methods[i].Declaration())
@@ -371,27 +369,32 @@ func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg
 		if edited == 0 {
 			continue
 		}
-		out = passwordDeclarationRE.ReplaceAll(out, nil)
-		if out, err = format.Source(out); err != nil {
-			return errors.Wrapf(err, "format.Source(): %s without the password method's declaration", g.File)
+		var removed int
+		if out, removed, err = app.RemoveAuthMethod(g.File, out, pkg.Path, app.PasswordRegistration); err != nil {
+			return err
 		}
 		if err := os.WriteFile(a.Abs(g.File), out, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
+		declaredIn++
+		if removed == 0 {
+			ch.skipf("%s: generation.PasswordMethod() is still declared on the %s auth's outlet; take it out", g.File, d.Auth)
+
+			continue
+		}
 		files = append(files, g.File)
 	}
-	if len(files) == 0 {
+	if declaredIn == 0 {
 		ch.skipf("no outlet declares Auth(%q, ...), so the methods' routes are mounted nowhere; declare %s on the Auth option of the outlet that serves the %s auth, in the password method's place", pkg.Path, strings.Join(declared, ", "), d.Auth)
 
 		return nil
 	}
-	ch.didf("%s: the %s auth's outlets declare %s in the place of generation.PasswordMethod(), so the generated router mounts each method's login and callback and the methods route offers them", strings.Join(files, ", "), d.Auth, strings.Join(declared, ", "))
+	if len(files) > 0 {
+		ch.didf("%s: the %s auth's outlets declare %s in the place of generation.PasswordMethod(), so the generated router mounts each method's login and callback and the methods route offers them", strings.Join(files, ", "), d.Auth, strings.Join(declared, ", "))
+	}
 
 	return nil
 }
-
-// usersPasswordRE matches a development login's password in the base's identities file.
-var usersPasswordRE = regexp.MustCompile(`(?m)^\s*"password":\s*"[^"]*",?\n`)
 
 // baseLoginsKey is the list of the identities file the base's bootstrap creates its
 // development logins from, with their passwords (deployment.Logins under "users").
@@ -425,26 +428,27 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 	if err != nil {
 		return err
 	}
-	text := string(data)
+	env := lines.ReadEnv(string(data))
 	switch {
 	case d.persona():
 		variable := "APP_" + strings.ToUpper(authpkg.PersonaRegistration) + "_USERNAME"
-		text = strings.TrimRight(text, "\n") + fmt.Sprintf("\n\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable)
+		env.Append(fmt.Sprintf("\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable))
 		ch.didf("%s: %s=%s, so a development run signs its administrator in as the cast's persona", a.EnvTemplate, variable, DevelopmentPersona)
 	case d.syncsRoles():
 		roles := strings.Join(append([]string{"SuperAdministrator"}, spec.FirstAdministratorRoles.Global...), ",")
-		if !strings.Contains(text, "export APP_ROLES=\n") {
+		at := assignedLine(env, "APP_ROLES", "")
+		if at < 0 {
 			ch.skipf("%s: no empty APP_ROLES to fill in; set APP_ROLES to the roles the simulated directory asserts for the development person (%s), since nothing in the application gives a role", a.EnvTemplate, roles)
 
 			break
 		}
-		text = strings.Replace(text, "export APP_ROLES=\n", "export APP_ROLES="+roles+"\n", 1)
+		env.Replace(at, "export APP_ROLES="+roles+"\n")
 		ch.didf("%s: APP_ROLES=%s, the roles the simulated directory asserts for the development person (APP_USERNAME): the directory gives every role, so no account is seeded and nothing in the application gives one", a.EnvTemplate, roles)
 	}
 	if d.syncsRoles() && d.Organization != "" {
-		text = d.nameOrganization(a, text, &spec.Methods[0], ch)
+		d.nameOrganization(a, env, &spec.Methods[0], ch)
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 
@@ -454,7 +458,7 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 // nameOrganization writes the one organization the author named as the development
 // value of the method's organization setting, in the placeholder's place: a Workspace's
 // domain, an Entra tenant's id, or another identity provider's issuer.
-func (d *DirectoryStart) nameOrganization(a *app.App, text string, m *authpkg.Method, ch *Change) string {
+func (d *DirectoryStart) nameOrganization(a *app.App, env *lines.Env, m *authpkg.Method, ch *Change) {
 	fields := m.Fields()
 	for i := range fields {
 		f := &fields[i]
@@ -462,17 +466,28 @@ func (d *DirectoryStart) nameOrganization(a *app.App, text string, m *authpkg.Me
 			continue
 		}
 		variable := m.Variable(d.Auth, f)
-		placeholder := "export " + variable + "=" + devValue(m, f, d.Auth) + "\n"
-		if !strings.Contains(text, placeholder) {
+		at := assignedLine(env, variable, devValue(m, f, d.Auth))
+		if at < 0 {
 			break
 		}
 		ch.didf("%s: %s=%s, the one organization whose directory gives the roles; a deployment names its own per environment", a.EnvTemplate, variable, d.Organization)
+		env.Replace(at, "export "+variable+"="+d.Organization+"\n")
 
-		return strings.Replace(text, placeholder, "export "+variable+"="+d.Organization+"\n", 1)
+		return
 	}
 	ch.skipf("%s: the %s method's organization setting was not found as the tool writes it, so %s is not named there; set it by hand", a.EnvTemplate, m.Name, d.Organization)
+}
 
-	return text
+// assignedLine is the index of the first line of the environment template that exports the
+// variable set to the value, -1 where no line does.
+func assignedLine(env *lines.Env, variable, value string) int {
+	for _, l := range env.Lines() {
+		if l.Kind == lines.Assigned && l.Exported && l.Name == variable && l.Value == value {
+			return l.Index
+		}
+	}
+
+	return -1
 }
 
 // emptyIdentities leaves the bootstrap's identities file with no account: the base's
@@ -484,7 +499,7 @@ func (d *DirectoryStart) emptyIdentities(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	if !usersPasswordRE.Match(data) {
+	if !seedsAPassword(data) {
 		ch.skipf("%s: no development login with a password as the base writes it; seed no account with a password, since the %s auth has no password method", bootstrapUsers, d.Auth)
 
 		return nil
@@ -495,6 +510,21 @@ func (d *DirectoryStart) emptyIdentities(a *app.App, ch *Change) error {
 	ch.didf("%s: no account is seeded: the base's development login was an account made ahead with a password, and the %s auth has no password method", bootstrapUsers, d.Auth)
 
 	return nil
+}
+
+// seedsAPassword reports whether the bootstrap's identities file seeds an account with a
+// password: an element of its users with a member password.
+func seedsAPassword(data []byte) bool {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return false
+	}
+	users := doc.At("users")
+	if users == nil || users.Kind != jsonedit.Array {
+		return false
+	}
+
+	return slices.ContainsFunc(users.Elems, func(u *jsonedit.Node) bool { return u.Member("password") != nil })
 }
 
 // editBootstrap takes the password out of the bootstrap's development logins, and has the
@@ -598,13 +628,6 @@ func generatedHandlers(a *app.App, dir string) map[string]bool {
 	return files
 }
 
-// grantRE matches one grant of a role file as the tool writes them: an object naming a
-// resource, with its fields and condition where it has them, and the comma after it.
-var grantRE = regexp.MustCompile(`(?s)\s*\{\s*"resource":\s*"(\w+)"[^{}]*\},?`)
-
-// trailingCommaRE matches the comma a removed last grant leaves before its list's end.
-var trailingCommaRE = regexp.MustCompile(`,(\s*\])`)
-
 // pruneRoles takes out of the auth's role file every grant on a resource or a method
 // the auth's generated management served before the regeneration and serves no more:
 // what set, removed or reset a password, and, where a directory gives the roles, what
@@ -619,13 +642,33 @@ func (d *DirectoryStart) pruneRoles(a *app.App, pkg *app.AuthPackage, before, af
 
 		return nil
 	}
-	pruned, err := pruneGrants(a, rel, gone, func(file []byte) []byte {
-		return []byte(strings.Replace(string(file), ", keeps groups of people, and mails password reset links.", ", and keeps groups of people.", 1))
-	})
+	pruned, err := pruneGrants(a, rel, gone, administratorMailsNoResets)
 	if err != nil || len(pruned) == 0 {
 		return err
 	}
 	ch.didf("%s: %d grant(s) taken out, on what the %s auth's generated management no longer serves (%s): the permission engine refuses a role file that grants a resource the application does not serve", rel, len(pruned), d.Auth, strings.Join(pruned, ", "))
+
+	return nil
+}
+
+// administratorMailsNoResets brings the description of the role named Administrator among
+// a role file's global roles up to the grants a start left it: where it ends saying the
+// role mails password reset links, it ends saying the role keeps groups of people.
+func administratorMailsNoResets(doc *jsonedit.Doc) []jsonedit.Edit {
+	const was, now = ", keeps groups of people, and mails password reset links.", ", and keeps groups of people."
+	roles := doc.At("roles", "global")
+	if roles == nil || roles.Kind != jsonedit.Array {
+		return nil
+	}
+	for _, role := range roles.Elems {
+		name, description := role.Member("name"), role.Member("description")
+		if name == nil || name.Value.Str != "Administrator" || description == nil || description.Value.Kind != jsonedit.String {
+			continue
+		}
+		if stem, ok := strings.CutSuffix(description.Value.Str, was); ok {
+			return []jsonedit.Edit{jsonedit.SetString(description.Value, stem+now)}
+		}
+	}
 
 	return nil
 }
@@ -645,30 +688,64 @@ func removedHandlers(before, after map[string]bool) map[string]bool {
 
 // pruneGrants takes out of a role file every grant on a resource or a method whose
 // generated handler is gone, named by the handler's file, and returns the resources
-// whose grants were taken out, each once and in order. retell, where one is given,
-// brings the file's own words up to what is left. A file that carries no such grant is
-// left as it is.
-func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(file []byte) []byte) ([]string, error) {
+// whose grants were taken out, each once and in order. A grant is an element of the grants
+// of a permission of a role, global or held in a tenant: an object whose resource is the
+// resource, however its members are ordered and whatever they nest; it goes with the comma
+// that joined it, and no other byte of the file changes. retell, where one is given, brings
+// the file's own words up to what is left. A file that carries no such grant is left as it
+// is.
+func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(doc *jsonedit.Doc) []jsonedit.Edit) ([]string, error) {
 	data, mode, err := readFile(a, rel)
 	if err != nil {
 		return nil, err
 	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return nil, err
+	}
 	var pruned []string
-	out := grantRE.ReplaceAllFunc(data, func(grant []byte) []byte {
-		resource := string(grantRE.FindSubmatch(grant)[1])
-		if !gone["zz_gen_"+strcase.ToSnake(resource)+".go"] {
-			return grant
+	var edits []jsonedit.Edit
+	for _, scope := range []string{"global", domainKey} {
+		roles := doc.At("roles", scope)
+		if roles == nil || roles.Kind != jsonedit.Array {
+			continue
 		}
-		pruned = append(pruned, resource)
+		for _, role := range roles.Elems {
+			permissions := role.Member("permissions")
+			if permissions == nil || permissions.Value.Kind != jsonedit.Object {
+				continue
+			}
+			for _, p := range permissions.Value.Members {
+				if p.Value.Kind != jsonedit.Array {
+					continue
+				}
+				edits = append(edits, removedElements(p.Value, func(grant *jsonedit.Node) bool {
+					resource := grant.Member("resource")
+					if resource == nil || resource.Value.Kind != jsonedit.String || !gone["zz_gen_"+strcase.ToSnake(resource.Value.Str)+".go"] {
+						return false
+					}
+					pruned = append(pruned, resource.Value.Str)
 
-		return nil
-	})
+					return true
+				})...)
+			}
+		}
+	}
 	if len(pruned) == 0 {
 		return nil, nil
 	}
-	out = trailingCommaRE.ReplaceAll(out, []byte("$1"))
+	out, err := doc.Apply(edits...)
+	if err != nil {
+		return nil, err
+	}
 	if retell != nil {
-		out = retell(out)
+		told, err := jsonedit.Parse(out)
+		if err != nil {
+			return nil, err
+		}
+		if out, err = told.Apply(retell(told)...); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.WriteFile(a.Abs(rel), out, mode); err != nil {
 		return nil, errors.Wrap(err, "os.WriteFile()")
@@ -678,11 +755,42 @@ func pruneGrants(a *app.App, rel string, gone map[string]bool, retell func(file 
 	return distinct(pruned), nil
 }
 
+// removedElements are the edits that take out of an array the elements remove says go,
+// each run of them with the comma that joined it to the elements kept: from the end of the
+// kept element before it, or, where it leads the array, up to the kept element after it, or,
+// where nothing is kept, everything inside the brackets but what follows the last.
+func removedElements(array *jsonedit.Node, remove func(element *jsonedit.Node) bool) []jsonedit.Edit {
+	elems := array.Elems
+	var edits []jsonedit.Edit
+	for i := 0; i < len(elems); {
+		if elems[i].Kind != jsonedit.Object || !remove(elems[i]) {
+			i++
+
+			continue
+		}
+		last := i
+		for last+1 < len(elems) && elems[last+1].Kind == jsonedit.Object && remove(elems[last+1]) {
+			last++
+		}
+		switch {
+		case i > 0:
+			edits = append(edits, jsonedit.Edit{Start: elems[i-1].End, End: elems[last].End})
+		case last+1 < len(elems):
+			edits = append(edits, jsonedit.Edit{Start: elems[i].Start, End: elems[last+1].Start})
+		default:
+			edits = append(edits, jsonedit.Edit{Start: array.Start + 1, End: elems[last].End})
+		}
+		i = last + 1
+	}
+
+	return edits
+}
+
 // distinct drops the repeats of a list, keeping each line where it first stood.
-func distinct(lines []string) []string {
-	seen := make(map[string]bool, len(lines))
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
+func distinct(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, line := range items {
 		if seen[line] {
 			continue
 		}

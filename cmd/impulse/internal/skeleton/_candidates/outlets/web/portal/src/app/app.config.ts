@@ -10,6 +10,7 @@ import { firestoreChangeFeed } from '@impulseframework/resource-firestore';
 import { environment } from '@env';
 import { appMenus } from './app.menus';
 import { routes } from './app.routes';
+import { brandName } from './brand';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -41,7 +42,7 @@ export const appConfig: ApplicationConfig = {
     // pages work in (the frame provides RESOURCE_DOMAIN from it): a tenant's people ask that
     // tenant's digest and bind their requests to it.
     provideFrame({
-      name: 'Outlets Portal',
+      name: brandName,
       home: 'dashboard',
       outside: { label: 'Configuration', icon: 'settings' },
       menus: appMenus,

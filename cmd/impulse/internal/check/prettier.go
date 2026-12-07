@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/go-playground/errors/v5"
+
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // prettierIgnore verifies that each browser app's .prettierignore covers the generated
@@ -107,30 +109,56 @@ func readIgnore(abs string) ([]string, error) {
 	return patterns, nil
 }
 
-// appendLines appends a comment and lines to the file, creating it when absent.
-func appendLines(abs, comment string, lines []string) error {
-	f, err := os.OpenFile(abs, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+// appendLines appends a comment, where there is one, and lines to an ignore file, creating
+// it when absent.
+func appendLines(abs, comment string, add []string) error {
+	data, err := readOrNothing(abs)
 	if err != nil {
-		return errors.Wrap(err, "os.OpenFile()")
+		return err
 	}
-	defer f.Close()
+	ignore := lines.ReadIgnore(string(data))
+	ignore.Append(commented(comment, add)...)
 
-	existing, err := os.ReadFile(abs)
+	return writeAppended(abs, ignore.String())
+}
+
+// appendToTemplate appends a comment and lines to the environment template, after giving its
+// last line a line end where it has none.
+func appendToTemplate(abs, comment string, add []string) error {
+	data, err := readOrNothing(abs)
 	if err != nil {
-		return errors.Wrap(err, "os.ReadFile()")
+		return err
 	}
-	var b strings.Builder
-	if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
-		b.WriteString("\n")
+	env := lines.ReadEnv(string(data))
+	env.InsertBefore(len(env.Lines()), strings.Join(commented(comment, add), "\n")+"\n")
+
+	return writeAppended(abs, env.String())
+}
+
+// commented is the lines with the comment before them, where there is one.
+func commented(comment string, add []string) []string {
+	if comment == "" {
+		return add
 	}
-	if comment != "" {
-		b.WriteString(comment + "\n")
+
+	return append([]string{comment}, add...)
+}
+
+// readOrNothing reads the file, or nothing where it is absent.
+func readOrNothing(abs string) ([]byte, error) {
+	data, err := os.ReadFile(abs)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Wrap(err, "os.ReadFile()")
 	}
-	for _, l := range lines {
-		b.WriteString(l + "\n")
-	}
-	if _, err := f.WriteString(b.String()); err != nil {
-		return errors.Wrap(err, "os.File.WriteString()")
+
+	return data, nil
+}
+
+// writeAppended writes the file with what was appended to it, keeping the mode of a file
+// that was there.
+func writeAppended(abs, text string) error {
+	if err := os.WriteFile(abs, []byte(text), 0o644); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
 	}
 
 	return nil

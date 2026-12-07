@@ -1,7 +1,8 @@
 // Package transition holds the changes impulse add makes to an application: the half of
 // each option that files and source edits do reliably, applied before the rest is handed
 // to an agent with the failing checks as its obligations. A transition records what it
-// did and what it could not do, and the brief carries both.
+// did, what it could not do and the edits it leaves to the agent, each with the file, the
+// place and the text, and the brief carries them.
 package transition
 
 import (
@@ -28,6 +29,10 @@ type Change struct {
 	// (a README that still describes the base, a grant the command did not write), so a
 	// change with any is handed to the agent even when the check is clean.
 	Skipped []string
+	// Handed lists the edits the command leaves to the agent, each with its file, its place
+	// and its text. The check may pass with every one of them undone, so a change
+	// with any is handed to the agent even when the check is clean.
+	Handed []Handed
 	// Warnings are the schema warnings the regeneration printed (its "Warning: " lines),
 	// so they reach the command's output and the brief instead of ending in a swallowed
 	// clean run.
@@ -45,18 +50,31 @@ type Change struct {
 	// them, since the sentences of Did say both in full. The command names them on the
 	// terminal, above its last line.
 	ToRead []string
-	// Committed says the command committed the change itself, as impulse new does with the
-	// options it composes, where every other command leaves its change staged; Text says
-	// which.
+	// Committed says the command committed the change itself, as every command does unless
+	// git refuses the commit; a change that is not committed is left staged. Text says which.
 	Committed bool
 }
 
+// Handed is one edit of the application's own files the command leaves to the agent: an
+// edit whose place it did not find, an edit it saw would be wrong, or one it cannot tell from
+// the text is meant. It names the file, the place and the text, and does not edit.
+type Handed struct {
+	// File is the file, from the application root; where the edit is in several files,
+	// the directory or the first of them, the others named in What.
+	File string
+	// What is the place and the change, in sentences.
+	What string
+	// Text is the exact text to write there, "" where the sentences hold all of it.
+	Text string
+}
+
 // Obligations counts what the change itself lists for the agent, outside the checks:
-// the edits it could not make (Skipped) and what it leaves that the check cannot see
-// (Left). A change with any is handed to the agent even when the check is clean: the
-// brief is where the agent reads them.
+// the edits it could not make (Skipped), the edits it leaves to the agent by design
+// (Handed) and what it leaves that the check cannot see (Left). A change with any is
+// handed to the agent even when the check is clean: the brief is where the agent reads
+// them.
 func (c *Change) Obligations() int {
-	return len(c.Skipped) + len(c.Left)
+	return len(c.Skipped) + len(c.Handed) + len(c.Left)
 }
 
 func (c *Change) didf(format string, args ...any) {
@@ -65,6 +83,13 @@ func (c *Change) didf(format string, args ...any) {
 
 func (c *Change) skipf(format string, args ...any) {
 	c.Skipped = append(c.Skipped, fmt.Sprintf(format, args...))
+}
+
+// handf leaves one edit of file to the agent: What is the formatted sentence that says the
+// place and the change, and text the exact text to write there, "" where the sentence
+// holds all of it.
+func (c *Change) handf(file, text, format string, args ...any) {
+	c.Handed = append(c.Handed, Handed{File: file, What: fmt.Sprintf(format, args...), Text: text})
 }
 
 // Text renders the change for the brief's "what changed" section.
@@ -84,6 +109,12 @@ func (c *Change) Text() string {
 			fmt.Fprintf(&b, "- %s\n", s)
 		}
 	}
+	if len(c.Handed) > 0 {
+		b.WriteString("\nIt leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n")
+		for _, h := range c.Handed {
+			h.write(&b)
+		}
+	}
 	if len(c.Left) > 0 {
 		fmt.Fprintf(&b, "\n%s\n\n", c.LeftNote)
 		for _, u := range c.Left {
@@ -98,6 +129,25 @@ func (c *Change) Text() string {
 	}
 
 	return b.String()
+}
+
+// write renders the handed edit as an item of the brief's list: the file and the
+// sentences, and the text, where there is one, in a fenced block under the item.
+func (h Handed) write(b *strings.Builder) {
+	fmt.Fprintf(b, "- `%s`: %s\n", h.File, h.What)
+	if h.Text == "" {
+		return
+	}
+	b.WriteString("\n  ```\n")
+	for line := range strings.SplitSeq(strings.TrimSuffix(h.Text, "\n"), "\n") {
+		if line == "" {
+			b.WriteString("\n")
+
+			continue
+		}
+		fmt.Fprintf(b, "  %s\n", line)
+	}
+	b.WriteString("  ```\n\n")
 }
 
 // listed joins names for a message, or says there are none.

@@ -324,7 +324,8 @@ Options can be composed into the creation: `--tenancy` (with `--tenant-table`, d
 `Tenants`), `--outlet <name>=<prefix>` (repeatable; `--api-outlet` for a machine surface),
 `--files` (the file store, section add files) and `--site <name>` (two or more, the first
 being what the base site becomes under `apps/`) run the same transitions `impulse add`
-runs, on the fresh tree in order, tenancy first, the file store after the outlets and the
+runs (but for the console's old API path, which an outlet's move renames itself here, on
+files nobody has touched, and `impulse add outlet` hands to the agent), on the fresh tree in order, tenancy first, the file store after the outlets and the
 sites last, and end in one check and one handoff brief carrying every obligation, so the agent wires the whole shape in one sitting (`--agent` launches it). The
 first commit is the base alone and `new` commits the composed options as the second, so
 they are one reviewable diff on top of it. The second commit's message is the full account
@@ -726,8 +727,8 @@ the Go tool's rule about names is no rule of the browser's build.
 | `emulator-version` | The generator option, the process files' image tags, and the test harnesses name one Spanner emulator version; the process files and test harnesses that start the Firestore emulator (the Cloud SDK emulators image, `google-cloud-cli:<version>-emulators`, or the `db` package's `NewFirestoreContainer`, which takes the same version) name one version of it. The summary states both; an application whose process files and test harnesses name no Firestore emulator fails, since development cannot start without it: the data level refuses to start with neither `APP_FIRESTORE_DATABASE` nor `FIRESTORE_EMULATOR_HOST` set. |
 | `prettier-ignore` | Each browser app's `.prettierignore` excludes the generated TypeScript. Prettier reflowing generated files breaks generate idempotence. `--fix` adds the entry. |
 | `eslint-ignore` | Each browser app receiving generated TypeScript ignores it in its eslint flat config (`ignores: ['**/zz_gen_*.ts']`) or `.eslintignore`. Generated shapes trip stylistic rules, and the output is not the developer's to change. |
-| `resource-styles` | Each browser app that depends on `@impulseframework/resource-angular` imports the library's stylesheet (`@use '@impulseframework/resource-angular/styles';`) from a global stylesheet its `angular.json` build names. The form and list components request its classes by name; without it fields lose their grid and section labels pile up in a corner. `--fix` prepends the import. |
-| `package-manager` | Every browser app carries the same kind of lockfile (bun, npm, yarn, or pnpm), and the process files and package scripts invoke that tool and no other. Two tools in one repository means two lockfiles drifting apart. A browser app with no lockfile fails: the workflows install from the lockfile exactly (`bun ci`), so an application without one cannot pass its own pipeline, and no rendering carries one (the versions it would lock are the release's own). The failure names the install that writes it (`bun install` in each web root, once) and the file the repository keeps; it gives no order to commit, since a handoff brief quotes it to an agent that is told not to. `impulse new` runs that install before the first commit, so a new application has its lockfile from the start. An application built against a framework checkout (`--dev-root`, `go.mod` replacing the framework module with a directory) is skipped instead, as its browser packages are linked from the checkout. |
+| `resource-styles` | Each browser app that depends on `@impulseframework/resource-angular` imports the library's stylesheet (`@use '@impulseframework/resource-angular/styles';`) from a global stylesheet its `angular.json` build names. The form and list components request its classes by name; without it fields lose their grid and section labels pile up in a corner. `--fix` prepends the import to a Sass sheet (`.scss`, `.sass`); for any other sheet the check fails and says to make the project's global stylesheet a Sass sheet that starts with the line, since a `.css` file cannot read it. |
+| `package-manager` | Every browser app carries the same kind of lockfile (bun, npm, yarn, or pnpm), and the process files and package scripts invoke that tool and no other. Two tools in one repository means two lockfiles drifting apart. A browser app with no lockfile fails: the workflows install from the lockfile exactly (`bun ci`), so an application without one cannot pass its own pipeline, and no rendering carries one (the versions it would lock are the release's own). The failure names the install that writes it (`bun install` in each web root, once) and the file the repository keeps; it gives no order to commit, since the brief's own rule says when the agent commits. `impulse new` runs that install before the first commit, so a new application has its lockfile from the start. An application built against a framework checkout (`--dev-root`, `go.mod` replacing the framework module with a directory) is skipped instead, as its browser packages are linked from the checkout. |
 | `registry-pins` | Every browser app installs its packages from the registry: a committed `file:.yalc/<package>` spec (or a lockfile recording one) is a local yalc attachment that a clean checkout cannot install, so the pipeline's install fails. `weblib.sh restore` puts the registry pins back. |
 | `web-pins` | Every web root (a directory holding `angular.json` whose `package.json` names the browser packages) pins `@impulseframework/resource`, `@impulseframework/resource-angular` and `@impulseframework/resource-firestore` at the version of the ledger step the application stands at, which is the step's release without its `v`, read from the framework pin in `go.mod` as `impulse upgrade` reads it, in every section that names them (dependencies, overrides). The server libraries and the browser packages of one release were written for each other, so a pin behind the step's fails, naming the file, the section, the package, what it holds and what the step pins; `impulse upgrade` moves it. A pin ahead of the step's warns and stays, as a Go pin bumped by hand ahead of its step does, with one exception: a pin at the application's own release, the one `go.mod` requires the framework at, is where `impulse new` wrote it, so a new application made by a release later than the last step passes, and the answer says its pins stand at its own release. A package the file does not name fails. A web root naming none of the library's packages is passed over, and an application whose pin reaches no step is skipped. |
 | `test-runner` | Every browser application project runs its component specs on Angular's unit-test builder, the runner `ng new` scaffolds (`@angular/build:unit-test`: Vitest under jsdom in Node, no browser): a `test` target on that builder, the spec tsconfig it reads (named in the target, or `tsconfig.spec.json` in the project root), and a package script running `ng test <project>`, so `bun run test` runs every project's specs once. A project with no `*.spec.ts` under its source root warns: the runner is wired and nothing runs on it yet. |
@@ -1016,8 +1017,8 @@ From each declaration `brand` writes:
 | `public/icons/icon-192.png`, `icon-512.png`, `icon-512-maskable.png` | The app icons the manifest names. The maskable one is the logo scaled into its central 80% on the background color, so nothing of the logo is cut away whatever shape a device gives it. |
 | `public/manifest.webmanifest` | `name`, `short_name`, `theme_color` (the primary color) and `background_color`. |
 | `src/index.html` | The title, the `theme-color`, and the icon links: the PNG, then the SVG where there is one. |
-| `src/app/app.config.ts` | The name the frame draws (`provideFrame({ name })`) and the name of the brand's palette in the list the picker offers (`provideTheme`). |
-| `src/_theme-colors.scss`, `src/theme.scss` | The theme's first palette. Angular Material's own generator, the `theme-color` schematic of the version the workspace has installed, generates the palette from the primary color (`ng generate @angular/material:theme-color --primary-color=<color> --directory=<source root>/ --is-scss --include-high-contrast=false --interactive=false --force`, run through the workspace's own `ng`, every answer a flag and no prompt asked), so the palette is the one that version's components are drawn for and the brand's exact color is its source. The theme sheet takes it as its first palette, `'brand'`, in the place of the skeleton's, and the other palettes stay. Once the sheet carries the brand's palette it is left alone: a change of color changes the generated file only. |
+| `src/app/brand.ts` | A generated file, written again on every run: `brandName`, the name the frame draws, and `brandPalette`, the brand's palette as the picker lists it. `app.config.ts` imports both and hands them to `provideFrame` and `provideTheme`; `impulse brand` never edits `app.config.ts`. |
+| `src/_theme-colors.scss`, `src/_brand.scss` | The theme's first palette. Angular Material's own generator, the `theme-color` schematic of the version the workspace has installed, generates the palette from the primary color (`ng generate @angular/material:theme-color --primary-color=<color> --directory=<source root>/ --is-scss --include-high-contrast=false --interactive=false --force`, run through the workspace's own `ng`, every answer a flag and no prompt asked), so the palette is the one that version's components are drawn for and the brand's exact color is its source. `_brand.scss` names the theme's first palette (`$id`, `$primary-palette`, `$tertiary-palette`). Until a palette is generated it is the file the application started with, which `impulse brand` leaves alone; from then it is a generated file, written again on every run, that reads `_theme-colors.scss`. `theme.scss` reads it; `impulse brand` never edits `theme.scss`. |
 | `pkg/brand` | What the server says: each brand's name as a constant (`ConsoleName`) and its logo embedded (`console.png`, 192 pixels), behind an accessor (`brand.Console()`), named for the Angular project. A main hands them to the maintenance page by mount path, `maintenance.Serve(ctx, maintenance.Brands{"/": brand.Console()})`, and the page shows the name and the logo of the application a request is for. The source is composed whole on every run, and the logo's copy is written when the logo changed. |
 | `pkg/auth/<name>` | The name the mail an auth sends says, its `Application` constant, from the brand of the browser application the auth's people sign in to: the one receiving the client of the first browser outlet that declares the auth. It is written into the package's file that declares the constant, among the Go files the Go tool reads: never into a scratch copy kept beside it (`_scratch.go`, `.draft.go`), and a call in such a file hands the maintenance page no brand either. |
 
@@ -1038,7 +1039,7 @@ machine without the packages changes nothing once the brand is written. Where th
 workspace has a prettier installed, the generated palette is formatted with it, as
 `impulse check` (`prettier`) holds every browser file.
 
-The files are the application's after the first write. `brand` runs when asked, never as
+The files are the application's after the first write. The two generated files are impulse brand's and are written again on every run: change the declaration, not them. Until a palette has been generated, `_brand.scss` is the one the application started with, which impulse brand leaves alone, and `brandPalette` names the skeleton's first palette (`blue`). `brand` runs when asked, never as
 part of `impulse render`, and writes a file only where the declaration changed what it
 holds, so a second run over the same declaration writes nothing and a hand-tuned icon is
 kept until the logo or the background changes. A new application starts with a
@@ -1192,14 +1193,24 @@ commands; `--agent-command` names another executable, and each `--agent-arg` app
 argument to its command line (a model, a turn limit, a budget). When the agent returns, or on
 `--verify`, the tool re-runs the check and adds a `guardrails` result: the generator
 programs' option set and the lint configuration (`.golangci.*` at the root, the eslint
-configuration of each browser app) must read the same as the git index holds them, and
-with `--agent` the commit and the staged paths must not have moved. A weakened check is a
-failure, not a pass. A clean verification removes the brief; the pull request is the
-review, and there is no gate before it.
+configuration of each browser app) must read the same as the commit the handoff started
+from holds them (the git index with `--staged`), and with `--agent` and `--staged` the
+commit and the staged paths must not have moved. A weakened check is a failure, not a
+pass. A clean verification removes the brief; the pull request is the review, and there is
+no gate before it. Where nothing at all has changed since the handoff began (the latest
+commit is the one it started from and nothing is uncommitted), the verification keeps the
+brief and says its work is still to do, since the check cannot see an edit the brief hands
+over.
+
+A command that changes the application (`impulse add`, `impulse remove`, `impulse new`
+with options) commits its own change before it writes the brief, and the agent commits its
+work in a commit of its own after it, so each commit says where it came from. With
+`--staged` nothing is committed by either: the walk that staged the step commits it.
 
 The brief's rules are the ones the verification enforces: run the check until it is
 clean, do not edit generated files, the generator programs, or the lint configuration,
-do not stage or commit, keep the tests table-driven, stop when the check is clean.
+commit your work in a commit of its own once the check is clean (with `--staged`: do not
+stage or commit), keep the tests table-driven, stop when the check is clean.
 
 With `--staged` the change under review is what is staged in the index, and the working
 tree may hold it: the brief lists the staged paths under "What changed", with what each
@@ -1213,8 +1224,8 @@ passed through, so the brief, the agent and the verification after it are that r
 
 ## impulse add
 
-`add` makes the deterministic half of an option, stages it, runs the check, and hands
-the failing checks to an agent exactly as `impulse handoff` does, with two additions to
+`add` makes the deterministic half of an option, runs the check, commits its own change,
+and hands what is left to an agent exactly as `impulse handoff` does, with two additions to
 the brief: what the tool changed (and what it could not), and what the option means in
 this framework, alongside a rendered reference application with the option wired.
 
@@ -1226,13 +1237,26 @@ application that passes its checks as `impulse new` makes it ends in a brief the
 wherever its start leaves such a line.
 
 What `add` prints is short: the checks that failed or warned, the starting point where
-`--shape` named one, and then either the sentence that says the option is wired, or the
-brief's line and the two steps that follow it (the agent on the brief, then
-`impulse handoff --verify`). What it changed is not printed: `git diff --staged` shows
-it, and where a brief is written the brief holds the account, sentence by sentence, under
-"What changed". What a change wrote without reading the code (a copy that still carries
+`--shape` named one, and then either the sentence that says the option is wired and the
+line that names the commit it made, or that line, the brief's line and the two steps that
+follow it (the agent on the brief, then `impulse handoff --verify`). What it changed is not
+printed: the change is the commit the command made (`git show`), and where a brief is
+written the brief holds the account, sentence by sentence, under "What changed". What a change wrote without reading the code (a copy that still carries
 the original's names, lines rewritten as text) it names under "To read:", above its last
 line. `remove` prints the same way.
+
+A command changes Go on its syntax tree, `package.json`, `angular.json`, the manifest and a role
+file by their keys, a page by its elements, a seed file by its statements, the lint configuration
+and `go.mod` by their own parsers, and the environment template, an ignore file and the
+Procfile's list of processes line by line. A browser application's TypeScript, a comment, a
+sentence of the README and the command of a Procfile process have no such reader in the tool:
+there a command looks for the text the skeleton wrote and changes it. Where it does not find
+that text, or sees that its change would be wrong, it makes no change, and the brief names the
+file, the place and the text for the agent. `impulse add outlet` always leaves one change to the
+agent, the console's old API path in its browser files and in every line that names it, since
+nothing in the text tells the console's path from another service's; `impulse new --outlet`
+makes it, on files nobody has touched. A file that is still, byte for byte, what impulse wrote
+is written again whole where the option has another form of it.
 
 Every option ends in the one regeneration. `go mod tidy` runs first, so `go.mod` requires
 what the option's new code imports (a directory method's file imports the session
@@ -1265,16 +1289,16 @@ application arrives, since the generator refuses an application at `/` beside an
 installed application's scope is every URL under its start): it goes to `/console`, the
 name of its Angular project, with its API at `/console/api`, in the generator program
 (`GenerateRoutes("pkg/router", "console/api", ..., WebApp("/console"))`), the project's
-`baseHref` and `servePath`, its proxy, its environments, and its base element, and the
-regenerated router answers the root alone with a redirect to `/console/`. The command
-follows the move through the application's own files and reports each by file and line:
-the App's served browser app is built under `/console` (`NewBrowserApp(..., "/console")`),
-the console's auth is told its pages there (`LoginURL`, `MailLoginURL` and `DevicePage` of
-the auth's `Settings`, where the application builds them outside its tests), and the
-hand-written Go (tests included), the README, the process files and the environment
-template that named `/api` name `/console/api`. That last rewrite is of text, so the command
-names every file it rewrote that way under "To read:", and `git diff --staged` shows the
-lines. A path after a host's port (`http://127.0.0.1:8090/api`), a
+`baseHref` and `servePath`, its manifest's id, and its base element, and the
+regenerated router answers the root alone with a redirect to `/console/`; the brief hands
+the agent the project's proxy and environments, which name the old prefix and the root. The
+command follows the move through the application's own files and reports each by file and
+line: the App's served browser app is built under `/console` (`NewBrowserApp(..., "/console")`),
+and the console's auth is told its pages there (`LoginURL`, `MailLoginURL` and `DevicePage` of
+the auth's `Settings`, where the application builds them outside its tests). The brief hands
+the agent the hand-written Go (tests included), the README, the process files and the
+environment template that name `/api`, each line by file and number, to name `/console/api`
+where the line means the console's API. A path after a host's port (`http://127.0.0.1:8090/api`), a
 login page named outside the auth's settings or as a whole address, a `DevicePage` a test's
 settings name, and a test that asks for a page at the root are left as they are. For a
 machine outlet (`--tokens
@@ -1312,10 +1336,11 @@ reference) and its route among the signed-in pages; and a new file of the App's 
 declares the outlet's token check. An auth whose `New` opens it itself, with no generated
 opening, is not changed, and the brief says what to write in it. Where a file
 does not read as the tool writes it (no `Configurer` interface, an App that holds no
-handlers of the auth, routes that do not
-open the frame's children as the skeletons do, a file of the outlet's name there already),
+handlers of the auth, a file of the outlet's name there already),
 nothing is written there and the brief lists what is missing under what the command could
-not make. The members (`@outlet`), the outlet's own routes and its tests are the agent's,
+not make; routes that do not open the frame's children as the skeletons do, or no routes
+the command reads, are left too, and the brief hands the agent the device page's route
+with its text. The members (`@outlet`), the outlet's own routes and its tests are the agent's,
 and the compiler, `outlet-wired`, `outlet-shape`, and `login-pages` hold the application to
 the rest.
 
@@ -1352,7 +1377,9 @@ of the dialogs (`app/app.dialogs.spec.ts`) still as the skeleton rendered it is 
 again as the tenanted skeleton's, which has no test of the dialog that invites a person
 (the base's expects that dialog to ask for no place, and it now asks for the tenant),
 while the library's frame carries the tenant the URL names, the guard, the refusal page
-and the place switcher. The list of tenants and a tenant's page are the browser package's
+and the place switcher. Where the menu file, its test or the frame's configuration is not
+laid out as the skeleton writes it, the command leaves the file, and the brief hands the
+agent the edit with the skeleton's text. The list of tenants and a tenant's page are the browser package's
 (`tenantsPage`, `tenantsRoute`), and so are the invitation in the menu (`inviteTenantAction`)
 and the dialog a person who signed up creates their own tenant through
 (`openCreateTenantDialog`): a skeleton writes no file for them, and `impulse add tenancy`
@@ -1400,7 +1427,8 @@ without tenants is brought up where it still reads as the skeleton rendered it: 
 README's opening says the application has tenancy, in the record's names, and the brief
 says the rest of it is the application's to write; the comment over `UserPermissions`
 in `app/app.go` says what the function does once it is handed the roster and the
-declarations. The tests the base started with are brought up to an application with
+declarations. Where either does not read as the skeleton rendered it, the brief hands the
+agent the skeleton's words for it. The tests the base started with are brought up to an application with
 tenants where they are the base's still: the two harnesses (`test/authz`,
 `test/integration`) are written again to build the roster, the generated maker and what
 each tenant declares, and the test of the role files holds a tenant's role in a tenant
@@ -1659,13 +1687,17 @@ client, and a Skipped line says what to add. The outlet's browser application is
 with the outlet, in the flat layout and in the sites layout: its routes ask the library for the pages of the
 new auth's management in place of the old one's (`identityRoutes` with `auth: '<Name>'`),
 or for none where the program generates none, and its HttpClient names the new auth's XSRF
-cookie; routes that asked for no pages are named for the agent with the request to spread.
+cookie; routes that asked for no pages, and a configuration that names no XSRF cookie of
+the old auth, are handed to the agent with what to write, and a call for the pages that
+shares its line with other code is left where it stands and handed to the agent to take
+out.
 The skeleton's test of the dialog that invites a person (`app/app.dialogs.spec.ts`)
 follows the auth where nobody edited it: it is rendered again for the new auth, or written
 without that test where the program generates no management; one edited since that still
 asks for the old auth's pages is left as it is, and a Skipped line says what to change.
 Where the pages are taken out, the menu file's test (`app/app.menus.spec.ts`) loses its
-test of a page the routes carry and no menu places, which expected them. The migrate
+test of a page the routes carry and no menu places, which expected them; a test of that
+name laid out otherwise is left, and the brief hands the agent taking it out. The migrate
 command's test is brought to a release that invites the new auth's first administrator
 where the test is as the command writes it: the cases that give the first
 auth a holder of the Super Administrator role give the new auth one too, and the test of
@@ -1904,8 +1936,10 @@ page, which renders from the methods route, offers it; and for a directory metho
 Procfile builds with the session library's `skipAuth` tag, which simulates the directory
 until the application is registered with it (every sign-in through the registration is
 `APP_<REGISTRATION>_USERNAME`, or `APP_USERNAME` when that is unset, with the roles of
-`APP_<REGISTRATION>_ROLES` or `APP_ROLES`), and the environment template gains the
-registration's variables.
+`APP_<REGISTRATION>_ROLES` or `APP_ROLES`; where a `go run` there carries a `-tags` of its
+own without the tag, the command leaves the Procfile and the brief hands the agent adding
+it, since a second `-tags` would leave the go command with only the last), and the
+environment template gains the registration's variables.
 
 A `google`, `azure` or `oidc` method is registered only where its client ID is set. The
 rule is the session library's, not the method file's: `Register<Registration>` hands the
@@ -2103,7 +2137,9 @@ renamed (its brand declaration with it, `brand.json`, which the brief says, and 
 giving a brand of its own);
 its generator program and directive; its serve and browser processes on the next ports,
 the serve process with the site's own address (`APP_PUBLIC_URL`, the development server of
-its browser application), so that the links the site mails in development open that site;
+its browser application), so that the links the site mails in development open that site
+(a copy that would run the first site's program, or wait on no port, is not written, and
+the brief hands the agent the processes to add);
 its TypeScript target in the shared generator; and its router collection in the union
 the roles are reconciled against. The name is one word of lowercase letters and digits
 starting with a letter, at most 25 characters, and a name outside the rule is refused
@@ -2120,7 +2156,9 @@ becomes the union of the sites' router collections (`access.UnionCollection`, wh
 refuses sites that declare a shared resource differently), the retirement of a secret
 version reads every resources package the command adds (their `SecretHolders()` join the
 `SecretHolders` of `pkg/deploy`'s `Command`), and a shared generator is laid in over an empty
-`pkg/sharedresources`. The new site's router package is generated code alone, so the copy lays nothing in it: the site's generate program runs first, from
+`pkg/sharedresources`. The Procfile's serve and browser processes become the existing
+site's; where one is not as the skeleton writes it (a process the author renamed), the
+brief hands the agent making it the site's. The new site's router package is generated code alone, so the copy lays nothing in it: the site's generate program runs first, from
 `cmd/generate` as its directive runs it, and the package exists before `go mod tidy` reads
 the site's imports of it; the regeneration then runs every program. The CI workflow is
 rewritten from the code, since impulse owns it: an `angular-<name>` job builds, lints and
@@ -2138,9 +2176,11 @@ and its routes and its menu file ask the library for none of the pages: the spre
 `identityRoutes` and `identityMenuPages` are taken out and, in an application with tenants,
 the tenants page, the invitation of a tenant and the tenant's Sign-in settings with them
 (`tenantsRoute`, `tenantsPage`, `inviteTenantAction`, `tenantSignInRoute`,
-`tenantSignInPage`), with what they alone used and each menu group and menu left empty; the
-copied test of the menu file (`app/app.menus.spec.ts`) loses its test of a page the routes
-carry and no menu places, which expected those pages; and the skeleton's test of the dialog
+`tenantSignInPage`), with what they alone used and each menu group and menu left empty (a
+call that shares its line with other code is left where it stands, and handed to the agent
+to take out); the copied test of the menu file (`app/app.menus.spec.ts`) loses its test of a
+page the routes carry and no menu places, which expected those pages (one laid out
+otherwise is left, and handed to the agent to take out); and the skeleton's test of the dialog
 that invites a person (`app/app.dialogs.spec.ts`) is written without that test where nobody
 edited it, and named for the agent where somebody did; a call of the accessor in code that
 was kept is named for the agent. People are managed on the existing site.

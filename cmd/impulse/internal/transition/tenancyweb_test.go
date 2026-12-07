@@ -5,10 +5,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
@@ -173,7 +175,8 @@ func TestTenancyBrowser(t *testing.T) {
 	wantNoTenantPageFiles(t, a)
 
 	wantContains(t, a, "web/console/src/app/app.config.ts", []string{
-		"    provideFrame({\n      name: 'Solo',\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: appMenus,\n    }),\n",
+		// The name is the brand file's, as the base reads it, and stays so.
+		"    provideFrame({\n      name: brandName,\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: appMenus,\n    }),\n",
 		tenantedSentence,
 	}, []string{untenantedSentence})
 
@@ -297,12 +300,84 @@ func TestTenancyBrowserEdited(t *testing.T) {
 	}
 }
 
+// TestTenancyBrowserFrame pins what add tenancy does with a frame configuration the
+// author changed: one that names no menus key is left and the place outside every tenant
+// is handed to the agent, and one whose comment is not the skeleton's gains the place
+// while its comment is left, the skeleton's words for its ending handed beside.
+func TestTenancyBrowserFrame(t *testing.T) {
+	t.Parallel()
+
+	const (
+		config  = "web/console/src/app/app.config.ts"
+		oneLine = "provideFrame({ name: brandName, home: 'dashboard', menus: appMenus })"
+		ending  = "Help, and the person's own menu. The\n    // application has no tenants, so there is one place and no switcher."
+		named   = "web/console/src/app/app.config.ts: the frame names the place outside every tenant"
+	)
+	base := skeletonWeb(t, appConfigFile)
+	for _, held := range []string{oneLine, ending, untenantedSentence} {
+		if strings.Count(base, held) != 1 {
+			t.Fatalf("the base skeleton's %s no longer holds %q once, which this test edits:\n%s", appConfigFile, held, base)
+		}
+	}
+	noMenusKey := strings.Replace(base, oneLine, "provideFrame(frame)", 1)
+	quotedName := strings.Replace(base, oneLine, "provideFrame({ name: 'Solo', home: 'dashboard', menus: appMenus })", 1)
+	reworded := strings.Replace(base, ending, "Help and the person's own menu. There\n    // are no tenants yet, so one place and no switcher.", 1)
+	tests := []struct {
+		name      string
+		config    string
+		wantNamed bool
+		// wantHolds is what the file holds once the place is named.
+		wantHolds []string
+		want      []Handed
+	}{
+		{
+			name: "a frame configuration that names no menus key is left", config: noMenusKey,
+			want: []Handed{{File: config, What: "provideFrame names no menus key to put the place outside every tenant beside, so it was not named; add outside: { label: 'Configuration', icon: 'settings' } to it"}},
+		},
+		{
+			name: "a frame configuration whose comment is not the skeleton's names the place and keeps the comment", config: reworded, wantNamed: true,
+			wantHolds: []string{"      name: brandName,\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n", "Help and the person's own menu. There\n    // are no tenants yet"},
+			want:      []Handed{{File: config, What: "the comment over `provideFrame(...)` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, so there is one place and no switcher, say what holds now. The skeleton's words for its ending:", Text: tenantedSentence}},
+		},
+		{
+			name: "a one-line frame that names the application in quotes keeps the quoted name", config: quotedName, wantNamed: true,
+			wantHolds: []string{"    provideFrame({\n      name: 'Solo',\n      home: 'dashboard',\n      outside: { label: 'Configuration', icon: 'settings' },\n      menus: appMenus,\n    }),\n", tenantedSentence},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a, ch := applyTenancy(t, "Tenants", tenancyWithBrowser(t, func(files map[string]string) {
+				files[config] = tt.config
+			}))
+			got := read(t, a, config)
+			if tt.wantNamed {
+				wantContains(t, a, config, tt.wantHolds, nil)
+			} else if got != tt.config {
+				t.Errorf("%s = %q, want it left", config, got)
+			}
+			if did := strings.Join(ch.Did, "\n"); strings.Contains(did, named) != tt.wantNamed {
+				t.Errorf("Did names the place outside every tenant = %t, want %t:\n%s", strings.Contains(did, named), tt.wantNamed, did)
+			}
+			if skipped := strings.Join(ch.Skipped, "\n"); strings.Contains(skipped, config) {
+				t.Errorf("Skipped speaks of %s beside the handed edit:\n%s", config, skipped)
+			}
+			configHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != config })
+			if diff := cmp.Diff(tt.want, configHanded, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("the frame configuration's handed edits mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestTenancyBrowserMenus pins where the menu edit puts each of the tenant menus in a
 // menu file shaped otherwise than the base skeleton's: the record's two menus go ahead of
 // the application's own menus and nothing is written after them, the tenant's side takes
-// the indentation of the whole application's it follows, and a file that spreads no
-// whole-application side for the auth is left as it is, with its menu spec, and the line
-// says what to put where.
+// the indentation of the whole application's it follows, and a file that declares no
+// appMenus function, returns no array or spreads no whole-application side for the auth
+// is left as it is, with its menu spec, and the edit is handed to the agent: what to put
+// where, with the three blocks at the base skeleton's indentation.
 func TestTenancyBrowserMenus(t *testing.T) {
 	t.Parallel()
 
@@ -354,29 +429,73 @@ func TestTenancyBrowserMenus(t *testing.T) {
 		wantContains(t, a, menus, []string{shallow + strings.ReplaceAll(tenantSideStaff, "            ", "        ")}, nil)
 	})
 
-	t.Run("a file that spreads no whole-application side for the auth is left, with its spec", func(t *testing.T) {
-		t.Parallel()
+	const tenantsMenu = "    {\n" +
+		"      label: 'Tenants',\n" +
+		"      groups: [\n" +
+		"        {\n" +
+		"          // The tenants the application serves, on the library's page, and Invite a tenant…,\n" +
+		"          // which opens the invitation on that page. Nobody creates one here: an\n" +
+		"          // administrator brings an organization in by inviting one person, from that page,\n" +
+		"          // which lists the invitations still waiting above the tenants, and that person's\n" +
+		"          // first sign-in makes the tenant.\n" +
+		"          entries: [\n" +
+		"            tenantsPage(apiDescriptor, resourceMeta, { auth: 'Staff' }),\n" +
+		"            inviteTenantAction(apiDescriptor, resourceMeta, { auth: 'Staff' }),\n" +
+		"          ],\n" +
+		"        },\n" +
+		"      ],\n" +
+		"    },\n"
+	handed := Handed{
+		File: menus,
+		What: "put the tenant menus into the array `appMenus()` returns, as the reference's menu file does: the Tenants menu (All tenants) and Tenant (Sign-in settings) ahead of the others, and the tenant's side of the auth's people in the System menu. The first block below goes first in the array; the second goes directly after the spread of `identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' })` among the System menu's entries; the third is the import statements they need: add a name to the statement the file already has for the same module, and a statement it lacks after its last import.",
+		Text: "First in the array:\n" + tenantsMenu + strings.TrimSuffix(signIn, "\n") +
+			"\n\nAfter the whole application's side:\n" + strings.TrimSuffix(tenantSideStaff, "\n") +
+			"\n\nImports:\n" +
+			"import { apiDescriptor } from '@app/service/zz_gen_api';\n" +
+			"import { resourceMeta } from '@app/service/zz_gen_resources';\n" +
+			"import { Menu } from '@impulseframework/resource-angular/auth-frame';\n" +
+			"import { featureFlagsPage } from '@impulseframework/resource-angular/feature-flags';\n" +
+			"import {\n  identityMenuPages,\n  inviteTenantAction,\n  tenantSignInPage,\n  tenantsPage,\n} from '@impulseframework/resource-angular/identity-pages';",
+	}
+	const (
+		function = "export function appMenus(): Menu[] {\n"
+		ret      = "  return [\n"
+	)
+	for _, held := range []string{function, ret} {
+		if strings.Count(base, held) != 1 {
+			t.Fatalf("the base skeleton's %s no longer holds %q once, which this test edits:\n%s", appMenusFile, held, base)
+		}
+	}
+	for _, tt := range []struct {
+		name, menus string
+	}{
+		{name: "a file that declares no appMenus function", menus: strings.Replace(base, function, "export const appMenus = (): Menu[] => {\n", 1)},
+		{name: "a file whose appMenus returns no array", menus: strings.Replace(base, ret, "  const all: Menu[] = [\n", 1)},
+		{name: "a file that spreads no whole-application side for the auth", menus: strings.Replace(base, global, "", 1)},
+	} {
+		t.Run(tt.name+" is left, with its spec, and the menus are handed", func(t *testing.T) {
+			t.Parallel()
 
-		withoutGlobal := strings.Replace(base, global, "", 1)
-		baseSpec := skeletonWeb(t, appMenusSpecFile)
-		a, ch := applyTenancy(t, "Tenants", tenancyWithBrowser(t, func(files map[string]string) {
-			files[menus] = withoutGlobal
-			files[spec] = baseSpec
-		}))
-		if got := read(t, a, menus); got != withoutGlobal {
-			t.Errorf("menus = %q, want them left", got)
-		}
-		if got := read(t, a, spec); got != baseSpec {
-			t.Errorf("menu spec = %q, want it left", got)
-		}
-		want := menus + " spreads no identityMenuPages(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }) among a menu's entries for the tenant's side to follow, so the tenant menus were not written: put the Tenants menu (All tenants) and Tenant (Sign-in settings) ahead of the others, and the tenant's side of the auth's people in the System menu, as the reference's menu file does"
-		if skipped := strings.Join(ch.Skipped, "\n"); !strings.Contains(skipped, want) {
-			t.Errorf("Skipped lacks %q:\n%s", want, skipped)
-		}
-		if said := strings.Join(append(append([]string{}, ch.Did...), ch.Skipped...), "\n"); strings.Contains(said, appMenusSpecFile) {
-			t.Errorf("the brief speaks of a menu spec that was left as it is:\n%s", said)
-		}
-	})
+			baseSpec := skeletonWeb(t, appMenusSpecFile)
+			a, ch := applyTenancy(t, "Tenants", tenancyWithBrowser(t, func(files map[string]string) {
+				files[menus] = tt.menus
+				files[spec] = baseSpec
+			}))
+			if got := read(t, a, menus); got != tt.menus {
+				t.Errorf("menus = %q, want them left", got)
+			}
+			if got := read(t, a, spec); got != baseSpec {
+				t.Errorf("menu spec = %q, want it left", got)
+			}
+			menusHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != menus })
+			if diff := cmp.Diff([]Handed{handed}, menusHanded); diff != "" {
+				t.Errorf("the menu file's handed edits mismatch (-want +got):\n%s", diff)
+			}
+			if said := strings.Join(append(append([]string{}, ch.Did...), ch.Skipped...), "\n"); strings.Contains(said, appMenusFile) || strings.Contains(said, appMenusSpecFile) {
+				t.Errorf("the brief speaks of a menu file or spec that was left as it is beside the handed edit:\n%s", said)
+			}
+		})
+	}
 }
 
 // TestTenancyBrowserMenusSpec pins what add tenancy does to the menu file's test of a
@@ -448,6 +567,28 @@ func TestTenancyBrowserMenusSpec(t *testing.T) {
 			if got := said(ch); strings.Contains(got, appMenusSpecFile) {
 				t.Errorf("the brief speaks of a menu spec that was left as it is:\n%s", got)
 			}
+		}
+	})
+
+	t.Run("a test of that name laid out otherwise is left, and the reference's is handed", func(t *testing.T) {
+		t.Parallel()
+
+		otherwise := strings.Replace(base, unplacedTestOpening, "  it(\"names a page the routes carry and no menu places\", () => {\n", 1)
+		a, ch := applyTenancy(t, "ServiceAreas", tenancyWithBrowser(t, with(otherwise)))
+		if got := read(t, a, spec); got != otherwise {
+			t.Errorf("menu spec = %q, want it left", got)
+		}
+		want := []Handed{{
+			File: spec,
+			What: "its test named 'names a page the routes carry and no menu places' is not laid out as the skeleton writes it, so it was left as it is: make it this one, which takes the Service areas menu away and expects All service areas.",
+			Text: wantTest,
+		}}
+		specHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != spec })
+		if diff := cmp.Diff(want, specHanded); diff != "" {
+			t.Errorf("the spec's handed edits mismatch (-want +got):\n%s", diff)
+		}
+		if got := said(ch); strings.Contains(got, appMenusSpecFile) {
+			t.Errorf("the brief speaks of the spec beside the handed edit:\n%s", got)
 		}
 	})
 

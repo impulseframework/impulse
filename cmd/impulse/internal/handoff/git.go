@@ -2,6 +2,7 @@ package handoff
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 
@@ -11,8 +12,14 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 )
 
+// HandoffRef is the ref a handoff marks the commit it started from with, where the tree at
+// the handoff is a commit: a verification in a later process compares the agent's work
+// with that commit.
+const HandoffRef = "refs/impulse/handoff"
+
 // Repo is the application's git repository, which holds the state the agent's work is
-// compared against: the index is the tree at the handoff, and HEAD must not move.
+// compared against: the commit the handoff started from (HandoffRef), or, where the change
+// under review is staged, the index, with HEAD not to move.
 type Repo struct {
 	Root string
 	Exec check.Execer
@@ -21,7 +28,7 @@ type Repo struct {
 // Check reports whether the root is inside a git work tree.
 func (r Repo) Check(ctx context.Context) error {
 	if _, err := r.Exec.Run(ctx, r.Root, nil, "git", "rev-parse", "--is-inside-work-tree"); err != nil {
-		return errors.Newf("%s is not in a git repository; the agent's work is verified against the index, so the handoff needs one", r.Root)
+		return errors.Newf("%s is not in a git repository; the agent's work is verified against the commit the handoff started from, or against the index, so the handoff needs one", r.Root)
 	}
 
 	return nil
@@ -143,6 +150,79 @@ func (r Repo) FromIndex(ctx context.Context) Reader {
 
 		return out, nil
 	}
+}
+
+// FromCommit reads files as the commit holds them: the tree at the handoff, when the
+// handoff started from that commit. A path not in the commit reads as absent.
+func (r Repo) FromCommit(ctx context.Context, commit string) Reader {
+	return func(rel string) ([]byte, error) {
+		out, err := r.Exec.Run(ctx, r.Root, nil, "git", "show", commit+":"+rel)
+		if err != nil {
+			return nil, os.ErrNotExist
+		}
+
+		return out, nil
+	}
+}
+
+// MarkHandoff points HandoffRef at HEAD: the handoff starts from that commit.
+func (r Repo) MarkHandoff(ctx context.Context) error {
+	if _, err := r.Exec.Run(ctx, r.Root, nil, "git", "update-ref", HandoffRef, "HEAD"); err != nil {
+		return errors.Wrap(err, "git update-ref")
+	}
+
+	return nil
+}
+
+// ClearHandoff removes HandoffRef, so no verification compares with the commit an earlier
+// handoff started from. A ref that is not there is no error.
+func (r Repo) ClearHandoff(ctx context.Context) error {
+	if _, err := r.Exec.Run(ctx, r.Root, nil, "git", "update-ref", "-d", HandoffRef); err != nil {
+		return errors.Wrap(err, "git update-ref -d")
+	}
+
+	return nil
+}
+
+// HandoffCommit reads the commit HandoffRef names: the commit the handoff standing in the
+// tree started from. It answers ok false where there is no such ref.
+func (r Repo) HandoffCommit(ctx context.Context) (commit string, ok bool, err error) {
+	// A ref that is not there fails the command, and is no error.
+	out, missing := r.Exec.Run(ctx, r.Root, nil, "git", "rev-parse", "--verify", "--quiet", HandoffRef+"^{commit}")
+	commit = strings.TrimSpace(string(out))
+	if missing == nil && commit != "" {
+		return commit, true, nil
+	}
+
+	return "", false, nil
+}
+
+// Commit commits what is staged under the message, which is written to a file outside the
+// application (an argument holds 128 kB at most, and the account of several changes runs to
+// tens of kilobytes) and removed after. It returns the sentence that says git refused (a
+// hook, an identity git lacks), which leaves the change staged and is no error; "" where
+// the commit was made. Each caller says after it what the refusal leaves.
+func (r Repo) Commit(ctx context.Context, message string) (refused string, err error) {
+	file, err := os.CreateTemp("", "impulse-commit-message-")
+	if err != nil {
+		return "", errors.Wrap(err, "os.CreateTemp()")
+	}
+	if _, err := file.WriteString(message); err != nil {
+		_ = file.Close()
+
+		return "", errors.Wrap(err, "os.File.WriteString()")
+	}
+	if err := file.Close(); err != nil {
+		return "", errors.Wrap(err, "os.File.Close()")
+	}
+	if out, err := r.Exec.Run(ctx, r.Root, nil, "git", "commit", "-q", "-F", file.Name()); err != nil {
+		refused = fmt.Sprintf("git commit failed (%v): %s.", errors.Cause(err), strings.TrimSpace(string(out)))
+	}
+	if err := os.Remove(file.Name()); err != nil {
+		return "", errors.Wrap(err, "os.Remove()")
+	}
+
+	return refused, nil
 }
 
 // For builds the repository helper for an application.

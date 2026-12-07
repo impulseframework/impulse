@@ -16,6 +16,7 @@ import (
 	"github.com/impulseframework/impulse/cast"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -380,13 +381,12 @@ func (m *Method) editConfig(a *app.App, spec *authpkg.Method, ch *Change) error 
 
 		return nil
 	}
-	env := envVarRE.FindSubmatch(data)
-	if env == nil {
+	structName := localStructOf(rel, data, dataConstructor, "env")
+	if structName == "" {
 		ch.skipf("%s: no environment struct (env := &T{}) to add the %s method's variables to; read %s and pass them in %s.Settings.%s", rel, spec.Name, strings.Join(methodVariables(m.Auth, spec), ", "), m.Auth, spec.Pascal())
 
 		return nil
 	}
-	structName := string(env[1])
 	literal, edited, err := addMethodEnv(rel, data, structName, m.Auth, spec)
 	if err != nil {
 		return err
@@ -664,23 +664,47 @@ func passwordFormNote(spec *authpkg.Method) string {
 
 // tagProcfile builds the development processes with the session library's skipAuth tag,
 // which simulates the directory an auth's directory methods sign in through, so the
-// application can be signed in to before it is registered with one.
+// application can be signed in to before it is registered with one. The Procfile's
+// processes are read for their Go runs: where none has a -tags, every `go run ` of the file
+// takes -tags skipAuth; where every one is tagged already, nothing is written; and where a
+// Go run carries a -tags without the tag, nothing is written and the tagging is handed to
+// the agent, since a second -tags would leave the go command with only the last.
 func tagProcfile(a *app.App, auth string, ch *Change) error {
 	data, mode, err := readFile(a, "Procfile")
-	switch {
-	case err != nil:
+	if err != nil {
 		ch.skipf("Procfile: not read (%v); build the development server with -tags skipAuth so the %s auth's directory is simulated", err, auth)
-	case strings.Contains(string(data), "skipAuth"):
+
+		return nil
+	}
+	runs := procfileGoRuns(string(data))
+	untagged := []string{}
+	hasTags := false
+	for _, run := range runs {
+		hasTags = hasTags || run.hasTags
+		if !run.tagged && !slices.Contains(untagged, run.process) {
+			untagged = append(untagged, run.process)
+		}
+	}
+	switch {
+	case len(runs) == 0:
+		ch.handf("Procfile", "", "no `go run` to tag; build the development server with -tags skipAuth so the %s auth's directory is simulated", auth)
+	case len(untagged) == 0:
 		ch.didf("Procfile: already builds with -tags skipAuth, so the %s auth's directory is simulated in development", auth)
-	default:
+	case !hasTags:
 		n := 0
 		text := goRunRE.ReplaceAllStringFunc(string(data), func(string) string {
 			n++
 
 			return "go run -tags skipAuth "
 		})
-		if n == 0 {
-			ch.skipf("Procfile: no `go run` to tag; build the development server with -tags skipAuth so the %s auth's directory is simulated", auth)
+		var missed []string
+		for _, run := range procfileGoRuns(text) {
+			if !run.tagged && !slices.Contains(missed, run.process) {
+				missed = append(missed, run.process)
+			}
+		}
+		if len(missed) > 0 {
+			ch.handf("Procfile", "", "the %s auth's directory is simulated in development by the session library's `skipAuth` build tag, and %d process(es) run Go without it (%s): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`).", auth, len(missed), strings.Join(missed, ", "))
 
 			return nil
 		}
@@ -688,9 +712,66 @@ func tagProcfile(a *app.App, auth string, ch *Change) error {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		ch.didf("Procfile: %d go run command(s) build with -tags skipAuth, so the %s auth's directory is simulated in development", n, auth)
+	default:
+		ch.handf("Procfile", "", "the %s auth's directory is simulated in development by the session library's `skipAuth` build tag, and %d process(es) run Go without it (%s): give each of their `go run` commands `-tags skipAuth`, or add `skipAuth` to the `-tags` it already has (`-tags dev,skipAuth`).", auth, len(untagged), strings.Join(untagged, ", "))
 	}
 
 	return nil
+}
+
+// goRun is one Go run of a Procfile process: the words `go` and `run` and the words after
+// them up to the next Go run or the process's end. It has tags where one of those words is
+// -tags or begins -tags=, and it is tagged where the tags it names hold skipAuth.
+type goRun struct {
+	process         string
+	hasTags, tagged bool
+}
+
+// procfileGoRuns reads the Go runs of every process of a Procfile, in order.
+func procfileGoRuns(procfile string) []goRun {
+	entries := lines.ReadProcfile(procfile).Entries()
+	runs := make([]goRun, 0, len(entries))
+	for _, entry := range entries {
+		words := lines.CommandWords(entry.Command)
+		var starts []int
+		for i := range words {
+			if goRunAt(words, i) {
+				starts = append(starts, i)
+			}
+		}
+		for k, start := range starts {
+			end := len(words)
+			if k+1 < len(starts) {
+				end = starts[k+1]
+			}
+			run := goRun{process: entry.Name}
+			after := words[start+2 : end]
+			for i, word := range after {
+				var named string
+				switch {
+				case word == "-tags":
+					if i+1 < len(after) {
+						named = after[i+1]
+					}
+				case strings.HasPrefix(word, "-tags="):
+					named = strings.TrimPrefix(word, "-tags=")
+				default:
+					continue
+				}
+				run.hasTags = true
+				run.tagged = run.tagged || slices.Contains(strings.Split(named, ","), "skipAuth")
+			}
+			runs = append(runs, run)
+		}
+	}
+
+	return runs
+}
+
+// goRunAt reports whether a command's words run the go command's run at i: the word go
+// directly followed by the word run.
+func goRunAt(words []string, i int) bool {
+	return i+1 < len(words) && words[i] == "go" && words[i+1] == "run"
 }
 
 var goRunRE = regexp.MustCompile(`\bgo run `)
@@ -777,6 +858,7 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 	if err != nil {
 		return err
 	}
+	env := lines.ReadEnv(string(data))
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n# --- %s auth, %s method: %s over OpenID Connect (pkg/auth/%s/%s.go) ---\n", auth, spec.Name, spec.Provider(), auth, spec.Name)
 	fmt.Fprintf(&b, "# The Procfile builds with the session library's skipAuth tag, which simulates %s:\n# every sign-in through this registration is APP_%s_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_%s_ROLES or APP_ROLES stand in for the directory's), and only\n", spec.Provider(), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
@@ -787,7 +869,7 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 		// simulated directory never reads is set to a placeholder, and the header says why.
 		fmt.Fprintf(&b, "# the settings marked below are read. The client ID set below is a placeholder: with none,\n# the method is not registered and the login page has no button for it. Register the\n# application with %s, put its client ID and the rest in, and drop the tag to use it.\n", spec.Provider())
 	}
-	if !strings.Contains(string(data), "APP_USERNAME=") {
+	if !env.Names("APP_USERNAME") {
 		fmt.Fprintf(&b, "export APP_USERNAME=%s-dev\nexport APP_ROLES=\n", auth)
 	}
 	callbackNote := ""
@@ -807,8 +889,8 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 			fmt.Fprintf(&b, "# %s: %s.\n# export %s=\n", variable, f.Doc, variable)
 		}
 	}
-	text := strings.TrimRight(string(data), "\n") + "\n" + b.String()
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	env.Append(b.String())
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: the %s method's variables (%s), to fill in%s", a.EnvTemplate, spec.Name, strings.Join(methodVariables(auth, spec), ", "), callbackNote)

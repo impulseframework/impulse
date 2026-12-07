@@ -20,6 +20,9 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/htmledit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // Outlet adds a router outlet to a flat application: a second URL space on the same
@@ -38,6 +41,12 @@ type Outlet struct {
 	// tokens. Empty binds the outlet to the auth the default outlet declares: the
 	// application's only auth when impulse new composes the outlet.
 	Auth string
+	// Fresh says impulse new composes the outlet into an application it rendered a moment
+	// before. The command then renames the console's old API path itself, in the console's
+	// browser files and in every line that names it; impulse add outlet hands that rename
+	// to the agent, since nothing in the text tells the console's path from another
+	// service's.
+	Fresh bool
 }
 
 // ReferenceCandidate is the embedded skeleton with both outlet kinds wired.
@@ -317,17 +326,21 @@ func (o Outlet) editProgram(a *app.App, site *app.Site, auth *app.OutletAuth, ch
 
 	if o.Sessions {
 		target := defaultTarget(g)
-		text, err := app.OptionText(g.File, src, "GenerateTypescript", target.Dir)
+		newDir := o.clientDir(a, target.Dir)
+		forOutlet := fmt.Sprintf("generation.ForOutlet(%q)", o.Name)
+		clone, err := app.CloneTypescriptOption(g.File, src, target.Dir, newDir, forOutlet)
 		if err != nil {
 			return err
 		}
-		newDir := o.clientDir(a, target.Dir)
-		clone := cloneTypescriptCall(text, target.Dir, newDir, o.Name)
+		options := "with the default target's options"
+		if clone == "" {
+			clone, options = fmt.Sprintf("generation.GenerateTypescript(%q, %s)", newDir, forOutlet), "with no options of its own"
+		}
 		edited, err = app.InsertOptions(g.File, edited, "GenerateTypescript", []string{clone})
 		if err != nil {
 			return err
 		}
-		ch.didf("%s: added GenerateTypescript(%q, ForOutlet(%q), ...) with the default target's options", g.File, newDir, o.Name)
+		ch.didf("%s: added GenerateTypescript(%q, ForOutlet(%q), ...) %s", g.File, newDir, o.Name, options)
 	}
 
 	if err := os.WriteFile(a.Abs(g.File), edited, mode); err != nil {
@@ -335,22 +348,6 @@ func (o Outlet) editProgram(a *app.App, site *app.Site, auth *app.OutletAuth, ch
 	}
 
 	return nil
-}
-
-// cloneTypescriptCall rewrites a GenerateTypescript call's text to another directory
-// with ForOutlet as its first option.
-func cloneTypescriptCall(text, oldDir, newDir, outlet string) string {
-	quoted := fmt.Sprintf("%q", oldDir)
-	head, rest, ok := strings.Cut(text, quoted)
-	if !ok {
-		return fmt.Sprintf("generation.GenerateTypescript(%q, generation.ForOutlet(%q))", newDir, outlet)
-	}
-	forOutlet := fmt.Sprintf("generation.ForOutlet(%q)", outlet)
-	if strings.HasPrefix(strings.TrimSpace(rest), ",") {
-		return head + fmt.Sprintf("%q,\n\t\t\t%s", newDir, forOutlet) + rest
-	}
-
-	return head + fmt.Sprintf("%q, %s", newDir, forOutlet) + rest
 }
 
 // clientDir is where the outlet's generated client goes: the default target's path with
@@ -467,8 +464,8 @@ func moveRewrites(oldPrefix, oldMount, newPrefix, newMount string) []rewrite {
 	rewrites := []rewrite{
 		{"'/" + oldPrefix + "/'", "'/" + newPrefix + "/'"},
 		{"'/" + oldPrefix + "'", "'/" + newPrefix + "'"},
-		{`<base href="` + oldBase + `" />`, `<base href="` + newBase + `" />`},
-		{`"id": "` + oldBase + `"`, `"id": "` + newBase + `"`},
+		baseElementRewrite(oldMount, newMount),
+		manifestIDRewrite(oldMount, newMount),
 		{"baseUrl: '" + oldBase + "'", "baseUrl: '" + newBase + "'"},
 	}
 	if oldBase == "/" {
@@ -479,6 +476,84 @@ func moveRewrites(oldPrefix, oldMount, newPrefix, newMount string) []rewrite {
 }
 
 type rewrite struct{ old, new string }
+
+// baseElementRewrite is the rewrite of moveRewrites that moves a page's base element, which a
+// project moved in place has made on the page's own reader (moveBaseElement).
+func baseElementRewrite(oldMount, newMount string) rewrite {
+	return rewrite{`<base href="` + basePath(oldMount) + `" />`, `<base href="` + basePath(newMount) + `" />`}
+}
+
+// indexFile is a browser project's entry page, from the project's root.
+const indexFile = "src/index.html"
+
+// moveBaseElement sets the href of the page's first base element at the old mount's base
+// path to the new mount's, however the element is written. It reports whether it did; a
+// page without one is left as it is.
+func moveBaseElement(a *app.App, rel, oldMount, newMount string) (bool, error) {
+	data, mode, err := readFile(a, rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	doc := htmledit.Parse(data)
+	for _, t := range doc.Tokens() {
+		if (t.Kind != htmledit.Start && t.Kind != htmledit.SelfClosing) || t.Name != "base" {
+			continue
+		}
+		i := slices.IndexFunc(t.Attrs, func(attr htmledit.Attr) bool { return attr.Name == "href" && attr.Value == basePath(oldMount) })
+		if i < 0 {
+			continue
+		}
+		if err := os.WriteFile(a.Abs(rel), doc.Apply(htmledit.SetAttr(t, &t.Attrs[i], basePath(newMount))), mode); err != nil {
+			return false, errors.Wrap(err, "os.WriteFile()")
+		}
+
+		return true, nil
+	}
+
+	return false, nil
+}
+
+// manifestIDRewrite is the rewrite of moveRewrites that moves a web app manifest's id, which
+// a project moved in place has made on the manifest's own reader (moveManifest).
+func manifestIDRewrite(oldMount, newMount string) rewrite {
+	return rewrite{`"id": "` + basePath(oldMount) + `"`, `"id": "` + basePath(newMount) + `"`}
+}
+
+// manifestFile is a browser project's web app manifest, from the project's root.
+const manifestFile = "public/manifest.webmanifest"
+
+// moveManifest sets the id of the project's web app manifest, the base path that identifies
+// the installed application, from the old mount's to the new one's, where it is the old. A
+// project without a manifest, or with one that is not strict JSON, is left as it is.
+func moveManifest(a *app.App, rel, oldMount, newMount string) (bool, error) {
+	data, mode, err := readFile(a, rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	var id *jsonedit.Node
+	doc, err := jsonedit.Parse(data)
+	if err == nil {
+		id = doc.At("id")
+	}
+	if id == nil || id.Kind != jsonedit.String || id.Str != basePath(oldMount) {
+		return false, nil
+	}
+	edited, err := doc.Apply(jsonedit.SetString(id, basePath(newMount)))
+	if err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+		return false, errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return true, nil
+}
 
 // copyProject copies a project directory, skipping build products and generated files,
 // applying the rewrites to text files. Both trees are opened as roots, so the copy stays
@@ -584,26 +659,46 @@ func (o Outlet) registerScripts(a *app.App, webDir, from string, ch *Change) {
 
 		return
 	}
-	text := string(data)
-	startRE := regexp.MustCompile(`(?m)^([ \t]*)"start:` + regexp.QuoteMeta(from) + `":\s*"ng serve ` + regexp.QuoteMeta(from) + `([^"]*)",?\n`)
-	m := startRE.FindStringSubmatchIndex(text)
-	if m == nil {
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		ch.skipf("%s: not read (%v); add start:%s, build, and lint scripts for the %s project", rel, err, o.Name, o.Name)
+
+		return
+	}
+	scripts := doc.At("scripts")
+	var start *jsonedit.Member
+	if scripts != nil {
+		start = scripts.Member("start:" + from)
+	}
+	serve := "ng serve " + from
+	if start == nil || start.Value.Kind != jsonedit.String || !strings.HasPrefix(start.Value.Str, serve) {
 		ch.skipf("%s: no \"start:%s\" script to copy; add start:%s, build, and lint scripts for the %s project", rel, from, o.Name, o.Name)
 
 		return
 	}
-	indent, flags := text[m[2]:m[3]], text[m[4]:m[5]]
-	added := fmt.Sprintf("%s\"start:%s\": \"ng serve %s%s\",\n", indent, o.Name, o.Name, flags)
-	text = text[:m[1]] + added + text[m[1]:]
+	edits := []jsonedit.Edit{jsonedit.InsertMemberAfter(scripts, start, "start:"+o.Name, quoteJSON("ng serve "+o.Name+strings.TrimPrefix(start.Value.Str, serve)))}
 	var extended []string
 	for _, script := range workspaceScripts {
-		edited, ok := extendScript(text, script, from, o.Name)
-		if ok {
-			text = edited
-			extended = append(extended, script)
+		m := scripts.Member(script)
+		if m == nil || m.Value.Kind != jsonedit.String {
+			continue
 		}
+		segments := strings.Split(m.Value.Str, " && ")
+		i := slices.IndexFunc(segments, func(segment string) bool { return runsProject(segment, script, from) })
+		if i < 0 {
+			continue
+		}
+		flags := segmentFlags(segments[i])
+		edits = append(edits, jsonedit.SetString(m.Value, m.Value.Str+" && ng "+script+" "+o.Name+flags))
+		extended = append(extended, script)
 	}
-	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
+	text, err := doc.Apply(edits...)
+	if err != nil {
+		ch.skipf("%s: not written (%v)", rel, err)
+
+		return
+	}
+	if err := os.WriteFile(a.Abs(rel), text, mode); err != nil {
 		ch.skipf("%s: not written (%v)", rel, err)
 
 		return
@@ -622,30 +717,30 @@ func (o Outlet) registerScripts(a *app.App, webDir, from string, ch *Change) {
 // single-run form).
 var workspaceScripts = []string{"build", "lint", "test"}
 
-// scriptFlags are the flags a project's segment of a workspace script carries: bare
-// flags (--watch=false) and a flag with a quoted value, which package.json spells with
-// escaped quotes (--define \"APP_VERSION='${VERSION:-dev}'\").
-const scriptFlags = `((?: --?[^\s"&\\]+(?: \\"(?:[^"\\]|\\.)*\\")?)*)`
+// runsProject reports whether a segment of a workspace script (its value split at " && ")
+// runs the script for the project: its words begin ng, the script and the project.
+func runsProject(segment, script, project string) bool {
+	words := strings.Fields(segment)
 
-// scriptValue matches one script's JSON string value, escaped quotes included.
-const scriptValue = `((?:[^"\\]|\\.)*)`
+	return len(words) >= 3 && words[0] == "ng" && words[1] == script && words[2] == project
+}
 
-// extendScript appends the project's segment to the named workspace script after the
-// from project's, with the same flags, and reports whether the script had a segment to
-// follow.
-func extendScript(text, script, from, project string) (string, bool) {
-	valueRE := regexp.MustCompile(`"` + script + `":\s*"` + scriptValue + `"`)
-	vm := valueRE.FindStringSubmatchIndex(text)
-	if vm == nil {
-		return text, false
+// segmentFlags are the flags a project's segment of a workspace script carries: the rest of
+// the segment after its first three words (ng, the script, the project), bare flags
+// (--watch=false) and a flag with a quoted value (--define "APP_VERSION='${VERSION:-dev}'")
+// as they stand.
+func segmentFlags(segment string) string {
+	rest := segment
+	for range 3 {
+		rest = strings.TrimLeft(rest, " \t")
+		end := strings.IndexAny(rest, " \t")
+		if end < 0 {
+			return ""
+		}
+		rest = rest[end:]
 	}
-	segmentRE := regexp.MustCompile(`\bng ` + script + ` ` + regexp.QuoteMeta(from) + scriptFlags)
-	sm := segmentRE.FindStringSubmatch(text[vm[2]:vm[3]])
-	if sm == nil {
-		return text, false
-	}
 
-	return text[:vm[3]] + " && ng " + script + " " + project + sm[1] + text[vm[3]:], true
+	return rest
 }
 
 // joinAnd writes a list the way a sentence does: "build", "build and lint", "build,
@@ -672,36 +767,67 @@ func (o Outlet) registerProcess(a *app.App, from string, ch *Change) {
 
 		return
 	}
-	var out strings.Builder
+	procfile := lines.ReadProcfile(string(data))
+	script := "start:" + from
 	added := false
-	for line := range strings.Lines(string(data)) {
-		out.WriteString(line)
-		trimmed := strings.TrimSpace(line)
-		if added || strings.HasPrefix(trimmed, "#") || !strings.Contains(trimmed, "start:"+from) {
+	for _, entry := range procfile.Entries() {
+		if entry.Name != from || !slices.Contains(lines.CommandWords(entry.Command), script) {
 			continue
 		}
-		name, command, ok := strings.Cut(trimmed, ":")
-		if !ok || strings.TrimSpace(name) != from {
-			continue
-		}
-		process := o.Name + ":" + strings.ReplaceAll(command, "start:"+from, "start:"+o.Name)
-		if !strings.HasSuffix(line, "\n") {
-			out.WriteString("\n")
-		}
-		out.WriteString(process + "\n")
+		procfile.InsertAfter(entry.Index, o.Name, commandWithWord(entry.Command, script, "start:"+o.Name))
 		added = true
+
+		break
 	}
 	if !added {
 		ch.skipf("Procfile: no %s process running start:%s to copy; add a process running the %s dev server", from, from, o.Name)
 
 		return
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(out.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
 	}
 	ch.didf("Procfile: added the %s process, a copy of %s running start:%s", o.Name, from, o.Name)
+}
+
+// commandWithWord is a process's command with each of its words that is word written as
+// replacement, where it stands, and every other byte kept. The words are split where
+// lines.CommandWords splits them.
+func commandWithWord(command, word, replacement string) string {
+	var b strings.Builder
+	for i := 0; i < len(command); {
+		if commandSeparator(command[i]) {
+			b.WriteByte(command[i])
+			i++
+
+			continue
+		}
+		end := i
+		for end < len(command) && !commandSeparator(command[end]) {
+			end++
+		}
+		if command[i:end] == word {
+			b.WriteString(replacement)
+		} else {
+			b.WriteString(command[i:end])
+		}
+		i = end
+	}
+
+	return b.String()
+}
+
+// commandSeparator reports whether the byte ends a word of a process's command: a blank, a
+// quote, ";", "&", "|", "(" or ")", as lines.CommandWords reads them.
+func commandSeparator(c byte) bool {
+	switch c {
+	case ' ', '\t', '\'', '"', ';', '&', '|', '(', ')':
+		return true
+	}
+
+	return false
 }
 
 // consoleName is the name the default outlet's browser application takes when no
@@ -771,15 +897,15 @@ func (o Outlet) moveConsole(a *app.App, site *app.Site, ch *Change) (*consoleLin
 		return nil, err
 	}
 
-	lines := &consoleLines{did: len(ch.Did), skipped: len(ch.Skipped)}
-	if lines.rewrite, err = followConsole(a, site, oldPrefix, prefix, mount, ch); err != nil {
+	console := &consoleLines{did: len(ch.Did), skipped: len(ch.Skipped)}
+	if console.rewrite, err = followConsole(a, site, oldPrefix, prefix, mount, o.Fresh, ch); err != nil {
 		return nil, err
 	}
-	if lines.scan, err = listOldPrefix(a, oldPrefix, prefix, mount); err != nil {
+	if console.scan, err = listOldPrefix(a, oldPrefix, prefix, mount, !o.Fresh); err != nil {
 		return nil, err
 	}
 
-	return lines, nil
+	return console, nil
 }
 
 // consoleLines is what the console's move noted of the application's own sources by line:
@@ -804,12 +930,13 @@ func (l *consoleLines) report(a *app.App, ch *Change) error {
 	if err := l.rewrite.report(a, &noted); err != nil {
 		return err
 	}
-	if err := l.scan.report(a, &noted); err != nil {
+	if err := l.scan.report(a, &noted, l.rewrite.named); err != nil {
 		return err
 	}
 	ch.Did = slices.Insert(ch.Did, l.did, noted.Did...)
 	ch.Skipped = slices.Insert(ch.Skipped, l.skipped, noted.Skipped...)
 	ch.ToRead = append(ch.ToRead, noted.ToRead...)
+	ch.Handed = append(ch.Handed, noted.Handed...)
 
 	return nil
 }
@@ -840,8 +967,10 @@ func consoleProject(a *app.App, g *app.Generator) (project app.AngularProject, w
 }
 
 // mountProject moves the default outlet's browser project from the root under the mount
-// path: its angular.json entry (baseHref and servePath) and its files (the proxy, the
-// environments, the base element), rewritten in place.
+// path: its angular.json entry (baseHref and servePath), the manifest's id and the base
+// element. Inside impulse new (Fresh) the project's other files (the proxy, the
+// environments) are rewritten in place too; impulse add outlet hands their rename to the
+// agent.
 func (o Outlet) mountProject(a *app.App, webDir string, project *app.AngularProject, oldPrefix, prefix, mount string, ch *Change) error {
 	rel := path.Join(webDir, "angular.json")
 	data, mode, err := readFile(a, rel)
@@ -854,11 +983,41 @@ func (o Outlet) mountProject(a *app.App, webDir string, project *app.AngularProj
 	} else if err := os.WriteFile(a.Abs(rel), out, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	dir := a.Abs(path.Join(webDir, project.Root))
-	if err := copyProject(dir, dir, moveRewrites(oldPrefix, "/", prefix, mount)); err != nil {
+	if o.Fresh {
+		dir := a.Abs(path.Join(webDir, project.Root))
+		manifest, base := manifestIDRewrite("/", mount), baseElementRewrite("/", mount)
+		inPlace := slices.DeleteFunc(moveRewrites(oldPrefix, "/", prefix, mount), func(r rewrite) bool { return r == manifest || r == base })
+		if err := copyProject(dir, dir, inPlace); err != nil {
+			return err
+		}
+	}
+	movedID, err := moveManifest(a, path.Join(webDir, project.Root, manifestFile), "/", mount)
+	if err != nil {
 		return err
 	}
-	ch.didf("%s/%s: the %s project serves under %s/ with its API at /%s (angular.json baseHref and servePath, the proxy, the environments, the base element)", webDir, project.Root, project.Name, mount, prefix)
+	moved, err := moveBaseElement(a, path.Join(webDir, project.Root, indexFile), "/", mount)
+	if err != nil {
+		return err
+	}
+	projectDir := path.Join(webDir, project.Root)
+	if o.Fresh {
+		places := "angular.json baseHref and servePath, the proxy, the environments"
+		if moved {
+			places += ", the base element"
+		}
+		ch.didf("%s: the %s project serves under %s/ with its API at /%s (%s)", projectDir, project.Name, mount, prefix, places)
+
+		return nil
+	}
+	places := "angular.json baseHref and servePath"
+	if movedID {
+		places += ", the manifest's id"
+	}
+	if moved {
+		places += ", the base element"
+	}
+	ch.didf("%s: the %s project serves under %s/ with its API at /%s (%s)", projectDir, project.Name, mount, prefix, places)
+	ch.handf(projectDir, "", "the %[1]s project serves under `%[2]s/` now, with its API at `/%[3]s`. In `proxy.conf.js` the proxied prefix `'/%[4]s'` (and `'/%[4]s/'`) becomes `'/%[3]s'`; in `src/environments/environment.ts` and `environment.prod.ts`, `apiUrl: '/%[4]s'` becomes `apiUrl: '/%[3]s'` and `baseUrl: '/'` (or `''`) becomes `baseUrl: '%[2]s/'`. Any other file of the project that spells the old API prefix or the root base path as the console's own takes the new one.", project.Name, mount, prefix, oldPrefix)
 
 	return nil
 }
@@ -891,9 +1050,9 @@ func (m mentions) sorted() []mention {
 }
 
 // lineList renders line numbers as "12" or "12, 40".
-func lineList(lines []int) string {
-	parts := make([]string, 0, len(lines))
-	for _, l := range lines {
+func lineList(numbers []int) string {
+	parts := make([]string, 0, len(numbers))
+	for _, l := range numbers {
 		parts = append(parts, strconv.Itoa(l))
 	}
 
@@ -923,6 +1082,10 @@ type oldPrefixScan struct {
 	proseRE *regexp.Regexp
 	mount   string
 
+	// hand says the command renamed no path, so the lines that name the old prefix are
+	// handed to the agent in one edit, not listed each as a skipped line.
+	hand bool
+
 	literals, deepLinks, prose, loginURLs mentions
 	// loginPages are the login pages a file's loginURLs lines name, in the lines' order.
 	loginPages map[string][]string
@@ -931,8 +1094,9 @@ type oldPrefixScan struct {
 	read map[string][]byte
 }
 
-func newOldPrefixScan(oldPrefix, prefix, mount string) *oldPrefixScan {
+func newOldPrefixScan(oldPrefix, prefix, mount string, hand bool) *oldPrefixScan {
 	return &oldPrefixScan{
+		hand:       hand,
 		oldPrefix:  oldPrefix,
 		prefix:     prefix,
 		literal:    `"/` + oldPrefix,
@@ -973,8 +1137,9 @@ func (sc *oldPrefixScan) file(rel string, data []byte, isGo, isProse bool) {
 
 // report records every mention as the agent's, deep links first, then login pages, Go
 // literals, and prose, each file on one line. Each line is named where it is in the
-// application now.
-func (sc *oldPrefixScan) report(a *app.App, ch *Change) error {
+// application now. Where the command renamed no path, the literals and the prose go into
+// one handed edit with the lines the rename would have changed (named, placed already).
+func (sc *oldPrefixScan) report(a *app.App, ch *Change, named mentions) error {
 	if err := placeLines(a, sc.read, sc.deepLinks, sc.loginURLs, sc.literals, sc.prose); err != nil {
 		return err
 	}
@@ -987,6 +1152,11 @@ func (sc *oldPrefixScan) report(a *app.App, ch *Change) error {
 			ch.skipf("%s:%d: LoginURL %q is the console's login page, which is now under %s/: %q", m.file, line, page, sc.mount, sc.mount+page)
 		}
 	}
+	if sc.hand {
+		sc.handRename(ch, named)
+
+		return nil
+	}
 	for _, m := range sc.literals.sorted() {
 		ch.skipf("%s:%s: names %q, the console's old prefix, in a string literal; the console's API is now /%s", m.file, lineList(m.lines), "/"+sc.oldPrefix, sc.prefix)
 	}
@@ -997,11 +1167,32 @@ func (sc *oldPrefixScan) report(a *app.App, ch *Change) error {
 	return nil
 }
 
+// handRename hands the rename of the console's old prefix to the agent in one edit of the
+// application: the lines the rename would have changed, and the Go literals and the prose
+// lines the scan reads naming it, one line a file.
+func (sc *oldPrefixScan) handRename(ch *Change, named mentions) {
+	all := mentions{}
+	for _, list := range []mentions{named, sc.literals, sc.prose} {
+		for file, lines := range list {
+			for _, line := range lines {
+				all.add(file, line)
+			}
+		}
+	}
+	listed := make([]string, 0, len(all))
+	for _, m := range all.sorted() {
+		slices.Sort(m.lines)
+		listed = append(listed, fmt.Sprintf("%s: lines %s", m.file, lineList(slices.Compact(m.lines))))
+	}
+	what := fmt.Sprintf("the console's API moved from `/%[1]s` to `/%[2]s`. Every place that names the old path as the console's API names the new one: a Go string or comment, a README, a process file, the environment template. These lines name it; change each that means the console's API and leave one that means another service's. A path written after a host or a format verb (`localhost:8080/%[1]s/...`, `\"%%s/%[1]s/...\"`), a callback through the dev proxy among them, is not in the list: search for `/%[1]s` as well.", sc.oldPrefix, sc.prefix)
+	ch.handf(".", strings.Join(listed, "\n"), "%s", what)
+}
+
 // listOldPrefix walks the application for what still names the console's old prefix or
 // its old place after the move and its rewrites, and returns each for the command to
 // record as the agent's.
-func listOldPrefix(a *app.App, oldPrefix, prefix, mount string) (*oldPrefixScan, error) {
-	scan := newOldPrefixScan(oldPrefix, prefix, mount)
+func listOldPrefix(a *app.App, oldPrefix, prefix, mount string, hand bool) (*oldPrefixScan, error) {
+	scan := newOldPrefixScan(oldPrefix, prefix, mount, hand)
 	err := walkOwnSources(a, func(root *os.Root, rel string, _ fs.FileMode, isGo, isProse bool) error {
 		data, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil {
@@ -1036,7 +1227,13 @@ func (o Outlet) Meaning() string {
 		}
 		fmt.Fprintf(&b, "This is a session outlet: a browser surface bound to %s (the program declares it with that auth's `Auth` and `WebApp(\"/%s\")`), so its people sign in under `/%s/user/login` and the generated router serves its browser application from `/%s/`. Under the generated router the command gives the App what the generated `Handlers` now requires, in a new file of the App's package (`%s_outlet.go`): `%s()` returning the auth's session handlers (an auth's embedded session manager satisfies its handler interface, so the method returns it), and the `%sDeepLink` and `%sAssets` pair serving the outlet's built bundle through the resource package's served browser app, like the console's. The bundle's directory comes from configuration: the `Configurer` gains `%sDist()`, the site configuration reads it from `APP_%s_DIST` with the outlet's directory under the web workspace's `dist` as the default (`web/dist/%s`), the environment template names the variable, and the test configurers answer it with no directory, as they answer the console's. Where the application's own files do not read as the skeletons write them (no `Configurer` interface, an App that holds no handlers of the auth), the command writes nothing there, and the changes list what is missing under what it could not make; the compiler holds the App to it. A route of the outlet's own goes in the `%s` field of the application's `Hooks`, inside the outlet's guards. Decide which resources the %s outlet serves and annotate them; then run `go generate ./...`. Extend the integration tests: sign in under `/%s/user/login` and read `user-domains` and the permission digest there, and show a resource that is not a member answers not found under the prefix. If the outlet's audience is another population, add an auth for it (`impulse add auth`), point the outlet's `Auth` at it, and add its development login to the bootstrap identities. Where the copied browser application carries a brand declaration (`brand.json` in its directory), it is the console's: give it its own name, logo and colors and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the brand to the maintenance page in the main (`maintenance.Brands`, under `/%s`).\n\n", auth, o.Name, o.Prefix, o.Name, o.Name, pascal, pascal, pascal, pascal, upper, o.Name, pascal, o.Name, o.Prefix, o.Name)
 		fmt.Fprintf(&b, "The outlet serves the live routes (`/%s/live/renew`, `/%s/live/unsubscribe`, `/%s/live/token`) through the App's one `LiveService`, the live service the data level opens over the application's Firestore database, so it needs no live wiring of its own; its browser application's list and record pages opt in through the client packages' live option as the console's do.\n\n", o.Prefix, o.Prefix, o.Prefix)
-		b.WriteString("Every browser outlet takes one shape: its API under its application's mount path (`/" + o.Name + "/api` under `/" + o.Name + "`), so the application's scope covers its own API, login, and callback routes; `impulse check` warns where an outlet's API sits elsewhere. With two browser applications none is mounted at `/`: an installed application's scope is every URL under its start, so one at `/` would own the origin and the other would never get its own install prompt, and the generator refuses the shape. A console that was alone at `/` therefore moved to `/console` with its API at `/console/api` (the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element), and the regenerated router answers the root alone with a redirect to `/console/`. The command follows the move through the application's own files and reports each by file and line. The App's `DeepLink` and `Assets` pair follows: the resource package's served browser app is built with the mount path (`resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\")`, which strips the mount prefix and rewrites the application's routes to its entry document, as the portal's reads in the reference). The console's auth is told its pages where they are now: `LoginURL`, `MailLoginURL` and `DevicePage` of the auth's `Settings`, where the application builds them outside its tests, name the page under `/console`. The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list. What the command leaves is yours, and `login-pages`, `installable` and the application's own tests hold it: a path after a host's port (`http://127.0.0.1:8090/api`), a login page named outside the auth's settings or as a whole address, a `DevicePage` a test's settings name, a deep link composed by hand (`spaassets.DeepLink(next, \"/\")`), and a test that asks for a page at the root.\n")
+		moved, renamed := "(the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element)", "The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list. "
+		if !o.Fresh {
+			// impulse add outlet renames the console's old API path nowhere: it hands the rename.
+			moved = "(the generator program, the project's `baseHref` and `servePath`, its manifest's id and base element)"
+			renamed = "The command renames the console's old API path in no other file, since nothing in the text tells the console's `/api` from another service's: the changes hand the rename to you in two edits, the project's proxy and environments, and every line of the hand-written Go (tests included), the README, the process files and the environment template that names `/api`. "
+		}
+		b.WriteString("Every browser outlet takes one shape: its API under its application's mount path (`/" + o.Name + "/api` under `/" + o.Name + "`), so the application's scope covers its own API, login, and callback routes; `impulse check` warns where an outlet's API sits elsewhere. With two browser applications none is mounted at `/`: an installed application's scope is every URL under its start, so one at `/` would own the origin and the other would never get its own install prompt, and the generator refuses the shape. A console that was alone at `/` therefore moved to `/console` with its API at `/console/api` " + moved + ", and the regenerated router answers the root alone with a redirect to `/console/`. The command follows the move through the application's own files and reports each by file and line. The App's `DeepLink` and `Assets` pair follows: the resource package's served browser app is built with the mount path (`resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\")`, which strips the mount prefix and rewrites the application's routes to its entry document, as the portal's reads in the reference). The console's auth is told its pages where they are now: `LoginURL`, `MailLoginURL` and `DevicePage` of the auth's `Settings`, where the application builds them outside its tests, name the page under `/console`. " + renamed + "What the command leaves is yours, and `login-pages`, `installable` and the application's own tests hold it: a path after a host's port (`http://127.0.0.1:8090/api`), a login page named outside the auth's settings or as a whole address, a `DevicePage` a test's settings name, a deep link composed by hand (`spaassets.DeepLink(next, \"/\")`), and a test that asks for a page at the root.\n")
 
 		return b.String()
 	}
