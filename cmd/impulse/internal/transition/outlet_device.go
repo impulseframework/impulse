@@ -113,9 +113,14 @@ func (o Outlet) mountDevicePage(a *app.App, site *app.Site, pkg *app.AuthPackage
 		return nil
 	}
 	page := path.Join(outlet.WebApp, "device")
+	handedRoute := fmt.Sprintf(strings.Join(deviceRouteLines, "\n"), page, pkg.Name)
 	left := fmt.Sprintf("mount the library's device approval page (DeviceApprovalComponent of @impulseframework/resource-angular/tokens) at %s, among the signed-in pages of the browser application that binds to the %s auth, as the reference's console does (%s%s and the device route of its %s)", page, pkg.Name, deviceDir, deviceFiles[0], appRoutesFile)
 	if outlet.Name != site.Default.Name {
-		ch.skipf("the device page is the %s outlet's browser application's, and the command mounts it in the default outlet's alone, so it is not mounted: %s", outlet.Name, left)
+		routes, err := outletRoutes(a, site.Generator, outlet)
+		if err != nil {
+			return err
+		}
+		ch.handf(routes, handedRoute, "the device page is the %s outlet's browser application's, and the command mounts it in the default outlet's alone, so it is not mounted: %s", outlet.Name, left)
 
 		return nil
 	}
@@ -125,7 +130,11 @@ func (o Outlet) mountDevicePage(a *app.App, site *app.Site, pkg *app.AuthPackage
 	}
 	routesRel := path.Join(source, appRoutesFile)
 	if source == "" || !exists(a, routesRel) {
-		ch.skipf("the default outlet's browser project has no routes the command reads (%s under its source root), so the device page is not mounted: %s", appRoutesFile, left)
+		file := routesRel
+		if source == "" {
+			file = "."
+		}
+		ch.handf(file, handedRoute, "the default outlet's browser project has no routes the command reads (%s under its source root), so the device page is not mounted: %s", appRoutesFile, left)
 
 		return nil
 	}
@@ -138,7 +147,7 @@ func (o Outlet) mountDevicePage(a *app.App, site *app.Site, pkg *app.AuthPackage
 	}
 	loc := frameChildrenRE.FindSubmatchIndex(routes)
 	if loc == nil {
-		ch.skipf("%s: the routes do not open their signed-in pages as the skeletons write them (the children of the frame behind LoginAuthenticationGuard), so the device page is not mounted: %s", routesRel, left)
+		ch.handf(routesRel, handedRoute, "the routes do not open their signed-in pages as the skeletons write them (the children of the frame behind LoginAuthenticationGuard), so the device page is not mounted: %s", left)
 
 		return nil
 	}
@@ -158,6 +167,23 @@ func (o Outlet) mountDevicePage(a *app.App, site *app.Site, pkg *app.AuthPackage
 	ch.didf("%s: the console mounts the device page at %s, among its signed-in pages, where a command-line client sends the person who approves it%s", routesRel, page, copied)
 
 	return nil
+}
+
+// outletRoutes is the routes file of the browser project an outlet's generated client is
+// written into, or "." (the application) where no browser project the command reads holds
+// one.
+func outletRoutes(a *app.App, g *app.Generator, outlet *app.Outlet) (string, error) {
+	for _, t := range outletTargets(g, outlet) {
+		source, found, err := projectSource(a, t)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return path.Join(source, appRoutesFile), nil
+		}
+	}
+
+	return ".", nil
 }
 
 // copyDevicePage writes the device page's component into the project from the reference,

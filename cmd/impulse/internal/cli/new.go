@@ -865,7 +865,7 @@ func (o *composedOptions) transitions() ([]transition, error) {
 			if !ok || name == "" || prefix == "" {
 				return nil, errors.Newf("%s %q: name the outlet and its prefix as <name>=<prefix>, such as portal=portal/api", kind.flag, spec)
 			}
-			ts = append(ts, transition_.Outlet{Name: name, Prefix: prefix, Sessions: kind.sessions})
+			ts = append(ts, transition_.Outlet{Name: name, Prefix: prefix, Sessions: kind.sessions, Fresh: true})
 		}
 	}
 	if o.files {

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/impulseframework/impulse/app"
 )
@@ -616,8 +617,19 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 	const loginPageSkipped = `pkg/config/site.go:5: LoginURL "/login" is the console's login page, which is now under /console/: "/console/login"`
 	const portalSkipped = `no file declares a Configurer interface, so the App does not serve the portal outlet yet: the generated router's Handlers requires Portal() returning the %s auth's session handlers (router.PortalSession), and PortalDeepLink and PortalAssets serving the outlet's built bundle from a directory the configuration names (resource.NewBrowserApp(<directory>, "/portal"), with web/dist/portal as the directory by default)`
 	machinesSkipped := []string{
-		"the default outlet's browser project has no routes the command reads (app/app.routes.ts under its source root), so the device page is not mounted: mount the library's device approval page (DeviceApprovalComponent of @impulseframework/resource-angular/tokens) at /device, among the signed-in pages of the browser application that binds to the staff auth, as the reference's console does (app/components/ui/device/device.component.ts and the device route of its app/app.routes.ts)",
 		"app/assets.go: App holds no *staff.Handlers, so Machines() is not declared: the generated router's Handlers requires Machines() returning the outlet's token check (MachinesTokens), which the staff auth's handlers return from MachinesTokens()",
+	}
+	// The device page a machine outlet's auth names, handed where the console has no routes.
+	machinesHanded := []Handed{{
+		File: "web/console/src/app/app.routes.ts",
+		What: "the default outlet's browser project has no routes the command reads (app/app.routes.ts under its source root), so the device page is not mounted: mount the library's device approval page (DeviceApprovalComponent of @impulseframework/resource-angular/tokens) at /device, among the signed-in pages of the browser application that binds to the staff auth, as the reference's console does (app/components/ui/device/device.component.ts and the device route of its app/app.routes.ts)",
+		Text: deviceRouteAtDevice,
+	}}
+	// What the fixture's own comments leave to the agent: the App and the program say
+	// nothing of the console at the root in the skeleton's words, so none is reworded.
+	moveHanded := []Handed{
+		{File: "app/assets.go", What: "no comment here says the console's bundle is served \"at /\" as the skeleton's does, so none was reworded: where one still says so, it is served under `/console` now."},
+		{File: "cmd/generate/resourcegenerator/main.go", What: "its comment does not say the default outlet's browser application is \"at /.\" as the skeleton's does, so it was not reworded: where it still says the application is at the root, it is at `/console` now. Change the comment and nothing else in the file."},
 	}
 
 	tests := []struct {
@@ -633,13 +645,14 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 		// wantToRead what the change wrote without reading the code.
 		wantSkipped []string
 		wantToRead  []string
+		wantHanded  []Handed
 		wantProgram []string
 		wantAbsent  []string
 		wantCookie  string
 	}{
 		{
 			name:        "a session outlet on the console's auth",
-			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
+			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Fresh: true},
 			wantCommand: "impulse add outlet portal --prefix portal/api --auth staff",
 			wantDid:     `cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.Auth("example.com/acme/beacon/pkg/auth/staff", generation.PasswordMethod()), generation.WebApp("/portal"))`,
 			wantMoved:   true,
@@ -650,12 +663,13 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			},
 			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "staff")},
 			wantToRead:  moveToRead,
+			wantHanded:  moveHanded,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
 			wantCookie:  "cookieName: 'staff-xsrf'",
 		},
 		{
 			name:        "a session outlet bound to a named auth",
-			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Auth: "members"},
+			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Auth: "members", Fresh: true},
 			wantCommand: "impulse add outlet portal --prefix portal/api --auth members",
 			wantDid:     `cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.Auth("example.com/acme/beacon/pkg/auth/members", generation.PasswordMethod()), generation.WebApp("/portal"))`,
 			wantMoved:   true,
@@ -665,6 +679,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			},
 			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "members")},
 			wantToRead:  moveToRead,
+			wantHanded:  moveHanded,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
 			wantCookie:  "cookieName: 'members-xsrf'",
 		},
@@ -681,6 +696,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			wantDid:     `cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("machines", "machines", generation.Tokens("example.com/acme/beacon/pkg/auth/staff"))`,
 			wantProgram: []string{"\t\tgeneration.WithRouterOutlet(\"machines\", \"machines\", generation.Tokens(\"example.com/acme/beacon/pkg/auth/staff\")),\n", rootConsole},
 			wantSkipped: machinesSkipped,
+			wantHanded:  machinesHanded,
 			wantAbsent:  []string{"ServesSessions", "console/api", "APIKey"},
 		},
 		{
@@ -747,6 +763,9 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantToRead, ch.ToRead); diff != "" {
 				t.Errorf("ToRead mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantHanded, ch.Handed, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("Handed mismatch (-want +got):\n%s", diff)
 			}
 			// The application's own sources after the move: the App's bundle, the tests and
 			// the prose name the console's new place; a longer path, another module's and
@@ -997,6 +1016,44 @@ func TestRootMount(t *testing.T) {
 
 			if got := rootMountRE.MatchString(tt.line); got != tt.want {
 				t.Errorf("rootMountRE.MatchString(%q) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestOutletMeaningSaysWhoRenamesTheOldPath holds the brief of a session outlet to what
+// the console's move did with the old API path: renamed as text inside impulse new, and
+// handed to the agent by impulse add outlet.
+func TestOutletMeaningSaysWhoRenamesTheOldPath(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rewritten = "The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list."
+		handed    = "The console's old API path is renamed nowhere, since nothing in the text tells the console's `/api` from another service's: the changes hand the rename to you in two edits, the project's proxy and environments, and every line of the hand-written Go (tests included), the README, the process files and the environment template that names `/api`."
+		freshMove = "(the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element)"
+		addedMove = "(the generator program, the project's `baseHref` and `servePath`, its manifest's id and base element)"
+	)
+	for _, tt := range []struct {
+		name         string
+		fresh        bool
+		want, refuse []string
+	}{
+		{name: "inside impulse new", fresh: true, want: []string{rewritten, freshMove}, refuse: []string{handed, addedMove}},
+		{name: "by impulse add outlet", want: []string{handed, addedMove}, refuse: []string{rewritten, freshMove}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			meaning := Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Fresh: tt.fresh}.Meaning()
+			for _, want := range tt.want {
+				if !strings.Contains(meaning, want) {
+					t.Errorf("Meaning() lacks %q", want)
+				}
+			}
+			for _, refuse := range tt.refuse {
+				if strings.Contains(meaning, refuse) {
+					t.Errorf("Meaning() holds %q", refuse)
+				}
 			}
 		})
 	}

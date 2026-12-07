@@ -773,9 +773,9 @@ func TestComposedOptions(t *testing.T) {
 			name: "tenancy then outlets, in the order given", opts: composedOptions{tenancy: true, tenantTable: "Tenants", outlets: []string{"portal=portal/api", "kiosk=kiosk/api"}, apiOutlets: []string{"machines=machines"}},
 			want: []transition{
 				transition_.Tenancy{Table: "Tenants"},
-				transition_.Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
-				transition_.Outlet{Name: "kiosk", Prefix: "kiosk/api", Sessions: true},
-				transition_.Outlet{Name: "machines", Prefix: "machines"},
+				transition_.Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Fresh: true},
+				transition_.Outlet{Name: "kiosk", Prefix: "kiosk/api", Sessions: true, Fresh: true},
+				transition_.Outlet{Name: "machines", Prefix: "machines", Fresh: true},
 			},
 			wantDescribe:  "tenancy (Tenants), the session outlet portal=portal/api, the session outlet kiosk=kiosk/api, the machine outlet machines=machines",
 			wantReference: transition_.ReferenceCandidate,
@@ -793,7 +793,7 @@ func TestComposedOptions(t *testing.T) {
 		{
 			name: "the file store composes after the outlets and before the sites", opts: composedOptions{files: true, apiOutlets: []string{"machines=machines"}, sites: []string{"console", "portal"}},
 			want: []transition{
-				transition_.Outlet{Name: "machines", Prefix: "machines"},
+				transition_.Outlet{Name: "machines", Prefix: "machines", Fresh: true},
 				transition_.Files{},
 				transition_.Site{Name: "portal", Existing: "console"},
 			},

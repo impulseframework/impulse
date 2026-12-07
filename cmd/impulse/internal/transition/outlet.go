@@ -41,6 +41,12 @@ type Outlet struct {
 	// tokens. Empty binds the outlet to the auth the default outlet declares: the
 	// application's only auth when impulse new composes the outlet.
 	Auth string
+	// Fresh says impulse new composes the outlet into an application it rendered a moment
+	// before. The command then renames the console's old API path itself, in the console's
+	// browser files and in every line that names it; impulse add outlet hands that rename
+	// to the agent, since nothing in the text tells the console's path from another
+	// service's.
+	Fresh bool
 }
 
 // ReferenceCandidate is the embedded skeleton with both outlet kinds wired.
@@ -522,13 +528,13 @@ const manifestFile = "public/manifest.webmanifest"
 // moveManifest sets the id of the project's web app manifest, the base path that identifies
 // the installed application, from the old mount's to the new one's, where it is the old. A
 // project without a manifest, or with one that is not strict JSON, is left as it is.
-func moveManifest(a *app.App, rel, oldMount, newMount string) error {
+func moveManifest(a *app.App, rel, oldMount, newMount string) (bool, error) {
 	data, mode, err := readFile(a, rel)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil
+		return false, nil
 	case err != nil:
-		return err
+		return false, err
 	}
 	var id *jsonedit.Node
 	doc, err := jsonedit.Parse(data)
@@ -536,17 +542,17 @@ func moveManifest(a *app.App, rel, oldMount, newMount string) error {
 		id = doc.At("id")
 	}
 	if id == nil || id.Kind != jsonedit.String || id.Str != basePath(oldMount) {
-		return nil
+		return false, nil
 	}
 	edited, err := doc.Apply(jsonedit.SetString(id, basePath(newMount)))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
-		return errors.Wrap(err, "os.WriteFile()")
+		return false, errors.Wrap(err, "os.WriteFile()")
 	}
 
-	return nil
+	return true, nil
 }
 
 // copyProject copies a project directory, skipping build products and generated files,
@@ -892,10 +898,10 @@ func (o Outlet) moveConsole(a *app.App, site *app.Site, ch *Change) (*consoleLin
 	}
 
 	console := &consoleLines{did: len(ch.Did), skipped: len(ch.Skipped)}
-	if console.rewrite, err = followConsole(a, site, oldPrefix, prefix, mount, ch); err != nil {
+	if console.rewrite, err = followConsole(a, site, oldPrefix, prefix, mount, o.Fresh, ch); err != nil {
 		return nil, err
 	}
-	if console.scan, err = listOldPrefix(a, oldPrefix, prefix, mount); err != nil {
+	if console.scan, err = listOldPrefix(a, oldPrefix, prefix, mount, !o.Fresh); err != nil {
 		return nil, err
 	}
 
@@ -924,12 +930,13 @@ func (l *consoleLines) report(a *app.App, ch *Change) error {
 	if err := l.rewrite.report(a, &noted); err != nil {
 		return err
 	}
-	if err := l.scan.report(a, &noted); err != nil {
+	if err := l.scan.report(a, &noted, l.rewrite.named); err != nil {
 		return err
 	}
 	ch.Did = slices.Insert(ch.Did, l.did, noted.Did...)
 	ch.Skipped = slices.Insert(ch.Skipped, l.skipped, noted.Skipped...)
 	ch.ToRead = append(ch.ToRead, noted.ToRead...)
+	ch.Handed = append(ch.Handed, noted.Handed...)
 
 	return nil
 }
@@ -960,8 +967,10 @@ func consoleProject(a *app.App, g *app.Generator) (project app.AngularProject, w
 }
 
 // mountProject moves the default outlet's browser project from the root under the mount
-// path: its angular.json entry (baseHref and servePath) and its files (the proxy, the
-// environments, the base element), rewritten in place.
+// path: its angular.json entry (baseHref and servePath), the manifest's id and the base
+// element. Inside impulse new (Fresh) the project's other files (the proxy, the
+// environments) are rewritten in place too; impulse add outlet hands their rename to the
+// agent.
 func (o Outlet) mountProject(a *app.App, webDir string, project *app.AngularProject, oldPrefix, prefix, mount string, ch *Change) error {
 	rel := path.Join(webDir, "angular.json")
 	data, mode, err := readFile(a, rel)
@@ -974,24 +983,41 @@ func (o Outlet) mountProject(a *app.App, webDir string, project *app.AngularProj
 	} else if err := os.WriteFile(a.Abs(rel), out, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	dir := a.Abs(path.Join(webDir, project.Root))
-	manifest, base := manifestIDRewrite("/", mount), baseElementRewrite("/", mount)
-	inPlace := slices.DeleteFunc(moveRewrites(oldPrefix, "/", prefix, mount), func(r rewrite) bool { return r == manifest || r == base })
-	if err := copyProject(dir, dir, inPlace); err != nil {
-		return err
+	if o.Fresh {
+		dir := a.Abs(path.Join(webDir, project.Root))
+		manifest, base := manifestIDRewrite("/", mount), baseElementRewrite("/", mount)
+		inPlace := slices.DeleteFunc(moveRewrites(oldPrefix, "/", prefix, mount), func(r rewrite) bool { return r == manifest || r == base })
+		if err := copyProject(dir, dir, inPlace); err != nil {
+			return err
+		}
 	}
-	if err := moveManifest(a, path.Join(webDir, project.Root, manifestFile), "/", mount); err != nil {
+	movedID, err := moveManifest(a, path.Join(webDir, project.Root, manifestFile), "/", mount)
+	if err != nil {
 		return err
 	}
 	moved, err := moveBaseElement(a, path.Join(webDir, project.Root, indexFile), "/", mount)
 	if err != nil {
 		return err
 	}
-	places := "angular.json baseHref and servePath, the proxy, the environments"
+	projectDir := path.Join(webDir, project.Root)
+	if o.Fresh {
+		places := "angular.json baseHref and servePath, the proxy, the environments"
+		if moved {
+			places += ", the base element"
+		}
+		ch.didf("%s: the %s project serves under %s/ with its API at /%s (%s)", projectDir, project.Name, mount, prefix, places)
+
+		return nil
+	}
+	places := "angular.json baseHref and servePath"
+	if movedID {
+		places += ", the manifest's id"
+	}
 	if moved {
 		places += ", the base element"
 	}
-	ch.didf("%s/%s: the %s project serves under %s/ with its API at /%s (%s)", webDir, project.Root, project.Name, mount, prefix, places)
+	ch.didf("%s: the %s project serves under %s/ with its API at /%s (%s)", projectDir, project.Name, mount, prefix, places)
+	ch.handf(projectDir, "", "the %[1]s project serves under `%[2]s/` now, with its API at `/%[3]s`. In `proxy.conf.js` the proxied prefix `'/%[4]s'` (and `'/%[4]s/'`) becomes `'/%[3]s'`; in `src/environments/environment.ts` and `environment.prod.ts`, `apiUrl: '/%[4]s'` becomes `apiUrl: '/%[3]s'` and `baseUrl: '/'` (or `''`) becomes `baseUrl: '%[2]s/'`. Any other file of the project that spells the old API prefix or the root base path as the console's own takes the new one.", project.Name, mount, prefix, oldPrefix)
 
 	return nil
 }
@@ -1056,6 +1082,10 @@ type oldPrefixScan struct {
 	proseRE *regexp.Regexp
 	mount   string
 
+	// hand says the command renamed no path, so the lines that name the old prefix are
+	// handed to the agent in one edit, not listed each as a skipped line.
+	hand bool
+
 	literals, deepLinks, prose, loginURLs mentions
 	// loginPages are the login pages a file's loginURLs lines name, in the lines' order.
 	loginPages map[string][]string
@@ -1064,8 +1094,9 @@ type oldPrefixScan struct {
 	read map[string][]byte
 }
 
-func newOldPrefixScan(oldPrefix, prefix, mount string) *oldPrefixScan {
+func newOldPrefixScan(oldPrefix, prefix, mount string, hand bool) *oldPrefixScan {
 	return &oldPrefixScan{
+		hand:       hand,
 		oldPrefix:  oldPrefix,
 		prefix:     prefix,
 		literal:    `"/` + oldPrefix,
@@ -1106,8 +1137,9 @@ func (sc *oldPrefixScan) file(rel string, data []byte, isGo, isProse bool) {
 
 // report records every mention as the agent's, deep links first, then login pages, Go
 // literals, and prose, each file on one line. Each line is named where it is in the
-// application now.
-func (sc *oldPrefixScan) report(a *app.App, ch *Change) error {
+// application now. Where the command renamed no path, the literals and the prose go into
+// one handed edit with the lines the rename would have changed (named, placed already).
+func (sc *oldPrefixScan) report(a *app.App, ch *Change, named mentions) error {
 	if err := placeLines(a, sc.read, sc.deepLinks, sc.loginURLs, sc.literals, sc.prose); err != nil {
 		return err
 	}
@@ -1120,6 +1152,11 @@ func (sc *oldPrefixScan) report(a *app.App, ch *Change) error {
 			ch.skipf("%s:%d: LoginURL %q is the console's login page, which is now under %s/: %q", m.file, line, page, sc.mount, sc.mount+page)
 		}
 	}
+	if sc.hand {
+		sc.handRename(ch, named)
+
+		return nil
+	}
 	for _, m := range sc.literals.sorted() {
 		ch.skipf("%s:%s: names %q, the console's old prefix, in a string literal; the console's API is now /%s", m.file, lineList(m.lines), "/"+sc.oldPrefix, sc.prefix)
 	}
@@ -1130,11 +1167,32 @@ func (sc *oldPrefixScan) report(a *app.App, ch *Change) error {
 	return nil
 }
 
+// handRename hands the rename of the console's old prefix to the agent in one edit of the
+// application: the lines the rename would have changed, and the Go literals and the prose
+// lines the scan reads naming it, one line a file.
+func (sc *oldPrefixScan) handRename(ch *Change, named mentions) {
+	all := mentions{}
+	for _, list := range []mentions{named, sc.literals, sc.prose} {
+		for file, lines := range list {
+			for _, line := range lines {
+				all.add(file, line)
+			}
+		}
+	}
+	listed := make([]string, 0, len(all))
+	for _, m := range all.sorted() {
+		slices.Sort(m.lines)
+		listed = append(listed, fmt.Sprintf("%s: lines %s", m.file, lineList(slices.Compact(m.lines))))
+	}
+	what := fmt.Sprintf("the console's API moved from `/%[1]s` to `/%[2]s`. Every place that names the old path as the console's API names the new one: a Go string or comment, a README, a process file, the environment template. These lines name it; change each that means the console's API and leave one that means another service's. A path written after a host or a format verb (`localhost:8080/%[1]s/...`, `\"%%s/%[1]s/...\"`), a callback through the dev proxy among them, is not in the list: search for `/%[1]s` as well.", sc.oldPrefix, sc.prefix)
+	ch.handf(".", strings.Join(listed, "\n"), "%s", what)
+}
+
 // listOldPrefix walks the application for what still names the console's old prefix or
 // its old place after the move and its rewrites, and returns each for the command to
 // record as the agent's.
-func listOldPrefix(a *app.App, oldPrefix, prefix, mount string) (*oldPrefixScan, error) {
-	scan := newOldPrefixScan(oldPrefix, prefix, mount)
+func listOldPrefix(a *app.App, oldPrefix, prefix, mount string, hand bool) (*oldPrefixScan, error) {
+	scan := newOldPrefixScan(oldPrefix, prefix, mount, hand)
 	err := walkOwnSources(a, func(root *os.Root, rel string, _ fs.FileMode, isGo, isProse bool) error {
 		data, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil {
@@ -1169,7 +1227,13 @@ func (o Outlet) Meaning() string {
 		}
 		fmt.Fprintf(&b, "This is a session outlet: a browser surface bound to %s (the program declares it with that auth's `Auth` and `WebApp(\"/%s\")`), so its people sign in under `/%s/user/login` and the generated router serves its browser application from `/%s/`. Under the generated router the command gives the App what the generated `Handlers` now requires, in a new file of the App's package (`%s_outlet.go`): `%s()` returning the auth's session handlers (an auth's embedded session manager satisfies its handler interface, so the method returns it), and the `%sDeepLink` and `%sAssets` pair serving the outlet's built bundle through the resource package's served browser app, like the console's. The bundle's directory comes from configuration: the `Configurer` gains `%sDist()`, the site configuration reads it from `APP_%s_DIST` with the outlet's directory under the web workspace's `dist` as the default (`web/dist/%s`), the environment template names the variable, and the test configurers answer it with no directory, as they answer the console's. Where the application's own files do not read as the skeletons write them (no `Configurer` interface, an App that holds no handlers of the auth), the command writes nothing there, and the changes list what is missing under what it could not make; the compiler holds the App to it. A route of the outlet's own goes in the `%s` field of the application's `Hooks`, inside the outlet's guards. Decide which resources the %s outlet serves and annotate them; then run `go generate ./...`. Extend the integration tests: sign in under `/%s/user/login` and read `user-domains` and the permission digest there, and show a resource that is not a member answers not found under the prefix. If the outlet's audience is another population, add an auth for it (`impulse add auth`), point the outlet's `Auth` at it, and add its development login to the bootstrap identities. Where the copied browser application carries a brand declaration (`brand.json` in its directory), it is the console's: give it its own name, logo and colors and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the brand to the maintenance page in the main (`maintenance.Brands`, under `/%s`).\n\n", auth, o.Name, o.Prefix, o.Name, o.Name, pascal, pascal, pascal, pascal, upper, o.Name, pascal, o.Name, o.Prefix, o.Name)
 		fmt.Fprintf(&b, "The outlet serves the live routes (`/%s/live/renew`, `/%s/live/unsubscribe`, `/%s/live/token`) through the App's one `LiveService`, the live service the data level opens over the application's Firestore database, so it needs no live wiring of its own; its browser application's list and record pages opt in through the client packages' live option as the console's do.\n\n", o.Prefix, o.Prefix, o.Prefix)
-		b.WriteString("Every browser outlet takes one shape: its API under its application's mount path (`/" + o.Name + "/api` under `/" + o.Name + "`), so the application's scope covers its own API, login, and callback routes; `impulse check` warns where an outlet's API sits elsewhere. With two browser applications none is mounted at `/`: an installed application's scope is every URL under its start, so one at `/` would own the origin and the other would never get its own install prompt, and the generator refuses the shape. A console that was alone at `/` therefore moved to `/console` with its API at `/console/api` (the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element), and the regenerated router answers the root alone with a redirect to `/console/`. The command follows the move through the application's own files and reports each by file and line. The App's `DeepLink` and `Assets` pair follows: the resource package's served browser app is built with the mount path (`resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\")`, which strips the mount prefix and rewrites the application's routes to its entry document, as the portal's reads in the reference). The console's auth is told its pages where they are now: `LoginURL`, `MailLoginURL` and `DevicePage` of the auth's `Settings`, where the application builds them outside its tests, name the page under `/console`. The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list. What the command leaves is yours, and `login-pages`, `installable` and the application's own tests hold it: a path after a host's port (`http://127.0.0.1:8090/api`), a login page named outside the auth's settings or as a whole address, a `DevicePage` a test's settings name, a deep link composed by hand (`spaassets.DeepLink(next, \"/\")`), and a test that asks for a page at the root.\n")
+		moved, renamed := "(the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element)", "The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list. "
+		if !o.Fresh {
+			// impulse add outlet renames the console's old API path nowhere: it hands the rename.
+			moved = "(the generator program, the project's `baseHref` and `servePath`, its manifest's id and base element)"
+			renamed = "The console's old API path is renamed nowhere, since nothing in the text tells the console's `/api` from another service's: the changes hand the rename to you in two edits, the project's proxy and environments, and every line of the hand-written Go (tests included), the README, the process files and the environment template that names `/api`. "
+		}
+		b.WriteString("Every browser outlet takes one shape: its API under its application's mount path (`/" + o.Name + "/api` under `/" + o.Name + "`), so the application's scope covers its own API, login, and callback routes; `impulse check` warns where an outlet's API sits elsewhere. With two browser applications none is mounted at `/`: an installed application's scope is every URL under its start, so one at `/` would own the origin and the other would never get its own install prompt, and the generator refuses the shape. A console that was alone at `/` therefore moved to `/console` with its API at `/console/api` " + moved + ", and the regenerated router answers the root alone with a redirect to `/console/`. The command follows the move through the application's own files and reports each by file and line. The App's `DeepLink` and `Assets` pair follows: the resource package's served browser app is built with the mount path (`resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\")`, which strips the mount prefix and rewrites the application's routes to its entry document, as the portal's reads in the reference). The console's auth is told its pages where they are now: `LoginURL`, `MailLoginURL` and `DevicePage` of the auth's `Settings`, where the application builds them outside its tests, name the page under `/console`. " + renamed + "What the command leaves is yours, and `login-pages`, `installable` and the application's own tests hold it: a path after a host's port (`http://127.0.0.1:8090/api`), a login page named outside the auth's settings or as a whole address, a `DevicePage` a test's settings name, a deep link composed by hand (`spaassets.DeepLink(next, \"/\")`), and a test that asks for a page at the root.\n")
 
 		return b.String()
 	}
