@@ -1,10 +1,11 @@
 import { HttpFeature, HttpFeatureKind, provideHttpClient, withInterceptors } from '@angular/common/http';
-import { EnvironmentProviders, isDevMode, Provider } from '@angular/core';
+import { EnvironmentProviders, inject, isDevMode, Provider, provideEnvironmentInitializer } from '@angular/core';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 import { provideRouter, RouterFeatures, Routes, withComponentInputBinding, withRouterConfig } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import { ChangeFeed, ClientBase, Meta, Method } from '@impulseframework/resource';
+import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import {
   apiVersionInterceptor,
   provideResourceClient,
@@ -15,6 +16,7 @@ import {
   API_VERSION,
   BASE_URL,
   CHANGE_FEED,
+  IDLE_WATCH,
   METHOD_META,
   Resource,
   RESOURCE_META,
@@ -47,17 +49,19 @@ export interface ApplicationOptions {
   httpFeatures?: HttpFeature<HttpFeatureKind>[];
   /** The change feed the live pages listen through; with none no page is live. */
   changeFeed?: () => ChangeFeed;
+  /** Whether the application signs people out when they stop using it; true where it is left out. */
+  idleWatch?: boolean;
 }
 
 /**
  * The wiring every browser application of the framework has, from what the application
  * alone knows (ApplicationOptions): the generated client and its metadata, where the
  * application is served and where its API answers, its release, the router, HttpClient,
- * the date adapter and the animations, and the service worker with the update notice, in
- * the order they must stand in. The application's frame (provideFrame) and its theme
- * (provideTheme) follow it in the application's own list. Each provider it makes is a
- * function of its own, still exported: an application that needs another list writes it
- * from them. FRONTEND_LOGIN_PATH and SESSION_PATH keep their tokens' own defaults
+ * the date adapter and the animations, the service worker with the update notice, and the
+ * idle watch, in the order they must stand in. The application's frame (provideFrame) and
+ * its theme (provideTheme) follow it in the application's own list. Each provider it makes
+ * is a function of its own, still exported: an application that needs another list writes
+ * it from them. FRONTEND_LOGIN_PATH and SESSION_PATH keep their tokens' own defaults
  * (`/login`, `user/session`); an application with another value provides the token itself.
  */
 export function provideApplication(options: ApplicationOptions): (Provider | EnvironmentProviders)[] {
@@ -115,5 +119,11 @@ export function provideApplication(options: ApplicationOptions): (Provider | Env
     // refuses this one's release.
     provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' }),
     provideAppUpdate(),
+    // The idle watch, unless the application says idleWatch: false: it starts with the
+    // application, on every page, and the library's login component stops it while its page
+    // shows and starts it again when a person has signed in (IDLE_WATCH).
+    ...(options.idleWatch === false
+      ? []
+      : [{ provide: IDLE_WATCH, useValue: true }, provideEnvironmentInitializer(() => inject(IdleService).start())]),
   ];
 }

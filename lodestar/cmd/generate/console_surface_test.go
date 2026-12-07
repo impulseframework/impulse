@@ -302,8 +302,6 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 				"import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';",
 				"import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';",
 				"imports: [LoginMethodsComponent, MatCardModule, MatIconModule, ReleaseComponent],",
-				"this.idle.stop();",
-				"this.idle.start();",
 				"void this.router.navigateByUrl(page);",
 			},
 			absent: []string{"HttpClient", "/user/", "user/methods", "redirectUrl", "location.assign", "logout()"},
@@ -324,7 +322,6 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 			want: []string{
 				"import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';",
 				"export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'your company directory' };",
-				"this.idle.stop();",
 				"void this.router.navigateByUrl(page);",
 			},
 			absent: []string{"HttpClient", "/user/", "user/methods", "redirectUrl", "location.assign", "logout()"},

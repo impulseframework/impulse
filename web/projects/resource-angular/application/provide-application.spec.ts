@@ -5,12 +5,14 @@ import { ErrorHandler } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { withHashLocation } from '@angular/router';
 import { ApiDescriptor, ChangeFeed, createClient, Meta } from '@impulseframework/resource';
+import { IdleService } from '@impulseframework/resource-angular/auth-idle-service';
 import { ResourceErrorHandler } from '@impulseframework/resource-angular/resource-client';
 import {
   API_URL,
   API_VERSION,
   BASE_URL,
   CHANGE_FEED,
+  IDLE_WATCH,
   METHOD_META,
   RESOURCE_META,
   ResourceMeta,
@@ -21,7 +23,8 @@ import { ApplicationOptions, provideApplication } from './provide-application';
 // provideApplication is the wiring every browser application has, from what the
 // application alone knows: each token answers the option's value, the client starts with a
 // release named and no startup refusal, the change feed is there only where it is given,
-// and the router and HttpClient features handed in are in effect beside the library's.
+// the router and HttpClient features handed in are in effect beside the library's, and the
+// idle watch runs from the start unless the application says idleWatch: false.
 
 const descriptor: ApiDescriptor = {
   resources: {},
@@ -48,6 +51,11 @@ function options(overrides: Partial<ApplicationOptions> = {}): ApplicationOption
 }
 
 describe('provideApplication', () => {
+  // Every case that starts the application starts the watch; it is stopped after each.
+  afterEach(() => {
+    TestBed.inject(IdleService).stop();
+  });
+
   it('answers each token with the option given', () => {
     TestBed.configureTestingModule({ providers: provideApplication(options()) });
     expect(TestBed.inject(RESOURCE_META)).toBe(resourceMeta);
@@ -70,6 +78,18 @@ describe('provideApplication', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: provideApplication(options()) });
     expect(TestBed.inject(CHANGE_FEED, null, { optional: true })).toBeNull();
+  });
+
+  it('starts the idle watch with the application, and says the library runs it', () => {
+    TestBed.configureTestingModule({ providers: provideApplication(options()) });
+    expect(TestBed.inject(IdleService).isActive()).toBe(true);
+    expect(TestBed.inject(IDLE_WATCH)).toBe(true);
+  });
+
+  it('starts no idle watch where the application says idleWatch: false', () => {
+    TestBed.configureTestingModule({ providers: provideApplication(options({ idleWatch: false })) });
+    expect(TestBed.inject(IdleService).isActive()).toBe(false);
+    expect(TestBed.inject(IDLE_WATCH)).toBe(false);
   });
 
   it('puts the router and HttpClient features handed in in effect beside its own', async () => {
