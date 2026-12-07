@@ -152,7 +152,7 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	c := &client{
 		outlet: s.Outlet,
 		tenant: s.Tenant,
-		http:   &http.Client{Transport: follower.Transport(bearer{token: s.Token, next: http.DefaultTransport})},
+		http:   &http.Client{Transport: follower.Transport(shipped.Bearer(s.Token, http.DefaultTransport))},
 	}
 	follower.Client = c.http
 
@@ -162,7 +162,14 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitFailed
 	}
 
-	return follow(ctx, follower, stdout, stderr)
+	// The upgrade after the run (shipped.Follower.UpgradeIfNewer): where the outlet's
+	// answers named a newer release, the copy is replaced and the run exits for the
+	// service manager to start it; a failed upgrade leaves the run's work standing.
+	if !follower.UpgradeIfNewer(ctx, stdout, stderr) {
+		return exitFailed
+	}
+
+	return 0
 }
 
 // parse reads the command from the arguments: post with its value, or list. The flag
@@ -263,26 +270,6 @@ func printReadings(out io.Writer, readings []reading) {
 	_ = w.Flush()
 }
 
-// follow upgrades the copy when the outlet's answers named a release newer than this
-// copy's: the new file is in place beside the running one, so the run says so and exits
-// 0 for the service manager to start it. A failed upgrade is reported, and the run's
-// work stands: the copy stays at its release and tries again on its next run.
-func follow(ctx context.Context, f *shipped.Follower, stdout, stderr io.Writer) int {
-	release, ok := f.Newer()
-	if !ok {
-		return 0
-	}
-	upgraded, err := f.Upgrade(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "The outlet is release %s and this copy is %s; upgrading failed: %v\n", release, shipped.OwnRelease(), err)
-
-		return exitFailed
-	}
-	fmt.Fprintf(stdout, "Upgraded from release %s to %s; exiting for the service manager to start it\n", shipped.OwnRelease(), upgraded)
-
-	return 0
-}
-
 // client calls the devices outlet for one tenant, named by its id as every
 // tenant-scoped path carries it.
 type client struct {
@@ -360,21 +347,4 @@ func postBody(tenant string, r newReading) ([]byte, error) {
 // readingsPath is the tenant's readings under the outlet's prefix.
 func readingsPath(tenant string) string {
 	return "/tenants/" + tenant + "/readings"
-}
-
-// bearer adds the token to every request.
-type bearer struct {
-	token string
-	next  http.RoundTripper
-}
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.token)
-	resp, err := b.next.RoundTrip(r)
-	if err != nil {
-		return nil, errors.Wrap(err, "RoundTrip()")
-	}
-
-	return resp, nil
 }
