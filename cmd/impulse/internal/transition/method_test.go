@@ -116,13 +116,13 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/workspace.go")
-				for _, want := range []string{"package staff", `const WorkspaceRegistration = "workspace"`, "type WorkspaceSettings struct", "func (h *Handlers) WorkspaceLogin() http.HandlerFunc", "func (h *Handlers) WorkspaceCallback() http.HandlerFunc", "func registerWorkspace(authSession *Session, accessClient *access.Client, settings *Settings) (*google.Method, error)", "google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain)", "the method is invite only until an administrator opens it to sign-up", "google.DisableRoleSync()"} {
+				for _, want := range []string{"package staff", `const WorkspaceRegistration = "workspace"`, "type WorkspaceSettings struct", "func (h *Handlers) WorkspaceLogin() http.HandlerFunc", "func (h *Handlers) WorkspaceCallback() http.HandlerFunc", "func registerWorkspace(authSession *Session, accessClient *access.Client, settings *Settings) *google.Method", "google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain)", "the method is invite only until an administrator opens it to sign-up", "google.DisableRoleSync()"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("workspace.go lacks %q:\n%s", want, file)
 					}
 				}
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				for _, want := range []string{"\tpassword  *session.PasswordMethod\n\tworkspace *google.Method\n", "\thandlers.password = registerPassword(authSession)\n", "\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n\thandlers.workspace, err = registerWorkspace(authSession, accessClient, settings)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil", "\tWorkspace WorkspaceSettings\n", "\tLoginURL string\n", "\t\"github.com/impulseframework/impulse/session/google\"\n"} {
+				for _, want := range []string{"\tpassword  *session.PasswordMethod\n\tworkspace *google.Method\n", "\thandlers.password = registerPassword(authSession)\n", "\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n\thandlers.workspace = registerWorkspace(authSession, accessClient, settings)\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil", "\tWorkspace WorkspaceSettings\n", "\tLoginURL string\n", "\t\"github.com/impulseframework/impulse/session/google\"\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -288,7 +288,7 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/okta.go")
-				for _, want := range []string{"package staff", `const OktaRegistration = "okta"`, "type OktaSettings struct", "func (h *Handlers) OktaLogin() http.HandlerFunc {\n\tif h.okta == nil {\n\t\treturn nil\n\t}\n\n\treturn h.okta.Login()\n}", "\tif settings.Okta.ClientID == \"\" {\n\t\treturn nil\n\t}\n", "func (h *Handlers) OktaCallback() http.HandlerFunc", "func registerOkta(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method", "oidc.SignIn(authSession, OktaRegistration", "\t\tIssuer:       settings.Okta.Issuer,\n", "\t\tClientSecret: settings.Okta.ClientSecret,\n", "\t\tConnection:   OktaRegistration,\n", "\t\tRoleSync:     signin.DisableRoleSync(),\n\t\tLoginURL:     settings.LoginURL,\n", "the method is invite only until an administrator opens it to sign-up"} {
+				for _, want := range []string{"package staff", `const OktaRegistration = "okta"`, "type OktaSettings struct", "func (h *Handlers) OktaLogin() http.HandlerFunc {\n\treturn h.okta.Login()\n}", "func (h *Handlers) OktaCallback() http.HandlerFunc", "func registerOkta(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method", "oidc.SignIn(authSession, OktaRegistration", "\t\tIssuer:       settings.Okta.Issuer,\n", "\t\tClientSecret: settings.Okta.ClientSecret,\n", "\t\tConnection:   OktaRegistration,\n", "\t\tRoleSync:     signin.DisableRoleSync(),\n\t\tLoginURL:     settings.LoginURL,\n", "the method is invite only until an administrator opens it to sign-up"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("okta.go lacks %q:\n%s", want, file)
 					}
@@ -296,6 +296,11 @@ func TestMethodApply(t *testing.T) {
 				for _, unwanted := range []string{"Attesting", "Issuer == \"\""} {
 					if strings.Contains(file, unwanted) {
 						t.Errorf("okta.go carries %q, the persona method's:\n%s", unwanted, file)
+					}
+				}
+				for _, unwanted := range []string{"ClientID == \"\"", "h.okta == nil"} {
+					if strings.Contains(file, unwanted) {
+						t.Errorf("okta.go carries a check of its own, %q, where the rule is the session library's:\n%s", unwanted, file)
 					}
 				}
 				main := read(t, a, "pkg/auth/staff/staff.go")
@@ -372,10 +377,13 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/persona.go")
-				for _, want := range []string{"package staff", `const PersonaRegistration = "persona"`, "type PersonaSettings struct", "func (h *Handlers) PersonaLogin() http.HandlerFunc", "func (h *Handlers) PersonaCallback() http.HandlerFunc", "func registerPersona(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method", "if settings.Persona.Issuer == \"\" {\n\t\treturn nil\n\t}", "oidc.SignIn(authSession, PersonaRegistration", "signin.DisableRoleSync()", "The method is left invite only", "LoginURL:    settings.LoginURL"} {
+				for _, want := range []string{"package staff", `const PersonaRegistration = "persona"`, "type PersonaSettings struct", "func (h *Handlers) PersonaLogin() http.HandlerFunc", "func (h *Handlers) PersonaCallback() http.HandlerFunc", "func registerPersona(authSession *Session, accessClient *access.Client, settings *Settings) *oidc.Method", "oidc.SignIn(authSession, PersonaRegistration", "signin.DisableRoleSync()", "The method is left invite only", "LoginURL:    settings.LoginURL"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("persona.go lacks %q:\n%s", want, file)
 					}
+				}
+				if strings.Contains(file, "Issuer == \"\"") {
+					t.Errorf("persona.go checks its own issuer, where the rule is the session library's:\n%s", file)
 				}
 				cast := read(t, a, "pkg/auth/staff/cast.go")
 				for _, want := range []string{"//go:embed cast.json", "func Cast() (*cast.Cast, error)", "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)", "httpio.HasNotFound(err)", "accesstypes.GlobalPolicyScope()", "accesstypes.EveryDomainPolicyScope()"} {
@@ -666,7 +674,7 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 				"Role membership stays the application's",
 				"APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL",
 				"Register it with the identity provider",
-				"Role membership stays the application's: the directory proves who someone is and the application decides what they may do. The method is registered only where its client ID is set (an empty client ID leaves it unregistered, whatever its other settings hold), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. The data level reads its settings",
+				"Role membership stays the application's: the directory proves who someone is and the application decides what they may do. The method is registered only where its client ID is set (the session library registers nothing for an empty client ID, whatever the registration's other settings hold, and the method file holds no check of its own), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. The data level reads its settings",
 				"or `APP_USERNAME` when that is unset. The environment template sets a placeholder client ID, since the rule holds under the tag too. Every outlet bound to the auth",
 				"1. Look at the login page.",
 				"2. Register it with the identity provider and fill in APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/okta/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.\n",

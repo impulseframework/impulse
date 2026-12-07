@@ -2,6 +2,7 @@ package google
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -32,6 +33,9 @@ type groupSync struct {
 	groupPrefix string
 	lookup      groupLookupMode
 	groups      groupsReader
+	// lookupFailure is the lookup setting GroupLookupSetting could not read, said as
+	// it follows "the <registration> registration's ", or "" when there is none.
+	lookupFailure string
 }
 
 // groupsReader is what the lookup runs through: cloudIdentityGroups in production, the
@@ -53,6 +57,16 @@ func (disabledRoleSync) groupSync() *groupSync { return nil }
 // nothing else can be passed.
 type GroupLookup interface {
 	lookupMode() groupLookupMode
+}
+
+// unreadLookup is what GroupLookupSetting answers for a value it cannot read: no lookup,
+// carrying the refusal of the value, which RoleSync keeps for SignIn.
+type unreadLookup struct {
+	failure string
+}
+
+func (unreadLookup) lookupMode() groupLookupMode {
+	return lookupUnset
 }
 
 type groupLookupMode int
@@ -114,6 +128,22 @@ func ParseGroupLookup(value string) (GroupLookup, error) {
 	}
 }
 
+// GroupLookupSetting is the lookup a deployment's setting names: "direct" or "nested",
+// in any letter case, surrounding space ignored; an empty setting is DirectGroups, the
+// default. The text is the deployment's, so nothing is refused here: any other value is
+// refused when a registration whose RoleSync carries the lookup is made, in a sentence
+// that names the registration, and a registration SignIn does not make for want of its
+// client is not stopped by it. ParseGroupLookup reads the same names and answers the
+// error at once.
+func GroupLookupSetting(value string) GroupLookup {
+	lookup, err := ParseGroupLookup(value)
+	if err != nil {
+		return unreadLookup{failure: fmt.Sprintf("group lookup: %q is not a group lookup; set it to direct or nested, or leave it empty for direct", value)}
+	}
+
+	return lookup
+}
+
 // RoleSync enables directory-driven role synchronization for the Google Workspace
 // sign-in method. Google Workspace has no equivalent of Azure App Roles — group
 // membership is the directory's only authorization signal — so the role names are
@@ -145,6 +175,9 @@ func RoleSync(manager signin.UserRoleManager, groupPrefix string, lookup GroupLo
 	if lookup != nil {
 		cfg.lookup = lookup.lookupMode()
 	}
+	if unread, ok := lookup.(unreadLookup); ok {
+		cfg.lookupFailure = unread.failure
+	}
 
 	return cfg
 }
@@ -156,6 +189,21 @@ func RoleSync(manager signin.UserRoleManager, groupPrefix string, lookup GroupLo
 // for a registration serving several Workspaces, any Workspace or any Google account.
 func DisableRoleSync() RoleSyncConfig {
 	return disabledRoleSync{}
+}
+
+// lookupSettingsFailure is the refusal of the lookup setting the role sync slot was
+// built from and could not read (GroupLookupSetting), in a sentence that names the
+// registration; nil for a slot with none, a disabled slot and no slot.
+func lookupSettingsFailure(roleSync RoleSyncConfig, registration string) error {
+	if roleSync == nil {
+		return nil
+	}
+	cfg := roleSync.groupSync()
+	if cfg == nil || cfg.lookupFailure == "" {
+		return nil
+	}
+
+	return errors.Newf("the %s registration's %s", registration, cfg.lookupFailure)
 }
 
 // groupSyncOf validates the Google sign-in's required role sync slot at registration,

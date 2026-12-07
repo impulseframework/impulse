@@ -1,6 +1,7 @@
 package google
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -48,8 +49,9 @@ func vouchesFor(emailVerified bool, email, hostedDomain string) bool {
 
 // WorkspaceSet is the organization slot of the Google method (Config.Workspaces): which
 // Google accounts a registration admits, and the connection each identity link carries.
-// It is built with Workspace, Workspaces, AnyWorkspace and AnyGoogleAccount; the zero
-// value admits no one and is refused at registration. The verified ID token's hd claim,
+// It is built with Workspace, Workspaces, AnyWorkspace and AnyGoogleAccount, and from a
+// deployment's settings with ListedWorkspaces and Administered; the zero value admits
+// no one and is refused at registration. The verified ID token's hd claim,
 // the domain of the account's Workspace, selects the entry: a named Workspace whose
 // domains contain it, else any Workspace account when AnyWorkspace is in the set, else
 // any account when AnyGoogleAccount is; an account no entry admits is refused
@@ -62,6 +64,11 @@ type WorkspaceSet struct {
 	// validate refuses: an open entry admits organizations the application does not
 	// administer.
 	attestsOpen bool
+	// failure is the first setting the set was built from and could not read
+	// (ListedWorkspaces, Administered), said as it follows "the <registration>
+	// registration's ", or "" when every setting was read. SignIn refuses it first,
+	// and only for a registration it makes.
+	failure string
 }
 
 // namedWorkspace is one Workspace the application names, with the domains it owns,
@@ -100,6 +107,9 @@ func Workspaces(sets ...WorkspaceSet) WorkspaceSet {
 		union.anyWorkspace = union.anyWorkspace || s.anyWorkspace
 		union.anyAccount = union.anyAccount || s.anyAccount
 		union.attestsOpen = union.attestsOpen || s.attestsOpen
+		if union.failure == "" {
+			union.failure = s.failure
+		}
 	}
 
 	return union
@@ -122,7 +132,7 @@ func (s WorkspaceSet) Attesting() WorkspaceSet {
 		named[i] = namedWorkspace{name: w.name, domains: w.domains, attests: true}
 	}
 
-	return WorkspaceSet{named: named, anyWorkspace: s.anyWorkspace, anyAccount: s.anyAccount, attestsOpen: s.attestsOpen || s.open()}
+	return WorkspaceSet{named: named, anyWorkspace: s.anyWorkspace, anyAccount: s.anyAccount, attestsOpen: s.attestsOpen || s.open(), failure: s.failure}
 }
 
 // AnyWorkspace admits an account of any Google Workspace organization: a token with any
@@ -152,6 +162,94 @@ func AnyWorkspace() WorkspaceSet {
 // with a Google account.
 func AnyGoogleAccount() WorkspaceSet {
 	return WorkspaceSet{anyAccount: true}
+}
+
+// ListedWorkspaces is the Workspaces a deployment's setting lists, each under the
+// application's name for it and with its domains: <name>=<domain>[+<domain>],
+// comma-separated (lab=example.com,second=other.org+other.net). Every entry is a
+// Workspace, so the name is the connection every link made through it carries, and it
+// is never changed once people have signed in. Space around an entry, a name and a
+// domain is ignored, and an empty entry is passed over. The text is the deployment's,
+// so nothing is refused here: a list that names no Workspace, and an entry that is not
+// <name>=<domain>[+<domain>], are refused when the registration is made, in a sentence
+// that names the registration, and a registration SignIn does not make for want of its
+// client is stopped by neither.
+func ListedWorkspaces(list string) WorkspaceSet {
+	var sets []WorkspaceSet
+	for entry := range strings.SplitSeq(list, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(entry, "=")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if !ok || name == "" || value == "" {
+			return WorkspaceSet{failure: fmt.Sprintf("Workspaces: %q is not <name>=<domain>[+<domain>]; list them as <name>=<domain>[+<domain>], comma-separated", entry)}
+		}
+		var domains []string
+		for domain := range strings.SplitSeq(value, "+") {
+			domains = append(domains, strings.TrimSpace(domain))
+		}
+		sets = append(sets, Workspace(name, domains...))
+	}
+	if len(sets) == 0 {
+		return WorkspaceSet{failure: "Workspaces: none is listed; list them as <name>=<domain>[+<domain>], comma-separated"}
+	}
+
+	return Workspaces(sets...)
+}
+
+// Administered declares, from a deployment's setting, which Workspaces the deployment
+// administers: their domains, comma-separated, in any letter case, space around each
+// ignored; an empty setting declares none. Each is declared as Attesting declares a
+// Workspace: a sign-in from it carries the Workspace's own second factor by
+// declaration. A domain of a Workspace the set names marks that Workspace. Beside
+// AnyWorkspace, a domain no named Workspace has is named beside the open entry by the
+// domain itself, which is the connection its accounts' links carry under the open
+// entry already, and marked. In a set without AnyWorkspace, a domain no named Workspace
+// has is refused when the registration is made, in a sentence that names the
+// registration: AnyGoogleAccount does not stand in for it, since a link made under it
+// carries AnyAccountConnection and not the account's domain. A registration SignIn
+// does not make for want of its client is not stopped by the refusal.
+func (s WorkspaceSet) Administered(list string) WorkspaceSet {
+	if s.failure != "" {
+		return s
+	}
+	named := slices.Clone(s.named)
+	for domain := range strings.SplitSeq(list, ",") {
+		domain = util.LowerASCII(strings.TrimSpace(domain))
+		if domain == "" {
+			continue
+		}
+		// A domain named twice finds the Workspace its first naming marked or named.
+		i := slices.IndexFunc(named, func(w namedWorkspace) bool {
+			return slices.ContainsFunc(w.domains, func(d string) bool { return util.EqualASCIIFold(d, domain) })
+		})
+		switch {
+		case i >= 0:
+			named[i].attests = true
+		case s.anyWorkspace:
+			named = append(named, namedWorkspace{name: domain, domains: []string{domain}, attests: true})
+		default:
+			refused := s
+			refused.failure = fmt.Sprintf("administered Workspaces: %q is not a domain of one of the Workspaces the registration names; correct it, or leave the setting empty", domain)
+
+			return refused
+		}
+	}
+
+	return WorkspaceSet{named: named, anyWorkspace: s.anyWorkspace, anyAccount: s.anyAccount, attestsOpen: s.attestsOpen}
+}
+
+// settingsFailure is the refusal of the first setting the set was built from and could
+// not read (ListedWorkspaces, Administered), in a sentence that names the registration;
+// nil when every setting was read.
+func (s WorkspaceSet) settingsFailure(registration string) error {
+	if s.failure == "" {
+		return nil
+	}
+
+	return errors.Newf("the %s registration's %s", registration, s.failure)
 }
 
 // What identifies whom the slot admits, as an audience's key spells it: a named

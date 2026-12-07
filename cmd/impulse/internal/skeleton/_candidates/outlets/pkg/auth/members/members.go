@@ -422,10 +422,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 	}
 
 	handlers := &Handlers{Session: authSession}
-	handlers.directory, err = registerDirectory(authSession, accessClient, settings)
-	if err != nil {
-		return nil, err
-	}
+	handlers.directory = registerDirectory(authSession, accessClient, settings)
 
 	// The sign-in rule: the library's tenant policy. A person's tenants are where they
 	// hold a role (the engine's memberships), and what each tenant admits is its

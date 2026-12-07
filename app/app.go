@@ -281,10 +281,11 @@ type Method struct {
 	Authority string
 	// Tenants is the tenant shape of a Microsoft registration, read from the slot
 	// function its configuration's Tenants slot calls (readTenants): TenantsOne for
-	// azure.Tenant or azure.NamedTenant alone, TenantsListed for azure.Tenants of several
-	// tenants or a tenant built in a loop, TenantsAny for azure.AnyTenant (alone or beside
-	// listed tenants) and TenantsPersonal for azure.PersonalAccounts alone. Empty for
-	// another method, and for a slot written any other way, which bedrock refuses.
+	// azure.Tenant or azure.NamedTenant alone, TenantsListed for azure.ListedTenants,
+	// azure.Tenants of several tenants or a tenant built in a loop, TenantsAny for
+	// azure.AnyTenant (alone or beside listed tenants) and TenantsPersonal for
+	// azure.PersonalAccounts alone. Empty for another method, and for a slot written any
+	// other way, which bedrock refuses.
 	Tenants string
 	// PersonalAccounts reports a Microsoft registration admitting Microsoft personal
 	// accounts (azure.PersonalAccounts), alone (TenantsPersonal) or beside the tenants
@@ -292,11 +293,11 @@ type Method struct {
 	PersonalAccounts bool
 	// Workspaces is the Workspace shape of a Google registration, read from the building
 	// blocks its configuration's Workspaces slot is made of (readWorkspaces):
-	// WorkspacesOne for google.Workspace alone, WorkspacesListed for google.Workspaces of
-	// several Workspaces or a Workspace built in a loop, WorkspacesAny for
-	// google.AnyWorkspace (alone or beside listed Workspaces) and WorkspacesAccounts for
-	// google.AnyGoogleAccount alone. Empty for another method, and for a slot written any
-	// other way.
+	// WorkspacesOne for google.Workspace alone, WorkspacesListed for
+	// google.ListedWorkspaces, google.Workspaces of several Workspaces or a Workspace
+	// built in a loop, WorkspacesAny for google.AnyWorkspace (alone or beside listed
+	// Workspaces) and WorkspacesAccounts for google.AnyGoogleAccount alone. Empty for
+	// another method, and for a slot written any other way.
 	Workspaces string
 	// GoogleAccounts reports a Google registration admitting any Google account
 	// (google.AnyGoogleAccount), alone (WorkspacesAccounts) or beside the Workspaces

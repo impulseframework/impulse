@@ -274,12 +274,11 @@ func TestSignIn_refusals(t *testing.T) {
 		cfg     *Config
 		wantHas string
 	}{
-		{name: "no issuer", cfg: &Config{RoleSync: signin.DisableRoleSync()}, wantHas: "Issuer: the provider's issuer URL is required"},
-		{name: "an issuer without a scheme", cfg: &Config{Issuer: "id.example.com", RoleSync: signin.DisableRoleSync()}, wantHas: "Issuer: \"id.example.com\" is not an absolute http or https URL"},
-		{name: "an issuer with a query", cfg: &Config{Issuer: "https://id.example.com/?tenant=1", RoleSync: signin.DisableRoleSync()}, wantHas: "Issuer: \"https://id.example.com/?tenant=1\" is not an absolute http or https URL"},
-		{name: "an issuer with a fragment", cfg: &Config{Issuer: "https://id.example.com/#x", RoleSync: signin.DisableRoleSync()}, wantHas: "is not an absolute http or https URL"},
-		{name: "no role sync slot", cfg: &Config{Issuer: issuer}, wantHas: "RoleSync"},
-		{name: "a nil config", cfg: nil, wantHas: "Issuer: the provider's issuer URL is required"},
+		{name: "no issuer", cfg: &Config{ClientID: "lanterns", RoleSync: signin.DisableRoleSync()}, wantHas: "Issuer: the provider's issuer URL is required"},
+		{name: "an issuer without a scheme", cfg: &Config{Issuer: "id.example.com", ClientID: "lanterns", RoleSync: signin.DisableRoleSync()}, wantHas: "Issuer: \"id.example.com\" is not an absolute http or https URL"},
+		{name: "an issuer with a query", cfg: &Config{Issuer: "https://id.example.com/?tenant=1", ClientID: "lanterns", RoleSync: signin.DisableRoleSync()}, wantHas: "Issuer: \"https://id.example.com/?tenant=1\" is not an absolute http or https URL"},
+		{name: "an issuer with a fragment", cfg: &Config{Issuer: "https://id.example.com/#x", ClientID: "lanterns", RoleSync: signin.DisableRoleSync()}, wantHas: "is not an absolute http or https URL"},
+		{name: "no role sync slot", cfg: &Config{Issuer: issuer, ClientID: "lanterns"}, wantHas: "RoleSync"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -288,6 +287,52 @@ func TestSignIn_refusals(t *testing.T) {
 			reg := register(t, nil, tt.cfg)
 			if reg.Err == nil || !strings.Contains(reg.Err.Error(), tt.wantHas) {
 				t.Errorf("registration Err = %v, want one containing %q", reg.Err, tt.wantHas)
+			}
+		})
+	}
+}
+
+// TestSignIn_unconfigured proves that a registration the deployment does not configure is
+// not made: no client ID, or, for a provider that declares seeded users, no issuer,
+// whatever else the configuration holds. SignIn then returns nil and never asks the core.
+func TestSignIn_unconfigured(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		cfg        *Config
+		registered bool
+		wantErrHas string
+	}{
+		{name: "a client ID and an issuer", cfg: &Config{Issuer: issuer, ClientID: "lanterns", RoleSync: signin.DisableRoleSync()}, registered: true},
+		{name: "no client ID, an issuer", cfg: &Config{Issuer: issuer, RoleSync: signin.DisableRoleSync()}},
+		{name: "no client ID, no issuer, no role sync slot", cfg: &Config{}},
+		{name: "a nil configuration", cfg: nil},
+		{name: "a client ID, no issuer", cfg: &Config{ClientID: "lanterns", RoleSync: signin.DisableRoleSync()}, registered: true, wantErrHas: "Issuer: the provider's issuer URL is required"},
+		{name: "seeded users, an issuer, no client ID", cfg: &Config{Issuer: issuer, SeededUsers: true, RoleSync: signin.DisableRoleSync()}, registered: true},
+		{name: "seeded users, no issuer, a client ID", cfg: &Config{ClientID: "lanterns", SeededUsers: true, RoleSync: signin.DisableRoleSync()}},
+		{name: "seeded users, no issuer, no client ID", cfg: &Config{SeededUsers: true, RoleSync: signin.DisableRoleSync()}},
+		{name: "no client ID, an Authenticator, an issuer", cfg: &Config{Issuer: issuer, RoleSync: signin.DisableRoleSync(), Authenticator: &fakeAuthenticator{}}, registered: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			core := &fakeCore{}
+			m := SignIn[struct{}](core, "gateway", nil, tt.cfg)
+			switch {
+			case !tt.registered && (m != nil || core.reg != nil):
+				t.Fatalf("SignIn() = %v with registration %v, want nil and nothing registered", m, core.reg)
+			case tt.registered && (m == nil || core.reg == nil):
+				t.Fatalf("SignIn() = %v with registration %v, want a method and its registration", m, core.reg)
+			case !tt.registered:
+				return
+			}
+			switch {
+			case tt.wantErrHas == "" && core.reg.Err != nil:
+				t.Errorf("registration Err = %v, want none", core.reg.Err)
+			case tt.wantErrHas != "" && (core.reg.Err == nil || !strings.Contains(core.reg.Err.Error(), tt.wantErrHas)):
+				t.Errorf("registration Err = %v, want one containing %q", core.reg.Err, tt.wantErrHas)
 			}
 		})
 	}
