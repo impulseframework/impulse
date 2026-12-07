@@ -11,13 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // The Go half of add outlet under the generated router. The regenerated router's Handlers
@@ -319,10 +319,6 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 	return nil
 }
 
-// distVariableRE matches an environment template's line naming a bundle directory, set or
-// commented out, as the base's names the console's.
-var distVariableRE = regexp.MustCompile(`(?m)^.*\bAPP_[A-Z0-9_]+_DIST=.*\n`)
-
 // documentDist names the outlet's bundle directory in the environment template, after the
 // line that names the console's and written as that line is, or at the end.
 func (o Outlet) documentDist(a *app.App, dist string, ch *Change) error {
@@ -336,24 +332,63 @@ func (o Outlet) documentDist(a *app.App, dist string, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	if strings.Contains(text, variable+"=") {
+	env := lines.ReadEnv(string(data))
+	if env.Names(variable) {
 		return nil
 	}
-	if all := distVariableRE.FindAllStringIndex(text, -1); len(all) > 0 {
-		last := all[len(all)-1]
-		// The new line opens as the last one does, commented out or set.
-		opening, _, _ := strings.Cut(text[last[0]:last[1]], "APP_")
-		text = text[:last[1]] + opening + variable + "=" + dist + "\n" + text[last[1]:]
-	} else {
-		text = strings.TrimRight(text, "\n") + "\n\n# " + variable + " is the directory the " + o.Name + "'s built bundle is served from.\n# export " + variable + "=" + dist + "\n"
+	last := -1
+	var opening string
+	for _, l := range env.Lines() {
+		if (l.Kind == lines.Assigned || l.Kind == lines.Offered) && bundleVariable(l.Name) {
+			last, opening = l.Index, lineOpening(l)
+		}
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if last >= 0 {
+		// The new line opens as the last one does, commented out or set.
+		env.InsertBefore(last+1, opening+variable+"="+dist+"\n")
+	} else {
+		env.Append("\n# " + variable + " is the directory the " + o.Name + "'s built bundle is served from.\n# export " + variable + "=" + dist + "\n")
+	}
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: names %s, the directory the %s's built bundle is served from, with its default %s", a.EnvTemplate, variable, o.Name, dist)
 
 	return nil
+}
+
+// bundleVariable reports whether the name is a browser application's bundle directory as
+// the base names the console's: APP_, then letters, digits or underscores, then _DIST.
+func bundleVariable(name string) bool {
+	middle, ok := strings.CutPrefix(name, "APP_")
+	if !ok {
+		return false
+	}
+	middle, ok = strings.CutSuffix(middle, "_DIST")
+	if !ok || middle == "" {
+		return false
+	}
+	for _, c := range middle {
+		if c != '_' && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+
+	return true
+}
+
+// lineOpening is what an environment template's line writes before the variable it assigns
+// or offers: "# export " or "# " where it is offered, "export " or nothing where it is set.
+func lineOpening(l lines.EnvLine) string {
+	opening := ""
+	if l.Kind == lines.Offered {
+		opening = "# "
+	}
+	if l.Exported {
+		opening += "export "
+	}
+
+	return opening
 }
 
 // answerNoDist writes the accessor into the configurer's file, answering no directory: on

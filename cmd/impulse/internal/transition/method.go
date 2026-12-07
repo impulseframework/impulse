@@ -16,6 +16,7 @@ import (
 	"github.com/impulseframework/impulse/cast"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -777,6 +778,7 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 	if err != nil {
 		return err
 	}
+	env := lines.ReadEnv(string(data))
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n# --- %s auth, %s method: %s over OpenID Connect (pkg/auth/%s/%s.go) ---\n", auth, spec.Name, spec.Provider(), auth, spec.Name)
 	fmt.Fprintf(&b, "# The Procfile builds with the session library's skipAuth tag, which simulates %s:\n# every sign-in through this registration is APP_%s_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_%s_ROLES or APP_ROLES stand in for the directory's), and only\n", spec.Provider(), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
@@ -787,7 +789,7 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 		// simulated directory never reads is set to a placeholder, and the header says why.
 		fmt.Fprintf(&b, "# the settings marked below are read. The client ID set below is a placeholder: with none,\n# the method is not registered and the login page has no button for it. Register the\n# application with %s, put its client ID and the rest in, and drop the tag to use it.\n", spec.Provider())
 	}
-	if !strings.Contains(string(data), "APP_USERNAME=") {
+	if !env.Names("APP_USERNAME") {
 		fmt.Fprintf(&b, "export APP_USERNAME=%s-dev\nexport APP_ROLES=\n", auth)
 	}
 	callbackNote := ""
@@ -807,8 +809,8 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 			fmt.Fprintf(&b, "# %s: %s.\n# export %s=\n", variable, f.Doc, variable)
 		}
 	}
-	text := strings.TrimRight(string(data), "\n") + "\n" + b.String()
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	env.Append(b.String())
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: the %s method's variables (%s), to fill in%s", a.EnvTemplate, spec.Name, strings.Join(methodVariables(auth, spec), ", "), callbackNote)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -584,10 +585,10 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 	if err != nil {
 		return err
 	}
-	text := string(data)
+	env := lines.ReadEnv(string(data))
 	for _, site := range sites {
 		variable := siteVariable(site)
-		if strings.Contains(text, variable+"=") {
+		if env.Names(variable) {
 			continue
 		}
 		port := sa.devPort(a, site)
@@ -596,7 +597,7 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 			export = "# export " + variable + "="
 		}
 		block := fmt.Sprintf("# %[1]s is the %[2]s site's address as a browser reaches it, scheme and host with no\n# path, the same in every process: the links of an auth that the %[2]s site signs in,\n# and not every site, open the login page under it whichever process mails them\n# (APP_PUBLIC_URL is the address of the site the process serves). The site's dev server\n# here; a deployment sets the site's served hostname.\n%[3]s\n", variable, site, export)
-		text = strings.TrimRight(text, "\n") + "\n" + block
+		env.Append(block)
 		if port == 0 {
 			ch.skipf("%s: %s is left unset: the %s site's browser workspace names no development port to read its address from; set it to the address the site's browser application is served on in development", a.EnvTemplate, variable, site)
 
@@ -604,10 +605,10 @@ func (sa *siteAddresses) setInTemplate(a *app.App, sites []string, ch *Change) e
 		}
 		ch.didf("%s: %s, the %s site's address, set to the development server of its browser application (http://127.0.0.1:%d)", a.EnvTemplate, variable, site, port)
 	}
-	if text == string(data) {
+	if env.String() == string(data) {
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 

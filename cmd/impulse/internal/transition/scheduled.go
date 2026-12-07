@@ -17,6 +17,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cloud"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	cloudrundeclaration "github.com/impulseframework/impulse/resource/jobs/cloudrun/declaration"
 )
 
@@ -120,20 +121,17 @@ var jobsTemplateBlock = "# " + jobsTemplateVariable + " is the job process's tem
 // template that names the variable already is left as it is. It reports whether the
 // block was added.
 func documentJobsTemplate(text string) (string, bool) {
-	if strings.Contains(text, jobsTemplateVariable) {
+	env := lines.ReadEnv(text)
+	if env.Mentions(jobsTemplateVariable) {
 		return text, false
 	}
-	at := strings.Index(text, envTemplateSiteSep)
-	if at < 0 || (at > 0 && text[at-1] != '\n') {
-		return strings.TrimRight(text, "\n") + "\n\n" + jobsTemplateBlock, true
+	if at, ok := env.Heading(envTemplateSiteLevel); ok {
+		env.InsertBefore(at+1, jobsTemplateBlock)
+	} else {
+		env.Append("\n" + jobsTemplateBlock)
 	}
-	end := strings.Index(text[at:], "\n")
-	if end < 0 {
-		return text + "\n" + jobsTemplateBlock, true
-	}
-	end += at + 1
 
-	return text[:end] + jobsTemplateBlock + text[end:], true
+	return env.String(), true
 }
 
 // writeMethod writes the scheduled method into the application's rpc package, with the

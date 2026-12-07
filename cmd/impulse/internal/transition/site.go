@@ -25,6 +25,7 @@ import (
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
@@ -519,8 +520,6 @@ func (Site) siteDist(a *app.App, ch *Change) {
 var (
 	// goRunRootRE is the flat Procfile's serve command.
 	goRunRootRE = regexp.MustCompile(`(\bgo run(?: -[^ ]+)* )\.(['"\s]|$)`)
-	// envPortRE is the environment template's PORT export.
-	envPortRE = regexp.MustCompile(`(?m)^export PORT=(\d+)\n`)
 	// portOnLineRE finds a PORT assignment on a process line, and apiPortOnLineRE the
 	// port a browser process hands its proxy.
 	portOnLineRE    = regexp.MustCompile(`\bPORT=(\d+)`)
@@ -535,10 +534,8 @@ var (
 	// distAssignRE and startScriptRE are what a copied process line carries of the first site.
 	distAssignRE  = regexp.MustCompile(`APP_DIST=[^ ]+`)
 	startScriptRE = regexp.MustCompile(`start:\w+`)
-	// publicURLAssignRE is the address a process line hands the links its site mails, and
-	// envPublicURLRE the environment template's export of it.
+	// publicURLAssignRE is the address a process line hands the links its site mails.
 	publicURLAssignRE = regexp.MustCompile(`\bAPP_PUBLIC_URL=[^ ]+`)
-	envPublicURLRE    = regexp.MustCompile(`(?m)^export APP_PUBLIC_URL=`)
 	// siteRouterImportRE is an aliased site router import in the deploy package.
 	siteRouterImportRE = regexp.MustCompile(`(?m)^\t\w+router "[^"]+"\n`)
 )
@@ -614,8 +611,8 @@ func (Site) templatePort(a *app.App) int {
 	if err != nil {
 		return 8080
 	}
-	if m := envPortRE.FindSubmatch(data); m != nil {
-		if p, err := strconv.Atoi(string(m[1])); err == nil {
+	if value, ok := lines.ReadEnv(string(data)).Value("PORT"); ok {
+		if p, err := strconv.Atoi(value); err == nil {
 			return p
 		}
 	}
@@ -646,11 +643,22 @@ func (s Site) promoteEnvTemplate(a *app.App, ch *Change) {
 	if err != nil {
 		return
 	}
-	text := string(data)
-	edited := envPortRE.ReplaceAllString(text, "# PORT and APP_DIST differ per site, so the Procfile sets them per process.\n# export PORT=\n")
-	edited = regexp.MustCompile(`(?m)^# export APP_CONSOLE_DIST=.*\n`).ReplaceAllString(edited, "# export APP_DIST=\n")
-	edited = strings.ReplaceAll(edited, "# --- site: the served site ---", "# --- site: one served site; per process, set by the Procfile ---")
-	if edited == text {
+	env := lines.ReadEnv(string(data))
+	// Each line is replaced by one or two, so the lines are walked from the last.
+	all := env.Lines()
+	for i := len(all) - 1; i >= 0; i-- {
+		l := all[i]
+		switch {
+		case l.Kind == lines.Assigned && l.Exported && l.Name == "PORT" && digits(l.Value):
+			env.Replace(i, "# PORT and APP_DIST differ per site, so the Procfile sets them per process.\n# export PORT=\n")
+		case l.Kind == lines.Offered && l.Name == "APP_CONSOLE_DIST":
+			env.Replace(i, "# export APP_DIST=\n")
+		case l.Kind == lines.Heading && l.Level == "site" && strings.TrimLeft(l.Text, " \t") == "# --- site: the served site ---":
+			env.Replace(i, "# --- site: one served site; per process, set by the Procfile ---\n")
+		}
+	}
+	edited := env.String()
+	if edited == string(data) {
 		return
 	}
 	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(edited), mode); err != nil {
@@ -659,6 +667,20 @@ func (s Site) promoteEnvTemplate(a *app.App, ch *Change) {
 		return
 	}
 	ch.didf("%s: PORT and APP_DIST are per site now, set by the Procfile per process", a.EnvTemplate)
+}
+
+// digits reports whether the value is a number written in digits alone.
+func digits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, c := range value {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // unionAnchor is the base data level's use of the one router's collection: the
@@ -1933,13 +1955,21 @@ func (Site) markFirstSiteAddress(a *app.App, first *app.Site, webPort int, ch *C
 
 		return
 	}
-	text := string(data)
-	loc := envPublicURLRE.FindStringIndex(text)
-	if loc == nil || strings.Contains("\n"+text, "\n# The "+first.Name+" site's dev server;") {
+	env := lines.ReadEnv(string(data))
+	at, marked := -1, false
+	for _, l := range env.Lines() {
+		switch {
+		case l.Kind == lines.Assigned && l.Exported && l.Name == publicURLVariable && at < 0:
+			at = l.Index
+		case l.Kind == lines.Comment && strings.HasPrefix(strings.TrimLeft(l.Text, " \t"), "# The "+first.Name+" site's dev server;"):
+			marked = true
+		}
+	}
+	if at < 0 || marked {
 		return
 	}
-	comment := fmt.Sprintf("# The %s site's dev server; the Procfile hands each other site its own.\n", first.Name)
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text[:loc[0]]+comment+text[loc[0]:]), mode); err != nil {
+	env.InsertBefore(at, fmt.Sprintf("# The %s site's dev server; the Procfile hands each other site its own.\n", first.Name))
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		ch.skipf("%s: not written (%v)", a.EnvTemplate, err)
 
 		return

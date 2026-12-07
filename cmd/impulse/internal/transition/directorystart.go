@@ -20,6 +20,7 @@ import (
 	"github.com/impulseframework/impulse/cast"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -425,26 +426,27 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 	if err != nil {
 		return err
 	}
-	text := string(data)
+	env := lines.ReadEnv(string(data))
 	switch {
 	case d.persona():
 		variable := "APP_" + strings.ToUpper(authpkg.PersonaRegistration) + "_USERNAME"
-		text = strings.TrimRight(text, "\n") + fmt.Sprintf("\n\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable)
+		env.Append(fmt.Sprintf("\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable))
 		ch.didf("%s: %s=%s, so a development run signs its administrator in as the cast's persona", a.EnvTemplate, variable, DevelopmentPersona)
 	case d.syncsRoles():
 		roles := strings.Join(append([]string{"SuperAdministrator"}, spec.FirstAdministratorRoles.Global...), ",")
-		if !strings.Contains(text, "export APP_ROLES=\n") {
+		at := assignedLine(env, "APP_ROLES", "")
+		if at < 0 {
 			ch.skipf("%s: no empty APP_ROLES to fill in; set APP_ROLES to the roles the simulated directory asserts for the development person (%s), since nothing in the application gives a role", a.EnvTemplate, roles)
 
 			break
 		}
-		text = strings.Replace(text, "export APP_ROLES=\n", "export APP_ROLES="+roles+"\n", 1)
+		env.Replace(at, "export APP_ROLES="+roles+"\n")
 		ch.didf("%s: APP_ROLES=%s, the roles the simulated directory asserts for the development person (APP_USERNAME): the directory gives every role, so no account is seeded and nothing in the application gives one", a.EnvTemplate, roles)
 	}
 	if d.syncsRoles() && d.Organization != "" {
-		text = d.nameOrganization(a, text, &spec.Methods[0], ch)
+		d.nameOrganization(a, env, &spec.Methods[0], ch)
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 
@@ -454,7 +456,7 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 // nameOrganization writes the one organization the author named as the development
 // value of the method's organization setting, in the placeholder's place: a Workspace's
 // domain, an Entra tenant's id, or another identity provider's issuer.
-func (d *DirectoryStart) nameOrganization(a *app.App, text string, m *authpkg.Method, ch *Change) string {
+func (d *DirectoryStart) nameOrganization(a *app.App, env *lines.Env, m *authpkg.Method, ch *Change) {
 	fields := m.Fields()
 	for i := range fields {
 		f := &fields[i]
@@ -462,17 +464,28 @@ func (d *DirectoryStart) nameOrganization(a *app.App, text string, m *authpkg.Me
 			continue
 		}
 		variable := m.Variable(d.Auth, f)
-		placeholder := "export " + variable + "=" + devValue(m, f, d.Auth) + "\n"
-		if !strings.Contains(text, placeholder) {
+		at := assignedLine(env, variable, devValue(m, f, d.Auth))
+		if at < 0 {
 			break
 		}
 		ch.didf("%s: %s=%s, the one organization whose directory gives the roles; a deployment names its own per environment", a.EnvTemplate, variable, d.Organization)
+		env.Replace(at, "export "+variable+"="+d.Organization+"\n")
 
-		return strings.Replace(text, placeholder, "export "+variable+"="+d.Organization+"\n", 1)
+		return
 	}
 	ch.skipf("%s: the %s method's organization setting was not found as the tool writes it, so %s is not named there; set it by hand", a.EnvTemplate, m.Name, d.Organization)
+}
 
-	return text
+// assignedLine is the index of the first line of the environment template that exports the
+// variable set to the value, -1 where no line does.
+func assignedLine(env *lines.Env, variable, value string) int {
+	for _, l := range env.Lines() {
+		if l.Kind == lines.Assigned && l.Exported && l.Name == variable && l.Value == value {
+			return l.Index
+		}
+	}
+
+	return -1
 }
 
 // emptyIdentities leaves the bootstrap's identities file with no account: the base's

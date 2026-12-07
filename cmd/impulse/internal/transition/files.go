@@ -15,6 +15,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 )
 
 // Files wires the framework's file store into an application (resource/filestore): the
@@ -95,7 +96,7 @@ const (
 	jobsAccessor         = "Jobs"
 	schedulerAuth        = "SchedulerAuth"
 	configurerMarker     = "LogExporter"
-	envTemplateSiteSep   = "# --- site:"
+	envTemplateSiteLevel = "site"
 )
 
 // Command is the impulse command line for the transition.
@@ -463,14 +464,20 @@ func (Files) writeEnvTemplate(a *app.App, ch *Change) error {
 		"# the bucket, gs://<bucket>. " + bootstrapDir + " empties a directory store before it seeds, and\n" +
 		"# " + jobsCmdDir + " " + cleanupCommand + " removes what no row holds.\n" +
 		"export " + app.FileStoreVariable + "=" + fileStoreDevURL + "\n"
-	text := string(data)
-	var out string
-	if at := strings.Index(text, envTemplateSiteSep); at >= 0 && (at == 0 || text[at-1] == '\n') {
-		out = strings.TrimRight(text[:at], "\n") + "\n" + block + "\n" + text[at:]
+	env := lines.ReadEnv(string(data))
+	if at, ok := env.Heading(envTemplateSiteLevel); ok {
+		// The lines before the site block lose their trailing empty lines, and the block
+		// stands one empty line above its heading.
+		from := at
+		for from > 0 && env.Lines()[from-1].Kind == lines.Blank {
+			from--
+		}
+		env.Remove(from, at)
+		env.InsertBefore(from, block+"\n")
 	} else {
-		out = strings.TrimRight(text, "\n") + "\n\n" + block
+		env.Append("\n" + block)
 	}
-	out, documented := documentJobsTemplate(out)
+	out, documented := documentJobsTemplate(env.String())
 	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(out), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}

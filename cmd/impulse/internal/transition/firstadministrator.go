@@ -1,18 +1,17 @@
 package transition
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -30,14 +29,6 @@ const (
 	baseDataLevel   = "pkg/config/data.go"
 	baseEnvTemplate = ".envrc.template"
 )
-
-// administratorEnvRE matches the block of an environment template that names an auth's
-// first administrator, as the base writes it: its comment and the variable, unset.
-func administratorEnvRE(variable string) *regexp.Regexp {
-	name := regexp.QuoteMeta(variable)
-
-	return regexp.MustCompile(`(?m)^# ` + name + ` is the email address[^\n]*\n(?:#[^\n]*\n)*?# export ` + name + `=\n`)
-}
 
 // declarationText is one top-level declaration of a Go source file, its comment
 // included, as the file writes it. It refuses a file that declares nothing of the name.
@@ -284,17 +275,44 @@ func withoutAdministratorEnv(a *app.App, variable string, ch *Change) (bool, err
 	if err != nil {
 		return false, err
 	}
-	block := administratorEnvRE(variable)
-	if len(block.FindAll(data, -1)) != 1 {
-		if bytes.Contains(data, []byte(variable)) {
+	env := lines.ReadEnv(string(data))
+	runs := administratorEnvRuns(env, variable)
+	if len(runs) != 1 {
+		if env.Mentions(variable) {
 			ch.skipf("%s: it names %s, which nothing reads now, and not as the base writes it, so it was left as it is; take the variable out", a.EnvTemplate, variable)
 		}
 
 		return false, nil
 	}
-	if err := os.WriteFile(a.Abs(a.EnvTemplate), block.ReplaceAll(data, nil), mode); err != nil {
+	env.Remove(runs[0][0], runs[0][1])
+	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return false, errors.Wrap(err, "os.WriteFile()")
 	}
 
 	return true, nil
+}
+
+// administratorEnvRuns finds the blocks of an environment template that name an auth's
+// first administrator as the base writes them: the variable offered unset, and the comment
+// lines directly above it back to the one that begins "# <variable> is the email address".
+// Each run is the lines from that comment up to, and not including, the line after the
+// variable.
+func administratorEnvRuns(env *lines.Env, variable string) [][2]int {
+	all := env.Lines()
+	opening := "# " + variable + " is the email address"
+	var runs [][2]int
+	for _, l := range all {
+		if l.Kind != lines.Offered || l.Name != variable || l.Value != "" {
+			continue
+		}
+		for i := l.Index - 1; i >= 0 && all[i].Kind == lines.Comment; i-- {
+			if strings.HasPrefix(strings.TrimLeft(all[i].Text, " \t"), opening) {
+				runs = append(runs, [2]int{i, l.Index + 1})
+
+				break
+			}
+		}
+	}
+
+	return runs
 }
