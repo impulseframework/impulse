@@ -837,15 +837,25 @@ func runTransitions(cmd *cobra.Command, f *transitionFlags, repo handoff.Repo, t
 }
 
 // writeTransitionReport writes what add and remove say of a run: the checks that failed
-// or warned, the starting point where the command was given one, and, where no check
-// failed and the changes left nothing, the sentence that says the command is done. It
-// answers whether it wrote that sentence; where it did not, the brief and the next steps
-// follow.
+// or warned, the starting point where the command was given one, what the changes wrote
+// without reading the code (under "To read:"), and, where no check failed and the changes
+// left nothing, the sentence that says the command is done. It answers whether it wrote
+// that sentence; where it did not, the brief and the next steps follow.
 func writeTransitionReport(out io.Writer, f *transitionFlags, run *transitionRun, steps int) (done bool) {
 	check.ReportProblems(out, run.results)
 	if f.start != nil {
 		fmt.Fprintln(out)
 		f.start.writeLines(out)
+	}
+	var toRead []string
+	for _, change := range run.changes {
+		toRead = append(toRead, change.ToRead...)
+	}
+	if len(toRead) > 0 {
+		fmt.Fprintf(out, "\nTo read:\n")
+		for _, line := range toRead {
+			fmt.Fprintf(out, "  - %s\n", line)
+		}
 	}
 	if check.Failed(run.results) || run.left > 0 {
 		return false

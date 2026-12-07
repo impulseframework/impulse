@@ -1231,7 +1231,9 @@ What `add` prints is short: the checks that failed or warned, the starting point
 brief's line and the two steps that follow it (the agent on the brief, then
 `impulse handoff --verify`). What it changed is not printed: `git diff --staged` shows
 it, and where a brief is written the brief holds the account, sentence by sentence, under
-"What changed". `remove` prints the same way.
+"What changed". What a change wrote without reading the code (a copy that still carries
+the original's names, lines rewritten as text) it names under "To read:", above its last
+line. `remove` prints the same way.
 
 Every option ends in the one regeneration. `go mod tidy` runs first, so `go.mod` requires
 what the option's new code imports (a directory method's file imports the session
@@ -1271,8 +1273,9 @@ the App's served browser app is built under `/console` (`NewBrowserApp(..., "/co
 the console's auth is told its pages there (`LoginURL`, `MailLoginURL` and `DevicePage` of
 the auth's `Settings`, where the application builds them outside its tests), and the
 hand-written Go (tests included), the README, the process files and the environment
-template that named `/api` name `/console/api`. That last rewrite is of text, so the report
-lists every line for reading. A path after a host's port (`http://127.0.0.1:8090/api`), a
+template that named `/api` name `/console/api`. That last rewrite is of text, so the command
+names every file it rewrote that way under "To read:", and `git diff --staged` shows the
+lines. A path after a host's port (`http://127.0.0.1:8090/api`), a
 login page named outside the auth's settings or as a whole address, a `DevicePage` a test's
 settings name, and a test that asks for a page at the root are left as they are. For a
 machine outlet (`--tokens

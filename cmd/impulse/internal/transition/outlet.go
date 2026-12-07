@@ -441,6 +441,7 @@ func (o Outlet) cloneProject(a *app.App, g *app.Generator, mount, consoleAuth st
 		still = fmt.Sprintf("its titles and its brand declaration (%s) still say %s", brand.DeclarationFile, oldRoot)
 	}
 	ch.didf("copied the %s browser project to %s/%s, rewriting its API prefix (/%s to /%s), base path (/%s/), and output paths; %s", oldRoot, w.Dir, newRoot, oldPrefix, o.Prefix, o.Name, still)
+	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%s/%s is a copy of the %s browser project: %s", w.Dir, newRoot, oldRoot, still))
 	if rebound {
 		ch.didf("%s/%s: its HttpClient names the %s auth's XSRF cookie (%s-xsrf) in place of the %s auth's", w.Dir, newRoot, o.Auth, o.Auth, consoleAuth)
 	}
@@ -812,6 +813,7 @@ func (l *consoleLines) report(a *app.App, ch *Change) error {
 	}
 	ch.Did = slices.Insert(ch.Did, l.did, noted.Did...)
 	ch.Skipped = slices.Insert(ch.Skipped, l.skipped, noted.Skipped...)
+	ch.ToRead = append(ch.ToRead, noted.ToRead...)
 
 	return nil
 }

@@ -39,6 +39,12 @@ type Change struct {
 	// them. A change with any is handed to the agent even when the check is clean.
 	Left     []string
 	LeftNote string
+	// ToRead lists what the change wrote without reading the code, so that the author is
+	// to read it: a copy that still carries the original's names, lines rewritten as text.
+	// They are not obligations: Obligations does not count them, and Text does not list
+	// them, since the sentences of Did say both in full. The command names them on the
+	// terminal, above its last line.
+	ToRead []string
 	// Committed says the command committed the change itself, as impulse new does with the
 	// options it composes, where every other command leaves its change staged; Text says
 	// which.

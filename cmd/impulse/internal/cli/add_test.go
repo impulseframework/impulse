@@ -68,9 +68,10 @@ func Test_meaningOf(t *testing.T) {
 // gives none, and an identity provider under the name the application gives it, which has
 // no default.
 // Test_writeTransitionReport holds what add and remove say of a run: the checks that
-// failed or warned, the starting point where --shape named one, and then the sentence that
-// says the command is done where nothing failed and nothing is left, and never the
-// account of the change or a check that passed or was skipped.
+// failed or warned, the starting point where --shape named one, what a change wrote
+// without reading the code under "To read:", and then the sentence that says the command
+// is done where nothing failed and nothing is left, and never the account of the change
+// or a check that passed or was skipped.
 func Test_writeTransitionReport(t *testing.T) {
 	t.Parallel()
 
@@ -80,11 +81,13 @@ func Test_writeTransitionReport(t *testing.T) {
 		warned  = check.Result{Name: "brand", Status: check.Warn, Summary: "the default palette", Details: []string{"web/console: logo.png"}}
 		failed  = check.Result{Name: "feature-flags", Status: check.Fail, Summary: "1 feature flag problem(s)", Details: []string{"pkg/resources/features.go:13: Reports"}}
 		start   = &startingPoint{shape: *methodsShape(t, "open-sign-up"), says: []string{"The google method admits any Google account."}}
+		blind   = []*transition_.Change{{Did: []string{"copied the console browser project to web/portal"}, ToRead: []string{"web/portal is a copy of the console browser project: its titles still say console", "2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md"}}}
 	)
 	const (
 		warnLines  = "WARN  brand  the default palette\n      web/console: logo.png\n"
 		startLines = "Starting point: 4 Open sign-up.\n  - The google method admits any Google account.\n"
 		wired      = "The check is clean: the option is wired. Review the diff and open the pull request.\n"
+		toRead     = "To read:\n  - web/portal is a copy of the console browser project: its titles still say console\n  - 2 line(s) that named /api were rewritten as text to name /console/api; read them (git diff --staged): Procfile; README.md\n"
 	)
 	tests := []struct {
 		name     string
@@ -135,6 +138,34 @@ func Test_writeTransitionReport(t *testing.T) {
 			name:  "a clean check with an obligation left: no sentence",
 			run:   transitionRun{results: []check.Result{passed}, left: 1},
 			steps: 1,
+		},
+		{
+			name:     "a change with two lines to read and a clean check: they stand between the checks' lines and the sentence",
+			run:      transitionRun{results: []check.Result{passed, warned}, changes: blind},
+			steps:    1,
+			wantOut:  warnLines + "\n" + toRead + "\n" + wired,
+			wantDone: true,
+		},
+		{
+			name:     "lines to read with a starting point: the starting point first",
+			flags:    transitionFlags{start: start},
+			run:      transitionRun{results: []check.Result{passed, warned}, changes: blind},
+			steps:    1,
+			wantOut:  warnLines + "\n" + startLines + "\n" + toRead + "\n" + wired,
+			wantDone: true,
+		},
+		{
+			name:    "lines to read where a brief follows: they are written, and no sentence",
+			run:     transitionRun{results: []check.Result{failed}, changes: blind},
+			steps:   1,
+			wantOut: "FAIL  feature-flags  1 feature flag problem(s)\n      pkg/resources/features.go:13: Reports\n\n" + toRead,
+		},
+		{
+			name:     "a change with no line to read: no heading",
+			run:      transitionRun{results: []check.Result{passed}, changes: []*transition_.Change{{Did: []string{"the file store is wired"}}}},
+			steps:    1,
+			wantOut:  "\n" + wired,
+			wantDone: true,
 		},
 		{
 			name:     "nothing to report and nothing left: the sentence alone",
