@@ -50,7 +50,6 @@ package {{.Name}}
 import (
 	"context"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
@@ -289,124 +288,6 @@ func (h *Handlers) {{.Pascal}}Tokens() *session.MachineOutlet {
 	return h.{{.Name}}
 }
 {{- end}}
-
-// PendingStatus reports the sign-in that waits for {{if .Password}}a password confirmation{{else}}the second factor{{end}}, if any.
-func (h *Handlers) PendingStatus() http.HandlerFunc {
-	return h.Pending().Status()
-}
-{{- if .Password}}
-
-// PendingConfirmWithPassword completes a waiting sign-in with the user's password.
-func (h *Handlers) PendingConfirmWithPassword() http.HandlerFunc {
-	return h.Pending().ConfirmWithPassword()
-}
-{{- end}}
-
-// PendingCancel discards a waiting sign-in.
-func (h *Handlers) PendingCancel() http.HandlerFunc {
-	return h.Pending().Cancel()
-}
-
-// PendingSendCode mails the sign-in code to the address of the person whose sign-in
-// waits for the second factor, and again when they ask for another.
-func (h *Handlers) PendingSendCode() http.HandlerFunc {
-	return h.Pending().SendCode()
-}
-
-// PendingVerifyCode completes a waiting sign-in with the code the person was mailed,
-// remembering the browser when they ask.
-func (h *Handlers) PendingVerifyCode() http.HandlerFunc {
-	return h.Pending().VerifyCode()
-}
-
-// PendingEnrollEmail takes the address the sign-in code goes to, from a person whose
-// sign-in waits for the second factor and who holds no address yet.
-func (h *Handlers) PendingEnrollEmail() http.HandlerFunc {
-	return h.Pending().EnrollEmail()
-}
-
-// InvitationOpen reads the invitation a mailed link carries: where it seats the invitee
-// and how they may accept it, for the login page to offer.
-func (h *Handlers) InvitationOpen() http.HandlerFunc {
-	return h.Invitation().Open()
-}
-
-// InvitationAccept accepts an invitation as the signed-in person, or as a person who
-// signs in through a registration the invitation admits: the roles it names are seated
-// once the link is consumed.
-func (h *Handlers) InvitationAccept() http.HandlerFunc {
-	return h.Invitation().Accept()
-}
-
-// EmailAdd starts an address change for the signed-in person: a verification link is
-// mailed to the address, and nothing is stored until it is followed.
-func (h *Handlers) EmailAdd() http.HandlerFunc {
-	return h.Email().Add()
-}
-
-// EmailVerify completes an address change from its link: the address is stored verified.
-func (h *Handlers) EmailVerify() http.HandlerFunc {
-	return h.Email().Verify()
-}
-
-// EmailConfirm confirms an address an administrator set for a person, from the link
-// mailed to the new address: the account holds the address it had until then. The
-// reader of the link confirms it signed in or not, since they may have lost the mailbox
-// their sign-in code goes to.
-func (h *Handlers) EmailConfirm() http.HandlerFunc {
-	return h.Email().Confirm()
-}
-
-// DeviceAuthorize starts a command-line client's device authorization ({"client_id",
-// "outlet"}, form-encoded or JSON): the client is told the code the person types and
-// the device code it polls with. The generated router mounts it under the machine
-// outlet whose tokens this auth issues, in front of the token check.
-func (h *Handlers) DeviceAuthorize() http.HandlerFunc {
-	return h.Device().Authorize()
-}
-
-// DeviceToken answers the client's polls (grant_type device_code) with its access and
-// refresh tokens once a person approved, and exchanges a refresh token for the next
-// pair (grant_type refresh_token); a rotated refresh token presented again revokes the
-// grant's family. Mounted beside DeviceAuthorize.
-func (h *Handlers) DeviceToken() http.HandlerFunc {
-	return h.Device().Token()
-}
-
-// DeviceLookup answers the approval page which client asks, for which outlet, for the
-// code the person typed (?userCode=).
-func (h *Handlers) DeviceLookup() http.HandlerFunc {
-	return h.Device().Lookup()
-}
-
-// DeviceApprove approves the device authorization the signed-in person's code names
-// ({"userCode"}), as them: the client's next poll receives tokens acting as them.
-func (h *Handlers) DeviceApprove() http.HandlerFunc {
-	return h.Device().Approve()
-}
-
-// DeviceDeny denies the device authorization the code names ({"userCode"}).
-func (h *Handlers) DeviceDeny() http.HandlerFunc {
-	return h.Device().Deny()
-}
-
-// TokensList lists the signed-in person's live tokens: the application tokens they
-// issued and the tokens of the device grants they approved, never a secret.
-func (h *Handlers) TokensList() http.HandlerFunc {
-	return h.ApplicationTokens().List()
-}
-
-// TokensCreate issues an application token for a program of the signed-in person's own
-// ({"name", "outlet", "expiresIn"}), the secret shown this once.
-func (h *Handlers) TokensCreate() http.HandlerFunc {
-	return h.ApplicationTokens().Create()
-}
-
-// TokensRevoke revokes one of the signed-in person's tokens ({"id"}), a device grant's
-// with its family.
-func (h *Handlers) TokensRevoke() http.HandlerFunc {
-	return h.ApplicationTokens().Revoke()
-}
 
 // New opens the auth's permission store and session manager over the database and
 // registers the sign-in methods. The permission engine parses and validates the role file
@@ -833,11 +714,7 @@ const NoSignInRule = "\t// No sign-in rule of the application's own: the session
 // login page's form.
 const loginFormTemplate = `package {{.Auth}}
 
-import (
-	"net/http"
-
-	"github.com/impulseframework/impulse/session"
-)
+import "github.com/impulseframework/impulse/session"
 
 // {{.Registration}} is the name the password method is registered under on the Auth,
 // always password: the segment of its login route (user/password/login). A password
@@ -852,99 +729,6 @@ import (
 // administration surface and from the invitations it mails.
 {{- end}}
 const {{.Registration}} = "password"
-
-// PasswordLogin checks a username and password and starts the session.
-func (h *Handlers) PasswordLogin() http.HandlerFunc {
-	return h.{{.Field}}.Login()
-}
-
-// PasswordChange changes the signed-in user's password, given the old one.
-func (h *Handlers) PasswordChange() http.HandlerFunc {
-	return h.{{.Field}}.ChangeUserPassword()
-}
-
-// PasswordRemove removes the signed-in user's password, given the password, once they
-// sign in through a directory; a user with no other way in keeps it.
-func (h *Handlers) PasswordRemove() http.HandlerFunc {
-	return h.{{.Field}}.RemoveUserPassword()
-}
-
-// PasswordStrength answers how strong a password is while a person types it, before it is set.
-func (h *Handlers) PasswordStrength() http.HandlerFunc {
-	return h.{{.Field}}.Strength()
-}
-
-// FirstPasswordSendCode mails the signed-in person who has no password, because they
-// have only ever signed in through a directory, the code they choose their first one
-// with, at the address their account holds confirmed. Whoever asks must read that
-// mailbox to finish, so the password is tied to it.
-func (h *Handlers) FirstPasswordSendCode() http.HandlerFunc {
-	return h.FirstPassword().SendCode()
-}
-
-// FirstPasswordSet gives the signed-in person who has no password the one they choose,
-// with the code they were mailed. An account that has a password changes it with the
-// old one (PasswordChange).
-func (h *Handlers) FirstPasswordSet() http.HandlerFunc {
-	return h.FirstPassword().Set()
-}
-
-// PasswordResetRequest takes a person's own request for a link that resets their
-// password, served while an administrator has turned that on: the answer is the same
-// whether or not the address has an account, and an address with none is mailed
-// nothing.
-func (h *Handlers) PasswordResetRequest() http.HandlerFunc {
-	return h.PasswordReset().Request()
-}
-
-// PasswordResetOpen opens a password reset link, the person's own or one an
-// administrator sent, and answers the username it resets the password of.
-func (h *Handlers) PasswordResetOpen() http.HandlerFunc {
-	return h.PasswordReset().Open()
-}
-
-// PasswordResetComplete sets the new password a reset link's reader chose: the link is
-// spent, the old password is refused from then on, every session of the person ends,
-// and they sign in with the new password.
-func (h *Handlers) PasswordResetComplete() http.HandlerFunc {
-	return h.PasswordReset().Complete()
-}
-
-// InvitationSignUp starts the acceptance of an invitation as a stranger with a new
-// password. The link only opened the invitation, so nothing is made yet: the sign-up
-// waits for the code mailed to the invited address. The code entered, the invitee
-// becomes a user under the sign-in name they give{{if .UsernameIsEmail}}, the invited address{{end}}, with the
-// address verified by the code, seated in the roles the invitation names.
-func (h *Handlers) InvitationSignUp() http.HandlerFunc {
-	return h.Invitation().SignUp()
-}
-
-
-// SignUpStart mails a sign-up link to the address a stranger gives; an address already
-// held gets a notice instead, and the caller learns neither. The three sign-up routes
-{{- if .SignUpChoice}}
-// answer 404 while the password method is invite only, which it is until an
-// administrator opens it to sign-up on the application's Sign-in page.
-{{- else}}
-// answer 404 while the password method is invite only, which it always is here: no
-// method of this auth is opened to sign-up, since nobody who signed up to it could be
-// given a tenant.
-{{- end}}
-func (h *Handlers) SignUpStart() http.HandlerFunc {
-	return h.SignUp().Start()
-}
-
-// SignUpOpen reads the sign-up a mailed link carries, for the login page to offer the
-// form.
-func (h *Handlers) SignUpOpen() http.HandlerFunc {
-	return h.SignUp().Open()
-}
-
-// SignUpComplete creates the user from the link, with the password they choose and the
-// address verified, and starts their session.
-func (h *Handlers) SignUpComplete() http.HandlerFunc {
-	return h.SignUp().Complete()
-}
 
 // register{{.Pascal}} registers the password method on the Auth, before the first request.
 {{- if .SignUpChoice}}

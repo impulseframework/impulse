@@ -1231,6 +1231,11 @@ factor", and the first password's under "A person's first password".
 The machine outlet, the token page and the device flow are described under "Machine
 outlets and bearer tokens" below.
 
+The generated router asks the Auth for each of these handlers under one flat name
+(PendingStatus, InvitationOpen, EmailAdd, PasswordLogin and so on), which the Auth
+answers itself, so an application's handlers type embeds the Auth and writes none of
+them.
+
 The pending handlers and the API's pending methods read the pending identity
 `StartSession` found, so they must run behind it; the POSTs belong behind
 `ValidateXSRFToken` like the password login. The session read (`Authenticated`), the

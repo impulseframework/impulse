@@ -866,25 +866,38 @@ func TestFiles_passwordDisabledCheck(t *testing.T) {
 	}
 }
 
-// TestFiles_passwordConfirmation pins that an auth package hands the router the password
-// confirmation of a waiting sign-in exactly where the auth has the password method. The
-// generated router asks its session surface for PendingConfirmWithPassword only there,
-// since with no password method nobody holds a password to confirm with; the rest of the
-// waiting sign-in (its status, its cancel and the mailed code) is handed either way.
+// routerSurfaceNames are the handlers the generated router asks an outlet's session
+// surface for that the session library's Auth answers itself (session.Auth.PendingStatus
+// and the rest): an auth package's Handlers embeds the Auth and writes none of them.
+var routerSurfaceNames = []string{
+	"PendingStatus", "PendingConfirmWithPassword", "PendingCancel", "PendingSendCode", "PendingVerifyCode", "PendingEnrollEmail",
+	"InvitationOpen", "InvitationAccept", "InvitationSignUp",
+	"EmailAdd", "EmailVerify", "EmailConfirm",
+	"SignUpStart", "SignUpOpen", "SignUpComplete",
+	"FirstPasswordSendCode", "FirstPasswordSet",
+	"PasswordResetRequest", "PasswordResetOpen", "PasswordResetComplete",
+	"DeviceAuthorize", "DeviceToken", "DeviceLookup", "DeviceApprove", "DeviceDeny",
+	"TokensList", "TokensCreate", "TokensRevoke",
+	"PasswordLogin", "PasswordChange", "PasswordRemove", "PasswordStrength",
+}
+
+// TestFiles_passwordConfirmation pins that no auth package hands the router the
+// handlers of a waiting sign-in, the password confirmation among them, nor any other
+// handler the session library's Auth answers under the name the generated router asks
+// for: with or without the password method, beside a directory or alone, every file of
+// the package leaves them to the Auth its Handlers embeds.
 func TestFiles_passwordConfirmation(t *testing.T) {
 	t.Parallel()
-	const confirm = "func (h *Handlers) PendingConfirmWithPassword() http.HandlerFunc {\n\treturn h.Pending().ConfirmWithPassword()\n}"
 	tests := []struct {
 		name string
 		spec *Spec
-		want bool
 	}{
 		{
-			name: "a password auth", want: true,
+			name: "a password auth",
 			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{{Kind: app.MethodPassword}}},
 		},
 		{
-			name: "a password beside a directory", want: true,
+			name: "a password beside a directory",
 			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "tenants", Methods: []Method{
 				{Kind: app.MethodGoogle, Name: "google", Slot: SlotAny, Authority: app.AuthorityApplication},
 				{Kind: app.MethodPassword},
@@ -917,20 +930,15 @@ func TestFiles_passwordConfirmation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Files(%s) error = %v", tt.spec.Name, err)
 			}
-			src := string(files[tt.spec.Name+".go"])
-			if got := strings.Contains(src, confirm); got != tt.want {
-				t.Errorf("%s.go hands the router the password confirmation = %v, want %v", tt.spec.Name, got, tt.want)
-			}
-			if !tt.want && strings.Contains(src, "ConfirmWithPassword") {
-				t.Errorf("%s.go of an auth with no password method must not name ConfirmWithPassword", tt.spec.Name)
-			}
-			if got := strings.Contains(src, "waits for a password confirmation"); got != tt.want {
-				t.Errorf("%s.go says a sign-in waits for a password confirmation = %v, want %v", tt.spec.Name, got, tt.want)
-			}
-			for _, kept := range []string{"func (h *Handlers) PendingStatus() http.HandlerFunc {", "func (h *Handlers) PendingCancel() http.HandlerFunc {", "func (h *Handlers) PendingVerifyCode() http.HandlerFunc {"} {
-				if !strings.Contains(src, kept) {
-					t.Errorf("%s.go is missing %q", tt.spec.Name, kept)
+			for path, data := range files {
+				for _, name := range routerSurfaceNames {
+					if strings.Contains(string(data), "func (h *Handlers) "+name+"() http.HandlerFunc {") {
+						t.Errorf("%s writes %s, which the session library's Auth answers", path, name)
+					}
 				}
+			}
+			if src := string(files[tt.spec.Name+".go"]); strings.Contains(src, "ConfirmWithPassword") {
+				t.Errorf("%s.go names ConfirmWithPassword, which the Auth its Handlers embeds answers", tt.spec.Name)
 			}
 		})
 	}
@@ -1173,27 +1181,23 @@ func TestFiles_strangerThroughMethod(t *testing.T) {
 	}
 }
 
-// TestFiles_passwordStrength holds the handler a generated router mounts for the password
-// strength question: the password method's file returns the method's Strength handler, and
-// an auth without the password method has none.
+// TestFiles_passwordStrength holds that no file of a smoke package writes a handler the
+// session library's Auth answers under the name the generated router asks for, the
+// password strength question among them: the password method's file keeps its
+// registration and nothing it serves.
 func TestFiles_passwordStrength(t *testing.T) {
 	t.Parallel()
-	const handler = "func (h *Handlers) PasswordStrength() http.HandlerFunc {\n\treturn h.password.Strength()\n}"
 	for _, spec := range smokeSpecs() {
 		files, err := Files(spec)
 		if err != nil {
 			t.Fatalf("Files(%s) error = %v", spec.Name, err)
 		}
-		password := false
-		for i := range spec.Methods {
-			password = password || spec.Methods[i].Kind == app.MethodPassword
-		}
-		held := false
-		for _, data := range files {
-			held = held || strings.Contains(string(data), handler)
-		}
-		if held != password {
-			t.Errorf("%s: a file holds the PasswordStrength handler = %v, want %v, as it has the password method", spec.Name, held, password)
+		for path, data := range files {
+			for _, name := range routerSurfaceNames {
+				if strings.Contains(string(data), "func (h *Handlers) "+name+"()") {
+					t.Errorf("%s: %s writes %s, which the session library's Auth answers", spec.Name, path, name)
+				}
+			}
 		}
 	}
 }

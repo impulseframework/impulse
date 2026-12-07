@@ -42,7 +42,6 @@ package staff
 import (
 	"context"
 	_ "embed" // the role file rides in the binary
-	"net/http"
 	"time"
 
 	cloudspanner "cloud.google.com/go/spanner"
@@ -216,122 +215,6 @@ type Auth struct {
 type Handlers struct {
 	*Session
 	password *session.PasswordMethod
-}
-
-// PendingStatus reports the sign-in that waits for a password confirmation, if any.
-func (h *Handlers) PendingStatus() http.HandlerFunc {
-	return h.Pending().Status()
-}
-
-// PendingConfirmWithPassword completes a waiting sign-in with the user's password.
-func (h *Handlers) PendingConfirmWithPassword() http.HandlerFunc {
-	return h.Pending().ConfirmWithPassword()
-}
-
-// PendingCancel discards a waiting sign-in.
-func (h *Handlers) PendingCancel() http.HandlerFunc {
-	return h.Pending().Cancel()
-}
-
-// PendingSendCode mails the sign-in code to the address of the person whose sign-in
-// waits for the second factor, and again when they ask for another.
-func (h *Handlers) PendingSendCode() http.HandlerFunc {
-	return h.Pending().SendCode()
-}
-
-// PendingVerifyCode completes a waiting sign-in with the code the person was mailed,
-// remembering the browser when they ask.
-func (h *Handlers) PendingVerifyCode() http.HandlerFunc {
-	return h.Pending().VerifyCode()
-}
-
-// PendingEnrollEmail takes the address the sign-in code goes to, from a person whose
-// sign-in waits for the second factor and who holds no address yet.
-func (h *Handlers) PendingEnrollEmail() http.HandlerFunc {
-	return h.Pending().EnrollEmail()
-}
-
-// InvitationOpen reads the invitation a mailed link carries: where it seats the invitee
-// and how they may accept it, for the login page to offer.
-func (h *Handlers) InvitationOpen() http.HandlerFunc {
-	return h.Invitation().Open()
-}
-
-// InvitationAccept accepts an invitation as the signed-in person, or as a person who
-// signs in through a registration the invitation admits: the roles it names are seated
-// once the link is consumed.
-func (h *Handlers) InvitationAccept() http.HandlerFunc {
-	return h.Invitation().Accept()
-}
-
-// EmailAdd starts an address change for the signed-in person: a verification link is
-// mailed to the address, and nothing is stored until it is followed.
-func (h *Handlers) EmailAdd() http.HandlerFunc {
-	return h.Email().Add()
-}
-
-// EmailVerify completes an address change from its link: the address is stored verified.
-func (h *Handlers) EmailVerify() http.HandlerFunc {
-	return h.Email().Verify()
-}
-
-// EmailConfirm confirms an address an administrator set for a person, from the link
-// mailed to the new address: the account holds the address it had until then. The
-// reader of the link confirms it signed in or not, since they may have lost the mailbox
-// their sign-in code goes to.
-func (h *Handlers) EmailConfirm() http.HandlerFunc {
-	return h.Email().Confirm()
-}
-
-// DeviceAuthorize starts a command-line client's device authorization ({"client_id",
-// "outlet"}, form-encoded or JSON): the client is told the code the person types and
-// the device code it polls with. The generated router mounts it under the machine
-// outlet whose tokens this auth issues, in front of the token check.
-func (h *Handlers) DeviceAuthorize() http.HandlerFunc {
-	return h.Device().Authorize()
-}
-
-// DeviceToken answers the client's polls (grant_type device_code) with its access and
-// refresh tokens once a person approved, and exchanges a refresh token for the next
-// pair (grant_type refresh_token); a rotated refresh token presented again revokes the
-// grant's family. Mounted beside DeviceAuthorize.
-func (h *Handlers) DeviceToken() http.HandlerFunc {
-	return h.Device().Token()
-}
-
-// DeviceLookup answers the approval page which client asks, for which outlet, for the
-// code the person typed (?userCode=).
-func (h *Handlers) DeviceLookup() http.HandlerFunc {
-	return h.Device().Lookup()
-}
-
-// DeviceApprove approves the device authorization the signed-in person's code names
-// ({"userCode"}), as them: the client's next poll receives tokens acting as them.
-func (h *Handlers) DeviceApprove() http.HandlerFunc {
-	return h.Device().Approve()
-}
-
-// DeviceDeny denies the device authorization the code names ({"userCode"}).
-func (h *Handlers) DeviceDeny() http.HandlerFunc {
-	return h.Device().Deny()
-}
-
-// TokensList lists the signed-in person's live tokens: the application tokens they
-// issued and the tokens of the device grants they approved, never a secret.
-func (h *Handlers) TokensList() http.HandlerFunc {
-	return h.ApplicationTokens().List()
-}
-
-// TokensCreate issues an application token for a program of the signed-in person's own
-// ({"name", "outlet", "expiresIn"}), the secret shown this once.
-func (h *Handlers) TokensCreate() http.HandlerFunc {
-	return h.ApplicationTokens().Create()
-}
-
-// TokensRevoke revokes one of the signed-in person's tokens ({"id"}), a device grant's
-// with its family.
-func (h *Handlers) TokensRevoke() http.HandlerFunc {
-	return h.ApplicationTokens().Revoke()
 }
 
 // New opens the auth's permission store and session manager over the database and
