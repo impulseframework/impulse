@@ -857,9 +857,9 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 // had the call renamed in the copy, and the function is copied for the new auth after the
 // source auth's (authCopy.method): under the new auth's name, without the source auth's
 // directory registrations, and, unless a tenant is made through the new auth too, without
-// the maker of an invited tenant; its doc comment names the new auth, as the base commit
-// renamed it, without its paragraph on the maker where the maker went (authCopy.comment),
-// and its values are named under To read. A construction carrying the Settings literal inline (an
+// the maker of an invited tenant; its doc comment names the new auth, without its
+// paragraph on the maker where the maker went (authCopy.comment), and its values are
+// named under To read. A construction carrying the Settings literal inline (an
 // application composed before the function) keeps the literal in the copy. The directory
 // methods' settings then go where the literal is. It returns the construction, the words
 // the did line names the settings by, and the file.

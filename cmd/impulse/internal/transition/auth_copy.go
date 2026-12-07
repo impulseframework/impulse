@@ -248,9 +248,9 @@ func (c *authCopy) method(text string) string {
 // with every comment line after it, as the skeletons write it.
 var makerCommentRE = regexp.MustCompile(`(?m)^//\n// tenants is what makes a tenant[^\n]*\n(?://[^\n]*\n)*`)
 
-// comment is the copied settings method's doc comment, renamed as the base commit renamed
-// it: the first auth's name is the new auth's, and, where no tenant is made through the new
-// auth, its paragraph on the maker of a tenant is cut with the comment lines after it.
+// comment is the copied settings method's doc comment, renamed for the new auth: the first
+// auth's name is the new auth's, and, where no tenant is made through the new auth, its
+// paragraph on the maker of a tenant is cut with the comment lines after it.
 func (c *authCopy) comment(doc string) string {
 	doc = names.Rename(doc, c.from, c.to)
 	if c.makes {

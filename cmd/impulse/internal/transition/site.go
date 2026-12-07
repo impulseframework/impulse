@@ -426,8 +426,8 @@ func consoleDistTags(rel string, src []byte) []*ast.BasicLit {
 
 // renamedDist is the file with the console's bundle field tagged per site, every identifier
 // of the console's bundle name renamed the site's, and, in its comments, each whole word
-// ConsoleDist Dist and consoleDist dist, as the base commit renamed them (a longer word that
-// holds the name is left). A file that does not parse comes back as it is.
+// ConsoleDist Dist and consoleDist dist (a longer word that holds the name is left). A
+// file that does not parse comes back as it is.
 func renamedDist(rel string, src []byte) []byte {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)

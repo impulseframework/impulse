@@ -420,7 +420,7 @@ func readsField(text, field string) bool {
 // copiedDistAccessor is the console's bundle accessor copied for an outlet, on a parse of
 // its text: the method's name, and every selector of the console's field, the outlet's; in
 // its doc comment, and nowhere else, ConsoleDist is the outlet's accessor and "the
-// console's" the outlet's, as the base commit renamed them.
+// console's" the outlet's.
 func copiedDistAccessor(text, name, outlet string) string {
 	s := parseSnippet(methodHeader, text, "")
 	if s == nil || len(s.file.Decls) != 1 {
@@ -432,7 +432,7 @@ func copiedDistAccessor(text, name, outlet string) string {
 	}
 	s.replace(fd.Name, name)
 	if fd.Doc != nil {
-		// The doc comment is renamed as the base commit renamed it, in the comment alone.
+		// The doc comment is renamed by its text, in the comment alone.
 		doc := s.text[s.off(fd.Doc.Pos()):s.off(fd.Doc.End())]
 		s.replace(fd.Doc, strings.NewReplacer(consoleDistAccessor, name, "the console's", "the "+outlet+"'s").Replace(doc))
 	}

@@ -87,10 +87,10 @@ func TestMethodSettingsKeepsAValueWithAComma(t *testing.T) {
 }
 
 // TestAuthApplyRenamesTheCopiedComment holds a settings method copied over an application
-// as the skeleton writes it to the base commit's comment: the comment names the new auth,
-// and nothing is handed for it; that the copy's values were copied as they are is said under
-// "To read". What is left is the base commit's two lines (the first administrator's roles,
-// Close), so the change's obligations are no more than they were.
+// as the skeleton writes it to its comment: the comment names the new auth, and nothing is
+// handed for it; that the copy's values were copied as they are is said under "To read".
+// What is left is the two lines the command lists on such an application (the first
+// administrator's roles, Close).
 func TestAuthApplyRenamesTheCopiedComment(t *testing.T) {
 	t.Parallel()
 
@@ -103,7 +103,7 @@ func TestAuthApplyRenamesTheCopiedComment(t *testing.T) {
 		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
 	}
 	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "pkg/auth/partners/foothold.go: the first administrator the migrate command invites") || ch.Skipped[1] != "pkg/config/data.go: Close releases the staff auth only; release the partners auth too" {
-		t.Errorf("Skipped = %q, want the base commit's two lines", ch.Skipped)
+		t.Errorf("Skipped = %q, want the two lines the command lists on such an application", ch.Skipped)
 	}
 	wantToRead := "pkg/config/data.go: partnersSettings is a copy of staffSettings; a value in it that names the staff auth, or reads a setting of its own from the environment, was copied as it is"
 	if !slices.Contains(ch.ToRead, wantToRead) {

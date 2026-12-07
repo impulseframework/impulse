@@ -60,8 +60,8 @@ func TestSiteDistBySyntax(t *testing.T) {
 // TestSitePromotionHandsNothingForTheComments holds the first site's promotion of an
 // application as the skeleton writes it to renaming the bundle's old name in the comments too:
 // nothing is handed, no Go file of the configuration still says ConsoleDist, and what is left
-// is the base commit's two lines (the integration suite, the deployment outside the
-// repository).
+// is the two lines the promotion lists on such an application (the integration suite, the
+// deployment outside the repository).
 func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 	t.Parallel()
 
@@ -74,7 +74,7 @@ func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
 	}
 	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "test/integration serves the console site only") || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
-		t.Errorf("Skipped = %q, want the base commit's two lines", ch.Skipped)
+		t.Errorf("Skipped = %q, want the two lines the promotion lists on such an application", ch.Skipped)
 	}
 	if got := read(t, a, "pkg/config/site.go"); strings.Contains(got, "ConsoleDist") || strings.Contains(got, "consoleDist") || !strings.Contains(got, "// Dist returns the directory") {
 		t.Errorf("pkg/config/site.go still names the old accessor, or its comment was not renamed:\n%s", got)
