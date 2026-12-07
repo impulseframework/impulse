@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -136,7 +137,10 @@ const liveMethod = "LiveService"
 
 // liveWiringOf reads the hand-written Go files of the handlers directory for the App's
 // LiveService method and says how it answers; pos is the method's file and line when it
-// is found. No handlers directory, or none with the method, is absent.
+// is found. An App that declares none and embeds the library's server.Core answers
+// through the Core, which hands on the live service the data level opened, and is wired;
+// pos is then the embedding's. No handlers directory, or none with the method or the
+// embedding, is absent.
 func liveWiringOf(a *app.App, handlersDir string) (wiring liveWiring, pos string, err error) {
 	if handlersDir == "" {
 		return liveAbsent, "", nil
@@ -148,6 +152,7 @@ func liveWiringOf(a *app.App, handlersDir string) (wiring liveWiring, pos string
 	if err != nil {
 		return liveAbsent, "", errors.Wrap(err, "os.ReadDir()")
 	}
+	embedded := ""
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !app.GoToolReads(name) || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_gen_") {
@@ -163,6 +168,9 @@ func liveWiringOf(a *app.App, handlersDir string) (wiring liveWiring, pos string
 		if err != nil {
 			return liveAbsent, "", errors.Wrap(err, "parser.ParseFile()")
 		}
+		if at := embedsCore(f); at.IsValid() && embedded == "" {
+			embedded = fmt.Sprintf("%s:%d", rel, fset.Position(at).Line)
+		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv == nil || fn.Name.Name != liveMethod {
@@ -176,8 +184,61 @@ func liveWiringOf(a *app.App, handlersDir string) (wiring liveWiring, pos string
 			return liveWired, pos, nil
 		}
 	}
+	if embedded != "" {
+		return liveWired, embedded, nil
+	}
 
 	return liveAbsent, "", nil
+}
+
+// serverCorePath is the package of the library type an App embeds (server.Core), whose
+// LiveService answers the live service the App's settings hand it.
+const serverCorePath = "github.com/impulseframework/impulse/resource/server"
+
+// embedsCore finds the field of a struct type of the file that embeds the library's
+// server.Core (as *server.Core or server.Core, under the name the file imports the
+// package by), and answers its position, or token.NoPos where none does.
+func embedsCore(f *ast.File) token.Pos {
+	local := ""
+	for _, spec := range f.Imports {
+		if importPath, err := strconv.Unquote(spec.Path.Value); err != nil || importPath != serverCorePath {
+			continue
+		}
+		local = path.Base(serverCorePath)
+		if spec.Name != nil {
+			local = spec.Name.Name
+		}
+	}
+	if local == "" {
+		return token.NoPos
+	}
+	at := token.NoPos
+	ast.Inspect(f, func(n ast.Node) bool {
+		st, ok := n.(*ast.StructType)
+		if !ok || at.IsValid() {
+			return !at.IsValid()
+		}
+		for _, field := range st.Fields.List {
+			if len(field.Names) != 0 {
+				continue
+			}
+			typ := field.Type
+			if star, isStar := typ.(*ast.StarExpr); isStar {
+				typ = star.X
+			}
+			if sel, isSel := typ.(*ast.SelectorExpr); isSel && sel.Sel.Name == "Core" {
+				if id, isIdent := sel.X.(*ast.Ident); isIdent && id.Name == local {
+					at = field.Pos()
+
+					return false
+				}
+			}
+		}
+
+		return true
+	})
+
+	return at
 }
 
 // returnsNil reports a body that is one bare return of nil.
