@@ -342,8 +342,9 @@ func (h *Handlers) SeedToken(ctx context.Context, username, outlet, secret strin
 // the application alone knows: its settings, its role file, the words its mail says and
 // the registrations of its sign-in methods. The opening is written by the generator from
 // the generate program's declarations and is rewritten on every run. An Auth has one
-// sign-in rule, and the opening sets it here, the tenant rule: the crew sets none of its
-// own, and a second SetSignInPolicy call would panic when the auth opens.
+// sign-in rule, and the opening sets it here, the tenant rule: the crew hands it none of
+// their own to ask after it (SignInRule of the Opening), and a SetSignInPolicy call after
+// the opening would panic when the auth opens.
 //
 // The opening validates the role file against the collection and refuses to start on a
 // file that does not parse or grants what the release does not declare, then blocks

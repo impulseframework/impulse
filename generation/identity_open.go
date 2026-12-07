@@ -214,6 +214,14 @@ type Opening struct {
 	TenantDeclarations signin.DeclarationReader[*spanner.ReadWriteTransaction]
 	TenantDirectories  signin.DirectoryReader[*spanner.ReadWriteTransaction]
 	TenantMaker        identity.TenantMaker
+{{- if .HasTenant }}
+	// SignInRule is a sign-in rule of the application's own, empty where it has none. The
+	// opening sets the tenant rule and asks this one after it (signin.Policy.Then): a
+	// person the tenant rule refuses is refused and this rule is not asked, and a person
+	// it admits is admitted only where this rule admits them too, so a person passes both.
+	// An Auth has one rule, so the application sets none on the handlers itself.
+	SignInRule signin.Policy[*spanner.ReadWriteTransaction]
+{{- end }}
 	// Engine, Storage, Sessions and Client are options of the application's own, each
 	// applied after the opening's own for the same constructor.
 	Engine   []access.Option
@@ -418,7 +426,14 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 	// sign-in the rule admits is then asked for a second factor is the auth's sign-in
 	// setting, which the session library reads at every sign-in.
 {{- end }}
-	authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), opening.TenantDeclarations{{ if .AdmitsWithoutTenant }}, signin.AdmitWithoutTenant(){{ end }}))
+	signInRule := signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), opening.TenantDeclarations{{ if .AdmitsWithoutTenant }}, signin.AdmitWithoutTenant(){{ end }})
+	if opening.SignInRule != nil {
+		// A rule of the application's own (Opening.SignInRule) is asked after the tenant
+		// rule: a person the tenant rule refuses is refused without it, and a person it
+		// admits is admitted only where the application's rule admits them too.
+		signInRule = signInRule.Then(opening.SignInRule)
+	}
+	authSession.SetSignInPolicy(signInRule)
 
 	// The same rule, asked outside a sign-in, says whose password is disabled: a person
 	// the rule would refuse a sign-in with a password as directory only. Their account
@@ -428,9 +443,10 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 	authSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, opening.TenantDeclarations)))
 {{- else }}
 
-	// No sign-in rule of the application's own: the session library's checks decide, and
-	// it asks everyone for a second factor while the auth's sign-in setting requires one
-	// (the Sign-in page changes it).
+	// The opening sets no sign-in rule: the session library's checks decide, and it asks
+	// everyone for a second factor while the auth's sign-in setting requires one (the
+	// Sign-in page changes it). A rule of the application's own is set on the handlers
+	// after Open returns (SetSignInPolicy).
 {{- end }}
 
 	// The auth's identity client (NewClient): the rules that manage the auth's people,

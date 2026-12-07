@@ -1374,7 +1374,13 @@ the same reader, the check that says whose password the tenants' sign-in setting
 disable (`signin.PasswordsDisabledByTenants`, the declarations read through
 `resource.OutsideSignIn`), from the generate program's declarations once `go generate`
 has run, so the command leaves the auth's package as it is; the data level's settings
-literal passes the reader in. An auth whose `New` opens it itself, with no generated
+literal passes the reader in. A sign-in rule of the application's own goes to the same
+opening: the auth's `New` hands it over as the `Opening`'s `SignInRule`, and the opening
+asks it after the tenant rule (`signin.Policy.Then`), so a person passes both. An auth
+whose `New` set a rule of its own on the handlers while the application had no tenants
+(`SetSignInPolicy`) hands it over there from then on, since an Auth has one rule and the
+opening now sets it; left where it was, the application stops at start and says the rule
+was set twice. An auth whose `New` opens it itself, with no generated
 opening, is not changed, and the brief says what to write in it: the readers, the rule
 and the check beside it. The auth a tenant is made through,
 the one whose outlets serve the record, where the application assigns its roles and

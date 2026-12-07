@@ -169,8 +169,9 @@ type Handlers = membersidentity.Handlers
 // what the application alone knows: its settings, its role file, the words its mail says
 // and the registration of its directory. The opening is written by the generator from the
 // generate program's declarations and is rewritten on every run. An Auth has one
-// sign-in rule, and the opening sets it here, the tenant rule: the members set none of
-// their own, and a second SetSignInPolicy call would panic when the auth opens.
+// sign-in rule, and the opening sets it here, the tenant rule: the members hand it none of
+// their own to ask after it (SignInRule of the Opening), and a SetSignInPolicy call after
+// the opening would panic when the auth opens.
 //
 // The members' engine defines the framework's Super Administrator role as every auth's
 // does, and the generated management names no method that gives a role

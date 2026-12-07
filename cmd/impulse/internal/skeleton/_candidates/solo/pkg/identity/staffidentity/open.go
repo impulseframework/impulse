@@ -185,9 +185,10 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 	handlers := &Handlers{Session: authSession}
 	opening.Methods.RegisterPassword(authSession, accessClient)
 
-	// No sign-in rule of the application's own: the session library's checks decide, and
-	// it asks everyone for a second factor while the auth's sign-in setting requires one
-	// (the Sign-in page changes it).
+	// The opening sets no sign-in rule: the session library's checks decide, and it asks
+	// everyone for a second factor while the auth's sign-in setting requires one (the
+	// Sign-in page changes it). A rule of the application's own is set on the handlers
+	// after Open returns (SetSignInPolicy).
 
 	// The auth's identity client (NewClient): the rules that manage the auth's people,
 	// over the engine that reads its memberships and the API of the session manager that
