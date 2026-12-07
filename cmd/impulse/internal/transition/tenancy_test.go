@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
@@ -707,21 +708,37 @@ func TestTenancyApply_theReadme(t *testing.T) {
 		t.Fatalf("reading the base's README: %v", err)
 	}
 	const (
-		did  = "README.md: the opening says the application has tenancy (the ServiceArea record over ServiceAreas, its routes under /api/service-areas) where it said it had none"
-		left = "README.md describes the application as it was rendered beyond that sentence: say what its service areas hold and who its people are as the tenant-scoped resources arrive (the reference's README is the pattern)"
-		own  = "# beacon\n\nThe lighthouse keepers' rota.\n"
+		did     = "README.md: the opening says the application has tenancy (the ServiceArea record over ServiceAreas, its routes under /api/service-areas) where it said it had none"
+		left    = "README.md describes the application as it was rendered beyond that sentence: say what its service areas hold and who its people are as the tenant-scoped resources arrive (the reference's README is the pattern)"
+		own     = "# beacon\n\nThe lighthouse keepers' rota.\n"
+		opening = "tenancy as data: the `ServiceArea` record (`@tenant`) over the\n`ServiceAreas` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/service-areas/{serviceAreaID}/`."
 	)
+	// The base's opening as an author rewrote it: still saying the application has no
+	// tenancy, in words the pattern does not find.
+	reworded := strings.Replace(string(base), "no tenancy, no resources yet", "no tenancy and no resources yet", 1)
+	if reworded == string(base) {
+		t.Fatal("the base's README no longer opens with the words this test rewrites")
+	}
+	// What is handed where the opening is not the skeleton's: the file, the sentence and
+	// the skeleton's words for it.
+	handed := []Handed{{
+		File: "README.md",
+		What: "its opening is not the skeleton's, so it was left as it is: where it still says the application has no tenancy, say what it holds now. The skeleton's words for it:",
+		Text: opening,
+	}}
 	tests := []struct {
-		name     string
-		readme   string
-		want     string
-		wantSaid bool
+		name       string
+		readme     string
+		want       string
+		wantSaid   bool
+		wantHanded []Handed
 	}{
 		{
 			name: "the base's opening", readme: string(base), wantSaid: true,
-			want: "One site, one browser application, tenancy as data: the `ServiceArea` record (`@tenant`) over the\n`ServiceAreas` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/service-areas/{serviceAreaID}/`.\n",
+			want: "One site, one browser application, " + opening + "\n",
 		},
-		{name: "a README in the application's own words", readme: own, want: own},
+		{name: "a README in the application's own words", readme: own, want: own, wantHanded: handed},
+		{name: "the base's opening as the author rewrote it", readme: reworded, want: reworded, wantHanded: handed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -746,6 +763,10 @@ func TestTenancyApply_theReadme(t *testing.T) {
 			}
 			if got := slices.Contains(ch.Skipped, left); got != tt.wantSaid {
 				t.Errorf("Skipped says the rest of the README is the application's = %t, want %t; got:\n%s", got, tt.wantSaid, strings.Join(ch.Skipped, "\n"))
+			}
+			readmeHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != "README.md" })
+			if diff := cmp.Diff(tt.wantHanded, readmeHanded, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("the README's handed edits mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -800,7 +821,8 @@ func TestTenancyApply_anAuthThatOpensItself(t *testing.T) {
 // what the function was handed: it is retold as the reference's once the roster and the
 // declarations are passed, and it is left as it was where the declarations could not be
 // handed over, since a comment saying a tenant is offered by its declaration would not
-// be true of that function.
+// be true of that function. A comment in the author's own words is left, and its
+// retelling is handed to the agent with the skeleton's words for it.
 func TestTenancyApply_theCommentFollowsTheDeclarations(t *testing.T) {
 	t.Parallel()
 
@@ -826,13 +848,26 @@ func TestTenancyApply_theCommentFollowsTheDeclarations(t *testing.T) {
 	if rosterAlone == both {
 		t.Fatal("the fixture App no longer passes the two nils this test reduces to one")
 	}
+	// The base's comment as an author rewrote it: still saying the application has no
+	// tenants, in words the pattern does not find.
+	reworded := strings.Replace(both, "The application has no tenants, so\n// it passes", "This application has no tenants, so\n// it passes", 1)
+	if reworded == both {
+		t.Fatal("the base's comment no longer reads as this test rewrites it")
+	}
+	const handedWhat = "the comment over `UserPermissions` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, say what holds now. The skeleton's words for it:"
 	tests := []struct {
-		name       string
-		app        string
-		wantRetold bool
+		name          string
+		app           string
+		noDirectories bool
+		wantRetold    bool
+		// wantHanded is the text handed with the comment, empty where none is.
+		wantHanded string
 	}{
 		{name: "the roster and the declarations are handed over", app: both, wantRetold: true},
 		{name: "the declarations could not be handed over", app: rosterAlone},
+		{name: "a comment the author rewrote is handed", app: reworded, wantHanded: tenantedPermissions},
+		{name: "a comment the author rewrote is handed in the words of tenants with no directories", app: reworded, noDirectories: true, wantHanded: tenantedOpenPermissions},
+		{name: "a comment in the author's own words is handed", app: permissionsApp, wantHanded: tenantedPermissions},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -841,17 +876,31 @@ func TestTenancyApply_theCommentFollowsTheDeclarations(t *testing.T) {
 			files := tenancyFiles()
 			files["app/app.go"] = tt.app
 			a := beacon(t, files)
-			ch, err := Tenancy{Table: "Tenants"}.Apply(t.Context(), a, &fakeExec{})
+			ch, err := Tenancy{Table: "Tenants", NoDirectories: tt.noDirectories}.Apply(t.Context(), a, &fakeExec{})
 			if err != nil {
 				t.Fatalf("Apply() error = %v", err)
 			}
 			got := read(t, a, "app/app.go")
-			if strings.Contains(got, retold) != tt.wantRetold || strings.Contains(got, untenanted) == tt.wantRetold {
+			if strings.Contains(got, retold) != tt.wantRetold || strings.Contains(got, untenanted) != (!tt.wantRetold && strings.Contains(tt.app, untenanted)) {
 				t.Errorf("the comment is retold = %t and says the application has no tenants = %t, want retold = %t:\n%s", strings.Contains(got, retold), strings.Contains(got, untenanted), tt.wantRetold, got)
 			}
+			if tt.wantHanded != "" {
+				start, end := strings.Index(tt.app, "// UserPermissions returns"), strings.Index(tt.app, "func (a *App) UserPermissions(")
+				if !strings.Contains(got, tt.app[start:end]) {
+					t.Errorf("the author's comment was changed:\n%s", got)
+				}
+			}
 			left := slices.ContainsFunc(ch.Skipped, func(line string) bool { return strings.Contains(line, "so the declarations were not handed to it") })
-			if left == tt.wantRetold {
-				t.Errorf("the change says the declarations were not handed over = %t, want %t; got:\n%s", left, !tt.wantRetold, strings.Join(ch.Skipped, "\n"))
+			if left != (tt.app == rosterAlone) {
+				t.Errorf("the change says the declarations were not handed over = %t, want %t; got:\n%s", left, tt.app == rosterAlone, strings.Join(ch.Skipped, "\n"))
+			}
+			var want []Handed
+			if tt.wantHanded != "" {
+				want = []Handed{{File: "app/app.go", What: handedWhat, Text: tt.wantHanded}}
+			}
+			appHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != "app/app.go" })
+			if diff := cmp.Diff(want, appHanded, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("the App's handed edits mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

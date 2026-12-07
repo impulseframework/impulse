@@ -280,10 +280,12 @@ func (tn Tenancy) retellReadme(a *app.App, ch *Change) error {
 	if err != nil {
 		return err
 	}
+	opening := fmt.Sprintf("tenancy as data: the `%[1]s` record (`@tenant`) over the\n`%[2]s` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/%[3]s/{%[4]sID}/`.", tn.Record(), tn.Table, tn.Segment(), lowerFirst(tn.Record()))
 	if !untenantedOpeningRE.Match(src) {
+		ch.handf(readmeFile, opening, "its opening is not the skeleton's, so it was left as it is: where it still says the application has no tenancy, say what it holds now. The skeleton's words for it:")
+
 		return nil
 	}
-	opening := fmt.Sprintf("tenancy as data: the `%[1]s` record (`@tenant`) over the\n`%[2]s` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/%[3]s/{%[4]sID}/`.", tn.Record(), tn.Table, tn.Segment(), lowerFirst(tn.Record()))
 	edited := untenantedOpeningRE.ReplaceAllLiteral(src, []byte(opening))
 	if err := os.WriteFile(a.Abs(readmeFile), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
@@ -1053,7 +1055,10 @@ func (tn Tenancy) editPermissions(a *app.App, rel string, ch *Change) error {
 	default:
 		// The function's comment says what it does now, which is true once the
 		// declarations are handed to it too.
-		edited = tn.retellPermissions(withDeclarations)
+		var told bool
+		if edited, told = tn.retellPermissions(withDeclarations); !told {
+			ch.handf(rel, tn.tenantedPermissionsText(), "the comment over `UserPermissions` is not the skeleton's, so it was left as it is: where it still says the application has no tenants, say what holds now. The skeleton's words for it:")
+		}
 		handed = "the roster's Domains and the declarations"
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
@@ -1090,12 +1095,24 @@ var (
 // carries, which says the application has no tenants, to what the function does once
 // it is handed the roster and the declarations: the reference's words where a tenant
 // can have a directory, and the words of an application whose tenants have none.
-func (tn Tenancy) retellPermissions(src []byte) []byte {
-	if tn.NoDirectories {
-		return untenantedPermissionsRE.ReplaceAll(src, []byte(tenantedOpenPermissions))
+// It reports whether the comment read as the skeleton rendered it.
+func (tn Tenancy) retellPermissions(src []byte) ([]byte, bool) {
+	if !untenantedPermissionsRE.Match(src) {
+		return src, false
 	}
 
-	return untenantedPermissionsRE.ReplaceAll(src, []byte(tenantedPermissions))
+	return untenantedPermissionsRE.ReplaceAll(src, []byte(tn.tenantedPermissionsText())), true
+}
+
+// tenantedPermissionsText is the end of the UserPermissions comment for the application:
+// the reference's words where a tenant can have a directory, the words of an application
+// whose tenants have none otherwise.
+func (tn Tenancy) tenantedPermissionsText() string {
+	if tn.NoDirectories {
+		return tenantedOpenPermissions
+	}
+
+	return tenantedPermissions
 }
 
 // rolesAccessor is the generated contract's accessor of the roles the tenant record's
