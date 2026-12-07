@@ -305,7 +305,7 @@ func TestTenancy_Apply_writesTheAdministratorRole(t *testing.T) {
 			`accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "DisableStaffUser", "managedByTenant = false")`,
 			`"example.com/acme/depot/pkg/auth/staff"`, `"/api/tenants/"+tenant+"/"+method`, "staffAccount(ctx, t, s, name,", `password := "first-day-pass"`, `"/api/assign-staff-role"`,
 			`"/api/staff-givable-roles?limit=all&filter=method:eq:AssignStaffRole,"`, "func rolesToGive(",
-			`const south = "` + devTenantSouth + `"`, "admin.signIn(ctx, adminUser)",
+			`const south = "` + devTenantSouth + `"`, "admin.SignInWithPassword(ctx, adminUser, adminPassword)",
 		} {
 			if !strings.Contains(proof, want) {
 				t.Errorf("%s does not contain %q", tenantPeopleTest, want)

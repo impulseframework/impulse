@@ -3,10 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
-	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -136,15 +133,9 @@ type served struct {
 	adminID, memberID string
 	// db is the test database, for a suite that reads what the stack recorded.
 	db *initiator.SpannerDB
-	// mail is the recorder the staff auth sends its mail to, where a suite reads the
-	// sign-in code a sign-in waits for.
-	mail *mail.Recorder
-	// codeMu lets one sign-in at a time run its second factor on the stack, so the code a
-	// browser reads from the recorder is its own, and trusted holds, per login, the token
-	// of the browser the login asked to be remembered at their first sign-in, which their
-	// later sign-ins carry (browser.signIn).
-	codeMu  sync.Mutex
-	trusted map[string]*http.Cookie
+	// console is the outlet the console's browsers reach: the stack's address, the staff
+	// auth's cookies, and the codes its recorder holds, which a sign-in waits for.
+	console *sessiontest.Outlet
 }
 
 // newServed provisions the database the way the deployment does (the schema and the
@@ -248,48 +239,22 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	server.Start()
 	t.Cleanup(server.Close)
 
-	return &served{server: server, access: accessClient, auth: auth, adminID: ids[adminUser], memberID: ids[memberUser], db: db, mail: sent, trusted: map[string]*http.Cookie{}}
+	console := &sessiontest.Outlet{BaseURL: server.URL, API: "/api", SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: sessiontest.NewCodes(sent)}
+
+	return &served{server: server, access: accessClient, auth: auth, adminID: ids[adminUser], memberID: ids[memberUser], db: db, console: console}
 }
 
 // testCookieKey signs session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
-// browser is one browser's view of the served application: a cookie jar and the XSRF
-// token the session middleware issued into it.
-type browser struct {
-	*sessiontest.Browser
-	t    *testing.T
-	base string
-	// served is the stack the browser is on, whose recorder holds the code a sign-in
-	// waits for and whose trusted tokens a remembered browser carries.
-	served *served
-}
-
-func newBrowser(t *testing.T, s *served) *browser {
+// signedIn returns a browser on the console signed in as the development login, through
+// the password the development logins share and the second factor the auth's sign-in
+// setting requires.
+func signedIn(ctx context.Context, t *testing.T, s *served, user string) *sessiontest.Browser {
 	t.Helper()
 
-	return &browser{Browser: sessiontest.NewBrowser(t, s.server.URL, staff.XSRFCookie), t: t, base: s.server.URL, served: s}
-}
-
-// login posts the credentials to the login route and returns the status.
-func (b *browser) login(ctx context.Context, user, password string) (status int, body []byte) {
-	b.t.Helper()
-
-	credentials, err := json.Marshal(map[string]string{"username": user, "password": password})
-	if err != nil {
-		b.t.Fatal(err)
-	}
-
-	return b.Do(ctx, http.MethodPost, "/api/user/password/login", credentials)
-}
-
-// signedIn returns a browser signed in as the development login, through the password
-// and the second factor the auth's sign-in setting requires (browser.signIn).
-func signedIn(ctx context.Context, t *testing.T, s *served, user string) *browser {
-	t.Helper()
-
-	b := newBrowser(t, s)
-	b.signIn(ctx, user)
+	b := s.console.NewBrowser(t)
+	b.SignInWithPassword(ctx, user, adminPassword)
 
 	return b
 }

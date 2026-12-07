@@ -28,7 +28,7 @@ func TestPortalOutlet(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	b := newBrowser(t, s, portalAPI)
+	b := s.portal.NewBrowser(t)
 
 	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
@@ -39,22 +39,23 @@ func TestPortalOutlet(t *testing.T) {
 	// The directory vouches for no address and the client's account holds none, so the
 	// first sign-in waits for the code that confirms the address the person gives
 	// (loginPortal answers it) and then goes on to the page.
-	if status, location := b.loginPortal(ctx, clientUser); status != http.StatusFound || location != portalPage {
+	if status, location := loginPortal(ctx, t, b, clientUser); status != http.StatusFound || location != portalPage {
 		t.Fatalf("portal login: status %d to %q, want %d to %q", status, location, http.StatusFound, portalPage)
 	}
-	if !addressConfirmed(ctx, t, s, s.clientID, factorAddress(clientUser)) {
-		t.Fatalf("the client's account does not hold %s as its confirmed address after the first sign-in: the code confirms the address the person gave", factorAddress(clientUser))
+	// The address the library's sign-in gives for a sign-in name that is no address.
+	if address := clientUser + "@mail.example"; !addressConfirmed(ctx, t, s, s.clientID, address) {
+		t.Fatalf("the client's account does not hold %s as its confirmed address after the first sign-in: the code confirms the address the person gave", address)
 	}
 	// The deployment administers the directory's tenant (the harness declares it), so
 	// a sign-in carries the tenant's second factor: once the account holds its confirmed
 	// address the callback opens the session and sends the browser to the page, asking
 	// for no sign-in code and mailing nothing.
 	mailed := len(s.membersMail.Messages())
-	later := newBrowser(t, s, portalAPI)
+	later := s.portal.NewBrowser(t)
 	if status, body := later.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the second login: status %d: %s", status, body)
 	}
-	if status, location := later.loginPortal(ctx, clientUser); status != http.StatusFound || location != portalPage {
+	if status, location := loginPortal(ctx, t, later, clientUser); status != http.StatusFound || location != portalPage {
 		t.Fatalf("the client's second portal login: status %d to %q, want %d straight to %q", status, location, http.StatusFound, portalPage)
 	}
 	if n := len(s.membersMail.Messages()); n != mailed {
@@ -109,8 +110,8 @@ func TestConsoleSessionOnPortal(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	b := newBrowser(t, s, consoleAPI)
-	b.signIn(ctx, adminUser)
+	b := s.console.NewBrowser(t)
+	b.SignInWithPassword(ctx, adminUser, adminPassword)
 
 	tests := []struct {
 		name   string
@@ -263,8 +264,8 @@ func addressConfirmed(ctx context.Context, t *testing.T, s *served, account, add
 func issueToken(ctx context.Context, t *testing.T, s *served, user string) string {
 	t.Helper()
 
-	b := newBrowser(t, s, consoleAPI)
-	b.signIn(ctx, user)
+	b := s.console.NewBrowser(t)
+	b.SignInWithPassword(ctx, user, adminPassword)
 	status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"suite","outlet":"devices"}`))
 	if status != http.StatusOK {
 		t.Fatalf("POST user/tokens: status %d: %s", status, body)

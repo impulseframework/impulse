@@ -75,7 +75,7 @@ func TestSignInPeriods_endedRolesGoAtTheNextSignIn(t *testing.T) {
 	board := sectorPath(anvil, "missions")
 	people := func(b *browser) []string {
 		t.Helper()
-		status, body := b.do(ctx, http.MethodGet, sectorPath(anvil, sectorPeoplePath+"?limit=200"), nil)
+		status, body := b.Do(ctx, http.MethodGet, sectorPath(anvil, sectorPeoplePath+"?limit=200"), nil)
 		if status != http.StatusOK {
 			t.Fatalf("listing Anvil's people: status %d: %s", status, body)
 		}
@@ -97,7 +97,7 @@ func TestSignInPeriods_endedRolesGoAtTheNextSignIn(t *testing.T) {
 	if got := rae.domains(ctx); !slices.Contains(got, anvil) {
 		t.Fatalf("the relief officer's sectors on her tour = %v, want Anvil among them", got)
 	}
-	if status, body := rae.do(ctx, http.MethodGet, board, nil); status != http.StatusOK {
+	if status, body := rae.Do(ctx, http.MethodGet, board, nil); status != http.StatusOK {
 		t.Fatalf("Anvil's board on her tour: status %d: %s", status, body)
 	}
 	if got := people(hq); !slices.Contains(got, id.String()) {
@@ -117,7 +117,7 @@ func TestSignInPeriods_endedRolesGoAtTheNextSignIn(t *testing.T) {
 	}
 	deadline := time.Now().Add(settleWithin)
 	for {
-		status, body := rae.do(ctx, http.MethodGet, board, nil)
+		status, body := rae.Do(ctx, http.MethodGet, board, nil)
 		if status == http.StatusNotFound {
 			break
 		}

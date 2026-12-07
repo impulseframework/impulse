@@ -32,7 +32,7 @@ func TestFirstPassword_signsInWithItAndThroughTheDirectory(t *testing.T) {
 	// turns it off first, so what follows is a person whose sector takes a password too.
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
-	if status, body := governor.do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("turning Bastion's directory only off as the governor: status %d, want 200: %s", status, body)
 	}
 	warden := newBrowser(t, s, consoleAPI)
@@ -40,26 +40,26 @@ func TestFirstPassword_signsInWithItAndThroughTheDirectory(t *testing.T) {
 
 	// The contrast: he has no password yet, so a password login refuses him.
 	before := newBrowser(t, s, consoleAPI)
-	if status, body := before.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := before.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the warden's password login: status %d: %s", status, body)
 	}
-	if status, body := before.login(ctx, "warden", personaPassword); status != http.StatusUnauthorized {
+	if status, body := before.PasswordLogin(ctx, "warden", personaPassword); status != http.StatusUnauthorized {
 		t.Fatalf("the warden's password login before he chose a password: status %d, want 401: %s", status, body)
 	}
 
 	// He adds his address, confirms it from the mailed link, and chooses his first
 	// password with the code mailed to it.
 	const wardensAddress = "warden@fleet.example"
-	if status, body := warden.do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": wardensAddress})); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": wardensAddress})); status != http.StatusOK {
 		t.Fatalf("adding the warden's address: status %d: %s", status, body)
 	}
 	_, token := lastMailTo(t, s, wardensAddress, "verify")
-	if status, body := warden.do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("confirming the warden's address from the mailed link: status %d: %s", status, body)
 	}
 	code := firstPasswordCode(ctx, t, warden)
 	chosen := jsonBody(t, map[string]string{"code": code, "password": personaPassword})
-	if status, body := warden.do(ctx, http.MethodPost, consoleAPI+"/user/first-password", chosen); status != http.StatusOK {
+	if status, body := warden.Do(ctx, http.MethodPost, consoleAPI+"/user/first-password", chosen); status != http.StatusOK {
 		t.Fatalf("choosing the warden's first password with the code that was mailed: status %d: %s", status, body)
 	}
 

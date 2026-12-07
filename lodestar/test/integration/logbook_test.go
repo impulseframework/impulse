@@ -472,7 +472,7 @@ func TestLogbook_sessionsAsSomeone(t *testing.T) {
 	write := func(b *browser, value string) (int, []byte) {
 		t.Helper()
 
-		return b.do(ctx, http.MethodPatch, "/console/api/resources", []byte(operations("add", "/logbook-entries", value)))
+		return b.Do(ctx, http.MethodPatch, "/console/api/resources", []byte(operations("add", "/logbook-entries", value)))
 	}
 
 	cadet := newBrowser(t, s, consoleAPI)
@@ -489,12 +489,12 @@ func TestLogbook_sessionsAsSomeone(t *testing.T) {
 	if status, body := viewing.impersonate(ctx, viewAs(t, "cadet", "walkthrough")); status != http.StatusOK {
 		t.Fatalf("the marshal viewing as the cadet: status %d: %s", status, body)
 	}
-	status, body = viewing.do(ctx, http.MethodGet, logbookRoute+"?limit=all", nil)
+	status, body = viewing.Do(ctx, http.MethodGet, logbookRoute+"?limit=all", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if got, want := idsOf(t, decodeRows(t, body)), slices.Sorted(slices.Values([]string{dayOne, dayTwo})); !slices.Equal(got, want) {
 		t.Errorf("the marshal viewing as the cadet lists %v, want the cadet's entries %v", got, want)
 	}
-	status, body = viewing.do(ctx, http.MethodGet, logbookRoute+"/"+dayTwo+"/changes", nil)
+	status, body = viewing.Do(ctx, http.MethodGet, logbookRoute+"/"+dayTwo+"/changes", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if got, want := continuesChanges(t, decodeHistory(t, body)), []string{" > Day one"}; !slices.Equal(got, want) {
 		t.Errorf("the marshal viewing as the cadet reads Day two's history as %v, want %v", got, want)
@@ -508,7 +508,7 @@ func TestLogbook_sessionsAsSomeone(t *testing.T) {
 	if status, body := acting.impersonate(ctx, `{"kind":"role","principal":"Dispatcher","reason":"walkthrough"}`); status != http.StatusOK {
 		t.Fatalf("the governor acting as the role Dispatcher: status %d: %s", status, body)
 	}
-	status, body = acting.do(ctx, http.MethodGet, "/console/api/permission-digest", nil)
+	status, body = acting.Do(ctx, http.MethodGet, "/console/api/permission-digest", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var digest accesstypes.PermissionDigest
 	if err := json.Unmarshal(body, &digest); err != nil {

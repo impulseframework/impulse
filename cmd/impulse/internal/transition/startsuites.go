@@ -72,7 +72,6 @@ var suiteTrees = map[string][]string{
 // The base's tests a start reads or writes again by name.
 const (
 	integrationHarness = "test/integration/harness_test.go"
-	simulatedSignIn    = "test/integration/sign_in_skipauth_test.go"
 	deployTest         = "pkg/deploy/deploy_test.go"
 	migrateTest        = "cmd/deployment/migrate/main_test.go"
 	loginPageSpec      = "web/console/src/app/components/login/login.component.spec.ts"

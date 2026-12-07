@@ -182,8 +182,8 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	admin := newBrowser(t, s, consoleAPI)
-	admin.signIn(ctx, adminUser)
+	admin := s.console.NewBrowser(t)
+	admin.SignInWithPassword(ctx, adminUser, adminPassword)
 	nell := staffAccount(ctx, t, s, "nell", "Nell of north")
 	give := func(tenant string) {
 		t.Helper()

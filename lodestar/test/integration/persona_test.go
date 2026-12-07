@@ -40,7 +40,7 @@ func TestPersonaMethod(t *testing.T) {
 
 		s := newServed(ctx, t)
 		b := newBrowser(t, s, consoleAPI)
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET /user/methods: status %d: %s", status, body)
 		}
@@ -55,7 +55,7 @@ func TestPersonaMethod(t *testing.T) {
 		}
 		// The first answer, not followed: a mounted login redirects, and its round trip
 		// can end on a page that is not found.
-		if status, _ := b.redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login"); status != http.StatusNotFound {
+		if status, _ := b.Redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login"); status != http.StatusNotFound {
 			t.Errorf("GET /user/persona/login with no provider configured: status %d, want 404 (the route is not mounted)", status)
 		}
 	})
@@ -65,7 +65,7 @@ func TestPersonaMethod(t *testing.T) {
 
 		s := newServedWith(ctx, t, servedOptions{persona: &auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-pr12"}})
 		b := newBrowser(t, s, consoleAPI)
-		status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
+		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET /user/methods: status %d: %s", status, body)
 		}
@@ -78,7 +78,7 @@ func TestPersonaMethod(t *testing.T) {
 			t.Errorf("the last method = %+v, want the persona method under its label at its route", last)
 		}
 
-		status, location := b.redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login")
+		status, location := b.Redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login")
 		if status != http.StatusFound && status != http.StatusSeeOther && status != http.StatusTemporaryRedirect {
 			t.Fatalf("GET /user/persona/login: status %d, want a redirect (the route is mounted where the provider is configured)", status)
 		}

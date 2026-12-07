@@ -3657,6 +3657,9 @@ process (a console's `google` beside a portal's `directory`) gives each its own 
 A registration with an empty `ClientID` is not made under the tag either (see
 "Registering sign-in methods"), so the environment gives each registration a placeholder
 client ID, which nothing reads. The tag is for development: a `skipAuth` binary admits whoever the environment names.
+A test signs in through it with `sessiontest.Browser.SignInThroughDirectory`, which sets
+the registration's own pair and follows the login route to the callback; without the
+tag it skips the test.
 
 ## Login refusal codes
 

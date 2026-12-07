@@ -14,6 +14,7 @@ import (
 	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // organizationAccountSentence is what a password is told at an invitation that is
@@ -25,7 +26,7 @@ const organizationAccountSentence = "This invitation is accepted with your organ
 func inviteSector(ctx context.Context, t *testing.T, b *browser, value map[string]any) (status int, body []byte, answer invited) {
 	t.Helper()
 
-	status, body = b.do(ctx, http.MethodPost, crewMethod("invite-crew-sector"), jsonBody(t, value))
+	status, body = b.Do(ctx, http.MethodPost, crewMethod("invite-crew-sector"), jsonBody(t, value))
 	if status == http.StatusOK {
 		if err := json.Unmarshal(body, &answer); err != nil || answer.ID == "" || !answer.Sent {
 			t.Fatalf("invite-crew-sector answered %s (%v), want the invitation's id and the word that its message went", body, err)
@@ -40,7 +41,7 @@ func inviteSector(ctx context.Context, t *testing.T, b *browser, value map[strin
 func sectorNamed(ctx context.Context, t *testing.T, b *browser, name string) map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/sectors?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/sectors?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		if cell[string](t, row, "name") == name {
@@ -56,7 +57,7 @@ func sectorNamed(ctx context.Context, t *testing.T, b *browser, name string) map
 func invitedSectorRow(ctx context.Context, t *testing.T, b *browser, id string) map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, invitedSectorsPath+"?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, invitedSectorsPath+"?limit=200", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	for _, row := range decodeRows(t, body) {
 		if cell[string](t, row, "id") == id {
@@ -72,10 +73,10 @@ func invitedSectorRow(ctx context.Context, t *testing.T, b *browser, id string) 
 func openInvitation(ctx context.Context, t *testing.T, b *browser, token string) map[string]any {
 	t.Helper()
 
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the invitation: status %d: %s", status, body)
 	}
-	status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token}))
+	status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token}))
 	if status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %s", status, body)
 	}
@@ -100,10 +101,10 @@ func foundSector(ctx context.Context, t *testing.T, s *served, hq *browser, name
 	_, token := lastMailTo(t, s, email, "invitation")
 	founder := newBrowser(t, s, consoleAPI)
 	openInvitation(ctx, t, founder, token)
-	if status, body := founder.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := founder.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation that makes %s: status %d: %s", name, status, body)
 	}
-	founder.secondFactor(ctx, username)
+	founder.SecondFactor(ctx, username, false)
 	made := sectorNamed(ctx, t, hq, name)
 	if made == nil {
 		t.Fatalf("no sector %s after its invitation was accepted", name)
@@ -211,7 +212,7 @@ func TestInvitedSector(t *testing.T) {
 		return readColumn[spanner.NullTime](ctx, t, s.db, "CrewSessionMailLinks", spanner.Key{id}, "ConsumedAt").Valid
 	}
 	sectorNames := func() []string {
-		status, body := governor.do(ctx, http.MethodGet, consoleAPI+"/sectors?limit=200", nil)
+		status, body := governor.Do(ctx, http.MethodGet, consoleAPI+"/sectors?limit=200", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var names []string
 		for _, row := range decodeRows(t, body) {
@@ -227,7 +228,7 @@ func TestInvitedSector(t *testing.T) {
 	// hold, and says how a sector is made.
 	chart := []byte(`[{"op":"add","path":"/sectors","value":{"name":"Dawn","region":"Outer frontier","established":"2226-10-02"}}]`)
 	for name, b := range map[string]*browser{"Headquarters": governor, "the surveyor": surveyor, "a marshal": marshal} {
-		status, body := b.do(ctx, http.MethodPatch, consoleAPI+"/resources", chart)
+		status, body := b.Do(ctx, http.MethodPatch, consoleAPI+"/resources", chart)
 		if status != http.StatusBadRequest || !strings.Contains(string(body), "a sector is not created directly: invite one person, and the sector is made when that person first signs in") {
 			t.Errorf("a direct create of a sector by %s: status %d, want 400 saying how a sector is made: %s", name, status, body)
 		}
@@ -325,7 +326,7 @@ func TestInvitedSector(t *testing.T) {
 	if cell[string](t, row, "email") != "founder@dawn.example" || cell[string](t, row, "sectorName") != "Dawn" || cell[string](t, row, "sectorRegion") != "Outer frontier" || cell[string](t, row, "sectorEstablished") != "2226-10-02" || cell[bool](t, row, "sectorDirectoryOnly") {
 		t.Errorf("the invitation as Headquarters lists it = %v, want Dawn's details", row)
 	}
-	if status, body := marshal.do(ctx, http.MethodGet, invitedSectorsPath, nil); status != http.StatusForbidden {
+	if status, body := marshal.Do(ctx, http.MethodGet, invitedSectorsPath, nil); status != http.StatusForbidden {
 		t.Errorf("the marshal's list of invited sectors: status %d, want 403: %s", status, body)
 	}
 
@@ -343,10 +344,10 @@ func TestInvitedSector(t *testing.T) {
 	// Accepted with a password: the sector exists with the invitation's details and no
 	// directory, the person is its marshal, and their chart lights it at their next
 	// request.
-	if status, body := founder.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "founder", "password": signUpPassword})); status != http.StatusOK {
+	if status, body := founder.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "founder", "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("signing up at the invitation: status %d: %s", status, body)
 	}
-	founder.secondFactor(ctx, "founder")
+	founder.SecondFactor(ctx, "founder", false)
 	made := sectorNamed(ctx, t, governor, "Dawn")
 	if made == nil {
 		t.Fatalf("the sectors after the acceptance = %v, want Dawn among them", sectorNames())
@@ -371,7 +372,7 @@ func TestInvitedSector(t *testing.T) {
 	if row := invitedSectorRow(ctx, t, governor, sent.ID); row != nil {
 		t.Errorf("the list of invited sectors still holds the accepted invitation: %v", row)
 	}
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": sent.ID})); status != http.StatusNotFound {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": sent.ID})); status != http.StatusNotFound {
 		t.Errorf("withdrawing an accepted invitation: status %d, want 404: %s", status, body)
 	}
 
@@ -407,7 +408,7 @@ func TestInvitedSector(t *testing.T) {
 	if page["newTenant"] != true || page["tenantName"] != "Ember" || page["directoryOnly"] != true || page["signUp"] != false {
 		t.Errorf("the directory-only invitation's page = %v, want a new sector Ember, directory only, with no sign-up by password", page)
 	}
-	status, body = emberFounder.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "ember-founder", "password": signUpPassword}))
+	status, body = emberFounder.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "ember-founder", "password": signUpPassword}))
 	var refused struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
@@ -436,7 +437,7 @@ func TestInvitedSector(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("Cinder's directory = %+v, want the seeded fleet directory alone", rows)
 	}
-	if status, body := governor.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+cinder+`/sector-directories/`+rows[0].ID+`"}]`)); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/sectors/`+cinder+`/sector-directories/`+rows[0].ID+`"}]`)); status != http.StatusOK {
 		t.Fatalf("removing Cinder's directory: status %d: %s", status, body)
 	}
 	emberFounder = newBrowser(t, s, consoleAPI)
@@ -473,10 +474,10 @@ func TestInvitedSector(t *testing.T) {
 	status, body, regret := inviteSector(ctx, t, governor, flint)
 	assertStatus(t, status, http.StatusOK, body)
 	_, regretToken := lastMailTo(t, s, "founder@flint.example", "invitation")
-	if status, body := marshal.do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": regret.ID})); status != http.StatusForbidden {
+	if status, body := marshal.Do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": regret.ID})); status != http.StatusForbidden {
 		t.Errorf("the marshal's withdrawal: status %d, want 403: %s", status, body)
 	}
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": regret.ID})); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": regret.ID})); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the invitation: status %d, want 204: %s", status, body)
 	}
 	if !consumed(regret.ID) {
@@ -486,10 +487,10 @@ func TestInvitedSector(t *testing.T) {
 		t.Errorf("the list of invited sectors still holds the withdrawn invitation: %v", row)
 	}
 	late := newBrowser(t, s, consoleAPI)
-	if status, body := late.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := late.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the withdrawn link: status %d: %s", status, body)
 	}
-	if status, body := late.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": regretToken})); status == http.StatusOK {
+	if status, body := late.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": regretToken})); status == http.StatusOK {
 		t.Errorf("opening a withdrawn invitation: status %d, want a refusal: %s", status, body)
 	}
 	if sectorNamed(ctx, t, governor, "Flint") != nil {
@@ -514,22 +515,22 @@ func TestInvitedSector(t *testing.T) {
 	}
 	galeFirst := newBrowser(t, s, consoleAPI)
 	openInvitation(ctx, t, galeFirst, firstToken)
-	if status, body := galeFirst.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "gale-first", "password": signUpPassword})); status != http.StatusOK {
+	if status, body := galeFirst.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "gale-first", "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("the first acceptance for Gale: status %d: %s", status, body)
 	}
-	galeFirst.secondFactor(ctx, "gale-first")
+	galeFirst.SecondFactor(ctx, "gale-first", false)
 	if sectorNamed(ctx, t, governor, "Gale") == nil {
 		t.Fatalf("the sectors after the first acceptance = %v, want Gale among them", sectorNames())
 	}
 	galeSecond := newBrowser(t, s, consoleAPI)
 	openInvitation(ctx, t, galeSecond, secondToken)
-	if status, body := galeSecond.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "gale-second", "password": signUpPassword})); status != http.StatusOK || !heldForFactor(t, body) {
+	if status, body := galeSecond.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "gale-second", "password": signUpPassword})); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the second person's sign-up for Gale: status %d, want 200 held for the code: %s", status, body)
 	}
 	if row := crewAccount(ctx, t, governor, "gale-second"); row != nil {
 		t.Errorf("the second person's account before the code = %v, want none: the link alone makes nobody", row)
 	}
-	status, body = galeSecond.enterCode(ctx, "gale-second")
+	status, body = galeSecond.EnterCode(ctx, "gale-second", false)
 	t.Logf("the second person for Gale is answered %d %s", status, body)
 	if status != http.StatusConflict || !strings.Contains(string(body), "a sector with the name Gale already exists: give the new one another") {
 		t.Errorf("the second acceptance for Gale: status %d, want 409 saying the name is taken: %s", status, body)
@@ -549,7 +550,7 @@ func TestInvitedSector(t *testing.T) {
 	if consumed(second.ID) {
 		t.Error("the refused invitation no longer stands")
 	}
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": second.ID})); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("withdraw-crew-invited-sector"), jsonBody(t, map[string]string{"invitationId": second.ID})); status != http.StatusNoContent {
 		t.Errorf("withdrawing the invitation that can no longer be accepted: status %d, want 204: %s", status, body)
 	}
 
@@ -561,10 +562,10 @@ func TestInvitedSector(t *testing.T) {
 	_, squallToken := lastMailTo(t, s, "second@gale.example", "invitation")
 	galeSecond = newBrowser(t, s, consoleAPI)
 	openInvitation(ctx, t, galeSecond, squallToken)
-	if status, body := galeSecond.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "gale-second", "password": signUpPassword})); status != http.StatusOK || !heldForFactor(t, body) {
+	if status, body := galeSecond.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": "gale-second", "password": signUpPassword})); status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("signing up again at the next invitation: status %d, want 200 held for the code: %s", status, body)
 	}
-	galeSecond.secondFactor(ctx, "gale-second")
+	galeSecond.SecondFactor(ctx, "gale-second", false)
 	squall := sectorNamed(ctx, t, governor, "Squall")
 	if squall == nil {
 		t.Fatalf("the sectors after the next invitation was accepted = %v, want Squall among them", sectorNames())

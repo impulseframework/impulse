@@ -28,7 +28,7 @@ import (
 func (b *browser) impersonate(ctx context.Context, body string) (status int, respBody []byte) {
 	b.t.Helper()
 
-	return b.do(ctx, http.MethodPost, "/console/api/impersonate", []byte(body))
+	return b.Do(ctx, http.MethodPost, "/console/api/impersonate", []byte(body))
 }
 
 // viewAs is the mint route's body for a view-as session: the person to view as is a
@@ -79,7 +79,7 @@ func giveMarshalStandIn(ctx context.Context, t *testing.T, s *served) {
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	body := fmt.Appendf(nil, `{"userId":%q,"role":"StandIn"}`, account(t, "marshal"))
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), body); status != http.StatusNoContent {
 		t.Fatalf("the governor giving the marshal the StandIn role: status %d, want 204: %s", status, answer)
 	}
 }
@@ -122,7 +122,7 @@ func TestImpersonatedSessions(t *testing.T) {
 		}
 
 		// ...the same two-hazard board...
-		status, body = maren.do(ctx, http.MethodGet, sectorPath(anvil, "missions?capabilities=Execute&limit=200"), nil)
+		status, body = maren.Do(ctx, http.MethodGet, sectorPath(anvil, "missions?capabilities=Execute&limit=200"), nil)
 		assertStatus(t, status, http.StatusOK, body)
 		rows := decodeRows(t, body)
 		if len(rows) != 14 {
@@ -137,7 +137,7 @@ func TestImpersonatedSessions(t *testing.T) {
 		}
 
 		// The digest carries no write permission.
-		status, body = maren.do(ctx, http.MethodGet, "/console/api/permission-digest?domain="+anvil, nil)
+		status, body = maren.Do(ctx, http.MethodGet, "/console/api/permission-digest?domain="+anvil, nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var digest accesstypes.PermissionDigest
 		if err := json.Unmarshal(body, &digest); err != nil {
@@ -152,7 +152,7 @@ func TestImpersonatedSessions(t *testing.T) {
 		}
 
 		// A write is refused by the mask.
-		status, body = maren.do(ctx, http.MethodPost, sectorPath(anvil, "claim-mission"), fmt.Appendf(nil, `{"missionId":%q,"squadronId":%q}`, missionHaulerID, squadronTongsID))
+		status, body = maren.Do(ctx, http.MethodPost, sectorPath(anvil, "claim-mission"), fmt.Appendf(nil, `{"missionId":%q,"squadronId":%q}`, missionHaulerID, squadronTongsID))
 		assertStatus(t, status, http.StatusForbidden, body)
 
 		// Chaining is refused by the library.
@@ -177,14 +177,14 @@ func TestImpersonatedSessions(t *testing.T) {
 		}
 
 		// The board is the dispatcher's board: the terminal missions are gone.
-		status, body = greer.do(ctx, http.MethodGet, sectorPath(anvil, "missions?limit=200"), nil)
+		status, body = greer.Do(ctx, http.MethodGet, sectorPath(anvil, "missions?limit=200"), nil)
 		assertStatus(t, status, http.StatusOK, body)
 		if rows := decodeRows(t, body); len(rows) != 23 {
 			t.Errorf("rows = %d, want the dispatcher's 23 (every Anvil mission not finished)", len(rows))
 		}
 
 		// A deadline extension lands (grant B)...
-		status, body = greer.do(ctx, http.MethodPatch, "/console/api/resources",
+		status, body = greer.Do(ctx, http.MethodPatch, "/console/api/resources",
 			fmt.Appendf(nil, `[{"op":"patch","path":%q,"value":{"deadline":%q}}]`, opPath(anvil, "missions/"+missionConvoyID), deadline(27)))
 		assertStatus(t, status, http.StatusOK, body)
 		// ...and the change record names the actor, by username with the id of his
@@ -197,12 +197,12 @@ func TestImpersonatedSessions(t *testing.T) {
 
 		// The identity proof: grant A reads subject.squadrons against Greer's own
 		// memberships (none), so the assignment is refused.
-		status, body = greer.do(ctx, http.MethodPatch, "/console/api/resources",
+		status, body = greer.Do(ctx, http.MethodPatch, "/console/api/resources",
 			fmt.Appendf(nil, `[{"op":"patch","path":%q,"value":{"assignedSquadronId":%q}}]`, opPath(anvil, "missions/"+missionHaulerID), squadronHammerID))
 		assertStatus(t, status, http.StatusForbidden, body)
 
 		// The role session's digest is the role's.
-		status, body = greer.do(ctx, http.MethodGet, "/console/api/permission-digest?domain="+anvil, nil)
+		status, body = greer.Do(ctx, http.MethodGet, "/console/api/permission-digest?domain="+anvil, nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var digest accesstypes.PermissionDigest
 		if err := json.Unmarshal(body, &digest); err != nil {
@@ -229,7 +229,7 @@ func TestImpersonatedSessions(t *testing.T) {
 
 		// Ending the minted session hands the browser the actor's own session back:
 		// a local actor whose source session is still live is restored, not logged out.
-		status, body = maren.do(ctx, http.MethodPost, "/console/api/impersonate/end", nil)
+		status, body = maren.Do(ctx, http.MethodPost, "/console/api/impersonate/end", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var ended struct {
 			Restored bool `json:"restored"`
@@ -251,7 +251,7 @@ func TestImpersonatedSessions(t *testing.T) {
 
 		// The mask is gone with the minted session: the marshal's own digest carries
 		// the write permissions the view withheld.
-		status, body = maren.do(ctx, http.MethodGet, "/console/api/permission-digest?domain="+anvil, nil)
+		status, body = maren.Do(ctx, http.MethodGet, "/console/api/permission-digest?domain="+anvil, nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var digest accesstypes.PermissionDigest
 		if err := json.Unmarshal(body, &digest); err != nil {
@@ -262,7 +262,7 @@ func TestImpersonatedSessions(t *testing.T) {
 		}
 
 		// Ending from a session that is not impersonated has nothing to end.
-		status, body = maren.do(ctx, http.MethodPost, "/console/api/impersonate/end", nil)
+		status, body = maren.Do(ctx, http.MethodPost, "/console/api/impersonate/end", nil)
 		if status == http.StatusOK {
 			t.Errorf("ending an ordinary session succeeded: %s", body)
 		}

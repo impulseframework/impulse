@@ -3,11 +3,10 @@ package integration
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sync"
+	"net/url"
 	"testing"
 	"time"
 
@@ -28,6 +27,7 @@ import (
 	"github.com/impulseframework/impulse/resource/live"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
@@ -167,18 +167,13 @@ type served struct {
 	// tenants is the roster the stack serves from, for a suite that writes what a
 	// tenant declares in code, as a sign-in would, and reloads it as a write path does.
 	tenants *resource.TenantRoster
-	// mail is the recorder the staff auth sends its mail to, where a suite reads the
-	// sign-in code a staff sign-in waits for.
-	mail *mail.Recorder
 	// membersMail is the recorder the members auth sends its mail to: the code that
 	// confirms the address a member gives at their first sign-in through the directory.
 	membersMail *mail.Recorder
-	// codeMu lets one sign-in at a time run its second factor on the stack, so the code a
-	// browser reads from the recorder is its own, and trusted holds, per login, the token
-	// of the browser the login asked to be remembered at their first sign-in, which their
-	// later sign-ins carry (browser.signIn).
-	codeMu  sync.Mutex
-	trusted map[string]*http.Cookie
+	// console and portal are the two session-serving outlets the browsers reach: each
+	// under its prefix, with its auth's cookies and the codes its auth's recorder holds,
+	// which a sign-in waits for.
+	console, portal *sessiontest.Outlet
 }
 
 // newServed provisions the database the way the deployment does (the schema and the
@@ -326,62 +321,42 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	server.Config.Handler = router.New(a, router.Hooks{})
 	server.Start()
 
-	return &served{server: server, access: accessClient, tenants: roster, members: membersAccess, membersAuth: membersAuth, staffAuth: staffAuth, adminID: ids[adminUser], memberID: ids[memberUser], clientID: clientID, db: db, mail: sent, membersMail: membersSent, trusted: map[string]*http.Cookie{}}
+	return &served{
+		server: server, access: accessClient, tenants: roster, members: membersAccess, membersAuth: membersAuth, staffAuth: staffAuth, adminID: ids[adminUser], memberID: ids[memberUser], clientID: clientID, db: db, membersMail: membersSent,
+		console: &sessiontest.Outlet{BaseURL: server.URL, API: consoleAPI, SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: sessiontest.NewCodes(sent)},
+		portal:  &sessiontest.Outlet{BaseURL: server.URL, API: portalAPI, SessionCookie: members.Name, XSRFCookie: members.XSRFCookie, Codes: sessiontest.NewCodes(membersSent)},
+	}
 }
 
 // testCookieKey signs session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
-// outletXSRF names the XSRF cookie each session-serving outlet's auth issues: the browser
-// on an outlet echoes that auth's cookie, as the outlet's web app does.
-var outletXSRF = map[string]string{
-	consoleAPI: staff.XSRFCookie,
-	portalAPI:  members.XSRFCookie,
-}
-
-// outletTrusted names the cookie a remembered browser carries its trusted-device token
-// in, per session-serving outlet: the auth's session cookie's name followed by -trusted,
-// as the session library names it.
-var outletTrusted = map[string]string{
-	consoleAPI: staff.Name + "-trusted",
-	portalAPI:  members.Name + "-trusted",
-}
-
-// browser is one browser's view of the served application on one session-serving
-// outlet: a cookie jar and the XSRF token the session middleware issued into it.
-type browser struct {
-	*sessiontest.Browser
-	t      *testing.T
-	base   string
-	prefix string
-	// trusted is the cookie a remembered browser carries its trusted-device token in.
-	trusted string
-	// served is the stack the browser is on, whose recorder holds the code a sign-in
-	// waits for and whose trusted tokens a remembered browser carries.
-	served *served
-}
-
-func newBrowser(t *testing.T, s *served, prefix string) *browser {
+// loginPortal signs the browser in on the portal as user through the simulated directory
+// and returns the callback's status and where it sent the browser: the page the login
+// named. A directory vouches for no address, so the first sign-in of a person whose
+// account holds none waits at the login page for the code that confirms one: the helper
+// gives the address and answers the code as the person would, and returns the page the
+// sign-in then goes on to. A sign-in held for anything else is returned as the callback
+// left it. Under the default build the round trip skips the test.
+func loginPortal(ctx context.Context, t *testing.T, b *sessiontest.Browser, user string) (status int, location string) {
 	t.Helper()
 
-	xsrf, ok := outletXSRF[prefix]
-	if !ok {
-		t.Fatalf("no auth issues an XSRF cookie on %s", prefix)
-	}
-
-	return &browser{Browser: sessiontest.NewBrowser(t, s.server.URL, xsrf), t: t, base: s.server.URL, prefix: prefix, trusted: outletTrusted[prefix], served: s}
-}
-
-// login posts the credentials to the outlet's login route and returns the status.
-func (b *browser) login(ctx context.Context, user, password string) (status int, body []byte) {
-	b.t.Helper()
-
-	credentials, err := json.Marshal(map[string]string{"username": user, "password": password})
+	status, location = b.DirectoryRoundTrip(ctx, "directory", user, portalPage)
+	held, err := url.Parse(location)
 	if err != nil {
-		b.t.Fatal(err)
+		t.Fatalf("the callback sent the browser to %q: %v", location, err)
+	}
+	if status != http.StatusFound || held.Query().Get("pending") != string(sessioninfo.PendingMFA) {
+		return status, location
+	}
+	if pending := b.Pending(ctx); pending.EmailCode == nil || !pending.EmailCode.EnrollEmail {
+		return status, location
+	}
+	if status, body := b.EnterCode(ctx, user, false); status != http.StatusOK {
+		t.Fatalf("verifying the code that confirms the address of %s: status %d: %s", user, status, body)
 	}
 
-	return b.Do(ctx, http.MethodPost, b.prefix+"/user/password/login", credentials)
+	return http.StatusFound, held.Query().Get("returnUrl")
 }
 
 // machine issues one request as a machine client carrying the bearer key (empty for an

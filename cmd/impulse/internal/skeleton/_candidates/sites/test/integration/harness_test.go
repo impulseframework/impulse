@@ -3,10 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
-	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -144,15 +141,10 @@ type served struct {
 	// tenants is the roster the stack serves from, for a suite that writes what a
 	// tenant declares in code, as a sign-in would, and reloads it as a write path does.
 	tenants *resource.TenantRoster
-	// mail is the recorder the staff auth sends its mail to, where a suite reads the
-	// sign-in code a sign-in waits for.
-	mail *mail.Recorder
-	// codeMu lets one sign-in at a time run its second factor on the stack, so the code a
-	// browser reads from the recorder is its own, and trusted holds, per login, the token
-	// of the browser the login asked to be remembered at their first sign-in, which their
-	// later sign-ins carry (browser.signIn).
-	codeMu  sync.Mutex
-	trusted map[string]*http.Cookie
+	// consoleOutlet and portalOutlet are the outlets each site's browsers reach: the
+	// site's address, the staff auth's cookies, and the codes its recorder holds, which a
+	// sign-in waits for, one for both sites since one auth serves both.
+	consoleOutlet, portalOutlet *sessiontest.Outlet
 }
 
 // newServed provisions the database the way the deployment does (the schema and the
@@ -259,49 +251,27 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	portal := httptest.NewServer(portalrouter.New(portalApp, portalrouter.Hooks{}))
 	t.Cleanup(portal.Close)
 
-	return &served{console: console, portal: portal, access: accessClient, auth: auth, tenants: roster, adminID: ids[adminUser], memberID: ids[memberUser], db: db, mail: sent, trusted: map[string]*http.Cookie{}}
+	codes := sessiontest.NewCodes(sent)
+	consoleOutlet := &sessiontest.Outlet{BaseURL: console.URL, API: "/api", SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: codes}
+	portalOutlet := &sessiontest.Outlet{BaseURL: portal.URL, API: "/api", SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: codes}
+
+	return &served{
+		console: console, portal: portal, access: accessClient, auth: auth, tenants: roster, adminID: ids[adminUser], memberID: ids[memberUser], db: db,
+		consoleOutlet: consoleOutlet, portalOutlet: portalOutlet,
+	}
 }
 
 // testCookieKey signs session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
-// browser is one browser's view of the served application: a cookie jar and the XSRF
-// token the session middleware issued into it.
-type browser struct {
-	*sessiontest.Browser
-	t    *testing.T
-	base string
-	// served is the stack the browser is on, whose recorder holds the code a sign-in
-	// waits for and whose trusted tokens a remembered browser carries.
-	served *served
-}
-
-// newBrowser opens a browser on one site of the stack.
-func newBrowser(t *testing.T, s *served, site *httptest.Server) *browser {
+// signedIn returns a browser on the outlet signed in as the development login, through
+// the password the development logins share and the second factor the auth's sign-in
+// setting requires.
+func signedIn(ctx context.Context, t *testing.T, outlet *sessiontest.Outlet, user string) *sessiontest.Browser {
 	t.Helper()
 
-	return &browser{Browser: sessiontest.NewBrowser(t, site.URL, staff.XSRFCookie), t: t, base: site.URL, served: s}
-}
-
-// login posts the credentials to the login route and returns the status.
-func (b *browser) login(ctx context.Context, user, password string) (status int, body []byte) {
-	b.t.Helper()
-
-	credentials, err := json.Marshal(map[string]string{"username": user, "password": password})
-	if err != nil {
-		b.t.Fatal(err)
-	}
-
-	return b.Do(ctx, http.MethodPost, "/api/user/password/login", credentials)
-}
-
-// signedIn returns a browser signed in on the site as the development login, through the
-// password and the second factor the auth's sign-in setting requires (browser.signIn).
-func signedIn(ctx context.Context, t *testing.T, s *served, site *httptest.Server, user string) *browser {
-	t.Helper()
-
-	b := newBrowser(t, s, site)
-	b.signIn(ctx, user)
+	b := outlet.NewBrowser(t)
+	b.SignInWithPassword(ctx, user, adminPassword)
 
 	return b
 }

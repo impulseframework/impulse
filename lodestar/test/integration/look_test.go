@@ -33,7 +33,7 @@ func TestLookFollowsThePerson(t *testing.T) {
 	s := newServed(ctx, t)
 
 	for outlet, want := range map[string]string{consoleAPI: "/console/api/user/look", portalAPI: "/portal/api/user/look"} {
-		status, body := newBrowser(t, s, outlet).do(ctx, http.MethodGet, outlet+"/user/methods", nil)
+		status, body := newBrowser(t, s, outlet).Do(ctx, http.MethodGet, outlet+"/user/methods", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		var list map[string]any
 		if err := json.Unmarshal(body, &list); err != nil || list["changeLook"] != want {
@@ -47,7 +47,7 @@ func TestLookFollowsThePerson(t *testing.T) {
 	if scheme, palette, present := lookOf(first.session(ctx)); present {
 		t.Fatalf("a person who chose nothing: the session read answers the look %s/%s, want none", scheme, palette)
 	}
-	status, body := first.do(ctx, http.MethodPost, consoleAPI+"/user/look", []byte(`{"scheme":"dark","palette":" workspace "}`))
+	status, body := first.Do(ctx, http.MethodPost, consoleAPI+"/user/look", []byte(`{"scheme":"dark","palette":" workspace "}`))
 	assertStatus(t, status, http.StatusOK, body)
 	var kept map[string]any
 	if err := json.Unmarshal(body, &kept); err != nil || kept["scheme"] != "dark" || kept["palette"] != "workspace" {
@@ -62,7 +62,7 @@ func TestLookFollowsThePerson(t *testing.T) {
 	}
 
 	// A look the rule refuses changes nothing.
-	status, body = second.do(ctx, http.MethodPost, consoleAPI+"/user/look", []byte(`{"scheme":"sepia"}`))
+	status, body = second.Do(ctx, http.MethodPost, consoleAPI+"/user/look", []byte(`{"scheme":"sepia"}`))
 	assertStatus(t, status, http.StatusBadRequest, body)
 
 	// The marshal views as the cadet: the look is the cadet's own to choose.
@@ -70,7 +70,7 @@ func TestLookFollowsThePerson(t *testing.T) {
 	marshal.signIn(ctx, "marshal")
 	status, body = marshal.impersonate(ctx, viewAs(t, "cadet", "walkthrough"))
 	assertStatus(t, status, http.StatusOK, body)
-	status, body = marshal.do(ctx, http.MethodPost, consoleAPI+"/user/look", []byte(`{"scheme":"light"}`))
+	status, body = marshal.Do(ctx, http.MethodPost, consoleAPI+"/user/look", []byte(`{"scheme":"light"}`))
 	assertStatus(t, status, http.StatusForbidden, body)
 	if scheme, palette, _ := lookOf(first.session(ctx)); scheme != "dark" || palette != "workspace" {
 		t.Errorf("the cadet's look after the refused changes = %s/%s, want dark/workspace", scheme, palette)
@@ -95,7 +95,7 @@ func TestLookFollowsThePerson(t *testing.T) {
 	portalSignIn := func() *browser {
 		t.Helper()
 		b := newBrowser(t, s, portalAPI)
-		if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET %s/user/session before the login: status %d: %s", portalAPI, status, body)
 		}
 		if status, location := b.loginPortal(ctx, clientUser, "ClientPortal"); status != http.StatusFound || location != portalPage {
@@ -115,7 +115,7 @@ func TestLookFollowsThePerson(t *testing.T) {
 func choosesDevice(ctx context.Context, t *testing.T, b *browser, outlet string) {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodPost, outlet+"/user/look", []byte(`{"scheme":"device"}`))
+	status, body := b.Do(ctx, http.MethodPost, outlet+"/user/look", []byte(`{"scheme":"device"}`))
 	assertStatus(t, status, http.StatusOK, body)
 	var kept map[string]any
 	if err := json.Unmarshal(body, &kept); err != nil || kept["scheme"] != "device" || kept["palette"] != nil {

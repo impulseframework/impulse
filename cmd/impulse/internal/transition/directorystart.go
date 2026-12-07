@@ -715,10 +715,9 @@ func distinct(lines []string) []string {
 // and application where the application does, and a test with nothing to say of a start
 // is left out of it. {auth} stands for the first auth's name.
 var passwordSuites = []struct{ file, fate, directory, application string }{
-	{file: integrationHarness, fate: "signs a person in by posting a username and a password, which no route takes now; sign in through a method of the auth under -tags skipAuth, as the reference's test/integration/portal_login_skipauth_test.go does (APP_<REGISTRATION>_USERNAME, then user/<registration>/login to the callback), and move the suites that sign in to files built under that tag"},
+	{file: integrationHarness, fate: "signs a person in by posting a username and a password, which no route takes now; sign in through a method of the auth with the library's simulated sign-in (sessiontest.Browser.SignInThroughDirectory), which runs under -tags skipAuth and skips the test, saying so, under the default build"},
 	{file: "test/authz/harness_test.go", fate: "signs each generated authorization case in with a password; sign in the same way the integration harness now does"},
 	{file: "test/integration/login_test.go", fate: "proves the password login and its refusals; remove it, and prove the sign-in through each method the auth registers"},
-	{file: "test/integration/second_factor_test.go", fate: "completes the sign-in code after a password for the tests that sign in; a sign-in through a directory the deployment does not administer is asked for the same code, so bring the helpers to that sign-in or remove the file"},
 	{
 		file: migrateTest, fate: "constructs the auth with the base's settings; give the construction each registration's settings, as the change's lines above say",
 		directory: "it also names the first administrator's address by {auth}.AdministratorVariable, which the auth no longer has, so it does not compile: take out the cases that invite or reinvite a first administrator, the refusals of -reinvite-administrator among them, since the command has no such flag now",
@@ -773,11 +772,11 @@ func (d *DirectoryStart) Meaning() string {
 }
 
 // MeaningIn is Meaning for the application the start was applied to: it says the tests
-// were written where they were, which the sign-in through the simulated directory among
-// the application's tests shows, and hands them on where they were not.
+// were written where they were, which the integration harness among the application's
+// tests shows, and hands them on where they were not.
 func (d *DirectoryStart) MeaningIn(a *app.App) string {
 	set, _ := d.suiteSet()
-	if _, err := os.Stat(a.Abs(simulatedSignIn)); err != nil {
+	if !exists(a, integrationHarness) {
 		set = ""
 	}
 

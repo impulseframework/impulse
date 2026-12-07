@@ -190,7 +190,7 @@ func TestTenancy_Apply_writesTheTests(t *testing.T) {
 					t.Errorf("%s declares %s %d times", integrationSuite, name, times)
 				}
 			}
-			for _, rel := range []string{"test/integration/login_test.go", "test/integration/second_factor_test.go", "test/integration/main_test.go"} {
+			for _, rel := range []string{"test/integration/login_test.go", "test/integration/main_test.go"} {
 				if !exists(a, rel) {
 					t.Errorf("%s was taken out", rel)
 				}

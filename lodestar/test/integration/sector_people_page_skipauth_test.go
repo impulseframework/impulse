@@ -24,7 +24,7 @@ func TestSectorPeople_readAsItsPageReadsThem(t *testing.T) {
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
 
-	status, body := marshal.do(ctx, http.MethodGet, sectorPath(anvil, sectorPeoplePath+"?limit=200&capabilities=Execute"), nil)
+	status, body := marshal.Do(ctx, http.MethodGet, sectorPath(anvil, sectorPeoplePath+"?limit=200&capabilities=Execute"), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var armorer map[string]any
 	for _, row := range decodeRows(t, body) {

@@ -37,23 +37,21 @@ func TestLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBrowser(t, s)
+			b := s.console.NewBrowser(t)
 
 			// The first request primes the XSRF cookie the session middleware issues.
-			if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
-				t.Fatalf("GET /api/user/session before login: status %d: %s", status, body)
-			}
+			b.Prime(ctx)
 
 			if tt.wantRefused == "" {
 				// The directory admits the person, and the session opens once the
 				// second factor the auth's sign-in setting requires is entered: the
 				// sign-in code the auth mailed.
-				b.signIn(ctx, tt.user, tt.roles...)
-			} else if status, location := b.directoryRoundTrip(ctx, tt.user, tt.roles); status != http.StatusFound || location != "/login?code="+string(tt.wantRefused) {
+				b.SignInThroughDirectory(ctx, "[[.Method]]", tt.user, landing, tt.roles...)
+			} else if status, location := b.DirectoryRoundTrip(ctx, "[[.Method]]", tt.user, landing, tt.roles...); status != http.StatusFound || location != "/login?code="+string(tt.wantRefused) {
 				t.Fatalf("the sign-in through the directory: status %d to %q, want %d to the login page naming %s", status, location, http.StatusFound, tt.wantRefused)
 			}
 
-			sess := b.session(ctx)
+			sess := b.Session(ctx)
 			if sess.Authenticated != (tt.wantRefused == "") {
 				t.Errorf("authenticated = %v, want %v", sess.Authenticated, tt.wantRefused == "")
 			}

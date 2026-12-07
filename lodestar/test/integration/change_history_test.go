@@ -412,11 +412,11 @@ func TestChangeHistory_impersonated(t *testing.T) {
 	greer.signIn(ctx, "governor")
 	status, body := greer.impersonate(ctx, `{"kind":"role","principal":"Dispatcher","reason":"history"}`)
 	assertStatus(t, status, http.StatusOK, body)
-	status, body = greer.do(ctx, http.MethodPatch, "/console/api/resources",
+	status, body = greer.Do(ctx, http.MethodPatch, "/console/api/resources",
 		fmt.Appendf(nil, `[{"op":"patch","path":%q,"value":{"deadline":%q}}]`, opPath(anvil, "missions/"+missionConvoyID), deadline(27)))
 	assertStatus(t, status, http.StatusOK, body)
 
-	status, body = greer.do(ctx, http.MethodGet, missionHistory(missionConvoyID, ""), nil)
+	status, body = greer.Do(ctx, http.MethodGet, missionHistory(missionConvoyID, ""), nil)
 	assertStatus(t, status, http.StatusOK, body)
 	var page changeHistoryPage
 	if err := json.Unmarshal(body, &page); err != nil {

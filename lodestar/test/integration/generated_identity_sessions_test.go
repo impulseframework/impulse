@@ -93,7 +93,7 @@ func listedSessions(ctx context.Context, t *testing.T, b *browser, filter string
 	if filter != "" {
 		method, sent = http.MethodPost, []byte(postedFilter(t, filter))
 	}
-	status, body := b.do(ctx, method, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", sent)
+	status, body := b.Do(ctx, method, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)
@@ -212,15 +212,15 @@ func TestGeneratedIdentitySessionsSayWhichAreLive(t *testing.T) {
 
 	// The row offers headquarters the method that ends the session, and the session's
 	// row says it ended once it has.
-	status, body := hq.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"/"+signedInID+"?capabilities=Execute", nil)
+	status, body := hq.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"/"+signedInID+"?capabilities=Execute", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	caps, _ := decodeRow(t, body)["zzCapabilities"].(map[string]any)
 	if offered, _ := caps["Execute"].([]any); !slices.Contains(offered, any("EndCrewSession")) {
 		t.Errorf("the pilot's live session offers headquarters %v, want EndCrewSession among them", offered)
 	}
-	status, body = hq.do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+signedInID+`"}`))
+	status, body = hq.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+signedInID+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"/"+signedInID, nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"/"+signedInID, nil)
 	assertStatus(t, status, http.StatusOK, body)
 	if row := decodeRow(t, body); cell[bool](t, row, "expired") != true || cell[bool](t, row, "live") != false {
 		t.Errorf("the pilot's session after end-crew-session = %v, want ended and not live", row)
@@ -230,8 +230,8 @@ func TestGeneratedIdentitySessionsSayWhichAreLive(t *testing.T) {
 	// her as the table's does.
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, "cadet")
-	table, _ := cadet.do(ctx, http.MethodGet, consoleAPI+"/crew-sessions?limit=200", nil)
-	status, body = cadet.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", nil)
+	table, _ := cadet.Do(ctx, http.MethodGet, consoleAPI+"/crew-sessions?limit=200", nil)
+	status, body = cadet.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", nil)
 	if status != http.StatusForbidden || table != http.StatusForbidden {
 		t.Errorf("the cadet's list of the sessions: status %d, and of the table's %d, want both 403: %s", status, table, body)
 	}
@@ -280,7 +280,7 @@ func TestGeneratedIdentityListedSessionsSayWhoManages(t *testing.T) {
 	if offered := offeredOn(ctx, t, hq, crewListedSessionsPath+"/"+bosuns); slices.Contains(offered, any("EndCrewSession")) {
 		t.Errorf("bosun's session offers headquarters %v, want no EndCrewSession while Bastion manages the account", offered)
 	}
-	if status, body := hq.do(ctx, http.MethodPost, crewMethod("end-crew-session"), []byte(`{"sessionId":"`+bosuns+`"}`)); status != http.StatusForbidden {
+	if status, body := hq.Do(ctx, http.MethodPost, crewMethod("end-crew-session"), []byte(`{"sessionId":"`+bosuns+`"}`)); status != http.StatusForbidden {
 		t.Errorf("the whole application's end of bosun's session: status %d, want 403: %s", status, body)
 	}
 	if ended(bosuns) {
@@ -292,7 +292,7 @@ func TestGeneratedIdentityListedSessionsSayWhoManages(t *testing.T) {
 		if offered := offeredOn(ctx, t, hq, crewListedSessionsPath+"/"+id); !slices.Contains(offered, any("EndCrewSession")) {
 			t.Errorf("%s session offers headquarters %v, want EndCrewSession among them", name, offered)
 		}
-		status, body := hq.do(ctx, http.MethodPost, crewMethod("end-crew-session"), []byte(`{"sessionId":"`+id+`"}`))
+		status, body := hq.Do(ctx, http.MethodPost, crewMethod("end-crew-session"), []byte(`{"sessionId":"`+id+`"}`))
 		assertStatus(t, status, http.StatusNoContent, body)
 		if !ended(id) {
 			t.Errorf("%s session is not ended after end-crew-session", name)
@@ -308,7 +308,7 @@ func TestGeneratedIdentityListedSessionsSayWhoManages(t *testing.T) {
 		if filter != "" {
 			method, sent = http.MethodPost, []byte(postedFilter(t, filter))
 		}
-		status, body := hq.do(ctx, method, consoleAPI+"/"+crewListedSessionsPath+"?limit=200&sort=managingTenant:asc", sent)
+		status, body := hq.Do(ctx, method, consoleAPI+"/"+crewListedSessionsPath+"?limit=200&sort=managingTenant:asc", sent)
 		assertStatus(t, status, http.StatusOK, body)
 
 		return decodeRows(t, body)
@@ -505,9 +505,9 @@ func TestGeneratedIdentityEndSessionAsksFirst(t *testing.T) {
 	}
 
 	// The caller ends their own session: the next request on it is refused as signed out.
-	status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+own+`"}`))
+	status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/end-crew-session", []byte(`{"sessionId":"`+own+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
-	status, body = hq.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", nil)
+	status, body = hq.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedSessionsPath+"?limit=200", nil)
 	assertStatus(t, status, http.StatusUnauthorized, body)
 }
 
@@ -597,8 +597,8 @@ func TestGeneratedIdentityAccountsCountTrustedDevices(t *testing.T) {
 		cadet.signIn(ctx, "cadet")
 		// Her row, then where she is signed in as her own account page reads it, one
 		// after the other.
-		status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/"+crewListedAccountsPath+"?limit=200", []byte(postedFilter(t, "username:eq:cadet")))
-		ownStatus, ownBody := cadet.do(ctx, http.MethodGet, consoleAPI+"/user/sessions", nil)
+		status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/"+crewListedAccountsPath+"?limit=200", []byte(postedFilter(t, "username:eq:cadet")))
+		ownStatus, ownBody := cadet.Do(ctx, http.MethodGet, consoleAPI+"/user/sessions", nil)
 		assertStatus(t, status, http.StatusOK, body)
 		assertStatus(t, ownStatus, http.StatusOK, ownBody)
 		rows := decodeRows(t, body)

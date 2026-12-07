@@ -25,7 +25,7 @@ func listedMailLinks(ctx context.Context, t *testing.T, b *browser, path, filter
 	if filter != "" {
 		method, sent = http.MethodPost, []byte(postedFilter(t, filter))
 	}
-	status, body := b.do(ctx, method, path+"?limit=200", sent)
+	status, body := b.Do(ctx, method, path+"?limit=200", sent)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return decodeRows(t, body)

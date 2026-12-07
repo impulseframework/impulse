@@ -66,11 +66,11 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 		t.Errorf("the sign-up registration admits %q, want anyone with a Google account: how wide its registration is", admits)
 	}
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the sign-up: status %d: %s", status, body)
 	}
 	accounts := tableRows(ctx, t, s, "CrewSessionUsers")
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": "rover@example.com"})); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": "rover@example.com"})); status != http.StatusNotFound {
 		t.Errorf("POST sign-up while the password method is invite only: status %d, want 404: %s", status, body)
 	}
 	if after := tableRows(ctx, t, s, "CrewSessionUsers"); after != accounts {
@@ -91,14 +91,14 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 	}
 
 	// A cadet holds no grant: no list, no warning, and both methods are refused.
-	if status, body := cadet.do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-methods", nil); status != http.StatusForbidden {
+	if status, body := cadet.Do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-methods", nil); status != http.StatusForbidden {
 		t.Errorf("GET crew-sign-in-methods as the cadet: status %d, want 403: %s", status, body)
 	}
 	if status, body := askCrewWarning(ctx, cadet, openSignUpRoute, `{"name":"password"}`); status != http.StatusForbidden {
 		t.Errorf("the warning as the cadet: status %d, want 403: %s", status, body)
 	}
 	for _, route := range []string{openSignUpRoute, makeInviteOnlyRoute} {
-		if status, body := cadet.do(ctx, http.MethodPost, route, []byte(`{"name":"password"}`)); status != http.StatusForbidden {
+		if status, body := cadet.Do(ctx, http.MethodPost, route, []byte(`{"name":"password"}`)); status != http.StatusForbidden {
 			t.Errorf("POST %s as the cadet: status %d, want 403: %s", route, status, body)
 		}
 	}
@@ -121,18 +121,18 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 
 	// A stranger signs up from the mailed link, holds nothing, and charts a sector.
 	const email, username = "rover@example.com", "rover"
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
 		t.Fatalf("POST sign-up once the method is open: status %d: %s", status, body)
 	}
 	_, token := lastMailTo(t, s, email, "signUp")
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/complete", jsonBody(t, map[string]string{"token": token, "username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/complete", jsonBody(t, map[string]string{"token": token, "username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("POST sign-up/complete: status %d: %s", status, body)
 	}
-	stranger.secondFactor(ctx, username)
+	stranger.SecondFactor(ctx, username, false)
 	if got := stranger.domains(ctx); len(got) != 0 {
 		t.Fatalf("user-domains after the sign-up = %v, want none: a person who signs up holds no role", got)
 	}
-	status, body = stranger.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
+	status, body = stranger.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
 	if status != http.StatusOK {
 		t.Fatalf("POST %s as the person who signed up: status %d: %s", createSectorRoute, status, body)
 	}
@@ -140,10 +140,10 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 
 	// A second stranger asks for a link while the method is open, and holds it.
 	late := newBrowser(t, s, consoleAPI)
-	if status, body := late.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := late.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session: status %d: %s", status, body)
 	}
-	if status, body := late.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": "drift@example.com"})); status != http.StatusOK {
+	if status, body := late.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": "drift@example.com"})); status != http.StatusOK {
 		t.Fatalf("POST sign-up for the second stranger: status %d: %s", status, body)
 	}
 	_, lateToken := lastMailTo(t, s, "drift@example.com", "signUp")
@@ -158,7 +158,7 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 		t.Errorf("changes to the crew's sign-in methods = %+v, want two: opened, then made invite only", sources)
 	}
 	accounts = tableRows(ctx, t, s, "CrewSessionUsers")
-	if status, body := late.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/complete", jsonBody(t, map[string]string{"token": lateToken, "username": "drift", "password": signUpPassword})); status != http.StatusNotFound {
+	if status, body := late.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/complete", jsonBody(t, map[string]string{"token": lateToken, "username": "drift", "password": signUpPassword})); status != http.StatusNotFound {
 		t.Errorf("completing a sign-up mailed while the method was open, after it was closed: status %d, want 404: %s", status, body)
 	}
 	if after := tableRows(ctx, t, s, "CrewSessionUsers"); after != accounts {
@@ -168,10 +168,10 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 		t.Errorf("the sectors of the person who signed up, once the method is invite only = %v, want %v: they keep what they have", got, want)
 	}
 	again := newBrowser(t, s, consoleAPI)
-	if status, body := again.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := again.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session: status %d: %s", status, body)
 	}
-	if status, body := again.login(ctx, username, signUpPassword); status != http.StatusOK {
+	if status, body := again.PasswordLogin(ctx, username, signUpPassword); status != http.StatusOK {
 		t.Errorf("the person who signed up, signing in once the method is invite only: status %d, want 200: %s", status, body)
 	}
 }
@@ -181,7 +181,7 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 func crewSignInMethods(ctx context.Context, t *testing.T, b *browser) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-methods", nil)
+	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/crew-sign-in-methods", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	methods := map[string]map[string]any{}
 	for _, row := range decodeRows(t, body) {
@@ -211,7 +211,7 @@ func askCrewWarning(ctx context.Context, b *browser, route, body string) (status
 func openCrewSignUp(ctx context.Context, t *testing.T, b *browser, method string) {
 	t.Helper()
 
-	if status, body := b.do(ctx, http.MethodPost, openSignUpRoute, jsonBody(t, map[string]string{"name": method})); status != http.StatusNoContent {
+	if status, body := b.Do(ctx, http.MethodPost, openSignUpRoute, jsonBody(t, map[string]string{"name": method})); status != http.StatusNoContent {
 		t.Fatalf("POST %s for %s: status %d: %s", openSignUpRoute, method, status, body)
 	}
 }
@@ -220,7 +220,7 @@ func openCrewSignUp(ctx context.Context, t *testing.T, b *browser, method string
 func makeCrewInviteOnly(ctx context.Context, t *testing.T, b *browser, method string) {
 	t.Helper()
 
-	if status, body := b.do(ctx, http.MethodPost, makeInviteOnlyRoute, jsonBody(t, map[string]string{"name": method})); status != http.StatusNoContent {
+	if status, body := b.Do(ctx, http.MethodPost, makeInviteOnlyRoute, jsonBody(t, map[string]string{"name": method})); status != http.StatusNoContent {
 		t.Fatalf("POST %s for %s: status %d: %s", makeInviteOnlyRoute, method, status, body)
 	}
 }

@@ -1150,5 +1150,5 @@ func (au Auth) skipAuthTests() string {
 		return ""
 	}
 
-	return " Prove the directory methods under `-tags skipAuth`, as the reference's `test/integration/portal_login_skipauth_test.go` does: a sign-in helper that sets the registration's simulated username under a mutex and follows the login route to the callback, with a `!skipAuth` twin that skips with the reason, so `go test ./...` without the tag skips them visibly and CI runs with it."
+	return " Prove the directory methods under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`, which names the registration and the person, and follows the login route to the callback), as the reference's `test/integration/outlets_test.go` does; under the default build it skips the test and says why, so `go test ./...` without the tag skips them visibly and CI runs with it."
 }

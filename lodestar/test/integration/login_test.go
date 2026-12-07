@@ -48,16 +48,16 @@ func TestLogin(t *testing.T) {
 			b := newBrowser(t, s, consoleAPI)
 
 			// The first request primes the XSRF cookie the login route requires.
-			if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+			if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 				t.Fatalf("GET /console/api/user/session before login: status %d: %s", status, body)
 			}
 
-			status, body := b.login(ctx, tt.user, tt.password)
+			status, body := b.PasswordLogin(ctx, tt.user, tt.password)
 			if status != tt.wantLogin {
 				t.Fatalf("login status = %d, want %d: %s", status, tt.wantLogin, body)
 			}
 			if tt.wantLogin != http.StatusOK {
-				if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusUnauthorized {
+				if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil); status != http.StatusUnauthorized {
 					t.Errorf("GET /console/api/user-domains without a session: status %d, want 401: %s", status, body)
 				}
 
@@ -65,9 +65,9 @@ func TestLogin(t *testing.T) {
 			}
 			// The password admitted the persona; the session opens once the sign-in
 			// code every session waits for is entered.
-			b.secondFactor(ctx, tt.user)
+			b.SecondFactor(ctx, tt.user, false)
 
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/user-domains", nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET /console/api/user-domains: status %d: %s", status, body)
 			}
@@ -79,7 +79,7 @@ func TestLogin(t *testing.T) {
 				t.Errorf("user-domains = %v, want %v", domains, tt.wantDomains)
 			}
 
-			status, body = b.do(ctx, http.MethodGet, consoleAPI+"/permission-digest?domain="+anvil, nil)
+			status, body = b.Do(ctx, http.MethodGet, consoleAPI+"/permission-digest?domain="+anvil, nil)
 			if status != http.StatusOK {
 				t.Fatalf("GET anvil digest: status %d: %s", status, body)
 			}
@@ -89,7 +89,7 @@ func TestLogin(t *testing.T) {
 			}
 
 			// The sector record is global: only a global grant lists it.
-			if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/sectors", nil); status != tt.wantSectors {
+			if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/sectors", nil); status != tt.wantSectors {
 				t.Errorf("GET /console/api/sectors as %s: status %d, want %d: %s", tt.user, status, tt.wantSectors, body)
 			}
 
@@ -99,16 +99,16 @@ func TestLogin(t *testing.T) {
 			if wantWings == 0 {
 				wantWings = http.StatusOK
 			}
-			if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/sectors/"+anvil+"/wings", nil); status != wantWings {
+			if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/sectors/"+anvil+"/wings", nil); status != wantWings {
 				t.Errorf("GET anvil wings as %s: status %d, want %d: %s", tt.user, status, wantWings, body)
 			}
 
 			// A sector the login holds nothing in is concealed: a sector-scoped request
 			// answers not found, the same as a sector that does not exist.
-			if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/sectors/"+bastion+"/wings", nil); status != tt.wantBastion {
+			if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/sectors/"+bastion+"/wings", nil); status != tt.wantBastion {
 				t.Errorf("GET bastion wings as %s: status %d, want %d: %s", tt.user, status, tt.wantBastion, body)
 			}
-			if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/sectors/nowhere/wings", nil); status != http.StatusNotFound {
+			if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/sectors/nowhere/wings", nil); status != http.StatusNotFound {
 				t.Errorf("GET wings of an unknown sector: status %d, want 404: %s", status, body)
 			}
 		})

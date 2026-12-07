@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"strings"
 	"testing"
 
@@ -32,28 +31,13 @@ func SignedIn(user string, account impulse.UUID, next http.Handler) http.Handler
 	})
 }
 
-// Browser is one browser's view of the served application: a cookie jar and the XSRF
-// token the session middleware issued into it, under the cookie the auth it signs in to
-// names.
+// Browser is one browser's view of an outlet of the served application: a cookie jar,
+// and the XSRF token the session middleware issued into it under the cookie the outlet's
+// auth names. An outlet makes it (Outlet.NewBrowser).
 type Browser struct {
-	t          *testing.T
-	base       string
-	xsrfCookie string
-	client     *http.Client
-}
-
-// NewBrowser returns a browser of the application served at baseURL, with an empty
-// cookie jar, that echoes the token of the XSRF cookie named xsrfCookie: the cookie of the
-// auth the browser signs in to.
-func NewBrowser(t *testing.T, baseURL, xsrfCookie string) *Browser {
-	t.Helper()
-
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return &Browser{t: t, base: baseURL, xsrfCookie: xsrfCookie, client: &http.Client{Jar: jar}}
+	t      *testing.T
+	outlet *Outlet
+	client *http.Client
 }
 
 // Client answers the HTTP client the browser sends with, whose jar holds its cookies:
@@ -75,7 +59,7 @@ func (b *Browser) Do(ctx context.Context, method, path string, body []byte) (sta
 func (b *Browser) DoWith(ctx context.Context, method, path string, body []byte, headers map[string]string) (status int, respBody []byte) {
 	b.t.Helper()
 
-	req, err := http.NewRequestWithContext(ctx, method, b.base+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, b.outlet.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -109,7 +93,7 @@ func (b *Browser) Redirect(ctx context.Context, target string) (status int, loca
 	b.t.Helper()
 
 	if !strings.HasPrefix(target, "http") {
-		target = b.base + target
+		target = b.outlet.BaseURL + target
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
@@ -133,12 +117,12 @@ func (b *Browser) Redirect(ctx context.Context, target string) (status int, loca
 // XSRFToken returns the XSRF cookie the session middleware issued, or empty before the
 // first response.
 func (b *Browser) XSRFToken() string {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, b.base+"/", http.NoBody)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, b.outlet.BaseURL+"/", http.NoBody)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	for _, cookie := range b.client.Jar.Cookies(req.URL) {
-		if cookie.Name == b.xsrfCookie {
+		if cookie.Name == b.outlet.XSRFCookie {
 			return cookie.Value
 		}
 	}

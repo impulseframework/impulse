@@ -35,10 +35,8 @@ import (
 
 // The tests of the integration suite the proof is written among or stands on.
 const (
-	tenantPeopleTest  = integrationSuite + "/tenant_people_test.go"
-	grantsSuite       = integrationSuite + "/grants_test.go"
-	secondFactorSuite = integrationSuite + "/second_factor_test.go"
-	directorySignIn   = integrationSuite + "/sign_in_test.go"
+	tenantPeopleTest = integrationSuite + "/tenant_people_test.go"
+	grantsSuite      = integrationSuite + "/grants_test.go"
 )
 
 // conditionalGrant is a grant the role a tenant's administrator holds carries under a
@@ -167,31 +165,17 @@ func (tn Tenancy) proofSuites(auth string, password bool) (set, why string) {
 }
 
 // standing renders the tests of a set that the proof stands on, each by its path, as the
-// command writes them for the auth: the harness that serves the stack, the test whose
-// helper waits for the engine, and the helpers that sign a person in.
+// command writes them for the auth: the harness that serves the stack, and the test whose
+// helper waits for the engine. A person signs in through the session library's own steps
+// (sessiontest.Browser).
 func (tn Tenancy) standing(a *app.App, set, auth string) (map[string][]byte, error) {
-	module := modulePath(a)
 	data := &suiteData{Record: tn.Record(), OneTenant: tn.OneTenantPerPerson, Directories: !tn.NoDirectories, North: devTenantNorth}
-	files, err := renderSuites(set, data, module, auth)
+	files, err := renderSuites(set, data, modulePath(a), auth)
 	if err != nil {
 		return nil, err
 	}
-	stands := map[string][]byte{integrationHarness: files[integrationHarness], grantsSuite: files[grantsSuite]}
-	if set == passwordTenantsSuites {
-		// The base's second factor signs a person in with the password the harness gives.
-		secondFactor, err := baseRendering(secondFactorSuite, module, auth)
-		if err != nil {
-			return nil, err
-		}
-		stands[secondFactorSuite] = secondFactor
 
-		return stands, nil
-	}
-	for _, rel := range []string{secondFactorSuite, simulatedSignIn, directorySignIn} {
-		stands[rel] = files[rel]
-	}
-
-	return stands, nil
+	return map[string][]byte{integrationHarness: files[integrationHarness], grantsSuite: files[grantsSuite]}, nil
 }
 
 // proofStands reports, in words, the first test the proof stands on that is not in the

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // This suite drives the ways a person comes to hold an account and a seat without an
@@ -62,6 +64,10 @@ func lastMailTo(t *testing.T, s *served, to, param string) (message mail.Message
 	return mail.Message{}, ""
 }
 
+// codeSubject finds the code in a code message's subject ("Your Lodestar sign-in code is
+// 483 920"): the code a first password is chosen with is mailed the same way.
+var codeSubject = regexp.MustCompile(`\b(\d{3}) (\d{3})\b`)
+
 // lastCodeTo answers the address the last sign-in code the auths mailed went to.
 func lastCodeTo(t *testing.T, s *served) string {
 	t.Helper()
@@ -106,7 +112,7 @@ func TestInvitation_globalSignUpWithPassword(t *testing.T) {
 
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("invite-crew-user"), inviteBody(t, email, "ClientBrowser")); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("invite-crew-user"), inviteBody(t, email, "ClientBrowser")); status != http.StatusOK {
 		t.Fatalf("the governor's invitation: status %d: %s", status, body)
 	}
 	standing := standingInvitations(ctx, t, governor)
@@ -121,10 +127,10 @@ func TestInvitation_globalSignUpWithPassword(t *testing.T) {
 	// The stranger opens the link on a browser of their own: the page posts the token,
 	// learns the address and that a password login may be created, and creates one.
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the invitation: status %d: %s", status, body)
 	}
-	status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token}))
+	status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token}))
 	if status != http.StatusOK {
 		t.Fatalf("POST invitation: status %d: %s", status, body)
 	}
@@ -135,8 +141,8 @@ func TestInvitation_globalSignUpWithPassword(t *testing.T) {
 	if err := json.Unmarshal(body, &opened); err != nil || opened.Email != email || !opened.SignUp {
 		t.Fatalf("the opened invitation = %s (%v), want the address %s with sign-up offered", body, err, email)
 	}
-	status, body = stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword}))
-	if status != http.StatusOK || !heldForFactor(t, body) {
+	status, body = stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword}))
+	if status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("POST invitation/sign-up: status %d, want 200 held for the code: %s", status, body)
 	}
 	// Whoever holds the link may have been forwarded it, so the link and a password
@@ -152,10 +158,10 @@ func TestInvitation_globalSignUpWithPassword(t *testing.T) {
 	}
 	// The code goes to the invited address and nowhere else, with nobody typing an
 	// address for it. Entered, it creates the login, signs it in and accepts.
-	if waits := stranger.pending(ctx); waits.EmailCode == nil || waits.EmailCode.EnrollEmail || waits.EmailCode.CodeEmail != "e•••@example.com" {
+	if waits := stranger.Pending(ctx); waits.EmailCode == nil || waits.EmailCode.EnrollEmail || waits.EmailCode.CodeEmail != "e•••@example.com" {
 		t.Fatalf("the sign-up waits for %+v, want the code to the invited address, masked, and no address asked for", waits)
 	}
-	stranger.secondFactor(ctx, username)
+	stranger.SecondFactor(ctx, username, false)
 	if to := lastCodeTo(t, s); to != email {
 		t.Errorf("the code of the sign-up went to %q, want the invited address %s", to, email)
 	}
@@ -180,7 +186,7 @@ func TestInvitation_globalSignUpWithPassword(t *testing.T) {
 	// The last role: the governor takes the one role away, and the account stays,
 	// holding nothing, with the session it is signed in with.
 	take := jsonBody(t, map[string]any{"userId": row["id"], "role": "ClientBrowser"})
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("remove-crew-role"), take); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("remove-crew-role"), take); status != http.StatusNoContent {
 		t.Fatalf("the governor takes the ensign's role away: status %d: %s", status, body)
 	}
 	if row := crewAccount(ctx, t, governor, username); row == nil || row["email"] != email {
@@ -196,17 +202,17 @@ func TestInvitation_globalSignUpWithPassword(t *testing.T) {
 	// Invited again at the address the account holds: the invitation is sent as any is,
 	// and the account that holds the address accepts it, signed in. No second account is
 	// made for the address.
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("invite-crew-user"), inviteBody(t, email, "ClientBrowser")); status != http.StatusOK {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("invite-crew-user"), inviteBody(t, email, "ClientBrowser")); status != http.StatusOK {
 		t.Fatalf("the governor invites the ensign's address again: status %d: %s", status, body)
 	}
 	_, again := lastMailTo(t, s, email, "invitation")
 	if again == token {
 		t.Fatal("the second invitation mailed the first one's link")
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": again})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": again})); status != http.StatusOK {
 		t.Fatalf("the ensign opens the second invitation: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil); status != http.StatusOK {
 		t.Fatalf("the ensign accepts the second invitation: status %d: %s", status, body)
 	}
 	if held := crewRolesHeld(ctx, t, governor, username); !equalStrings(held, []string{"ClientBrowser"}) {
@@ -241,40 +247,40 @@ func TestInvitation_sectorAcceptedBySignedInPersona(t *testing.T) {
 
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
-	if status, body := marshal.do(ctx, http.MethodPost, invite, inviteBody(t, email, string(marshalRole))); status != http.StatusForbidden {
+	if status, body := marshal.Do(ctx, http.MethodPost, invite, inviteBody(t, email, string(marshalRole))); status != http.StatusForbidden {
 		t.Fatalf("the marshal invites a marshal: status %d, want 403: %s", status, body)
 	}
-	if status, body := marshal.do(ctx, http.MethodPost, sectorPath(bastion, "invite-crew-sector-user"), inviteBody(t, email, string(harbormasterRole))); status != http.StatusNotFound {
+	if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(bastion, "invite-crew-sector-user"), inviteBody(t, email, string(harbormasterRole))); status != http.StatusNotFound {
 		t.Fatalf("the marshal invites into Bastion: status %d, want 404: %s", status, body)
 	}
-	if status, body := marshal.do(ctx, http.MethodPost, invite, inviteBody(t, email, string(harbormasterRole))); status != http.StatusOK {
+	if status, body := marshal.Do(ctx, http.MethodPost, invite, inviteBody(t, email, string(harbormasterRole))); status != http.StatusOK {
 		t.Fatalf("the marshal's invitation: status %d: %s", status, body)
 	}
 	_, token := lastMailTo(t, s, email, "invitation")
 
 	// A second invitation, withdrawn before anyone follows it.
-	status, body := marshal.do(ctx, http.MethodPost, invite, inviteBody(t, "later@example.com", string(harbormasterRole)))
+	status, body := marshal.Do(ctx, http.MethodPost, invite, inviteBody(t, "later@example.com", string(harbormasterRole)))
 	var later invited
 	if err := json.Unmarshal(body, &later); status != http.StatusOK || err != nil || later.ID == "" {
 		t.Fatalf("the marshal's second invitation: status %d: %s (%v)", status, body, err)
 	}
 	_, withdrawnToken := lastMailTo(t, s, "later@example.com", "invitation")
-	if status, body := marshal.do(ctx, http.MethodPost, sectorPath(anvil, "withdraw-crew-sector-invitation"), jsonBody(t, map[string]string{"invitationId": later.ID})); status != http.StatusNoContent {
+	if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "withdraw-crew-sector-invitation"), jsonBody(t, map[string]string{"invitationId": later.ID})); status != http.StatusNoContent {
 		t.Fatalf("the marshal withdraws: status %d: %s", status, body)
 	}
 
 	cadet := newBrowser(t, s, consoleAPI)
 	cadet.signIn(ctx, string(policyCadet))
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": withdrawnToken})); status == http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": withdrawnToken})); status == http.StatusOK {
 		t.Fatalf("the withdrawn invitation opens: status %d: %s", status, body)
 	}
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("the cadet opens the invitation: status %d: %s", status, body)
 	}
 	// The cadet holds the address she gave for her sign-in code, not the invited one: an
 	// invitation is accepted only by the account that holds its address, so the acceptance
 	// is refused with the sentence the login page shows, and nothing is consumed.
-	status, body = cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil)
+	status, body = cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil)
 	if status != http.StatusForbidden {
 		t.Fatalf("the cadet accepts an invitation to another address: status %d, want 403: %s", status, body)
 	}
@@ -295,15 +301,15 @@ func TestInvitation_sectorAcceptedBySignedInPersona(t *testing.T) {
 	// stays hers verified; an invitation's address lands on a person who holds none (the
 	// ensign's sign-up), never over one held. The stranger's invitation stands for the
 	// account that holds that address.
-	own := factorAddress(string(policyCadet))
-	if status, body := marshal.do(ctx, http.MethodPost, invite, inviteBody(t, own, string(harbormasterRole))); status != http.StatusOK {
+	own := string(policyCadet) + "@mail.example"
+	if status, body := marshal.Do(ctx, http.MethodPost, invite, inviteBody(t, own, string(harbormasterRole))); status != http.StatusOK {
 		t.Fatalf("the marshal invites the cadet's own address: status %d: %s", status, body)
 	}
 	_, ownToken := lastMailTo(t, s, own, "invitation")
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": ownToken})); status != http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": ownToken})); status != http.StatusOK {
 		t.Fatalf("the cadet opens the invitation to her own address: status %d: %s", status, body)
 	}
-	if status, body := cadet.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil); status != http.StatusOK {
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/accept", nil); status != http.StatusOK {
 		t.Fatalf("the cadet accepts: status %d: %s", status, body)
 	}
 	sess := cadet.session(ctx)
@@ -337,7 +343,7 @@ func TestInvitation_accountWithNoAddressAcceptsByTheMailedCode(t *testing.T) {
 
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
-	if status, body := marshal.do(ctx, http.MethodPost, sectorPath(anvil, "invite-crew-sector-user"), inviteBody(t, email, string(harbormasterRole))); status != http.StatusOK {
+	if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "invite-crew-sector-user"), inviteBody(t, email, string(harbormasterRole))); status != http.StatusOK {
 		t.Fatalf("the marshal's invitation: status %d: %s", status, body)
 	}
 	_, token := lastMailTo(t, s, email, "invitation")
@@ -349,14 +355,14 @@ func TestInvitation_accountWithNoAddressAcceptsByTheMailedCode(t *testing.T) {
 	// The pilot follows the link on a browser of her own and signs in with her
 	// password. The sign-in is held for a code, and nothing is accepted yet.
 	b := newBrowser(t, s, consoleAPI)
-	if status, body := b.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the invitation: status %d: %s", status, body)
 	}
-	if status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("the pilot opens the invitation: status %d: %s", status, body)
 	}
-	status, body := b.login(ctx, pilot, personaPassword)
-	if status != http.StatusOK || !heldForFactor(t, body) {
+	status, body := b.PasswordLogin(ctx, pilot, personaPassword)
+	if status != http.StatusOK || !sessiontest.HeldForFactor(t, body) {
 		t.Fatalf("the pilot's password sign-in at the invitation: status %d, want 200 held for the code: %s", status, body)
 	}
 	if sess := b.session(ctx); sess["authenticated"] != false {
@@ -370,10 +376,10 @@ func TestInvitation_accountWithNoAddressAcceptsByTheMailedCode(t *testing.T) {
 	}
 
 	// The code goes to the invited address: she holds none, and is asked for none.
-	if waits := b.pending(ctx); waits.EmailCode == nil || waits.EmailCode.EnrollEmail || waits.EmailCode.CodeEmail != "r•••@example.com" {
+	if waits := b.Pending(ctx); waits.EmailCode == nil || waits.EmailCode.EnrollEmail || waits.EmailCode.CodeEmail != "r•••@example.com" {
 		t.Fatalf("the pilot's sign-in waits for %+v, want the code to the invited address, masked, and no address asked for", waits)
 	}
-	b.secondFactor(ctx, pilot)
+	b.SecondFactor(ctx, pilot, false)
 	if to := lastCodeTo(t, s); to != email {
 		t.Errorf("the code that accepts went to %q, want the invited address %s", to, email)
 	}
@@ -406,17 +412,17 @@ func TestEmailAddress_addedAndVerified(t *testing.T) {
 
 	pilot := newBrowser(t, s, consoleAPI)
 	pilot.signIn(ctx, "pilot")
-	if sess := pilot.session(ctx); sess["email"] != factorAddress("pilot") || sess["emailVerified"] != true {
+	if sess := pilot.session(ctx); sess["email"] != "pilot@mail.example" || sess["emailVerified"] != true {
 		t.Fatalf("the pilot's session before the add = %v, want the address she gave for her sign-in code, verified", sess)
 	}
-	if status, body := pilot.do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
+	if status, body := pilot.Do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
 		t.Fatalf("POST email: status %d: %s", status, body)
 	}
-	if sess := pilot.session(ctx); sess["email"] != factorAddress("pilot") {
+	if sess := pilot.session(ctx); sess["email"] != "pilot@mail.example" {
 		t.Fatalf("the pilot's session after the add = %v, want the old address until the link is followed", sess)
 	}
 	_, token := lastMailTo(t, s, email, "verify")
-	if status, body := pilot.do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
+	if status, body := pilot.Do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", jsonBody(t, map[string]string{"token": token})); status != http.StatusOK {
 		t.Fatalf("POST email/verify: status %d: %s", status, body)
 	}
 	if sess := pilot.session(ctx); sess["email"] != email || sess["emailVerified"] != true {
@@ -428,14 +434,14 @@ func TestEmailAddress_addedAndVerified(t *testing.T) {
 	veteran := newBrowser(t, s, consoleAPI)
 	veteran.signIn(ctx, "veteran")
 	sent := len(s.mail.Messages())
-	if status, body := veteran.do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
+	if status, body := veteran.Do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
 		t.Fatalf("the veteran gives the pilot's address: status %d: %s", status, body)
 	}
 	messages := s.mail.Messages()
 	if len(messages) != sent+1 || messages[sent].To != email || strings.Contains(messages[sent].Text, "verify=") {
 		t.Errorf("the mail for a held address = %+v, want one notice to %s without a verification link", messages[sent:], email)
 	}
-	if sess := veteran.session(ctx); sess["email"] != factorAddress("veteran") {
+	if sess := veteran.session(ctx); sess["email"] != "veteran@mail.example" {
 		t.Errorf("the veteran's session = %v, want her own address kept", sess)
 	}
 }
@@ -458,14 +464,14 @@ func TestPasswordSignUp_fromMailedLink(t *testing.T) {
 	openCrewSignUp(ctx, t, hq, "password")
 
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the sign-up: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
 		t.Fatalf("POST sign-up: status %d: %s", status, body)
 	}
 	_, token := lastMailTo(t, s, email, "signUp")
-	status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/open", jsonBody(t, map[string]string{"token": token}))
+	status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/open", jsonBody(t, map[string]string{"token": token}))
 	if status != http.StatusOK {
 		t.Fatalf("POST sign-up/open: status %d: %s", status, body)
 	}
@@ -475,12 +481,12 @@ func TestPasswordSignUp_fromMailedLink(t *testing.T) {
 	if err := json.Unmarshal(body, &opened); err != nil || opened.Email != email {
 		t.Fatalf("the opened sign-up = %s (%v), want the address %s", body, err, email)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/complete", jsonBody(t, map[string]string{"token": token, "username": username, "password": signUpPassword})); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up/complete", jsonBody(t, map[string]string{"token": token, "username": username, "password": signUpPassword})); status != http.StatusOK {
 		t.Fatalf("POST sign-up/complete: status %d: %s", status, body)
 	}
 	// Signed in, and waiting for the second factor as every session does: the code
 	// goes to the address the sign-up verified.
-	stranger.secondFactor(ctx, username)
+	stranger.SecondFactor(ctx, username, false)
 	sess := stranger.session(ctx)
 	if sess["authenticated"] != true || sess["username"] != username || sess["email"] != email || sess["emailVerified"] != true {
 		t.Fatalf("session after the sign-up = %v, want %s signed in with %s verified", sess, username, email)
@@ -493,10 +499,10 @@ func TestPasswordSignUp_fromMailedLink(t *testing.T) {
 	// the account instead of carrying a sign-up link.
 	sent := len(s.mail.Messages())
 	another := newBrowser(t, s, consoleAPI)
-	if status, body := another.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := another.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session: status %d: %s", status, body)
 	}
-	if status, body := another.do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
+	if status, body := another.Do(ctx, http.MethodPost, consoleAPI+"/user/sign-up", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
 		t.Fatalf("POST sign-up with a held address: status %d: %s", status, body)
 	}
 	messages := s.mail.Messages()

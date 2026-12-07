@@ -53,11 +53,11 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 	// invitation names a person by the address their account has confirmed.
 	own := newBrowser(t, s, consoleAPI)
 	own.signIn(ctx, "marshal")
-	if status, body := own.do(ctx, http.MethodPost, consoleAPI+"/user/email", []byte(`{"email":"`+ownAddress+`"}`)); status != http.StatusOK {
+	if status, body := own.Do(ctx, http.MethodPost, consoleAPI+"/user/email", []byte(`{"email":"`+ownAddress+`"}`)); status != http.StatusOK {
 		t.Fatalf("the marshal adding an address: status %d: %s", status, body)
 	}
 	_, link := lastMailTo(t, s, ownAddress, "verify")
-	if status, body := own.do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", []byte(`{"token":"`+link+`"}`)); status != http.StatusOK {
+	if status, body := own.Do(ctx, http.MethodPost, consoleAPI+"/user/email/verify", []byte(`{"token":"`+link+`"}`)); status != http.StatusOK {
 		t.Fatalf("the marshal confirming her address: status %d: %s", status, body)
 	}
 
@@ -68,11 +68,11 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 	governor.signIn(ctx, "governor")
 	group := func(name string, members ...accesstypes.User) string {
 		t.Helper()
-		status, body := governor.do(ctx, http.MethodPost, crewMethod("create-crew-group"), fmt.Appendf(nil, `{"name":%q,"description":"Stands in between watches"}`, name))
+		status, body := governor.Do(ctx, http.MethodPost, crewMethod("create-crew-group"), fmt.Appendf(nil, `{"name":%q,"description":"Stands in between watches"}`, name))
 		assertStatus(t, status, http.StatusOK, body)
 		id := cell[string](t, decodeRow(t, body), "id")
 		for _, member := range members {
-			status, body := governor.do(ctx, http.MethodPost, crewMethod("add-crew-group-member"), fmt.Appendf(nil, `{"groupId":%q,"userId":%q}`, id, member))
+			status, body := governor.Do(ctx, http.MethodPost, crewMethod("add-crew-group-member"), fmt.Appendf(nil, `{"groupId":%q,"userId":%q}`, id, member))
 			assertStatus(t, status, http.StatusNoContent, body)
 		}
 
@@ -85,12 +85,12 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 	// person's next sign-in clears it, so the unlock of the marshal's own name is
 	// preceded by one each time.
 	stranger := newBrowser(t, s, consoleAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("the session route before a login: status %d: %s", status, body)
 	}
 	failSignIn := func(name string) {
 		t.Helper()
-		if status, body := stranger.login(ctx, name, "not the password"); status != http.StatusUnauthorized {
+		if status, body := stranger.PasswordLogin(ctx, name, "not the password"); status != http.StatusUnauthorized {
 			t.Fatalf("a wrong password for %s: status %d, want 401: %s", name, status, body)
 		}
 	}
@@ -222,7 +222,7 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 			if act.prepare != nil {
 				act.prepare(herself)
 			}
-			status, answer := session.browser.do(ctx, http.MethodPost, crewMethod(act.route), []byte(act.body(herself)))
+			status, answer := session.browser.Do(ctx, http.MethodPost, crewMethod(act.route), []byte(act.body(herself)))
 			if want := actingAsSomeoneElse + act.says + "."; status != http.StatusForbidden || !strings.Contains(string(answer), want) {
 				t.Errorf("%s, %s on her own account: status %d, want 403 saying %q: %s", session.name, act.name, status, want, answer)
 			}
@@ -233,10 +233,10 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 		}
 
 		// The rule is for changes: her own row is still read, and still listed.
-		if status, body := session.browser.do(ctx, http.MethodGet, crewMethod("crew-session-users/"+string(marshal)), nil); status != http.StatusOK {
+		if status, body := session.browser.Do(ctx, http.MethodGet, crewMethod("crew-session-users/"+string(marshal)), nil); status != http.StatusOK {
 			t.Errorf("%s, reading her own row: status %d, want 200: %s", session.name, status, body)
 		}
-		status, body := session.browser.do(ctx, http.MethodGet, crewMethod("crew-session-users?limit=200"), nil)
+		status, body := session.browser.Do(ctx, http.MethodGet, crewMethod("crew-session-users?limit=200"), nil)
 		assertStatus(t, status, http.StatusOK, body)
 		if !slices.ContainsFunc(decodeRows(t, body), func(row map[string]any) bool {
 			return row["id"] == string(marshal)
@@ -266,7 +266,7 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 		if act.prepare != nil {
 			act.prepare(herself)
 		}
-		status, answer := acting.do(ctx, http.MethodPost, crewMethod(act.route), []byte(act.body(herself)))
+		status, answer := acting.Do(ctx, http.MethodPost, crewMethod(act.route), []byte(act.body(herself)))
 		if status != http.StatusForbidden {
 			t.Errorf("acting as the governor, %s on her own account: status %d, want 403: %s", act.name, status, answer)
 
@@ -286,7 +286,7 @@ func TestImpersonation_nobodyIsTheSubject(t *testing.T) {
 		if act.prepare != nil {
 			act.prepare(herself)
 		}
-		if status, answer := viewing.do(ctx, http.MethodPost, crewMethod(act.route), []byte(act.body(herself))); status != http.StatusForbidden {
+		if status, answer := viewing.Do(ctx, http.MethodPost, crewMethod(act.route), []byte(act.body(herself))); status != http.StatusForbidden {
 			t.Errorf("viewing as the governor, %s on her own account: status %d, want 403: %s", act.name, status, answer)
 		}
 	}
@@ -313,7 +313,7 @@ func TestImpersonation_accountSwitchesNeverTheirOwn(t *testing.T) {
 	gus := string(anvilsOwn(ctx, t, s))
 	// Anvil holds gus alone, so Anvil manages the account; a role for the whole application
 	// beside it makes the account the fleet's to disable, enable and delete.
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), fmt.Appendf(nil, `{"userId":%q,"role":"CrewCommon"}`, gus)); status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), fmt.Appendf(nil, `{"userId":%q,"role":"CrewCommon"}`, gus)); status != http.StatusNoContent {
 		t.Fatalf("the governor giving gus Crew common for the whole application: status %d, want 204: %s", status, answer)
 	}
 
@@ -327,7 +327,7 @@ func TestImpersonation_accountSwitchesNeverTheirOwn(t *testing.T) {
 	// own, and found whether the account is there at all.
 	disabled := func(id string) (isDisabled, found bool) {
 		t.Helper()
-		status, body := governor.do(ctx, http.MethodGet, crewMethod("crew-session-users/"+id), nil)
+		status, body := governor.Do(ctx, http.MethodGet, crewMethod("crew-session-users/"+id), nil)
 		if status == http.StatusNotFound {
 			return false, false
 		}
@@ -347,7 +347,7 @@ func TestImpersonation_accountSwitchesNeverTheirOwn(t *testing.T) {
 		{route: "delete-crew-user", wantDisabled: false, wantFound: false},
 	}
 	for _, act := range switches {
-		status, answer := acting.do(ctx, http.MethodPost, crewMethod(act.route), fmt.Appendf(nil, `{"userId":%q}`, gus))
+		status, answer := acting.Do(ctx, http.MethodPost, crewMethod(act.route), fmt.Appendf(nil, `{"userId":%q}`, gus))
 		if status != http.StatusNoContent {
 			t.Fatalf("acting as the governor, %s on a cadet's account: status %d, want 204: the act carries no class, so the mask of the kind keeps it: %s", act.route, status, answer)
 		}
@@ -369,7 +369,7 @@ func TestImpersonation_accountSwitchesNeverTheirOwn(t *testing.T) {
 		{route: "delete-crew-user", says: actingAsSomeoneElse + "delete your own account."},
 	}
 	for _, act := range own {
-		status, answer := acting.do(ctx, http.MethodPost, crewMethod(act.route), fmt.Appendf(nil, `{"userId":%q}`, marshal))
+		status, answer := acting.Do(ctx, http.MethodPost, crewMethod(act.route), fmt.Appendf(nil, `{"userId":%q}`, marshal))
 		if status != http.StatusForbidden || !strings.Contains(string(answer), act.says) {
 			t.Errorf("acting as the governor, %s on her own account: status %d, want 403 saying %q, the rule's refusal: %s", act.route, status, act.says, answer)
 		}
@@ -396,7 +396,7 @@ func TestImpersonation_applicationsOwnAction(t *testing.T) {
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	grant := fmt.Appendf(nil, `{"userId":%q,"role":"CommandStaff"}`, account(t, "wingco"))
-	if status, answer := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), grant); status != http.StatusNoContent {
+	if status, answer := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), grant); status != http.StatusNoContent {
 		t.Fatalf("the governor giving the Wing Commander the CommandStaff role: status %d, want 204: %s", status, answer)
 	}
 
@@ -416,7 +416,7 @@ func TestImpersonation_applicationsOwnAction(t *testing.T) {
 		if clearance(pilot) == asked {
 			asked = 2
 		}
-		code, body := wingco.do(ctx, http.MethodPost, sectorPath(anvil, "set-sector-pilot-clearance"), fmt.Appendf(nil, `{"pilotId":%q,"clearance":%d}`, pilot, asked))
+		code, body := wingco.Do(ctx, http.MethodPost, sectorPath(anvil, "set-sector-pilot-clearance"), fmt.Appendf(nil, `{"pilotId":%q,"clearance":%d}`, pilot, asked))
 
 		return code, string(body), asked
 	}
@@ -475,7 +475,7 @@ func TestImpersonation_noSectorOfTheirOwn(t *testing.T) {
 	}
 
 	sectors, memberships := tableRows(ctx, t, s, "Sectors"), tableRows(ctx, t, s, "CrewUserRoles")
-	status, answer := acting.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
+	status, answer := acting.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber))
 	if want := actingAsSomeoneElse + "create a sector of your own."; status != http.StatusForbidden || !strings.Contains(string(answer), want) {
 		t.Errorf("acting as the Bulletin Officer, creating a sector of her own: status %d, want 403 saying %q: %s", status, want, answer)
 	}
@@ -485,7 +485,7 @@ func TestImpersonation_noSectorOfTheirOwn(t *testing.T) {
 	if got := tableRows(ctx, t, s, "CrewUserRoles"); got != memberships {
 		t.Errorf("the crew's memberships after the refused call = %d, want the %d there were: nobody is given a role", got, memberships)
 	}
-	status, answer = acting.do(ctx, http.MethodGet, createSectorRoute, nil)
+	status, answer = acting.Do(ctx, http.MethodGet, createSectorRoute, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s acting as the Bulletin Officer: status %d, want 200: %s", createSectorRoute, status, answer)
 	}
@@ -495,7 +495,7 @@ func TestImpersonation_noSectorOfTheirOwn(t *testing.T) {
 	// person creates one sector.
 	own := newBrowser(t, s, consoleAPI)
 	own.signIn(ctx, "marshal")
-	if status, answer := own.do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber)); status != http.StatusForbidden || strings.Contains(string(answer), actingAsSomeoneElse) {
+	if status, answer := own.Do(ctx, http.MethodPost, createSectorRoute, []byte(chartEmber)); status != http.StatusForbidden || strings.Contains(string(answer), actingAsSomeoneElse) {
 		t.Errorf("creating a sector in a session of her own: status %d, want 403 from the route's own rule, one sector per person: %s", status, answer)
 	}
 }

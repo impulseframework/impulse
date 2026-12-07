@@ -37,19 +37,19 @@ func TestTenantRemoval_aMarshalKeptOutOfASectorListsHisOwnSectorsPeople(t *testi
 	marshal := newBrowser(t, s, consoleAPI)
 	marshal.signIn(ctx, "marshal")
 
-	if status, body := governor.do(ctx, http.MethodGet, consoleAPI+"/sectors/"+bastion, nil); status != http.StatusOK || decodeRow(t, body)["directoryOnly"] != true {
+	if status, body := governor.Do(ctx, http.MethodGet, consoleAPI+"/sectors/"+bastion, nil); status != http.StatusOK || decodeRow(t, body)["directoryOnly"] != true {
 		t.Fatalf("the Sectors record of Bastion: status %d, want 200 with directoryOnly true, so that the marshal's password session does not enter it: %s", status, body)
 	}
 
 	// A person of Anvil's alone, with no address: the conditions of the marshal's grants
 	// on the row hold, so the row offers him every act on them.
 	hand := s.seedCrewAccount(ctx, t, "anvil-hand", nil).String()
-	if status, body := governor.do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, map[string]any{"userId": hand, "role": "Cadet", "domain": anvil})); status != http.StatusNoContent {
+	if status, body := governor.Do(ctx, http.MethodPost, crewMethod("assign-crew-role"), jsonBody(t, map[string]any{"userId": hand, "role": "Cadet", "domain": anvil})); status != http.StatusNoContent {
 		t.Fatalf("giving the person the role Cadet at Anvil as the governor: status %d, want 204: %s", status, body)
 	}
 	own := crewUserID(ctx, t, governor, "marshal").String()
 
-	status, body := marshal.do(ctx, http.MethodGet, sectorPath(anvil, sectorPeoplePath+"?limit=200&capabilities=Execute"), nil)
+	status, body := marshal.Do(ctx, http.MethodGet, sectorPath(anvil, sectorPeoplePath+"?limit=200&capabilities=Execute"), nil)
 	if status != http.StatusOK {
 		t.Fatalf("Anvil's people with capabilities=Execute as the marshal: status %d, want 200: %s", status, body)
 	}

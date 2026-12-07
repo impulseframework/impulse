@@ -17,6 +17,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes/condition"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/auth/staff"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone proves the
@@ -83,10 +84,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	admin := newBrowser(t, s, consoleAPI)
-	admin.signIn(ctx, adminUser)
-	member := newBrowser(t, s, consoleAPI)
-	member.signIn(ctx, memberUser)
+	admin := s.console.NewBrowser(t)
+	admin.SignInWithPassword(ctx, adminUser, adminPassword)
+	member := s.console.NewBrowser(t)
+	member.SignInWithPassword(ctx, memberUser, adminPassword)
 
 	// The whole application's dialog that gives a role asks where the role is to be held
 	// first, then lists the roles that exist there that the administrator could give with
@@ -135,10 +136,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// sam is one of south's people now, as its administrator reads them; and south is
 	// no tenant north's administrator reaches: holding nothing there, they are answered
 	// as if it did not exist.
-	if row := tenantRow(ctx, t, admin, south, "staff-tenant-users", ids["sam"]); row["username"] != "sam" {
+	if row := tenantRow(ctx, t, admin, consoleAPI, south, "staff-tenant-users", ids["sam"]); row["username"] != "sam" {
 		t.Fatalf("sam among south's people = %v, want the account north created", row)
 	}
-	if status, body := tenantPost(ctx, member, south, "disable-staff-tenant-user", map[string]any{"userId": ids["sam"]}); status != http.StatusNotFound {
+	if status, body := tenantPost(ctx, t, member, consoleAPI, south, "disable-staff-tenant-user", map[string]any{"userId": ids["sam"]}); status != http.StatusNotFound {
 		t.Fatalf("north's administrator calling a method of south's: status %d, want 404: %s", status, body)
 	}
 	// One identity link each, written as a directory sign-in writes one, one API key each,
@@ -188,8 +189,8 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// the others, whose links it does not find. So are the person's API keys: north lists
 	// nora's key, and no key of the others; and the person's sessions: north lists nora's
 	// live session, and no session of the others.
-	northsKeys := tenantRows(ctx, t, member, north, "staff-tenant-tokens")
-	northsSessions := tenantRows(ctx, t, member, north, "staff-tenant-sessions")
+	northsKeys := tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-tokens")
+	northsSessions := tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-sessions")
 	for name, managed := range map[string]bool{"nora": true, "gail": false, "sam": false} {
 		if _, listed := northsKeys[keys[name]]; listed != managed {
 			t.Errorf("%s: north lists the person's API key = %v, want %v", name, listed, managed)
@@ -197,10 +198,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		if _, listed := northsSessions[sessions[name]]; listed != managed {
 			t.Errorf("%s: north lists the person's live session = %v, want %v", name, listed, managed)
 		}
-		people := tenantRows(ctx, t, member, north, "staff-tenant-users")
+		people := tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-users")
 		for where, row := range map[string]map[string]any{
 			"list": people[ids[name]],
-			"read": tenantRow(ctx, t, member, north, "staff-tenant-users", ids[name]),
+			"read": tenantRow(ctx, t, member, consoleAPI, north, "staff-tenant-users", ids[name]),
 		} {
 			if row["username"] != name {
 				t.Errorf("%s: the %s of north's people answers %v, want the person with the fields the grant carries with no condition", name, where, row)
@@ -217,12 +218,12 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 				t.Errorf("%s: the date the account was created, in the %s, is answered = %v, want %v: %v", name, where, got, managed, row)
 			}
 		}
-		identities := tenantRows(ctx, t, member, north, "staff-tenant-identities")
+		identities := tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-identities")
 		if !managed {
 			if row, listed := identities[links[name]]; listed {
 				t.Errorf("%s: north lists the identity of a person whose account it does not manage: %v", name, row)
 			}
-			if status, body := member.Do(ctx, http.MethodGet, member.prefix+"/tenants/"+north+"/staff-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
+			if status, body := member.Do(ctx, http.MethodGet, consoleAPI+"/tenants/"+north+"/staff-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
 				t.Errorf("%s: north's read of the identity: status %d, want 404: %s", name, status, body)
 			}
 
@@ -230,7 +231,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		}
 		for where, row := range map[string]map[string]any{
 			"list": identities[links[name]],
-			"read": tenantRow(ctx, t, member, north, "staff-tenant-identities", links[name]),
+			"read": tenantRow(ctx, t, member, consoleAPI, north, "staff-tenant-identities", links[name]),
 		} {
 			if row["method"] != "google" || row["subject"] != "subject-of-"+name {
 				t.Errorf("%s: the %s of north's identities answers %v, want the link with its method and the directory's subject", name, where, row)
@@ -244,7 +245,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// them. The staff here sign in with a password alone, so the link written above is of
 	// a sign-in the login page does not offer: it is no way in, and no row for anyone.
 	for name, managed := range map[string]bool{"nora": true, "gail": false, "sam": false} {
-		ways := tenantWays(ctx, t, member, north, ids[name])
+		ways := tenantWays(ctx, t, member, consoleAPI, north, ids[name])
 		if !managed {
 			if len(ways) != 0 {
 				t.Errorf("%s: north reads how a person whose account it does not manage signs in: %v", name, ways)
@@ -268,10 +269,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	}
 	for _, by := range []struct {
 		who    string
-		b      *browser
+		b      *sessiontest.Browser
 		tenant string
 	}{{"north's administrator", member, north}, {"the administrator of every tenant, in south", admin, south}} {
-		if status, body := tenantPost(ctx, by.b, by.tenant, "send-staff-tenant-user-password-reset-link", map[string]any{"userId": ids["sam"]}); status != http.StatusOK {
+		if status, body := tenantPost(ctx, t, by.b, consoleAPI, by.tenant, "send-staff-tenant-user-password-reset-link", map[string]any{"userId": ids["sam"]}); status != http.StatusOK {
 			t.Errorf("%s sending sam a reset link: status %d, want 200: %s", by.who, status, body)
 		}
 	}
@@ -323,14 +324,14 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// for sam and for gail.
 	for _, m := range accountMethods {
 		for _, name := range []string{"sam", "gail"} {
-			if status, body := tenantPost(ctx, member, north, m.method, m.body(name)); status != http.StatusForbidden {
+			if status, body := tenantPost(ctx, t, member, consoleAPI, north, m.method, m.body(name)); status != http.StatusForbidden {
 				t.Errorf("%s on %s: status %d, want 403: %s", m.method, name, status, body)
 			}
 		}
 	}
 	// Nothing a refused call asked for was done: both are listed as they were, by the
 	// name they were created with, and their links, their keys and their sessions stand.
-	people := tenantRows(ctx, t, member, north, "staff-tenant-users")
+	people := tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-users")
 	for _, name := range []string{"sam", "gail"} {
 		if row := people[ids[name]]; row["username"] != name || row["name"] != name+" of north" || row["disabled"] != false {
 			t.Errorf("%s after the refused calls = %v, want the account as it was", name, row)
@@ -359,7 +360,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 			// The method that asks for a new address answers how its mailing went.
 			want = http.StatusOK
 		}
-		status, body := tenantPost(ctx, member, north, m.method, m.body("nora"))
+		status, body := tenantPost(ctx, t, member, consoleAPI, north, m.method, m.body("nora"))
 		if status != want {
 			t.Fatalf("%s on nora: status %d, want %d: %s", m.method, status, want, body)
 		}
@@ -368,7 +369,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		}
 	}
 	// The last of the methods deleted the account.
-	if row, listed := tenantRows(ctx, t, member, north, "staff-tenant-users")[ids["nora"]]; listed {
+	if row, listed := tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-users")[ids["nora"]]; listed {
 		t.Errorf("nora is still one of north's people after the delete: %v", row)
 	}
 
@@ -377,7 +378,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// north's list of the roles held shows, under the id of the administrator's account
 	// beside the name, and north does not own.
 	adminID := ""
-	for _, row := range tenantRows(ctx, t, member, north, "staff-tenant-user-roles") {
+	for _, row := range tenantRows(ctx, t, member, consoleAPI, north, "staff-tenant-user-roles") {
 		if row["username"] == adminUser {
 			adminID, _ = row["userId"].(string)
 		}
@@ -385,26 +386,26 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	if adminID != s.adminID {
 		t.Errorf("the administrator in north's list of the roles held is the account %q, want %q: the membership is held by the account's id", adminID, s.adminID)
 	}
-	if status, body := tenantPost(ctx, member, north, "remove-staff-tenant-role", map[string]any{"userId": adminID, "role": "TenantAdministrator"}); status != http.StatusForbidden {
+	if status, body := tenantPost(ctx, t, member, consoleAPI, north, "remove-staff-tenant-role", map[string]any{"userId": adminID, "role": "TenantAdministrator"}); status != http.StatusForbidden {
 		t.Errorf("north taking a role held in every tenant: status %d, want 403: %s", status, body)
 	}
-	if roles := rolesHeldIn(ctx, t, member, north, "staff-tenant-user-roles", adminUser); len(roles) != 1 {
+	if roles := rolesHeldIn(ctx, t, member, consoleAPI, north, "staff-tenant-user-roles", adminUser); len(roles) != 1 {
 		t.Errorf("the administrator's roles in north after the refusal = %v, want the one held in every tenant", roles)
 	}
 	// A role held in north itself is north's to take, whatever else the person holds:
 	// sam keeps the account and the role in south.
-	if status, body := tenantPost(ctx, member, north, "remove-staff-tenant-role", map[string]any{"userId": ids["sam"], "role": "TenantAdministrator"}); status != http.StatusNoContent {
+	if status, body := tenantPost(ctx, t, member, consoleAPI, north, "remove-staff-tenant-role", map[string]any{"userId": ids["sam"], "role": "TenantAdministrator"}); status != http.StatusNoContent {
 		t.Fatalf("north taking the role sam holds in north: status %d, want 204: %s", status, body)
 	}
-	if roles := rolesHeldIn(ctx, t, member, north, "staff-tenant-user-roles", "sam"); len(roles) != 0 {
+	if roles := rolesHeldIn(ctx, t, member, consoleAPI, north, "staff-tenant-user-roles", "sam"); len(roles) != 0 {
 		t.Errorf("sam's roles in north after the role was taken = %v, want none", roles)
 	}
-	if roles := rolesHeldIn(ctx, t, admin, south, "staff-tenant-user-roles", "sam"); len(roles) != 1 {
+	if roles := rolesHeldIn(ctx, t, admin, consoleAPI, south, "staff-tenant-user-roles", "sam"); len(roles) != 1 {
 		t.Errorf("sam's roles in south = %v, want the one given there", roles)
 	}
 
 	// An invitation is withdrawn while it stands.
-	status, body := tenantPost(ctx, member, north, "invite-staff-tenant-user", map[string]any{"email": "regret@example.com", "roles": []string{"TenantAdministrator"}})
+	status, body := tenantPost(ctx, t, member, consoleAPI, north, "invite-staff-tenant-user", map[string]any{"email": "regret@example.com", "roles": []string{"TenantAdministrator"}})
 	if status != http.StatusOK {
 		t.Fatalf("inviting into north: status %d: %s", status, body)
 	}
@@ -415,11 +416,11 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		t.Fatalf("the invitation answered %s (%v), want its id", body, err)
 	}
 	withdraw := map[string]any{"invitationId": invited.ID}
-	if status, body := tenantPost(ctx, member, north, "withdraw-staff-tenant-invitation", withdraw); status != http.StatusNoContent {
+	if status, body := tenantPost(ctx, t, member, consoleAPI, north, "withdraw-staff-tenant-invitation", withdraw); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the invitation: status %d, want 204: %s", status, body)
 	}
 	// Withdrawn, it stands no more, and the grant no longer reaches it.
-	if status, body := tenantPost(ctx, member, north, "withdraw-staff-tenant-invitation", withdraw); status != http.StatusForbidden {
+	if status, body := tenantPost(ctx, t, member, consoleAPI, north, "withdraw-staff-tenant-invitation", withdraw); status != http.StatusForbidden {
 		t.Errorf("withdrawing it a second time: status %d, want 403: %s", status, body)
 	}
 }
@@ -485,24 +486,24 @@ func resetLinkCondition(t *testing.T) condition.Expr {
 
 // tenantPost calls a method of the tenant's as the browser b, on the outlet the browser
 // is signed in to, with the body as JSON.
-func tenantPost(ctx context.Context, b *browser, tenant, method string, body map[string]any) (status int, respBody []byte) {
-	b.t.Helper()
+func tenantPost(ctx context.Context, t *testing.T, b *sessiontest.Browser, api, tenant, method string, body map[string]any) (status int, respBody []byte) {
+	t.Helper()
 
 	encoded, err := json.Marshal(body)
 	if err != nil {
-		b.t.Fatal(err)
+		t.Fatal(err)
 	}
 
-	return b.Do(ctx, http.MethodPost, b.prefix+"/tenants/"+tenant+"/"+method, encoded)
+	return b.Do(ctx, http.MethodPost, api+"/tenants/"+tenant+"/"+method, encoded)
 }
 
 // tenantWays reads how one of the tenant's people signs in, as the browser b, on the outlet the browser is signed in to, and
 // answers the rows the browser's roles let it see by the way each names: "password",
 // or an identity's id.
-func tenantWays(ctx context.Context, t *testing.T, b *browser, tenant, userID string) map[string]map[string]any {
+func tenantWays(ctx context.Context, t *testing.T, b *sessiontest.Browser, api, tenant, userID string) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/tenants/"+tenant+"/staff-tenant-sign-in-ways?filter=userId:eq:"+userID, nil)
+	status, body := b.Do(ctx, http.MethodGet, api+"/tenants/"+tenant+"/staff-tenant-sign-in-ways?filter=userId:eq:"+userID, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET how %s signs in, in %s: status %d: %s", userID, tenant, status, body)
 	}
@@ -523,10 +524,10 @@ func tenantWays(ctx context.Context, t *testing.T, b *browser, tenant, userID st
 // is signed in to, and answers its rows by id, each with the fields the browser's roles
 // let it see. The rows of a list of the roles held have no id of their own and are
 // answered under their position.
-func tenantRows(ctx context.Context, t *testing.T, b *browser, tenant, list string) map[string]map[string]any {
+func tenantRows(ctx context.Context, t *testing.T, b *sessiontest.Browser, api, tenant, list string) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/tenants/"+tenant+"/"+list+"?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, api+"/tenants/"+tenant+"/"+list+"?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's %s: status %d: %s", tenant, list, status, body)
 	}
@@ -547,10 +548,10 @@ func tenantRows(ctx context.Context, t *testing.T, b *browser, tenant, list stri
 }
 
 // tenantRow reads one row of one of the tenant's lists by its id, as the browser b.
-func tenantRow(ctx context.Context, t *testing.T, b *browser, tenant, list, id string) map[string]any {
+func tenantRow(ctx context.Context, t *testing.T, b *sessiontest.Browser, api, tenant, list, id string) map[string]any {
 	t.Helper()
 
-	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/tenants/"+tenant+"/"+list+"/"+id, nil)
+	status, body := b.Do(ctx, http.MethodGet, api+"/tenants/"+tenant+"/"+list+"/"+id, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's %s/%s: status %d: %s", tenant, list, id, status, body)
 	}
@@ -564,11 +565,11 @@ func tenantRow(ctx context.Context, t *testing.T, b *browser, tenant, list, id s
 
 // rolesHeldIn are the roles the person holds in the tenant, read from the tenant's list
 // of the roles held (list) as the browser b, sorted; nil when the person holds none there.
-func rolesHeldIn(ctx context.Context, t *testing.T, b *browser, tenant, list, username string) []string {
+func rolesHeldIn(ctx context.Context, t *testing.T, b *sessiontest.Browser, api, tenant, list, username string) []string {
 	t.Helper()
 
 	var roles []string
-	for _, row := range tenantRows(ctx, t, b, tenant, list) {
+	for _, row := range tenantRows(ctx, t, b, api, tenant, list) {
 		if row["username"] == username {
 			role, _ := row["role"].(string)
 			roles = append(roles, role)
@@ -600,7 +601,7 @@ func staffAccount(ctx context.Context, t *testing.T, s *served, username, name s
 // rolesToGive lists the roles the browser b is offered to give a person with the whole
 // application's method that gives one, where the filter says the role is to be held: the
 // list the method's dialog picks the role from, asked as the dialog asks it.
-func rolesToGive(ctx context.Context, t *testing.T, b *browser, where string) []string {
+func rolesToGive(ctx context.Context, t *testing.T, b *sessiontest.Browser, where string) []string {
 	t.Helper()
 
 	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/staff-givable-roles?limit=all&filter=method:eq:AssignStaffRole,"+where, nil)

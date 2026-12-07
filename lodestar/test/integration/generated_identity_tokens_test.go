@@ -84,7 +84,7 @@ func writeCrewTokens(ctx context.Context, t *testing.T, db *initiator.SpannerDB,
 func listedTokens(ctx context.Context, t *testing.T, b *browser, filter string) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/"+crewListedKeysPath+"?limit=200&filter="+url.QueryEscape(filter), nil)
+	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/"+crewListedKeysPath+"?limit=200&filter="+url.QueryEscape(filter), nil)
 	assertStatus(t, status, http.StatusOK, body)
 
 	return rowsByID(t, decodeRows(t, body), "id")
@@ -95,7 +95,7 @@ func listedTokens(ctx context.Context, t *testing.T, b *browser, filter string) 
 func offeredOn(ctx context.Context, t *testing.T, b *browser, path string) []any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, consoleAPI+"/"+path+"?capabilities=Execute", nil)
+	status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/"+path+"?capabilities=Execute", nil)
 	assertStatus(t, status, http.StatusOK, body)
 	caps, _ := decodeRow(t, body)["zzCapabilities"].(map[string]any)
 	offered, _ := caps["Execute"].([]any)
@@ -185,7 +185,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 		if offered := offeredOn(ctx, t, hq, crewListedKeysPath+"/"+bosuns); slices.Contains(offered, any("RevokeCrewSessionToken")) {
 			t.Errorf("bosun's token offers headquarters %v, want no RevokeCrewSessionToken while Bastion manages the account", offered)
 		}
-		if status, body := hq.do(ctx, http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"`+bosuns+`"}`)); status != http.StatusForbidden {
+		if status, body := hq.Do(ctx, http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"`+bosuns+`"}`)); status != http.StatusForbidden {
 			t.Errorf("the whole application's revoke of bosun's token: status %d, want 403: %s", status, body)
 		}
 		if row := listedTokens(ctx, t, hq, "userId:eq:"+bosunID)[bosuns]; row == nil || cell[bool](t, row, "live") != true {
@@ -195,7 +195,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 
 	// A token of a device authorization takes its pair with it, and the log says a token
 	// was revoked, under the pilot.
-	status, body := hq.do(ctx, http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"`+access+`"}`))
+	status, body := hq.Do(ctx, http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"`+access+`"}`))
 	assertStatus(t, status, http.StatusNoContent, body)
 	every = listedTokens(ctx, t, hq, pilots)
 	for _, id := range []string{access, refresh} {
@@ -223,7 +223,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 	// every token of the pilot's is revoked, and is refused at once after.
 	pilot := newBrowser(t, s, consoleAPI)
 	pilot.signIn(ctx, "pilot")
-	status, body = pilot.do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"patrol script","outlet":"droids"}`))
+	status, body = pilot.Do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"patrol script","outlet":"droids"}`))
 	var issued struct {
 		Token string `json:"token"`
 	}
@@ -236,7 +236,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 	revokeAll := func() {
 		t.Helper()
 
-		status, body := hq.do(ctx, http.MethodPost, crewMethod("revoke-crew-user-tokens"), []byte(`{"userId":"`+pilotID+`"}`))
+		status, body := hq.Do(ctx, http.MethodPost, crewMethod("revoke-crew-user-tokens"), []byte(`{"userId":"`+pilotID+`"}`))
 		assertStatus(t, status, http.StatusNoContent, body)
 	}
 	revokeAll()
@@ -272,7 +272,7 @@ func TestGeneratedIdentityListedTokens(t *testing.T) {
 		{"revoke-crew-session-token", http.MethodPost, crewMethod("revoke-crew-session-token"), []byte(`{"tokenId":"` + cadets + `"}`)},
 		{"revoke-crew-user-tokens", http.MethodPost, crewMethod("revoke-crew-user-tokens"), []byte(`{"userId":"` + cadetID + `"}`)},
 	} {
-		if status, body := cadet.do(ctx, call.method, call.path, call.body); status != http.StatusForbidden {
+		if status, body := cadet.Do(ctx, call.method, call.path, call.body); status != http.StatusForbidden {
 			t.Errorf("the cadet's %s: status %d, want 403: %s", call.name, status, body)
 		}
 	}

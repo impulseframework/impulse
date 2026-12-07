@@ -66,7 +66,7 @@ func TestBrowser_carriesTheXSRFToken(t *testing.T) {
 	t.Parallel()
 
 	server := newServer(t)
-	b := sessiontest.NewBrowser(t, server.URL, xsrfCookie)
+	b := (&sessiontest.Outlet{BaseURL: server.URL, API: "/api", XSRFCookie: xsrfCookie}).NewBrowser(t)
 	ctx := t.Context()
 
 	if token := b.XSRFToken(); token != "" {
@@ -104,7 +104,7 @@ func TestBrowser_Redirect(t *testing.T) {
 	t.Parallel()
 
 	server := newServer(t)
-	b := sessiontest.NewBrowser(t, server.URL, xsrfCookie)
+	b := (&sessiontest.Outlet{BaseURL: server.URL, API: "/api", XSRFCookie: xsrfCookie}).NewBrowser(t)
 
 	if status, location := b.Redirect(t.Context(), "/moved"); status != http.StatusFound || location != "/landing" {
 		t.Errorf("Redirect(/moved) = %d, %q, want 302 to /landing", status, location)
@@ -117,7 +117,7 @@ func TestDomains(t *testing.T) {
 	t.Parallel()
 
 	server := newServer(t)
-	b := sessiontest.NewBrowser(t, server.URL, xsrfCookie)
+	b := (&sessiontest.Outlet{BaseURL: server.URL, API: "/api", XSRFCookie: xsrfCookie}).NewBrowser(t)
 	ctx := t.Context()
 
 	_, body := b.Do(ctx, http.MethodGet, "/api/user-domains", nil)

@@ -22,18 +22,12 @@ var (
 	directoryRolesWritten = []string{
 		"test/integration/harness_test.go",
 		"test/integration/login_test.go",
-		"test/integration/second_factor_test.go",
-		"test/integration/sign_in_skipauth_test.go",
-		"test/integration/sign_in_test.go",
 	}
 	byDirectoryWritten = []string{
 		"test/authz/harness_test.go",
 		"test/integration/grants_test.go",
 		"test/integration/harness_test.go",
 		"test/integration/login_test.go",
-		"test/integration/second_factor_test.go",
-		"test/integration/sign_in_skipauth_test.go",
-		"test/integration/sign_in_test.go",
 	}
 )
 
@@ -88,11 +82,8 @@ func TestDirectoryStart_Apply_directoryRolesSuites(t *testing.T) {
 
 		checkWritten(t, a, directoryRolesWritten)
 		for rel, wants := range map[string][]string{
-			"test/integration/harness_test.go":          {"Google: staff.GoogleSettings{ClientID: \"solo-test\", HostedDomain: organization, RedirectURL:", `GroupPrefix: "staff-"`, "httptest.NewUnstartedServer(nil)"},
-			"test/integration/sign_in_skipauth_test.go": {"//go:build skipAuth\n", `"APP_GOOGLE_USERNAME"`, `"APP_GOOGLE_ROLES"`, `"/api/user/google/login?returnUrl="`},
-			"test/integration/sign_in_test.go":          {"//go:build !skipAuth\n", "b.t.Skip("},
-			"test/integration/login_test.go":            {"func TestLogin(t *testing.T) {", "RefusedNoRoles"},
-			"test/integration/second_factor_test.go":    {"func (b *browser) signIn(ctx context.Context, user string, roles ...accesstypes.Role) {"},
+			"test/integration/harness_test.go": {"Google: staff.GoogleSettings{ClientID: \"solo-test\", HostedDomain: organization, RedirectURL:", `GroupPrefix: "staff-"`, "httptest.NewUnstartedServer(nil)"},
+			"test/integration/login_test.go":   {"func TestLogin(t *testing.T) {", "RefusedNoRoles", `b.SignInThroughDirectory(ctx, "google", tt.user, landing, tt.roles...)`},
 		} {
 			src := read(t, a, rel)
 			for _, want := range wants {
@@ -185,9 +176,9 @@ func TestDirectoryStart_Apply_directoryRolesSuitesMicrosoft(t *testing.T) {
 
 	checkWritten(t, a, directoryRolesWritten)
 	for rel, wants := range map[string][]string{
-		"test/integration/harness_test.go":          {"Azure: staff.AzureSettings{ClientID: \"solo-test\", TenantID: directoryTenant, RedirectURL:", "directoryTenant = "},
-		"test/integration/sign_in_skipauth_test.go": {`"APP_AZURE_USERNAME"`, `"APP_AZURE_ROLES"`, `"/api/user/azure/login?returnUrl="`},
-		migrateTest: {`t.Setenv("APP_STAFF_AZURE_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_AZURE_TENANT_ID", `, `t.Setenv("APP_STAFF_AZURE_REDIRECT_URL", "http://solo.test/api/user/azure/callback")`},
+		"test/integration/harness_test.go": {"Azure: staff.AzureSettings{ClientID: \"solo-test\", TenantID: directoryTenant, RedirectURL:", "directoryTenant = "},
+		"test/integration/login_test.go":   {`b.DirectoryRoundTrip(ctx, "azure", tt.user, landing, tt.roles...)`},
+		migrateTest:                        {`t.Setenv("APP_STAFF_AZURE_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_AZURE_TENANT_ID", `, `t.Setenv("APP_STAFF_AZURE_REDIRECT_URL", "http://solo.test/api/user/azure/callback")`},
 	} {
 		src := read(t, a, rel)
 		for _, want := range wants {
@@ -214,9 +205,9 @@ func TestDirectoryStart_Apply_directoryRolesSuitesProvider(t *testing.T) {
 
 	checkWritten(t, a, directoryRolesWritten)
 	for rel, wants := range map[string][]string{
-		"test/integration/harness_test.go":          {"Okta: staff.OktaSettings{ClientID: \"solo-test\", Issuer: directoryIssuer, RedirectURL:", "directoryIssuer = \"https://id.fleet.example\""},
-		"test/integration/sign_in_skipauth_test.go": {`"APP_OKTA_USERNAME"`, `"APP_OKTA_ROLES"`, `"/api/user/okta/login?returnUrl="`},
-		migrateTest: {`t.Setenv("APP_STAFF_OKTA_ISSUER", "https://id.fleet.example")`, `t.Setenv("APP_STAFF_OKTA_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_OKTA_REDIRECT_URL", "http://solo.test/api/user/okta/callback")`},
+		"test/integration/harness_test.go": {"Okta: staff.OktaSettings{ClientID: \"solo-test\", Issuer: directoryIssuer, RedirectURL:", "directoryIssuer = \"https://id.fleet.example\""},
+		"test/integration/login_test.go":   {`b.DirectoryRoundTrip(ctx, "okta", tt.user, landing, tt.roles...)`},
+		migrateTest:                        {`t.Setenv("APP_STAFF_OKTA_ISSUER", "https://id.fleet.example")`, `t.Setenv("APP_STAFF_OKTA_CLIENT_ID", "staff-test")`, `t.Setenv("APP_STAFF_OKTA_REDIRECT_URL", "http://solo.test/api/user/okta/callback")`},
 	} {
 		src := read(t, a, rel)
 		for _, want := range wants {
@@ -250,11 +241,10 @@ func TestDirectoryStart_Apply_byDirectorySuites(t *testing.T) {
 			name:    "one tenant for each person",
 			tenants: Tenancy{Table: "Tenants", OneTenantPerPerson: true},
 			wants: map[string][]string{
-				"test/authz/harness_test.go":                {"app.NewTenantMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", "app.NewTenantRoster(resource.NewSpannerClient(db.Client))"},
-				"test/integration/harness_test.go":          {"Google:  members.GoogleSettings{ClientID: \"solo-test\", RedirectURL:", "Azure:   members.AzureSettings{ClientID: \"solo-test\", RedirectURL:", "func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
-				"test/integration/sign_in_skipauth_test.go": {"//go:build skipAuth\n", `"APP_"+strings.ToUpper(registration)+"_USERNAME"`},
-				"test/integration/login_test.go":            {"members.PersonaRegistration", "members.GoogleRegistration", "members.AzureRegistration", "RefusedNotInvited", "func TestLoginMethods(t *testing.T) {", "stack: newDeployed"},
-				"test/integration/grants_test.go":           {"unconditionalRows(accesstypes.DomainScope(north), config.Roles.Domain)"},
+				"test/authz/harness_test.go":       {"app.NewTenantMaker(c.TenantRoster(), c.Live()), identity.WithAdministratorRoles(tenantAdministrators), identity.WithOneTenantPerPerson())", "app.NewTenantRoster(resource.NewSpannerClient(db.Client))"},
+				"test/integration/harness_test.go": {"Google:  members.GoogleSettings{ClientID: \"solo-test\", RedirectURL:", "Azure:   members.AzureSettings{ClientID: \"solo-test\", RedirectURL:", "func newDeployed(ctx context.Context, t *testing.T) *served {", "app.NewTenantRoster(", "app.NewTenantDeclarationReader()", "app.NewTenantDirectoryReader()", "app.NewTenantMaker(roster, svc)", "personaSettings = members.PersonaSettings{Issuer: ", "Persona: personaSettings,", "auth.SeedCast(ctx, io.Discard)", `north = "` + devTenantNorth + `"`},
+				"test/integration/login_test.go":   {"members.PersonaRegistration", "members.GoogleRegistration", "members.AzureRegistration", "RefusedNotInvited", "func TestLoginMethods(t *testing.T) {", "stack: newDeployed"},
+				"test/integration/grants_test.go":  {"unconditionalRows(accesstypes.DomainScope(north), config.Roles.Domain)"},
 			},
 			never: []string{"staff.", "pkg/auth/staff", "has no tenants"},
 		},
@@ -476,8 +466,8 @@ func TestDirectoryStart_Apply_loginPageSpec(t *testing.T) {
 		if got := linesWith(ch.Did, loginPageSpec+": ", nil); len(got) != 0 {
 			t.Errorf("the change says it wrote the login page's spec: %q", got)
 		}
-		if !exists(a, simulatedSignIn) {
-			t.Errorf("%s was not written, and the application's Go tests are the base's", simulatedSignIn)
+		if src := read(t, a, "test/integration/login_test.go"); !strings.Contains(src, "SignInThroughDirectory(") {
+			t.Errorf("test/integration/login_test.go was not written, and the application's Go tests are the base's")
 		}
 	})
 }
@@ -832,7 +822,7 @@ func TestDirectoryStart_Apply_suitesNotWritten(t *testing.T) {
 			if read(t, a, "test/integration/login_test.go") != before {
 				t.Error("the base's login test was written again")
 			}
-			if exists(a, "test/integration/sign_in_skipauth_test.go") {
+			if strings.Contains(read(t, a, "test/integration/login_test.go"), "SignInThroughDirectory(") {
 				t.Error("a sign-in through the simulated directory was written")
 			}
 			if got := leftLine(ch, "test/integration/login_test.go "); len(got) != 1 {

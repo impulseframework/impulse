@@ -96,7 +96,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	resend := func(b *browser, path, id string) invited {
 		t.Helper()
 
-		status, body := b.do(ctx, http.MethodPost, path, []byte(`{"invitationId":"`+id+`"}`))
+		status, body := b.Do(ctx, http.MethodPost, path, []byte(`{"invitationId":"`+id+`"}`))
 		assertStatus(t, status, http.StatusOK, body)
 		var answer invited
 		if err := json.Unmarshal(body, &answer); err != nil || answer.ID == "" || !answer.Sent {
@@ -114,10 +114,10 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 
 		stranger := newBrowser(t, s, consoleAPI)
 		openInvitation(ctx, t, stranger, token)
-		if status, body := stranger.do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
+		if status, body := stranger.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation/sign-up", jsonBody(t, map[string]string{"username": username, "password": signUpPassword})); status != http.StatusOK {
 			t.Fatalf("signing up at the invitation sent again: status %d: %s", status, body)
 		}
-		stranger.secondFactor(ctx, username)
+		stranger.SecondFactor(ctx, username, false)
 	}
 	// deadLink holds that the token's link opens no invitation, in the session
 	// library's sentence for a dead link.
@@ -125,10 +125,10 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 		t.Helper()
 
 		other := newBrowser(t, s, consoleAPI)
-		if status, body := other.do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+		if status, body := other.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
 			t.Fatalf("GET session before the old link: status %d: %s", status, body)
 		}
-		status, body := other.do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token}))
+		status, body := other.Do(ctx, http.MethodPost, consoleAPI+"/user/invitation", jsonBody(t, map[string]string{"token": token}))
 		if status != http.StatusNotFound || refusalMessage(t, body) != "That link has expired or was already used. Ask for a new one." {
 			t.Errorf("opening the link mailed before the invitation was sent again: status %d, %s; want 404 saying the link is dead", status, body)
 		}
@@ -160,7 +160,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	}
 
 	// An invitation that was accepted is refused.
-	status, body := hq.do(ctx, http.MethodPost, consoleAPI+"/resend-crew-invitation", []byte(`{"invitationId":"`+again.ID+`"}`))
+	status, body := hq.Do(ctx, http.MethodPost, consoleAPI+"/resend-crew-invitation", []byte(`{"invitationId":"`+again.ID+`"}`))
 	if status != http.StatusConflict || refusalMessage(t, body) != "This invitation was accepted. There is nothing to send again." {
 		t.Errorf("sending an accepted invitation again: status %d, %s; want 409 saying there is nothing to send", status, body)
 	}
@@ -179,7 +179,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	const standing = "standing.again@example.com"
 	open := inviteCrew(ctx, t, hq, `{"email":"`+standing+`","roles":["ClientBrowser"]}`)
 	sent := len(s.mail.Messages())
-	if status, body := marshal.do(ctx, http.MethodPost, consoleAPI+"/resend-crew-invitation", []byte(`{"invitationId":"`+open.ID+`"}`)); status != http.StatusForbidden {
+	if status, body := marshal.Do(ctx, http.MethodPost, consoleAPI+"/resend-crew-invitation", []byte(`{"invitationId":"`+open.ID+`"}`)); status != http.StatusForbidden {
 		t.Errorf("the Marshal's Send again of an invitation of the whole application: status %d, want 403: %s", status, body)
 	}
 	if mailed := mailedSince(s, sent, standing); len(mailed) != 0 {
@@ -191,7 +191,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 
 	// A sector's side: the Marshal sends again an invitation of Anvil that stands.
 	const recruit = "recruit.again@example.com"
-	status, body = marshal.do(ctx, http.MethodPost, sectorPath(anvil, "invite-crew-sector-user"), []byte(`{"email":"`+recruit+`","roles":["Cadet"]}`))
+	status, body = marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "invite-crew-sector-user"), []byte(`{"email":"`+recruit+`","roles":["Cadet"]}`))
 	assertStatus(t, status, http.StatusOK, body)
 	var atAnvil invited
 	if err := json.Unmarshal(body, &atAnvil); err != nil || atAnvil.ID == "" {
@@ -219,7 +219,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	executes := func(id string) []any {
 		t.Helper()
 
-		status, body := marshal.do(ctx, http.MethodGet, sectorPath(anvil, sectorInvitationsPath+"/"+id+"?capabilities=Execute"), nil)
+		status, body := marshal.Do(ctx, http.MethodGet, sectorPath(anvil, sectorInvitationsPath+"/"+id+"?capabilities=Execute"), nil)
 		assertStatus(t, status, http.StatusOK, body)
 		caps, _ := decodeRow(t, body)["zzCapabilities"].(map[string]any)
 		methods, _ := caps["Execute"].([]any)
@@ -257,7 +257,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 			t.Errorf("the invitation %s answers that the Marshal may send it again", c.name)
 		}
 		sent := len(s.mail.Messages())
-		if status, body := marshal.do(ctx, http.MethodPost, sectorPath(anvil, "resend-crew-sector-invitation"), []byte(`{"invitationId":"`+invitation.ID+`"}`)); status != http.StatusForbidden {
+		if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "resend-crew-sector-invitation"), []byte(`{"invitationId":"`+invitation.ID+`"}`)); status != http.StatusForbidden {
 			t.Errorf("the Marshal's Send again of the invitation %s: status %d, want 403: %s", c.name, status, body)
 		}
 		if mailed := mailedSince(s, sent, c.email); len(mailed) != 0 {
@@ -266,7 +266,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	}
 
 	// An invitation of Anvil that was accepted is answered by the method itself.
-	status, body = marshal.do(ctx, http.MethodPost, sectorPath(anvil, "resend-crew-sector-invitation"), []byte(`{"invitationId":"`+againAtAnvil.ID+`"}`))
+	status, body = marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "resend-crew-sector-invitation"), []byte(`{"invitationId":"`+againAtAnvil.ID+`"}`))
 	if status != http.StatusConflict || refusalMessage(t, body) != "This invitation was accepted. There is nothing to send again." {
 		t.Errorf("the Marshal sending Anvil's accepted invitation again: status %d, %s; want 409 saying there is nothing to send", status, body)
 	}
@@ -274,7 +274,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	// Another sector's invitation is no row of Anvil's list: the Marshal does not find it,
 	// and it stands.
 	atBastion := inviteCrew(ctx, t, hq, `{"email":"elsewhere.again@example.com","roles":["Pilot"],"domain":"`+bastion+`"}`)
-	if status, body := marshal.do(ctx, http.MethodPost, sectorPath(anvil, "resend-crew-sector-invitation"), []byte(`{"invitationId":"`+atBastion.ID+`"}`)); status != http.StatusNotFound {
+	if status, body := marshal.Do(ctx, http.MethodPost, sectorPath(anvil, "resend-crew-sector-invitation"), []byte(`{"invitationId":"`+atBastion.ID+`"}`)); status != http.StatusNotFound {
 		t.Errorf("sending Bastion's invitation again at Anvil: status %d, want 404: %s", status, body)
 	}
 	if consumedAt, _ := ended(atBastion.ID); consumedAt.Valid {

@@ -27,6 +27,7 @@ import (
 	"github.com/impulseframework/impulse/session/sessioninfo"
 [[- end]]
 	"github.com/impulseframework/impulse/access/accesstest"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // memberUser is the login of north's administrator, whom the test makes: an
@@ -205,7 +206,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	if row := tenantRows(ctx, t, admin, south, "staff-[[.Kebab]]-users")[ids["sam"]]; row["username"] != "sam" {
 		t.Fatalf("sam among south's people = %v, want the account that holds a role in north too", row)
 	}
-	if status, body := tenantPost(ctx, member, south, "disable-staff-[[.Kebab]]-user", map[string]any{"userId": ids["sam"]}); status != http.StatusNotFound {
+	if status, body := tenantPost(ctx, t, member, south, "disable-staff-[[.Kebab]]-user", map[string]any{"userId": ids["sam"]}); status != http.StatusNotFound {
 		t.Fatalf("north's administrator calling a method of south's: status %d, want 404: %s", status, body)
 	}
 	// One identity link each, written as a directory sign-in writes one, one API key each,
@@ -368,10 +369,10 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	}
 	for _, by := range []struct {
 		who    string
-		b      *browser
+		b      *sessiontest.Browser
 		tenant string
 	}{{"north's administrator", member, north}, {"the administrator of every tenant, in south", admin, south}} {
-		if status, body := tenantPost(ctx, by.b, by.tenant, "send-staff-[[.Kebab]]-user-password-reset-link", map[string]any{"userId": ids["sam"]}); status != http.StatusOK {
+		if status, body := tenantPost(ctx, t, by.b, by.tenant, "send-staff-[[.Kebab]]-user-password-reset-link", map[string]any{"userId": ids["sam"]}); status != http.StatusOK {
 			t.Errorf("%s sending sam a reset link: status %d, want 200: %s", by.who, status, body)
 		}
 	}
@@ -443,7 +444,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 [[- end]]
 	for _, m := range accountMethods {
 		for _, name := range []string{"sam", "gail"[[if .OneTenant]], "erin"[[end]]} {
-			if status, body := tenantPost(ctx, member, north, m.method, m.body(name)); status != http.StatusForbidden {
+			if status, body := tenantPost(ctx, t, member, north, m.method, m.body(name)); status != http.StatusForbidden {
 				t.Errorf("%s on %s: status %d, want 403: %s", m.method, name, status, body)
 			}
 		}
@@ -476,12 +477,12 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// route[[if .Password]], and the reset link too[[end]]. What north then does for her
 	// shows that nothing a refused call asked for was done.
 	for _, m := range accountMethods {
-		if status, body := applicationPost(ctx, admin, m.method, m.body("nora")); status != http.StatusForbidden {
+		if status, body := applicationPost(ctx, t, admin, m.method, m.body("nora")); status != http.StatusForbidden {
 			t.Errorf("%s on nora: status %d, want 403: %s", applicationRoute(m.method), status, body)
 		}
 	}
 [[- if .Password]]
-	if status, body := applicationPost(ctx, admin, "send-staff-[[.Kebab]]-user-password-reset-link", user("nora")); status != http.StatusForbidden {
+	if status, body := applicationPost(ctx, t, admin, "send-staff-[[.Kebab]]-user-password-reset-link", user("nora")); status != http.StatusForbidden {
 		t.Errorf("the application's administrator sending nora a reset link: status %d, want 403: %s", status, body)
 	}
 [[- end]]
@@ -490,7 +491,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// An account north manages is north's to change: every method is north's to call
 	// for nora, in the order above, and answers as the method does.
 	for _, m := range accountMethods {
-		if status, body := tenantPost(ctx, member, north, m.method, m.body("nora")); status != m.want {
+		if status, body := tenantPost(ctx, t, member, north, m.method, m.body("nora")); status != m.want {
 			t.Fatalf("%s on nora: status %d, want %d: %s", m.method, status, m.want, body)
 		}
 	}
@@ -502,7 +503,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// A role held in every tenant is not one tenant's to take. The application's
 	// administrator holds [[.Record]]Administrator in every tenant: one membership, which
 	// north's list of the roles held shows and north does not own.
-	if status, body := tenantPost(ctx, member, north, "remove-staff-[[.Kebab]]-role", map[string]any{"userId": s.adminID, "role": "[[.Record]]Administrator"}); status != http.StatusForbidden {
+	if status, body := tenantPost(ctx, t, member, north, "remove-staff-[[.Kebab]]-role", map[string]any{"userId": s.adminID, "role": "[[.Record]]Administrator"}); status != http.StatusForbidden {
 		t.Errorf("north taking a role held in every tenant: status %d, want 403: %s", status, body)
 	}
 	if roles := tenantRolesOf(ctx, t, member, north, adminUser); len(roles) != 1 {
@@ -510,7 +511,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	}
 	// A role held in north itself is north's to take, whatever else the person holds:
 	// sam keeps the account and the role in south.
-	if status, body := tenantPost(ctx, member, north, "remove-staff-[[.Kebab]]-role", map[string]any{"userId": ids["sam"], "role": "[[.Record]]Administrator"}); status != http.StatusNoContent {
+	if status, body := tenantPost(ctx, t, member, north, "remove-staff-[[.Kebab]]-role", map[string]any{"userId": ids["sam"], "role": "[[.Record]]Administrator"}); status != http.StatusNoContent {
 		t.Fatalf("north taking the role sam holds in north: status %d, want 204: %s", status, body)
 	}
 	if roles := tenantRolesOf(ctx, t, member, north, "sam"); len(roles) != 0 {
@@ -521,7 +522,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	}
 
 	// An invitation is withdrawn while it stands.
-	status, body := tenantPost(ctx, member, north, "invite-staff-[[.Kebab]]-user", map[string]any{"email": "regret@example.com", "roles": []string{"[[.Record]]Administrator"}})
+	status, body := tenantPost(ctx, t, member, north, "invite-staff-[[.Kebab]]-user", map[string]any{"email": "regret@example.com", "roles": []string{"[[.Record]]Administrator"}})
 	if status != http.StatusOK {
 		t.Fatalf("inviting into north: status %d: %s", status, body)
 	}
@@ -532,11 +533,11 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 		t.Fatalf("the invitation answered %s (%v), want its id", body, err)
 	}
 	withdraw := map[string]any{"invitationId": invitation.ID}
-	if status, body := tenantPost(ctx, member, north, "withdraw-staff-[[.Kebab]]-invitation", withdraw); status != http.StatusNoContent {
+	if status, body := tenantPost(ctx, t, member, north, "withdraw-staff-[[.Kebab]]-invitation", withdraw); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the invitation: status %d, want 204: %s", status, body)
 	}
 	// Withdrawn, it stands no more, and the grant no longer reaches it.
-	if status, body := tenantPost(ctx, member, north, "withdraw-staff-[[.Kebab]]-invitation", withdraw); status != http.StatusForbidden {
+	if status, body := tenantPost(ctx, t, member, north, "withdraw-staff-[[.Kebab]]-invitation", withdraw); status != http.StatusForbidden {
 		t.Errorf("withdrawing it a second time: status %d, want 403: %s", status, body)
 	}
 [[- if .Administrator]]
@@ -549,7 +550,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	if _, err := s.db.Apply(ctx, []*spanner.Mutation{spanner.UpdateMap("StaffSessionUsers", map[string]any{"Id": ids["gail"], "EmailVerifiedAt": spanner.CommitTimestamp})}); err != nil {
 		t.Fatalf("confirming gail's address: %v", err)
 	}
-	if status, body := applicationPost(ctx, admin, "send-staff-[[.Kebab]]-user-password-reset-link", user("gail")); status != http.StatusOK {
+	if status, body := applicationPost(ctx, t, admin, "send-staff-[[.Kebab]]-user-password-reset-link", user("gail")); status != http.StatusOK {
 		t.Errorf("the application's administrator sending gail a reset link: status %d, want 200: %s", status, body)
 	}
 [[- else]]
@@ -557,7 +558,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// account.
 [[- end]]
 	for _, m := range accountMethods {
-		if status, body := applicationPost(ctx, admin, m.method, m.body("gail")); status != m.want {
+		if status, body := applicationPost(ctx, t, admin, m.method, m.body("gail")); status != m.want {
 			t.Fatalf("%s on gail: status %d, want %d: %s", applicationRoute(m.method), status, m.want, body)
 		}
 	}
@@ -635,7 +636,7 @@ func resetLinkCondition(t *testing.T) condition.Expr {
 // a cast the suite seeds beside the auth's own, as the cast's persona is.
 [[- end]] The engine's
 // snapshot swap is asynchronous, so each role is waited for before anybody signs in.
-func tenantAdministrators(ctx context.Context, t *testing.T, s *served) (admin, member *browser) {
+func tenantAdministrators(ctx context.Context, t *testing.T, s *served) (admin, member *sessiontest.Browser) {
 	t.Helper()
 [[if .Password]]
 	password := adminPassword
@@ -667,13 +668,13 @@ func tenantAdministrators(ctx context.Context, t *testing.T, s *served) (admin, 
 			t.Fatalf("List on Staff[[.Record]]UserRoles in north for %s = %s, want granted before anybody signs in", h.user, d)
 		}
 	}
-	admin, member = newBrowser(t, s), newBrowser(t, s)
+	admin, member = s.console.NewBrowser(t), s.console.NewBrowser(t)
 [[- if .Password]]
-	admin.signIn(ctx, adminUser)
-	member.signIn(ctx, memberUser)
+	admin.SignInWithPassword(ctx, adminUser, adminPassword)
+	member.SignInWithPassword(ctx, memberUser, adminPassword)
 [[- else]]
-	admin.signIn(ctx, staff.PersonaRegistration, adminUser)
-	member.signIn(ctx, staff.PersonaRegistration, memberUser)
+	admin.SignInThroughDirectory(ctx, staff.PersonaRegistration, adminUser, landing)
+	member.SignInThroughDirectory(ctx, staff.PersonaRegistration, memberUser, landing)
 [[- end]]
 
 	return admin, member
@@ -717,12 +718,12 @@ func passwordRemoval(linkSignsIn bool) int {
 }
 [[end]]
 // tenantPost calls a method of the tenant's as the browser b, with the body as JSON.
-func tenantPost(ctx context.Context, b *browser, tenant, method string, body map[string]any) (status int, respBody []byte) {
-	b.t.Helper()
+func tenantPost(ctx context.Context, t *testing.T, b *sessiontest.Browser, tenant, method string, body map[string]any) (status int, respBody []byte) {
+	t.Helper()
 
 	encoded, err := json.Marshal(body)
 	if err != nil {
-		b.t.Fatal(err)
+		t.Fatal(err)
 	}
 
 	return b.Do(ctx, http.MethodPost, "/api/[[.Segment]]/"+tenant+"/"+method, encoded)
@@ -730,12 +731,12 @@ func tenantPost(ctx context.Context, b *browser, tenant, method string, body map
 [[if .Administrator]]
 // applicationPost calls the whole application's twin of a method of the tenant's as the
 // browser b, with the body as JSON (applicationRoute).
-func applicationPost(ctx context.Context, b *browser, method string, body map[string]any) (status int, respBody []byte) {
-	b.t.Helper()
+func applicationPost(ctx context.Context, t *testing.T, b *sessiontest.Browser, method string, body map[string]any) (status int, respBody []byte) {
+	t.Helper()
 
 	encoded, err := json.Marshal(body)
 	if err != nil {
-		b.t.Fatal(err)
+		t.Fatal(err)
 	}
 
 	return b.Do(ctx, http.MethodPost, applicationRoute(method), encoded)
@@ -750,7 +751,7 @@ func applicationRoute(method string) string {
 // tenantWays reads how one of the tenant's people signs in, as the browser b, and
 // answers the rows the browser's roles let it see by the way each names: "password",
 // or an identity's id.
-func tenantWays(ctx context.Context, t *testing.T, b *browser, tenant, userID string) map[string]map[string]any {
+func tenantWays(ctx context.Context, t *testing.T, b *sessiontest.Browser, tenant, userID string) map[string]map[string]any {
 	t.Helper()
 
 	status, body := b.Do(ctx, http.MethodGet, "/api/[[.Segment]]/"+tenant+"/staff-[[.Kebab]]-sign-in-ways?filter=userId:eq:"+userID, nil)
@@ -772,7 +773,7 @@ func tenantWays(ctx context.Context, t *testing.T, b *browser, tenant, userID st
 [[end]]
 // tenantRows reads one of the tenant's lists as the browser b and answers its rows by
 // id, each with the fields the browser's roles let it see.
-func tenantRows(ctx context.Context, t *testing.T, b *browser, tenant, list string) map[string]map[string]any {
+func tenantRows(ctx context.Context, t *testing.T, b *sessiontest.Browser, tenant, list string) map[string]map[string]any {
 	t.Helper()
 
 	status, body := b.Do(ctx, http.MethodGet, "/api/[[.Segment]]/"+tenant+"/"+list+"?limit=200", nil)
@@ -793,7 +794,7 @@ func tenantRows(ctx context.Context, t *testing.T, b *browser, tenant, list stri
 }
 
 // tenantRow reads one row of one of the tenant's lists by its id, as the browser b.
-func tenantRow(ctx context.Context, t *testing.T, b *browser, tenant, list, id string) map[string]any {
+func tenantRow(ctx context.Context, t *testing.T, b *sessiontest.Browser, tenant, list, id string) map[string]any {
 	t.Helper()
 
 	status, body := b.Do(ctx, http.MethodGet, "/api/[[.Segment]]/"+tenant+"/"+list+"/"+id, nil)
@@ -811,7 +812,7 @@ func tenantRow(ctx context.Context, t *testing.T, b *browser, tenant, list, id s
 // tenantRolesOf reads the roles the user holds in the tenant, as the browser b: what the
 // tenant's list of the roles held shows them under, by the username, and none when the
 // user holds none there.
-func tenantRolesOf(ctx context.Context, t *testing.T, b *browser, tenant, user string) []string {
+func tenantRolesOf(ctx context.Context, t *testing.T, b *sessiontest.Browser, tenant, user string) []string {
 	t.Helper()
 
 	status, body := b.Do(ctx, http.MethodGet, "/api/[[.Segment]]/"+tenant+"/staff-[[.Kebab]]-user-roles?limit=200", nil)
@@ -838,7 +839,7 @@ func tenantRolesOf(ctx context.Context, t *testing.T, b *browser, tenant, user s
 // rolesToGive lists the roles the browser b is offered to give a person with the whole
 // application's method that gives one, where the filter says the role is to be held: the
 // list the method's dialog picks the role from, asked as the dialog asks it.
-func rolesToGive(ctx context.Context, t *testing.T, b *browser, where string) []string {
+func rolesToGive(ctx context.Context, t *testing.T, b *sessiontest.Browser, where string) []string {
 	t.Helper()
 
 	status, body := b.Do(ctx, http.MethodGet, "/api/staff-givable-roles?limit=all&filter=method:eq:AssignStaffRole,"+where, nil)

@@ -13,8 +13,8 @@ func TestPortalSite(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	b := newBrowser(t, s, s.portal)
-	b.signIn(ctx, clientUser)
+	b := s.portalOutlet.NewBrowser(t)
+	b.SignInWithPassword(ctx, clientUser, adminPassword)
 
 	tests := []struct {
 		name   string
