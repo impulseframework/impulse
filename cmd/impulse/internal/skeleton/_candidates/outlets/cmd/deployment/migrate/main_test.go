@@ -141,7 +141,7 @@ func stopFirestore(ctx context.Context, f *initiator.FirestoreContainer) {
 // role needs no invitation, no address and no mailbox. Whatever a case does, no
 // invitation's link is in what the command wrote: its output, its errors and its log are
 // read for one after every run. The invitation itself, mailed, accepted and sent again,
-// is proven where the auth mails to a recorder (test/integration).
+// is the framework's and is proven by the framework's own tests.
 func TestExecute(t *testing.T) {
 	emulators(t)
 	// The foothold's settings, which a case may override, and no mailbox, whatever the
