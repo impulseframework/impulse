@@ -333,13 +333,13 @@ leaves is the agent's work, which goes in a commit of its own after it; the brie
 reference is the `sites` skeleton when sites are composed, `outlets` when
 an outlet is, else `tenanted`.
 
-What `new` prints ends in one list of next steps. With composed options it names each
-option in one line, then prints only the checks that failed or warned (`impulse check`
-lists them all), what the options left to the agent, the starting point where `--shape`
-named one, and the list: the agent on the brief and `impulse handoff --verify` first, since
-some shapes do not start until the brief's work is done, then the environment and
-`overmind start`. What each option changed, sentence by sentence, is in the brief under
-"What changed" and in the second commit's message.
+What `new` prints ends in one list of next steps: first the line that says the
+application was made, then, with composed options, the checks that failed or warned
+(`impulse check --only <name>` prints any other), the starting point where `--shape` named
+one, the brief's line, and the list: the agent on the brief and `impulse handoff --verify`
+first, since some shapes do not start until the brief's work is done, then the environment
+and `overmind start`. What each option changed and what it left, sentence by sentence, is
+in the brief under "What changed" and in the second commit's message.
 
 The first auth signs in with a password; a directory method joins it afterwards with
 `impulse add method` (section add auth), registered beside the password method on the
@@ -750,13 +750,19 @@ the Go tool's rule about names is no rule of the browser's build.
 | `framework-modules` | The application names no module under the framework's import path but the framework's own. The go command opens an internal directory to every package whose import path is under the directory's parent, by the path and not by where the code is kept, so a module whose path is under `github.com/impulseframework/impulse` is inside the framework to it: a directory of the application's own given such a path (by a `replace`, or a workspace) may import the packages the framework keeps to itself, the write of an impersonated session among them (`session/internal/sealed`), and go around the declaration, the grant and the permission mask the session API holds that write to. The framework is one module; its repository holds its test application's two beside it. The check fails naming any other module path under the framework's: the application's own module path, a requirement (direct or indirect) and the replaced side of a `replace` in `go.mod`; the module of a used directory and the replaced side of a `replace` in a `go.work` at the application's root; and a requirement and the replaced side of a `replace` in the `go.mod` of each directory that `go.work` uses, inside the application's root or outside it, since in a workspace the go command reads the requirements and applies the replaces of every module it uses. A used directory's `go.mod` that does not parse fails the check. A `replace` of the framework module itself is the `pins` check's. It reads those files as they stand: the application's `go.mod`, the `go.work` at its root and the `go.mod` of each directory that file uses. It does not read a build told to read files from elsewhere (the `-modfile` flag, which names another module file, and the `-overlay` flag, which replaces or adds source files from anywhere, each on the command line or in the `GOFLAGS` variable), a workspace file that is not at the application's root (a `go.work` in a directory above it, which the go command finds by itself, and the file the `GOWORK` variable names, either of which can use a directory whose module path is under the framework's), or the code of the modules the application requires. |
 | `framework-linkname` | No Go file in the application's tree links to a symbol of the framework by name. What the framework keeps to itself it keeps by the type checker, and a `//go:linkname` directive in a file that imports `unsafe` reaches a function or a variable of another package by its symbol, whatever the type checker refuses. The check reads every Go file the Go tool reads under the application's root, test files and generated files included, in every directory but version control's own (a vendor directory, a browser side's dependencies, and the directories a `./...` pattern passes over, since a package there is still built when another imports it by its path; a file whose own name begins with `_` or `.` is in no package's build and is not read). It follows a symbolic link to a file and to a directory, as the go command does for a package imported by its path, reads each directory once however many links lead to it, and passes over a link that leads nowhere. It fails naming the file and the line of each directive whose symbol is of the framework's root package or of a package under its import path. The directive's one-argument form, and one that names another package, pass. It does not refuse `unsafe` itself, and it does not read the code of a module the application requires unless it is vendored, or a build told to read files from elsewhere (the `-overlay` flag, which replaces or adds source files from anywhere, on the command line or in the `GOFLAGS` variable: a file it names need not be in the application's tree). |
 | `gofmt` | Every Go file the author owns is gofmt-formatted, test files included, since the rendered CI's lint gate refuses an unformatted file; the generated files (`zz_gen_*`) are the generator's and are left out. `--fix` formats the files named, so a handoff's edit or a recipe's rewrite that left one is caught before the walk commits the step. |
-| `prettier` | Every web root's browser files are formatted as the prettier the root pins formats them, as `gofmt` holds the Go files: the check runs the root's own prettier (`node_modules/.bin/prettier`, the version `package.json` pins) over the whole root with its `.prettierrc`, `.prettierignore` and `.gitignore`, so the generated client and the build's output stay out of it, and fails naming each file prettier would change. Nothing else holds them: the browser apps' lint does not run prettier, and a command that writes browser files under the application's own names can wrap the lines again only where the root's packages are installed, since the formatter comes with them: `impulse new` installs them and formats before the first commit, and `impulse add tenancy` formats what it wrote where they are installed (its check runs with the fixes). So a web root whose packages are not installed is said to be not checked and never fails (the check's own line reads `SKIP`, not run, when no root is installed), and one whose `package.json` pins no prettier has nothing to be held to. The application's own CI installs every browser workspace in the job that runs the check (`go-check`), so there the check runs and an unformatted file fails the pull request. `--fix` formats the files named and changes no other: run `impulse check --only prettier --fix` once after the first install of a web root `impulse new` did not install (an application made with `--dev-root`, or by an earlier release). |
+| `prettier` | Every web root's browser files are formatted as the prettier the root pins formats them, as `gofmt` holds the Go files: the check runs the root's own prettier (`node_modules/.bin/prettier`, the version `package.json` pins) over the whole root with its `.prettierrc`, `.prettierignore` and `.gitignore`, so the generated client and the build's output stay out of it, and fails naming each file prettier would change. Nothing else holds them: the browser apps' lint does not run prettier, and a command that writes browser files under the application's own names can wrap the lines again only where the root's packages are installed, since the formatter comes with them: `impulse new` installs them and formats before the first commit, and `impulse add tenancy` formats what it wrote where they are installed (its check runs with the fixes). So a web root whose packages are not installed is not checked and never fails: the check's line reads `WARN`, names the root and says what to do (install its packages, then run `impulse check --only prettier --fix` once), and one whose `package.json` pins no prettier has nothing to be held to. The application's own CI installs every browser workspace in the job that runs the check (`go-check`), so there the check runs and an unformatted file fails the pull request. `--fix` formats the files named and changes no other: run `impulse check --only prettier --fix` once after the first install of a web root `impulse new` did not install (an application made with `--dev-root`, or by an earlier release). |
 | `gowork-off` | `GOWORK=off go build ./...` and `go vet ./...` succeed, so the pin in `go.mod` resolves on its own, without a workspace file above the application. |
 | `shipped-programs` | Every program a release ships (`ShipsProgram("cmd/<name>", Platforms("linux/amd64"))` on an outlet) is a main package on a machine outlet that builds for each platform it declares: the outlet declares `Tokens`, since a session outlet serves no programs; a package main is at the directory; and `go build` of the package succeeds for each platform with `CGO_ENABLED=0`, as the image build compiles it after the tag, the compiler's output reported under a failure. An application whose outlets ship no program passes saying so. |
 | `regen` | `go generate ./...` reproduces the generated files on disk: every `zz_gen` file, and every file under a `GenerateIdentity` tree, which is the generator's whole (content compared before and after, so it holds in untracked trees too). The `Warning:` lines the generate programs printed are listed under the result and counted in its summary; they never fail the check, since the program's warnings test is what gates the accepted set. A run that removes a generated Go file it no longer writes is stopped by the go command at that file, which it listed before the generator ran, though the generation finished; the check, like every `impulse` command that regenerates, runs `go generate ./...` once more in that one case and reads the second run. Needs the Spanner emulator and rewrites the working tree; `--skip-generate` leaves it out. |
 
 Statuses: `PASS`, `FAIL`, `WARN` (reported, does not fail the run), `SKIP` (with the
-reason).
+reason). A run of every check prints the checks that failed or warned, each with its
+lines, and then one line that counts them all
+(`54 checks: 1 warned, 47 passed, 6 skipped.`). With `--only` it prints each check it
+was given, whatever its status, so `impulse check --only <name>` is how a passing
+check's line is read. The commands that run the check as part of their work (`new`,
+`add`, `remove`, `handoff`, `upgrade`) print the checks that failed or warned and no
+others.
 
 ## impulse audit
 
@@ -1041,6 +1047,10 @@ declaration under its own name, the skeleton's colors and the skeleton's logo;
 `impulse check` (`brand`) reminds, without failing, while a browser application still
 carries that logo or the icons cut from it.
 
+`brand` prints one line for each browser application, the brand as it read it from the
+declaration, and under it only a file it could not write, with what to do. What it wrote is
+not listed: `git status` shows it.
+
 ## impulse upgrade
 
 `upgrade` moves an application through the steps the ledger records after the one its
@@ -1064,6 +1074,10 @@ Upgrade impulse first, then bedrock (`bedrock upgrade`), and land both in one ch
 bedrock's checks read what the walk writes (the drivers' settings the configuration embeds,
 the release file, the processes), and the walk reads nothing bedrock renders; the code after
 a step may need what only the newer stack provides.
+
+A walk prints each step's heading as the step starts, the checks that failed or warned,
+and last where the application stands. What each step moved is in its commit (`git log`,
+`git show`); `--dry-run` prints the plan without walking it.
 
 The impulse to upgrade to is run, not pinned first: a `go get -tool` ahead of the walk
 would skip the steps' recipes. The walk refuses to start on a working tree that is not
@@ -1206,11 +1220,20 @@ the brief: what the tool changed (and what it could not), and what the option me
 this framework, alongside a rendered reference application with the option wired.
 
 Where no check fails, `add` says the option is wired and writes no brief, unless the
-change itself lists work the check cannot see: an edit the tool could not make ("Left to
-the agent" on the screen, "they are yours" in the brief), or a line it leaves to the
-author. Then the brief is written with the check clean, and its obligations are the lines
-under "What changed". A new application that passes its checks as `impulse new` makes it
-ends in a brief the same way wherever its start leaves such a line.
+change itself lists work the check cannot see: an edit the tool could not make ("they are
+yours" in the brief), or a line it leaves to the author. Then the brief is written with
+the check clean, and its obligations are the lines under "What changed". A new
+application that passes its checks as `impulse new` makes it ends in a brief the same way
+wherever its start leaves such a line.
+
+What `add` prints is short: the checks that failed or warned, the starting point where
+`--shape` named one, and then either the sentence that says the option is wired, or the
+brief's line and the two steps that follow it (the agent on the brief, then
+`impulse handoff --verify`). What it changed is not printed: `git diff --staged` shows
+it, and where a brief is written the brief holds the account, sentence by sentence, under
+"What changed". What a change wrote without reading the code (a copy that still carries
+the original's names, lines rewritten as text) it names under "To read:", above its last
+line. `remove` prints the same way.
 
 Every option ends in the one regeneration. `go mod tidy` runs first, so `go.mod` requires
 what the option's new code imports (a directory method's file imports the session
@@ -1250,8 +1273,9 @@ the App's served browser app is built under `/console` (`NewBrowserApp(..., "/co
 the console's auth is told its pages there (`LoginURL`, `MailLoginURL` and `DevicePage` of
 the auth's `Settings`, where the application builds them outside its tests), and the
 hand-written Go (tests included), the README, the process files and the environment
-template that named `/api` name `/console/api`. That last rewrite is of text, so the report
-lists every line for reading. A path after a host's port (`http://127.0.0.1:8090/api`), a
+template that named `/api` name `/console/api`. That last rewrite is of text, so the command
+names every file it rewrote that way under "To read:", and `git diff --staged` shows the
+lines. A path after a host's port (`http://127.0.0.1:8090/api`), a
 login page named outside the auth's settings or as a whole address, a `DevicePage` a test's
 settings name, and a test that asks for a page at the root are left as they are. For a
 machine outlet (`--tokens
@@ -1292,7 +1316,7 @@ something the auth's `Handlers` holds already (a sign-in method's handle, such a
 does not read as the tool writes it (no `Configurer` interface, an App that holds no
 handlers of the auth, an auth file whose `New` is laid out otherwise, routes that do not
 open the frame's children as the skeletons do, a file of the outlet's name there already),
-nothing is written there and the report lists what is missing under what the command could
+nothing is written there and the brief lists what is missing under what the command could
 not make. The members (`@outlet`), the outlet's own routes and its tests are the agent's,
 and the compiler, `outlet-wired`, `outlet-shape`, and `login-pages` hold the application to
 the rest.
@@ -2071,8 +2095,8 @@ impulse add method staff azure entra --shape open-sign-up
 `add site <name>` adds a site: a stand-alone application on a host of its own under
 `apps/<name>/`, with its own main package, handlers, router, resources (empty to start),
 authorization suite, and browser workspace, copied from the first site with the imports
-renamed (its brand declaration with it, `brand.json`, which the report says and the brief
-names giving a brand of its own);
+renamed (its brand declaration with it, `brand.json`, which the brief says, and names
+giving a brand of its own);
 its generator program and directive; its serve and browser processes on the next ports,
 the serve process with the site's own address (`APP_PUBLIC_URL`, the development server of
 its browser application), so that the links the site mails in development open that site;
@@ -2197,9 +2221,9 @@ middleware the generated router mounts the scheduled routes behind) and `RPCClie
 is built over (`files *filestore.Mem`, passed as `resource.WithFileStore`), so a file route
 the application declares later is served in the suites. What the application wired already
 (a scheduled method of its own brought the guard, the accessor, the middleware) is left as
-it is: the editors add nothing the code declares, and the report says what was there. Then
-`go generate` emits the method's handler, its route under `/_scheduled` and the router's
-requirement.
+it is: the editors add nothing the code declares, and the account, in the brief where one
+is written, says what was there. Then `go generate` emits the method's handler, its
+route under `/_scheduled` and the router's requirement.
 
 An application already holding an rpc package keeps its `Client`: the method is written
 into the package, and giving the client a `Jobs()` accessor fed from the configuration is

@@ -86,22 +86,39 @@ reminds, without failing, while a browser application still carries the skeleton
 	return cmd
 }
 
-// writeBrandReport says what the command did: each browser application's brand and
-// files, then the server's, then what is left for a person to do.
+// writeBrandReport says what of the command's work needs the person: each browser
+// application's brand as the command read it, with a file it could not write under it;
+// the server's heading only over a server file it could not write; then what is left for
+// a person to do. What it wrote is not listed: git status shows it.
 func writeBrandReport(w io.Writer, result *brand.Result) {
 	for i := range result.Apps {
 		r := &result.Apps[i]
 		fmt.Fprintf(w, "%s: %s\n", r.Dir, r.Brand)
-		writeBrandLines(w, r.Writes)
+		writeBrandLines(w, leftWrites(r.Writes))
 	}
-	fmt.Fprintln(w, "The server (the mail the auths send and the maintenance page):")
-	writeBrandLines(w, result.Server)
+	if left := leftWrites(result.Server); len(left) > 0 {
+		fmt.Fprintln(w, "The server (the mail the auths send and the maintenance page):")
+		writeBrandLines(w, left)
+	}
 	for _, dir := range result.Undeclared {
 		fmt.Fprintf(w, "%s declares no brand (no %s there), so nothing was written for it.\n", dir, brand.DeclarationFile)
 	}
 	for _, sentence := range result.Unserved {
 		fmt.Fprintf(w, "Left to you: %s.\n", sentence)
 	}
+}
+
+// leftWrites are the files the command could not write from the declaration, each with
+// what to do.
+func leftWrites(writes []brand.Write) []brand.Write {
+	var left []brand.Write
+	for _, write := range writes {
+		if write.State == brand.Left {
+			left = append(left, write)
+		}
+	}
+
+	return left
 }
 
 // writeBrandLines writes one line per file: what was done with it, the file, and the note

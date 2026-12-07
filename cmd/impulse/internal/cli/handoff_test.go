@@ -26,12 +26,18 @@ func (f handoffExec) Run(_ context.Context, _ string, _ []string, name string, a
 // TestHandoff runs the command on a tree of the test's making: a dirty tree is refused,
 // with --staged the staged change is accepted and the brief lists its paths with the
 // change and meaning given, a change beside the staged ones is refused, --change needs
-// --staged, and a clean check hands off nothing.
+// --staged, a clean check hands off nothing, and of the check's results only those that
+// failed or warned are printed.
 func TestHandoff(t *testing.T) {
 	t.Parallel()
 
 	failing := []check.Result{{Name: "paging", Status: check.Fail, Summary: "1 offset", Details: []string{"pkg/x.go:3: Offset"}}}
 	passing := []check.Result{{Name: "pins", Status: check.Pass, Summary: "ok"}}
+	mixed := []check.Result{
+		{Name: "pins", Status: check.Pass, Summary: "ok"},
+		{Name: "brand", Status: check.Warn, Summary: "the default palette"},
+		{Name: "paging", Status: check.Fail, Summary: "1 offset", Details: []string{"pkg/x.go:3: Offset"}},
+	}
 	markerChange := "`impulse upgrade (recipe marker, step 2)` made these changes and staged them:\n\n- moved the marker to its new form\n"
 	tests := []struct {
 		name  string
@@ -40,9 +46,11 @@ func TestHandoff(t *testing.T) {
 		status  string
 		staged  string
 		results []check.Result
-		// wantOut are fragments of the output in order; wantBrief whether the brief
-		// exists after, wantInBrief a fragment of it; wantErr the error.
+		// wantOut are fragments of the output in order, wantNoOut fragments it must not
+		// hold; wantBrief whether the brief exists after, wantInBrief a fragment of it;
+		// wantErr the error.
 		wantOut     []string
+		wantNoOut   []string
 		wantBrief   bool
 		wantInBrief string
 		wantErr     string
@@ -92,12 +100,20 @@ func TestHandoff(t *testing.T) {
 			wantErr: "--change and --meaning describe the change staged in the index: pass --staged with them",
 		},
 		{
-			name:    "a clean check with --staged hands off nothing",
-			flags:   handoffFlags{staged: true},
-			status:  "M  go.mod\n",
-			staged:  "go.mod\n",
-			results: passing,
-			wantOut: []string{"PASS  pins  ok", "Nothing to hand off: the check is clean."},
+			name:      "a clean check with --staged hands off nothing",
+			flags:     handoffFlags{staged: true},
+			status:    "M  go.mod\n",
+			staged:    "go.mod\n",
+			results:   passing,
+			wantOut:   []string{"Nothing to hand off: the check is clean."},
+			wantNoOut: []string{"PASS  pins  ok"},
+		},
+		{
+			name:      "a warned check beside a failing one and a passing one: the warned and the failed are printed",
+			results:   mixed,
+			wantOut:   []string{"WARN  brand   the default palette", "FAIL  paging  1 offset", "      pkg/x.go:3: Offset", "Wrote the brief"},
+			wantNoOut: []string{"PASS"},
+			wantBrief: true,
 		},
 	}
 	for _, tt := range tests {
@@ -129,6 +145,11 @@ func TestHandoff(t *testing.T) {
 				t.Fatalf("run() error = %v; output:\n%s", err, out.String())
 			}
 			containsInOrder(t, out.String(), tt.wantOut)
+			for _, fragment := range tt.wantNoOut {
+				if strings.Contains(out.String(), fragment) {
+					t.Errorf("output holds %q; output:\n%s", fragment, out.String())
+				}
+			}
 			brief, err := os.ReadFile(filepath.Join(root, handoff.File))
 			if (err == nil) != tt.wantBrief {
 				t.Errorf("brief present = %v, want %v", err == nil, tt.wantBrief)

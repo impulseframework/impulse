@@ -161,8 +161,9 @@ func partOfPath(c byte, before bool) bool {
 }
 
 // report records what the move rewrote: the served browser app by file and line, and the
-// old prefix's lines in one entry, since they were rewritten as text and are to be read.
-// Each line is named where it is in the application now.
+// old prefix's lines in one entry, since they were rewritten as text and are to be read,
+// with the count of them and their files to read (ToRead). Each line is named where it is
+// in the application now.
 func (mv *consoleMove) report(a *app.App, ch *Change) error {
 	if err := placeLines(a, mv.left, mv.mounted, mv.renamed); err != nil {
 		return err
@@ -175,10 +176,15 @@ func (mv *consoleMove) report(a *app.App, ch *Change) error {
 		return nil
 	}
 	lines := make([]string, 0, len(renamed))
+	files := make([]string, 0, len(renamed))
+	count := 0
 	for _, m := range renamed {
 		lines = append(lines, m.file+":"+lineList(m.lines))
+		files = append(files, m.file)
+		count += len(m.lines)
 	}
 	ch.didf("the console's API was under /%s and is under /%s, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: %s", mv.oldPrefix, mv.prefix, strings.Join(lines, "; "))
+	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%d line(s) that named /%s were rewritten as text to name /%s; read them (git diff --staged): %s", count, mv.oldPrefix, mv.prefix, strings.Join(files, "; ")))
 
 	return nil
 }

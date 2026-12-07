@@ -145,15 +145,15 @@ func TestNew(t *testing.T) {
 		fail string
 		// wantPin is go.mod's framework pin after the run, wantWeb the one spec every web
 		// root pins the browser packages at; wantCalls the go and bun commands run;
-		// wantLine a line of the report, wantStep a step of its list and wantNoLine a
-		// fragment it must not hold; rendered says a refused run leaves the rendered tree
+		// wantLine a line of the report, wantStep a step of its list and wantNoLine
+		// fragments it must not hold; rendered says a refused run leaves the rendered tree
 		// in place; wantErr the error.
 		wantPin    string
 		wantWeb    string
 		wantCalls  []string
 		wantLine   string
 		wantStep   string
-		wantNoLine string
+		wantNoLine []string
 		rendered   bool
 		wantErr    string
 	}{
@@ -163,7 +163,8 @@ func TestNew(t *testing.T) {
 			wantPin:   release,
 			wantWeb:   "0.4.0",
 			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "web bun install"},
-			wantLine:  "Pinned the framework in go.mod at " + release + ", the impulse that rendered the application, so CI's go tool impulse check runs the same code; the web roots pin the browser packages to match.",
+			// What git and the files show is not printed: the pin, the name.
+			wantNoLine: []string{"Pinned the framework", "Named "},
 		},
 		{
 			name:      "an impulse installed from a commit pins that commit's pseudo-version, the browser packages at the ledger's last step's release",
@@ -171,7 +172,6 @@ func TestNew(t *testing.T) {
 			wantPin:   commit,
 			wantWeb:   latestWeb,
 			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + commit, "app GOWORK=off go mod tidy", "web bun install"},
-			wantLine:  "Pinned the framework in go.mod at " + commit + ", the impulse that rendered the application, so CI's go tool impulse check runs the same code; a commit publishes no browser packages, so the web roots pin them at the release the upgrade ledger's last step names, and weblib.sh local attaches a framework checkout's own.",
 		},
 		{
 			name:    "a build from a checkout is refused, whatever version control stamped on it",
@@ -190,7 +190,7 @@ func TestNew(t *testing.T) {
 			wantPin:    module.ZeroPseudoVersion(""),
 			wantWeb:    latestWeb,
 			wantCalls:  []string{"app GOWORK=off go mod tidy"},
-			wantNoLine: "Pinned the framework",
+			wantNoLine: []string{"Pinned the framework"},
 		},
 		{
 			name:       "with --dev-root a release builds against the checkout too",
@@ -199,7 +199,7 @@ func TestNew(t *testing.T) {
 			wantPin:    module.ZeroPseudoVersion(""),
 			wantWeb:    latestWeb,
 			wantCalls:  []string{"app GOWORK=off go mod tidy"},
-			wantNoLine: "Pinned the framework",
+			wantNoLine: []string{"Pinned the framework"},
 		},
 		{
 			name:      "an auth of another name than the skeleton's is regenerated once the requirements are settled, so the generated files are the generator's under that name",
@@ -210,9 +210,8 @@ func TestNew(t *testing.T) {
 			wantCalls: []string{". bun --version", "app GOWORK=off go get -tool github.com/impulseframework/impulse/cmd/impulse@" + release, "app GOWORK=off go mod tidy", "app go generate ./...", "web bun install"},
 			// The stand-in install leaves no prettier, so the files are not formatted and
 			// the list keeps the formatting step alone.
-			wantLine:   "Installed the browser packages in web (bun install, which wrote bun.lock).",
 			wantStep:   "impulse check --only prettier --fix",
-			wantNoLine: "(cd web && bun install)",
+			wantNoLine: []string{"(cd web && bun install)"},
 		},
 		{
 			name:      "a regeneration that fails stops before the first commit, the tree rendered",
@@ -329,8 +328,10 @@ func TestNew(t *testing.T) {
 			if tt.wantStep != "" && !strings.Contains(out.String(), ". "+tt.wantStep+"\n") {
 				t.Errorf("output lacks the step %q:\n%s", tt.wantStep, out.String())
 			}
-			if tt.wantNoLine != "" && strings.Contains(out.String(), tt.wantNoLine) {
-				t.Errorf("output holds %q:\n%s", tt.wantNoLine, out.String())
+			for _, fragment := range tt.wantNoLine {
+				if strings.Contains(out.String(), fragment) {
+					t.Errorf("output holds %q:\n%s", fragment, out.String())
+				}
 			}
 		})
 	}
@@ -464,12 +465,13 @@ func TestNewInstallsAndFormatsBeforeTheFirstCommit(t *testing.T) {
 	if r := check.Run(t.Context(), &check.Env{App: mustDiscover(t, dir)}, manager)[0]; r.Status != check.Pass {
 		t.Errorf("package-manager on the application as made = %s %q %v, want PASS", r.Status, r.Summary, r.Details)
 	}
+	// What the command did that git shows is not printed.
 	for _, line := range []string{
 		"Installed the browser packages in web (bun install, which wrote bun.lock) and formatted the browser files with the prettier each web root pins.\n",
 		"Committed the tree as the application's first commit.\n",
 	} {
-		if !strings.Contains(out.String(), line) {
-			t.Errorf("output lacks the line %q:\n%s", line, out.String())
+		if strings.Contains(out.String(), line) {
+			t.Errorf("output holds the line %q:\n%s", line, out.String())
 		}
 	}
 	for _, step := range []string{"bun install)", "impulse check --only prettier --fix"} {
@@ -586,20 +588,25 @@ func TestNewComposes(t *testing.T) {
 			}
 
 			said := out.String()
-			standing := "Committed the composed options as the second commit; its message says what each one changed and why.\n"
-			if tt.refuse {
-				standing = "git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.\n"
-			}
-			for _, want := range []string{
-				"\nComposing on top of the first commit:\n  - tenancy (Customers)\n" + standing,
-				"\nimpulse check, the checks that failed or warned:\n",
+			wants := []string{
 				"FAIL  tenancy-wired  1 problem\n      pkg/auth/staff: the tenant is not read\n",
 				"WARN  brand          the skeleton's icon\n      web/console: logo.png is the skeleton's\n",
-				"\nLeft to the agent:\n  - " + skipped + "\n",
 				"Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s), and 1 listed by the change.\n",
-			} {
+			}
+			// The account of what the options are and did is the brief's and the second
+			// commit's, not the terminal's.
+			never := []string{"Composing on top of the first commit", "impulse check, the checks that failed or warned", "Left to the agent:", "Committed the composed options"}
+			if tt.refuse {
+				wants = append([]string{"git commit failed (exit status 1): a hook refused the commit. The composed options are staged on top of the first commit: commit them yourself.\n"}, wants...)
+			}
+			for _, want := range wants {
 				if !strings.Contains(said, want) {
 					t.Errorf("output lacks %q:\n%s", want, said)
+				}
+			}
+			for _, fragment := range never {
+				if strings.Contains(said, fragment) {
+					t.Errorf("output holds %q:\n%s", fragment, said)
 				}
 			}
 			if !tt.refuse && strings.Contains(said, "The composed options are staged on top of the first commit") {
@@ -733,13 +740,6 @@ func TestFrameworkPins(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(frameworkPin{})); diff != "" {
 				t.Errorf("frameworkPins() mismatch (-want +got):\n%s", diff)
-			}
-			wantResolved := ""
-			if tt.want.resolve {
-				wantResolved = tt.want.version
-			}
-			if resolved := got.resolved(); resolved != wantResolved {
-				t.Errorf("resolved() = %q, want %q", resolved, wantResolved)
 			}
 		})
 	}

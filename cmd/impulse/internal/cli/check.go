@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 
@@ -57,7 +58,7 @@ files in the working tree; pass --skip-generate to leave it out.`,
 				Ledger:       ledger.Current{},
 			}
 			results := check.Run(cmd.Context(), env, checks)
-			check.Report(cmd.OutOrStdout(), results)
+			writeCheckReport(cmd.OutOrStdout(), results, len(only) > 0)
 			if check.Failed(results) {
 				return exitError{code: failedExit}
 			}
@@ -73,6 +74,19 @@ files in the working tree; pass --skip-generate to leave it out.`,
 	cmd.Flags().BoolVar(&list, "list", false, "list the checks and exit")
 
 	return cmd
+}
+
+// writeCheckReport writes impulse check's report: with the checks named (--only), each of
+// them whatever its status, as the person asked for them; with every check run, the
+// checks that failed or warned, then one line that counts them all.
+func writeCheckReport(w io.Writer, results []check.Result, named bool) {
+	if named {
+		check.Report(w, results)
+
+		return
+	}
+	check.ReportProblems(w, results)
+	fmt.Fprintln(w, check.Summary(results))
 }
 
 func asExit(err error, target *exitError) bool {
