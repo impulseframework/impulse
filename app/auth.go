@@ -58,10 +58,10 @@ const (
 
 // The tenant shapes of a Microsoft registration, read from the slot function its
 // configuration's Tenants slot calls: one tenant (azure.Tenant or azure.NamedTenant
-// alone), listed tenants (azure.Tenants of several, or a tenant built in a loop), any
-// tenant (azure.AnyTenant, alone or beside listed tenants) and Microsoft personal
-// accounts alone (azure.PersonalAccounts). Personal accounts beside tenants are
-// Method.PersonalAccounts.
+// alone), listed tenants (azure.ListedTenants, azure.Tenants of several, or a tenant
+// built in a loop), any tenant (azure.AnyTenant, alone or beside listed tenants) and
+// Microsoft personal accounts alone (azure.PersonalAccounts). Personal accounts beside
+// tenants are Method.PersonalAccounts.
 const (
 	TenantsOne      = "one"
 	TenantsListed   = "listed"
@@ -71,10 +71,10 @@ const (
 
 // The Workspace shapes of a Google registration, read from the building blocks its
 // configuration's Workspaces slot is made of: one Workspace (google.Workspace alone),
-// listed Workspaces (google.Workspaces of several, or a Workspace built in a loop), any
-// Workspace (google.AnyWorkspace, alone or beside listed Workspaces) and any Google
-// account alone (google.AnyGoogleAccount). Any Google account beside Workspaces is
-// Method.GoogleAccounts.
+// listed Workspaces (google.ListedWorkspaces, google.Workspaces of several, or a
+// Workspace built in a loop), any Workspace (google.AnyWorkspace, alone or beside
+// listed Workspaces) and any Google account alone (google.AnyGoogleAccount). Any Google
+// account beside Workspaces is Method.GoogleAccounts.
 const (
 	WorkspacesOne      = "one"
 	WorkspacesListed   = "listed"
@@ -397,15 +397,16 @@ func readAuthority(cfg *ast.CompositeLit, methodPkg string, f *ast.File) string 
 // readTenants reads the Tenants slot of a Microsoft registration's configuration into
 // the shape it builds and whether it admits personal accounts. The slot names an
 // identifier the registering function assigned from a call to a function of the file,
-// the registration's slot function (tenants, err := directorySlot(settings)), as impulse
-// add method writes it, and the shape is the union of the azure building blocks in that
+// the registration's slot function (tenants := directorySlot(settings)), as impulse add
+// method writes it, and the shape is the union of the azure building blocks in that
 // function's body and in the file's functions it calls: Tenant and NamedTenant list one
-// tenant, AnyTenant admits any, PersonalAccounts admits personal accounts, and Tenants
-// unites, a spread slice included, since the slice's appends are in the same body. A
-// Tenant or NamedTenant reached inside a loop counts as several, since a loop over a
-// setting lists them, and Attesting() on a block keeps its shape. A slot written any
-// other way, a block in the configuration itself included, is not read, and both are
-// empty; bedrock refuses such a registration.
+// tenant, ListedTenants lists the several a setting names, AnyTenant admits any,
+// PersonalAccounts admits personal accounts, and Tenants unites, a spread slice
+// included, since the slice's appends are in the same body. A Tenant or NamedTenant
+// reached inside a loop counts as several, since a loop over a setting lists them, and
+// Attesting() or Administered(...) on a block keeps its shape. A slot written any other
+// way, a block in the configuration itself included, is not read, and both are empty;
+// bedrock refuses such a registration.
 func readTenants(slot ast.Expr, body *ast.BlockStmt, methodPkg string, f *ast.File) (tenants string, personal bool) {
 	fn := slotFunction(slot, body, f)
 	if fn == nil || fn.Body == nil {
@@ -429,19 +430,19 @@ func readTenants(slot ast.Expr, body *ast.BlockStmt, methodPkg string, f *ast.Fi
 	}
 }
 
-// readWorkspaces reads the Workspaces slot of a Google registration's configuration into
-// the shape it builds and whether it admits any Google account. The slot is read from
-// the google building blocks it is made of: google.Workspace lists one Workspace,
-// google.AnyWorkspace admits any, google.AnyGoogleAccount admits any Google account, and
-// google.Workspaces unites. They are found in the registration's slot function, the
-// function of the file an identifier in the slot was assigned from a call to
-// (workspaces, err := workspaceSlot(settings)), as impulse add method writes it, or in
-// the slot's own expression where the registering function builds it in place
-// (Workspaces: google.AnyGoogleAccount(), or a name it assigned such a value). A
-// Workspace reached inside a loop counts as several, and Attesting() on a block keeps its
-// shape. A slot written any other way (a method of the settings, a value built in
-// another file) is not read, and both are empty. A Workspace is counted once however
-// many domains it is given.
+// readWorkspaces reads the Workspaces slot of a Google registration's configuration
+// into the shape it builds and whether it admits any Google account. The slot is read
+// from the google building blocks it is made of: google.Workspace lists one Workspace,
+// google.ListedWorkspaces the several a setting names, google.AnyWorkspace admits any,
+// google.AnyGoogleAccount admits any Google account, and google.Workspaces unites. They
+// are found in the registration's slot function, the function of the file an identifier
+// in the slot was assigned from a call to (workspaces := workspaceSlot(settings)), as
+// impulse add method writes it, or in the slot's own expression where the registering
+// function builds it in place (Workspaces: google.AnyGoogleAccount(), or a name it
+// assigned such a value). A Workspace reached inside a loop counts as several, and
+// Attesting() or Administered(...) on a block keeps its shape. A slot written any other
+// way (a method of the settings, a value built in another file) is not read, and both
+// are empty. A Workspace is counted once however many domains it is given.
 func readWorkspaces(slot ast.Expr, body *ast.BlockStmt, methodPkg string, f *ast.File) (workspaces string, accounts bool) {
 	if slot == nil {
 		return "", false
@@ -524,25 +525,29 @@ type tenantShape struct {
 }
 
 // slotBlocks names the building blocks a directory method's package makes an
-// organization slot of: the ones that list one organization each, the one that admits
-// any organization, and the one that admits the accounts outside every organization.
+// organization slot of: the ones that list one organization each, the one that lists
+// the several organizations a deployment's setting names, the one that admits any
+// organization, and the one that admits the accounts outside every organization.
 type slotBlocks struct {
-	listed   []string
-	any      string
-	accounts string
+	listed      []string
+	fromSetting string
+	any         string
+	accounts    string
 }
 
 // The building blocks of a Microsoft registration's Tenants slot and of a Google
 // registration's Workspaces slot.
 var (
-	azureBlocks  = slotBlocks{listed: []string{"Tenant", "NamedTenant"}, any: "AnyTenant", accounts: "PersonalAccounts"}
-	googleBlocks = slotBlocks{listed: []string{"Workspace"}, any: "AnyWorkspace", accounts: "AnyGoogleAccount"}
+	azureBlocks  = slotBlocks{listed: []string{"Tenant", "NamedTenant"}, fromSetting: "ListedTenants", any: "AnyTenant", accounts: "PersonalAccounts"}
+	googleBlocks = slotBlocks{listed: []string{"Workspace"}, fromSetting: "ListedWorkspaces", any: "AnyWorkspace", accounts: "AnyGoogleAccount"}
 )
 
 // collectTenantBlocks adds the method package's building blocks under n to the shape: a
-// block in a loop's body is read with inLoop set, and a call to another function of the
-// file is read through, one level down, so the listed slot's parser counts. Attesting()
-// and the other calls on a block are walked into, so the block under them is read.
+// block in a loop's body is read with inLoop set, a block that lists the organizations
+// a setting names counts as several wherever it is, and a call to another function of
+// the file is read through, one level down, so the listed slot's parser counts.
+// Attesting(), Administered(...) and the other calls on a block are walked into, so the
+// block under them is read.
 func collectTenantBlocks(n ast.Node, inLoop bool, methodPkg string, f *ast.File, depth int, blocks slotBlocks, s *tenantShape) {
 	ast.Inspect(n, func(node ast.Node) bool {
 		switch e := node.(type) {
@@ -563,6 +568,8 @@ func collectTenantBlocks(n ast.Node, inLoop bool, methodPkg string, f *ast.File,
 					} else {
 						s.listed++
 					}
+				case name == blocks.fromSetting:
+					s.several = true
 				case name == blocks.any:
 					s.any = true
 				case name == blocks.accounts:
