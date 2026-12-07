@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ettle/strcase"
@@ -395,14 +396,12 @@ func (d *DirectoryStart) declare(a *app.App, pkg *app.AuthPackage, spec *authpkg
 	return nil
 }
 
-// bootstrapPasswordRE matches what the base's bootstrap carries of a development
-// login's password: the field of its identities file, and the request's.
-var (
-	bootstrapFieldRE   = regexp.MustCompile("(?m)^\\s*Password\\s+string\\s+`json:\"password\"`\\n")
-	bootstrapRequestRE = regexp.MustCompile(`(?m)^\s*Password:\s*&user\.Password,\n`)
-	bootstrapSeedRE    = regexp.MustCompile(`(?m)^(\tif err := seedIdentities\(ctx, data\); err != nil \{\n\t\treturn errors\.Wrap\(err, "seedIdentities\(\)"\)\n\t\}\n)`)
-	usersPasswordRE    = regexp.MustCompile(`(?m)^\s*"password":\s*"[^"]*",?\n`)
-)
+// usersPasswordRE matches a development login's password in the base's identities file.
+var usersPasswordRE = regexp.MustCompile(`(?m)^\s*"password":\s*"[^"]*",?\n`)
+
+// baseLoginsKey is the list of the identities file the base's bootstrap creates its
+// development logins from, with their passwords (deployment.Logins under "users").
+const baseLoginsKey = "users"
 
 // bootstrapUsers is the development identities file of the base, by its path, and
 // bootstrapMain the program that reads it.
@@ -504,8 +503,9 @@ func (d *DirectoryStart) emptyIdentities(a *app.App, ch *Change) error {
 	return nil
 }
 
-// editBootstrap takes the password out of the bootstrap program, and has it seed the
-// cast where the auth registers the persona method.
+// editBootstrap takes the password out of the bootstrap's development logins, and has the
+// bootstrap seed the cast after the logins where the auth registers the persona method,
+// each an edit of the deployment.Bootstrap literal on the file's syntax tree.
 func (d *DirectoryStart) editBootstrap(a *app.App, ch *Change) error {
 	data, mode, err := readFile(a, bootstrapMain)
 	if err != nil {
@@ -513,31 +513,69 @@ func (d *DirectoryStart) editBootstrap(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	if !bootstrapFieldRE.Match(data) || !bootstrapRequestRE.Match(data) {
-		ch.skipf("%s: does not create its development logins as the base's does (a password field read from %s and handed to CreateSessionUser); give no development account a password%s", bootstrapMain, bootstrapUsers, d.seedCastByHand())
+	bootstrap, err := parseDeploymentLiteral(bootstrapMain, data, "Bootstrap")
+	if err != nil {
+		ch.skipf("%s: not read (%v); give no development account a password%s", bootstrapMain, errors.Cause(err), d.seedCastByHand())
 
 		return nil
 	}
-	out := bootstrapRequestRE.ReplaceAll(bootstrapFieldRE.ReplaceAll(data, nil), nil)
-	did := fmt.Sprintf("%s: a development login carries no password (the identities file's field and the request's are gone), so an account the file names is made with its username alone and signs in through a method of the auth", bootstrapMain)
+	out := data
+	var did []string
+	logins := bootstrap.listElement("Logins", "Key", strconv.Quote(baseLoginsKey))
+	if logins == nil || keyOf(logins, "Passwords") == nil {
+		ch.skipf("%s: does not create its development logins as the base's does (the Logins under %q of its deployment.Bootstrap, with Passwords); give no development account a password", bootstrapMain, baseLoginsKey)
+	} else {
+		if out, err = bootstrap.withoutKey(logins, "Passwords"); err != nil {
+			return err
+		}
+		did = append(did, fmt.Sprintf("a development login carries no password (Passwords is gone from the bootstrap's %s logins), so an account the file names is made with its username alone and signs in through a method of the auth", baseLoginsKey))
+	}
 	if d.persona() {
-		if !bootstrapSeedRE.Match(out) {
-			ch.skipf("%s: the call of seedIdentities is not as the base writes it, so the cast is not seeded; call data.%s().SeedCast(ctx, os.Stdout) after it", bootstrapMain, names.Pascal(d.Auth))
+		seeded, err := d.seedCastAfterLogins(out)
+		if err != nil {
+			return err
+		}
+		if seeded == nil {
+			ch.skipf("%s: declares no deployment.Bootstrap as the base writes it, so the cast is not seeded; set AfterLogins on the bootstrap to a function that calls data.%s().SeedCast(ctx, out)", bootstrapMain, names.Pascal(d.Auth))
 		} else {
-			seed := fmt.Sprintf("${1}\n\t// The cast of the persona sign-in: a development run signs its administrator in as\n\t// the cast's persona, whose account this seeds.\n\tif _, err := data.%[1]s().SeedCast(ctx, os.Stdout); err != nil {\n\t\treturn errors.Wrap(err, \"%[2]s.Auth.SeedCast()\")\n\t}\n", names.Pascal(d.Auth), d.Auth)
-			out = bootstrapSeedRE.ReplaceAll(out, []byte(seed))
-			did += fmt.Sprintf(", and the bootstrap seeds the cast (data.%s().SeedCast), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth))
+			out = seeded
+			did = append(did, fmt.Sprintf("the bootstrap seeds the cast (data.%s().SeedCast), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth)))
 		}
 	}
-	if out, err = format.Source(out); err != nil {
-		return errors.Wrapf(err, "format.Source(): %s", bootstrapMain)
+	if len(did) == 0 {
+		return nil
 	}
 	if err := os.WriteFile(a.Abs(bootstrapMain), out, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s", did)
+	ch.didf("%s: %s", bootstrapMain, strings.Join(did, ", and "))
 
 	return nil
+}
+
+// seedCastAfterLogins is the bootstrap with AfterLogins set on its deployment.Bootstrap
+// literal to a function that seeds the auth's cast, with the imports it reads; nil where
+// the file declares no literal, or one that sets AfterLogins already.
+func (d *DirectoryStart) seedCastAfterLogins(src []byte) ([]byte, error) {
+	bootstrap, err := parseDeploymentLiteral(bootstrapMain, src, "Bootstrap")
+	if err != nil {
+		return nil, err
+	}
+	dataType := bootstrap.dataType()
+	if bootstrap.lit == nil || dataType == "" || bootstrap.field("AfterLogins") != nil {
+		return nil, nil
+	}
+	out, err := bootstrap.addKey(fmt.Sprintf("// The cast of the persona sign-in: a development run signs its administrator in as\n// the cast's persona, whose account this seeds.\nAfterLogins: func(ctx context.Context, data %[3]s, out io.Writer) error {\nif _, err := data.%[1]s().SeedCast(ctx, out); err != nil {\nreturn errors.Wrap(err, \"%[2]s.Auth.SeedCast()\")\n}\n\nreturn nil\n}", names.Pascal(d.Auth), d.Auth, dataType))
+	if err != nil {
+		return nil, err
+	}
+	for _, std := range []string{"context", "io"} {
+		if out, err = addStandardImport(bootstrapMain, out, std); err != nil {
+			return nil, err
+		}
+	}
+
+	return app.AddNamedImport(bootstrapMain, out, "", "github.com/go-playground/errors/v5")
 }
 
 // seedCastByHand names the cast's seeding for a bootstrap the step could not edit.
@@ -546,7 +584,7 @@ func (d *DirectoryStart) seedCastByHand() string {
 		return ""
 	}
 
-	return fmt.Sprintf(", and seed the cast after the development logins (data.%s().SeedCast(ctx, os.Stdout)), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth))
+	return fmt.Sprintf(", and seed the cast after the development logins (AfterLogins on the bootstrap, a function that calls data.%s().SeedCast(ctx, out)), so the development administrator's account is there for the persona sign-in to link", names.Pascal(d.Auth))
 }
 
 // generatedHandlers lists the generated handler files of an auth's management, by name,

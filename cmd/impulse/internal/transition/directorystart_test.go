@@ -482,12 +482,38 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 		if strings.Contains(program, "Password") {
 			t.Error("cmd/bootstrap/main.go still names a Password")
 		}
-		seeded, cast := strings.Index(program, "seedIdentities(ctx, data); err != nil"), strings.Index(program, "data.Members().SeedCast(ctx, os.Stdout)")
-		if cast < 0 || seeded < 0 || cast < seeded {
-			t.Errorf("cmd/bootstrap/main.go does not seed the cast after the development logins (seedIdentities at %d, SeedCast at %d)", seeded, cast)
+		if want := "\t\t// The cast of the persona sign-in: a development run signs its administrator in as\n\t\t// the cast's persona, whose account this seeds.\n\t\tAfterLogins: func(ctx context.Context, data *config.DataConfiguration, out io.Writer) error {\n\t\t\tif _, err := data.Members().SeedCast(ctx, out); err != nil {\n\t\t\t\treturn errors.Wrap(err, \"members.Auth.SeedCast()\")\n\t\t\t}\n\n\t\t\treturn nil\n\t\t},\n\t})\n}\n"; !strings.Contains(program, want) {
+			t.Errorf("cmd/bootstrap/main.go does not seed the cast after the development logins (AfterLogins):\n%s", program)
+		}
+		for _, imported := range []string{"\t\"context\"\n", "\t\"io\"\n", "\t\"github.com/go-playground/errors/v5\"\n"} {
+			if !strings.Contains(program, imported) {
+				t.Errorf("cmd/bootstrap/main.go does not import %s", strings.TrimSpace(imported))
+			}
+		}
+		if formatted, err := format.Source([]byte(program)); err != nil || string(formatted) != program {
+			t.Errorf("cmd/bootstrap/main.go is not as gofmt writes it (error %v)", err)
 		}
 		if _, err := parser.ParseFile(token.NewFileSet(), a.Abs("cmd/bootstrap/main.go"), nil, parser.SkipObjectResolution); err != nil {
 			t.Errorf("cmd/bootstrap/main.go does not parse: %v", err)
+		}
+	})
+
+	t.Run("a bootstrap that declares no deployment.Bootstrap is left, and the change says what to set", func(t *testing.T) {
+		t.Parallel()
+
+		const own = "package main\n\nfunc main() {}\n"
+		start := byDirectoryStart("members")
+		left, ch := startedOver(t, &start, func(a *app.App) {
+			if err := os.WriteFile(a.Abs("cmd/bootstrap/main.go"), []byte(own), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, "require_members_password_change", "remove_members_password", "send_members_user_password_reset_link", "set_members_self_service_reset")
+		if got := read(t, left, "cmd/bootstrap/main.go"); got != own {
+			t.Errorf("cmd/bootstrap/main.go changed, and it declares no deployment.Bootstrap:\n%s", got)
+		}
+		once(t, ch.Skipped, "cmd/bootstrap/main.go: declares no deployment.Bootstrap as the base writes it, so the cast is not seeded; set AfterLogins on the bootstrap to a function that calls data.Members().SeedCast(ctx, out)")
+		if got := linesWith(ch.Did, "cmd/bootstrap/main.go", nil); len(got) != 0 {
+			t.Errorf("the change says it wrote the bootstrap, which it left: %q", got)
 		}
 	})
 

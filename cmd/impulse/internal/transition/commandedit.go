@@ -20,15 +20,16 @@ import (
 // migrate command with (deployment.Command).
 const deploymentImport = "github.com/impulseframework/impulse/deployment"
 
-// commandSource is a Go file of the application parsed for the composite literal of the
-// library's Command it holds: what impulse add auth, a directory start and impulse add
-// and remove site edit, each on the file's syntax tree.
+// commandSource is a Go file of the application parsed for the composite literal of one
+// of the library's types it holds, the Command of pkg/deploy or the Bootstrap of
+// cmd/bootstrap: what impulse add auth, a directory start and impulse add and remove site
+// edit, each on the file's syntax tree.
 type commandSource struct {
 	rel  string
 	src  []byte
 	fset *token.FileSet
 	file *ast.File
-	// lit is the Command literal, nil where the file holds none.
+	// lit is the literal, nil where the file holds none.
 	lit *ast.CompositeLit
 }
 
@@ -36,6 +37,12 @@ type commandSource struct {
 // Command in it: the type Command, with or without its type argument, of the package the
 // file imports the deployment library as, behind & or not.
 func parseCommandSource(rel string, src []byte) (*commandSource, error) {
+	return parseDeploymentLiteral(rel, src, "Command")
+}
+
+// parseDeploymentLiteral parses a file and finds the first composite literal of the
+// library's type of the name in it, as parseCommandSource finds the Command.
+func parseDeploymentLiteral(rel string, src []byte, typeName string) (*commandSource, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
 	if err != nil {
@@ -50,7 +57,7 @@ func parseCommandSource(rel string, src []byte) (*commandSource, error) {
 		if c.lit != nil {
 			return false
 		}
-		if lit, ok := n.(*ast.CompositeLit); ok && isCommandType(lit.Type, name) {
+		if lit, ok := n.(*ast.CompositeLit); ok && isDeploymentType(lit.Type, name, typeName) {
 			c.lit = lit
 
 			return false
@@ -83,37 +90,29 @@ func importSpec(file *ast.File, importPath string) *ast.ImportSpec {
 	return nil
 }
 
-// isCommandType reports a composite literal's type written as the library's Command, with
-// or without its type argument, qualified by the name the file imports the library as.
-func isCommandType(expr ast.Expr, name string) bool {
+// isDeploymentType reports a composite literal's type written as the library's type of the
+// name, with or without its type argument, qualified by the name the file imports the
+// library as.
+func isDeploymentType(expr ast.Expr, pkg, typeName string) bool {
 	if index, ok := expr.(*ast.IndexExpr); ok {
 		expr = index.X
 	}
 	sel, ok := expr.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Command" {
+	if !ok || sel.Sel.Name != typeName {
 		return false
 	}
-	pkg, ok := sel.X.(*ast.Ident)
+	id, ok := sel.X.(*ast.Ident)
 
-	return ok && pkg.Name == name
+	return ok && id.Name == pkg
 }
 
-// field is the value of a key of the Command literal, nil where the literal sets none.
+// field is the value of a key of the literal, nil where the literal sets none.
 func (c *commandSource) field(key string) *ast.KeyValueExpr {
 	if c.lit == nil {
 		return nil
 	}
-	for _, elt := range c.lit.Elts {
-		kv, ok := elt.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if id, ok := kv.Key.(*ast.Ident); ok && id.Name == key {
-			return kv
-		}
-	}
 
-	return nil
+	return keyOf(c.lit, key)
 }
 
 // text is an expression as gofmt writes it.
@@ -148,7 +147,13 @@ func (c *commandSource) splice(start, end int, text string) ([]byte, error) {
 // authsList is the composite literal the Command's Auths key holds, nil where the key is
 // not set or holds anything else.
 func (c *commandSource) authsList() *ast.CompositeLit {
-	kv := c.field("Auths")
+	return c.list("Auths")
+}
+
+// list is the composite literal a key of the literal holds, nil where the key is not set
+// or holds anything else.
+func (c *commandSource) list(key string) *ast.CompositeLit {
+	kv := c.field(key)
 	if kv == nil {
 		return nil
 	}
@@ -160,7 +165,13 @@ func (c *commandSource) authsList() *ast.CompositeLit {
 // authElement is the element of the Auths list whose Name is <auth>.Name, nil where none
 // is.
 func (c *commandSource) authElement(auth string) *ast.CompositeLit {
-	list := c.authsList()
+	return c.listElement("Auths", "Name", auth+".Name")
+}
+
+// listElement is the element of the list under listKey whose field holds the text, as
+// gofmt writes it; nil where none does.
+func (c *commandSource) listElement(listKey, field, text string) *ast.CompositeLit {
+	list := c.list(listKey)
 	if list == nil {
 		return nil
 	}
@@ -169,14 +180,23 @@ func (c *commandSource) authElement(auth string) *ast.CompositeLit {
 		if !ok {
 			continue
 		}
-		for _, inner := range element.Elts {
-			kv, ok := inner.(*ast.KeyValueExpr)
-			if !ok {
-				continue
-			}
-			if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Name" && c.text(kv.Value) == auth+".Name" {
-				return element
-			}
+		if kv := keyOf(element, field); kv != nil && c.text(kv.Value) == text {
+			return element
+		}
+	}
+
+	return nil
+}
+
+// keyOf is a key of a composite literal, nil where the literal does not set it.
+func keyOf(lit *ast.CompositeLit, key string) *ast.KeyValueExpr {
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if id, ok := kv.Key.(*ast.Ident); ok && id.Name == key {
+			return kv
 		}
 	}
 
@@ -222,27 +242,27 @@ func (c *commandSource) removeAdministrator(auth string) ([]byte, error) {
 	if element == nil {
 		return nil, errors.Newf("its Command names no auth %s.Name in its Auths", auth)
 	}
-	for _, inner := range element.Elts {
-		kv, ok := inner.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != "Administrator" {
-			continue
-		}
-		from, to := c.offset(kv.Pos()), c.offset(kv.End())
-		if to < len(c.src) && c.src[to] == ',' {
-			to++
-		}
-		// The key's own line goes whole where nothing else stands on it.
-		if line := bytes.LastIndexByte(c.src[:from], '\n'); line >= 0 && len(bytes.TrimSpace(c.src[line:from])) == 0 {
-			from = line
-		}
 
-		return c.splice(from, to, "")
+	return c.withoutKey(element, "Administrator")
+}
+
+// withoutKey takes a key out of an element of the literal, with the comma after it, and
+// its whole line where nothing else stands on it. An element that sets none is left as
+// it is.
+func (c *commandSource) withoutKey(element *ast.CompositeLit, key string) ([]byte, error) {
+	kv := keyOf(element, key)
+	if kv == nil {
+		return c.src, nil
+	}
+	from, to := c.offset(kv.Pos()), c.offset(kv.End())
+	if to < len(c.src) && c.src[to] == ',' {
+		to++
+	}
+	if line := bytes.LastIndexByte(c.src[:from], '\n'); line >= 0 && len(bytes.TrimSpace(c.src[line:from])) == 0 {
+		from = line
 	}
 
-	return c.src, nil
+	return c.splice(from, to, "")
 }
 
 // commandHoldersKey is the key of the Command literal that names the secret holders a
@@ -409,4 +429,19 @@ func addStandardImport(rel string, src []byte, importPath string) ([]byte, error
 	}
 
 	return src, nil
+}
+
+// addKey appends a key to the literal, as text writes it (a comment above it, the key and
+// its value), before the literal's closing brace.
+func (c *commandSource) addKey(text string) ([]byte, error) {
+	if c.lit == nil {
+		return nil, errors.New("no literal to add a key to")
+	}
+	rbrace := c.offset(c.lit.Rbrace)
+	insert := text + ",\n"
+	if n := len(c.lit.Elts); n > 0 && !bytes.Contains(c.src[c.offset(c.lit.Elts[n-1].End()):rbrace], []byte(",")) {
+		insert = ",\n" + insert
+	}
+
+	return c.splice(rbrace, rbrace, insert)
 }

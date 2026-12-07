@@ -453,7 +453,7 @@ func parseCommandSecretHolders(rel string, src []byte, ownPkg string) ([]SecretR
 		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			lit, ok := n.(*ast.CompositeLit)
-			if !ok || !isCommandType(lit.Type, pkg) {
+			if !ok || !isDeploymentType(lit.Type, pkg, commandType) {
 				return true
 			}
 			for _, elt := range lit.Elts {
@@ -481,15 +481,18 @@ func parseCommandSecretHolders(rel string, src []byte, ownPkg string) ([]SecretR
 	return declared, nil
 }
 
-// isCommandType reports a composite literal's type written as the deployment library's
-// Command, with or without its type argument, qualified by the name the file imports the
-// library as.
-func isCommandType(expr ast.Expr, pkg string) bool {
+// commandType is the deployment library's type of an application's migrate command.
+const commandType = "Command"
+
+// isDeploymentType reports a composite literal's type written as the deployment library's
+// type of the name, with or without its type argument, qualified by the name the file
+// imports the library as.
+func isDeploymentType(expr ast.Expr, pkg, name string) bool {
 	if index, ok := expr.(*ast.IndexExpr); ok {
 		expr = index.X
 	}
 	sel, ok := expr.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Command" {
+	if !ok || sel.Sel.Name != name {
 		return false
 	}
 	id, ok := sel.X.(*ast.Ident)

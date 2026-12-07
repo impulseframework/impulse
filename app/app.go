@@ -505,8 +505,8 @@ type SecretHolders struct {
 type SecretRetirement struct {
 	File string
 	Line int
-	// Command reports the SecretHolders key of a deployment.Command literal, which Line
-	// is the line of; false for a call.
+	// Command reports that the holders are the SecretHolders of a deployment.Command
+	// literal, not the arguments of a call.
 	Command bool
 	// Packages are the import paths of the packages whose SecretHolders() the call is
 	// handed, in the call or through a variable of its function, sorted.

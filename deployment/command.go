@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
+	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/resource"
 	database "github.com/impulseframework/impulse/resource/database/spanner"
 )
@@ -57,9 +58,13 @@ type Command[D any] struct {
 	steps *steps
 }
 
-// steps are the release's steps on the database, and the timer that arms the deadline
-// of a run that opens the data level.
+// steps are the release's steps on the database, the timer that arms the deadline of a
+// run that opens the data level, and the bootstrap's creation of an emulator's instance
+// and database.
 type steps struct {
+	createInstance      func(ctx context.Context, project, instance string) error
+	createDatabase      func(ctx context.Context, project, instance, name string) error
+	emptyFileStores     func(ctx context.Context, out io.Writer, storeURLs ...string) error
 	migrateSchema       func(ctx context.Context, settings database.Settings) error
 	seedDevelopmentData func(ctx context.Context, settings database.Settings) error
 	checkRoles          func(ctx context.Context, client *access.Client, name string) error
@@ -70,9 +75,32 @@ type steps struct {
 // releaseSteps are the steps a release runs: the package's own, and time.AfterFunc.
 func releaseSteps() *steps {
 	return &steps{
+		createInstance: createInstance, createDatabase: createDatabase, emptyFileStores: EmptyFileStores,
 		migrateSchema: MigrateSchema, seedDevelopmentData: SeedDevelopmentData, checkRoles: CheckRoles,
 		migrateFeatures: MigrateFeatures, afterFunc: time.AfterFunc,
 	}
+}
+
+// createInstance creates an emulator's instance.
+func createInstance(ctx context.Context, project, instance string) error {
+	if err := initiator.NewSpannerInstance(ctx, project, instance); err != nil {
+		return errors.Wrapf(err, "initiator.NewSpannerInstance(): %s", instance)
+	}
+
+	return nil
+}
+
+// createDatabase creates an emulator's database, and closes the client that made it.
+func createDatabase(ctx context.Context, project, instance, name string) error {
+	db, err := initiator.NewSpannerDatabase(ctx, project, instance, name)
+	if err != nil {
+		return errors.Wrapf(err, "initiator.NewSpannerDatabase(): %s", name)
+	}
+	if err := db.Close(); err != nil {
+		return errors.Wrap(err, "initiator.SpannerDB.Close()")
+	}
+
+	return nil
 }
 
 // stepsOf answers the steps the command runs: its own where a test set them, the

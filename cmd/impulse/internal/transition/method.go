@@ -702,7 +702,7 @@ func (m *Method) Meaning() string {
 		}
 	default:
 		items = append(items,
-			fmt.Sprintf("Give the %s auth its development logins with passwords in the bootstrap identities, and the test harness a login that posts to `user/password/login`.", m.Auth),
+			fmt.Sprintf("Give the %s auth its development logins with passwords in the bootstrap identities (a `password` for each entry of its list in `cmd/bootstrap/users.json`, and `Passwords: true` on the list's element of the bootstrap's `Logins`), and the test harness a login that posts to `user/password/login`.", m.Auth),
 			signUpItem(m.Auth),
 		)
 		if spec.UsernameIsEmail {

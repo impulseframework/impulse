@@ -2201,8 +2201,9 @@ and bootstrap commands run without one), hands the driver the store's options
 `resource.WithFileStore` on the resource client the driver builds) and releases it in
 `Close`. `.envrc.template` sets
 `APP_FILE_STORE=file://uploads` in the data block and `.gitignore` ignores `uploads/`;
-`cmd/bootstrap` gains `emptyFileStore`, called before the development seed, which empties
-a `file://` store since no row holds a file then. The cleanup is a job of the job
+`cmd/bootstrap` gains `fileStores`, which names the application's file store for the
+bootstrap (`deployment.Bootstrap.FileStores`), and the bootstrap empties a `file://` store
+before the development seed, since no row holds a file then. The cleanup is a job of the job
 process's scaffold (section add job): `pkg/jobs/cleanup.go` declares the command
 (`CleanupCommand`, `cleanup-files`) and the work (`CleanupFiles`, `filestore.Cleanup`
 over the default store through the generated `FileHolders()`),

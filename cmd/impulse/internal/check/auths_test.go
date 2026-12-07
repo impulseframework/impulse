@@ -373,6 +373,31 @@ func run(ctx context.Context, data *config.DataConfiguration) error {
 	return data.Members().Access().UserManager().AddUserRoles(ctx, nil, "client", "TenantAdministrator")
 }
 `
+	// membersLibraryBootstrap is the development bootstrap of the deployment library,
+	// whose members list gives the identities file's roles through the members store.
+	membersLibraryBootstrap = `package main
+
+import (
+	"example.com/harbor/pkg/config"
+	"example.com/harbor/pkg/deploy"
+	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/deployment"
+)
+
+func main() {
+	deployment.BootstrapMain(&deployment.Bootstrap[*config.DataConfiguration]{
+		Command: deploy.Command(),
+		Logins: []deployment.Logins[*config.DataConfiguration]{
+			{
+				Key: "members",
+				Roles: func(data *config.DataConfiguration) access.UserManager {
+					return data.Members().Access().UserManager()
+				},
+			},
+		},
+	})
+}
+`
 	membersApp = `package app
 
 import "example.com/harbor/pkg/auth/members"
@@ -673,6 +698,20 @@ func TestAuthsWired(t *testing.T) {
 				"pkg/config/data.go":          membersConfig,
 				"pkg/deploy/deploy.go":        staffDeploy,
 				"cmd/bootstrap/main.go":       membersBootstrap,
+				"app/app.go":                  membersApp,
+				"pkg/deploy/deploy_test.go":   membersValidation,
+			},
+			wantStatus: Fail, wantSummary: "1 auth wiring problem(s)",
+			wantDetails: []string{"cmd/bootstrap/main.go:16: the members auth's directory method hands role membership to the directory (RoleSync), but this assigns roles in its store; the directory removes them at the next sign-in. Assign the roles in the directory, or hand membership to the application (DisableRoleSync)"},
+		},
+		{
+			name: "a directory-run auth whose roles the library's bootstrap gives",
+			files: map[string]string{
+				"pkg/auth/members/members.go": fmt.Sprintf(membersAuth, "signin.RoleSync(nil)"),
+				"pkg/auth/members/roles.json": membersRolesJSON,
+				"pkg/config/data.go":          membersConfig,
+				"pkg/deploy/deploy.go":        staffDeploy,
+				"cmd/bootstrap/main.go":       membersLibraryBootstrap,
 				"app/app.go":                  membersApp,
 				"pkg/deploy/deploy_test.go":   membersValidation,
 			},
