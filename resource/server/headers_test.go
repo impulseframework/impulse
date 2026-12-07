@@ -13,7 +13,7 @@ func answer(t *testing.T, middleware func(http.Handler) http.Handler) http.Heade
 	rec := httptest.NewRecorder()
 	middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	})).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+	})).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("the handler behind the middleware answered %d, want it served", rec.Code)
 	}
