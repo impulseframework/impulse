@@ -578,3 +578,68 @@ func rolesToGive(ctx context.Context, t *testing.T, b *browser, where string) []
 
 	return roles
 }
+
+// roleOf is the body of the methods that give and take a role for the whole application:
+// the person by the id of their account and the role, held for the whole application or,
+// with everyTenant, in every tenant.
+func roleOf(userID, role string, everyTenant bool) []byte {
+	body, err := json.Marshal(map[string]any{"userId": userID, "role": role, "everyDomain": everyTenant})
+	if err != nil {
+		panic(err)
+	}
+
+	return body
+}
+
+// staffUserID finds a staff member's id by username in the list of the auth's accounts,
+// as the browser b (one who may list them) reads it.
+func staffUserID(ctx context.Context, t *testing.T, b *browser, username string) string {
+	t.Helper()
+
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-session-users?limit=200", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/staff-session-users: status %d: %s", status, body)
+	}
+	var rows []struct {
+		ID       string `json:"id"`
+		Username string `json:"username"`
+	}
+	if err := json.Unmarshal(body, &rows); err != nil {
+		t.Fatalf("the accounts are not a list: %v: %s", err, body)
+	}
+	for _, row := range rows {
+		if row.Username == username {
+			return row.ID
+		}
+	}
+	t.Fatalf("no staff member %q", username)
+
+	return ""
+}
+
+// tenantRolesOf reads the roles the user holds in the tenant, by the username the
+// tenant's list of the roles held shows them under, as it answers the browser b; nil
+// when the user holds none there.
+func tenantRolesOf(ctx context.Context, t *testing.T, b *browser, tenant, user string) []string {
+	t.Helper()
+
+	status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/staff-tenant-user-roles?limit=200", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET %s's roles held: status %d: %s", tenant, status, body)
+	}
+	var rows []struct {
+		Username string `json:"username"`
+		Role     string `json:"role"`
+	}
+	if err := json.Unmarshal(body, &rows); err != nil {
+		t.Fatalf("the roles held are not a list: %v: %s", err, body)
+	}
+	var roles []string
+	for _, row := range rows {
+		if row.Username == user {
+			roles = append(roles, row.Role)
+		}
+	}
+
+	return roles
+}

@@ -298,9 +298,6 @@ Google account.
   stored value needs it (see "Secret fields").
 - `test/authz` is the generated authorization matrix over the generated test router;
   `test/integration` drives the served stack (real router, session, engine) end to end.
-  How a tenant comes to exist is held in both: `test/integration/invited_tenant_test.go`
-  plays the invitation that makes a tenant from the sending to the first sign-in, and
-  `test/authz/invited_tenant_test.go` holds the sending to the Create grant on the record.
 - `web/` is the Angular workspace, one project per browser application (`console`).
   `web/go.mod` exists only to keep Go tooling out of `node_modules`.
 

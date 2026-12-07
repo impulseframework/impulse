@@ -282,3 +282,14 @@ func (b *browser) login(ctx context.Context, user, password string) (status int,
 
 	return b.Do(ctx, http.MethodPost, "/api/user/password/login", credentials)
 }
+
+// signedIn returns a browser signed in as the development login, through the password
+// and the second factor the auth's sign-in setting requires (browser.signIn).
+func signedIn(ctx context.Context, t *testing.T, s *served, user string) *browser {
+	t.Helper()
+
+	b := newBrowser(t, s)
+	b.signIn(ctx, user)
+
+	return b
+}

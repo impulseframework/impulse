@@ -170,9 +170,8 @@ type served struct {
 	// mail is the recorder the staff auth sends its mail to, where a suite reads the
 	// sign-in code a staff sign-in waits for.
 	mail *mail.Recorder
-	// membersMail is the recorder the members auth sends its mail to: the invitation of
-	// its first administrator, where a suite invites one, and the code that confirms the
-	// address a member gives at their first sign-in through the directory.
+	// membersMail is the recorder the members auth sends its mail to: the code that
+	// confirms the address a member gives at their first sign-in through the directory.
 	membersMail *mail.Recorder
 	// codeMu lets one sign-in at a time run its second factor on the stack, so the code a
 	// browser reads from the recorder is its own, and trusted holds, per login, the token
@@ -189,17 +188,6 @@ type served struct {
 // The server is allocated before the members auth so the auth's directory callback can
 // name the server's own address.
 func newServed(ctx context.Context, t *testing.T) *served {
-	t.Helper()
-
-	return newServedInviting(ctx, t, "")
-}
-
-// newServedInviting is newServed with the members auth's first administrator invited at
-// membersAdministrator before anything else of the auth exists, as the migrate command
-// invites one while nobody of the auth holds the Super Administrator role
-// (members.Auth.InviteAdministrator); "" invites none. The invitation is mailed to the members auth's recorder
-// (served.membersMail).
-func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator string) *served {
 	t.Helper()
 
 	db, err := dbtest.Prepare(ctx, t, migrationsSource, devSeedSource)
@@ -278,14 +266,6 @@ func newServedInviting(ctx context.Context, t *testing.T, membersAdministrator s
 		}
 	})
 	membersAccess := membersAuth.Access()
-	// The deployment's release invites while nobody of the members auth holds the Super
-	// Administrator role.
-	if membersAdministrator != "" {
-		invited, err := membersAuth.InviteAdministrator(ctx, membersAdministrator)
-		if err != nil || invited.Outcome != session.FirstAdministratorInvited || invited.Email != membersAdministrator {
-			t.Fatalf("members.Auth.InviteAdministrator(%s) = %+v, %v, want the first administrator invited", membersAdministrator, invited, err)
-		}
-	}
 	// The portal's client is a member: the directory proves who they are, so they hold
 	// no password here. A role is held by an account, so the client is created as the
 	// bootstrap creates a member: a user without a password under the name the directory
