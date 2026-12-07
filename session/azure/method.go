@@ -25,6 +25,8 @@ type Config struct {
 	// does not admit never reaches a row (unlisted_tenant, personal_account); under
 	// every shape but one tenant the token's issuer is checked against its tenant by
 	// this library, since Microsoft's shared endpoints name no one issuer.
+	// ListedTenants and TenantSet.Administered build the slot from a deployment's
+	// settings, which SignIn reads only for a registration it makes.
 	Tenants TenantSet
 	// Authority is the base URL of the Microsoft identity platform the tenants live
 	// on: DefaultAuthority, https://login.microsoftonline.com, when empty;
@@ -121,7 +123,9 @@ type Method struct {
 // Otherwise it panics when name is empty or already used on auth, when auth has served a
 // request, when cfg.RoleSync or cfg.Tenants is missing or malformed, when
 // cfg.Authority is not a base URL, and when role synchronization is asked for with
-// other than one tenant.
+// other than one tenant. A setting cfg.Tenants was built from and could not be read
+// (ListedTenants, Administered) is refused first, in a sentence that names the
+// registration.
 func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg *Config) *Method {
 	if cfg == nil {
 		cfg = &Config{}
@@ -129,7 +133,11 @@ func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg
 	if cfg.ClientID == "" && cfg.Authenticator == nil {
 		return nil
 	}
-	authority, misuse := authorityOf(cfg.Authority)
+	misuse := cfg.Tenants.settingsFailure(name)
+	authority, err := authorityOf(cfg.Authority)
+	if misuse == nil {
+		misuse = err
+	}
 	if misuse == nil {
 		misuse = refuseShape(cfg.Tenants, cfg.RoleSync)
 	}

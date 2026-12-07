@@ -32,7 +32,9 @@ type Config struct {
 	// does not admit never reaches a row (not_workspace_member). With one domain the
 	// login hints it to Google's account chooser; with several or any Workspace it
 	// hints any Workspace account; with any Google account it hints nothing, and a
-	// login hint (see Method.Login) picks the account outright.
+	// login hint (see Method.Login) picks the account outright. ListedWorkspaces and
+	// WorkspaceSet.Administered build the slot from a deployment's settings, which
+	// SignIn reads only for a registration it makes.
 	Workspaces WorkspaceSet
 	// RoleSync is required: RoleSync(manager, groupPrefix, lookup) reconciles the
 	// user's roles to the person's groups whenever a Google sign-in establishes a
@@ -119,7 +121,10 @@ type Method struct {
 //
 // Otherwise it panics when name is empty or already used on auth, when auth has served a
 // request, when cfg.RoleSync or cfg.Workspaces is missing or malformed, and when role
-// synchronization is asked for with other than one Workspace.
+// synchronization is asked for with other than one Workspace. A setting cfg.Workspaces
+// or cfg.RoleSync was built from and could not be read (ListedWorkspaces,
+// Administered, GroupLookupSetting) is refused first, in a sentence that names the
+// registration.
 func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg *Config) *Method {
 	if cfg == nil {
 		cfg = &Config{}
@@ -127,12 +132,19 @@ func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg
 	if cfg.ClientID == "" && cfg.Authenticator == nil {
 		return nil
 	}
+	misuse := cfg.Workspaces.settingsFailure(name)
+	if misuse == nil {
+		misuse = lookupSettingsFailure(cfg.RoleSync, name)
+	}
+	if misuse == nil {
+		misuse = refuseShape(cfg.Workspaces, cfg.RoleSync)
+	}
 	reg := &signin.Registration[Tx]{
 		Name:        name,
 		Method:      sessioninfo.MethodGoogle,
 		AccountRule: accountRule(rule),
 		Issuers:     signin.IssuerList(IssuerURL),
-		Err:         refuseShape(cfg.Workspaces, cfg.RoleSync),
+		Err:         misuse,
 		Build: func(cookies signin.StateCookies) (*signin.Method, error) {
 			groups, err := groupSyncOf(cfg.RoleSync)
 			if err != nil {

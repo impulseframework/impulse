@@ -1125,8 +1125,13 @@ duplicate pattern: these are wiring mistakes, found when the application starts.
   twice or a domain in two Workspaces; role synchronization with other than one tenant
   or one Workspace; a generic OpenID Connect registration without an `Issuer`, with
   one that is not an absolute URL, or without its role sync slot; cookie or session
-  options passed to `PasswordSignIn` instead of `NewAuth`. None of this is checked for a
-  registration that is not made for want of its client (above).
+  options passed to `PasswordSignIn` instead of `NewAuth`. A setting an Azure or Google
+  registration was handed as the deployment wrote it and could not read (a list of
+  tenants or Workspaces that names none or has an entry out of shape, an administered
+  tenant or Workspace the registration does not name, a group lookup that is neither
+  `direct` nor `nested`) is refused the same way, in a sentence that names the
+  registration. None of this is checked for a registration that is not made for want of
+  its client (above).
 
 ### Routes
 
@@ -3346,6 +3351,17 @@ standard rule stores as the tenant key of the links it makes
   sign-in, so a sign-in through it carries the attestation by declaration and is never
   held for the library's code; a token whose `amr` names `mfa` attests by evidence
   under every shape. The declaration is for listed tenants; see "The second factor".
+- **From the deployment's settings**, `azure.ListedTenants(list)` and
+  `.Administered(list)`: an application whose tenants are the deployment's to name
+  hands the library the settings as they are written. `azure.ListedTenants` reads
+  `<name>=<tenant id>`, comma-separated (`lab-a=<guid>,lab-b=<guid>`), each entry a
+  named tenant. `Administered`, on any set, reads the tenant ids the deployment
+  administers, comma-separated, and declares each attesting: a tenant the set lists,
+  or, beside `azure.AnyTenant()`, a tenant it then lists beside the open entry by its
+  id. Nothing is refused where the text is read: a list that names no tenant, an entry
+  that is not `<name>=<tenant id>` and an administered tenant the set does not name are
+  refused when the registration is made, in a sentence that names the registration, so
+  a registration that is not made for want of its client is stopped by none of them.
 
 Several tenants, any tenant and personal accounts are served through Microsoft's shared
 endpoints (`organizations`, `consumers` or `common`, as the shape calls for), whose
@@ -3472,6 +3488,18 @@ connection written on the identity link:
   Google puts no evidence of a second factor in its tokens, so the declaration is the
   only way a Google sign-in attests; it is for named Workspaces, and the one to name
   beside an open entry. See "The second factor".
+- **From the deployment's settings**, `google.ListedWorkspaces(list)` and
+  `.Administered(list)`: `google.ListedWorkspaces` reads `<name>=<domain>[+<domain>]`,
+  comma-separated (`lab=example.com,second=other.org+other.net`), each entry a named
+  Workspace. `Administered`, on any set, reads the domains of the Workspaces the
+  deployment administers, comma-separated, and declares each attesting: the named
+  Workspace that has the domain, or, beside `google.AnyWorkspace()`, a Workspace it then
+  names by the domain itself, which is the connection that Workspace's links carry under
+  the open entry already. Nothing is refused where the text is read: a list that names
+  no Workspace, an entry that is not `<name>=<domain>[+<domain>]` and an administered
+  domain no named Workspace has are refused when the registration is made, in a
+  sentence that names the registration, so a registration that is not made for want of
+  its client is stopped by none of them.
 
 The entry is also how wide the registration is, which is whom an administrator admits
 by opening it to sign-up (see "Open to sign-up, or invite only"): anyone with an
@@ -3565,6 +3593,11 @@ the lookup reaches. It has two values:
 `nested`, in any letter case, with surrounding space ignored. An empty value means
 `DirectGroups`. Any other value is an error, so a misspelled setting stops the
 application when it constructs its auth.
+
+`google.GroupLookupSetting(value)` reads the same names and refuses nothing itself: a
+value that is neither is refused when the registration is made, in a sentence that
+names the registration, so a registration that is not made for want of its client is
+not stopped by a misspelled lookup.
 
 Google returns only the groups whose member list the person may view. A group whose
 member list the person may not view is hidden: Google leaves it out, so that one

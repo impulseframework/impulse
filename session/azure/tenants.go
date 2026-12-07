@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -42,8 +43,9 @@ var tenantIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-f
 
 // TenantSet is the organization slot of the Entra method (Config.Tenants): which
 // Microsoft Entra tenants' accounts a registration admits. It is built with Tenant,
-// NamedTenant, Tenants, AnyTenant and PersonalAccounts; the zero value admits no one
-// and is refused at registration. The verified ID token's tid claim selects the entry
+// NamedTenant, Tenants, AnyTenant and PersonalAccounts, and from a deployment's
+// settings with ListedTenants and Administered; the zero value admits no one and is
+// refused at registration. The verified ID token's tid claim selects the entry
 // at the callback, before the account rules run: a listed tenant, any work or school
 // tenant under AnyTenant, Microsoft's consumer tenant under PersonalAccounts; a token
 // from a tenant the slot does not admit is refused (unlisted_tenant, or
@@ -57,6 +59,11 @@ type TenantSet struct {
 	// validate refuses: an open entry admits tenants the application does not
 	// administer.
 	attestsOpen bool
+	// failure is the first setting the set was built from and could not read
+	// (ListedTenants, Administered), said as it follows "the <registration>
+	// registration's ", or "" when every setting was read. SignIn refuses it first,
+	// and only for a registration it makes.
+	failure string
 }
 
 // namedTenant is one tenant the application lists, with the name it gives it, "" for
@@ -94,6 +101,9 @@ func Tenants(sets ...TenantSet) TenantSet {
 		union.any = union.any || s.any
 		union.personal = union.personal || s.personal
 		union.attestsOpen = union.attestsOpen || s.attestsOpen
+		if union.failure == "" {
+			union.failure = s.failure
+		}
 	}
 
 	return union
@@ -118,7 +128,7 @@ func (s TenantSet) Attesting() TenantSet {
 		listed[i] = namedTenant{id: t.id, name: t.name, attests: true}
 	}
 
-	return TenantSet{listed: listed, any: s.any, personal: s.personal, attestsOpen: s.attestsOpen || s.open()}
+	return TenantSet{listed: listed, any: s.any, personal: s.personal, attestsOpen: s.attestsOpen || s.open(), failure: s.failure}
 }
 
 // AnyTenant admits the work or school account of any Microsoft Entra tenant, and no
@@ -136,6 +146,85 @@ func AnyTenant() TenantSet {
 // consumers endpoint. Role synchronization is refused with it, as with AnyTenant.
 func PersonalAccounts() TenantSet {
 	return TenantSet{personal: true}
+}
+
+// ListedTenants is the tenants a deployment's setting lists, each under the
+// application's name for it: <name>=<tenant id>, comma-separated
+// (lab-a=<guid>,lab-b=<guid>). Every entry is a NamedTenant, so the name is the tenant
+// key the standard account rule stores on the links made through it, and it is never
+// changed once people have signed in. Space around an entry, a name and an id is
+// ignored, and an empty entry is passed over. The text is the deployment's, so nothing
+// is refused here: a list that names no tenant, and an entry that is not <name>=<tenant
+// id>, are refused when the registration is made, in a sentence that names the
+// registration, and a registration SignIn does not make for want of its client is
+// stopped by neither.
+func ListedTenants(list string) TenantSet {
+	var sets []TenantSet
+	for entry := range strings.SplitSeq(list, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, id, ok := strings.Cut(entry, "=")
+		name, id = strings.TrimSpace(name), strings.TrimSpace(id)
+		if !ok || name == "" || id == "" {
+			return TenantSet{failure: fmt.Sprintf("tenants: %q is not <name>=<tenant id>; list them as <name>=<tenant id>, comma-separated", entry)}
+		}
+		sets = append(sets, NamedTenant(id, name))
+	}
+	if len(sets) == 0 {
+		return TenantSet{failure: "tenants: none is listed; list them as <name>=<tenant id>, comma-separated"}
+	}
+
+	return Tenants(sets...)
+}
+
+// Administered declares, from a deployment's setting, which tenants the deployment
+// administers: their tenant ids, comma-separated, in any letter case, space around each
+// ignored; an empty setting declares none. Each is declared as Attesting declares a
+// tenant: a sign-in from it carries the tenant's own second factor by declaration. An
+// id the set lists marks that tenant. Beside AnyTenant, an id the set does not list is
+// listed beside the open entry, by its id, and marked. In a set that does not admit any
+// tenant, an id the set does not list is refused when the registration is made, in a
+// sentence that names the registration; a registration SignIn does not make for want of
+// its client is not stopped by it.
+func (s TenantSet) Administered(list string) TenantSet {
+	if s.failure != "" {
+		return s
+	}
+	listed := slices.Clone(s.listed)
+	for id := range strings.SplitSeq(list, ",") {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if id == "" {
+			continue
+		}
+		// An id named twice finds the tenant its first naming marked or listed.
+		i := slices.IndexFunc(listed, func(t namedTenant) bool { return strings.EqualFold(t.id, id) })
+		switch {
+		case i >= 0:
+			listed[i].attests = true
+		case s.any:
+			listed = append(listed, namedTenant{id: id, attests: true})
+		default:
+			refused := s
+			refused.failure = fmt.Sprintf("administered tenants: %q is not one of the tenants the registration names; correct it, or leave the setting empty", id)
+
+			return refused
+		}
+	}
+
+	return TenantSet{listed: listed, any: s.any, personal: s.personal, attestsOpen: s.attestsOpen}
+}
+
+// settingsFailure is the refusal of the first setting the set was built from and could
+// not read (ListedTenants, Administered), in a sentence that names the registration;
+// nil when every setting was read.
+func (s TenantSet) settingsFailure(registration string) error {
+	if s.failure == "" {
+		return nil
+	}
+
+	return errors.Newf("the %s registration's %s", registration, s.failure)
 }
 
 // What identifies whom the slot admits, as an audience's key spells it: a listed tenant
