@@ -50,5 +50,10 @@ func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error) {
 // persona its entry names a super administrator holds the framework's role
 // (accesstypes.SuperAdministrator) in the global partition. See identity.CastSeed.Seed.
 func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {
-	return (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
+	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
+	if err != nil {
+		return created, errors.Wrap(err, "identity.CastSeed.Seed()")
+	}
+
+	return created, nil
 }
