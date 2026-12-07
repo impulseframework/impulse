@@ -1,4 +1,4 @@
-package authpkg
+package spanner
 
 import (
 	"os"

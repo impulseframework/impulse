@@ -1595,12 +1595,10 @@ the `<name>`, `<name>-xsrf` and
 `pkg/auth/<name>/roles.json` (empty, embedded by the package) from the start, to be
 authored with roles named for their job in PascalCase and never for where they are held,
 each with a description saying what it is for (section Vocabulary, Auth), with one
-file per method; its session tables are written as migrations under the new prefix and
-its access tables copied from an auth the application has (each migration that creates
-that auth's permission tables and none of its session tables is copied whole; in the copy
-every name that is, or begins with, one of the permission store's table names takes the
-new prefix and nothing else is renamed, so keep the store's tables in a migration of their
-own); and the data level constructs
+file per method; its access and session tables are written as migrations under the new
+prefix, the access tables as the permission store declares them and the session tables as
+the session library declares them, at the version of the framework the tool was built
+with; and the data level constructs
 it beside that auth, its settings built by a function of its own on the environment
 struct (`<name>Settings`, copied from the auth it is written beside, so the constructor
 stays one call per auth; a directory registration of that auth's stays behind, and the new

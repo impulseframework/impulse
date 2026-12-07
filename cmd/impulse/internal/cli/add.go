@@ -1113,8 +1113,8 @@ file are handed to the agent with the failing checks as the obligations.`
 const addAuthLong = `auth adds an auth package, pkg/auth/<name>, rendered from the same source as the skeleton's
 auths, so the new population owns its own session, user, identity, auth event and pending
 sign-in tables, cookie, store prefix, and role file from the start, with one file per
-sign-in method. Its session tables are written as migrations under the new prefix and its
-access tables copied from an auth the application has; an empty role file is written in
+sign-in method. Its access and session tables are written as migrations under the new
+prefix, as the libraries declare them; an empty role file is written in
 the package (the file its Roles() embeds and hands to the permission engine), and the data
 level constructs it beside that auth. The package carries a foothold (foothold.go) for
 an auth whose roles the application assigns, with the password method or without: the

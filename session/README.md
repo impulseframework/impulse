@@ -245,6 +245,15 @@ adds `UserId`, `AuthenticatedAt`, `ProviderSessionId`, `ProviderSessionIssuer` a
 the users table), and impersonations (`schema/*/impersonation/migrations`) if you use
 it. A new group applies the base set, then the auth set.
 
+An application with several Auths keeps each Auth's tables under a prefix of its own
+(`session.TablesWithPrefix`; "Staff" gives `StaffSessions`). The statements that create an
+Auth's tables on Spanner under a prefix are
+`sessionstorage.SpannerMigrations(prefix, auth, usernameIsEmail)`: two migrations, the
+users and then the sessions with everything that hangs off them, each table whole in one
+statement. They declare the same tables, columns, indexes, checks and removal policies as
+the base and auth sets, and the library's tests hold them to the sets. `impulse new` and
+`impulse add auth` write them into an application's `schema/migrations`.
+
 The mail links table holds the tenant an invitation makes in one nullable column,
 `NewTenant`: a JSON document, `{"name", "directoryOnly", "details"}`, null on a
 verification link, a sign-up link and an invitation that makes no tenant (see

@@ -142,8 +142,8 @@ func usernameIsEmail(spec *authpkg.Spec) bool {
 	return false
 }
 
-// TestAuthPackages holds each candidate's auth packages and their session migrations to
-// the authpkg rendering.
+// TestAuthPackages holds each candidate's auth packages and their three migrations (the
+// access tables, the users, the sessions) to the authpkg rendering, byte for byte.
 func TestAuthPackages(t *testing.T) {
 	t.Parallel()
 	update := os.Getenv("IMPULSE_UPDATE_AUTHPKG") != ""
@@ -160,8 +160,14 @@ func TestAuthPackages(t *testing.T) {
 				expected[filepath.Join(dir, name)] = data
 			}
 			numbers := candidateMigrations[candidate][spec.Name]
-			for j, m := range authpkg.Migrations(names.Pascal(spec.Name), spec.Name, usernameIsEmail(&spec)) {
-				base := filepath.Join("_candidates", candidate, "schema", "migrations", fmt.Sprintf("%06d_%s", numbers[j], m.Stem))
+			migrations, err := authpkg.Migrations(names.Pascal(spec.Name), spec.Name, usernameIsEmail(&spec))
+			if err != nil {
+				t.Fatalf("%s: authpkg.Migrations(%s) error = %v", candidate, spec.Name, err)
+			}
+			// The access migration comes before the users migration, then the sessions'.
+			sequence := []int{numbers[0] - 1, numbers[0], numbers[1]}
+			for j, m := range migrations {
+				base := filepath.Join("_candidates", candidate, "schema", "migrations", fmt.Sprintf("%06d_%s", sequence[j], m.Stem))
 				expected[base+".up.sql"] = []byte(m.Up)
 				expected[base+".down.sql"] = []byte(m.Down)
 			}

@@ -717,9 +717,8 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 // The sixth is an application two more of whose browser applications are each given an
 // auth of their own: impulse new with two outlets composed (--outlet), then impulse add
 // auth for each, with the base's password sign-in, the first named members. The second
-// auth's access tables are copied from the members auth's, so the copy is held to
-// renaming the start of each table's name and never the same word inside one: the table
-// of a group's members keeps its name. Each command writes what the regenerated router
+// auth's access tables are the permission store's under its own prefix: the table of a
+// group's members keeps its name. Each command writes what the regenerated router
 // and the generated contract ask of the App for the auth, so the application passes go
 // vet and its tests as the commands left it and is held to every step (everyStepAsMade).
 //
@@ -934,8 +933,8 @@ func TestAuthoredApplication(t *testing.T) {
 		made := author(t, checkout, "wharf", "", []string{"--outlet", "members=members/api", "--outlet", "partners=partners/api"}, nil)
 		// Each outlet is laid in for the staff auth; the author then gives each an auth of
 		// its own, with the base's password sign-in, the members auth first. The second
-		// auth's access tables are copied from the members auth's, and the table of a
-		// group's members keeps its name.
+		// auth's access tables are the permission store's under its own prefix: the table
+		// of a group's members keeps its name.
 		for _, name := range []string{"members", "partners"} {
 			var said bytes.Buffer
 			add := newAddAuth()
