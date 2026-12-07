@@ -402,7 +402,37 @@ func TestRenameProjectListsAFileItCannotEdit(t *testing.T) {
 	if len(ch.Skipped) != 1 || !strings.HasPrefix(ch.Skipped[0], "apps/portal/web/angular.json: the console project was not renamed portal there (") || !strings.HasSuffix(ch.Skipped[0], "); rename it by hand") {
 		t.Errorf("Skipped = %q, want the line for the developer", ch.Skipped)
 	}
+	// The line holds the reader's words, not where in Go the error was made.
+	if len(ch.Skipped) == 1 && strings.Contains(ch.Skipped[0], "source=") {
+		t.Errorf("Skipped = %q, want the reader's message without its source", ch.Skipped[0])
+	}
 	if got := read(t, a, "apps/portal/web/angular.json"); got != commented {
 		t.Errorf("angular.json changed:\n%s", got)
+	}
+}
+
+// TestRenameProjectListsAnIgnoreFileItCannotWrite holds the rename to saying so where the
+// copy's .prettierignore names the old project and cannot be written.
+func TestRenameProjectListsAnIgnoreFileItCannotWrite(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	web := filepath.Join(root, "apps", "portal", "web")
+	if err := os.MkdirAll(filepath.Join(web, "console"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const ignore = "console/src/app/core/service/zz_gen_*\n"
+	if err := os.WriteFile(filepath.Join(web, ".prettierignore"), []byte(ignore), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Root: root}
+	var ch Change
+	(Site{Name: "portal"}).renameProject(a, "apps/portal/web", &app.AngularProject{Name: "console", Root: "console"}, 0, &ch)
+	want := "apps/portal/web/.prettierignore: the console project was not renamed portal there ("
+	if len(ch.Skipped) != 1 || !strings.HasPrefix(ch.Skipped[0], want) || !strings.HasSuffix(ch.Skipped[0], "); rename it by hand") {
+		t.Errorf("Skipped = %q, want %q...", ch.Skipped, want)
+	}
+	if got := read(t, a, "apps/portal/web/.prettierignore"); got != ignore {
+		t.Errorf(".prettierignore = %q, want it as it was", got)
 	}
 }

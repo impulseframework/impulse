@@ -2293,7 +2293,7 @@ func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port
 	pkgBefore, _, _ := readFile(a, path.Join(to, "package.json"))
 	if rel := path.Join(to, "angular.json"); exists(a, rel) {
 		if err := s.renameInAngular(a, rel, old, port); err != nil {
-			ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, err)
+			ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
 		}
 	}
 	if rel := path.Join(to, "package.json"); exists(a, rel) {
@@ -2303,14 +2303,16 @@ func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port
 				err = os.WriteFile(a.Abs(rel), edited, mode)
 			}
 			if err != nil {
-				ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, err)
+				ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
 			}
 		}
 	}
 	if rel := path.Join(to, ".prettierignore"); exists(a, rel) {
 		if data, mode, err := readFile(a, rel); err == nil {
 			if edited := renamedIgnore(data, old.Name, s.Name); !bytes.Equal(edited, data) {
-				_ = os.WriteFile(a.Abs(rel), edited, mode)
+				if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
+					ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
+				}
 			}
 		}
 	}
