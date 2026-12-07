@@ -83,10 +83,11 @@ func holdsNoDirectories(t *testing.T, made *authoredApplication, wantShape strin
 }
 
 // noTenantDirectory holds that nothing the commands wrote or the generator emitted gives
-// a tenant a directory: no record or table, no switch on the tenant record, no reader or
-// admission in the auth or the data level, no route and no page. (The generated code that
+// a tenant a directory: no record or table, no switch on the tenant record, no admission
+// in the auth, no reader in the data level, no route and no page. (The generated code that
 // every application carries still says in its comments what the library does with a
-// directory, and the generated maker refuses an invitation that asks for one.)
+// directory, the generated maker refuses an invitation that asks for one, and the auth's
+// Settings carry the reader's field, empty, as every auth's do.)
 func noTenantDirectory(t *testing.T, made *authoredApplication) {
 	t.Helper()
 
@@ -102,7 +103,9 @@ func noTenantDirectory(t *testing.T, made *authoredApplication) {
 	}{
 		{under: "schema/", words: []string{"TenantDirector", "DirectoryOnly"}},
 		{under: "pkg/resources/", words: []string{"TenantDirector", "DirectoryOnly", "@tenantDirectory", "@directoryOnly", "@directorySecondFactor"}},
-		{under: "pkg/auth/", words: []string{"TenantDirectories", "SetDirectoryAdmission", "DirectoryReader"}},
+		// The auth's Settings carry TenantDirectories in every application, empty where the
+		// tenants have no directories, and the generated opening reads it only where they do.
+		{under: "pkg/auth/", words: []string{"SetDirectoryAdmission"}},
 		{under: "pkg/config/", words: []string{"TenantDirectories", "DirectoryReader"}},
 		{under: "pkg/router/", words: []string{"TenantDirector", "tenant-director", "DirectoryOnly", "directory-only", "to-directory", "vouch-for", "TenantSignInSettings"}},
 		{under: "web/", words: []string{"TenantDirector", "tenantDirector", "tenant-director", "directoryOnly", "DirectoryOnly", "tenantSignInPage", "tenantSignInRoute", "sign-in.routes"}},

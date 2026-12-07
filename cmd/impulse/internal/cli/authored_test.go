@@ -335,8 +335,26 @@ func author(t *testing.T, checkout, name, shapeKey string, start []string, metho
 	if startsFrom.HasTenants() {
 		rules = 1
 	}
-	const opening = "pkg/identity/staffidentity/open.go"
-	if n := strings.Count(made.read(t, opening), ".SetSignInPolicy("); n != rules {
+	// The opening is the identity tree's of the site whose program generates the staff
+	// auth's management: under pkg/identity, or under the site's directory where there are
+	// several.
+	openings, err := filepath.Glob(filepath.Join(made.dir, "pkg", "identity", "staffidentity", "open.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, err := filepath.Glob(filepath.Join(made.dir, "apps", "*", "pkg", "identity", "staffidentity", "open.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	openings = append(openings, sites...)
+	if len(openings) != 1 {
+		t.Fatalf("the application holds %d generated opening(s) of the staff auth (%q), want one", len(openings), openings)
+	}
+	opening, err := filepath.Rel(made.dir, openings[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(made.read(t, filepath.ToSlash(opening)), ".SetSignInPolicy("); n != rules {
 		t.Errorf("%s sets the sign-in rule %d time(s), want %d: an application without tenants sets none, and one with tenants sets the tenant policy once, since a second call panics when the auth opens", opening, n, rules)
 	}
 	if !startsFrom.HasTenants() {
