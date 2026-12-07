@@ -1066,6 +1066,21 @@ is its own type, so a handler exists only on the method it belongs to
 (`FrontChannelLogout` only on `*azure.Method`). A registered method with no route is
 harmless.
 
+A Google, Microsoft or generic OpenID Connect method is registered only where the
+deployment configures it. `google.SignIn`, `azure.SignIn` and `oidc.SignIn` register
+nothing and return nil where the configuration's `ClientID` is empty. For a provider the
+deployment runs for the accounts it seeds (`oidc.Config.SeededUsers`, the persona
+provider of the test environments), `oidc.SignIn` reads the `Issuer` in its place: that
+provider is in an environment only where its issuer is. Nothing else of the
+configuration is read or checked for a registration that is not made. A nil method's
+`Login`, `Callback` and `FrontChannelLogout` return nil, so a router mounts the method's
+routes, and lists the method in `Methods`, only where its `Login` is not nil; the
+generated router does. The same build then offers the method in the environments that
+configure it and nowhere else, with no button and no route. The rule is the same under
+the `skipAuth` build tag, where no client is used, so a development environment and a
+test give the registration a placeholder client ID. A configuration that carries its own
+`Authenticator` is registered whatever it names.
+
 Registration is refused, with a panic, in one place, the way `http.ServeMux` refuses a
 duplicate pattern: these are wiring mistakes, found when the application starts.
 
@@ -1110,7 +1125,8 @@ duplicate pattern: these are wiring mistakes, found when the application starts.
   twice or a domain in two Workspaces; role synchronization with other than one tenant
   or one Workspace; a generic OpenID Connect registration without an `Issuer`, with
   one that is not an absolute URL, or without its role sync slot; cookie or session
-  options passed to `PasswordSignIn` instead of `NewAuth`.
+  options passed to `PasswordSignIn` instead of `NewAuth`. None of this is checked for a
+  registration that is not made for want of its client (above).
 
 ### Routes
 
@@ -3575,7 +3591,9 @@ outside letters and digits written as an underscore (`lakeside-entra` reads
 `APP_LAKESIDE_ENTRA_USERNAME`), and the shared pair when its own is unset. An
 application with one registration sets the shared pair alone; one with several in one
 process (a console's `google` beside a portal's `directory`) gives each its own person.
-The tag is for development: a `skipAuth` binary admits whoever the environment names.
+A registration with an empty `ClientID` is not made under the tag either (see
+"Registering sign-in methods"), so the environment gives each registration a placeholder
+client ID, which nothing reads. The tag is for development: a `skipAuth` binary admits whoever the environment names.
 
 ## Login refusal codes
 

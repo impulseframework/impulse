@@ -23,8 +23,12 @@ import (
 type Config struct {
 	// Issuer is required: the provider's issuer URL. Its configuration is read at
 	// <Issuer>/.well-known/openid-configuration, and every ID token must carry it.
+	// Where the registration declares SeededUsers, an empty Issuer leaves the method
+	// unregistered (see SignIn).
 	Issuer string
-	// ClientID is the application's client identifier at the provider.
+	// ClientID is the application's client identifier at the provider. An empty one
+	// leaves the method unregistered (see SignIn), unless the registration declares
+	// SeededUsers: its Issuer says it then.
 	ClientID string
 	// ClientSecret is the client's secret, or empty for a public client: the code
 	// exchange then carries the client ID alone, in the request body, and PKCE, which
@@ -57,7 +61,10 @@ type Config struct {
 	// ahead who has never signed in is linked on the name only through the directory of
 	// the one tenant they belong to, or with their own invitation; under this
 	// declaration such a user is linked on the name alone. Never set it for an
-	// organization's directory, whose names are the organization's to assert.
+	// organization's directory, whose names are the organization's to assert. Such a
+	// provider is in an environment only where the deployment names its issuer, so its
+	// registration is made where Issuer is set and left unregistered where it is empty,
+	// whatever its ClientID (see SignIn).
 	SeededUsers bool
 	// LoginURL is where refused and pending sign-ins are sent. (default: /login)
 	LoginURL string
@@ -127,12 +134,29 @@ type Method struct {
 // account by invitation only, until an administrator opens the registration to sign-up
 // in the running application, which admits whoever the provider authenticates.
 //
-// It panics when name is empty or already used on auth, when auth has served a
+// A registration the deployment does not configure is not made: SignIn registers
+// nothing and returns nil, before it reads or checks anything else of cfg, where
+// cfg.ClientID is empty, or, for a registration that declares cfg.SeededUsers, where
+// cfg.Issuer is empty and whatever its ClientID. A provider the deployment runs for the
+// accounts it seeds is in an environment only where the deployment names its issuer, as
+// the persona provider is in the test environments alone; any other provider's issuer
+// names an organization and is the same in every environment, so its client says
+// whether the method is there. A nil *Method answers nil for every handler, so a router
+// mounts the method's routes and lists it for the login page only where Login is not
+// nil, and the same build offers the method only in the environments that configure it.
+// The rule is the same under the skipAuth build tag, where no client is used, so a
+// development environment and a test give the registration a placeholder client ID. A
+// cfg that carries its own Authenticator is registered whatever it names.
+//
+// Otherwise it panics when name is empty or already used on auth, when auth has served a
 // request, when cfg.Issuer is missing or not an absolute URL, and when cfg.RoleSync is
 // missing or malformed.
 func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg *Config) *Method {
 	if cfg == nil {
 		cfg = &Config{}
+	}
+	if cfg.Authenticator == nil && !configured(cfg) {
+		return nil
 	}
 	connection := cfg.Connection
 	if connection == "" {
@@ -192,6 +216,16 @@ func audienceOf(cfg *Config) signin.Audience {
 // it: its issuer.
 const identityIssuer = "openid-connect-issuer:"
 
+// configured reports whether the deployment configures the registration: a provider
+// that declares seeded users by its issuer, any other by its client ID.
+func configured(cfg *Config) bool {
+	if cfg.SeededUsers {
+		return cfg.Issuer != ""
+	}
+
+	return cfg.ClientID != ""
+}
+
 // refuseShape is the registration's startup check of its configuration, each refusal
 // naming its field: an issuer that is not an absolute URL, and the role sync slot's
 // own rules.
@@ -248,12 +282,25 @@ func scopesOf(scopes []string) []string {
 // carrying spaces or control characters, is refused with 400. And it accepts
 // ?prompt=select_account, passed to the provider as its prompt so it shows its account
 // chooser even when it holds one signed-in account it would otherwise take without
-// asking. Any other prompt value is refused with 400.
-func (m *Method) Login() http.HandlerFunc { return m.login }
+// asking. Any other prompt value is refused with 400. It is nil on a nil Method, which
+// is what SignIn returns for a registration it did not make.
+func (m *Method) Login() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.login
+}
 
 // Callback completes the provider round trip and redirects as the Azure method's
-// Callback does.
-func (m *Method) Callback() http.HandlerFunc { return m.callback }
+// Callback does. It is nil on a nil Method.
+func (m *Method) Callback() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.callback
+}
 
 // claims are the ID token's claims the method reads.
 type claims struct {

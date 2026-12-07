@@ -31,7 +31,9 @@ type Config struct {
 	// https://login.microsoftonline.us for Azure Government. Issuers are
 	// <Authority>/<tenant id>/v2.0.
 	Authority string
-	// ClientID and ClientSecret are the application registration's.
+	// ClientID and ClientSecret are the application registration's. An empty ClientID
+	// leaves the method unregistered (see SignIn), so an environment whose deployment
+	// gives the registration no client never offers it.
 	ClientID     string
 	ClientSecret string
 	// RedirectURL is where Microsoft sends the browser back: the Callback route.
@@ -107,13 +109,25 @@ type Method struct {
 // in the running application: how wide the registration is (cfg.Tenants) is whom that
 // opens it to. A guest of the tenant is refused by the standard rule (guest_account).
 //
-// It panics when name is empty or already used on auth, when auth has served a
+// A registration the deployment gives no client is not made: where cfg.ClientID is
+// empty, SignIn registers nothing and returns nil, before it reads or checks anything
+// else of cfg. A nil *Method answers nil for every handler, so a router mounts the
+// method's routes and lists it for the login page only where Login is not nil, and the
+// same build offers the method only in the environments that configure it. The rule is
+// the same under the skipAuth build tag, where no client is used, so a development
+// environment and a test give the registration a placeholder client ID. A cfg that
+// carries its own Authenticator is registered whatever its ClientID.
+//
+// Otherwise it panics when name is empty or already used on auth, when auth has served a
 // request, when cfg.RoleSync or cfg.Tenants is missing or malformed, when
 // cfg.Authority is not a base URL, and when role synchronization is asked for with
 // other than one tenant.
 func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg *Config) *Method {
 	if cfg == nil {
 		cfg = &Config{}
+	}
+	if cfg.ClientID == "" && cfg.Authenticator == nil {
+		return nil
 	}
 	authority, misuse := authorityOf(cfg.Authority)
 	if misuse == nil {
@@ -173,8 +187,15 @@ func refuseShape(tenants TenantSet, roleSync signin.RoleSyncConfig) error {
 // chooser even when it holds one signed-in account it would otherwise take without
 // asking: a login page sends it after a refusal, so a person refused with the wrong
 // account can pick another instead of being sent round the same loop, and under "Use
-// a different account". Any other prompt value is refused with 400.
-func (m *Method) Login() http.HandlerFunc { return m.login }
+// a different account". Any other prompt value is refused with 400. It is nil on a nil
+// Method, which is what SignIn returns for a registration it did not make.
+func (m *Method) Login() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.login
+}
 
 // Callback completes the provider round trip, resolves the identity and applies the
 // sign-in policy. It then redirects:
@@ -182,7 +203,15 @@ func (m *Method) Login() http.HandlerFunc { return m.login }
 //   - to <LoginURL>?pending=<reason>[&returnUrl=<path>], or where a PendingHook sends
 //     it, when the sign-in waits for confirmation or MFA;
 //   - to <LoginURL>?code=<LoginRefusalCode> when it is refused.
-func (m *Method) Callback() http.HandlerFunc { return m.callback }
+//
+// It is nil on a nil Method.
+func (m *Method) Callback() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.callback
+}
 
 // FrontChannelLogout handles Microsoft-initiated logout. It ends every session whose
 // sign-in carried the sid the request names (?sid=) under an issuer the registration
@@ -196,8 +225,14 @@ func (m *Method) Callback() http.HandlerFunc { return m.callback }
 // only credential, as the front-channel logout design has it. An app registration takes
 // one such URL, and the handler reaches the sessions of its own Auth: an application
 // whose several Auths should all end at Microsoft's sign-out registers one Entra
-// application per Auth.
-func (m *Method) FrontChannelLogout() http.HandlerFunc { return m.frontChannelLogout }
+// application per Auth. It is nil on a nil Method.
+func (m *Method) FrontChannelLogout() http.HandlerFunc {
+	if m == nil {
+		return nil
+	}
+
+	return m.frontChannelLogout
+}
 
 // claims are the ID token's claims the method reads.
 type claims struct {
