@@ -889,3 +889,56 @@ func TestAddLiteralElementToEachOfType(t *testing.T) {
 		})
 	}
 }
+
+// constructor is a file whose constructor builds the App and the configuration literal, with
+// a function above it that holds the same lines for another literal.
+const constructor = `package app
+
+func other() *Other {
+	app := &App{}
+	tenants := 1
+	_ = tenants
+
+	return &Other{
+		client: other.Client,
+	}
+}
+
+func New() *App {
+	cfg := &App{
+		name: "x",
+	}
+
+	return &DataConfiguration{
+		client: db.ResourceClient,
+		live:   newLive(),
+	}
+}
+`
+
+// TestConstructionReads holds the reads of a constructor to the function they name: the
+// variable its App is built into, a value its literal gives a key, and whether it declares a
+// variable, none of them taken from the function above it.
+func TestConstructionReads(t *testing.T) {
+	t.Parallel()
+
+	src := []byte(constructor)
+	variable, err := ConstructionVariable("app.go", src, "New", "App")
+	if err != nil || variable != "cfg" {
+		t.Errorf("ConstructionVariable(New, App) = %q, %v, want cfg", variable, err)
+	}
+	if variable, err := ConstructionVariable("app.go", src, "Missing", "App"); err != nil || variable != "" {
+		t.Errorf("ConstructionVariable(Missing, App) = %q, %v, want none", variable, err)
+	}
+	for _, tt := range []struct{ key, want string }{{"client", "db.ResourceClient"}, {"live", "newLive()"}, {"name", ""}} {
+		if got, err := LiteralElementValue("app.go", src, "New", "DataConfiguration", tt.key); err != nil || got != tt.want {
+			t.Errorf("LiteralElementValue(%s) = %q, %v, want %q", tt.key, got, err, tt.want)
+		}
+	}
+	if declares, err := DeclaresLocal("app.go", src, "New", "tenants"); err != nil || declares {
+		t.Errorf("DeclaresLocal(New, tenants) = %v, %v, want false: the function above declares it", declares, err)
+	}
+	if declares, err := DeclaresLocal("app.go", src, "New", "cfg"); err != nil || !declares {
+		t.Errorf("DeclaresLocal(New, cfg) = %v, %v, want true", declares, err)
+	}
+}

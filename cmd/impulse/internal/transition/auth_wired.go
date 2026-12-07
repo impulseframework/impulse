@@ -222,14 +222,16 @@ func (w *authWiring) hold(e *sourceEdit, methods []string) (engine string, err e
 	if err != nil {
 		return "", err
 	}
-	built := regexp.MustCompile(`(?m)^\s*(\w+) := &` + appType + `\{`).FindSubmatch(e.src)
+	variable, err := app.ConstructionVariable(e.rel, e.src, appConstructor, appType)
+	if err != nil {
+		return "", err
+	}
 	left := fmt.Sprintf("%[1]s builds no %[2]s literal from a %[3]s, so the App is not given the %[4]s auth; where it is built, set %[4]sHandlers to the auth's Handlers() and engines[%[4]s.Name] to its Access() when the %[3]s's %[5]s() is not nil%[6]s", appConstructor, appType, configurerType, name, pascal, w.identityLeft())
-	if cfg == "" || built == nil {
+	if cfg == "" || variable == "" {
 		e.skipped = append(e.skipped, e.rel+": "+left)
 
 		return engine, nil
 	}
-	variable := string(built[1])
 	out, err = app.AddLiteralElement(e.rel, e.src, appConstructor, appType, fmt.Sprintf("engines: map[string]%s.Controller{}", access))
 	if err := e.gain(out, err, appConstructor+" makes engines", left); err != nil {
 		return "", err
@@ -242,7 +244,7 @@ func (w *authWiring) hold(e *sourceEdit, methods []string) (engine string, err e
 	}
 	statements := fmt.Sprintf("if %[1]sAuth := %[2]s.%[3]s(); %[1]sAuth != nil {\n%[4]s.%[1]sHandlers = %[1]sAuth.Handlers()\n%[4]s.engines[%[1]s.Name] = %[1]sAuth.Access()\n}\n", name, cfg, pascal, variable)
 	out, err = app.AddStatementsBeforeCall(e.rel, e.src, "", appConstructor, cfg+"."+w.src.Pascal, statements)
-	if err == nil && bytes.Index(out, []byte("if "+name+"Auth := ")) < bytes.Index(out, built[0]) {
+	if err == nil && !readsAfterBuilding(e.rel, out, appConstructor, appType, name+"Auth") {
 		err = errors.Wrapf(app.ErrNoAnchor, "%s: %s reads %s.%s() before it builds the %s", e.rel, appConstructor, cfg, w.src.Pascal, appType)
 	}
 	if err := e.gain(out, err, fmt.Sprintf("%s takes the auth's handlers and its engine from %s.%s()", appConstructor, cfg, pascal), fmt.Sprintf("%[1]s reads the %[2]s auth from %[3]s.%[4]s() in no statement after it builds the %[5]s, so the %[6]s auth's handlers and engine are not set; set %[6]sHandlers to the auth's Handlers() and engines[%[6]s.Name] to its Access() when %[3]s.%[7]s() is not nil", appConstructor, w.src.Name, cfg, w.src.Pascal, appType, name, pascal)); err != nil {
@@ -488,11 +490,12 @@ func readSoleApp(e *sourceEdit, previousPath, previous, previousPascal string) (
 	if found.cfg, err = parameterOfType(e.rel, e.src, appConstructor, configurerType); err != nil {
 		return soleApp{}, "", err
 	}
-	built := regexp.MustCompile(`(?m)^\s*(\w+) := &` + appType + `\{`).FindSubmatch(e.src)
-	if found.cfg == "" || built == nil {
+	if found.variable, err = app.ConstructionVariable(e.rel, e.src, appConstructor, appType); err != nil {
+		return soleApp{}, "", err
+	}
+	if found.cfg == "" || found.variable == "" {
 		return soleApp{}, unread, nil
 	}
-	found.variable = string(built[1])
 	found.statement = fmt.Sprintf("\tif auth := %s.%s(); auth != nil {\n\t\t%s.Handlers = auth.Handlers()\n\t}\n", found.cfg, previousPascal, found.variable)
 	holds, err := funcHolds(e.rel, e.src, appConstructor, found.statement)
 	if err != nil {

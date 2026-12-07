@@ -1453,7 +1453,7 @@ func (s Site) addSharedTarget(a *app.App, shared *app.Generator, clientDir strin
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(string(src), strconv.Quote(target)) {
+	if there, err := app.OptionText(shared.File, src, "GenerateTypescript", target); err != nil || there == "" {
 		option := fmt.Sprintf("generation.GenerateTypescript(%q, generation.GenerateEnums())", target)
 		edited, err := app.InsertOptions(shared.File, src, "GenerateTypescript", []string{option})
 		switch {

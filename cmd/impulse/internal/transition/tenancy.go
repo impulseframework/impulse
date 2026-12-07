@@ -694,25 +694,9 @@ type earlyRoster struct {
 // it ahead of an auth.
 const earlyRosterVar = "tenants"
 
-// The names the roster's early construction reads: a variable, or a field of one, as a
-// configuration literal names it; the level's field a client expression reads on a
-// method's receiver; and a statement that declares or assigns the roster's variable.
-var (
-	localNameRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
-	receiverFieldRE = regexp.MustCompile(`\bc\.(\w+)`)
-	rosterVarRE     = regexp.MustCompile(`(?m)^\s*` + earlyRosterVar + `\b[^\n]*:?= `)
-)
-
-// literalValue is the value the first "field: value," line of a keyed literal gives the
-// field, as the file writes it; empty when the file has no such line.
-func literalValue(src []byte, field string) string {
-	m := regexp.MustCompile(`(?m)^\s+` + regexp.QuoteMeta(field) + `:\s+(.+),$`).FindSubmatch(src)
-	if m == nil {
-		return ""
-	}
-
-	return string(m[1])
-}
+// receiverFieldRE is the level's field a client expression of the command's own reads on a
+// method's receiver.
+var receiverFieldRE = regexp.MustCompile(`\bc\.(\w+)`)
 
 // buildRosterEarly builds the roster where the data level opens, ahead of the auth a
 // tenant is made through: that auth's identity client is constructed over the generated
@@ -738,8 +722,19 @@ func (tn Tenancy) buildRosterEarly(a *app.App, site *app.Site, rel, handlersPath
 	if field == nil {
 		return nil, nil
 	}
-	clientLocal, liveLocal := literalValue(src, field[1]), literalValue(src, liveField)
-	if !localNameRE.MatchString(clientLocal) || !localNameRE.MatchString(liveLocal) || rosterVarRE.Match(src) {
+	clientLocal, err := app.LiteralElementValue(rel, src, dataConstructor, dataConfigType, field[1])
+	if err != nil {
+		return nil, err
+	}
+	liveLocal, err := app.LiteralElementValue(rel, src, dataConstructor, dataConfigType, liveField)
+	if err != nil {
+		return nil, err
+	}
+	built, err := app.DeclaresLocal(rel, src, dataConstructor, earlyRosterVar)
+	if err != nil {
+		return nil, err
+	}
+	if !identOrSelector(clientLocal) || !identOrSelector(liveLocal) || built {
 		return nil, nil
 	}
 	construction := fmt.Sprintf("\t// The tenant roster is built ahead of the %[1]s auth: a tenant is made through that\n\t// auth, by the first sign-in of a person its staff invited, so the auth's identity\n\t// client is constructed over the generated maker, and the maker over the roster.\n\t// %[2]s starts it once the configuration is built.\n\t%[3]s := %[4]s(%[5]s, resource.WithTenantSignals(%[6]s))",

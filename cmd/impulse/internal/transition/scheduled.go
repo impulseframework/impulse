@@ -339,18 +339,18 @@ func (starterWiring) starterField(rel string, src []byte) (field string, driver 
 // declaration; a site level without an environment struct leaves the embedding to the
 // agent.
 func (starterWiring) embedDriverSettings(e *sourceEdit) {
-	m := envStructRE.FindSubmatch(e.src)
-	if m == nil {
+	env := localStructOf(e.rel, e.src, siteConstructor, "env")
+	if env == "" {
 		e.skipped = append(e.skipped, fmt.Sprintf("%s: no environment struct (env := &T{}) to embed %s.Settings in; embed it in the site's environment struct, which declares APP_JOBS_TEMPLATE, and pass it to %s.Open", e.rel, jobDriverAlias, jobDriverAlias))
 
 		return
 	}
-	if err := e.apply(app.AddStructField(e.rel, e.src, string(m[1]), "\n// The job driver's variables ("+jobDriverAlias+".Settings, whichever driver the import names:\n// the Cloud Run driver's template job this build's job is named from).\n"+jobDriverAlias+".Settings")); err != nil {
-		e.skipped = append(e.skipped, fmt.Sprintf("%s: %s.Settings was not embedded in %s (%v); embed it there, since it declares APP_JOBS_TEMPLATE", e.rel, jobDriverAlias, m[1], err))
+	if err := e.apply(app.AddStructField(e.rel, e.src, env, "\n// The job driver's variables ("+jobDriverAlias+".Settings, whichever driver the import names:\n// the Cloud Run driver's template job this build's job is named from).\n"+jobDriverAlias+".Settings")); err != nil {
+		e.skipped = append(e.skipped, fmt.Sprintf("%s: %s.Settings was not embedded in %s (%v); embed it there, since it declares APP_JOBS_TEMPLATE", e.rel, jobDriverAlias, env, err))
 
 		return
 	}
-	e.gained = append(e.gained, jobDriverAlias+".Settings on "+string(m[1]))
+	e.gained = append(e.gained, jobDriverAlias+".Settings on "+env)
 }
 
 // writeSiteAccessors writes the site level's scheduled file with the accessors the

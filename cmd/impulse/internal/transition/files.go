@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -175,9 +174,6 @@ func (f Files) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	return ch, nil
 }
 
-// envVarRE finds the data level's environment struct: the variable envconfig fills.
-var envStructRE = regexp.MustCompile(`(?m)^\s*env := &(\w+)\{\}`)
-
 // editDataConfig wires the store into the data level: the file store settings and the
 // store's opening in a new file beside the configuration, and in the file declaring
 // DataConfiguration the field, the settings on the environment struct, the opening
@@ -258,16 +254,16 @@ func (Files) declareStore(e *sourceEdit) error {
 		return err
 	}
 	e.gained = append(e.gained, "the files field")
-	m := envStructRE.FindSubmatch(e.src)
-	if m == nil {
+	env := localStructOf(e.rel, e.src, dataConstructor, "env")
+	if env == "" {
 		e.skipped = append(e.skipped, fmt.Sprintf("%s: no environment struct (env := &T{}) to add FileStoreSettings to; read %s into one and pass it to openFileStore", e.rel, app.FileStoreVariable))
 
 		return nil
 	}
-	if err := e.apply(app.AddStructField(e.rel, e.src, string(m[1]), "\n// FileStores are the file stores' URLs ("+filesConfigFile+").\nFileStores FileStoreSettings")); err != nil {
+	if err := e.apply(app.AddStructField(e.rel, e.src, env, "\n// FileStores are the file stores' URLs ("+filesConfigFile+").\nFileStores FileStoreSettings")); err != nil {
 		return err
 	}
-	e.gained = append(e.gained, "FileStores on "+string(m[1]))
+	e.gained = append(e.gained, "FileStores on "+env)
 
 	return nil
 }

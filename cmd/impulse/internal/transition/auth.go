@@ -856,9 +856,6 @@ func withoutRegistrations(text, auth string) string {
 	return registration.ReplaceAllString(registrationLoginRE.ReplaceAllString(text, ""), "")
 }
 
-// envVarRE finds the data level's environment struct: the variable envconfig fills.
-var envVarRE = regexp.MustCompile(`(?m)^\s*env := &(\w+)\{\}`)
-
 // copySettings gives the copied construction the new auth's settings. A construction
 // reading the source auth's settings from its settings function on the environment
 // struct (env.<src>Settings(...), the skeleton's shape) has the call renamed, and the
@@ -887,13 +884,12 @@ func (au Auth) copySettings(rel string, edited []byte, src *authSource, statemen
 	}
 	srcMethod, method := src.Name+"Settings", au.Name+"Settings"
 	statements = strings.Replace(statements, call[0], call[1]+"."+method+"(", 1)
-	env := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(call[1]) + ` := &(\w+)\{\}`).FindSubmatch(edited)
-	if env == nil {
+	structName := localStructOf(rel, edited, dataConstructor, call[1])
+	if structName == "" {
 		ch.skipf("%s: the construction reads the %s auth's settings from %s.%s(...), but no %s := &T{} names the struct the method is declared on, so %s was not copied; write it for the %s auth beside %s, and pass the %s auth's directory registrations in it", rel, src.Name, call[1], srcMethod, call[1], method, au.Name, srcMethod, au.Name)
 
 		return statements, "", edited, nil
 	}
-	structName := string(env[1])
 	edited, err = app.CopyMethod(rel, edited, structName, srcMethod, func(text string) string {
 		text = names.Rename(text, src.Name, au.Name)
 		if !makes {
@@ -940,10 +936,8 @@ func (au Auth) methodSettings(rel string, edited []byte, statements string, spec
 			fields = append(fields, f)
 		}
 	}
-	structName := ""
-	if env := envVarRE.FindSubmatch(edited); env != nil {
-		structName = string(env[1])
-	} else {
+	structName := localStructOf(rel, edited, dataConstructor, "env")
+	if structName == "" {
 		ch.skipf("%s: no environment struct (env := &T{}) to add the %s auth's registration variables to; read them and pass them in %s.Settings", rel, au.Name, au.Name)
 	}
 	added, edited, err := au.directoryFields(rel, edited, structName, spec, page, ch)

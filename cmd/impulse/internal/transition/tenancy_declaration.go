@@ -504,10 +504,7 @@ func (tn Tenancy) editSettings(a *app.App, g *app.Generator, auth *app.Auth, pkg
 
 		return nil
 	}
-	structName := ""
-	if env := envVarRE.FindSubmatch(src); env != nil {
-		structName = string(env[1])
-	}
+	structName := localStructOf(rel, src, dataConstructor, "env")
 	place := settingsPlace(rel, src, structName, pkg.Name)
 	edited, err := place.add(src, declarationsAccessor+": "+reader)
 	switch {

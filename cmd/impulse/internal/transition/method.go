@@ -381,13 +381,12 @@ func (m *Method) editConfig(a *app.App, spec *authpkg.Method, ch *Change) error 
 
 		return nil
 	}
-	env := envVarRE.FindSubmatch(data)
-	if env == nil {
+	structName := localStructOf(rel, data, dataConstructor, "env")
+	if structName == "" {
 		ch.skipf("%s: no environment struct (env := &T{}) to add the %s method's variables to; read %s and pass them in %s.Settings.%s", rel, spec.Name, strings.Join(methodVariables(m.Auth, spec), ", "), m.Auth, spec.Pascal())
 
 		return nil
 	}
-	structName := string(env[1])
 	literal, edited, err := addMethodEnv(rel, data, structName, m.Auth, spec)
 	if err != nil {
 		return err

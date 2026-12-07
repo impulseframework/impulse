@@ -290,9 +290,9 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 	edit := &sourceEdit{rel: rel, src: src}
 	field := fmt.Sprintf("// %[1]sDist is the directory holding the %[2]s's built Angular bundle.\n%[1]sDist string `env:\"%[3]s,default=%[4]s\"`", pascal, o.Name, variable, dist)
 	leftField := fmt.Sprintf("the site's environment struct is not built as the base builds it (env := &<type>{}), so %s is not read; read the directory the %s's built bundle is served from, %s by default", variable, o.Name, dist)
-	if m := envStructRE.FindSubmatch(src); m != nil {
-		out, err := app.AddStructField(rel, edit.src, string(m[1]), field)
-		if err := edit.gain(out, err, fmt.Sprintf("%s reads %s (%s by default)", string(m[1]), variable, dist), leftField); err != nil {
+	if env := localStructOf(rel, src, siteConstructor, "env"); env != "" {
+		out, err := app.AddStructField(rel, edit.src, env, field)
+		if err := edit.gain(out, err, fmt.Sprintf("%s reads %s (%s by default)", env, variable, dist), leftField); err != nil {
 			return err
 		}
 	} else {
