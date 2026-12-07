@@ -4,7 +4,6 @@ package integration
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -42,38 +41,11 @@ func (b *browser) directoryRoundTrip(ctx context.Context, user string, roles []a
 		b.t.Fatal(err)
 	}
 
-	status, location = b.redirect(ctx, "/api/user/[[.Method]]/login?returnUrl="+url.QueryEscape(landing))
+	status, location = b.Redirect(ctx, "/api/user/[[.Method]]/login?returnUrl="+url.QueryEscape(landing))
 	if status != http.StatusFound {
 		b.t.Fatalf("GET /api/user/[[.Method]]/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
 
-	return b.redirect(ctx, location)
+	return b.Redirect(ctx, location)
 }
 
-// redirect issues one GET as this browser without following the redirect it answers
-// with, and returns the status and where it points: the way a directory sign-in is
-// followed one step at a time.
-func (b *browser) redirect(ctx context.Context, target string) (status int, location string) {
-	b.t.Helper()
-
-	if !strings.HasPrefix(target, "http") {
-		target = b.base + target
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	client := &http.Client{Jar: b.client.Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Do(req)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		b.t.Fatal(err)
-	}
-
-	return resp.StatusCode, resp.Header.Get("Location")
-}

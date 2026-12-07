@@ -22,6 +22,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -323,7 +324,7 @@ func TestChangeHistory_maskedCell(t *testing.T) {
 
 	_, db, h := demoWorld(t)
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state = 'completed'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Archivist", "Read", "Missions", "state = 'completed'")
 
 	id := createMission(t, h, db, "History of a fee")
 	patchAnvil(t, h, "patch", "missions/"+id, `{"fee":900}`)

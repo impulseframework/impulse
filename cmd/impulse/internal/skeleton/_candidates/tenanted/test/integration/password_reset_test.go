@@ -47,7 +47,7 @@ func TestPasswordReset_aTenantsAdministratorSendsTheLink(t *testing.T) {
 	if status, page := showInvitation(ctx, t, nell, mailedInvitation(t, s, address)); status != http.StatusOK {
 		t.Fatalf("the invitation page: status %d: %v", status, page)
 	}
-	status, body = nell.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"nell","password":"`+invitedPassword+`"}`))
+	status, body = nell.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"nell","password":"`+invitedPassword+`"}`))
 	if status != http.StatusOK || !heldForFactor(t, body) {
 		t.Fatalf("signing up at the invitation: status %d: %s, want 200 held for the code mailed to the invited address", status, body)
 	}
@@ -65,19 +65,19 @@ func TestPasswordReset_aTenantsAdministratorSendsTheLink(t *testing.T) {
 	// A person asking for themselves is not found until the application's administrator
 	// lets people ask, which a tenant's administrator does not decide.
 	stranger := newBrowser(t, s)
-	if status, body := stranger.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before signing in: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/password-reset", []byte(`{"email":"`+address+`"}`)); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/password-reset", []byte(`{"email":"`+address+`"}`)); status != http.StatusNotFound {
 		t.Errorf("a person's own request before anyone chose: status %d, want 404: %s", status, body)
 	}
-	if status, body := member.do(ctx, http.MethodPost, "/api/set-staff-self-service-reset", []byte(`{"on":true}`)); status != http.StatusForbidden {
+	if status, body := member.Do(ctx, http.MethodPost, "/api/set-staff-self-service-reset", []byte(`{"on":true}`)); status != http.StatusForbidden {
 		t.Errorf("a tenant's administrator letting people reset their own password: status %d, want 403: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/set-staff-self-service-reset", []byte(`{"on":true}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/set-staff-self-service-reset", []byte(`{"on":true}`)); status != http.StatusNoContent {
 		t.Errorf("the application's administrator letting people reset their own password: status %d, want 204: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/password-reset", []byte(`{"email":"nobody@north.example"}`)); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/password-reset", []byte(`{"email":"nobody@north.example"}`)); status != http.StatusOK {
 		t.Errorf("a person's own request once it is on: status %d, want 200: %s", status, body)
 	}
 
@@ -114,7 +114,7 @@ func TestPasswordReset_aTenantsAdministratorSendsTheLink(t *testing.T) {
 	token := match[1]
 
 	// Sending changed nothing.
-	if status, body := nell.do(ctx, http.MethodGet, "/api/user-domains", nil); status != http.StatusOK {
+	if status, body := nell.Do(ctx, http.MethodGet, "/api/user-domains", nil); status != http.StatusOK {
 		t.Fatalf("nell's session with a link out: status %d, want 200: %s", status, body)
 	}
 	if status, body := stranger.login(ctx, "nell", invitedPassword); status != http.StatusOK {
@@ -122,7 +122,7 @@ func TestPasswordReset_aTenantsAdministratorSendsTheLink(t *testing.T) {
 	}
 
 	// The link opens to the sign-in name and takes the new password, once.
-	status, body = stranger.do(ctx, http.MethodPost, "/api/user/password-reset/open", []byte(`{"token":"`+token+`"}`))
+	status, body = stranger.Do(ctx, http.MethodPost, "/api/user/password-reset/open", []byte(`{"token":"`+token+`"}`))
 	if status != http.StatusOK || !strings.Contains(string(body), `"username":"nell"`) {
 		t.Fatalf("the link opened: status %d: %s, want 200 naming nell", status, body)
 	}
@@ -130,17 +130,17 @@ func TestPasswordReset_aTenantsAdministratorSendsTheLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/password-reset/complete", complete); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/password-reset/complete", complete); status != http.StatusOK {
 		t.Fatalf("the link completed with a new password: status %d, want 200: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/password-reset/complete", complete); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/password-reset/complete", complete); status != http.StatusNotFound {
 		t.Errorf("the used link completed again: status %d, want 404: %s", status, body)
 	}
-	if status, body := nell.do(ctx, http.MethodGet, "/api/user-domains", nil); status != http.StatusUnauthorized {
+	if status, body := nell.Do(ctx, http.MethodGet, "/api/user-domains", nil); status != http.StatusUnauthorized {
 		t.Errorf("nell's session after the reset: status %d, want 401: %s", status, body)
 	}
 	fresh := newBrowser(t, s)
-	if status, body := fresh.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before signing in: status %d: %s", status, body)
 	}
 	if status, body := fresh.login(ctx, "nell", invitedPassword); status != http.StatusUnauthorized {
@@ -153,7 +153,7 @@ func TestPasswordReset_aTenantsAdministratorSendsTheLink(t *testing.T) {
 	if heldForFactor(t, body) {
 		fresh.secondFactor(ctx, "nell")
 	}
-	if status, body := fresh.do(ctx, http.MethodGet, "/api/user-domains", nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, "/api/user-domains", nil); status != http.StatusOK {
 		t.Errorf("GET /api/user-domains as nell signed in with the new password: status %d, want 200: %s", status, body)
 	}
 }

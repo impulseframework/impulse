@@ -56,7 +56,7 @@ func TestInvitedTenant_acceptedThroughADirectory(t *testing.T) {
 	if status != http.StatusOK || page["newTenant"] != true || page["tenantName"] != "Ember" || page["directoryOnly"] != true || page["signUp"] != false {
 		t.Errorf("the directory-only invitation's page: status %d: %v, want a new tenant Ember, directory only, with no sign-up by password", status, page)
 	}
-	status, body = founder.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"ember-founder","password":"`+invitedPassword+`"}`))
+	status, body = founder.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"ember-founder","password":"`+invitedPassword+`"}`))
 	var refused struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
@@ -82,11 +82,11 @@ func TestInvitedTenant_acceptedThroughADirectory(t *testing.T) {
 	if status, page := showInvitation(ctx, t, founder, token); status != http.StatusOK {
 		t.Fatalf("opening the invitation again: status %d: %v", status, page)
 	}
-	status, location := founder.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location := founder.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
-	if status, location = founder.redirect(ctx, location); status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
+	if status, location = founder.Redirect(ctx, location); status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
 		t.Fatalf("the callback answered %d to %q, want %d to the login page's code step", status, location, http.StatusFound)
 	}
 	founder.secondFactor(ctx, emberFounder)
@@ -128,11 +128,11 @@ func TestInvitedTenant_acceptedThroughADirectory(t *testing.T) {
 	if status, page := showInvitation(ctx, t, rival, mailedInvitation(t, s, flintFounder)); status != http.StatusOK {
 		t.Fatalf("opening the second invitation: status %d: %v", status, page)
 	}
-	status, location = rival.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location = rival.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
-	if status, location = rival.redirect(ctx, location); status != http.StatusFound || location != "/login?code="+string(sessioninfo.RefusedOrganizationHasTenant) {
+	if status, location = rival.Redirect(ctx, location); status != http.StatusFound || location != "/login?code="+string(sessioninfo.RefusedOrganizationHasTenant) {
 		t.Fatalf("accepting through a directory Ember has: status %d to %q, want %d to the login page naming %s", status, location, http.StatusFound, sessioninfo.RefusedOrganizationHasTenant)
 	}
 	if got := tenants(); !slices.Equal(got, []string{"Ember", "North", "South"}) {

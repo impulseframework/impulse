@@ -104,7 +104,7 @@ func TestFirstAdministrator_invited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := b.do(ctx, http.MethodPost, "/api/invite-staff-user", invite); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/invite-staff-user", invite); status != http.StatusOK {
 		t.Errorf("POST /api/invite-staff-user as the first administrator: status %d: %s, want 200", status, body)
 	}
 
@@ -312,7 +312,7 @@ func opened(ctx context.Context, t *testing.T, s *served, token string) (status 
 	b := newBrowser(t, s)
 	b.prime(ctx)
 
-	return b.do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`))
+	return b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`))
 }
 
 // accepted has the invited person follow the link and create their account from it with
@@ -325,14 +325,14 @@ func accepted(ctx context.Context, t *testing.T, s *served, token, username, add
 
 	b := newBrowser(t, s)
 	b.prime(ctx)
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
 		t.Fatalf("POST /api/user/invitation as %s: status %d: %s", username, status, body)
 	}
 	accept, err := json.Marshal(map[string]string{"password": firstPassword, "username": username})
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body := b.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
+	status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
 	if status != http.StatusOK {
 		t.Fatalf("POST /api/user/invitation/sign-up as %s: status %d: %s", username, status, body)
 	}

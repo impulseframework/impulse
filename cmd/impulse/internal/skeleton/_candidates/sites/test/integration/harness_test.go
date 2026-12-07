@@ -1,22 +1,18 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
-	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/go-playground/errors/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	consoleapp "github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/apps/console/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/apps/console/pkg/identity/staffidentity"
@@ -26,11 +22,13 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/auth/staff"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/config"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/db/dbtest"
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 const (
@@ -165,7 +163,7 @@ type served struct {
 func newServed(ctx context.Context, t *testing.T) *served {
 	t.Helper()
 
-	db, err := prepareDatabase(ctx, t, migrationsSource, devSeedSource)
+	db, err := dbtest.Prepare(ctx, t, migrationsSource, devSeedSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +242,7 @@ func newServed(ctx context.Context, t *testing.T) *served {
 
 	// The snapshot swap is asynchronous: wait until the last-provisioned assignment is
 	// visible to the engine before serving.
-	waitForDomains(ctx, t, accessClient, accesstypes.User(ids[clientUser]), []accesstypes.Domain{north})
+	accesstest.WaitForDomains(ctx, t, accessClient, accesstypes.User(ids[clientUser]), []accesstypes.Domain{north})
 
 	conf := &servedConfigurer{db: db, auth: auth, live: svc, tenants: roster}
 	// Each site's App reads its feature flags as it is built; Start reports a copy that
@@ -264,52 +262,15 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	return &served{console: console, portal: portal, access: accessClient, auth: auth, tenants: roster, adminID: ids[adminUser], memberID: ids[memberUser], db: db, mail: sent, trusted: map[string]*http.Cookie{}}
 }
 
-// waitForDomains blocks until the engine's snapshot reports the user's footholds in
-// exactly the expected tenants, asked the way the served stack asks (the development
-// roster filtered by UserHasGrants, the user named by the id of their account): the
-// store writes signal a reload, but the swap is asynchronous.
-func waitForDomains(ctx context.Context, t *testing.T, client *access.Client, user accesstypes.User, want []accesstypes.Domain) {
-	t.Helper()
-
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		domains, err := footholds(ctx, client, user)
-		if err == nil && slices.Equal(domains, want) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("policy snapshot never became visible; last domains for %s: %v (err %v)", user, domains, err)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// footholds lists the development tenants where the user, named by the id of their
-// account, holds at least one grant.
-func footholds(ctx context.Context, client *access.Client, user accesstypes.User) ([]accesstypes.Domain, error) {
-	var domains []accesstypes.Domain
-	for _, domain := range []accesstypes.Domain{north, south} {
-		has, err := client.UserHasGrants(ctx, user, accesstypes.DomainScope(domain))
-		if err != nil {
-			return nil, errors.Wrap(err, "access.Client.UserHasGrants()")
-		}
-		if has {
-			domains = append(domains, domain)
-		}
-	}
-
-	return domains, nil
-}
-
 // testCookieKey signs session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
 // browser is one browser's view of the served application: a cookie jar and the XSRF
 // token the session middleware issued into it.
 type browser struct {
-	t      *testing.T
-	base   string
-	client *http.Client
+	*sessiontest.Browser
+	t    *testing.T
+	base string
 	// served is the stack the browser is on, whose recorder holds the code a sign-in
 	// waits for and whose trusted tokens a remembered browser carries.
 	served *served
@@ -319,12 +280,7 @@ type browser struct {
 func newBrowser(t *testing.T, s *served, site *httptest.Server) *browser {
 	t.Helper()
 
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return &browser{t: t, base: site.URL, client: &http.Client{Jar: jar}, served: s}
+	return &browser{Browser: sessiontest.NewBrowser(t, site.URL, staff.XSRFCookie), t: t, base: site.URL, served: s}
 }
 
 // login posts the credentials to the login route and returns the status.
@@ -336,143 +292,5 @@ func (b *browser) login(ctx context.Context, user, password string) (status int,
 		b.t.Fatal(err)
 	}
 
-	return b.do(ctx, http.MethodPost, "/api/user/password/login", credentials)
-}
-
-// do issues one request as this browser, carrying its cookies and XSRF token.
-func (b *browser) do(ctx context.Context, method, path string, body []byte) (status int, respBody []byte) {
-	b.t.Helper()
-
-	return b.doWith(ctx, method, path, body, nil)
-}
-
-// doWith is do with headers of the request's own: a method asked for its warning
-// (X-Warning), which answers what the call would do and saves nothing.
-func (b *browser) doWith(ctx context.Context, method, path string, body []byte, headers map[string]string) (status int, respBody []byte) {
-	b.t.Helper()
-
-	req, err := http.NewRequestWithContext(ctx, method, b.base+path, bytes.NewReader(body))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token := b.xsrfToken(); token != "" {
-		req.Header.Set("X-XSRF-TOKEN", token)
-	}
-	for name, value := range headers {
-		req.Header.Set(name, value)
-	}
-
-	resp, err := b.client.Do(req)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err = io.ReadAll(resp.Body)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-
-	return resp.StatusCode, respBody
-}
-
-// xsrfToken returns the XSRF cookie the session middleware issued, or empty before the
-// first response.
-func (b *browser) xsrfToken() string {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, b.base+"/api/user/session", http.NoBody)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	for _, cookie := range b.client.Jar.Cookies(req.URL) {
-		if cookie.Name == staff.XSRFCookie {
-			return cookie.Value
-		}
-	}
-
-	return ""
-}
-
-// provesGrant names the conditional grant a test case proves. It parses the auth's role
-// file (<auth>.Roles(), the file embedded in the auth package) and fails unless a grant for
-// the role, permission, and resource carries exactly that condition text, so a case whose
-// grant is gone or reworded fails here even when nobody ran impulse check, whose
-// conditions-proven check reads these calls to find the conditional grants no case names.
-// Write the file as the auth package's Roles() call and the coordinates as literals: the
-// check reads them from the source.
-func provesGrant(t *testing.T, roles access.RoleFile, role accesstypes.Role, permission accesstypes.Permission, res accesstypes.Resource, condition string) {
-	t.Helper()
-
-	parsed, err := roles.Parse()
-	if err != nil {
-		t.Fatalf("parsing the role file: %v", err)
-	}
-	var conditions []string
-	for _, r := range slices.Concat(parsed.Roles.Global, parsed.Roles.Domain) {
-		if r.Name != role {
-			continue
-		}
-		for _, g := range r.Permissions[permission] {
-			if g.Resource != res {
-				continue
-			}
-			if g.Condition == condition {
-				return
-			}
-			conditions = append(conditions, g.Condition)
-		}
-	}
-	t.Fatalf("no %s grant of the %s role on %s carries the condition %q (the file's conditions there: %q); the case proves a grant the file no longer carries", permission, role, res, condition, conditions)
-}
-
-// unmarshalDomains reads the user-domains answer, each tenant listed with its domain and
-// its name, into the domains of the tenants the session reaches, in the order listed. A
-// tenant the answer marks unavailable to the session is left out: the person holds a seat
-// in it, and the session cannot enter it (unavailableDomains reads those).
-func unmarshalDomains[T ~string](body []byte, domains *[]T) error {
-	var listed []struct {
-		Domain      string `json:"domain"`
-		Unavailable string `json:"unavailable"`
-	}
-	if err := json.Unmarshal(body, &listed); err != nil {
-		return errors.Wrap(err, "json.Unmarshal()")
-	}
-	out := make([]T, 0, len(listed))
-	for _, entry := range listed {
-		if entry.Unavailable != "" {
-			continue
-		}
-		out = append(out, T(entry.Domain))
-	}
-	*domains = out
-
-	return nil
-}
-
-// unavailableDomains reads the tenants the user-domains answer (/api/user-domains) marks
-// unavailable to the browser's session: each tenant's domain with the reason the server
-// gives, a sentence. Empty, never nil, when the answer marks none.
-func unavailableDomains(ctx context.Context, t *testing.T, b *browser) map[string]string {
-	t.Helper()
-
-	const path = "/api/user-domains"
-	status, body := b.do(ctx, http.MethodGet, path, nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET %s: status %d: %s", path, status, body)
-	}
-	var listed []struct {
-		Domain      string `json:"domain"`
-		Unavailable string `json:"unavailable"`
-	}
-	if err := json.Unmarshal(body, &listed); err != nil {
-		t.Fatalf("user-domains is not a list: %v: %s", err, body)
-	}
-	unavailable := map[string]string{}
-	for _, entry := range listed {
-		if entry.Unavailable != "" {
-			unavailable[entry.Domain] = entry.Unavailable
-		}
-	}
-
-	return unavailable
+	return b.Do(ctx, http.MethodPost, "/api/user/password/login", credentials)
 }

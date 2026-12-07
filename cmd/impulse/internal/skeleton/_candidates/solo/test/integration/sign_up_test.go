@@ -66,7 +66,7 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 		{path: "/api/user/sign-up/complete", body: `{"token":"none","password":"a-long-password-of-my-own","username":"pat"}`},
 	}
 	for _, call := range closed {
-		if status, body := stranger.do(ctx, http.MethodPost, call.path, []byte(call.body)); status != http.StatusNotFound {
+		if status, body := stranger.Do(ctx, http.MethodPost, call.path, []byte(call.body)); status != http.StatusNotFound {
 			t.Errorf("POST %s while the method is invite only: status %d, want 404: %s", call.path, status, body)
 		}
 	}
@@ -111,7 +111,7 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 		{name: "a method the auth does not register", body: `{"name":"no such method","defaultRole":"FeatureAdministrator"}`, wantStatus: http.StatusNotFound, wantBody: "This way to sign in does not exist."},
 	}
 	for _, call := range refused {
-		if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(call.body)); status != call.wantStatus || !strings.Contains(string(body), call.wantBody) {
+		if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(call.body)); status != call.wantStatus || !strings.Contains(string(body), call.wantBody) {
 			t.Errorf("opening with %s: status %d: %s, want %d saying %q", call.name, status, body, call.wantStatus, call.wantBody)
 		}
 	}
@@ -122,7 +122,7 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 	// Opened with a role: the list says so in the warning's words, the picker lists the
 	// roles held for the whole application with their descriptions and never the Super
 	// Administrator's, and the change record keeps who opened the method.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"FeatureAdministrator"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"FeatureAdministrator"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up: status %d: %s", status, body)
 	}
 	if got := passwordMethod(ctx, t, admin); !got.OpenSignUp || got.DefaultRole != "FeatureAdministrator" || got.Says != "Open: "+openConsequence {
@@ -141,10 +141,10 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 	// A stranger signs up from the mailed link and holds the default role and nothing
 	// more: the feature flags are theirs to read, the accounts are not.
 	pat := signedUp(ctx, t, s, "pat@mail.example", "pat")
-	if status, body := pat.do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
+	if status, body := pat.Do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
 		t.Errorf("GET /api/feature-flags as the person who signed up: status %d, want 200 by the default role: %s", status, body)
 	}
-	if status, body := pat.do(ctx, http.MethodGet, "/api/staff-session-users", nil); status != http.StatusForbidden {
+	if status, body := pat.Do(ctx, http.MethodGet, "/api/staff-session-users", nil); status != http.StatusForbidden {
 		t.Errorf("GET /api/staff-session-users as the person who signed up: status %d, want 403: the default role alone: %s", status, body)
 	}
 
@@ -154,15 +154,15 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 		name string
 		do   func() (int, []byte)
 	}{
-		{name: "the list", do: func() (int, []byte) { return pat.do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil) }},
+		{name: "the list", do: func() (int, []byte) { return pat.Do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil) }},
 		{name: "the warning", do: func() (int, []byte) {
 			return openWarning(ctx, pat, `{"name":"password","defaultRole":"Administrator"}`)
 		}},
 		{name: "opening", do: func() (int, []byte) {
-			return pat.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"Administrator"}`))
+			return pat.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"Administrator"}`))
 		}},
 		{name: "making invite only", do: func() (int, []byte) {
-			return pat.do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`))
+			return pat.Do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`))
 		}},
 	}
 	for _, call := range denied {
@@ -181,7 +181,7 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 
 	// Invite only again: a second change in the record, the people with accounts sign in
 	// as before, an invited person gets in, and nobody signs up, the late link included.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/make-staff-invite-only: status %d: %s", status, body)
 	}
 	if got := passwordMethod(ctx, t, admin); got.OpenSignUp || got.DefaultRole != "" || got.Says != inviteOnlySays {
@@ -191,10 +191,10 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 		t.Errorf("changes to the sign-in methods = %+v, want two: opened, then made invite only", sources)
 	}
 	accounts = countRows(ctx, t, s, "StaffSessionUsers")
-	if status, body := late.do(ctx, http.MethodPost, "/api/user/sign-up/complete", []byte(`{"token":"`+lateToken+`","password":"a-long-password-of-my-own","username":"sam"}`)); status != http.StatusNotFound {
+	if status, body := late.Do(ctx, http.MethodPost, "/api/user/sign-up/complete", []byte(`{"token":"`+lateToken+`","password":"a-long-password-of-my-own","username":"sam"}`)); status != http.StatusNotFound {
 		t.Errorf("completing a sign-up mailed while the method was open, after it was closed: status %d, want 404: %s", status, body)
 	}
-	if status, body := late.do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"tess@mail.example"}`)); status != http.StatusNotFound {
+	if status, body := late.Do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"tess@mail.example"}`)); status != http.StatusNotFound {
 		t.Errorf("POST /api/user/sign-up once invite only again: status %d, want 404: %s", status, body)
 	}
 	if after := countRows(ctx, t, s, "StaffSessionUsers"); after != accounts {
@@ -202,10 +202,10 @@ func TestSignUp_whoGetsAnAccount(t *testing.T) {
 	}
 	again := newBrowser(t, s)
 	again.prime(ctx)
-	if status, body := again.do(ctx, http.MethodPost, "/api/user/password/login", []byte(`{"username":"pat","password":"a-long-password-of-my-own"}`)); status != http.StatusOK {
+	if status, body := again.Do(ctx, http.MethodPost, "/api/user/password/login", []byte(`{"username":"pat","password":"a-long-password-of-my-own"}`)); status != http.StatusOK {
 		t.Errorf("the person who signed up, signing in once the method is invite only: status %d, want 200: they keep their account: %s", status, body)
 	}
-	if status, body := pat.do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
+	if status, body := pat.Do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
 		t.Errorf("GET /api/feature-flags as the person who signed up, once invite only: status %d, want 200: they keep the role: %s", status, body)
 	}
 	invited(ctx, t, s, admin, "noor@mail.example", "noor")
@@ -225,7 +225,7 @@ type signInMethod struct {
 func passwordMethod(ctx context.Context, t *testing.T, b *browser) signInMethod {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/staff-sign-in-methods: status %d: %s", status, body)
 	}
@@ -248,7 +248,7 @@ func passwordMethod(ctx context.Context, t *testing.T, b *browser) signInMethod 
 func signUpRoles(ctx context.Context, t *testing.T, b *browser) map[string]string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-sign-up-roles", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-sign-up-roles", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/staff-sign-up-roles: status %d: %s", status, body)
 	}
@@ -279,10 +279,10 @@ func openWarning(ctx context.Context, b *browser, body string) (status int, resp
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(resource.WarningHeader, "true")
-	if token := b.xsrfToken(); token != "" {
+	if token := b.XSRFToken(); token != "" {
 		req.Header.Set("X-XSRF-TOKEN", token)
 	}
-	resp, err := b.client.Do(req)
+	resp, err := b.Client().Do(req)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func openWarning(ctx context.Context, b *browser, body string) (status int, resp
 func (b *browser) prime(ctx context.Context) {
 	b.t.Helper()
 
-	if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		b.t.Fatalf("GET /api/user/session before signing in: status %d: %s", status, body)
 	}
 }
@@ -314,7 +314,7 @@ func signUpLink(ctx context.Context, t *testing.T, s *served, b *browser, email 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/sign-up", start); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/sign-up", start); status != http.StatusOK {
 		t.Fatalf("POST /api/user/sign-up for %s: status %d: %s", email, status, body)
 	}
 
@@ -346,14 +346,14 @@ func signedUp(ctx context.Context, t *testing.T, s *served, email, username stri
 	b := newBrowser(t, s)
 	b.prime(ctx)
 	token := signUpLink(ctx, t, s, b, email)
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/sign-up/open", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK || !strings.Contains(string(body), email) {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/sign-up/open", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK || !strings.Contains(string(body), email) {
 		t.Fatalf("POST /api/user/sign-up/open: status %d: %s, want 200 naming %s", status, body, email)
 	}
 	complete, err := json.Marshal(map[string]string{"token": token, "password": "a-long-password-of-my-own", "username": username})
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body := b.do(ctx, http.MethodPost, "/api/user/sign-up/complete", complete)
+	status, body := b.Do(ctx, http.MethodPost, "/api/user/sign-up/complete", complete)
 	if status != http.StatusOK {
 		t.Fatalf("POST /api/user/sign-up/complete as %s: status %d: %s", username, status, body)
 	}
@@ -387,7 +387,7 @@ func invited(ctx context.Context, t *testing.T, s *served, admin *browser, email
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body := admin.do(ctx, http.MethodPost, "/api/invite-staff-user", invite)
+	status, body := admin.Do(ctx, http.MethodPost, "/api/invite-staff-user", invite)
 	if status != http.StatusOK {
 		t.Fatalf("POST /api/invite-staff-user for %s: status %d: %s", email, status, body)
 	}
@@ -395,19 +395,19 @@ func invited(ctx context.Context, t *testing.T, s *served, admin *browser, email
 
 	b := newBrowser(t, s)
 	b.prime(ctx)
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
 		t.Fatalf("POST /api/user/invitation as %s: status %d: %s", username, status, body)
 	}
 	accept, err := json.Marshal(map[string]string{"password": "a-long-password-of-my-own", "username": username})
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body = b.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
+	status, body = b.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
 	if status != http.StatusOK || !heldForFactor(t, body) {
 		t.Fatalf("POST /api/user/invitation/sign-up as %s: status %d: %s, want 200 held for the code mailed to the invited address", username, status, body)
 	}
 	b.secondFactor(ctx, username, false)
-	if status, body := b.do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/feature-flags as the invited %s: status %d, want 200 by the invitation's role: %s", username, status, body)
 	}
 }

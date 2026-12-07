@@ -30,7 +30,7 @@ func TestGroups_theAdministratorManagesGroups(t *testing.T) {
 	admin := newBrowser(t, s)
 	admin.signIn(ctx, adminUser)
 
-	status, body := admin.do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Night shift","description":"Keeps the application through the night."}`))
+	status, body := admin.Do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Night shift","description":"Keeps the application through the night."}`))
 	if status != http.StatusOK {
 		t.Fatalf("the administrator making a group: status %d: %s", status, body)
 	}
@@ -38,10 +38,10 @@ func TestGroups_theAdministratorManagesGroups(t *testing.T) {
 	if !anyRow(groupRows(ctx, t, admin, "/api/staff-groups"), "id", night, "name", "Night shift") {
 		t.Fatal("the application's groups leave out the one just made")
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/add-staff-group-member", []byte(`{"groupId":"`+night+`","userId":"`+s.adminID+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/add-staff-group-member", []byte(`{"groupId":"`+night+`","userId":"`+s.adminID+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("putting a person in the group: status %d: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+night+`","role":"FeatureAdministrator"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+night+`","role":"FeatureAdministrator"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the group a role: status %d: %s", status, body)
 	}
 	for _, list := range []struct{ path, column, want string }{
@@ -53,7 +53,7 @@ func TestGroups_theAdministratorManagesGroups(t *testing.T) {
 			t.Errorf("%s holds no row of the Night shift with %s = %s", list.path, list.column, list.want)
 		}
 	}
-	status, body = admin.do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+night+`","role":"`+string(accesstypes.SuperAdministrator)+`"}`))
+	status, body = admin.Do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+night+`","role":"`+string(accesstypes.SuperAdministrator)+`"}`))
 	if status != http.StatusBadRequest || !strings.Contains(string(body), "never to a group") {
 		t.Errorf("giving a group the Super Administrator role, as a super administrator: status %d: %s, want 400 saying the role is never a group's", status, body)
 	}
@@ -74,13 +74,13 @@ func TestGroups_theAdministratorManagesGroups(t *testing.T) {
 	}
 	flags := newBrowser(t, s)
 	flags.signIn(ctx, "flagkeeper")
-	if status, body := flags.do(ctx, http.MethodGet, "/api/permission-digest", nil); status != http.StatusOK {
+	if status, body := flags.Do(ctx, http.MethodGet, "/api/permission-digest", nil); status != http.StatusOK {
 		t.Fatalf("the flag keeper reading what they may do: status %d: %s", status, body)
 	}
-	if status, body := flags.do(ctx, http.MethodGet, "/api/staff-groups", nil); status != http.StatusForbidden {
+	if status, body := flags.Do(ctx, http.MethodGet, "/api/staff-groups", nil); status != http.StatusForbidden {
 		t.Errorf("the flag keeper listing the groups: status %d, want 403: %s", status, body)
 	}
-	if status, body := flags.do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Mine","description":"Not theirs to make."}`)); status != http.StatusForbidden {
+	if status, body := flags.Do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Mine","description":"Not theirs to make."}`)); status != http.StatusForbidden {
 		t.Errorf("the flag keeper making a group: status %d, want 403: %s", status, body)
 	}
 }
@@ -110,14 +110,14 @@ func TestAuditLog_eachActOnAnAccountIsARow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", giving); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", giving); status != http.StatusNoContent {
 		t.Fatalf("the administrator giving the keeper a role for three days: status %d, want 204: %s", status, body)
 	}
 	requiring, err := json.Marshal(map[string]string{"userId": keeper.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/require-staff-password-change", requiring); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/require-staff-password-change", requiring); status != http.StatusNoContent {
 		t.Fatalf("the administrator requiring the keeper to choose a new password: status %d, want 204: %s", status, body)
 	}
 
@@ -173,7 +173,7 @@ func createdGroup(t *testing.T, body []byte) string {
 func groupRows(ctx context.Context, t *testing.T, b *browser, path string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, path+"?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, path+"?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s: status %d: %s", path, status, body)
 	}

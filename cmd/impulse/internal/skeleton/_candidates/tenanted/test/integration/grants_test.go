@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/tenanted/pkg/auth/staff"
 )
@@ -26,7 +27,7 @@ import (
 // the file embedded in the application's own auth package reaches the engine through
 // access.WithDefaultRoles and that the engine serves it. Conditional grants are left out,
 // since their answer depends on a row: each is proven by the case that names it through
-// provesGrant.
+// accesstest.ProvesGrant.
 func TestGrants_everyUnconditionalGrantIsServed(t *testing.T) {
 	t.Parallel()
 
@@ -159,21 +160,21 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 
 	// The conditional grants this test proves, pinned to the role file: impulse check
 	// reads these calls to find a conditional grant no test names.
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "DisableStaffUser", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EnableStaffUser", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "DeleteStaffUser", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RenameStaffUser", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "SetStaffUserName", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "SetStaffUserEmail", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RequireStaffPasswordChange", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffUserSessions", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffSession", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTokens", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffSessionToken", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTrustedDevices", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "UnlinkStaffSessionIdentity", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "RemoveStaffPassword", "managedByTenant = false")
-	provesGrant(t, staff.Roles(), "Administrator", "Execute", "SendStaffUserPasswordResetLink", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "DisableStaffUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "EnableStaffUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "DeleteStaffUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "RenameStaffUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "SetStaffUserName", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "SetStaffUserEmail", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "RequireStaffPasswordChange", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffUserSessions", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "EndStaffSession", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTokens", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffSessionToken", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "RevokeStaffUserTrustedDevices", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "UnlinkStaffSessionIdentity", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "RemoveStaffPassword", "managedByTenant = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "SendStaffUserPasswordResetLink", "managedByTenant = false")
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
@@ -181,7 +182,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 	nell := staffAccount(ctx, t, s, "nell", "Nell of north")
 	give := func(tenant string) {
 		t.Helper()
-		if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+nell+`","role":"TenantAdministrator","domain":"`+tenant+`"}`)); status != http.StatusNoContent {
+		if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+nell+`","role":"TenantAdministrator","domain":"`+tenant+`"}`)); status != http.StatusNoContent {
 			t.Fatalf("giving nell a role in %s: status %d: %s", tenant, status, body)
 		}
 	}
@@ -285,7 +286,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 	give(north)
 	before, _ := read()
 	for _, a := range acts {
-		if status, body := admin.do(ctx, http.MethodPost, "/api/"+a.method, []byte(a.body)); status != http.StatusForbidden {
+		if status, body := admin.Do(ctx, http.MethodPost, "/api/"+a.method, []byte(a.body)); status != http.StatusForbidden {
 			t.Errorf("the administrator's %s of nell, whom north manages: status %d, want 403: %s", a.method, status, body)
 		}
 	}
@@ -294,7 +295,7 @@ func TestGrants_theAdministratorChangesTheAccountsNoTenantManages(t *testing.T) 
 	}
 	give(south)
 	for _, a := range acts {
-		if status, body := admin.do(ctx, http.MethodPost, "/api/"+a.method, []byte(a.body)); status != a.status {
+		if status, body := admin.Do(ctx, http.MethodPost, "/api/"+a.method, []byte(a.body)); status != a.status {
 			t.Errorf("the administrator's %s of nell, whom no tenant manages: status %d, want %d: %s", a.method, status, a.status, body)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes/condition"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/auth/staff"
 	"github.com/impulseframework/impulse/session"
@@ -53,32 +54,32 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 
 	// The conditional grants this test proves, pinned to the role file: impulse check
 	// reads these calls to find a conditional grant no test names.
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantUsers", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantUsers", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantIdentities", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantIdentities", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantTokens", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantTokens", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantSessionToken", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantSessions", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantSessions", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EndStaffTenantSession", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EnableStaffTenantUser", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DeleteStaffTenantUser", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RenameStaffTenantUser", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "SetStaffTenantUserName", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "SetStaffTenantUserEmail", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RequireStaffTenantPasswordChange", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantUserTrustedDevices", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EndStaffTenantUserSessions", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantUserTokens", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "UnlinkStaffTenantSessionIdentity", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantPassword", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantSignInWays", "managedHere = true")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "SendStaffTenantUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantRole", "everyDomain = false")
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "WithdrawStaffTenantInvitation", "pending = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantSessionToken", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Read", "StaffTenantSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EndStaffTenantSession", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EnableStaffTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DeleteStaffTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RenameStaffTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "SetStaffTenantUserName", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "SetStaffTenantUserEmail", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RequireStaffTenantPasswordChange", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantUserTrustedDevices", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "EndStaffTenantUserSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RevokeStaffTenantUserTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "UnlinkStaffTenantSessionIdentity", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantPassword", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "List", "StaffTenantSignInWays", "managedHere = true")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "SendStaffTenantUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantRole", "everyDomain = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "WithdrawStaffTenantInvitation", "pending = true")
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
@@ -111,14 +112,14 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	ids := map[string]string{}
 	for _, name := range []string{"nora", "sam", "gail"} {
 		ids[name] = staffAccount(ctx, t, s, name, "  "+name+" of north ")
-		if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+ids[name]+`","role":"TenantAdministrator","domain":"`+north+`"}`)); status != http.StatusNoContent {
+		if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+ids[name]+`","role":"TenantAdministrator","domain":"`+north+`"}`)); status != http.StatusNoContent {
 			t.Fatalf("giving %s a role in %s: status %d: %s", name, north, status, body)
 		}
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+ids["sam"]+`","role":"TenantAdministrator","domain":"`+south+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+ids["sam"]+`","role":"TenantAdministrator","domain":"`+south+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving sam a role in %s: status %d: %s", south, status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+ids["gail"]+`","role":"FeatureAdministrator"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+ids["gail"]+`","role":"FeatureAdministrator"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving gail a role of the whole application: status %d: %s", status, body)
 	}
 	// A role is held by an account: an id no user holds is given nothing.
@@ -126,7 +127,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	if err != nil {
 		t.Fatalf("impulse.NewUUID() error = %v", err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+nobody.String()+`","role":"FeatureAdministrator"}`)); status != http.StatusNotFound {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+nobody.String()+`","role":"FeatureAdministrator"}`)); status != http.StatusNotFound {
 		t.Errorf("giving a role to an id no user holds: status %d, want 404: %s", status, body)
 	}
 	// sam is one of south's people now, as its administrator reads them; and south is
@@ -219,7 +220,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 			if row, listed := identities[links[name]]; listed {
 				t.Errorf("%s: north lists the identity of a person whose account it does not manage: %v", name, row)
 			}
-			if status, body := member.do(ctx, http.MethodGet, "/api/tenants/"+north+"/staff-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
+			if status, body := member.Do(ctx, http.MethodGet, "/api/tenants/"+north+"/staff-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
 				t.Errorf("%s: north's read of the identity: status %d, want 404: %s", name, status, body)
 			}
 
@@ -423,7 +424,7 @@ func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *test
 	// The management is the console's: the portal site signs the same people in and
 	// serves none of it.
 	onPortal := signedIn(ctx, t, s, s.portal, adminUser)
-	if status, body := onPortal.do(ctx, http.MethodGet, "/api/staff-session-users", nil); status != http.StatusNotFound {
+	if status, body := onPortal.Do(ctx, http.MethodGet, "/api/staff-session-users", nil); status != http.StatusNotFound {
 		t.Errorf("the portal answering the list of the staff's accounts: status %d, want 404: %s", status, body)
 	}
 }
@@ -497,7 +498,7 @@ func tenantPost(ctx context.Context, b *browser, tenant, method string, body map
 		b.t.Fatal(err)
 	}
 
-	return b.do(ctx, http.MethodPost, "/api/tenants/"+tenant+"/"+method, encoded)
+	return b.Do(ctx, http.MethodPost, "/api/tenants/"+tenant+"/"+method, encoded)
 }
 
 // tenantWays reads how one of the tenant's people signs in, as the browser b, on the site the browser is signed in to, and
@@ -506,7 +507,7 @@ func tenantPost(ctx context.Context, b *browser, tenant, method string, body map
 func tenantWays(ctx context.Context, t *testing.T, b *browser, tenant, userID string) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api"+"/tenants/"+tenant+"/staff-tenant-sign-in-ways?filter=userId:eq:"+userID, nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api"+"/tenants/"+tenant+"/staff-tenant-sign-in-ways?filter=userId:eq:"+userID, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET how %s signs in, in %s: status %d: %s", userID, tenant, status, body)
 	}
@@ -530,7 +531,7 @@ func tenantWays(ctx context.Context, t *testing.T, b *browser, tenant, userID st
 func tenantRows(ctx context.Context, t *testing.T, b *browser, tenant, list string) map[string]map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/"+list+"?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/"+list+"?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's %s: status %d: %s", tenant, list, status, body)
 	}
@@ -554,7 +555,7 @@ func tenantRows(ctx context.Context, t *testing.T, b *browser, tenant, list stri
 func tenantRow(ctx context.Context, t *testing.T, b *browser, tenant, list, id string) map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/"+list+"/"+id, nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/"+list+"/"+id, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's %s/%s: status %d: %s", tenant, list, id, status, body)
 	}
@@ -607,7 +608,7 @@ func staffAccount(ctx context.Context, t *testing.T, s *served, username, name s
 func rolesToGive(ctx context.Context, t *testing.T, b *browser, where string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-givable-roles?limit=all&filter=method:eq:AssignStaffRole,"+where, nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-givable-roles?limit=all&filter=method:eq:AssignStaffRole,"+where, nil)
 	if status != http.StatusOK {
 		t.Fatalf("listing the roles to give (%s): status %d: %s", where, status, body)
 	}

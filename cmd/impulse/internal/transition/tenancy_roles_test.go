@@ -178,11 +178,8 @@ func unconditional(permissions rolePermissions) (free rolePermissions, held []st
 	return free, held
 }
 
-// oneRoleDirective is the line a harness carries above provesGrant where every grant the
-// application's tests prove is one role's, as the command writes it.
-const oneRoleDirective = "//\n//nolint:unparam // The role file's conditional grants are all one role's today; the next role's case names its own.\n"
-
-// provenByRole lists the grants a test proves, by the role each provesGrant call names,
+// provenByRole lists the grants a test proves, by the role each accesstest.ProvesGrant call
+// names,
 // each as the change names it and sorted, read as impulse check reads them.
 func provenByRole(t *testing.T, proof string) map[string][]string {
 	t.Helper()
@@ -304,8 +301,8 @@ func TestTenancy_Apply_writesTheAdministratorRole(t *testing.T) {
 		}
 		for _, want := range []string{
 			"func TestTenantPeople_aTenantAdministratorActsOnTheTenantsOwnPeopleAlone(t *testing.T) {",
-			`provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "managedHere = true")`,
-			`provesGrant(t, staff.Roles(), "Administrator", "Execute", "DisableStaffUser", "managedByTenant = false")`,
+			`accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "managedHere = true")`,
+			`accesstest.ProvesGrant(t, staff.Roles(), "Administrator", "Execute", "DisableStaffUser", "managedByTenant = false")`,
 			`"example.com/acme/depot/pkg/auth/staff"`, `"/api/tenants/"+tenant+"/"+method`, "staffAccount(ctx, t, s, name,", `password := "first-day-pass"`, `"/api/assign-staff-role"`,
 			`"/api/staff-givable-roles?limit=all&filter=method:eq:AssignStaffRole,"`, "func rolesToGive(",
 			`const south = "` + devTenantSouth + `"`, "admin.signIn(ctx, adminUser)",
@@ -317,11 +314,10 @@ func TestTenancy_Apply_writesTheAdministratorRole(t *testing.T) {
 		if formatted, err := format.Source([]byte(proof)); err != nil || string(formatted) != proof {
 			t.Errorf("%s is not gofmt-clean as written (format error = %v)", tenantPeopleTest, err)
 		}
-		// The test's provesGrant calls name two roles, so the application's lint has nothing
-		// to say of the parameter, and a mark would silence nothing, which the lint refuses:
-		// the harness stays as the command wrote it for the standing tests.
+		// The harness stays as the command wrote it for the standing tests: the helper the
+		// test calls is the library's, which the application's lint does not read.
 		if harness := read(t, a, integrationHarness); strings.Contains(harness, "nolint:unparam") {
-			t.Errorf("%s marks provesGrant for the lint, and the test beside it names two roles", integrationHarness)
+			t.Errorf("%s carries a mark for the lint, and the helper the test calls is the library's", integrationHarness)
 		}
 		if got := linesWith(ch.Did, integrationHarness+": written again", nil); len(got) != 0 {
 			t.Errorf("the change says it wrote the harness again: %q", got)
@@ -527,7 +523,7 @@ func TestTenancy_Apply_writesTheAdministratorRole(t *testing.T) {
 			t.Errorf("%s proves %q of the application's administrator, which holds %q under a condition, want each of the reference's account methods in the crew auth's names", tenantPeopleTest, got, accounts)
 		}
 		for _, want := range []string{
-			`provesGrant(t, crew.Roles(), "SectorAdministrator", "List", "CrewSectorSignInWays", "managedHere = true")`,
+			`accesstest.ProvesGrant(t, crew.Roles(), "SectorAdministrator", "List", "CrewSectorSignInWays", "managedHere = true")`,
 			`"/api/sectors/"+tenant+"/"+method`, "crewAccount(ctx, t, s, name,", `"/api/assign-crew-role"`, `spanner.InsertMap("CrewSessionIdentities"`,
 			`"/api/crew-givable-roles?limit=all&filter=method:eq:AssignCrewRole,"`,
 		} {
@@ -584,19 +580,13 @@ func TestTenancy_Apply_writesTheAdministratorRole(t *testing.T) {
 		if got := provenByRole(t, read(t, a, tenantPeopleTest)); !cmp.Equal(got, map[string][]string{"TenantAdministrator": held}) {
 			t.Errorf("%s proves %q, want the tenant's role's %q alone", tenantPeopleTest, got, held)
 		}
-		// Every grant the test proves is one role's, and the application's lint refuses a
-		// parameter that takes one value in every call, so the harness written beside the
-		// test says so of provesGrant.
-		harness := read(t, a, integrationHarness)
-		if got := strings.Count(harness, oneRoleDirective+"func provesGrant("); got != 1 {
-			t.Errorf("%s marks provesGrant for the lint %d time(s), want once: every grant the test proves is one role's", integrationHarness, got)
+		// The harness stays as the command wrote it for the standing tests: the helper the
+		// test calls is the library's, which the application's lint does not read.
+		if harness := read(t, a, integrationHarness); strings.Contains(harness, "nolint:unparam") {
+			t.Errorf("%s carries a mark for the lint, and the helper the test calls is the library's", integrationHarness)
 		}
-		if formatted, err := format.Source([]byte(harness)); err != nil || string(formatted) != harness {
-			t.Errorf("%s is not gofmt-clean as written (format error = %v)", integrationHarness, err)
-		}
-		lint := linesWith(ch.Did, integrationHarness+": written again with its provesGrant marked for the application's lint (//nolint:unparam): every grant the new test proves is the TenantAdministrator role's", []string{"the lint refuses a parameter that takes one value in every call"})
-		if len(lint) != 1 || strings.Contains(lint[0], "as the tenanted skeleton's is") {
-			t.Errorf("the change does not say once that it marked the harness, in its words: %q", ch.Did)
+		if got := linesWith(ch.Did, integrationHarness+": written again", nil); len(got) != 0 {
+			t.Errorf("the change says it wrote the harness again: %q", got)
 		}
 		if got := linesWith(ch.Did, roles+": the role Administrator changes an account", nil); len(got) != 0 {
 			t.Errorf("the change says the administrator took a condition: %q", got)

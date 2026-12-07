@@ -34,7 +34,7 @@ type App struct {
 	// (Procfile, process-compose.yaml).
 	EmulatorImages []EmulatorRef
 	// EmulatorHarnesses are the Spanner emulator versions requested by test harnesses
-	// through initiator.NewSpannerContainer.
+	// through initiator.NewSpannerContainer or dbtest.Main.
 	EmulatorHarnesses []EmulatorRef
 	// FirestoreEmulatorImages are the Firestore emulator versions named by process files
 	// and test harnesses through the Cloud SDK emulators image tag
@@ -86,8 +86,9 @@ type App struct {
 	// RoleValidations are the calls to access.ValidateRoles in the application's tests:
 	// where a role file's warnings are pinned in code.
 	RoleValidations []RoleValidation
-	// GrantProofs are the calls to the harness helper provesGrant in the application's
-	// tests: where a test case names the conditional grant it proves.
+	// GrantProofs are the calls to the test helper accesstest.ProvesGrant (or a harness's
+	// own provesGrant) in the application's tests: where a test case names the conditional
+	// grant it proves.
 	GrantProofs []GrantProof
 	// OutletMembers are the structs the application's own code annotates @outlet: the
 	// resources attached to router outlets other than, or in addition to, the default.

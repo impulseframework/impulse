@@ -38,7 +38,7 @@ func TestLastOwner_anAdministratorLeavesOnceAnotherRemains(t *testing.T) {
 	const lastSuperAdministrator = "You are the last super administrator who can sign in. Give another person the Super administrator role before you remove your own."
 
 	// The last holder of the Super Administrator role is refused, in the rule's words.
-	status, body := admin.do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "SuperAdministrator", false))
+	status, body := admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "SuperAdministrator", false))
 	if status != http.StatusForbidden || !strings.Contains(string(body), lastSuperAdministrator) {
 		t.Fatalf("the administrator giving up the Super Administrator role as its one holder: status %d, want 403 naming the rule: %s", status, body)
 	}
@@ -49,10 +49,10 @@ func TestLastOwner_anAdministratorLeavesOnceAnotherRemains(t *testing.T) {
 	// A person who holds Administrator alone manages the application's people by the
 	// role file and is no super administrator: with the member holding it, the
 	// administrator is still the last one and is refused as before.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(s.memberID, "Administrator", false)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(s.memberID, "Administrator", false)); status != http.StatusNoContent {
 		t.Fatalf("giving the member Administrator: status %d: %s", status, body)
 	}
-	status, body = admin.do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "SuperAdministrator", false))
+	status, body = admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "SuperAdministrator", false))
 	if status != http.StatusForbidden || !strings.Contains(string(body), lastSuperAdministrator) {
 		t.Fatalf("the administrator giving up the Super Administrator role while the member holds Administrator alone: status %d, want 403 naming the rule: %s", status, body)
 	}
@@ -62,16 +62,16 @@ func TestLastOwner_anAdministratorLeavesOnceAnotherRemains(t *testing.T) {
 
 	// Any other role of the whole application goes freely, the last holder's included:
 	// a super administrator gives it back.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "FeatureAdministrator", false)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "FeatureAdministrator", false)); status != http.StatusNoContent {
 		t.Fatalf("the administrator giving up FeatureAdministrator as its one holder: status %d, want 204: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(adminID, "FeatureAdministrator", false)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(adminID, "FeatureAdministrator", false)); status != http.StatusNoContent {
 		t.Fatalf("the administrator taking FeatureAdministrator again: status %d, want 204: %s", status, body)
 	}
 
 	// A role that is no administrator role where it is held goes freely:
 	// TenantAdministrator held in every tenant is no role of the whole application.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "TenantAdministrator", true)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "TenantAdministrator", true)); status != http.StatusNoContent {
 		t.Fatalf("the administrator giving up TenantAdministrator held in every tenant: status %d, want 204: %s", status, body)
 	}
 
@@ -85,29 +85,29 @@ func TestLastOwner_anAdministratorLeavesOnceAnotherRemains(t *testing.T) {
 	founderID := staffUserID(ctx, t, admin, "founder")
 	westRole := "/api/tenants/" + west + "/remove-staff-tenant-role"
 	const lastAdministrator = "You are the last administrator of this tenant. Give another person the role before you remove your own."
-	status, body = founder.do(ctx, http.MethodPost, westRole, tenantRoleOf(founderID, "TenantAdministrator"))
+	status, body = founder.Do(ctx, http.MethodPost, westRole, tenantRoleOf(founderID, "TenantAdministrator"))
 	if status != http.StatusForbidden || !strings.Contains(string(body), lastAdministrator) {
 		t.Fatalf("the founder giving up West's role as its one holder: status %d, want 403 naming the rule: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(adminID, "TenantAdministrator", true)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(adminID, "TenantAdministrator", true)); status != http.StatusNoContent {
 		t.Fatalf("the administrator taking TenantAdministrator in every tenant again: status %d: %s", status, body)
 	}
-	status, body = founder.do(ctx, http.MethodPost, westRole, tenantRoleOf(founderID, "TenantAdministrator"))
+	status, body = founder.Do(ctx, http.MethodPost, westRole, tenantRoleOf(founderID, "TenantAdministrator"))
 	if status != http.StatusForbidden || !strings.Contains(string(body), lastAdministrator) {
 		t.Fatalf("the founder giving up West's role while the administrator holds it in every tenant alone: status %d, want 403 naming the rule: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+s.memberID+`","role":"TenantAdministrator","domain":"`+west+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+s.memberID+`","role":"TenantAdministrator","domain":"`+west+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the member the role in West: status %d: %s", status, body)
 	}
-	if status, body := founder.do(ctx, http.MethodPost, westRole, tenantRoleOf(founderID, "TenantAdministrator")); status != http.StatusNoContent {
+	if status, body := founder.Do(ctx, http.MethodPost, westRole, tenantRoleOf(founderID, "TenantAdministrator")); status != http.StatusNoContent {
 		t.Fatalf("the founder giving up West's role once the member holds it there: status %d, want 204: %s", status, body)
 	}
 
 	// Another holder given the role, the administrator gives it up.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(s.memberID, "SuperAdministrator", false)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(s.memberID, "SuperAdministrator", false)); status != http.StatusNoContent {
 		t.Fatalf("making the member a super administrator: status %d: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "SuperAdministrator", false)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", roleOf(adminID, "SuperAdministrator", false)); status != http.StatusNoContent {
 		t.Fatalf("the administrator giving up the Super Administrator role once the member holds it: status %d, want 204: %s", status, body)
 	}
 	member := signedIn(ctx, t, s, memberUser)
@@ -158,7 +158,7 @@ func TestLastOwner_theLastAdministratorsOwnPeriod(t *testing.T) {
 	}
 
 	// Another person administers West: the founder's own role takes an end.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+s.memberID+`","role":"TenantAdministrator","domain":"`+west+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+s.memberID+`","role":"TenantAdministrator","domain":"`+west+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the member the role in West: status %d: %s", status, body)
 	}
 	ending := map[string]any{"userId": founderID, "role": "TenantAdministrator", "endsAt": now.Add(time.Hour)}
@@ -175,11 +175,11 @@ func TestLastOwner_theLastAdministratorsOwnPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", brief); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", brief); status != http.StatusNoContent {
 		t.Fatalf("the administrator taking East's role for a few seconds: status %d: %s", status, body)
 	}
 	inEast := []byte(`{"userId":"` + eastFounderID + `","role":"TenantAdministrator","domain":"` + east + `"}`)
-	if status, body := admin.do(ctx, http.MethodPost, "/api/remove-staff-role", inEast); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", inEast); status != http.StatusNoContent {
 		t.Fatalf("the administrator taking East's role from its founder: status %d: %s", status, body)
 	}
 	// Nothing is written when a period is over: the role ends by the clock.
@@ -187,7 +187,7 @@ func TestLastOwner_theLastAdministratorsOwnPeriod(t *testing.T) {
 		time.Sleep(wait + 200*time.Millisecond)
 	}
 	own := []byte(`{"userId":"` + adminID + `","role":"TenantAdministrator","domain":"` + east + `"}`)
-	if status, body := admin.do(ctx, http.MethodPost, "/api/remove-staff-role", own); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/remove-staff-role", own); status != http.StatusNoContent {
 		t.Fatalf("the administrator removing their own role in East once it has ended: status %d, want 204: %s", status, body)
 	}
 }
@@ -210,7 +210,7 @@ func TestLastOwner_aDisabledAdministratorDoesNotCount(t *testing.T) {
 	secondID := staffAccount(ctx, t, s, "quaysecond", "The second of Quay")
 	const lastAdministrator = "You are the last administrator of this tenant. Give another person the role before you remove your own."
 
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+secondID+`","role":"TenantAdministrator","domain":"`+quay+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+secondID+`","role":"TenantAdministrator","domain":"`+quay+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the second person the role in Quay: status %d: %s", status, body)
 	}
 	if status, body := tenantPost(ctx, founder, quay, "disable-staff-tenant-user", map[string]any{"userId": secondID}); status != http.StatusNoContent {
@@ -261,7 +261,7 @@ func tenantRoleOf(userID, role string) []byte {
 func staffUserID(ctx context.Context, t *testing.T, b *browser, username string) string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-session-users?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-session-users?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/staff-session-users: status %d: %s", status, body)
 	}
@@ -288,7 +288,7 @@ func staffUserID(ctx context.Context, t *testing.T, b *browser, username string)
 func globalRolesOf(ctx context.Context, t *testing.T, b *browser, userID string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-user-roles?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-user-roles?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/staff-user-roles: status %d: %s", status, body)
 	}

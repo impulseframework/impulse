@@ -66,7 +66,7 @@ func TestSignUp_theDefaultRoleIsOneTheOpenerMayGive(t *testing.T) {
 	}
 	greeter := newBrowser(t, s)
 	greeter.signIn(ctx, "greeter")
-	if status, body := greeter.do(ctx, http.MethodGet, "/api/permission-digest", nil); status != http.StatusOK {
+	if status, body := greeter.Do(ctx, http.MethodGet, "/api/permission-digest", nil); status != http.StatusOK {
 		t.Fatalf("the greeter reading what they may do: status %d: %s", status, body)
 	}
 
@@ -86,7 +86,7 @@ func TestSignUp_theDefaultRoleIsOneTheOpenerMayGive(t *testing.T) {
 		if status, body := openWarning(ctx, greeter, request); status != http.StatusForbidden || !strings.Contains(string(body), want) {
 			t.Errorf("the warning of opening with the role %s, as the greeter: status %d: %s, want 403 saying %q", refused, status, body, want)
 		}
-		if status, body := greeter.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(request)); status != http.StatusForbidden || !strings.Contains(string(body), want) {
+		if status, body := greeter.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(request)); status != http.StatusForbidden || !strings.Contains(string(body), want) {
 			t.Errorf("opening with the role %s, as the greeter: status %d: %s, want 403 saying %q", refused, status, body, want)
 		}
 	}
@@ -99,7 +99,7 @@ func TestSignUp_theDefaultRoleIsOneTheOpenerMayGive(t *testing.T) {
 	if status, body := openWarning(ctx, greeter, request); status != http.StatusOK || !strings.Contains(string(body), openConfirm) {
 		t.Errorf("the warning of opening with the role the greeter may give: status %d: %s, want 200 with the button %q", status, body, openConfirm)
 	}
-	if status, body := greeter.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(request)); status != http.StatusNoContent {
+	if status, body := greeter.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(request)); status != http.StatusNoContent {
 		t.Fatalf("opening with the role the greeter may give: status %d: %s", status, body)
 	}
 	if got := passwordMethod(ctx, t, admin); !got.OpenSignUp || got.DefaultRole != "FeatureAdministrator" {
@@ -132,7 +132,7 @@ func TestSignUp_anOpenRowCountsForTheAudienceItWasOpenedFor(t *testing.T) {
 	admin.signIn(ctx, adminUser)
 
 	open := []byte(`{"name":"password","defaultRole":"FeatureAdministrator"}`)
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", open); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", open); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up: status %d: %s", status, body)
 	}
 	registered := `{"admits":["password:any-email-address"]}`
@@ -150,7 +150,7 @@ func TestSignUp_anOpenRowCountsForTheAudienceItWasOpenedFor(t *testing.T) {
 	stranger := newBrowser(t, s)
 	stranger.prime(ctx)
 	accounts := countRows(ctx, t, s, "StaffSessionUsers")
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"pat@mail.example"}`)); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"pat@mail.example"}`)); status != http.StatusNotFound {
 		t.Errorf("POST /api/user/sign-up with a row opened for another audience: status %d, want 404: %s", status, body)
 	}
 	if after := countRows(ctx, t, s, "StaffSessionUsers"); after != accounts {
@@ -158,7 +158,7 @@ func TestSignUp_anOpenRowCountsForTheAudienceItWasOpenedFor(t *testing.T) {
 	}
 
 	// Opened again, for the audience of today.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", open); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", open); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up, again: status %d: %s", status, body)
 	}
 	if got := openedFor(ctx, t, s); got == nil || *got != registered {
@@ -175,7 +175,7 @@ func TestSignUp_anOpenRowCountsForTheAudienceItWasOpenedFor(t *testing.T) {
 	if got := passwordMethod(ctx, t, admin); got.OpenSignUp || got.Says != wantSays {
 		t.Errorf("the sign-in methods with a row that names no audience = %+v, want invite only, saying %q", got, wantSays)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"quinn@mail.example"}`)); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"quinn@mail.example"}`)); status != http.StatusNotFound {
 		t.Errorf("POST /api/user/sign-up with a row that names no audience: status %d, want 404: %s", status, body)
 	}
 
@@ -188,7 +188,7 @@ func TestSignUp_anOpenRowCountsForTheAudienceItWasOpenedFor(t *testing.T) {
 		t.Errorf("the sign-in methods with a row that kept its audience by words = %+v, want invite only, saying %q", got, wantSays)
 	}
 	accounts = countRows(ctx, t, s, "StaffSessionUsers")
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"quinn@mail.example"}`)); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/sign-up", []byte(`{"email":"quinn@mail.example"}`)); status != http.StatusNotFound {
 		t.Errorf("POST /api/user/sign-up with a row that kept its audience by words: status %d, want 404: %s", status, body)
 	}
 	if after := countRows(ctx, t, s, "StaffSessionUsers"); after != accounts {

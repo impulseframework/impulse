@@ -1880,37 +1880,6 @@ func (b *browser) xsrfToken() string {
 	return ""
 }
 
-// provesGrant names the conditional grant a test case proves. It parses the auth's
-// embedded role file (crew.Roles() or members.Roles()) and fails unless a grant for the
-// role, permission, and resource carries exactly that condition text, so a case whose
-// grant is gone or reworded fails here even when nobody ran impulse check, whose
-// conditions-proven check reads these calls to find the conditional grants no case names.
-// Write the arguments as literals: the check reads them from the source.
-func provesGrant(t *testing.T, roles access.RoleFile, role accesstypes.Role, permission accesstypes.Permission, res accesstypes.Resource, condition string) {
-	t.Helper()
-
-	config, err := roles.Parse()
-	if err != nil {
-		t.Fatalf("access.RoleFile.Parse() error = %v", err)
-	}
-	var conditions []string
-	for _, r := range slices.Concat(config.Roles.Global, config.Roles.Domain) {
-		if r.Name != role {
-			continue
-		}
-		for _, g := range r.Permissions[permission] {
-			if g.Resource != res {
-				continue
-			}
-			if g.Condition == condition {
-				return
-			}
-			conditions = append(conditions, g.Condition)
-		}
-	}
-	t.Fatalf("no %s grant of the %s role on %s carries the condition %q (the role file's conditions there: %q); the case proves a grant the file no longer carries", permission, role, res, condition, conditions)
-}
-
 // crewPolicyChanged is the mutation that writes the changed row of a place of the crew's
 // permission store, with the commit's timestamp, as the store writes it beside every
 // permission row it writes: a test that writes a role, a group, a place in a group or a

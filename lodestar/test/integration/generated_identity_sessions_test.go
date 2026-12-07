@@ -30,6 +30,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -343,9 +344,9 @@ func TestGeneratedIdentitySectorSessions(t *testing.T) {
 	ctx := t.Context()
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorSessions", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorSessions", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndCrewSectorSession", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "EndCrewSectorSession", "managedHere = true")
 
 	// mara is a Marshal of Anvil, whom Anvil manages, in one session from here on.
 	w.seat(ctx, t, "mara", "SectorMarshal", anvil)

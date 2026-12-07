@@ -239,7 +239,7 @@ generated router test proves the route sits behind the token check.
   it. Every grant in either file is proven live by `test/integration/grants_test.go`, which
   opens each auth the way the deployment does and asks its engine about each
   unconditional grant; a conditional grant is proven by a test case that names it through
-  `provesGrant`, and `impulse check` fails on one no case names.
+  `accesstest.ProvesGrant`, and `impulse check` fails on one no case names.
 - `pkg/identity` holds each auth's management of its people, written by the generator
   (`GenerateIdentity`) as code of this application; the generator owns the tree whole.
   Each auth has two sides. The whole application's: the lists (`StaffSessionUsers`,

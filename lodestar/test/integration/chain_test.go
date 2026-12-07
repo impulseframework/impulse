@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
 
@@ -20,9 +21,9 @@ func TestTwoHopStateChain(t *testing.T) {
 	_, _, h := demoWorld(t)
 
 	// The grants this suite proves, each pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "Quartermaster", "Create", "SortieExpenses", "state = 'underway'")
-	provesGrant(t, crew.Roles(), "Quartermaster", "Update", "SortieExpenses", "state = 'underway'")
-	provesGrant(t, crew.Roles(), "Quartermaster", "Delete", "SortieExpenses", "state = 'underway'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Quartermaster", "Create", "SortieExpenses", "state = 'underway'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Quartermaster", "Update", "SortieExpenses", "state = 'underway'")
+	accesstest.ProvesGrant(t, crew.Roles(), "Quartermaster", "Delete", "SortieExpenses", "state = 'underway'")
 
 	// Deliberately not a table: the sections move the convoy mission's state and
 	// each step depends on the state the previous one left behind.

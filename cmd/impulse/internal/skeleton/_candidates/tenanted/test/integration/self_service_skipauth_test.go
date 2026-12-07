@@ -41,7 +41,7 @@ func TestSelfService_signInFirstThroughOpenSignUp(t *testing.T) {
 	b := newBrowser(t, s)
 
 	// The methods route offers the registration beside the password form.
-	status, body := b.do(ctx, http.MethodGet, "/api/user/methods", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/user/methods", nil)
 	if status != http.StatusOK || !strings.Contains(string(body), `"google"`) {
 		t.Fatalf("GET /api/user/methods: status %d, want 200 naming the google registration: %s", status, body)
 	}
@@ -59,25 +59,25 @@ func TestSelfService_signInFirstThroughOpenSignUp(t *testing.T) {
 	if err := json.Unmarshal(body, &warning); status != http.StatusOK || err != nil || warning.Consequence != googleOpenWarns || warning.Confirm != "Open to anyone with a Google account" {
 		t.Fatalf("the warning of opening the google registration: status %d: %s, want %q", status, body, googleOpenWarns)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up: status %d: %s", status, body)
 	}
 
 	// Signing in: the login route sends the browser to the simulated directory, which
 	// is the callback.
-	status, location := b.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location := b.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
 	// The account's Workspace is not one the deployment administers, so the callback
 	// sends the browser to the login page's code step (pending=mfa), and the sign-in code
 	// opens the session, going on to /dashboard.
-	status, location = b.redirect(ctx, location)
+	status, location = b.Redirect(ctx, location)
 	if status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
 		t.Fatalf("the callback answered %d to %q, want %d to the login page's code step, returning to /dashboard", status, location, http.StatusFound)
 	}
 	b.secondFactor(ctx, "wanderer")
-	status, body = b.do(ctx, http.MethodGet, "/api/user/session", nil)
+	status, body = b.Do(ctx, http.MethodGet, "/api/user/session", nil)
 	if status != http.StatusOK || !strings.Contains(string(body), `"wanderer"`) {
 		t.Fatalf("GET /api/user/session after the sign-in: status %d: %s", status, body)
 	}
@@ -90,7 +90,7 @@ func TestSelfService_signInFirstThroughOpenSignUp(t *testing.T) {
 	if domains := userDomains(ctx, t, b); len(domains) != 0 {
 		t.Fatalf("user-domains before = %v, want none", domains)
 	}
-	if status, body := b.do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"Wander"}`)); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"Wander"}`)); status != http.StatusOK {
 		t.Fatalf("POST /api/create-tenant: status %d: %s", status, body)
 	}
 	names := tenantNames(ctx, t, b)
@@ -101,7 +101,7 @@ func TestSelfService_signInFirstThroughOpenSignUp(t *testing.T) {
 		t.Fatal("the wanderer's session reports no directory, want the Workspace the sign-in came through")
 	}
 	for wander := range names {
-		if status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+wander+"/announcements", nil); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+wander+"/announcements", nil); status != http.StatusOK {
 			t.Errorf("GET Wander's announcements: status %d, want 200: %s", status, body)
 		}
 		// Wander takes no directory from the Workspace its creator came through.
@@ -112,7 +112,7 @@ func TestSelfService_signInFirstThroughOpenSignUp(t *testing.T) {
 
 	// The rival, from the same Workspace, creates a tenant of their own too, which takes
 	// no directory either, and both stand.
-	if status, body := rival.do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"Rival"}`)); status != http.StatusOK {
+	if status, body := rival.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"Rival"}`)); status != http.StatusOK {
 		t.Fatalf("POST /api/create-tenant from the same Workspace: status %d, want 200: %s", status, body)
 	}
 	rivals := tenantNames(ctx, t, rival)
@@ -130,7 +130,7 @@ func TestSelfService_signInFirstThroughOpenSignUp(t *testing.T) {
 
 	// Invite only again: the next stranger from the Workspace is refused at the
 	// registration, and the wanderer, who has an account, signs in as before.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/make-staff-invite-only: status %d: %s", status, body)
 	}
 	t.Setenv("APP_GOOGLE_USERNAME", "latecomer")
@@ -150,14 +150,14 @@ func refusedNotInvited(ctx context.Context, t *testing.T, s *served, username st
 	t.Helper()
 
 	b := newBrowser(t, s)
-	status, location := b.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location := b.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login as %s: status %d, want %d to the directory", username, status, http.StatusFound)
 	}
-	if status, location = b.redirect(ctx, location); status != http.StatusFound || !strings.HasSuffix(location, "/login?code="+string(sessioninfo.RefusedNotInvited)) {
+	if status, location = b.Redirect(ctx, location); status != http.StatusFound || !strings.HasSuffix(location, "/login?code="+string(sessioninfo.RefusedNotInvited)) {
 		t.Fatalf("the callback of %s while the registration is invite only: %d to %q, want %d to the login page naming %s", username, status, location, http.StatusFound, sessioninfo.RefusedNotInvited)
 	}
-	if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"authenticated":false`) {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"authenticated":false`) {
 		t.Errorf("GET /api/user/session after the refusal of %s: status %d: %s, want no session", username, status, body)
 	}
 	if accountExists(ctx, t, s, username) {

@@ -14,6 +14,7 @@ import (
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // The create-your-tenant route's answer to a session that did not sign in through a
@@ -58,7 +59,7 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 
 	// Invite only, as every method starts: nobody creates a tenant of their own, and the
 	// refusal says what to do.
-	if status, body := newcomer.do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"West"}`)); status != http.StatusForbidden || !strings.Contains(string(body), signUpClosed) {
+	if status, body := newcomer.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"West"}`)); status != http.StatusForbidden || !strings.Contains(string(body), signUpClosed) {
 		t.Fatalf("POST /api/create-tenant while every method is invite only: status %d, want 403 saying sign-up is not open: %s", status, body)
 	}
 	if names := slices.Sorted(maps.Values(tenantNames(ctx, t, admin))); !slices.Equal(names, []string{"North", "South"}) {
@@ -79,16 +80,16 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 	if status, body := askWarning(ctx, member, "/api/open-staff-sign-up", `{"name":"password"}`); status != http.StatusForbidden {
 		t.Errorf("the warning as a tenant's member: status %d, want 403: %s", status, body)
 	}
-	if status, body := member.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password"}`)); status != http.StatusForbidden {
+	if status, body := member.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password"}`)); status != http.StatusForbidden {
 		t.Errorf("POST /api/open-staff-sign-up as a tenant's member: status %d, want 403: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"Administrator"}`)); status != http.StatusBadRequest {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"Administrator"}`)); status != http.StatusBadRequest {
 		t.Errorf("POST /api/open-staff-sign-up naming a default role: status %d, want 400: a person who signs up creates a tenant: %s", status, body)
 	}
-	if status, body := newcomer.do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"West"}`)); status != http.StatusForbidden {
+	if status, body := newcomer.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"West"}`)); status != http.StatusForbidden {
 		t.Fatalf("POST /api/create-tenant after the warning and the refused saves: status %d, want 403: nothing was opened: %s", status, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up: status %d: %s", status, body)
 	}
 
@@ -112,7 +113,7 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 
 	// The newcomer names their tenant, by its name alone, and is answered the id the
 	// route generated for it.
-	status, body = newcomer.do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"West"}`))
+	status, body = newcomer.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"West"}`))
 	if status != http.StatusOK {
 		t.Fatalf("POST /api/create-tenant: status %d: %s", status, body)
 	}
@@ -147,7 +148,7 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 		{name: "the member holds nothing there and is answered not-found", browser: member, wantStatus: http.StatusNotFound},
 	}
 	for _, read := range reads {
-		if status, body := read.browser.do(ctx, http.MethodGet, westSegment, nil); status != read.wantStatus {
+		if status, body := read.browser.Do(ctx, http.MethodGet, westSegment, nil); status != read.wantStatus {
 			t.Errorf("%s: GET %s: status %d, want %d: %s", read.name, westSegment, status, read.wantStatus, body)
 		}
 	}
@@ -167,7 +168,7 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 		{name: "a name a tenant carries already is refused", browser: another, body: `{"name":"North"}`, wantStatus: http.StatusConflict},
 	}
 	for _, refusal := range refusals {
-		if status, body := refusal.browser.do(ctx, http.MethodPost, "/api/create-tenant", []byte(refusal.body)); status != refusal.wantStatus {
+		if status, body := refusal.browser.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(refusal.body)); status != refusal.wantStatus {
 			t.Errorf("%s: POST /api/create-tenant %s: status %d, want %d: %s", refusal.name, refusal.body, status, refusal.wantStatus, body)
 		}
 	}
@@ -181,10 +182,10 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 	}
 
 	// Invite only again: the next person is refused, and West stays its creator's.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/make-staff-invite-only: status %d: %s", status, body)
 	}
-	if status, body := another.do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"East"}`)); status != http.StatusForbidden || !strings.Contains(string(body), signUpClosed) {
+	if status, body := another.Do(ctx, http.MethodPost, "/api/create-tenant", []byte(`{"name":"East"}`)); status != http.StatusForbidden || !strings.Contains(string(body), signUpClosed) {
 		t.Errorf("POST /api/create-tenant once invite only again: status %d, want 403 saying sign-up is not open: %s", status, body)
 	}
 	if domains := userDomains(ctx, t, newcomer); !slices.Equal(domains, []string{west}) {
@@ -200,7 +201,7 @@ func TestSelfService_aSignedInStrangerCreatesTheirTenant(t *testing.T) {
 func creationOffered(ctx context.Context, t *testing.T, b *browser) bool {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/create-tenant", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/create-tenant", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/create-tenant: status %d: %s", status, body)
 	}
@@ -225,10 +226,10 @@ func askWarning(ctx context.Context, b *browser, path, body string) (status int,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(resource.WarningHeader, "true")
-	if token := b.xsrfToken(); token != "" {
+	if token := b.XSRFToken(); token != "" {
 		req.Header.Set("X-XSRF-TOKEN", token)
 	}
-	resp, err := b.client.Do(req)
+	resp, err := b.Client().Do(req)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -258,12 +259,12 @@ func createLogin(ctx context.Context, t *testing.T, s *served, user string) stri
 func userDomains(ctx context.Context, t *testing.T, b *browser) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/user-domains", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/user-domains", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/user-domains: status %d: %s", status, body)
 	}
 	var domains []string
-	if err := unmarshalDomains(body, &domains); err != nil {
+	if err := sessiontest.UnmarshalDomains(body, &domains); err != nil {
 		t.Fatalf("user-domains is not a list: %v: %s", err, body)
 	}
 

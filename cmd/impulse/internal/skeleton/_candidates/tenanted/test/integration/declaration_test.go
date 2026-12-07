@@ -14,9 +14,11 @@ import (
 	"testing"
 
 	cloudspanner "cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // TestDeclaration_whoMayEnterATenant proves the Tenant record's declaration end to end
@@ -72,7 +74,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// but its name would tie it to the sign-in, and a tenanted application links such an
 	// account only through the directory of the one tenant it belongs to, or with its
 	// own invitation (the veteran below).
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up for the Google method: status %d, want 204: %s", status, body)
 	}
 
@@ -85,7 +87,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	if domains := userDomains(ctx, t, traveler); !slices.Equal(domains, []string{south}) {
 		t.Fatalf("the traveler's chart before south has a directory = %v, want [%s]: a tenant that sets nothing admits everyone it seats", domains, south)
 	}
-	if status, body := traveler.do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
+	if status, body := traveler.Do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
 		t.Fatalf("GET south announcements as the traveler before south has a directory: status %d, want 200: %s", status, body)
 	}
 
@@ -105,12 +107,12 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// refused with what to do instead, and a create of the record that names a method
 	// and a connection is refused, as its every create is; neither writes.
 	takeSouths := "/api/tenants/" + south + "/take-tenant-directory"
-	status, body := admin.do(ctx, http.MethodPost, takeSouths, []byte(`{}`))
+	status, body := admin.Do(ctx, http.MethodPost, takeSouths, []byte(`{}`))
 	if status != http.StatusConflict || !strings.Contains(string(body), "You are signed in with a password. A directory is set by signing in through it") {
 		t.Fatalf("setting south's directory from a password session: status %d, want 409 saying how a directory is set: %s", status, body)
 	}
 	typed := `[{"op":"add","path":"/tenants/` + south + `/tenant-directories","value":{"method":"google","connection":"typed.example"}}]`
-	if status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(typed)); status != http.StatusBadRequest {
+	if status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(typed)); status != http.StatusBadRequest {
 		t.Fatalf("typing a directory in: status %d, want 400: %s", status, body)
 	}
 	if rows := directories(ctx, t, admin, south); len(rows) != 0 {
@@ -127,7 +129,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	if domains := userDomains(ctx, t, organizer); !slices.Equal(domains, []string{north, south}) {
 		t.Fatalf("the organizer's chart = %v, want both tenants: neither is directory only", domains)
 	}
-	status, body = organizer.do(ctx, http.MethodPost, takeSouths, []byte(`{}`))
+	status, body = organizer.Do(ctx, http.MethodPost, takeSouths, []byte(`{}`))
 	if status != http.StatusOK {
 		t.Fatalf("making the Workspace south's directory: status %d: %s", status, body)
 	}
@@ -140,17 +142,17 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	if domains := userDomains(ctx, t, traveler); !slices.Equal(domains, []string{south}) {
 		t.Errorf("the traveler's chart once the Workspace is south's directory = %v, want [%s]", domains, south)
 	}
-	if status, body := traveler.do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
+	if status, body := traveler.Do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
 		t.Errorf("GET south announcements as the traveler once the Workspace is south's directory: status %d, want 200: %s", status, body)
 	}
 
 	// A tenant has one directory, and a directory belongs to one tenant: setting it
 	// again on south, and setting it on north, are each refused with the rule and
 	// what to do, and north is left with none.
-	if status, body := organizer.do(ctx, http.MethodPost, takeSouths, []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "is already this tenant's directory") {
+	if status, body := organizer.Do(ctx, http.MethodPost, takeSouths, []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "is already this tenant's directory") {
 		t.Errorf("setting south's directory a second time: status %d, want 409 saying it is the tenant's already: %s", status, body)
 	}
-	if status, body := organizer.do(ctx, http.MethodPost, "/api/tenants/"+north+"/take-tenant-directory", []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "already has a tenant here, and a directory belongs to one tenant") {
+	if status, body := organizer.Do(ctx, http.MethodPost, "/api/tenants/"+north+"/take-tenant-directory", []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "already has a tenant here, and a directory belongs to one tenant") {
 		t.Errorf("setting south's directory on north: status %d, want 409 saying the organization has a tenant: %s", status, body)
 	}
 	if rows := directories(ctx, t, admin, north); len(rows) != 0 {
@@ -160,13 +162,13 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// Removed, the directory leaves south open as it was: the traveler's chart does
 	// not change. Set again, it is a new row.
 	row := "/tenants/" + south + "/tenant-directories/" + directoryRow(ctx, t, admin, south)
-	if status, body := organizer.do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"`+row+`"}]`)); status != http.StatusOK {
+	if status, body := organizer.Do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"`+row+`"}]`)); status != http.StatusOK {
 		t.Fatalf("removing south's directory: status %d: %s", status, body)
 	}
 	if domains := userDomains(ctx, t, traveler); !slices.Equal(domains, []string{south}) {
 		t.Errorf("the traveler's chart once south's directory is removed = %v, want [%s]", domains, south)
 	}
-	status, body = organizer.do(ctx, http.MethodPost, takeSouths, []byte(`{}`))
+	status, body = organizer.Do(ctx, http.MethodPost, takeSouths, []byte(`{}`))
 	if status != http.StatusOK {
 		t.Fatalf("making the Workspace south's directory again: status %d: %s", status, body)
 	}
@@ -181,14 +183,14 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// traveler, seated before, passes as before.
 	t.Setenv("APP_GOOGLE_USERNAME", "newcomer")
 	newcomer := newBrowser(t, s)
-	status, location := newcomer.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location := newcomer.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login as the newcomer: status %d, want %d to the directory", status, http.StatusFound)
 	}
-	if status, location = newcomer.redirect(ctx, location); status != http.StatusFound || !strings.HasSuffix(location, "/login?code="+string(sessioninfo.RefusedInvitationOnly)) {
+	if status, location = newcomer.Redirect(ctx, location); status != http.StatusFound || !strings.HasSuffix(location, "/login?code="+string(sessioninfo.RefusedInvitationOnly)) {
 		t.Fatalf("the newcomer's callback with no default role on the row: %d to %q, want %d to the login page naming %s", status, location, http.StatusFound, sessioninfo.RefusedInvitationOnly)
 	}
-	if status, body := newcomer.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"authenticated":false`) {
+	if status, body := newcomer.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"authenticated":false`) {
 		t.Errorf("GET /api/user/session after the refusal: status %d: %s, want no session", status, body)
 	}
 	if accountExists(ctx, t, s, "newcomer") {
@@ -199,11 +201,11 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// not one of the tenant's is refused. Asked for its warning first, the method says
 	// who will enter and with what role, and saves nothing.
 	nameSeat := `[{"op":"patch","path":"` + row + `","value":{"defaultSeat":"TenantAdministrator"}}]`
-	if status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(nameSeat)); status != http.StatusBadRequest {
+	if status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(nameSeat)); status != http.StatusBadRequest {
 		t.Errorf("patching the row's default role: status %d, want 400, the record's update does not take it: %s", status, body)
 	}
 	open := func(b *browser, role string, headers map[string]string) (int, []byte) {
-		return b.doWith(ctx, http.MethodPost, "/api/tenants/"+south+"/open-tenant-to-directory", []byte(`{"role":"`+role+`"}`), headers)
+		return b.DoWith(ctx, http.MethodPost, "/api/tenants/"+south+"/open-tenant-to-directory", []byte(`{"role":"`+role+`"}`), headers)
 	}
 	if status, body := open(admin, "Nobody", nil); status != http.StatusBadRequest || !strings.Contains(string(body), "Nobody is not a role of this tenant. Choose one of the roles the picker lists.") {
 		t.Errorf("opening south with a role it does not have: status %d, want 400 saying so: %s", status, body)
@@ -211,7 +213,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// The role is picked from the roles the caller may give in the tenant, and no other
 	// (StaffTenantDirectoryRoles): the tenant's administrator gives every role of the
 	// tenant, so the list offers each.
-	if status, body := admin.do(ctx, http.MethodGet, "/api/tenants/"+south+"/staff-tenant-directory-roles", nil); status != http.StatusOK || !strings.Contains(string(body), `"name":"TenantAdministrator"`) {
+	if status, body := admin.Do(ctx, http.MethodGet, "/api/tenants/"+south+"/staff-tenant-directory-roles", nil); status != http.StatusOK || !strings.Contains(string(body), `"name":"TenantAdministrator"`) {
 		t.Errorf("listing the roles the tenant may be opened with: status %d: %s, want 200 with TenantAdministrator among them", status, body)
 	}
 	opens := "Anyone who signs in through " + workspace.Connection + " will be able to enter this tenant without an invitation and gets the role Tenant administrator."
@@ -233,7 +235,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	if domains := userDomains(ctx, t, newcomer); !slices.Equal(domains, []string{south}) {
 		t.Errorf("the newcomer's chart after the seated sign-in = %v, want [%s]: the row's default role", domains, south)
 	}
-	if status, body := newcomer.do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
+	if status, body := newcomer.Do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
 		t.Errorf("GET south announcements as the newcomer: status %d, want 200: %s", status, body)
 	}
 	// An account that stood before, created with no password under the name the
@@ -246,14 +248,14 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	veteranID := accesstypes.User(accountID(ctx, t, s, "veteran"))
 	t.Setenv("APP_GOOGLE_USERNAME", "veteran")
 	claimed := newBrowser(t, s)
-	status, location = claimed.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location = claimed.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login as the veteran: status %d, want %d to the directory", status, http.StatusFound)
 	}
-	if status, location = claimed.redirect(ctx, location); status != http.StatusFound || !strings.HasSuffix(location, "/login?code="+string(sessioninfo.RefusedInvitationOnly)) {
+	if status, location = claimed.Redirect(ctx, location); status != http.StatusFound || !strings.HasSuffix(location, "/login?code="+string(sessioninfo.RefusedInvitationOnly)) {
 		t.Fatalf("the callback of a sign-in under the name of an account that has never signed in: %d to %q, want %d to the login page naming %s, as a stranger is refused", status, location, http.StatusFound, sessioninfo.RefusedInvitationOnly)
 	}
-	if status, body := claimed.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"authenticated":false`) {
+	if status, body := claimed.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"authenticated":false`) {
 		t.Errorf("GET /api/user/session after the veteran's refusal: status %d: %s, want no session", status, body)
 	}
 	if held := rolesHeld(ctx, t, s, veteranID, accesstypes.DomainPolicyScope(south)); len(held) != 0 {
@@ -278,7 +280,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// Made invite only, the row names no default role again. The method is plain: it
 	// declares no warning, so a request for one is refused and changes nothing.
 	inviteOnly := func(headers map[string]string) (int, []byte) {
-		return admin.doWith(ctx, http.MethodPost, "/api/tenants/"+south+"/make-tenant-invite-only", []byte(`{}`), headers)
+		return admin.DoWith(ctx, http.MethodPost, "/api/tenants/"+south+"/make-tenant-invite-only", []byte(`{}`), headers)
 	}
 	if status, body := inviteOnly(map[string]string{"X-Warning": "true"}); status != http.StatusBadRequest || !strings.Contains(string(body), "declares no warning") {
 		t.Errorf("asking the method that makes south invite only for a warning: status %d, want 400 saying it declares none: %s", status, body)
@@ -292,14 +294,14 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 
 	// South's directory is removed, and the roles it gave stand. The Workspace is free
 	// for another tenant, and the organizer makes it north's.
-	if status, body := organizer.do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"`+row+`"}]`)); status != http.StatusOK {
+	if status, body := organizer.Do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"`+row+`"}]`)); status != http.StatusOK {
 		t.Fatalf("removing south's directory: status %d: %s", status, body)
 	}
 	newcomerID := accesstypes.User(accountID(ctx, t, s, "newcomer"))
 	if held := rolesHeld(ctx, t, s, newcomerID, accesstypes.DomainPolicyScope(south)); !slices.Equal(held, []accesstypes.Role{"TenantAdministrator"}) {
 		t.Errorf("the newcomer's roles in south once its directory is removed = %v, want the role it gave to stand", held)
 	}
-	status, body = organizer.do(ctx, http.MethodPost, "/api/tenants/"+north+"/take-tenant-directory", []byte(`{}`))
+	status, body = organizer.Do(ctx, http.MethodPost, "/api/tenants/"+north+"/take-tenant-directory", []byte(`{}`))
 	if status != http.StatusOK {
 		t.Fatalf("making the Workspace north's directory: status %d: %s", status, body)
 	}
@@ -327,12 +329,12 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 			method = "make-tenant-directory-only"
 		}
 
-		return b.do(ctx, http.MethodPost, "/api/tenants/"+tenant+"/"+method, []byte(`{}`))
+		return b.Do(ctx, http.MethodPost, "/api/tenants/"+tenant+"/"+method, []byte(`{}`))
 	}
 	// state reads the switch as it stands. What the read says turning it on takes of
 	// the reader (its conditions) is left out here, and held where it is asked below.
 	state := func(b *browser, tenant string) (int, string) {
-		status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/sign-in-settings", nil)
+		status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/sign-in-settings", nil)
 		var read struct {
 			DirectoryOnly *bool `json:"directoryOnly"`
 		}
@@ -348,7 +350,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// warns asks the method that turns the switch on for its warning: what the call
 	// would do, in the server's words, with nothing saved.
 	warns := func(b *browser, tenant string) (int, []byte) {
-		return b.doWith(ctx, http.MethodPost, "/api/tenants/"+tenant+"/make-tenant-directory-only", []byte(`{}`), map[string]string{"X-Warning": "true"})
+		return b.DoWith(ctx, http.MethodPost, "/api/tenants/"+tenant+"/make-tenant-directory-only", []byte(`{}`), map[string]string{"X-Warning": "true"})
 	}
 	const on, off = `{"directoryOnly":true}`, `{"directoryOnly":false}`
 	// The tenant's administrator reads the switch in the tenant: they do not read the
@@ -360,7 +362,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	// The global record shows the flag and never writes it: a patch of the record that
 	// carries it is refused, the application's administrator's included.
 	patchRecord := []byte(`[{"op":"patch","path":"/tenants/` + north + `","value":{"directoryOnly":true}}]`)
-	if status, body := admin.do(ctx, http.MethodPatch, "/api/resources", patchRecord); status != http.StatusBadRequest {
+	if status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", patchRecord); status != http.StatusBadRequest {
 		t.Errorf("patching the Tenants record's directoryOnly as the administrator: status %d, want 400, the record does not take the flag: %s", status, body)
 	}
 
@@ -405,10 +407,10 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	}
 	// Turning it off declares no warning, so a request for one is refused and never
 	// runs the call; the route the switch was turned by before is gone.
-	if status, body := organizer.doWith(ctx, http.MethodPost, "/api/tenants/"+north+"/end-tenant-directory-only", []byte(`{}`), map[string]string{"X-Warning": "true"}); status != http.StatusBadRequest || !strings.Contains(string(body), "declares no warning") {
+	if status, body := organizer.DoWith(ctx, http.MethodPost, "/api/tenants/"+north+"/end-tenant-directory-only", []byte(`{}`), map[string]string{"X-Warning": "true"}); status != http.StatusBadRequest || !strings.Contains(string(body), "declares no warning") {
 		t.Errorf("asking the method that turns directory only off for a warning: status %d, want 400 saying it declares none: %s", status, body)
 	}
-	if status, body := organizer.do(ctx, http.MethodPost, "/api/tenants/"+north+"/set-tenant-directory-only", []byte(`{"directoryOnly":true}`)); status != http.StatusNotFound {
+	if status, body := organizer.Do(ctx, http.MethodPost, "/api/tenants/"+north+"/set-tenant-directory-only", []byte(`{"directoryOnly":true}`)); status != http.StatusNotFound {
 		t.Errorf("POST the retired set-tenant-directory-only: status %d, want 404: %s", status, body)
 	}
 	if domains := userDomains(ctx, t, member); !slices.Equal(domains, []string{north}) {
@@ -441,7 +443,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 			ToDo     string `json:"toDo"`
 		} `json:"conditions"`
 	}
-	if status, body := organizer.do(ctx, http.MethodGet, "/api/tenants/"+north+"/sign-in-settings", nil); status != http.StatusOK || json.Unmarshal(body, &asked) != nil {
+	if status, body := organizer.Do(ctx, http.MethodGet, "/api/tenants/"+north+"/sign-in-settings", nil); status != http.StatusOK || json.Unmarshal(body, &asked) != nil {
 		t.Fatalf("reading north's switch as the organizer: status %d: %s", status, body)
 	}
 	if len(asked.Conditions) != 2 {
@@ -461,13 +463,13 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	chosen := func(code string) []byte {
 		return []byte(`{"code":"` + code + `","password":"` + adminPassword + `"}`)
 	}
-	if status, body := organizer.do(ctx, http.MethodPost, "/api/user/first-password", chosen("000000")); status != http.StatusConflict || !strings.Contains(string(body), "Ask for a new one") {
+	if status, body := organizer.Do(ctx, http.MethodPost, "/api/user/first-password", chosen("000000")); status != http.StatusConflict || !strings.Contains(string(body), "Ask for a new one") {
 		t.Errorf("choosing a first password before any code was mailed: status %d, want 409 saying to ask for a code: %s", status, body)
 	}
-	if status, body := member.do(ctx, http.MethodPost, "/api/user/first-password/code", nil); status != http.StatusConflict || !strings.Contains(string(body), "Your account already has a password") {
+	if status, body := member.Do(ctx, http.MethodPost, "/api/user/first-password/code", nil); status != http.StatusConflict || !strings.Contains(string(body), "Your account already has a password") {
 		t.Errorf("asking for the code of a first password as the member, who has a password: status %d, want 409 saying the account has one: %s", status, body)
 	}
-	if status, body := organizer.do(ctx, http.MethodPost, "/api/user/first-password", chosen(firstPasswordCode(ctx, t, organizer))); status != http.StatusOK {
+	if status, body := organizer.Do(ctx, http.MethodPost, "/api/user/first-password", chosen(firstPasswordCode(ctx, t, organizer))); status != http.StatusOK {
 		t.Fatalf("choosing a first password with the code that was mailed: status %d: %s", status, body)
 	}
 	if directory := sessionDirectory(ctx, t, organizer); directory == nil || *directory != *workspace {
@@ -525,19 +527,19 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 		t.Errorf("the support login's chart once north is directory only = %v, want [%s]: a role held in every tenant is no way into a directory-only one", domains, south)
 	}
 	byPassword := map[string]string{north: "North admits only people who sign in through its own directory. You signed in with a password."}
-	if unavailable := unavailableDomains(ctx, t, support); !maps.Equal(unavailable, byPassword) {
+	if unavailable := sessiontest.UnavailableDomains(ctx, t, support.Browser, "/api/user-domains"); !maps.Equal(unavailable, byPassword) {
 		t.Errorf("the tenants the support login's list keeps as not available = %v, want %v", unavailable, byPassword)
 	}
-	if status, body := support.do(ctx, http.MethodGet, "/api/tenants/"+north+"/announcements", nil); status != http.StatusNotFound {
+	if status, body := support.Do(ctx, http.MethodGet, "/api/tenants/"+north+"/announcements", nil); status != http.StatusNotFound {
 		t.Errorf("GET north announcements as the support login once north is directory only: status %d, want 404: %s", status, body)
 	}
 	if domains := userDomains(ctx, t, member); !slices.Equal(domains, []string{north}) {
 		t.Errorf("the member's chart once north is directory only = %v, want [%s]: north admits its own administrator by password and code", domains, north)
 	}
-	if unavailable := unavailableDomains(ctx, t, member); len(unavailable) != 0 {
+	if unavailable := sessiontest.UnavailableDomains(ctx, t, member.Browser, "/api/user-domains"); len(unavailable) != 0 {
 		t.Errorf("the tenants the member's list keeps as not available = %v, want none", unavailable)
 	}
-	if status, body := member.do(ctx, http.MethodGet, "/api/tenants/"+north+"/announcements", nil); status != http.StatusOK {
+	if status, body := member.Do(ctx, http.MethodGet, "/api/tenants/"+north+"/announcements", nil); status != http.StatusOK {
 		t.Errorf("GET north announcements as the member once north is directory only: status %d, want 200: %s", status, body)
 	}
 	if domains := userDomains(ctx, t, admin); !slices.Equal(domains, []string{north, south}) {
@@ -547,13 +549,13 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 		t.Errorf("the organizer's chart = %v, want both: north through its directory, south however they signed in", domains)
 	}
 	fresh := newBrowser(t, s)
-	if status, body := fresh.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before the member's login: status %d: %s", status, body)
 	}
 	if status, body := fresh.login(ctx, memberUser, adminPassword); status != http.StatusOK || !heldForFactor(t, body) {
 		t.Fatalf("the member's password sign-in with every tenant of theirs directory only: status %d: %s, want 200 holding the sign-in for the code, since they administer north", status, body)
 	}
-	if status, body := fresh.do(ctx, http.MethodGet, "/api/tenants/"+north+"/announcements", nil); status != http.StatusUnauthorized {
+	if status, body := fresh.Do(ctx, http.MethodGet, "/api/tenants/"+north+"/announcements", nil); status != http.StatusUnauthorized {
 		t.Errorf("GET north announcements with the member's password and without the code: status %d, want 401: %s", status, body)
 	}
 	fresh.secondFactor(ctx, memberUser)
@@ -591,7 +593,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 
 	// A tenant that is directory only keeps its directory: its people enter through it
 	// alone, so removing it is refused, saying to turn directory only off first.
-	if status, body := organizer.do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"`+northRow+`"}]`)); status != http.StatusConflict || !strings.Contains(string(body), "Turn directory only off first, then remove the directory") {
+	if status, body := organizer.Do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"`+northRow+`"}]`)); status != http.StatusConflict || !strings.Contains(string(body), "Turn directory only off first, then remove the directory") {
 		t.Errorf("removing the directory of a tenant that is directory only: status %d, want 409 saying what to do first: %s", status, body)
 	}
 	if rows := directories(ctx, t, admin, north); len(rows) != 1 {
@@ -607,7 +609,7 @@ func TestDeclaration_whoMayEnterATenant(t *testing.T) {
 	if domains := userDomains(ctx, t, support); !slices.Equal(domains, []string{north, south}) {
 		t.Errorf("the support login's chart once north is not directory only = %v, want both tenants", domains)
 	}
-	if unavailable := unavailableDomains(ctx, t, support); len(unavailable) != 0 {
+	if unavailable := sessiontest.UnavailableDomains(ctx, t, support.Browser, "/api/user-domains"); len(unavailable) != 0 {
 		t.Errorf("the tenants the support login's list keeps as not available once north is not directory only = %v, want none", unavailable)
 	}
 	if domains := userDomains(ctx, t, member); !slices.Equal(domains, []string{north}) {
@@ -635,7 +637,7 @@ type directory struct {
 func sessionDirectory(ctx context.Context, t *testing.T, b *browser) *directory {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/user/session: status %d: %s", status, body)
 	}
@@ -653,7 +655,7 @@ func sessionDirectory(ctx context.Context, t *testing.T, b *browser) *directory 
 func directories(ctx context.Context, t *testing.T, b *browser, tenant string) []directory {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/tenant-directories", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/tenant-directories", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's directory: status %d: %s", tenant, status, body)
 	}
@@ -670,7 +672,7 @@ func directories(ctx context.Context, t *testing.T, b *browser, tenant string) [
 func directoryRow(ctx context.Context, t *testing.T, b *browser, tenant string) string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/tenant-directories", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/tenant-directories", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's directories: status %d: %s", tenant, status, body)
 	}
@@ -689,7 +691,7 @@ func directoryRow(ctx context.Context, t *testing.T, b *browser, tenant string) 
 func defaultSeats(ctx context.Context, t *testing.T, b *browser, tenant string) []string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/tenant-directories", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+tenant+"/tenant-directories", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s's directories: status %d: %s", tenant, status, body)
 	}
@@ -720,11 +722,11 @@ func signedInThroughGoogle(ctx context.Context, t *testing.T, s *served) *browse
 	t.Helper()
 
 	b := newBrowser(t, s)
-	status, location := b.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location := b.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
-	if status, location = b.redirect(ctx, location); status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
+	if status, location = b.Redirect(ctx, location); status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
 		t.Fatalf("the callback answered %d to %q, want %d to the login page's code step, returning to /dashboard", status, location, http.StatusFound)
 	}
 	b.secondFactor(ctx, os.Getenv("APP_GOOGLE_USERNAME"))
@@ -752,7 +754,7 @@ func teamLogin(ctx context.Context, t *testing.T, s *served, username string) st
 	if err := s.access.UserManager().AddUserRoles(ctx, accesstypes.EveryDomainPolicyScope(), user, "TenantAdministrator"); err != nil {
 		t.Fatalf("AddUserRoles(%s, every tenant) error = %v", username, err)
 	}
-	waitForDomains(ctx, t, s.access, user, []accesstypes.Domain{north, south})
+	accesstest.WaitForDomains(ctx, t, s.access, user, []accesstypes.Domain{north, south})
 
 	return id.String()
 }
@@ -768,7 +770,7 @@ func firstPasswordCode(ctx context.Context, t *testing.T, b *browser) string {
 	s.codeMu.Lock()
 	defer s.codeMu.Unlock()
 	before := len(s.mail.Messages())
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/first-password/code", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/first-password/code", nil); status != http.StatusOK {
 		t.Fatalf("asking for the code of a first password: status %d: %s", status, body)
 	}
 	for _, m := range s.mail.Messages()[before:] {
@@ -805,7 +807,7 @@ func seat(ctx context.Context, t *testing.T, s *served, username string, tenants
 		}
 	}
 	slices.Sort(tenants)
-	waitForDomains(ctx, t, s.access, user, tenants)
+	accesstest.WaitForDomains(ctx, t, s.access, user, tenants)
 }
 
 // accountID finds the id of the account the staff auth holds under the username, for a

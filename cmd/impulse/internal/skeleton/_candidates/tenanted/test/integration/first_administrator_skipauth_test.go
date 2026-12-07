@@ -48,7 +48,7 @@ func TestFirstAdministrator_invitedThroughADirectory(t *testing.T) {
 	// Another person of the directory, with no link: a stranger, and no account is made.
 	t.Setenv("APP_GOOGLE_USERNAME", other)
 	stranger := newBrowser(t, s)
-	if status, body := stranger.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before the sign-in: status %d: %s", status, body)
 	}
 	if status, location := throughGoogle(ctx, t, stranger); status != http.StatusFound || location != "/login?code="+string(sessioninfo.RefusedNotInvited) {
@@ -81,7 +81,7 @@ func TestFirstAdministrator_invitedThroughADirectory(t *testing.T) {
 		t.Fatalf("the invited person's sign-in through Google: status %d to %q, want %d to the login page's code step", status, location, http.StatusFound)
 	}
 	b.secondFactor(ctx, invitedAddress)
-	if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session after the acceptance: status %d: %s", status, body)
 	}
 
@@ -142,10 +142,10 @@ func deployed(ctx context.Context, t *testing.T, s *served) {
 func throughGoogle(ctx context.Context, t *testing.T, b *browser) (status int, location string) {
 	t.Helper()
 
-	status, location = b.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location = b.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
 
-	return b.redirect(ctx, location)
+	return b.Redirect(ctx, location)
 }

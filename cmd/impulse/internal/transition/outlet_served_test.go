@@ -239,7 +239,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	wantHolds(t, a, "test/integration/harness_test.go",
 		"func (c *servedConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *servedConfigurer) PortalDist() string { return \"\" }\n",
 		"MailLoginURL: \"http://solo.test/login\"",
-		"return b.do(ctx, http.MethodPost, \"/console/api/user/password/login\", credentials)",
+		"return b.Do(ctx, http.MethodPost, \"/console/api/user/password/login\", credentials)",
 	)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// outlet, the staff auth's password sessions under /console/api with its browser application\n\t\t// at /console.\n",

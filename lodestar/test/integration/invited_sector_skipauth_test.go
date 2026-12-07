@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 )
@@ -197,7 +198,7 @@ func TestInvitedSector(t *testing.T) {
 	// The conditional grant this suite proves, pinned to the role file: the Surveyor
 	// invites, and never with a sector closed to its directory, which no Create grant
 	// on the record covers.
-	provesGrant(t, crew.Roles(), "Surveyor", "Execute", "InviteCrewSector", "new.directoryOnly = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Surveyor", "Execute", "InviteCrewSector", "new.directoryOnly = false")
 
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")

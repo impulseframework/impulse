@@ -49,7 +49,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	stranger := newBrowser(t, s)
 	stranger.prime(ctx)
 	ask := func(email string) (int, []byte) {
-		return stranger.do(ctx, http.MethodPost, resetPath, []byte(`{"email":"`+email+`"}`))
+		return stranger.Do(ctx, http.MethodPost, resetPath, []byte(`{"email":"`+email+`"}`))
 	}
 	allow := func(b *browser, on bool) (int, []byte) {
 		choice, err := json.Marshal(map[string]bool{"on": on})
@@ -57,7 +57,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		return b.do(ctx, http.MethodPost, "/api/set-staff-self-service-reset", choice)
+		return b.Do(ctx, http.MethodPost, "/api/set-staff-self-service-reset", choice)
 	}
 
 	// Off until an administrator turns it on.
@@ -94,7 +94,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	// The choice is the row's own column: opening the method to sign-up and making it
 	// invite only again, which write the same row, leave it as it stands, and it leaves
 	// theirs.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"FeatureAdministrator"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"password","defaultRole":"FeatureAdministrator"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up: status %d: %s", status, body)
 	}
 	if !selfServiceReset(ctx, t, admin) {
@@ -106,7 +106,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	if got := passwordMethod(ctx, t, admin); !got.OpenSignUp || got.DefaultRole != "FeatureAdministrator" {
 		t.Errorf("the sign-in methods after the choice of a person's own reset was written again = %+v, want the password method still open with its role", got)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/make-staff-invite-only", []byte(`{"name":"password"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/make-staff-invite-only: status %d: %s", status, body)
 	}
 	if !selfServiceReset(ctx, t, admin) {
@@ -142,7 +142,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	if status, body := stranger.login(ctx, "noor", oldPassword); status != http.StatusOK {
 		t.Fatalf("noor's password with a link out: status %d, want 200: %s", status, body)
 	}
-	status, body = stranger.do(ctx, http.MethodPost, resetPath+"/open", []byte(`{"token":"`+token+`"}`))
+	status, body = stranger.Do(ctx, http.MethodPost, resetPath+"/open", []byte(`{"token":"`+token+`"}`))
 	if status != http.StatusOK || !strings.Contains(string(body), `"username":"noor"`) {
 		t.Fatalf("the link opened: status %d: %s, want 200 naming noor", status, body)
 	}
@@ -150,13 +150,13 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, resetPath+"/complete", complete); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, resetPath+"/complete", complete); status != http.StatusOK {
 		t.Fatalf("the link completed with a new password: status %d, want 200: %s", status, body)
 	}
 
 	// Used: the session noor had is gone, the old password is refused, the link is
 	// dead, and the new password signs in.
-	if status, body := noor.do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusUnauthorized {
+	if status, body := noor.Do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusUnauthorized {
 		t.Errorf("noor's session after the reset: status %d, want 401: %s", status, body)
 	}
 	fresh := newBrowser(t, s)
@@ -164,7 +164,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	if status, body := fresh.login(ctx, "noor", oldPassword); status != http.StatusUnauthorized {
 		t.Errorf("noor's old password after the reset: status %d, want 401: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, resetPath+"/complete", complete); status != http.StatusNotFound {
+	if status, body := stranger.Do(ctx, http.MethodPost, resetPath+"/complete", complete); status != http.StatusNotFound {
 		t.Errorf("the used link completed again: status %d, want 404: %s", status, body)
 	}
 	status, body = fresh.login(ctx, "noor", newPassword)
@@ -172,7 +172,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 		t.Fatalf("noor's new password: status %d, want 200: %s", status, body)
 	}
 	factorIfHeld(ctx, t, fresh, "noor", body)
-	if status, body := fresh.do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, "/api/feature-flags", nil); status != http.StatusOK {
 		t.Errorf("GET /api/feature-flags as noor signed in with the new password: status %d, want 200: %s", status, body)
 	}
 
@@ -184,11 +184,11 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 	if status, body := ask(address); status != http.StatusNotFound {
 		t.Errorf("a person's own request once it is off again: status %d, want 404: %s", status, body)
 	}
-	if status, body := fresh.do(ctx, http.MethodPost, "/api/send-staff-user-password-reset-link", []byte(`{"userId":"`+s.adminID+`"}`)); status != http.StatusForbidden {
+	if status, body := fresh.Do(ctx, http.MethodPost, "/api/send-staff-user-password-reset-link", []byte(`{"userId":"`+s.adminID+`"}`)); status != http.StatusForbidden {
 		t.Errorf("a person without the grant sending a link: status %d, want 403: %s", status, body)
 	}
 	before = len(s.mail.Messages())
-	status, body = admin.do(ctx, http.MethodPost, "/api/send-staff-user-password-reset-link", []byte(`{"userId":"`+noorID+`"}`))
+	status, body = admin.Do(ctx, http.MethodPost, "/api/send-staff-user-password-reset-link", []byte(`{"userId":"`+noorID+`"}`))
 	if status != http.StatusOK || !strings.Contains(string(body), `"sent":true`) {
 		t.Fatalf("the administrator's link: status %d: %s, want 200 saying it was sent", status, body)
 	}
@@ -198,7 +198,7 @@ func TestPasswordReset_theWayBackIn(t *testing.T) {
 		// prints one.
 		t.Fatalf("the administrator's link mailed %d message(s), want one to %s saying an administrator asked", len(sent), address)
 	}
-	status, body = stranger.do(ctx, http.MethodPost, resetPath+"/open", []byte(`{"token":"`+mailedToken(t, s, before, "reset")+`"}`))
+	status, body = stranger.Do(ctx, http.MethodPost, resetPath+"/open", []byte(`{"token":"`+mailedToken(t, s, before, "reset")+`"}`))
 	if status != http.StatusOK || !strings.Contains(string(body), `"username":"noor"`) {
 		t.Errorf("the administrator's link opened: status %d: %s, want 200 naming noor", status, body)
 	}
@@ -262,7 +262,7 @@ func TestPasswordReset_closingWaitsForTheLink(t *testing.T) {
 	// link is still on the way.
 	before := len(s.mail.Messages())
 	held.holding.Store(true)
-	if status, body := stranger.do(ctx, http.MethodPost, "/api/user/password-reset", []byte(`{"email":"`+address+`"}`)); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, "/api/user/password-reset", []byte(`{"email":"`+address+`"}`)); status != http.StatusOK {
 		t.Fatalf("a person's own request: status %d, want 200: %s", status, body)
 	}
 	select {
@@ -305,7 +305,7 @@ func TestPasswordReset_closingWaitsForTheLink(t *testing.T) {
 func offeredReset(ctx context.Context, t *testing.T, b *browser) string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/user/methods", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/user/methods", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/user/methods: status %d: %s", status, body)
 	}
@@ -330,7 +330,7 @@ func offeredReset(ctx context.Context, t *testing.T, b *browser) string {
 func selfServiceReset(ctx context.Context, t *testing.T, b *browser) bool {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-sign-in-methods", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/staff-sign-in-methods: status %d: %s", status, body)
 	}
@@ -356,7 +356,7 @@ func selfServiceReset(ctx context.Context, t *testing.T, b *browser) bool {
 func staffUserID(ctx context.Context, t *testing.T, b *browser, username string) string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/staff-session-users?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/staff-session-users?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/staff-session-users: status %d: %s", status, body)
 	}

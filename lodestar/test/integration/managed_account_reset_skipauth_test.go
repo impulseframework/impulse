@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/securehash"
 )
@@ -26,7 +27,7 @@ func TestManagedAccountResetLink(t *testing.T) {
 	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SendCrewSectorUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SendCrewSectorUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")

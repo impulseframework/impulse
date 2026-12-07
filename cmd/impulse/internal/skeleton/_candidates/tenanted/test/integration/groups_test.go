@@ -63,25 +63,25 @@ func TestGroups_whoManagesPeopleManagesTheirGroups(t *testing.T) {
 	if !anyRow(groupRows(ctx, t, admin, "/api/staff-groups"), "id", night, "name", "Night shift") {
 		t.Error("the whole application's groups leave out the one north made")
 	}
-	status, body = admin.do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Support","description":"Helps every tenant."}`))
+	status, body = admin.Do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Support","description":"Helps every tenant."}`))
 	if status != http.StatusOK {
 		t.Fatalf("the application's administrator making a group for the whole application: status %d: %s", status, body)
 	}
 	support := createdGroup(t, body)
-	if status, body := admin.do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+support+`","role":"TenantAdministrator","domain":"`+south+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+support+`","role":"TenantAdministrator","domain":"`+south+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the whole application's group a role in south: status %d: %s", status, body)
 	}
-	status, body = admin.do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+support+`","role":"`+string(accesstypes.SuperAdministrator)+`"}`))
+	status, body = admin.Do(ctx, http.MethodPost, "/api/give-staff-group-role", []byte(`{"groupId":"`+support+`","role":"`+string(accesstypes.SuperAdministrator)+`"}`))
 	if status != http.StatusBadRequest || !strings.Contains(string(body), "never to a group") {
 		t.Errorf("giving a group the Super Administrator role, as a super administrator: status %d: %s, want 400 saying the role is never a group's", status, body)
 	}
 
 	// A person without the grant is refused. North's administrator holds nothing over the
 	// whole application's groups, and south is answered as if it did not exist.
-	if status, body := member.do(ctx, http.MethodGet, "/api/staff-groups", nil); status != http.StatusForbidden {
+	if status, body := member.Do(ctx, http.MethodGet, "/api/staff-groups", nil); status != http.StatusForbidden {
 		t.Errorf("north's administrator listing the whole application's groups: status %d, want 403: %s", status, body)
 	}
-	if status, body := member.do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Mine","description":"Not theirs to make."}`)); status != http.StatusForbidden {
+	if status, body := member.Do(ctx, http.MethodPost, "/api/create-staff-group", []byte(`{"name":"Mine","description":"Not theirs to make."}`)); status != http.StatusForbidden {
 		t.Errorf("north's administrator making a group for the whole application: status %d, want 403: %s", status, body)
 	}
 	if status, body := tenantPost(ctx, member, south, "create-staff-tenant-group", map[string]any{"name": "Day shift", "description": "South's."}); status != http.StatusNotFound {
@@ -108,7 +108,7 @@ func createdGroup(t *testing.T, body []byte) string {
 func groupRows(ctx context.Context, t *testing.T, b *browser, path string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, path+"?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, path+"?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s: status %d: %s", path, status, body)
 	}

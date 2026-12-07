@@ -54,7 +54,7 @@ func (c conditionalGrant) String() string {
 }
 
 // provenGrant is a conditional grant as a test names the one it proves: the coordinates
-// impulse check reads from a provesGrant call.
+// impulse check reads from an accesstest.ProvesGrant call.
 type provenGrant struct {
 	role, permission, resource, condition string
 }
@@ -112,11 +112,8 @@ func authHasPassword(a *app.App, pkg *app.AuthPackage) bool {
 // tenant's administrator holds, for the auth whose people make tenants, and, with a hold,
 // on the grants it holds the application's own administrator to: the test is then
 // rendered with the part that proves those too. It returns the files the proof is written
-// as, each by its path: the test and, where it proves the tenant's role alone, the harness
-// it stands on as the command writes it beside the test, whose provesGrant says to the
-// application's lint that every call names one role. With the hold's part the calls name
-// two roles, and the harness stays as the command wrote it for the standing tests. It
-// returns no file, and why in words a line of the change carries, where the command cannot
+// as, each by its path: the test alone, since the harness it stands on is as the command
+// wrote it for the standing tests. It returns no file, and why in words a line of the change carries, where the command cannot
 // write a test that holds as the application is: a test of that name is there already,
 // the tests it stands on are not the ones the command writes, the conditions are not the
 // ones it proves, or another test of the package declares one of its names.
@@ -150,16 +147,8 @@ func (tn Tenancy) peopleProof(a *app.App, seat *app.AuthPackage, conditional []c
 	if why := declaredAlready(a, declared); why != "" {
 		return nil, why, nil
 	}
-	if hold != nil {
-		return map[string][]byte{tenantPeopleTest: test}, "", nil
-	}
-	set, _ := tn.proofSuites(seat.Name, password)
-	beside, err := tn.standing(a, set, seat.Name, true)
-	if err != nil {
-		return nil, "", err
-	}
 
-	return map[string][]byte{tenantPeopleTest: test, integrationHarness: beside[integrationHarness]}, "", nil
+	return map[string][]byte{tenantPeopleTest: test}, "", nil
 }
 
 // proofSuites names the set of tests the proof stands on, by the sign-in the auth has: the
@@ -179,11 +168,10 @@ func (tn Tenancy) proofSuites(auth string, password bool) (set, why string) {
 
 // standing renders the tests of a set that the proof stands on, each by its path, as the
 // command writes them for the auth: the harness that serves the stack, the test whose
-// helper waits for the engine, and the helpers that sign a person in. With proven they
-// are as the command writes them beside the proof.
-func (tn Tenancy) standing(a *app.App, set, auth string, proven bool) (map[string][]byte, error) {
+// helper waits for the engine, and the helpers that sign a person in.
+func (tn Tenancy) standing(a *app.App, set, auth string) (map[string][]byte, error) {
 	module := modulePath(a)
-	data := &suiteData{Record: tn.Record(), OneTenant: tn.OneTenantPerPerson, Directories: !tn.NoDirectories, North: devTenantNorth, Proven: proven}
+	data := &suiteData{Record: tn.Record(), OneTenant: tn.OneTenantPerPerson, Directories: !tn.NoDirectories, North: devTenantNorth}
 	files, err := renderSuites(set, data, module, auth)
 	if err != nil {
 		return nil, err
@@ -215,7 +203,7 @@ func (tn Tenancy) proofStands(a *app.App, auth string, password bool) (why strin
 	if why != "" {
 		return why, nil
 	}
-	stands, err := tn.standing(a, set, auth, false)
+	stands, err := tn.standing(a, set, auth)
 	if err != nil {
 		return "", err
 	}
@@ -239,8 +227,8 @@ func (tn Tenancy) proofStands(a *app.App, auth string, password bool) (why strin
 	return "", nil
 }
 
-// readProof reads the test the command renders: the grants its provesGrant calls name,
-// as impulse check reads them, and the names it declares at the top level.
+// readProof reads the test the command renders: the grants its accesstest.ProvesGrant calls
+// name, as impulse check reads them, and the names it declares at the top level.
 func readProof(src []byte) (proven []provenGrant, declared []string, err error) {
 	file, err := parser.ParseFile(token.NewFileSet(), tenantPeopleTest, src, parser.SkipObjectResolution)
 	if err != nil {
@@ -251,14 +239,14 @@ func readProof(src []byte) (proven []provenGrant, declared []string, err error) 
 		if !ok || err != nil {
 			return err == nil
 		}
-		if fn, ok := call.Fun.(*ast.Ident); !ok || fn.Name != "provesGrant" || len(call.Args) != 6 {
+		if !isProvesGrant(call.Fun) || len(call.Args) != 6 {
 			return true
 		}
 		var coordinates [4]string
 		for i, arg := range call.Args[2:] {
 			lit, ok := arg.(*ast.BasicLit)
 			if !ok || lit.Kind != token.STRING {
-				err = errors.Newf("%s: a provesGrant call names a grant by something other than four literals", tenantPeopleTest)
+				err = errors.Newf("%s: an accesstest.ProvesGrant call names a grant by something other than four literals", tenantPeopleTest)
 
 				return false
 			}
@@ -279,6 +267,18 @@ func readProof(src []byte) (proven []provenGrant, declared []string, err error) 
 	}
 
 	return proven, topLevelNames(file), nil
+}
+
+// isProvesGrant reports a call of the library's helper as the command's test writes it,
+// under the test-support package's own name: accesstest.ProvesGrant.
+func isProvesGrant(fun ast.Expr) bool {
+	sel, ok := fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+
+	return ok && pkg.Name == "accesstest" && sel.Sel.Name == app.ProvesGrantLibraryFunc
 }
 
 // topLevelNames lists what a Go file declares in its package's scope: its functions, its

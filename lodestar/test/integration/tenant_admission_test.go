@@ -31,6 +31,7 @@ import (
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
 	"github.com/impulseframework/impulse/session/sessioninfo"
+	"github.com/impulseframework/impulse/session/sessiontest"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
@@ -114,7 +115,7 @@ func TestTenantAdmission_sectorDeclarationsDecideTheChart(t *testing.T) {
 			assertStatus(t, status, tt.wantStatus, body)
 			if tt.wantChart != nil {
 				var got []accesstypes.Domain
-				if err := unmarshalDomains(body, &got); err != nil {
+				if err := sessiontest.UnmarshalDomains(body, &got); err != nil {
 					t.Fatalf("decoding the chart %s: %v", body, err)
 				}
 				if !slices.Equal(got, tt.wantChart) {

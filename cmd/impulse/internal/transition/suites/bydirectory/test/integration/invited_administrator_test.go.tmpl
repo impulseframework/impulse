@@ -37,7 +37,7 @@ func TestFirstAdministrator_invitedThroughADirectory(t *testing.T) {
 
 	// Another person of the directory, with no link: a stranger, and no account is made.
 	stranger := newBrowser(t, s)
-	if status, body := stranger.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before the sign-in: status %d: %s", status, body)
 	}
 	if status, location := stranger.directoryRoundTrip(ctx, staff.GoogleRegistration, other); status != http.StatusFound || location != "/login?code="+string(sessioninfo.RefusedNotInvited) {
@@ -195,10 +195,10 @@ func mailedInvitation(t *testing.T, s *served, email string) string {
 func showInvitation(ctx context.Context, t *testing.T, b *browser, token string) (status int, page map[string]any) {
 	t.Helper()
 
-	if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before the invitation: status %d: %s", status, body)
 	}
-	status, body := b.do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`))
+	status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`))
 	if status != http.StatusOK {
 		return status, map[string]any{"refusal": string(body)}
 	}

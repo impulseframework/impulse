@@ -1,0 +1,4 @@
+CREATE TABLE Tasks (
+  TaskId STRING(36) NOT NULL,
+  Title STRING(MAX) NOT NULL,
+) PRIMARY KEY (TaskId);

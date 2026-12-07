@@ -9,6 +9,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/outlets/pkg/auth/members"
 )
@@ -46,28 +47,28 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 
 	// The conditional grants this test proves, pinned to the role file: impulse check
 	// reads these calls to find a conditional grant no test names.
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantUsers", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantUsers", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantIdentities", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantIdentities", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantTokens", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantTokens", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantSessionToken", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantSessions", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantSessions", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantSession", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DisableMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EnableMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DeleteMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RenameMembersTenantUser", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserName", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserEmail", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTrustedDevices", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantUserSessions", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTokens", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "UnlinkMembersTenantSessionIdentity", "managedHere = true")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RemoveMembersTenantRole", "everyDomain = false")
-	provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "WithdrawMembersTenantInvitation", "pending = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantUsers", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantIdentities", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantSessionToken", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "List", "MembersTenantSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Read", "MembersTenantSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantSession", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DisableMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EnableMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DeleteMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RenameMembersTenantUser", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserName", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "SetMembersTenantUserEmail", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTrustedDevices", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "EndMembersTenantUserSessions", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RevokeMembersTenantUserTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "UnlinkMembersTenantSessionIdentity", "managedHere = true")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "RemoveMembersTenantRole", "everyDomain = false")
+	accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "WithdrawMembersTenantInvitation", "pending = true")
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
@@ -189,7 +190,7 @@ func TestTenantMembers_aTenantAdministratorActsOnTheTenantsOwnMembersAlone(t *te
 			if row, listed := identities[links[name]]; listed {
 				t.Errorf("%s: north lists the identity of a member whose account it does not manage: %v", name, row)
 			}
-			if status, body := client.do(ctx, http.MethodGet, client.prefix+"/tenants/"+north+"/members-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
+			if status, body := client.Do(ctx, http.MethodGet, client.prefix+"/tenants/"+north+"/members-tenant-identities/"+links[name], nil); status != http.StatusNotFound {
 				t.Errorf("%s: north's read of the identity: status %d, want 404: %s", name, status, body)
 			}
 

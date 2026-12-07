@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -159,8 +160,8 @@ func TestGeneratedIdentityGroupChangesAreJudgedAsRoleChanges(t *testing.T) {
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven), and the
 	// ones it needs to carry no condition.
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RemoveCrewSectorRole", "role != 'SectorMarshal' AND everyDomain = false")
 	requireNoCondition(t, "SectorMarshal", "Execute", "AddCrewSectorGroupMember")
 	requireNoCondition(t, "SectorMarshal", "Execute", "RemoveCrewSectorGroupMember")
 
@@ -352,7 +353,7 @@ func TestGeneratedIdentityNobodyLengthensTheirOwnHolding(t *testing.T) {
 	t.Parallel()
 	w := newTenantListsWorld(t)
 
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "AssignCrewSectorRole", "new.role != 'SectorMarshal'")
 
 	assign := func(user accesstypes.User, person, role string, endsAt time.Time) (int, []byte) {
 		return doRequestAs(t, w.h, user, http.MethodPost, sectorPath(anvil, "assign-crew-sector-role"),

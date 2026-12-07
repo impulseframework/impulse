@@ -50,11 +50,11 @@ func TestTenants_aDeletedTenantTakesItsRolesAndInvitations(t *testing.T) {
 
 	// The staff auth: the member, north's administrator, is given a role in East; so is
 	// a person who holds a role nowhere else; and an invitation into East stands.
-	if status, body := admin.do(ctx, http.MethodPost, consoleAPI+"/assign-staff-role", []byte(`{"userId":"`+s.memberID+`","role":"TenantAdministrator","domain":"`+east+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, consoleAPI+"/assign-staff-role", []byte(`{"userId":"`+s.memberID+`","role":"TenantAdministrator","domain":"`+east+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the member a role in East: status %d: %s", status, body)
 	}
 	easterner := staffAccount(ctx, t, s, "easterner", "Easterner")
-	if status, body := admin.do(ctx, http.MethodPost, consoleAPI+"/assign-staff-role", []byte(`{"userId":"`+easterner+`","role":"TenantAdministrator","domain":"`+east+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, consoleAPI+"/assign-staff-role", []byte(`{"userId":"`+easterner+`","role":"TenantAdministrator","domain":"`+east+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving a person with no other role one in East: status %d: %s", status, body)
 	}
 	status, body := tenantPost(ctx, admin, east, "invite-staff-tenant-user", map[string]any{"email": "invited@example.com", "roles": []string{"TenantAdministrator"}})
@@ -172,7 +172,7 @@ func TestTenants_aDeletedTenantTakesItsRolesAndInvitations(t *testing.T) {
 	// which the administrator may not list: the three accounts of East alone (its
 	// founder's and the easterner's among the staff, the eastern member's among the
 	// members), the six roles held in it and the invitation.
-	status, body = admin.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/tenants/`+east+`"}]`))
+	status, body = admin.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/tenants/`+east+`"}]`))
 	if status != http.StatusPreconditionRequired || !strings.Contains(string(body), "Delete this tenant and everything under it: 1 announcement, 1 reading, 1 tenant directory, 3 accounts, 6 roles held, 1 invitation. This can't be undone.") {
 		t.Fatalf("deleting the tenant without saying it takes what is under it: status %d, want 428 with the question: %s", status, body)
 	}
@@ -188,7 +188,7 @@ func TestTenants_aDeletedTenantTakesItsRolesAndInvitations(t *testing.T) {
 	if err := json.Unmarshal(body, &asked); err != nil || asked.Token == "" {
 		t.Fatalf("the question carries no token (%v): %s", err, body)
 	}
-	if status, body := admin.do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/tenants/`+east+`","value":{"everythingUnder":true,"token":"`+asked.Token+`"}}]`)); status != http.StatusOK {
+	if status, body := admin.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(`[{"op":"remove","path":"/tenants/`+east+`","value":{"everythingUnder":true,"token":"`+asked.Token+`"}}]`)); status != http.StatusOK {
 		t.Fatalf("deleting the tenant: status %d: %s", status, body)
 	}
 	for _, table := range []string{"TenantDirectories", "Announcements", "Readings"} {
@@ -199,7 +199,7 @@ func TestTenants_aDeletedTenantTakesItsRolesAndInvitations(t *testing.T) {
 
 	// Gone at once, for the administrator and for the member alike.
 	for name, b := range map[string]*browser{"the administrator": admin, "the member": member} {
-		if status, body := b.do(ctx, http.MethodGet, eastSegment, nil); status != http.StatusNotFound {
+		if status, body := b.Do(ctx, http.MethodGet, eastSegment, nil); status != http.StatusNotFound {
 			t.Errorf("GET %s as %s after the tenant is deleted: status %d, want 404: %s", eastSegment, name, status, body)
 		}
 	}
@@ -241,7 +241,7 @@ func TestTenants_aDeletedTenantTakesItsRolesAndInvitations(t *testing.T) {
 	}
 
 	// The invitation into East is withdrawn: its link is consumed.
-	status, body = admin.do(ctx, http.MethodGet, consoleAPI+"/staff-session-mail-links/"+invited.ID, nil)
+	status, body = admin.Do(ctx, http.MethodGet, consoleAPI+"/staff-session-mail-links/"+invited.ID, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET the invitation: status %d: %s", status, body)
 	}
@@ -274,7 +274,7 @@ func rolesHeld(ctx context.Context, t *testing.T, engine *access.Client, user ac
 func tenantNames(ctx context.Context, t *testing.T, b *browser) map[string]string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, b.prefix+"/user-domains", nil)
+	status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user-domains", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s/user-domains: status %d: %s", b.prefix, status, body)
 	}
@@ -342,7 +342,7 @@ func setTenantDisabled(ctx context.Context, t *testing.T, b *browser, tenant str
 	t.Helper()
 
 	body := fmt.Appendf(nil, `[{"op":"patch","path":"/tenants/%s","value":{"disabled":%t}}]`, tenant, disabled)
-	if status, answer := b.do(ctx, http.MethodPatch, consoleAPI+"/resources", body); status != http.StatusOK {
+	if status, answer := b.Do(ctx, http.MethodPatch, consoleAPI+"/resources", body); status != http.StatusOK {
 		t.Fatalf("setting the disabled field of tenant %s to %t: status %d, want 200: %s", tenant, disabled, status, answer)
 	}
 }

@@ -22,7 +22,7 @@ import (
 // auth's file compiles every grant from it and serves it, with no row written for a role:
 // a domain default role is held in every sector, so a membership in Anvil alone finds it.
 // Conditional grants are left out, since their answer depends on a row: each is proven by
-// the case that names it through provesGrant. The world is this test's own, provisioned
+// the case that names it through accesstest.ProvesGrant. The world is this test's own, provisioned
 // here, so the logins it assigns touch no other suite.
 func TestGrants_everyUnconditionalGrantIsServed(t *testing.T) {
 	t.Parallel()

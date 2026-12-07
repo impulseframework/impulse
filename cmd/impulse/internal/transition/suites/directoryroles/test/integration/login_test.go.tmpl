@@ -40,7 +40,7 @@ func TestLogin(t *testing.T) {
 			b := newBrowser(t, s)
 
 			// The first request primes the XSRF cookie the session middleware issues.
-			if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+			if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 				t.Fatalf("GET /api/user/session before login: status %d: %s", status, body)
 			}
 
@@ -61,7 +61,7 @@ func TestLogin(t *testing.T) {
 				t.Errorf("the session is %s's, want %s's", sess.Username, tt.user)
 			}
 
-			status, body := b.do(ctx, http.MethodGet, "/api/permission-digest", nil)
+			status, body := b.Do(ctx, http.MethodGet, "/api/permission-digest", nil)
 			if status != tt.wantDigest {
 				t.Fatalf("GET /api/permission-digest: status %d, want %d: %s", status, tt.wantDigest, body)
 			}

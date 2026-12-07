@@ -225,7 +225,7 @@ Google account.
   stays invisible to every login until a role in this file is granted it. Every grant in
   it is proven live by `test/integration/grants_test.go`, which opens the auth the way
   the deployment does and asks the engine about each unconditional grant; a conditional
-  grant is proven by a test case that names it through `provesGrant`, and `impulse check`
+  grant is proven by a test case that names it through `accesstest.ProvesGrant`, and `impulse check`
   fails on one no case names.
 - `pkg/identity` holds the staff auth's management of its people, written by the
   generator (`GenerateIdentity`) as code of this application; the generator owns the

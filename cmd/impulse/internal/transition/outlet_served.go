@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -355,6 +356,63 @@ func (o Outlet) documentDist(a *app.App, dist string, ch *Change) error {
 	return nil
 }
 
+// answerNoDist writes the accessor into the configurer's file, answering no directory: on
+// one line after the configurer's last accessor that answers a bundle's directory
+// with none on one line, and at the end of the file, with a doc comment, where it has none.
+// The file is read and edited on its syntax tree.
+func answerNoDist(h harness, src []byte, accessor string) ([]byte, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, h.file, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrapf(err, "parser.ParseFile(): %s", h.file)
+	}
+	at, text := -1, "\n\nfunc ("+h.receiver+") "+accessor+"() string { return \"\" }"
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && answersNoDirectory(fset, fd, h.typeName) {
+			at = fset.Position(fd.End()).Offset
+		}
+	}
+	if at < 0 {
+		at = fset.Position(f.FileEnd).Offset
+		text = "\n\n// " + accessor + " is empty: no suite serves a built bundle.\nfunc (" + h.receiver + ") " + accessor + "() string {\n\treturn \"\"\n}\n"
+	}
+	var b bytes.Buffer
+	b.Write(src[:at])
+	b.WriteString(text)
+	b.Write(src[at:])
+	out, err := format.Source(b.Bytes())
+	if err != nil {
+		return nil, errors.Wrapf(err, "format.Source(): %s after the edit", h.file)
+	}
+
+	return out, nil
+}
+
+// answersNoDirectory reports a method of the configurer that answers a bundle's directory
+// with none, written on one line: func (c config) ConsoleDist() string { return "" }.
+func answersNoDirectory(fset *token.FileSet, fd *ast.FuncDecl, typeName string) bool {
+	if fd.Recv == nil || len(fd.Recv.List) != 1 || receiverTypeName(fd.Recv.List[0].Type) != typeName {
+		return false
+	}
+	if !strings.HasSuffix(fd.Name.Name, "Dist") || fd.Name.Name == "Dist" || fd.Type.Params.NumFields() != 0 || fd.Body == nil || len(fd.Body.List) != 1 {
+		return false
+	}
+	results := fd.Type.Results
+	if results == nil || len(results.List) != 1 || len(results.List[0].Names) != 0 {
+		return false
+	}
+	if id, ok := results.List[0].Type.(*ast.Ident); !ok || id.Name != "string" {
+		return false
+	}
+	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return false
+	}
+	lit, ok := ret.Results[0].(*ast.BasicLit)
+
+	return ok && lit.Kind == token.STRING && lit.Value == `""` && fset.Position(fd.Pos()).Line == fset.Position(fd.End()).Line
+}
+
 // answerDistInHarnesses gives every test configurer the accessor the Configurer gained,
 // answering no directory as it answers the console's, since no suite serves a built
 // bundle: beside the configurer's other empty directory where it has one, written as that
@@ -374,15 +432,11 @@ func (o Outlet) answerDistInHarnesses(a *app.App, ch *Change) error {
 		if err != nil {
 			return err
 		}
-		text := string(src)
-		beside := regexp.MustCompile(`(?m)^func \(` + regexp.QuoteMeta(h.receiver) + `\) \w+Dist\(\) string \{ return "" \}\n`)
-		if all := beside.FindAllStringIndex(text, -1); len(all) > 0 {
-			at := all[len(all)-1][1]
-			text = text[:at] + "\nfunc (" + h.receiver + ") " + accessor + "() string { return \"\" }\n" + text[at:]
-		} else {
-			text = strings.TrimRight(text, "\n") + "\n\n// " + accessor + " is empty: no suite serves a built bundle.\nfunc (" + h.receiver + ") " + accessor + "() string {\n\treturn \"\"\n}\n"
+		out, err := answerNoDist(h, src, accessor)
+		if err != nil {
+			return err
 		}
-		if err := os.WriteFile(a.Abs(h.file), []byte(text), mode); err != nil {
+		if err := os.WriteFile(a.Abs(h.file), out, mode); err != nil {
 			return errors.Wrap(err, "os.WriteFile()")
 		}
 		edited = append(edited, fmt.Sprintf("%s (%s)", h.file, h.typeName))

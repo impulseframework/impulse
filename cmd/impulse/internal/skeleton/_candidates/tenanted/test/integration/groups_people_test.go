@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/tenanted/pkg/auth/staff"
 )
 
@@ -37,7 +38,7 @@ func TestGroups_aTenantPutsItsOwnPeopleInItsGroups(t *testing.T) {
 	// Sol has an account, and the application's administrator gives it a role in south:
 	// sol is none of north's.
 	sol := staffAccount(ctx, t, s, "sol", "Sol of south")
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+sol+`","role":"TenantAdministrator","domain":"`+south+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+sol+`","role":"TenantAdministrator","domain":"`+south+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving sol a role in south: status %d: %s", status, body)
 	}
 	if _, listed := tenantRows(ctx, t, admin, north, "staff-tenant-users")[sol]; listed {
@@ -67,7 +68,7 @@ func TestGroups_aTenantPutsItsOwnPeopleInItsGroups(t *testing.T) {
 
 	// The application's administrator puts sol in north's group through the whole
 	// application's method. Sol is one of north's people from then on.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/add-staff-group-member", []byte(`{"groupId":"`+night+`","userId":"`+sol+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/add-staff-group-member", []byte(`{"groupId":"`+night+`","userId":"`+sol+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("the application's administrator putting sol in north's group: status %d: %s", status, body)
 	}
 	if !inNight() {
@@ -86,7 +87,7 @@ func TestGroups_aTenantPutsItsOwnPeopleInItsGroups(t *testing.T) {
 	// role in north, which north's administrator may give each person in it; taking sol
 	// out then takes the role from sol, which the role file lets a tenant's administrator
 	// do for a role held in the tenant itself (the condition on RemoveStaffTenantRole).
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantRole", "everyDomain = false")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "RemoveStaffTenantRole", "everyDomain = false")
 	if status, body := tenantPost(ctx, member, north, "give-staff-tenant-group-role", map[string]any{"groupId": night, "role": "TenantAdministrator"}); status != http.StatusNoContent {
 		t.Fatalf("giving north's group a role in north: status %d: %s", status, body)
 	}

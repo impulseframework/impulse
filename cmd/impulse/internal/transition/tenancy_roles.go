@@ -221,9 +221,6 @@ func (tn Tenancy) holdAdministratorRole(a *app.App, file, reference *roleFile, s
 	switch {
 	case proof != nil:
 		ch.didf("%s: the test that proves each of the %d condition(s) on the served stack, written with the role since impulse check holds every conditional grant to a test that proves it (conditions-proven): a %[3]s's administrator changes the account of a person whose account the %[3]s manages, and is refused for a person whose account another %[3]s or the application's own administrators manage; reads the name, the address and whether the account is disabled of every person of the %[3]s, and the rest of an account the %[3]s manages%[5]s; takes a role held in the %[3]s, and not one held in every %[3]s; and withdraws an invitation while it stands%[4]s", tenantPeopleTest, len(conditional), tn.oneLower(), tn.proofSignInWords(a, seat), tn.proofResetWords(a, seat))
-		if !hold.isProven() {
-			ch.didf("%s: written again with its provesGrant marked for the application's lint (//nolint:unparam): every grant the new test proves is the %s role's, and the lint refuses a parameter that takes one value in every call", integrationHarness, role)
-		}
 	case len(conditional) > 0:
 		unproven := make([]string, 0, len(conditional))
 		for _, c := range conditional {
@@ -796,12 +793,6 @@ func (tn Tenancy) accountsToHold(file, reference *roleFile, served *app.Served, 
 	}
 
 	return hold
-}
-
-// isProven reports whether the test written with the role file proves the grants of the
-// hold, which a nil hold has none of.
-func (h *accountHold) isProven() bool {
-	return h != nil && h.proven
 }
 
 // resources names the grants of the hold as a line of the change does, in the role

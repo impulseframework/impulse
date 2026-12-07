@@ -62,12 +62,12 @@ func (b *browser) directoryRoundTrip(ctx context.Context, user string) (status i
 		b.t.Fatal(err)
 	}
 
-	status, location = b.redirect(ctx, b.prefix+"/user/directory/login?returnUrl="+url.QueryEscape(portalPage))
+	status, location = b.Redirect(ctx, b.prefix+"/user/directory/login?returnUrl="+url.QueryEscape(portalPage))
 	if status != http.StatusFound {
 		b.t.Fatalf("GET %s/user/directory/login: status %d, want %d to the directory", b.prefix, status, http.StatusFound)
 	}
 
-	return b.redirect(ctx, location)
+	return b.Redirect(ctx, location)
 }
 
 // portalAddress is the address a portal person gives for the code: their sign-in name

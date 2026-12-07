@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/router"
@@ -39,7 +40,7 @@ func TestGeneratedIdentityInvitationsSentAgain(t *testing.T) {
 	s := newServed(ctx, t)
 
 	// The Execute grant this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "InviteCrewSectorUser", "new.role != 'SectorMarshal'")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "InviteCrewSectorUser", "new.role != 'SectorMarshal'")
 	// Send again has no grant of its own: no role names it, and the collection judges it by
 	// the grant on the invitation of its side.
 	config, err := crew.Roles().Parse()

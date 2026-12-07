@@ -45,7 +45,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 
 	// The commuter comes through the Workspace while it is no tenant's directory, so the
 	// Google method, opened to sign-up, gives them an account; south seats them.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/open-staff-sign-up", []byte(`{"name":"google"}`)); status != http.StatusNoContent {
 		t.Fatalf("POST /api/open-staff-sign-up for the Google method: status %d, want 204: %s", status, body)
 	}
 	const commuterUser = "commuter"
@@ -62,11 +62,11 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 	if status, page := showInvitation(ctx, t, founder, mailedInvitation(t, s, emberFounder)); status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %v", status, page)
 	}
-	status, location := founder.redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
+	status, location := founder.Redirect(ctx, "/api/user/google/login?returnUrl="+url.QueryEscape("/dashboard"))
 	if status != http.StatusFound {
 		t.Fatalf("GET /api/user/google/login: status %d, want %d to the directory", status, http.StatusFound)
 	}
-	if status, location = founder.redirect(ctx, location); status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
+	if status, location = founder.Redirect(ctx, location); status != http.StatusFound || location != "/login?pending=mfa&returnUrl="+url.QueryEscape("/dashboard") {
 		t.Fatalf("the callback answered %d to %q, want %d to the login page's code step", status, location, http.StatusFound)
 	}
 	founder.secondFactor(ctx, emberFounder)
@@ -96,7 +96,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 	}
 
 	// Its rows: an announcement.
-	if status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"add","path":"/tenants/`+ember+`/announcements","value":{"title":"Embers","body":"The last notice."}}]`)); status != http.StatusOK {
+	if status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"add","path":"/tenants/`+ember+`/announcements","value":{"title":"Embers","body":"The last notice."}}]`)); status != http.StatusOK {
 		t.Fatalf("posting an announcement in Ember: status %d: %s", status, body)
 	}
 	if n := rowsOf(ctx, t, s, "Announcements", ember); n != 1 {
@@ -105,7 +105,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 
 	// The Workspace is Ember's, so south is refused it; and north has a directory of its
 	// own, written as a row, which the delete of Ember must leave alone.
-	if status, body := commuter.do(ctx, http.MethodPost, "/api/tenants/"+south+"/take-tenant-directory", []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "already has a tenant here, and a directory belongs to one tenant") {
+	if status, body := commuter.Do(ctx, http.MethodPost, "/api/tenants/"+south+"/take-tenant-directory", []byte(`{}`)); status != http.StatusConflict || !strings.Contains(string(body), "already has a tenant here, and a directory belongs to one tenant") {
 		t.Fatalf("making the Workspace south's directory while Ember has it: status %d, want 409 saying the organization has a tenant: %s", status, body)
 	}
 	northsDirectory, err := impulse.NewUUID()
@@ -128,7 +128,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("writing the northerner's identity in north's directory: %v", err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+northerner+`","role":"TenantAdministrator","domain":"`+ember+`"}`)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", []byte(`{"userId":"`+northerner+`","role":"TenantAdministrator","domain":"`+ember+`"}`)); status != http.StatusNoContent {
 		t.Fatalf("giving the person north's directory signs in a role in Ember: status %d: %s", status, body)
 	}
 	before := changeEvents(ctx, t, s, "TenantDirectories")["TenantDirectories"]
@@ -137,7 +137,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 	// takes what is under the tenant: each is refused, saying to disable it first, and
 	// nothing is gone.
 	for _, remove := range []string{`[{"op":"remove","path":"/tenants/` + ember + `"}]`, `[{"op":"remove","path":"/tenants/` + ember + `","value":{"everythingUnder":true}}]`} {
-		status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(remove))
+		status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(remove))
 		if status != http.StatusConflict || !strings.Contains(string(body), "Disable this tenant before deleting it.") {
 			t.Fatalf("deleting Ember while it is not disabled (%s): status %d, want 409 saying to disable it first: %s", remove, status, body)
 		}
@@ -156,7 +156,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 	// the announcement, the founder's account and the three roles held there (the
 	// founder's, the commuter's and the northerner's). The administrator enters Ember as a
 	// super administrator though it is directory only.
-	status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"/tenants/`+ember+`"}]`))
+	status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"/tenants/`+ember+`"}]`))
 	if status != http.StatusPreconditionRequired || !strings.Contains(string(body), "Delete this tenant and everything under it: 1 announcement, 1 tenant directory, 1 account, 3 roles held. This can't be undone.") {
 		t.Fatalf("deleting Ember without saying it takes what is under it: status %d, want 428 with the question: %s", status, body)
 	}
@@ -177,7 +177,7 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 
 	// One request that says so, on the question's token, with nothing before it but the
 	// disable.
-	if status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"/tenants/`+ember+`","value":{"everythingUnder":true,"token":"`+asked.Token+`"}}]`)); status != http.StatusOK {
+	if status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(`[{"op":"remove","path":"/tenants/`+ember+`","value":{"everythingUnder":true,"token":"`+asked.Token+`"}}]`)); status != http.StatusOK {
 		t.Fatalf("deleting Ember, directory only, with its directory, its people and an announcement: status %d, want 200: %s", status, body)
 	}
 
@@ -213,12 +213,12 @@ func TestTenants_aDeletedTenantTakesItsDirectoryAndItsRows(t *testing.T) {
 	if domains := userDomains(ctx, t, commuter); !slices.Equal(domains, []string{south}) {
 		t.Errorf("the commuter's tenants after Ember is deleted = %v, want south alone", domains)
 	}
-	if status, body := commuter.do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
+	if status, body := commuter.Do(ctx, http.MethodGet, "/api/tenants/"+south+"/announcements", nil); status != http.StatusOK {
 		t.Errorf("GET south announcements as the commuter after Ember is deleted: status %d, want 200: %s", status, body)
 	}
 
 	// The Workspace is free for another tenant.
-	if status, body := commuter.do(ctx, http.MethodPost, "/api/tenants/"+south+"/take-tenant-directory", []byte(`{}`)); status != http.StatusOK {
+	if status, body := commuter.Do(ctx, http.MethodPost, "/api/tenants/"+south+"/take-tenant-directory", []byte(`{}`)); status != http.StatusOK {
 		t.Fatalf("making the Workspace south's directory once Ember is deleted: status %d, want 200: %s", status, body)
 	}
 	if rows := directories(ctx, t, admin, south); len(rows) != 1 || rows[0] != *workspace {

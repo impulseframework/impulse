@@ -811,7 +811,11 @@ func (w *authWiring) reportHarness(h *harness, opened, held bool, built *donatio
 	case held:
 		ch.skipf("%[1]s (%[2]s): the configurer holds the %[3]s auth, and the command does not read how the harness opens it: it reads a function that opens the auth with %[3]s.New(..., &%[3]s.Settings{...}) and then builds the App from a %[2]s literal, where every function that builds the App from one does so. It opened no %[4]s auth there and the configurer answers none. The router asks the App for the %[5]s outlet's session handlers as it mounts the outlet, so the suites there that build the router stop with a nil pointer until the harness opens the %[4]s auth as the %[3]s auth is opened, with its own Mail and MailLoginURL, and answers %[6]s from it", h.file, h.typeName, w.src.Name, name, w.au.Outlet, accessors)
 	case built != nil && built.from != "":
-		ch.didf("%s (%s): answers %s() with none, and builds the %s auth's identity client as %s builds the %s auth's, over the scripted engine (%s copied with it), so the authorization matrix drives the routes of the %s auth's generated management", h.file, h.typeName, pascal, name, built.from, w.src.Name, joinAnd(built.types), name)
+		copiedWith := ""
+		if len(built.types) > 0 {
+			copiedWith = " (" + joinAnd(built.types) + " copied with it)"
+		}
+		ch.didf("%s (%s): answers %s() with none, and builds the %s auth's identity client as %s builds the %s auth's, over the scripted engine%s, so the authorization matrix drives the routes of the %s auth's generated management", h.file, h.typeName, pascal, name, built.from, w.src.Name, copiedWith, name)
 	default:
 		switch {
 		case built != nil && built.wantsMaker:
@@ -918,9 +922,22 @@ func (w *authWiring) answerNone(h *harness, e *sourceEdit, donor *harnessSource)
 }
 
 // identityBuilder is the configurer's method that builds the first auth's identity client
-// in the file, as its text, or nil where the file declares none.
+// in the file, as its text from func to its closing brace, read on the file's syntax tree,
+// or nil where the file declares none or is not Go.
 func (w *authWiring) identityBuilder(h *harness, src []byte) []byte {
-	return regexp.MustCompile(`(?s)\nfunc \(` + regexp.QuoteMeta(h.receiver) + `\) ` + w.src.Pascal + `Identity\(\) [^\n]*\{\n.*?\n\}\n`).Find(src)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, h.file, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	for _, d := range f.Decls {
+		fd, isFunc := d.(*ast.FuncDecl)
+		if isFunc && fd.Body != nil && fd.Name.Name == w.src.Pascal+"Identity" && receiverType(fd) == h.typeName && fd.Type.Params.NumFields() == 0 {
+			return src[fset.Position(fd.Pos()).Offset:fset.Position(fd.End()).Offset]
+		}
+	}
+
+	return nil
 }
 
 // harnessSource is a test configurer with its file's source.
@@ -1145,8 +1162,12 @@ func withCopiedImports(file string, src []byte, added []*ast.ImportSpec) ([]byte
 		// A package of the standard library joins the block's first group, where the
 		// file's other standard imports stand; AddNamedImport appends to the last.
 		if standard := alias == "" && !strings.Contains(strings.SplitN(importPath, "/", 2)[0], "."); standard {
-			if text, atTop := ensureImport(string(src), importPath); atTop {
-				src = []byte(text)
+			text, atTop, err := withStandardImport(file, src, importPath)
+			if err != nil {
+				return nil, err
+			}
+			if atTop {
+				src = text
 
 				continue
 			}
@@ -1158,6 +1179,42 @@ func withCopiedImports(file string, src []byte, added []*ast.ImportSpec) ([]byte
 	}
 
 	return src, nil
+}
+
+// withStandardImport adds a package of the standard library to the first group of the
+// file's first parenthesized import block, read on the file's syntax tree, where the
+// file's other standard imports stand, and formats the file, which sorts the group. ok is
+// false, and the file unchanged, where it has no such block.
+func withStandardImport(file string, src []byte, importPath string) (edited []byte, ok bool, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, file, src, parser.ImportsOnly|parser.ParseComments)
+	if err != nil {
+		return nil, false, errors.Wrapf(err, "parser.ParseFile(): %s", file)
+	}
+	for _, spec := range f.Imports {
+		if have, _ := strconv.Unquote(spec.Path.Value); have == importPath {
+			return src, true, nil
+		}
+	}
+	for _, d := range f.Decls {
+		gd, isGen := d.(*ast.GenDecl)
+		if !isGen || gd.Tok != token.IMPORT || !gd.Lparen.IsValid() {
+			continue
+		}
+		at := fset.Position(gd.Lparen).Offset + 1
+		var b bytes.Buffer
+		b.Write(src[:at])
+		b.WriteString("\n\t" + strconv.Quote(importPath))
+		b.Write(src[at:])
+		formatted, err := format.Source(b.Bytes())
+		if err != nil {
+			return nil, false, errors.Wrapf(err, "format.Source(): %s after the edit", file)
+		}
+
+		return formatted, true, nil
+	}
+
+	return src, false, nil
 }
 
 // packageNames are the names a file declares at package level: its types, functions,

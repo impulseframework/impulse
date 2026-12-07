@@ -36,7 +36,7 @@ func (b *browser) signIn(ctx context.Context, user string) {
 	if cookie := s.trusted[user]; cookie != nil {
 		b.remember(cookie)
 	}
-	if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		b.t.Fatalf("GET user/session before login as %s: status %d: %s", user, status, body)
 	}
 	status, body := b.login(ctx, user, adminPassword)
@@ -74,7 +74,7 @@ func (b *browser) remember(cookie *http.Cookie) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	b.client.Jar.SetCookies(site, []*http.Cookie{cookie})
+	b.Client().Jar.SetCookies(site, []*http.Cookie{cookie})
 }
 
 // trustedCookie is the trusted-device cookie this browser's jar holds, or nil when the
@@ -86,7 +86,7 @@ func (b *browser) trustedCookie() *http.Cookie {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	for _, cookie := range b.client.Jar.Cookies(req.URL) {
+	for _, cookie := range b.Client().Jar.Cookies(req.URL) {
 		if cookie.Name == staff.Name+"-trusted" {
 			return cookie
 		}
@@ -112,7 +112,7 @@ type pendingSignIn struct {
 func (b *browser) pending(ctx context.Context) *pendingSignIn {
 	b.t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/user/pending", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/user/pending", nil)
 	if status != http.StatusOK {
 		b.t.Fatalf("GET user/pending: status %d: %s", status, body)
 	}
@@ -161,7 +161,7 @@ func (b *browser) secondFactorLocked(ctx context.Context, user string, remember 
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/pending/code/verify", verify); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/pending/code/verify", verify); status != http.StatusOK {
 		b.t.Fatalf("verifying the sign-in code of %s: status %d: %s", user, status, body)
 	}
 }
@@ -180,10 +180,10 @@ func (b *browser) askCodeLocked(ctx context.Context, enroll bool, address string
 		if err != nil {
 			b.t.Fatal(err)
 		}
-		if status, body := b.do(ctx, http.MethodPost, "/api/user/pending/email", give); status != http.StatusOK {
+		if status, body := b.Do(ctx, http.MethodPost, "/api/user/pending/email", give); status != http.StatusOK {
 			b.t.Fatalf("giving %s for the sign-in code: status %d: %s", address, status, body)
 		}
-	} else if status, body := b.do(ctx, http.MethodPost, "/api/user/pending/code", nil); status != http.StatusOK {
+	} else if status, body := b.Do(ctx, http.MethodPost, "/api/user/pending/code", nil); status != http.StatusOK {
 		b.t.Fatalf("asking for the sign-in code: status %d: %s", status, body)
 	}
 	for _, m := range s.mail.Messages()[before:] {

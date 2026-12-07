@@ -38,7 +38,7 @@ func TestAccounts_aRoleIsHeldByTheAccountNotTheName(t *testing.T) {
 	// The member holds a role in north alone, so north manages the account. A role of the
 	// whole application beside it makes the account no tenant's to manage, and so the
 	// application's administrator's to rename; it reaches no tenant.
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(s.memberID, "FeatureAdministrator", false)); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(s.memberID, "FeatureAdministrator", false)); status != http.StatusNoContent {
 		t.Fatalf("giving the member a role of the whole application: status %d: %s", status, body)
 	}
 
@@ -48,7 +48,7 @@ func TestAccounts_aRoleIsHeldByTheAccountNotTheName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/rename-staff-user", rename); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/rename-staff-user", rename); status != http.StatusNoContent {
 		t.Fatalf("renaming the member: status %d, want 204: %s", status, body)
 	}
 
@@ -72,10 +72,10 @@ func TestAccounts_aRoleIsHeldByTheAccountNotTheName(t *testing.T) {
 	if domains := userDomains(ctx, t, member); !slices.Equal(domains, []string{north}) {
 		t.Errorf("the member's tenants after the rename = %v, want [%s]: the roles stay with the account", domains, north)
 	}
-	if status, body := member.do(ctx, http.MethodGet, northSegment, nil); status != http.StatusOK {
+	if status, body := member.Do(ctx, http.MethodGet, northSegment, nil); status != http.StatusOK {
 		t.Errorf("GET north announcements as the renamed member: status %d, want 200: %s", status, body)
 	}
-	if status, body := member.do(ctx, http.MethodGet, southSegment, nil); status != http.StatusNotFound {
+	if status, body := member.Do(ctx, http.MethodGet, southSegment, nil); status != http.StatusNotFound {
 		t.Errorf("GET south announcements as the renamed member: status %d, want 404: %s", status, body)
 	}
 
@@ -93,11 +93,11 @@ func TestAccounts_aRoleIsHeldByTheAccountNotTheName(t *testing.T) {
 	if domains := userDomains(ctx, t, fresh); !slices.Equal(domains, []string{north}) {
 		t.Errorf("the member's tenants after a sign-in under the new name = %v, want [%s]", domains, north)
 	}
-	if status, body := fresh.do(ctx, http.MethodGet, northSegment, nil); status != http.StatusOK {
+	if status, body := fresh.Do(ctx, http.MethodGet, northSegment, nil); status != http.StatusOK {
 		t.Errorf("GET north announcements after a sign-in under the new name: status %d, want 200: %s", status, body)
 	}
 	old := newBrowser(t, s)
-	if status, body := old.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := old.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before the refused login: status %d: %s", status, body)
 	}
 	if status, body := old.login(ctx, memberUser, adminPassword); status != http.StatusUnauthorized {
@@ -110,7 +110,7 @@ func TestAccounts_aRoleIsHeldByTheAccountNotTheName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("impulse.NewUUID() error = %v", err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(nobody.String(), "FeatureAdministrator", false)); status != http.StatusNotFound {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/assign-staff-role", roleOf(nobody.String(), "FeatureAdministrator", false)); status != http.StatusNotFound {
 		t.Errorf("giving a role to an id no user holds: status %d, want 404: %s", status, body)
 	}
 	if roles := rolesHeldAnywhere(ctx, t, s, accesstypes.User(nobody.String())); len(roles) != 0 {
@@ -140,7 +140,7 @@ func rolesHeldAnywhere(ctx context.Context, t *testing.T, s *served, user access
 func sessionUsername(ctx context.Context, t *testing.T, b *browser) string {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/user/session: status %d: %s", status, body)
 	}

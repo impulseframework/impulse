@@ -116,13 +116,6 @@ type suiteData struct {
 	// proves the tenant's role alone: a person belongs to one tenant, or the role's grants
 	// were left as they were.
 	Administrator string
-	// Proven reports that the test of a tenant administrator's conditions is written beside
-	// the harness and proves that one role's grants alone. The harness's provesGrant then
-	// takes that role in each call, and says so to the application's lint (unparam). A
-	// harness with no such test beside it, or beside a test that proves the application's
-	// own administrator's conditions too, says nothing, since a directive that silences
-	// nothing is itself refused.
-	Proven bool
 }
 
 // removedSuite is a test of the base that a start takes out, with the reason.

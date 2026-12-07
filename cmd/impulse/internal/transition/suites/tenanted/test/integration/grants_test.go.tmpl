@@ -20,7 +20,7 @@ import (
 // the file embedded in the application's own auth package reaches the engine through
 // access.WithDefaultRoles and that the engine serves it. Conditional grants are left out,
 // since their answer depends on a row: each is proven by the case that names it through
-// provesGrant.
+// accesstest.ProvesGrant.
 func TestGrants_everyUnconditionalGrantIsServed(t *testing.T) {
 	t.Parallel()
 

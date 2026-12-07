@@ -1623,7 +1623,7 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
   unconditional grants over the empty schema and so never meets a condition;
   `test/integration`: the suites (§9), where every condition is proven over the seeded
   world through the real engines (each conditional grant names its case through
-  `provesGrant`, so `impulse check`'s conditions-proven check finds a grant no suite
+  `accesstest.ProvesGrant`, so `impulse check`'s conditions-proven check finds a grant no suite
   proves, and `grants_test.go` proves the deploy path serves every unconditional grant),
   including [`paging.nullable-sort`](test/integration/paging_test.go),
   [`rpc.armed-read`](test/integration/rpc_forms_test.go),

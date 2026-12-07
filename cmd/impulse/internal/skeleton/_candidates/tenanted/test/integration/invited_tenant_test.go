@@ -36,7 +36,7 @@ func inviteTenant(ctx context.Context, t *testing.T, b *browser, value map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body = b.do(ctx, http.MethodPost, "/api/invite-staff-tenant", encoded)
+	status, body = b.Do(ctx, http.MethodPost, "/api/invite-staff-tenant", encoded)
 	if status == http.StatusOK {
 		if err := json.Unmarshal(body, &sent); err != nil || sent.ID == "" || !sent.Sent {
 			t.Fatalf("invite-staff-tenant answered %s (%v), want the invitation's id and the word that its message went", body, err)
@@ -72,10 +72,10 @@ func mailedInvitation(t *testing.T, s *served, email string) string {
 func showInvitation(ctx context.Context, t *testing.T, b *browser, token string) (status int, page map[string]any) {
 	t.Helper()
 
-	if status, body := b.do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET /api/user/session before the invitation: status %d: %s", status, body)
 	}
-	status, body := b.do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`))
+	status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`))
 	if status != http.StatusOK {
 		return status, map[string]any{"refusal": string(body)}
 	}
@@ -90,7 +90,7 @@ func showInvitation(ctx context.Context, t *testing.T, b *browser, token string)
 func listed(ctx context.Context, t *testing.T, b *browser, path string) []map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, path, nil)
+	status, body := b.Do(ctx, http.MethodGet, path, nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET %s: status %d: %s", path, status, body)
 	}
@@ -150,7 +150,7 @@ func makeTenant(ctx context.Context, t *testing.T, s *served, admin *browser, na
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body := founder.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
+	status, body := founder.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", accept)
 	if status != http.StatusOK || !heldForFactor(t, body) {
 		t.Fatalf("signing up at the invitation that makes %s: status %d: %s, want 200 held for the code mailed to the invited address", name, status, body)
 	}
@@ -202,7 +202,7 @@ func TestInvitedTenant_theFirstSignInMakesTheTenant(t *testing.T) {
 			`[{"op":"add","path":"/tenants","value":{"name":"East"}}]`,
 			`[{"op":"add","path":"/tenants/east","value":{"name":"East"}}]`,
 		} {
-			status, body := b.do(ctx, http.MethodPatch, "/api/resources", []byte(add))
+			status, body := b.Do(ctx, http.MethodPatch, "/api/resources", []byte(add))
 			if status != http.StatusBadRequest || !strings.Contains(string(body), notCreatedDirectly) {
 				t.Errorf("%s by %s: status %d, want 400 saying how a tenant is made: %s", add, name, status, body)
 			}
@@ -251,7 +251,7 @@ func TestInvitedTenant_theFirstSignInMakesTheTenant(t *testing.T) {
 	if row == nil || row["email"] != "founder@east.example" || row["tenantName"] != "East" || row["tenantDirectoryOnly"] != false {
 		t.Errorf("the invitation as the administrator lists it = %v, want East for founder@east.example, not directory only", row)
 	}
-	if status, body := member.do(ctx, http.MethodGet, "/api/staff-invited-tenants", nil); status != http.StatusForbidden {
+	if status, body := member.Do(ctx, http.MethodGet, "/api/staff-invited-tenants", nil); status != http.StatusForbidden {
 		t.Errorf("the member's list of invited tenants: status %d, want 403: %s", status, body)
 	}
 
@@ -268,7 +268,7 @@ func TestInvitedTenant_theFirstSignInMakesTheTenant(t *testing.T) {
 	// address, and until the code is entered there is no account and no tenant. The code
 	// entered, the tenant exists with the invitation's name and no directory, under an id
 	// the acceptance generated, and the person is its administrator.
-	status, body = founder.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"founder","password":"`+invitedPassword+`"}`))
+	status, body = founder.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"founder","password":"`+invitedPassword+`"}`))
 	if status != http.StatusOK || !heldForFactor(t, body) {
 		t.Fatalf("signing up at the invitation: status %d: %s, want 200 held for the code mailed to the invited address", status, body)
 	}
@@ -312,7 +312,7 @@ func TestInvitedTenant_theFirstSignInMakesTheTenant(t *testing.T) {
 		"the administrator": {browser: admin, want: http.StatusOK},
 		"the member":        {browser: member, want: http.StatusNotFound},
 	} {
-		if status, body := read.browser.do(ctx, http.MethodGet, eastSegment, nil); status != read.want {
+		if status, body := read.browser.Do(ctx, http.MethodGet, eastSegment, nil); status != read.want {
 			t.Errorf("GET %s as %s: status %d, want %d: %s", eastSegment, name, status, read.want, body)
 		}
 	}
@@ -324,20 +324,20 @@ func TestInvitedTenant_theFirstSignInMakesTheTenant(t *testing.T) {
 	if row := invitedTenant(ctx, t, admin, sent.ID); row != nil {
 		t.Errorf("the list of invited tenants still holds the accepted invitation: %v", row)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/withdraw-staff-invited-tenant", []byte(`{"invitationId":"`+sent.ID+`"}`)); status != http.StatusNotFound {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/withdraw-staff-invited-tenant", []byte(`{"invitationId":"`+sent.ID+`"}`)); status != http.StatusNotFound {
 		t.Errorf("withdrawing an accepted invitation: status %d, want 404: %s", status, body)
 	}
 
 	// The name is a field like any other: changed, it is the name every tenant list
 	// shows at once, and the tenant's key and segment are what they were.
 	rename := `[{"op":"patch","path":"/tenants/` + eastID + `","value":{"name":"Far East"}}]`
-	if status, body := admin.do(ctx, http.MethodPatch, "/api/resources", []byte(rename)); status != http.StatusOK {
+	if status, body := admin.Do(ctx, http.MethodPatch, "/api/resources", []byte(rename)); status != http.StatusOK {
 		t.Fatalf("renaming the tenant: status %d: %s", status, body)
 	}
 	if name := tenantNames(ctx, t, admin)[eastID]; name != "Far East" {
 		t.Errorf("the administrator's tenant list names the renamed tenant %q, want Far East", name)
 	}
-	if status, body := founder.do(ctx, http.MethodGet, eastSegment, nil); status != http.StatusOK {
+	if status, body := founder.Do(ctx, http.MethodGet, eastSegment, nil); status != http.StatusOK {
 		t.Errorf("GET %s after the rename: status %d, want 200: %s", eastSegment, status, body)
 	}
 }
@@ -363,7 +363,7 @@ func TestInvitedTenant_withdrawnMakesNothing(t *testing.T) {
 	}
 
 	withdraw := []byte(`{"invitationId":"` + sent.ID + `"}`)
-	if status, body := admin.do(ctx, http.MethodPost, "/api/withdraw-staff-invited-tenant", withdraw); status != http.StatusNoContent {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/withdraw-staff-invited-tenant", withdraw); status != http.StatusNoContent {
 		t.Fatalf("withdrawing the invitation: status %d, want 204: %s", status, body)
 	}
 	if row := invitedTenant(ctx, t, admin, sent.ID); row != nil {
@@ -376,7 +376,7 @@ func TestInvitedTenant_withdrawnMakesNothing(t *testing.T) {
 	if status, page := showInvitation(ctx, t, founder, token); status == http.StatusOK {
 		t.Errorf("opening the withdrawn invitation: status %d: %v, want it refused", status, page)
 	}
-	if status, body := founder.do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"founder","password":"`+invitedPassword+`"}`)); status == http.StatusOK {
+	if status, body := founder.Do(ctx, http.MethodPost, "/api/user/invitation/sign-up", []byte(`{"username":"founder","password":"`+invitedPassword+`"}`)); status == http.StatusOK {
 		t.Errorf("signing up at the withdrawn invitation: status %d, want it refused: %s", status, body)
 	}
 	if accountExists(ctx, t, s, "founder") {
@@ -385,7 +385,7 @@ func TestInvitedTenant_withdrawnMakesNothing(t *testing.T) {
 	if made := tenantNamed(ctx, t, admin, "West"); made != nil {
 		t.Errorf("the withdrawn invitation made a tenant: %v", made)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/withdraw-staff-invited-tenant", withdraw); status != http.StatusNotFound {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/withdraw-staff-invited-tenant", withdraw); status != http.StatusNotFound {
 		t.Errorf("withdrawing the invitation a second time: status %d, want 404: %s", status, body)
 	}
 }

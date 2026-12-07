@@ -63,7 +63,7 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, body := admin.do(ctx, http.MethodPost, "/api/invite-staff-user", invite); status != http.StatusOK {
+	if status, body := admin.Do(ctx, http.MethodPost, "/api/invite-staff-user", invite); status != http.StatusOK {
 		t.Fatalf("POST /api/invite-staff-user for %s in the tenant north: status %d: %s", googleInvited, status, body)
 	}
 	links := 0
@@ -101,7 +101,7 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 	// where the sign-in is held for it.
 	b := newBrowser(t, s)
 	b.prime(ctx)
-	if status, body := b.do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, "/api/user/invitation", []byte(`{"token":"`+token+`"}`)); status != http.StatusOK {
 		t.Fatalf("POST /api/user/invitation as %s: status %d: %s", googleInvited, status, body)
 	}
 	switch status, location := b.googleRoundTrip(ctx, googleInvited); {
@@ -120,7 +120,7 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 
 	// Seated: the invited person reads the tenant's people, which the role grants in north,
 	// and holds the role there and nothing for the whole application or in every tenant.
-	if status, body := b.do(ctx, http.MethodGet, "/api/tenants/"+north+"/staff-tenant-users", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, "/api/tenants/"+north+"/staff-tenant-users", nil); status != http.StatusOK {
 		t.Errorf("GET the people of the tenant north as the invited person: status %d, want %d by the invitation's role: %s", status, http.StatusOK, body)
 	}
 	user, err := api.UserByEmail(ctx, googleInvited)
@@ -154,7 +154,7 @@ func TestInvitedThroughGoogle_seatedByInvitationAlone(t *testing.T) {
 		if route.method == http.MethodPost {
 			body = []byte(`{}`)
 		}
-		if status, answer := b.do(ctx, route.method, route.path, body); status != http.StatusNotFound {
+		if status, answer := b.Do(ctx, route.method, route.path, body); status != http.StatusNotFound {
 			t.Errorf("%s %s as the tenant's administrator: status %d, want %d: the application has no tenant directories: %s", route.method, route.path, status, http.StatusNotFound, answer)
 		}
 	}
@@ -189,7 +189,7 @@ func (b *browser) googleRedirect(ctx context.Context, path string) (status int, 
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	client := &http.Client{Jar: b.client.Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := &http.Client{Jar: b.Client().Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	resp, err := client.Do(req)

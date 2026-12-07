@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/impulseframework/impulse/accesstypes"
+	"github.com/impulseframework/impulse/session/sessiontest"
 )
 
 // TestLogin drives the served stack the way the console does: sign in, read the sector
@@ -71,7 +72,7 @@ func TestLogin(t *testing.T) {
 				t.Fatalf("GET /console/api/user-domains: status %d: %s", status, body)
 			}
 			var domains []string
-			if err := unmarshalDomains(body, &domains); err != nil {
+			if err := sessiontest.UnmarshalDomains(body, &domains); err != nil {
 				t.Fatalf("user-domains is not a list: %v: %s", err, body)
 			}
 			if !slices.Equal(domains, tt.wantDomains) {

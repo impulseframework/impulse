@@ -67,8 +67,10 @@ func holdsModule(abs string) bool {
 }
 
 var (
-	emulatorImageRE   = regexp.MustCompile(`cloud-spanner-emulator/emulator:(\d[A-Za-z0-9.\-]*)`)
-	emulatorHarnessRE = regexp.MustCompile(`NewSpannerContainer\(\s*[^,()]+,\s*"([^"]+)"`)
+	emulatorImageRE = regexp.MustCompile(`cloud-spanner-emulator/emulator:(\d[A-Za-z0-9.\-]*)`)
+	// emulatorHarnessRE matches the version a test harness starts the Spanner emulator at:
+	// the db package's container itself, or the test-support package's TestMain.
+	emulatorHarnessRE = regexp.MustCompile(`(?:NewSpannerContainer|dbtest\.Main)\(\s*[^,()]+,\s*"([^"]+)"`)
 	// firestoreImageRE matches the Cloud SDK emulators image tag the Firestore emulator
 	// runs from, in a process file's command or a test harness's image constant.
 	firestoreImageRE = regexp.MustCompile(`cloudsdktool/google-cloud-cli:(\d[A-Za-z0-9.]*)-emulators`)
@@ -185,7 +187,7 @@ func (a *App) scanFile(abs, name string) error {
 			}
 			a.RoleValidations = append(a.RoleValidations, validations...)
 		}
-		if bytes.Contains(data, []byte(ProvesGrantFunc)) {
+		if bytes.Contains(data, []byte(ProvesGrantFunc)) || bytes.Contains(data, []byte(ProvesGrantLibraryFunc)) {
 			proofs, err := parseGrantProofs(rel, data)
 			if err != nil {
 				return err

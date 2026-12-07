@@ -42,6 +42,7 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/access"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -236,12 +237,12 @@ func TestRecordRoles_aMissionShared(t *testing.T) {
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven): the lead
 	// shares the mission with observers alone.
-	provesGrant(t, crew.Roles(), "MissionLead", "Execute", "GiveCrewRoleOnMission", "new.role IN ('MissionObserver')")
-	provesGrant(t, crew.Roles(), "MissionLead", "Execute", "TakeCrewRoleOnMission", "new.role IN ('MissionObserver')")
-	provesGrant(t, crew.Roles(), "MissionLead", "Execute", "GiveCrewGroupRoleOnMission", "new.role IN ('MissionObserver')")
-	provesGrant(t, crew.Roles(), "MissionLead", "Execute", "TakeCrewGroupRoleOnMission", "new.role IN ('MissionObserver')")
+	accesstest.ProvesGrant(t, crew.Roles(), "MissionLead", "Execute", "GiveCrewRoleOnMission", "new.role IN ('MissionObserver')")
+	accesstest.ProvesGrant(t, crew.Roles(), "MissionLead", "Execute", "TakeCrewRoleOnMission", "new.role IN ('MissionObserver')")
+	accesstest.ProvesGrant(t, crew.Roles(), "MissionLead", "Execute", "GiveCrewGroupRoleOnMission", "new.role IN ('MissionObserver')")
+	accesstest.ProvesGrant(t, crew.Roles(), "MissionLead", "Execute", "TakeCrewGroupRoleOnMission", "new.role IN ('MissionObserver')")
 	// The fleet's administrators disable an account no sector manages.
-	provesGrant(t, crew.Roles(), "Headquarters", "Execute", "DisableCrewUser", "managedByTenant = false")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "Execute", "DisableCrewUser", "managedByTenant = false")
 
 	// The people: ob observes the first mission and ida runs it, each holding nothing else
 	// in the sector; gil holds a place in the Marshal's group and nothing else, and the group

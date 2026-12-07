@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/spanner"
+	"github.com/impulseframework/impulse/access/accesstest"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/resource"
@@ -46,9 +47,9 @@ func TestSearch(t *testing.T) {
 
 	// The grants this suite rides, pinned to the role file: headquarters reads every
 	// client field and the contacts, the client browser name alone on trusted rows.
-	provesGrant(t, crew.Roles(), "Headquarters", "List", "Clients", "")
-	provesGrant(t, crew.Roles(), "Headquarters", "List", "ClientContacts", "")
-	provesGrant(t, crew.Roles(), "ClientBrowser", "List", "Clients", "trusted = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "List", "Clients", "")
+	accesstest.ProvesGrant(t, crew.Roles(), "Headquarters", "List", "ClientContacts", "")
+	accesstest.ProvesGrant(t, crew.Roles(), "ClientBrowser", "List", "Clients", "trusted = true")
 
 	// The unfiltered lists the expectations are computed from.
 	clients := listRows(t, h, "governor", consoleAPI+"/clients")

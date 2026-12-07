@@ -36,7 +36,7 @@ func TestPortalOutlet(t *testing.T) {
 	s := newServed(ctx, t)
 	b := newBrowser(t, s, portalAPI)
 
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
 	if n := identityLinks(ctx, t, s, s.clientID); n != 0 {
@@ -57,7 +57,7 @@ func TestPortalOutlet(t *testing.T) {
 	// for no sign-in code and mailing nothing.
 	mailed := len(s.membersMail.Messages())
 	later := newBrowser(t, s, portalAPI)
-	if status, body := later.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := later.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the second login: status %d: %s", status, body)
 	}
 	if status, location := later.loginPortal(ctx, clientUser); status != http.StatusFound || location != portalPage {
@@ -66,7 +66,7 @@ func TestPortalOutlet(t *testing.T) {
 	if n := len(s.membersMail.Messages()); n != mailed {
 		t.Fatalf("the client's second portal login mailed %d messages, want none: the address is confirmed and the tenant's own second factor is carried", n-mailed)
 	}
-	status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil)
+	status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET session after login: status %d: %s", status, body)
 	}
@@ -100,7 +100,7 @@ func TestPortalOutlet(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, body := b.do(ctx, http.MethodGet, tt.target, nil)
+			status, body := b.Do(ctx, http.MethodGet, tt.target, nil)
 			if status != tt.want {
 				t.Errorf("GET %s: status %d, want %d: %s", tt.target, status, tt.want, body)
 			}
@@ -127,13 +127,13 @@ func TestPortalOutlet_aRoleUnderANameAdmitsNobody(t *testing.T) {
 	}
 
 	b := newBrowser(t, s, portalAPI)
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
 	if status, location := b.loginPortal(ctx, stranger); status != http.StatusFound || !strings.Contains(location, "code="+string(sessioninfo.RefusedInvitationOnly)) {
 		t.Errorf("a directory sign-in under a name that holds a membership and no account: status %d to %q, want %d to the login page naming %s", status, location, http.StatusFound, sessioninfo.RefusedInvitationOnly)
 	}
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user-domains", nil); status != http.StatusUnauthorized {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user-domains", nil); status != http.StatusUnauthorized {
 		t.Errorf("GET user-domains after the refused sign-in: status %d, want 401: %s", status, body)
 	}
 	if accountExists(ctx, t, s, membersUsers, stranger) {
@@ -176,7 +176,7 @@ func TestPortalOutlet_theFirstAdministratorIsInvited(t *testing.T) {
 	// Another person of the directory signs in first, with no link: a stranger.
 	const other = "someone.else@north.example"
 	stranger := newBrowser(t, s, portalAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
 	if status, location := stranger.loginPortal(ctx, other); status != http.StatusFound || !strings.Contains(location, "code="+string(sessioninfo.RefusedInvitationOnly)) {
@@ -187,10 +187,10 @@ func TestPortalOutlet_theFirstAdministratorIsInvited(t *testing.T) {
 	// it, the code goes to the administrator's mailbox whatever the person asks, and an
 	// address of their own is not taken for it. Nobody is made meanwhile.
 	stranger = newBrowser(t, s, portalAPI)
-	if status, body := stranger.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, portalAPI+"/user/invitation", []byte(`{"token":"`+mailedMembersInvitation(t, s, administrator)+`"}`)); status != http.StatusOK {
+	if status, body := stranger.Do(ctx, http.MethodPost, portalAPI+"/user/invitation", []byte(`{"token":"`+mailedMembersInvitation(t, s, administrator)+`"}`)); status != http.StatusOK {
 		t.Fatalf("opening the invitation as another person: status %d: %s", status, body)
 	}
 	if status, location := stranger.loginPortal(ctx, other); status != http.StatusFound || !strings.Contains(location, "pending="+string(sessioninfo.PendingMFA)) {
@@ -199,7 +199,7 @@ func TestPortalOutlet_theFirstAdministratorIsInvited(t *testing.T) {
 	if held := stranger.pending(ctx); held.EmailCode == nil || held.EmailCode.EnrollEmail || held.EmailCode.CodeEmail != "f•••@north.example" {
 		t.Errorf("the held acceptance = %+v, want the code offered to the invited address, masked, and no address asked for", held.EmailCode)
 	}
-	if status, body := stranger.do(ctx, http.MethodPost, portalAPI+"/user/pending/email", []byte(`{"email":"`+other+`"}`)); status != http.StatusConflict {
+	if status, body := stranger.Do(ctx, http.MethodPost, portalAPI+"/user/pending/email", []byte(`{"email":"`+other+`"}`)); status != http.StatusConflict {
 		t.Errorf("giving another address for the code that accepts the invitation: status %d: %s, want %d", status, body, http.StatusConflict)
 	}
 	if sent := s.membersMail.Messages(); len(sent) != 1 {
@@ -240,7 +240,7 @@ func TestPortalOutlet_theFirstAdministratorIsInvited(t *testing.T) {
 		t.Fatalf("AddUserRoles(%s) in the members store error = %v", createdAhead, err)
 	}
 	aheadBrowser := newBrowser(t, s, portalAPI)
-	if status, body := aheadBrowser.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := aheadBrowser.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
 	if status, location := aheadBrowser.loginPortal(ctx, createdAhead); status != http.StatusFound || !strings.Contains(location, "code="+string(sessioninfo.RefusedInvitationOnly)) {
@@ -287,10 +287,10 @@ func TestPortalOutlet_theFirstAdministratorAccepts(t *testing.T) {
 	s := newServedInviting(ctx, t, administrator)
 
 	b := newBrowser(t, s, portalAPI)
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before login: status %d: %s", status, body)
 	}
-	if status, body := b.do(ctx, http.MethodPost, portalAPI+"/user/invitation", []byte(`{"token":"`+mailedMembersInvitation(t, s, administrator)+`"}`)); status != http.StatusOK {
+	if status, body := b.Do(ctx, http.MethodPost, portalAPI+"/user/invitation", []byte(`{"token":"`+mailedMembersInvitation(t, s, administrator)+`"}`)); status != http.StatusOK {
 		t.Fatalf("opening the invitation: status %d: %s", status, body)
 	}
 	status, location := b.loginPortal(ctx, signedInAs)
@@ -329,7 +329,7 @@ func TestPortalOutlet_theFirstAdministratorAccepts(t *testing.T) {
 	if n := identityLinks(ctx, t, s, accountID); n != 1 {
 		t.Errorf("the first administrator's account holds %d identity links, want the directory's one", n)
 	}
-	if status, body := b.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"username":"`+signedInAs+`"`) {
+	if status, body := b.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK || !strings.Contains(string(body), `"username":"`+signedInAs+`"`) {
 		t.Errorf("the session after the acceptance: status %d, want %d and the session of %s", status, http.StatusOK, signedInAs)
 	}
 
@@ -349,7 +349,7 @@ func TestPortalOutlet_theFirstAdministratorAccepts(t *testing.T) {
 	// The account holds its confirmed address now: the next sign-in asks for no code.
 	mailed := len(s.membersMail.Messages())
 	later := newBrowser(t, s, portalAPI)
-	if status, body := later.do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
+	if status, body := later.Do(ctx, http.MethodGet, portalAPI+"/user/session", nil); status != http.StatusOK {
 		t.Fatalf("GET session before the second login: status %d: %s", status, body)
 	}
 	if status, location := later.loginPortal(ctx, signedInAs); status != http.StatusFound || location != portalPage {
@@ -421,7 +421,7 @@ func TestConsoleSessionOnPortal(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, body := b.do(ctx, http.MethodGet, tt.target, nil)
+			status, body := b.Do(ctx, http.MethodGet, tt.target, nil)
 			if status != tt.want {
 				t.Errorf("GET %s: status %d, want %d: %s", tt.target, status, tt.want, body)
 			}
@@ -560,7 +560,7 @@ func issueToken(ctx context.Context, t *testing.T, s *served, user string) strin
 
 	b := newBrowser(t, s, consoleAPI)
 	b.signIn(ctx, user)
-	status, body := b.do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"suite","outlet":"devices"}`))
+	status, body := b.Do(ctx, http.MethodPost, consoleAPI+"/user/tokens", []byte(`{"name":"suite","outlet":"devices"}`))
 	if status != http.StatusOK {
 		t.Fatalf("POST user/tokens: status %d: %s", status, body)
 	}

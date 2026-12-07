@@ -24,6 +24,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse"
+	"github.com/impulseframework/impulse/access/accesstest"
 	initiator "github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 )
@@ -293,9 +294,9 @@ func TestGeneratedIdentitySectorTokens(t *testing.T) {
 	ctx := t.Context()
 
 	// The grants this suite proves, pinned to the roles file (conditions-proven).
-	provesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorTokens", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorTokens", "managedHere = true")
-	provesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorSessionToken", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "List", "CrewSectorTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Read", "CrewSectorTokens", "managedHere = true")
+	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "RevokeCrewSectorSessionToken", "managedHere = true")
 
 	hour := time.Hour
 	written := writeCrewTokens(ctx, t, w.db,

@@ -43,7 +43,7 @@ func TestFoundedTenant_takesItsFoundersDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, body := admin.do(ctx, http.MethodPost, "/api/invite-staff-[[.Kebab]]", invitation); status != http.StatusOK {
+		if status, body := admin.Do(ctx, http.MethodPost, "/api/invite-staff-[[.Kebab]]", invitation); status != http.StatusOK {
 			t.Fatalf("the invitation that makes %s: status %d: %s", f.tenant, status, body)
 		}
 
@@ -91,7 +91,7 @@ type foundedDirectory struct {
 func tenantNamed(ctx context.Context, t *testing.T, b *browser, name string) map[string]any {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/[[.Segment]]?limit=200", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/[[.Segment]]?limit=200", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/[[.Segment]]: status %d: %s", status, body)
 	}
@@ -113,7 +113,7 @@ func tenantNamed(ctx context.Context, t *testing.T, b *browser, name string) map
 func tenantDirectories(ctx context.Context, t *testing.T, b *browser, id string) []foundedDirectory {
 	t.Helper()
 
-	status, body := b.do(ctx, http.MethodGet, "/api/[[.Segment]]/"+id+"/[[.Kebab]]-directories", nil)
+	status, body := b.Do(ctx, http.MethodGet, "/api/[[.Segment]]/"+id+"/[[.Kebab]]-directories", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET the directories of the tenant %s: status %d: %s", id, status, body)
 	}

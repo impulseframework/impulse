@@ -160,13 +160,12 @@ func TestTenancy_Apply_leavesTheConditionsWhereNoTestProvesThem(t *testing.T) {
 			if got := linesWith(ch.Did, tenantPeopleTest+": the test that proves", nil); len(got) != 0 {
 				t.Errorf("the change says it wrote the test: %q", got)
 			}
-			// With no test written beside it the harness says nothing to the lint: a directive
-			// that silences nothing is one the application's lint refuses.
+			// The harness stays as the command wrote it for the standing tests.
 			if exists(a, integrationHarness) && strings.Contains(read(t, a, integrationHarness), "nolint:unparam") {
-				t.Errorf("%s marks provesGrant for the lint, and no test was written that calls it", integrationHarness)
+				t.Errorf("%s carries a mark for the lint, and no test was written beside it", integrationHarness)
 			}
-			if got := linesWith(ch.Did, integrationHarness+": written again with its provesGrant marked", nil); len(got) != 0 {
-				t.Errorf("the change says it marked the harness: %q", got)
+			if got := linesWith(ch.Did, integrationHarness+": written again", nil); len(got) != 0 {
+				t.Errorf("the change says it wrote the harness again: %q", got)
 			}
 			if got := linesWith(ch.Did, roles+": the role TenantAdministrator, a domain role", []string{"that hold under no condition"}); len(got) != 1 {
 				t.Errorf("the change does not say once that the role carries the grants that hold under no condition: %q", ch.Did)
@@ -315,7 +314,7 @@ func TestTenancy_Apply_leavesTheAdministratorWhereTheTestDoesNotProveIt(t *testi
 			}
 			// The tenant's role and its test are as the command writes them with no part of
 			// the administrator's: each condition, proven under the role's name alone, and the
-			// harness marked for the lint.
+			// harness as the command wrote it for the standing tests.
 			role := roleNamed(file.Roles.Domain, "TenantAdministrator")
 			if role == nil {
 				t.Fatalf("%s has no domain role TenantAdministrator; the change skipped %q", roles, ch.Skipped)
@@ -324,11 +323,11 @@ func TestTenancy_Apply_leavesTheAdministratorWhereTheTestDoesNotProveIt(t *testi
 			if got := provenByRole(t, read(t, a, tenantPeopleTest)); len(held) == 0 || !cmp.Equal(got, map[string][]string{"TenantAdministrator": held}) {
 				t.Errorf("%s proves %q, want the tenant's role's %q alone", tenantPeopleTest, got, held)
 			}
-			if got := strings.Count(read(t, a, integrationHarness), oneRoleDirective+"func provesGrant("); got != 1 {
-				t.Errorf("%s marks provesGrant for the lint %d time(s), want once", integrationHarness, got)
+			if strings.Contains(read(t, a, integrationHarness), "nolint:unparam") {
+				t.Errorf("%s carries a mark for the lint, and the helper the test calls is the library's", integrationHarness)
 			}
-			if got := linesWith(ch.Did, integrationHarness+": written again with its provesGrant marked", nil); len(got) != 1 {
-				t.Errorf("the change does not say once that it marked the harness: %q", ch.Did)
+			if got := linesWith(ch.Did, integrationHarness+": written again", nil); len(got) != 0 {
+				t.Errorf("the change says it wrote the harness again: %q", got)
 			}
 		})
 	}
@@ -404,7 +403,7 @@ func TestTenancy_Apply_provesTheConditionsWithNoPassword(t *testing.T) {
 				t.Errorf("%s proves, by role, other than each grant the roles hold under a condition (-want +proven):\n%s", tenantPeopleTest, cmp.Diff(want, got))
 			}
 			for _, want := range []string{
-				`provesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DisableMembersTenantUser", "managedHere = true")`,
+				`accesstest.ProvesGrant(t, members.Roles(), "TenantAdministrator", "Execute", "DisableMembersTenantUser", "managedHere = true")`,
 				"s.auth.SeedCastFile(ctx, io.Discard,", "signIn(ctx, members.PersonaRegistration,", "membersAccount(ctx, t, s, name,", `"/api/assign-members-role"`, `"unlink-members-tenant-session-identity"`,
 				`"/api/members-givable-roles?limit=all&filter=method:eq:AssignMembersRole,"`,
 			} {
@@ -412,14 +411,10 @@ func TestTenancy_Apply_provesTheConditionsWithNoPassword(t *testing.T) {
 					t.Errorf("%s does not contain %q", tenantPeopleTest, want)
 				}
 			}
-			// The harness is marked for the lint where every grant the test proves is one
-			// role's, and carries no mark where the test names two.
-			wantMarks := 1
-			if len(tt.wantAccounts) > 0 {
-				wantMarks = 0
-			}
-			if got := strings.Count(read(t, a, integrationHarness), oneRoleDirective+"func provesGrant("); got != wantMarks {
-				t.Errorf("%s marks provesGrant for the lint %d time(s), want %d", integrationHarness, got, wantMarks)
+			// The harness carries no mark for the lint, whichever roles the test names: the
+			// helper the test calls is the library's.
+			if strings.Contains(read(t, a, integrationHarness), "nolint:unparam") {
+				t.Errorf("%s carries a mark for the lint, and the helper the test calls is the library's", integrationHarness)
 			}
 			for _, never := range []string{`"password"`, "adminPassword", "passwordRemoval", "tenantWays", "first-day-pass", "second-subject-of-nora", "staff", "Staff"} {
 				if strings.Contains(proof, never) {
@@ -566,8 +561,8 @@ func TestTenancy_unprovenWords(t *testing.T) {
 }
 
 // Test_readProof holds the reading of the test the command renders to what impulse check
-// reads of it: a provesGrant call names its grant by four literals, and one that does not
-// is refused, since the check would count no proof from it.
+// reads of it: an accesstest.ProvesGrant call names its grant by four literals, and one
+// that does not is refused, since the check would count no proof from it.
 func Test_readProof(t *testing.T) {
 	t.Parallel()
 
@@ -584,8 +579,8 @@ func (r row) name() string {
 }
 
 func TestIt(t *testing.T) {
-	provesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "heldElsewhere = false")
-	provesGrant(t, staff.Roles(), ` + "`TenantAdministrator`" + `, "List", "StaffTenantUsers", "a = \"b\"")
+	accesstest.ProvesGrant(t, staff.Roles(), "TenantAdministrator", "Execute", "DisableStaffTenantUser", "heldElsewhere = false")
+	accesstest.ProvesGrant(t, staff.Roles(), ` + "`TenantAdministrator`" + `, "List", "StaffTenantUsers", "a = \"b\"")
 }
 `
 	proven, declared, err := readProof([]byte(src))
