@@ -6,7 +6,8 @@ import (
 )
 
 // consoleDistLevel is a site level as the base writes its bundle variable, with a name that holds
-// the bundle's name inside a longer one and a comment that spells the old name.
+// the bundle's name inside a longer one and a comment that spells the old name, which the
+// promotion renames as it renames the field.
 const consoleDistLevel = "package config\n\n// siteEnv reads the site's variables; ConsoleDist is the bundle.\ntype siteEnv struct {\n\tConsoleDist string `env:\"APP_CONSOLE_DIST,default=web/dist/console\"`\n\tConsoleDistance int\n}\n\nfunc (c *SiteConfiguration) ConsoleDist() string {\n\treturn c.env.ConsoleDist\n}\n"
 
 func TestSiteDistBySyntax(t *testing.T) {
@@ -20,10 +21,14 @@ func TestSiteDistBySyntax(t *testing.T) {
 		wantSkipped string
 	}{
 		{
-			name:       "the base's field: renamed with its uses, the longer name and the comment left, the comment handed",
-			level:      consoleDistLevel,
-			want:       "package config\n\n// siteEnv reads the site's variables; ConsoleDist is the bundle.\ntype siteEnv struct {\n\tDist            string `env:\"APP_DIST,required\"`\n\tConsoleDistance int\n}\n\nfunc (c *SiteConfiguration) Dist() string {\n\treturn c.env.Dist\n}\n",
-			wantHanded: 1,
+			name:  "the base's field: renamed with its uses and in the comment, the longer name left, nothing handed",
+			level: consoleDistLevel,
+			want:  "package config\n\n// siteEnv reads the site's variables; Dist is the bundle.\ntype siteEnv struct {\n\tDist            string `env:\"APP_DIST,required\"`\n\tConsoleDistance int\n}\n\nfunc (c *SiteConfiguration) Dist() string {\n\treturn c.env.Dist\n}\n",
+		},
+		{
+			name:  "a comment that holds the name inside a longer word is left",
+			level: strings.Replace(consoleDistLevel, "\tConsoleDistance int\n", "\t// ConsoleDistance and consoleDistance are no bundle.\n\tConsoleDistance int\n", 1),
+			want:  "package config\n\n// siteEnv reads the site's variables; Dist is the bundle.\ntype siteEnv struct {\n\tDist string `env:\"APP_DIST,required\"`\n\t// ConsoleDistance and consoleDistance are no bundle.\n\tConsoleDistance int\n}\n\nfunc (c *SiteConfiguration) Dist() string {\n\treturn c.env.Dist\n}\n",
 		},
 		{
 			name:        "a field whose default the author changed: nothing renamed, and listed",
@@ -49,6 +54,30 @@ func TestSiteDistBySyntax(t *testing.T) {
 				t.Errorf("Skipped = %q, want %q", ch.Skipped, tt.wantSkipped)
 			}
 		})
+	}
+}
+
+// TestSitePromotionHandsNothingForTheComments holds the first site's promotion of an
+// application as the skeleton writes it to renaming the bundle's old name in the comments too:
+// nothing is handed, no Go file of the configuration still says ConsoleDist, and what is left
+// is the base commit's two lines (the integration suite, the deployment outside the
+// repository).
+func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
+	t.Parallel()
+
+	a := newBase(t, "staff")
+	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if len(ch.Handed) != 0 || len(ch.Left) != 0 {
+		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
+	}
+	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "test/integration serves the console site only") || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
+		t.Errorf("Skipped = %q, want the base commit's two lines", ch.Skipped)
+	}
+	if got := read(t, a, "pkg/config/site.go"); strings.Contains(got, "ConsoleDist") || strings.Contains(got, "consoleDist") || !strings.Contains(got, "// Dist returns the directory") {
+		t.Errorf("pkg/config/site.go still names the old accessor, or its comment was not renamed:\n%s", got)
 	}
 }
 

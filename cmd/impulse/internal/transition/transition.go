@@ -55,10 +55,9 @@ type Change struct {
 	Committed bool
 }
 
-// Handed is one edit of the application's own files the command leaves to the agent: a
-// comment it copied word for word, an edit whose place it did not find, an edit it saw would
-// be wrong, or one it cannot tell from the text is meant. It names the file, the place and
-// the text, and does not edit.
+// Handed is one edit of the application's own files the command leaves to the agent: an
+// edit whose place it did not find, an edit it saw would be wrong, or one it cannot tell from
+// the text is meant. It names the file, the place and the text, and does not edit.
 type Handed struct {
 	// File is the file, from the application root; where the edit is in several files,
 	// the directory or the first of them, the others named in What.

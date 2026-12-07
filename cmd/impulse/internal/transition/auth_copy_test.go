@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,13 +56,13 @@ func TestAuthCopyConstruction(t *testing.T) {
 
 // TestAuthCopyMethodKeepsValues holds a settings method's copy to its names: a value that
 // happens to be the first auth's name, and a field of the environment named for it, are
-// copied as they are.
+// copied as they are; the doc comment names the new auth.
 func TestAuthCopyMethodKeepsValues(t *testing.T) {
 	t.Parallel()
 
 	const method = "// staffSettings builds the staff auth's settings.\nfunc (env *dataConfig) staffSettings(cookieKey string) *staff.Settings {\n\treturn &staff.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
 	got := (&authCopy{from: "staff", pkg: "staff", to: "members", makes: true}).method(method)
-	want := "// staffSettings builds the staff auth's settings.\nfunc (env *dataConfig) membersSettings(cookieKey string) *members.Settings {\n\treturn &members.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
+	want := "// membersSettings builds the members auth's settings.\nfunc (env *dataConfig) membersSettings(cookieKey string) *members.Settings {\n\treturn &members.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
 	if got != want {
 		t.Errorf("method() = %q, want %q", got, want)
 	}
@@ -85,16 +86,34 @@ func TestMethodSettingsKeepsAValueWithAComma(t *testing.T) {
 	}
 }
 
-// TestAuthApplyHandsTheCopiedComment holds a copied settings method to the edit handed to
-// the agent: its comment, the first auth's word for word, to reword.
-func TestAuthApplyHandsTheCopiedComment(t *testing.T) {
+// TestAuthApplyRenamesTheCopiedComment holds a settings method copied over an application
+// as the skeleton writes it to the base commit's comment: the comment names the new auth,
+// and nothing is handed for it; that the copy's values were copied as they are is said under
+// "To read". What is left is the base commit's two lines (the first administrator's roles,
+// Close), so the change's obligations are no more than they were.
+func TestAuthApplyRenamesTheCopiedComment(t *testing.T) {
 	t.Parallel()
 
-	ch := added(t, withDeskOutlet(t, directoryRoles(t)), &Auth{Name: "partners", Outlet: app.DefaultOutletName})
-	for _, h := range ch.Handed {
-		if h.File == baseDataLevel && strings.HasPrefix(h.What, "the comment over `partnersSettings` is the one over `staffSettings`, copied word for word") {
-			return
-		}
+	a := newBase(t, "staff")
+	if _, och := applied(t, a, Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Auth: "staff", Fresh: true}); och.Obligations() != 0 {
+		t.Fatalf("the outlet the auth is added to left %d obligation(s): %+v", och.Obligations(), och)
 	}
-	t.Errorf("Handed = %+v, want the copied comment's rewording on %s", ch.Handed, baseDataLevel)
+	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+	if len(ch.Handed) != 0 || len(ch.Left) != 0 {
+		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
+	}
+	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "pkg/auth/partners/foothold.go: the first administrator the migrate command invites") || ch.Skipped[1] != "pkg/config/data.go: Close releases the staff auth only; release the partners auth too" {
+		t.Errorf("Skipped = %q, want the base commit's two lines", ch.Skipped)
+	}
+	wantToRead := "pkg/config/data.go: partnersSettings is a copy of staffSettings; a value in it that names the staff auth, or reads a setting of its own from the environment, was copied as it is"
+	if !slices.Contains(ch.ToRead, wantToRead) {
+		t.Errorf("ToRead lacks %q:\n%q", wantToRead, ch.ToRead)
+	}
+	data := read(t, a, baseDataLevel)
+	if want := "// partnersSettings builds the partners auth's settings: the generated collection its default\n"; !strings.Contains(data, want) {
+		t.Errorf("%s lacks %q:\n%s", baseDataLevel, want, data)
+	}
+	if strings.Count(data, "// staffSettings builds the staff auth's settings") != 1 {
+		t.Errorf("%s does not hold the staff auth's comment once, over its own method:\n%s", baseDataLevel, data)
+	}
 }

@@ -186,9 +186,11 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	if diff := cmp.Diff([]string(nil), ch.Skipped); diff != "" {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
 	}
-	// The one edit left to the agent is the accessor's comment, copied word for word.
-	if diff := cmp.Diff([]Handed{{File: "pkg/config/site.go", What: "the comment over `PortalDist()` is the one over `ConsoleDist()`, copied word for word: reword it for the portal's bundle."}}, ch.Handed); diff != "" {
+	if diff := cmp.Diff([]Handed(nil), ch.Handed); diff != "" {
 		t.Errorf("Handed mismatch (-want +got):\n%s", diff)
+	}
+	if n := ch.Obligations(); n != 0 {
+		t.Errorf("Obligations() = %d, want none on an application as the skeleton writes it", n)
 	}
 	// The change names the line of app/app.go that builds the console's served browser app
 	// by its number in the file as the command leaves it, which is where the author opens
@@ -232,7 +234,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		"\t\tportalApp:     resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
 	)
 	wantHolds(t, a, "pkg/config/site.go",
-		"// ConsoleDist returns the directory the console's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",
+		"// PortalDist returns the directory the portal's built Angular bundle is served from.\nfunc (c *SiteConfiguration) PortalDist() string {\n\treturn c.env.PortalDist\n}\n",
 		"\t// PortalDist is the directory holding the portal's built Angular bundle.\n\tPortalDist string `env:\"APP_PORTAL_DIST,default=web/dist/portal\"`\n}\n",
 	)
 	wantHolds(t, a, ".envrc.template", "# export APP_CONSOLE_DIST=web/dist/console\n# export APP_PORTAL_DIST=web/dist/portal\n")
@@ -336,14 +338,14 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 		}
 	}
 
-	if len(ch.Handed) != 3 {
-		t.Fatalf("Handed = %+v, want the copied comment and the two edits of the console's move", ch.Handed)
+	if len(ch.Handed) != 2 {
+		t.Fatalf("Handed = %+v, want the two edits of the console's move", ch.Handed)
 	}
 	wantProject := Handed{File: "web/console", What: "the console project serves under `/console/` now, with its API at `/console/api`. In `proxy.conf.js` the proxied prefix `'/api'` (and `'/api/'`) becomes `'/console/api'`; in `src/environments/environment.ts` and `environment.prod.ts`, `apiUrl: '/api'` becomes `apiUrl: '/console/api'` and `baseUrl: '/'` (or `''`) becomes `baseUrl: '/console/'`. Any other file of the project that spells the old API prefix or the root base path as the console's own takes the new one."}
 	if diff := cmp.Diff(wantProject, ch.Handed[0]); diff != "" {
 		t.Errorf("the project's handed edit mismatch (-want +got):\n%s", diff)
 	}
-	rename := ch.Handed[2]
+	rename := ch.Handed[1]
 	const wantWhat = "the console's API moved from `/api` to `/console/api`. Every place that names the old path as the console's API names the new one: a Go string or comment, a README, a process file, the environment template. These lines name it; change each that means the console's API and leave one that means another service's. A path written after a host or a format verb (`localhost:8080/api/...`, `\"%s/api/...\"`), a callback through the dev proxy among them, is not in the list: search for `/api` as well."
 	if rename.File != "." || rename.What != wantWhat {
 		t.Errorf("the rename's handed edit = %+v, want file . and %q", rename, wantWhat)

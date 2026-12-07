@@ -309,13 +309,10 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 			edit.skipped = append(edit.skipped, fmt.Sprintf("%s: %s() reads no field named %s, so %sDist() was not written as its copy; return the %sDist field, the directory the %s's built bundle is served from", rel, consoleDistAccessor, consoleDistAccessor, pascal, pascal, o.Name))
 		default:
 			out, err := app.CopyMethod(rel, edit.src, siteConfigType, consoleDistAccessor, func(text string) string {
-				return copiedDistAccessor(text, pascal+"Dist")
+				return copiedDistAccessor(text, pascal+"Dist", o.Name)
 			})
 			if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s declares no %s() to copy, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, consoleDistAccessor, pascal, variable, configurerType)); err != nil {
 				return err
-			}
-			if err == nil {
-				ch.handf(rel, "", "the comment over `%sDist()` is the one over `%s()`, copied word for word: reword it for the %s's bundle.", pascal, consoleDistAccessor, o.Name)
 			}
 		}
 	}
@@ -421,9 +418,10 @@ func readsField(text, field string) bool {
 }
 
 // copiedDistAccessor is the console's bundle accessor copied for an outlet, on a parse of
-// its text: the method's name, and every selector of the console's field, the outlet's; its
-// doc comment word for word.
-func copiedDistAccessor(text, name string) string {
+// its text: the method's name, and every selector of the console's field, the outlet's; in
+// its doc comment, and nowhere else, ConsoleDist is the outlet's accessor and "the
+// console's" the outlet's, as the base commit renamed them.
+func copiedDistAccessor(text, name, outlet string) string {
 	s := parseSnippet(methodHeader, text, "")
 	if s == nil || len(s.file.Decls) != 1 {
 		return text
@@ -433,6 +431,11 @@ func copiedDistAccessor(text, name string) string {
 		return text
 	}
 	s.replace(fd.Name, name)
+	if fd.Doc != nil {
+		// The doc comment is renamed as the base commit renamed it, in the comment alone.
+		doc := s.text[s.off(fd.Doc.Pos()):s.off(fd.Doc.End())]
+		s.replace(fd.Doc, strings.NewReplacer(consoleDistAccessor, name, "the console's", "the "+outlet+"'s").Replace(doc))
+	}
 	ast.Inspect(fd.Body, func(n ast.Node) bool {
 		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == consoleDistAccessor {
 			s.replace(sel.Sel, name)

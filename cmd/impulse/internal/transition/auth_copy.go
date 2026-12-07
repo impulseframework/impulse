@@ -4,9 +4,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
 // The names a copy of an auth's wiring reads: its Settings type and the keys of the pages
@@ -230,12 +233,31 @@ func (c *authCopy) method(text string) string {
 		return text
 	}
 	s.replace(fd.Name, c.to+settingsName)
+	if fd.Doc != nil {
+		s.replace(fd.Doc, c.comment(s.text[s.off(fd.Doc.Pos()):s.off(fd.Doc.End())]))
+	}
 	if params := fd.Type.Params; !c.makes && params != nil {
 		cutRuns(s, params.List, func(i int) bool { return isTenantMaker(params.List[i].Type) }, params.Opening, params.Closing)
 	}
 	c.edit(s, "", true)
 
 	return s.result()
+}
+
+// makerCommentRE is the paragraph of a settings method's comment on the maker of a tenant,
+// with every comment line after it, as the skeletons write it.
+var makerCommentRE = regexp.MustCompile(`(?m)^//\n// tenants is what makes a tenant[^\n]*\n(?://[^\n]*\n)*`)
+
+// comment is the copied settings method's doc comment, renamed as the base commit renamed
+// it: the first auth's name is the new auth's, and, where no tenant is made through the new
+// auth, its paragraph on the maker of a tenant is cut with the comment lines after it.
+func (c *authCopy) comment(doc string) string {
+	doc = names.Rename(doc, c.from, c.to)
+	if c.makes {
+		return doc
+	}
+
+	return strings.TrimSuffix(makerCommentRE.ReplaceAllString(doc+"\n", ""), "\n")
 }
 
 // edit makes the edits a copy of the first auth's wiring takes, everywhere in the snippet:

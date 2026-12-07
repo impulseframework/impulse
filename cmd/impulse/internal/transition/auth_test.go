@@ -547,7 +547,7 @@ func TestAuthApply(t *testing.T) {
 	wantSettingsConfig = strings.Replace(wantSettingsConfig,
 		"\treturn &DataConfiguration{\n\t\tspannerClient: spannerClient,\n\t\tstaff:         staffAuth,\n\t}, nil\n",
 		"\tpartnersAuth, err := partners.New(ctx, spannerClient, env.partnersSettings(cookieKey))\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"partners.New()\")\n\t}\n\n\treturn &DataConfiguration{\n\t\tspannerClient: spannerClient,\n\t\tstaff:         staffAuth,\n\t\tpartners:      partnersAuth,\n\t}, nil\n", 1)
-	wantSettingsConfig += "\n// staffSettings builds the staff auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{CookieKey: cookieKey, SessionTimeout: env.SessionTimeout}\n}\n"
+	wantSettingsConfig += "\n// partnersSettings builds the partners auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{CookieKey: cookieKey, SessionTimeout: env.SessionTimeout}\n}\n"
 
 	// A settings call whose receiver the level never builds with env := &T{}: the struct
 	// the function is declared on is unknown, so the copy is the agent's.
@@ -672,7 +672,7 @@ func TestAuthApply(t *testing.T) {
 					"\tpartnersAuth, err := partners.New(ctx, spannerClient, env.partnersSettings(cookieKey))\n",
 					"\tPartnersDirectoryTenantID            string `env:\"APP_PARTNERS_DIRECTORY_TENANT_ID\"`\n",
 					"\tPartnersDirectoryClientSecret        string `env:\"APP_PARTNERS_DIRECTORY_CLIENT_SECRET\"        secret:\"true\"`\n",
-					"// staffSettings builds the staff auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{\n\t\tCookieKey:      cookieKey,\n\t\tSessionTimeout: env.SessionTimeout,\n\t\tLoginURL:       \"/login\",\n\t\tDirectory: partners.DirectorySettings{\n\t\t\tTenantID:            env.PartnersDirectoryTenantID,\n\t\t\tAdministeredTenants: env.PartnersDirectoryAdministeredTenants,\n\t\t\tClientID:            env.PartnersDirectoryClientID,\n\t\t\tClientSecret:        env.PartnersDirectoryClientSecret,\n\t\t\tRedirectURL:         env.PartnersDirectoryRedirectURL,\n\t\t},\n\t}\n}\n",
+					"// partnersSettings builds the partners auth's settings: the cookie key and the session\n// timeout. A directory registration's settings join the literal here.\nfunc (env *dataConfig) partnersSettings(cookieKey string) *partners.Settings {\n\treturn &partners.Settings{\n\t\tCookieKey:      cookieKey,\n\t\tSessionTimeout: env.SessionTimeout,\n\t\tLoginURL:       \"/login\",\n\t\tDirectory: partners.DirectorySettings{\n\t\t\tTenantID:            env.PartnersDirectoryTenantID,\n\t\t\tAdministeredTenants: env.PartnersDirectoryAdministeredTenants,\n\t\t\tClientID:            env.PartnersDirectoryClientID,\n\t\t\tClientSecret:        env.PartnersDirectoryClientSecret,\n\t\t\tRedirectURL:         env.PartnersDirectoryRedirectURL,\n\t\t},\n\t}\n}\n",
 				} {
 					if !strings.Contains(got, want) {
 						t.Errorf("data.go lacks %q:\n%s", want, got)
@@ -1676,7 +1676,7 @@ func Test_servesTenantRecord(t *testing.T) {
 // outlets skeleton's data level writes them for its members auth. The Settings of an auth
 // with no directory method have neither field, so a copy that kept them would not compile.
 // Everything else of the copy stands, the page a mailed link opens among it, and the doc
-// comment is the members auth's word for word.
+// comment names the partners auth where it named the members auth.
 func TestAuthCopyWithoutRegistrations(t *testing.T) {
 	t.Parallel()
 
@@ -1705,7 +1705,7 @@ func TestAuthCopyWithoutRegistrations(t *testing.T) {
 		t.Fatal("membersSettings has no declaration")
 	}
 	doc := method[:at]
-	want := doc + strings.Replace(strings.ReplaceAll(strings.Replace(method[len(doc):], page+registration, "", 1), "members.", "partners."), "membersSettings", "partnersSettings", 1)
+	want := names.Rename(doc, "members", "partners") + strings.Replace(strings.ReplaceAll(strings.Replace(method[len(doc):], page+registration, "", 1), "members.", "partners."), "membersSettings", "partnersSettings", 1)
 	if got != want {
 		t.Errorf("method() took out more or less than the page and the registration (-want +got):\n%s", cmp.Diff(want, got))
 	}
@@ -1791,8 +1791,8 @@ func TestAuthApply_settingsBesideADirectoryAuth(t *testing.T) {
 // TestAuthCopyWithoutMaker pins what a copy of the wiring of the auth a tenant is made
 // through leaves behind for an auth that makes none: the settings method's parameter, the
 // element of its Settings literal, and the construction's argument, as the tenanted
-// skeleton's data level writes them; the method's doc comment is copied word for word, its
-// paragraph on the maker among it, for the agent to reword. The Settings of an auth a
+// skeleton's data level writes them, and the paragraph of the method's doc comment that
+// names it, with the comment lines after it; the comment names the partners auth. The Settings of an auth a
 // tenant is not made through have no TenantMaker field, so a copy that kept any of them
 // would not compile. Everything else of the copy stands.
 func TestAuthCopyWithoutMaker(t *testing.T) {
@@ -1828,8 +1828,17 @@ func TestAuthCopyWithoutMaker(t *testing.T) {
 			t.Errorf("method() left %q behind:\n%s", left, got)
 		}
 	}
-	if doc := method[:from]; !strings.HasPrefix(got, doc) {
-		t.Errorf("method() did not keep the doc comment word for word:\n%s", got)
+	for _, left := range []string{"tenants is what makes a tenant", "staffSettings", "staff auth"} {
+		if strings.Contains(got[:at], left) {
+			t.Errorf("method()'s doc comment left %q behind:\n%s", left, got[:at])
+		}
+	}
+	paragraph := strings.Index(method, "//\n// tenants is what makes a tenant")
+	if paragraph < 0 {
+		t.Fatal("the tenanted skeleton's staffSettings comment no longer holds the maker's paragraph")
+	}
+	if want := names.Rename(method[:paragraph], "staff", "partners"); !strings.HasPrefix(got, want) {
+		t.Errorf("method()'s doc comment is not the staff auth's renamed up to the maker's paragraph, %q:\n%s", want, got)
 	}
 	if want := "func (env *dataConfig) partnersSettings(collection access.PermissionCollection, signals partners.Signals, cookieKey string, sender mail.Sender) *partners.Settings {\n"; !strings.Contains(got, want) {
 		t.Errorf("method() lacks %q:\n%s", want, got)

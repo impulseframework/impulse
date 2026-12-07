@@ -424,14 +424,15 @@ func consoleDistTags(rel string, src []byte) []*ast.BasicLit {
 	return tags
 }
 
-// renamedDist is the file with the console's bundle field tagged per site and every
-// identifier of the console's bundle name renamed the site's, and whether a comment still
-// spells the old name. A file that does not parse comes back as it is.
-func renamedDist(rel string, src []byte) (out []byte, commented bool) {
+// renamedDist is the file with the console's bundle field tagged per site, every identifier
+// of the console's bundle name renamed the site's, and, in its comments, each whole word
+// ConsoleDist Dist and consoleDist dist, as the base commit renamed them (a longer word that
+// holds the name is left). A file that does not parse comes back as it is.
+func renamedDist(rel string, src []byte) []byte {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
-		return src, false
+		return src
 	}
 	type span struct {
 		start, end int
@@ -458,13 +459,14 @@ func renamedDist(rel string, src []byte) (out []byte, commented bool) {
 	})
 	for _, group := range file.Comments {
 		for _, c := range group.List {
-			if commentNames(c.Text, "ConsoleDist") || commentNames(c.Text, "consoleDist") {
-				commented = true
+			renamed := renameWord(renameWord(c.Text, "ConsoleDist", "Dist"), "consoleDist", "dist")
+			if renamed != c.Text {
+				spans = append(spans, span{off(c.Pos()), off(c.End()), renamed})
 			}
 		}
 	}
 	if len(spans) == 0 {
-		return src, commented
+		return src
 	}
 	slices.SortFunc(spans, func(x, y span) int { return x.start - y.start })
 	var b bytes.Buffer
@@ -477,27 +479,35 @@ func renamedDist(rel string, src []byte) (out []byte, commented bool) {
 	b.Write(src[at:])
 	formatted, err := formatRewritten(rel, b.String())
 	if err != nil {
-		return src, commented
+		return src
 	}
 
-	return formatted, commented
+	return formatted
 }
 
-// commentNames reports whether a comment holds the name as a word of its own: no letter,
-// digit or "_" on either side of it.
-func commentNames(text, name string) bool {
-	for from := 0; ; {
+// renameWord writes a name in place of another wherever a comment holds the other as a word
+// of its own: no letter, digit or "_" on either side of it.
+func renameWord(text, name, to string) string {
+	var b strings.Builder
+	from := 0
+	for {
 		at := strings.Index(text[from:], name)
 		if at < 0 {
-			return false
+			break
 		}
 		at += from
 		end := at + len(name)
+		b.WriteString(text[from:at])
 		if (at == 0 || !wordChar(text[at-1])) && (end == len(text) || !wordChar(text[end])) {
-			return true
+			b.WriteString(to)
+		} else {
+			b.WriteString(name)
 		}
-		from = at + 1
+		from = end
 	}
+	b.WriteString(text[from:])
+
+	return b.String()
 }
 
 // wordChar reports whether the byte is a letter, a digit or "_".
@@ -677,8 +687,8 @@ var siteDistNames = map[string]string{"ConsoleDist": "Dist", "consoleDist": "dis
 
 // siteDist makes the site level's bundle variable the per-site APP_DIST across the Go files:
 // the field whose env tag reads APP_CONSOLE_DIST with the base's default takes the per-site
-// tag, and every identifier that is the console's name for the bundle takes the site's. A
-// comment that spells the old name is handed to the agent.
+// tag, and every identifier that is the console's name for the bundle takes the site's, and
+// so does that name where a comment spells it as a word of its own.
 func (Site) siteDist(a *app.App, ch *Change) {
 	tagged := 0
 	if _, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
@@ -691,12 +701,7 @@ func (Site) siteDist(a *app.App, ch *Change) {
 		return
 	}
 	changed, err := eachGoFile(a, func(rel string, data []byte) ([]byte, error) {
-		out, commented := renamedDist(rel, data)
-		if commented {
-			ch.handf(rel, "", "a comment still says `ConsoleDist` (or `consoleDist`): the field and its accessor are `Dist` (`dist`) now, read from APP_DIST; reword the comment.")
-		}
-
-		return out, nil
+		return renamedDist(rel, data), nil
 	})
 	if err != nil {
 		ch.skipf("the site level's bundle variable could not be rewritten (%v); make SiteConfiguration read the bundle from APP_DIST, required per site process, in place of APP_CONSOLE_DIST", err)

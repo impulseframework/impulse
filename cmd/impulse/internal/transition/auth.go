@@ -857,8 +857,9 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 // had the call renamed in the copy, and the function is copied for the new auth after the
 // source auth's (authCopy.method): under the new auth's name, without the source auth's
 // directory registrations, and, unless a tenant is made through the new auth too, without
-// the maker of an invited tenant; its doc comment is the source's word for word, and the
-// agent is handed its rewording. A construction carrying the Settings literal inline (an
+// the maker of an invited tenant; its doc comment names the new auth, as the base commit
+// renamed it, without its paragraph on the maker where the maker went (authCopy.comment),
+// and its values are named under To read. A construction carrying the Settings literal inline (an
 // application composed before the function) keeps the literal in the copy. The directory
 // methods' settings then go where the literal is. It returns the construction, the words
 // the did line names the settings by, and the file.
@@ -882,7 +883,7 @@ func (au Auth) copySettings(rel string, edited []byte, src *authSource, statemen
 	if err != nil {
 		return "", "", nil, err
 	}
-	ch.handf(rel, "", "the comment over `%s` is the one over `%s`, copied word for word: reword it for the %s auth (it names the %s auth, and where it says what makes a tenant, that holds for the %s auth alone). Read the method's values too: one that names the %s auth, or reads a setting of its own from the environment, was copied as it is.", method, srcMethod, au.Name, src.Name, src.Name, src.Name)
+	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%s: %s is a copy of %s; a value in it that names the %s auth, or reads a setting of its own from the environment, was copied as it is", rel, method, srcMethod, src.Name))
 	fields, edited, err := au.directoryFields(rel, edited, structName, spec, page, ch)
 	if err != nil {
 		return "", "", nil, err
