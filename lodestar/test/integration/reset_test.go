@@ -17,7 +17,6 @@ import (
 	"cloud.google.com/go/spanner"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
-	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/lodestar/app"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
@@ -43,7 +42,7 @@ func TestResetDevelopmentData(t *testing.T) {
 		SessionTimeout: time.Minute,
 		Collection:     router.Collection(),
 		Directory:      auth.Directory{Connection: "example", HostedDomain: "example.com", GroupPrefix: "crew-"},
-		ChangeSignal:   identity.PolicySignal(live.NewFake()),
+		Signals:        live.NewFake(),
 		// Required by the auth, though this suite signs nobody in, mails nothing,
 		// approves no program and makes no sector.
 		TenantDeclarations: app.NewSectorDeclarationReader(),

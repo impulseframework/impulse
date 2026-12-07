@@ -1272,7 +1272,6 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 	// One in-memory live service for the stack: both engines announce and watch the
 	// policy kind through it, and the App subscribes and publishes through it.
 	fake := live.NewFake()
-	policySignal := identity.PolicySignal(fake)
 	// The tenant roster as production's data level starts it, over the seeded sectors
 	// and what each declares about who may enter it; the App's chart is filtered by its
 	// copy of the declarations, and a sector or a declaration written through the API
@@ -1318,7 +1317,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 		},
 		SignUpRedirectURL:  "http://" + server.Listener.Addr().String() + consoleAPI + "/user/" + crew.SignUpRegistration + "/callback",
 		Persona:            personaSettings(opts.persona, "http://"+server.Listener.Addr().String()+consoleAPI+"/user/"+crew.PersonaRegistration+"/callback"),
-		ChangeSignal:       policySignal,
+		Signals:            fake,
 		TenantDeclarations: app.NewSectorDeclarationReader(),
 		TenantDirectories:  app.NewSectorDirectoryReader(),
 		TenantMaker:        app.NewSectorMaker(roster, fake),
@@ -1349,7 +1348,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 			Administered: true,
 			GroupPrefix:  "members-",
 		},
-		ChangeSignal:       policySignal,
+		Signals:            fake,
 		TenantDeclarations: app.NewSectorDeclarationReader(),
 		Mail:               auth.Mail{Sender: sent, LoginURL: origin + portalLogin},
 	})

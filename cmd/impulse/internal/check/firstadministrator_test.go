@@ -381,6 +381,17 @@ func TestFirstAdministrator(t *testing.T) {
 			wantDetails: []string{foothold + ":9" + noHook},
 		},
 		{
+			// The generated opening sets the hook for an auth its New opens through it:
+			// nothing of the package sets it, and the auth invites all the same.
+			name: "an auth opened through its generated opening invites with the hook the opening sets",
+			edit: func(_ *testing.T, files map[string]string) {
+				files[authFile] = openedAuth
+				files[foothold] = invitingFoothold
+			},
+			wantStatus:  Pass,
+			wantSummary: "the first administrator is invited: staff",
+		},
+		{
 			name: "an auth that brings in nobody is not held to the acceptance hook",
 			edit: func(_ *testing.T, files map[string]string) {
 				files[authFile] = strings.Replace(files[authFile], acceptanceHook, "", 1)

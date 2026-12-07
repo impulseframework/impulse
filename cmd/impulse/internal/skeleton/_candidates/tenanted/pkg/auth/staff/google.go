@@ -30,7 +30,7 @@ type GoogleSettings struct {
 	RedirectURL string
 }
 
-// registerGoogle hands the google registration's settings to the session
+// RegisterGoogle hands the google registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
 // the registration has a client and registers nothing where it has none (google.SignIn,
 // on an empty ClientID), and the Auth answers nil handlers under a name nothing is
@@ -52,17 +52,17 @@ type GoogleSettings struct {
 // account's identity then carries its Workspace's domain as its connection, which is
 // what a tenant's declaration names a Google directory by, and an account outside a
 // Workspace carries the provider itself (google.AnyAccountConnection).
-func registerGoogle(authSession *Session, accessClient *access.Client, settings *Settings) {
-	workspaces := googleSlot(settings)
+func (s *Settings) RegisterGoogle(authSession *Session, accessClient *access.Client) {
+	workspaces := googleSlot(s)
 	_ = accessClient
 
 	google.SignIn(authSession, GoogleRegistration, nil, &google.Config{
-		ClientID:     settings.Google.ClientID,
-		ClientSecret: settings.Google.ClientSecret,
-		RedirectURL:  settings.Google.RedirectURL,
+		ClientID:     s.Google.ClientID,
+		ClientSecret: s.Google.ClientSecret,
+		RedirectURL:  s.Google.RedirectURL,
 		Workspaces:   workspaces,
 		RoleSync:     google.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
+		LoginURL:     s.LoginURL,
 	})
 }
 

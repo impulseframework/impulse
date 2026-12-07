@@ -111,6 +111,11 @@ type methodView struct {
 	// (TenantPolicy.Directories), where a tenant's directory that names a default role
 	// is a second way a stranger gets an account through the method.
 	TenantDirectories bool
+	// Opened reports an auth opened by its generated opening (<name>identity.Open, where
+	// the application generates the management of its auths' people): the method
+	// registers through a Register method on the auth's Settings, which the opening calls,
+	// in place of a function New calls.
+	Opened bool
 	// module is the application's module path.
 	module string
 }
@@ -247,6 +252,7 @@ func newMethodView(spec *Spec, m *Method) *methodView {
 	mv.Field = lowerFirst(m.Pascal())
 	mv.SignUpChoice = signUpChoice(spec)
 	mv.TenantDirectories = spec.TenantPolicy != nil && spec.TenantPolicy.Directories
+	mv.Opened = spec.IdentityDir != ""
 	for i := range mv.Fields {
 		mv.Variables = append(mv.Variables, m.Variable(spec.Name, &mv.Fields[i]))
 	}
@@ -260,6 +266,9 @@ func newMethodView(spec *Spec, m *Method) *methodView {
 	}, m.Name))
 	mv.SimulatedUsername, mv.SimulatedRoles = "APP_"+simulated+"_USERNAME", "APP_"+simulated+"_ROLES"
 	settings := "settings." + m.Pascal()
+	if mv.Opened {
+		settings = "s." + m.Pascal()
+	}
 	switch m.Kind {
 	case app.MethodPassword:
 		mv.Imports = []string{"github.com/impulseframework/impulse/session"}

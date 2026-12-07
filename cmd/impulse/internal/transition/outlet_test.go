@@ -766,9 +766,10 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 				ownFiles["README.md"] = "The console on `/console/api`.\n\nRoutes under `/console/api/tenants/{tenantID}/`; the portal on `/portal/api`; the Go API package google.golang.org/api is not it.\n"
 				ownFiles["Procfile"] = "# console: ng serve with /console/api proxied.\n"
 			} else {
-				// A machine outlet's tokens are the console's auth's: its file registers the
-				// outlet, and the data level names the device page.
-				ownFiles["pkg/auth/staff/staff.go"] = "\thandlers.machines = session.RegisterMachineOutlet(authSession, MachinesOutlet)\n"
+				// A machine outlet's tokens are the console's auth's: its generated opening
+				// registers the outlet, so its file is left as it is, and the data level names
+				// the device page.
+				ownFiles["pkg/auth/staff/staff.go"] = "\topened, err := staffidentity.Open(ctx, db, &staffidentity.Opening{\n"
 				ownFiles["pkg/config/data.go"] = "&staff.Settings{CookieKey: cookieKey, DevicePage: \"/device\"}"
 			}
 			for rel, want := range ownFiles {

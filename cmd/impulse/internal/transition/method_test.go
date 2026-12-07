@@ -101,8 +101,8 @@ func TestMethodApply(t *testing.T) {
 			name:   "a Google method under the application authority",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}},
 			wantDid: []string{
-				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, and registerWorkspace, which registers it on the Auth",
-				"pkg/auth/staff/staff.go: New registers the workspace method (registerWorkspace), and Settings carries its WorkspaceSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in with an account of the organization's Google Workspace",
+				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, and Settings.RegisterWorkspace, which registers it on the Auth",
+				"pkg/auth/staff/staff.go: the generated opening (staffidentity.Open) registers the workspace method through Settings.RegisterWorkspace, which the method's file declares, and Settings carries its WorkspaceSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in with an account of the organization's Google Workspace",
 				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it, where the registration has a client ID`,
 				"Procfile: 2 go run command(s) build with -tags skipAuth, so the staff auth's directory is simulated in development",
 				"ran go generate ./..., so the router mounts the method's routes and the login page offers it",
@@ -116,13 +116,14 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/workspace.go")
-				for _, want := range []string{"package staff", `const WorkspaceRegistration = "workspace"`, "type WorkspaceSettings struct", "func registerWorkspace(authSession *Session, accessClient *access.Client, settings *Settings) {\n", "\tgoogle.SignIn(authSession, WorkspaceRegistration, nil, &google.Config{\n", "google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain)", "the method is invite only until an administrator opens it to sign-up", "google.DisableRoleSync()"} {
+				for _, want := range []string{"package staff", `const WorkspaceRegistration = "workspace"`, "type WorkspaceSettings struct", "func (s *Settings) RegisterWorkspace(authSession *Session, accessClient *access.Client) {\n", "\tgoogle.SignIn(authSession, WorkspaceRegistration, nil, &google.Config{\n", "google.Workspace(WorkspaceRegistration, settings.Workspace.HostedDomain)", "the method is invite only until an administrator opens it to sign-up", "google.DisableRoleSync()"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("workspace.go lacks %q:\n%s", want, file)
 					}
 				}
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				for _, want := range []string{"type Handlers struct {\n\t*Session\n}\n", "\thandlers := &Handlers{Session: authSession}\n\tregisterPassword(authSession)\n", "\tauthSession.SetSignUpSeated(identityClient.SignedUp())\n\tregisterWorkspace(authSession, accessClient, settings)\n\n\treturn &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil", "\tWorkspace WorkspaceSettings\n", "\tLoginURL string\n"} {
+				leavesNew(t, main)
+				for _, want := range []string{"type Handlers = staffidentity.Handlers\n", "\tWorkspace WorkspaceSettings\n", "\tLoginURL string\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -136,7 +137,7 @@ func TestMethodApply(t *testing.T) {
 			name:   "a Google method whose roles the application assigns starts invite only, and the brief names the grants",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityApplication}},
 			wantDid: []string{
-				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, and registerWorkspace, which registers it on the Auth",
+				"pkg/auth/staff/workspace.go: the workspace method (google, one Workspace, role membership the application's): its registration constant, its settings, and Settings.RegisterWorkspace, which registers it on the Auth",
 				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("workspace") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/workspace/login and the callback and the methods route offers it, where the registration has a client ID`,
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -160,7 +161,7 @@ func TestMethodApply(t *testing.T) {
 			name:   "a Google method admitting any Google account is as wide as the slot says and no wider in code: it starts invite only too",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodGoogle, Name: "sign-up", Slot: authpkg.SlotAny, Authority: AuthorityApplication}},
 			wantDid: []string{
-				"pkg/auth/staff/sign-up.go: the sign-up method (google, any Google account, role membership the application's): its registration constant, its settings, and registerSignUp, which registers it on the Auth",
+				"pkg/auth/staff/sign-up.go: the sign-up method (google, any Google account, role membership the application's): its registration constant, its settings, and Settings.RegisterSignUp, which registers it on the Auth",
 				`cmd/generate/resourcegenerator/main.go: generation.GoogleMethod("sign-up") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/sign-up/login and the callback and the methods route offers it, where the registration has a client ID`,
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -196,7 +197,7 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityApplication}},
 			extra:  map[string]string{"pkg/config/data.go": authConfigEnv},
 			wantDid: []string{
-				"pkg/auth/staff/directory.go: the directory method (azure, one tenant, role membership the application's): its registration constant, its settings, and registerDirectory, which registers it on the Auth",
+				"pkg/auth/staff/directory.go: the directory method (azure, one tenant, role membership the application's): its registration constant, its settings, and Settings.RegisterDirectory, which registers it on the Auth",
 				"pkg/config/data.go: dataConfig reads the staff auth's directory registration from APP_STAFF_DIRECTORY_TENANT_ID, APP_STAFF_DIRECTORY_ADMINISTERED_TENANTS, APP_STAFF_DIRECTORY_CLIENT_ID, APP_STAFF_DIRECTORY_CLIENT_SECRET, APP_STAFF_DIRECTORY_REDIRECT_URL, and the staff.Settings literal in NewDataConfiguration (an application composed before the staffSettings method) passes them",
 				`cmd/generate/resourcegenerator/main.go: generation.AzureMethod("directory") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/directory/login, the callback and the front-channel logout and the methods route offers it, where the registration has a client ID`,
 			},
@@ -208,7 +209,7 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/directory.go")
-				for _, want := range []string{"azure.Tenant(settings.Directory.TenantID)", "signin.DisableRoleSync()", "func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) {\n"} {
+				for _, want := range []string{"azure.Tenant(settings.Directory.TenantID)", "signin.DisableRoleSync()", "func (s *Settings) RegisterDirectory(authSession *Session, accessClient *access.Client) {\n"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("directory.go lacks %q:\n%s", want, file)
 					}
@@ -267,8 +268,8 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodOIDC, Name: "okta", Authority: AuthorityApplication}},
 			extra:  map[string]string{"pkg/config/data.go": authConfigSettings},
 			wantDid: []string{
-				"pkg/auth/staff/okta.go: the okta method (oidc, one organization's identity provider, role membership the application's): its registration constant, its settings, and registerOkta, which registers it on the Auth",
-				"pkg/auth/staff/staff.go: New registers the okta method (registerOkta), and Settings carries its OktaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in through the organization's own identity provider",
+				"pkg/auth/staff/okta.go: the okta method (oidc, one organization's identity provider, role membership the application's): its registration constant, its settings, and Settings.RegisterOkta, which registers it on the Auth",
+				"pkg/auth/staff/staff.go: the generated opening (staffidentity.Open) registers the okta method through Settings.RegisterOkta, which the method's file declares, and Settings carries its OktaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in through the organization's own identity provider",
 				"pkg/config/data.go: dataConfig reads the staff auth's okta registration from APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL, and dataConfig.staffSettings passes them",
 				`cmd/generate/resourcegenerator/main.go: generation.OIDCMethod("okta") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/okta/login and the callback and the methods route offers it, where the registration has a client ID`,
 				// No words were given: the brief says what people read and names the file
@@ -288,7 +289,7 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/okta.go")
-				for _, want := range []string{"package staff", `const OktaRegistration = "okta"`, "type OktaSettings struct", "func registerOkta(authSession *Session, accessClient *access.Client, settings *Settings) {\n", "\toidc.SignIn(authSession, OktaRegistration", "\t\tIssuer:       settings.Okta.Issuer,\n", "\t\tClientSecret: settings.Okta.ClientSecret,\n", "\t\tConnection:   OktaRegistration,\n", "\t\tRoleSync:     signin.DisableRoleSync(),\n\t\tLoginURL:     settings.LoginURL,\n", "the method is invite only until an administrator opens it to sign-up"} {
+				for _, want := range []string{"package staff", `const OktaRegistration = "okta"`, "type OktaSettings struct", "func (s *Settings) RegisterOkta(authSession *Session, accessClient *access.Client) {\n", "\toidc.SignIn(authSession, OktaRegistration", "\t\tIssuer:       s.Okta.Issuer,\n", "\t\tClientSecret: s.Okta.ClientSecret,\n", "\t\tConnection:   OktaRegistration,\n", "\t\tRoleSync:     signin.DisableRoleSync(),\n\t\tLoginURL:     s.LoginURL,\n", "the method is invite only until an administrator opens it to sign-up"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("okta.go lacks %q:\n%s", want, file)
 					}
@@ -309,7 +310,8 @@ func TestMethodApply(t *testing.T) {
 				if want := "// Package staff is the staff auth: the people who sign in to the console with a password,\n// or through the organization's own identity provider, who hold their roles in the staff\n// permission store.\n//\n"; !strings.HasPrefix(main, want) {
 					t.Errorf("staff.go starts %q, want %q", main[:min(len(main), 300)], want)
 				}
-				for _, want := range []string{"type Handlers struct {\n\t*Session\n}\n", "\tregisterOkta(authSession, accessClient, settings)\n", "\tOkta OktaSettings\n", "\tLoginURL string\n"} {
+				leavesNew(t, main)
+				for _, want := range []string{"type Handlers = staffidentity.Handlers\n", "\tOkta OktaSettings\n", "\tLoginURL string\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -360,9 +362,9 @@ func TestMethodApply(t *testing.T) {
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"}},
 			extra:  map[string]string{".envrc.template": "export PORT=8090\n"},
 			wantDid: []string{
-				"pkg/auth/staff/persona.go: the persona method (persona, the persona provider, role membership the application's): its registration constant, its settings, and registerPersona, which registers it on the Auth",
+				"pkg/auth/staff/persona.go: the persona method (persona, the persona provider, role membership the application's): its registration constant, its settings, and Settings.RegisterPersona, which registers it on the Auth",
 				"pkg/auth/staff/cast.json and pkg/auth/staff/cast.go: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)",
-				"pkg/auth/staff/staff.go: New registers the persona method (registerPersona), and Settings carries its PersonaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in as a persona of the test environments",
+				"pkg/auth/staff/staff.go: the generated opening (staffidentity.Open) registers the persona method through Settings.RegisterPersona, which the method's file declares, and Settings carries its PersonaSettings and the LoginURL, and the package doc lists it, and its first sentence says the auth's people also sign in as a persona of the test environments",
 				`cmd/generate/resourcegenerator/main.go: generation.PersonaMethod("persona") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/persona/login and the callback and the methods route offers it, where the provider is configured`,
 				"ran go generate ./..., so the router mounts the method's routes and the login page offers it",
 			},
@@ -377,7 +379,7 @@ func TestMethodApply(t *testing.T) {
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				file := read(t, a, "pkg/auth/staff/persona.go")
-				for _, want := range []string{"package staff", `const PersonaRegistration = "persona"`, "type PersonaSettings struct", "func registerPersona(authSession *Session, accessClient *access.Client, settings *Settings) {\n", "\toidc.SignIn(authSession, PersonaRegistration", "signin.DisableRoleSync()", "The method is left invite only", "LoginURL:    settings.LoginURL"} {
+				for _, want := range []string{"package staff", `const PersonaRegistration = "persona"`, "type PersonaSettings struct", "func (s *Settings) RegisterPersona(authSession *Session, accessClient *access.Client) {\n", "\toidc.SignIn(authSession, PersonaRegistration", "signin.DisableRoleSync()", "The method is left invite only", "LoginURL:    s.LoginURL"} {
 					if !strings.Contains(file, want) {
 						t.Errorf("persona.go lacks %q:\n%s", want, file)
 					}
@@ -398,7 +400,8 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf("cast.json = %q", got)
 				}
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				for _, want := range []string{"type Handlers struct {\n\t*Session\n}\n", "\tregisterPersona(authSession, accessClient, settings)\n", "\tPersona PersonaSettings\n", "\tLoginURL string\n"} {
+				leavesNew(t, main)
+				for _, want := range []string{"type Handlers = staffidentity.Handlers\n", "\tPersona PersonaSettings\n", "\tLoginURL string\n"} {
 					if !strings.Contains(main, want) {
 						t.Errorf("staff.go lacks %q:\n%s", want, main)
 					}
@@ -411,25 +414,19 @@ func TestMethodApply(t *testing.T) {
 		{
 			// A role is held by the id of the account, so a rename moves nothing: the
 			// registration sets no hook for a verified change of address.
-			name:   "a password method whose sign-in name is the address sets no rename hook",
-			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPassword, UsernameIsEmail: true}},
-			extra: map[string]string{
-				"pkg/auth/staff/staff.go": strings.Replace(staffPackage(t, "staff.go"),
-					"\tregisterPassword(authSession)\n", "", 1),
-			},
+			name:    "a password method whose sign-in name is the address sets no rename hook",
+			method:  Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPassword, UsernameIsEmail: true}},
 			without: []string{"pkg/auth/staff/password.go"},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				main := read(t, a, "pkg/auth/staff/staff.go")
-				if want := "\tregisterPassword(authSession)\n\n\treturn &Auth{"; !strings.Contains(main, want) {
-					t.Errorf("staff.go lacks %q:\n%s", want, main)
-				}
+				leavesNew(t, main)
 				for _, gone := range []string{"SetUserRenamed", "RolesFollowRename"} {
 					if strings.Contains(main, gone) {
 						t.Errorf("staff.go carries %q, which the identity package no longer has a use for:\n%s", gone, main)
 					}
 				}
-				if file := read(t, a, "pkg/auth/staff/password.go"); !strings.Contains(file, "session.UsernameIsEmail()") {
+				if file := read(t, a, "pkg/auth/staff/password.go"); !strings.Contains(file, "func (*Settings) RegisterPassword(authSession *Session, _ *access.Client) {\n") || !strings.Contains(file, "session.UsernameIsEmail()") {
 					t.Errorf("password.go does not register the method with the address as the sign-in name:\n%s", file)
 				}
 			},
@@ -770,11 +767,11 @@ func Test_retellPopulation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, told := retellPopulation([]byte(tt.src), tt.method)
+			got, told := retellPopulation(tt.src, tt.method)
 			if told != tt.told {
 				t.Errorf("retellPopulation() told = %v, want %v", told, tt.told)
 			}
-			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
+			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("retellPopulation() mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -798,11 +795,11 @@ func Test_retellPopulation_theSkeletons(t *testing.T) {
 			t.Fatalf("%s: reading the auth file: %v", candidate, err)
 		}
 		if candidate == skeleton.Base {
-			retold, told := retellPopulation(src, &authpkg.Method{Kind: app.MethodGoogle, Name: "google", Slot: authpkg.SlotAny, Authority: AuthorityApplication})
+			retold, told := retellPopulation(string(src), &authpkg.Method{Kind: app.MethodGoogle, Name: "google", Slot: authpkg.SlotAny, Authority: AuthorityApplication})
 			if !told {
 				t.Fatalf("the base's auth file was not retold:\n%s", src[:min(len(src), 300)])
 			}
-			src = retold
+			src = []byte(retold)
 		}
 		first, _, _ := strings.Cut(string(src), "\n//\n")
 

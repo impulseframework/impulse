@@ -96,10 +96,10 @@ func NewClient(controller access.Controller, sessions identity.SessionAPI, opts 
 
 // SuperAdministratorMethods are the methods that give and take the Staff auth's
 // roles for the whole application, in the global scope, in one domain or in every
-// domain. The auth's package hands them to its permission engine where it builds it
-// (access.WithSuperAdministratorMethods), and the Super Administrator role, which the
-// framework defines in every auth, then holds Execute on each whatever the role file
-// grants: a super administrator gives and takes any role of the auth for any person.
+// domain. The auth's generated opening (Open) hands them to its permission engine where
+// it builds it (access.WithSuperAdministratorMethods), and the Super Administrator role,
+// which the framework defines in every auth, then holds Execute on each whatever the role
+// file grants: a super administrator gives and takes any role of the auth for any person.
 func SuperAdministratorMethods() []accesstypes.Resource {
 	return []accesstypes.Resource{AssignStaffRole{}.Method(), RemoveStaffRole{}.Method()}
 }
@@ -254,8 +254,8 @@ func (c *Client) AnnounceThrough(svc live.Service, derivations *live.Derivations
 // session is committed and logs an error it answers, so the removal neither fails a
 // sign-in nor undoes one; a sign-in with nothing to clear costs one read. The hook then
 // announces the sign-in to the open pages, once the generated handlers have handed the
-// client a service to announce through (AnnounceThrough). The auth's package sets it
-// where it sets the invitation's.
+// client a service to announce through (AnnounceThrough). The auth's generated opening
+// (Open) sets it where it sets the invitation's.
 func (c *Client) SignedIn(db resource.Client) session.SignedInHook {
 	return c.manager.SignedIn("Staff", db)
 }
@@ -264,8 +264,8 @@ func (c *Client) SignedIn(db resource.Client) session.SignedInHook {
 // (session.Auth.SetInvitationAccepted) over the Staff auth's tables: the roles the
 // invitation carries are given to the person in the transaction that consumes the
 // invitation, so the invitation is spent and its roles given together, or neither
-// (identity.Manager.InvitationAccepted). The auth's package sets it on its session
-// manager where it builds the auth and this client, before the auth's first use, so no
+// (identity.Manager.InvitationAccepted). The auth's generated opening (Open) sets it on
+// the session manager where it builds this client, before the auth's first use, so no
 // auth is open without it.
 func (c *Client) InvitationAccepted() session.InvitationAcceptedHook[*spanner.ReadWriteTransaction] {
 	return c.manager.InvitationAccepted("Staff")
@@ -275,8 +275,8 @@ func (c *Client) InvitationAccepted() session.InvitationAcceptedHook[*spanner.Re
 // role (session.Auth.SetDirectoryAdmission) over the Staff auth's tables: the role
 // is given in the sign-in's transaction to a person who signs in through the directory
 // and holds nothing in the tenant, at every sign-in, so no account is left holding
-// nothing (identity.Manager.DirectorySeated). The auth's package sets it where it sets
-// the invitation's.
+// nothing (identity.Manager.DirectorySeated). The auth's generated opening (Open) sets it
+// where it sets the invitation's.
 func (c *Client) DirectorySeated() session.DirectorySeatedHook[*spanner.ReadWriteTransaction] {
 	return c.manager.DirectorySeated("Staff")
 }
@@ -314,7 +314,8 @@ func (c *Client) RecordTenantSignIn(ctx context.Context, txn resource.ReadWriteT
 // at their own word (identity.Manager.OwnTenants), each in a transaction of the hook's
 // own on db, the application's database. A tenant's last administrator does not leave
 // it, unless everything that makes them one ends by itself, and an account left holding
-// nothing stays. The auth's package sets it where it sets the after-sign-in hook.
+// nothing stays. The auth's generated opening (Open) sets it where it sets the
+// after-sign-in hook.
 func (c *Client) OwnTenants(db resource.Client) session.OwnTenantsHook {
 	return c.manager.OwnTenants("Staff", db)
 }
@@ -323,7 +324,7 @@ func (c *Client) OwnTenants(db resource.Client) session.OwnTenantsHook {
 // method (session.Auth.SetSignUpSeated) over the Staff auth's tables: the default
 // role the method's row names is given to the person in the transaction that makes
 // their account, so no account is left holding nothing (identity.Manager.SignedUp). The
-// auth's package sets it where it sets the invitation's.
+// auth's generated opening (Open) sets it where it sets the invitation's.
 func (c *Client) SignedUp() session.SignUpSeatedHook[*spanner.ReadWriteTransaction] {
 	return c.manager.SignedUp("Staff")
 }

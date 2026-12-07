@@ -35,11 +35,12 @@ func tenancyOverTheBase(t *testing.T, tn Tenancy) (*app.App, *Change) {
 // TestTenancyApply_tenantDirectories pins the one choice that tells an application
 // whose tenants can have a directory from one whose tenants come by invitation alone.
 // With tenant directories (the step's default) the directories record and its table,
-// the tenant record's directory-only switch, the auth's directory reader and admission
-// and the tenant's Sign-in page are written. Without them none of it is: no file, table,
-// column, setting, route or menu names a tenant's directory, while everything else of a
-// tenanted application stands, the sign-in rule over the generated reader and the maker
-// a tenant is made with among it. Each fragment is asked of both applications, so one
+// the tenant record's directory-only switch, the directory reader the data level hands
+// the auth and the tenant's Sign-in page are written. Without them none of it is: no
+// file, table, column, route or menu names a tenant's directory, while everything else
+// of a tenanted application stands, the generated reader and the maker a tenant is made
+// with among it. The auth's package is left as it is in both: its generated opening sets
+// the rule and the admission from the generate program's declarations. Each fragment is asked of both applications, so one
 // that drifts out of the files fails here for the application that should carry it.
 func TestTenancyApply_tenantDirectories(t *testing.T) {
 	t.Parallel()
@@ -56,14 +57,9 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 		"schema/migrations/000003_Tenants.up.sql":   {"CREATE TABLE TenantDirectories (", "DirectoryOnly BOOL NOT NULL", "TenantDirectoriesByTenantId", "TenantDirectoriesByMethodConnection", "CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),\n  -- The tenant's people enter through its directory only"},
 		"schema/migrations/000003_Tenants.down.sql": {"DROP TABLE TenantDirectories;"},
 		"pkg/resources/tenants.go":                  {"\t\t// @directoryOnly\n\t\tDirectoryOnly bool `spanner:\"DirectoryOnly\"`\n", "TenantDirectory", "default_create_fn:\"resource.CommitTimestamp\"`\n\t\t// DirectoryOnly says the tenant's people"},
-		"pkg/auth/staff/staff.go": {
-			"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
-			"\tif settings.TenantDirectories == nil {\n",
-			"\tauthSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n",
-		},
-		"pkg/config/data.go":  {"app.NewTenantDirectoryReader()"},
-		src + "app.menus.ts":  {"tenantSignInPage(apiDescriptor, { auth: 'Staff' })", "label: 'Tenant',"},
-		src + "app.routes.ts": {"tenantSignInRoute(apiDescriptor, { auth: 'Staff' })"},
+		"pkg/config/data.go":                        {"app.NewTenantDirectoryReader()"},
+		src + "app.menus.ts":                        {"tenantSignInPage(apiDescriptor, { auth: 'Staff' })", "label: 'Tenant',"},
+		src + "app.routes.ts":                       {"tenantSignInRoute(apiDescriptor, { auth: 'Staff' })"},
 	}
 	// everywhere are fragments both applications hold: what tenancy is without a
 	// tenant's directory.
@@ -89,13 +85,6 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 			// The field that says a tenant is disabled is the record's last.
 			"\t\t// Disabled says the tenant is disabled: its people are shut out while its records\n\t\t// stay, and nobody enters it but a super administrator, the tenant's own\n\t\t// administrators included. It is an ordinary field of the record: whoever holds\n\t\t// Update on it disables a tenant and enables it again, and enabling gives everyone\n\t\t// back what they held. A tenant is disabled before it is deleted: the record's\n\t\t// delete refuses one that is not.\n\t\t// @tenantDisabled\n\t\tDisabled bool `spanner:\"Disabled\"`\n\t}\n)\n",
 		},
-		"pkg/auth/staff/staff.go": {
-			"\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
-			"\tif settings.TenantDeclarations == nil {\n",
-			"\tTenantMaker identity.TenantMaker\n}",
-			"\tidentityClient, err := staffidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators)",
-			"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))\n" + passwordDisabledCheck,
-		},
 		"pkg/config/data.go":    {"app.NewTenantDeclarationReader()", "app.NewTenantMaker(tenants, liveService)"},
 		"pkg/config/tenancy.go": {"func (c *DataConfiguration) TenantDeclarations() resource.TenantDeclarations {\n\treturn c.tenants.Declarations\n}"},
 		"app/tenancy.go":        {"\tTenantDeclarations() resource.TenantDeclarations\n", "func (a *App) TenantAdministratorRoles() []accesstypes.Role {"},
@@ -109,13 +98,9 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 	// place.
 	none := map[string][]string{
 		"pkg/resources/tenants.go": {"\t// No tenant has a directory in this application: the package declares no\n\t// directories record and this record carries no directory-only switch, so a\n\t// tenant's people come by invitation alone"},
-		"pkg/auth/staff/staff.go": {
-			"\t// over the Tenant record (app.NewTenantDeclarationReader), which declares no\n\t// directories, so the reader reads whether each tenant is disabled and nothing else.\n\t// Required; New refuses nil.\n",
-			"\t// disabled admits everyone it seats, however they signed in: a sign-in method\n\t// through an organization's directory is a way for an invited person to sign in\n\t// and nothing more.",
-		},
-		"pkg/config/tenancy.go": {"// roster's copy. The Tenant record declares no directories, so a tenant declares one\n// thing, whether it is disabled, and a session is offered every tenant that seats its\n// person and is not disabled"},
-		"app/tenancy.go":        {"application knows it: the roster's copy. The tenant record declares no\n\t// directories, so a tenant declares one thing, whether it is disabled, and\n\t// UserPermissions, which hands it to resource.SessionPermissions, offers a session\n\t// every tenant that seats its person and is not disabled, however they signed in."},
-		"app/app.go":            {"No tenant has a directory in this\n// application, so a tenant declares one thing, whether it is disabled: every tenant\n// that seats the person and is not disabled is offered, however they signed in, and a\n// super administrator reaches every tenant.\n"},
+		"pkg/config/tenancy.go":    {"// roster's copy. The Tenant record declares no directories, so a tenant declares one\n// thing, whether it is disabled, and a session is offered every tenant that seats its\n// person and is not disabled"},
+		"app/tenancy.go":           {"application knows it: the roster's copy. The tenant record declares no\n\t// directories, so a tenant declares one thing, whether it is disabled, and\n\t// UserPermissions, which hands it to resource.SessionPermissions, offers a session\n\t// every tenant that seats its person and is not disabled, however they signed in."},
+		"app/app.go":               {"No tenant has a directory in this\n// application, so a tenant declares one thing, whether it is disabled: every tenant\n// that seats the person and is not disabled is offered, however they signed in, and a\n// super administrator reaches every tenant.\n"},
 	}
 	did := map[bool][]string{
 		false: {
@@ -127,7 +112,7 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 		true: {
 			"schema/migrations/000003_Tenants.up.sql and .down.sql: the Tenants table (a generated id as its primary key, a unique Name, CreatedAt, when the tenant was made, and Disabled; no tenant has a directory, so the table carries no directory-only switch and no directories table is written)",
 			"pkg/resources/tenants.go: the Tenant resource struct, global, keyed by a generated id, listed in name order (@order(Name asc)), with CreatedAt for when each tenant was made (@tenantSince), the column that says a tenant is disabled (Disabled), change tracking and no directory-only switch, since no tenant has a directory",
-			"pkg/auth/staff/staff.go: Settings carries the declaration reader (TenantDeclarations) and what makes a tenant from an accepted invitation (TenantMaker, which New hands the identity client), New refuses a nil one, and New sets the sign-in rule on the session (signin.TenantPolicy over the reader, the memberships read through resource.SignInRoles) with the password-disabled check beside it (signin.PasswordsDisabledByTenants over the same reader, through resource.OutsideSignIn)",
+			"pkg/auth/staff: the staff auth's package is left as it is: its generated opening (staffidentity.Open) sets the sign-in rule (signin.TenantPolicy over the declaration reader its Settings carry) with the password-disabled check beside it, admits a person who holds no tenant yet (signin.AdmitWithoutTenant), and hands what makes a tenant from an accepted invitation to the identity client, from the generate program's declarations, once go generate has run",
 			"pkg/config/data.go: dataConfig.staffSettings passes the declaration reader (app.NewTenantDeclarationReader()) and what makes a tenant from an accepted invitation (app.NewTenantMaker(tenants, liveService), over the roster built ahead of the auth) to the staff auth",
 			"web/console/src/app/app.menus.ts: the tenant menus, as the reference's: Tenants (All tenants, in the place outside every tenant) ahead of the others and the tenant's side of the auth's people in the System menu, after the whole application's, each showing in its place only, and no menu for Sign-in settings, since no tenant has a directory to set there; Feature flags, whose address has no tenant in it, is a page of the place outside every one",
 			"ran go generate ./..., which emitted the Tenant resource, the tenant segment pair under /tenants/{tenantID}, the roster constructor NewTenantRoster and the declaration reader NewTenantDeclarationReader",
@@ -174,6 +159,11 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 					}
 				}
 			}
+			// The auth's package is the base's in both: its Settings carry the readers and
+			// the maker, and its generated opening sets the rule from the program.
+			if staff := read(t, a, "pkg/auth/staff/staff.go"); staff != staffPackage(t, "staff.go") {
+				t.Errorf("staff.go changed; impulse add tenancy leaves an auth opened through its generated opening as it is:\n%s", staff)
+			}
 			held(everywhere, true, "every tenanted application")
 			held(directory, directories, "with tenant directories alone")
 			held(none, !directories, "without tenant directories alone")
@@ -194,7 +184,7 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 			// directory's own: the generated reader, the admission, the record, the page.
 			for _, rel := range []string{
 				"schema/migrations/000003_Tenants.up.sql", "schema/migrations/000003_Tenants.down.sql", "pkg/resources/tenants.go",
-				"pkg/auth/staff/staff.go", "pkg/config/data.go", "pkg/config/tenancy.go", "app/tenancy.go", "app/app.go",
+				"pkg/config/data.go", "pkg/config/tenancy.go", "app/tenancy.go", "app/app.go",
 				src + "app.menus.ts", src + "app.routes.ts",
 			} {
 				got := read(t, a, rel)
@@ -211,8 +201,9 @@ func TestTenancyApply_tenantDirectories(t *testing.T) {
 // TestTenancyApply_overAMethodThroughADirectory applies the step to an application
 // whose auth already signs in with any Google account, the application giving the
 // roles: the application add tenancy takes with either kind of shape. With tenant
-// directories the auth is given the directory reader and the admission, so a tenant can
-// take the Workspace its administrator signs in through. Without them it is given
+// directories the data level hands the auth the directory reader and its generated
+// opening sets the admission, so a tenant can take the Workspace its administrator signs
+// in through. Without them it is given
 // neither, as an auth that has only a password is: the method stays what it was, a way
 // for an invited person to sign in, and the sign-in rule is set all the same.
 func TestTenancyApply_overAMethodThroughADirectory(t *testing.T) {
@@ -239,26 +230,12 @@ func TestTenancyApply_overAMethodThroughADirectory(t *testing.T) {
 			t.Fatalf("no directories %v: Apply() error = %v", noDirectories, err)
 		}
 
-		auth := read(t, a, "pkg/auth/staff/staff.go")
-		// The method is registered as it was, and the sign-in rule and the password-disabled
-		// check are set, in both.
-		for _, want := range []string{
-			"\tregisterGoogle(authSession, accessClient, settings)\n",
-			"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant())",
-			"\tauthSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))\n",
-		} {
-			if !strings.Contains(auth, want) {
-				t.Errorf("no directories %v: pkg/auth/staff/staff.go lacks %q:\n%s", noDirectories, want, auth)
-			}
-		}
-		// The directory reader and the admission are the tenant directories' alone.
-		for _, text := range []string{
-			"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
-			"\tauthSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n",
-		} {
-			if got := strings.Contains(auth, text); got == noDirectories {
-				t.Errorf("no directories %v: pkg/auth/staff/staff.go holds %q = %v", noDirectories, text, got)
-			}
+		// The method registers through its file's Register method, which the generated
+		// opening calls, and New is the base's in both: the opening sets the rule, and the
+		// admission where a tenant can have a directory, from the program's declarations.
+		leavesNew(t, read(t, a, "pkg/auth/staff/staff.go"))
+		if google := read(t, a, "pkg/auth/staff/google.go"); !strings.Contains(google, "func (s *Settings) RegisterGoogle(authSession *Session, accessClient *access.Client) {\n") {
+			t.Errorf("no directories %v: pkg/auth/staff/google.go declares no Register method:\n%s", noDirectories, google)
 		}
 		if _, err := os.Stat(a.Abs("pkg/resources/tenant_directories.go")); (err == nil) == noDirectories {
 			t.Errorf("no directories %v: pkg/resources/tenant_directories.go exists = %v", noDirectories, err == nil)
@@ -266,7 +243,7 @@ func TestTenancyApply_overAMethodThroughADirectory(t *testing.T) {
 		if !noDirectories {
 			continue
 		}
-		for _, rel := range []string{"pkg/auth/staff/staff.go", "pkg/auth/staff/google.go", "pkg/config/data.go"} {
+		for _, rel := range []string{"pkg/auth/staff/google.go", "pkg/config/data.go"} {
 			got := read(t, a, rel)
 			for _, word := range []string{"TenantDirectories", "DirectoryReader", "SetDirectoryAdmission", "DirectorySeated"} {
 				if strings.Contains(got, word) {
@@ -277,44 +254,46 @@ func TestTenancyApply_overAMethodThroughADirectory(t *testing.T) {
 	}
 }
 
-// TestTenancyApply_noAdmissionToMiss applies the step to an auth whose New builds no
-// identity client the tool reads. Where a tenant can have a directory, the change says
-// the directory admission was not set and how to set it. Where no tenant has one there
-// is no admission to set, and the change says nothing of one.
+// TestTenancyApply_noAdmissionToMiss applies the step to an auth whose New opens it
+// itself, with no generated opening. Where a tenant can have a directory, the change's
+// hand step names the directory reader and the admission to set. Where no tenant has one
+// there is no admission to set, and the change says nothing of one; the sign-in rule is
+// named in both.
 func TestTenancyApply_noAdmissionToMiss(t *testing.T) {
 	t.Parallel()
 
-	built := "\tidentityClient, err := staffidentity.NewClient("
-	staff := staffPackage(t, "staff.go")
-	if !strings.Contains(staff, built) {
-		t.Fatal("the skeleton's staff auth no longer builds its identity client as this test rewrites it")
+	rendered, err := authpkg.Files(&authpkg.Spec{Module: "example.com/acme/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []authpkg.Method{{Kind: app.MethodPassword}}})
+	if err != nil {
+		t.Fatalf("authpkg.Files() error = %v", err)
 	}
-	const missed = "pkg/auth/staff/staff.go: New builds no identity client (identityClient, err := staffidentity.NewClient(...), the client of the auth's generated management), so the directory admission was not set"
+	const named = "pkg/auth/staff/staff.go: New opens the staff auth itself (it calls no generated opening, <name>identity.Open), so its package was left as it is;"
 	for _, noDirectories := range []bool{false, true} {
 		files := tenancyFiles()
 		files["pkg/config/data.go"] = makerConfig
-		// The client goes by another name, so the tool reads none.
-		files["pkg/auth/staff/staff.go"] = strings.Replace(staff, built, "\tmanagement, err := staffidentity.NewClient(", 1)
+		files["pkg/auth/staff/staff.go"] = string(rendered["staff.go"])
 		files["cmd/generate/resourcegenerator/main.go"] = boundProgram(t)
 		a := beacon(t, files)
 		ch, err := Tenancy{Table: "Tenants", NoDirectories: noDirectories}.Apply(t.Context(), a, &fakeExec{})
 		if err != nil {
 			t.Fatalf("no directories %v: Apply() error = %v", noDirectories, err)
 		}
-		said := slices.ContainsFunc(ch.Skipped, func(line string) bool {
-			return strings.HasPrefix(line, missed)
-		})
-		if said == noDirectories {
-			t.Errorf("no directories %v: Skipped says the directory admission was not set = %v; got:\n%s", noDirectories, said, strings.Join(ch.Skipped, "\n"))
+		i := slices.IndexFunc(ch.Skipped, func(line string) bool { return strings.HasPrefix(line, named) })
+		if i < 0 {
+			t.Fatalf("no directories %v: Skipped lacks a line starting %q; got:\n%s", noDirectories, named, strings.Join(ch.Skipped, "\n"))
+		}
+		if got := strings.Contains(ch.Skipped[i], "SetDirectoryAdmission"); got == noDirectories {
+			t.Errorf("no directories %v: the hand step names the directory admission = %v:\n%s", noDirectories, got, ch.Skipped[i])
+		}
+		if !strings.Contains(ch.Skipped[i], "SetSignInPolicy(signin.TenantPolicy(") {
+			t.Errorf("no directories %v: the hand step names no sign-in rule:\n%s", noDirectories, ch.Skipped[i])
 		}
 		for _, line := range slices.Concat(ch.Did, ch.Skipped) {
 			if noDirectories && (strings.Contains(line, "SetDirectoryAdmission") || strings.Contains(line, "directory admission")) {
 				t.Errorf("the change says %q of an application whose tenants have no directories", line)
 			}
 		}
-		// The sign-in rule is set on such an auth all the same.
-		if got := read(t, a, "pkg/auth/staff/staff.go"); !strings.Contains(got, "SetSignInPolicy(signin.TenantPolicy(") {
-			t.Errorf("no directories %v: pkg/auth/staff/staff.go sets no sign-in rule:\n%s", noDirectories, got)
+		if got := read(t, a, "pkg/auth/staff/staff.go"); got != string(rendered["staff.go"]) {
+			t.Errorf("no directories %v: staff.go changed; an auth that opens itself is left as it is:\n%s", noDirectories, got)
 		}
 	}
 }

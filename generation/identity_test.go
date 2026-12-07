@@ -365,7 +365,7 @@ func identityTreeFiles(t *testing.T, tree string) []string {
 }
 
 // Test_prepareIdentity pins what is written before the packages are loaded: per auth the
-// declarations over the tables the schema holds, the client, the store and the methods,
+// declarations over the tables the schema holds, the client, the opening, the store and the methods,
 // and the handlers' base, every file under the generation header; an auth whose
 // directory writes its roles carries no method that assigns or removes one and none
 // that invites a person, who would be invited to hold a role; the two packages the run
@@ -407,6 +407,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"crewidentity/grants.go",
 		"crewidentity/invite_crew_user.go",
 		"crewidentity/make_crew_invite_only.go",
+		"crewidentity/open.go",
 		"crewidentity/open_crew_sign_up.go",
 		"crewidentity/remove_crew_password.go",
 		"crewidentity/remove_crew_role.go",
@@ -469,6 +470,7 @@ func Test_prepareIdentity(t *testing.T) {
 		"membersidentity/enable_members_user.go",
 		"membersidentity/end_members_session.go",
 		"membersidentity/end_members_user_sessions.go",
+		"membersidentity/open.go",
 		"membersidentity/rename_members_user.go",
 		"membersidentity/set_members_user_email.go",
 		"membersidentity/set_members_user_name.go",

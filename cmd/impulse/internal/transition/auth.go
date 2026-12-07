@@ -657,8 +657,11 @@ func (au Auth) writePackage(a *app.App, src *authSource, spec *authpkg.Spec, ch 
 			rule += fmt.Sprintf(", and the directory admission over the record's directory rows (session.Auth.SetDirectoryAdmission through the directory reader its settings carry, %s: a stranger from a declared directory gets the row's default seat or is refused by invitation only)", spec.TenantPolicy.DirectoryReader())
 		}
 		if spec.MakesTenants() {
-			rule += fmt.Sprintf(", and what makes a tenant from an accepted invitation (TenantMaker in its settings, %s, which New refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person)", spec.TenantPolicy.Maker())
+			rule += fmt.Sprintf(", and what makes a tenant from an accepted invitation (TenantMaker in its settings, %s, which the opening refuses nil and hands the identity client: staff of this auth bring a tenant in by inviting one person)", spec.TenantPolicy.Maker())
 		}
+	}
+	if spec.IdentityDir != "" {
+		rule += fmt.Sprintf("; New opens the auth through its generated opening (%sidentity.Open), which the regeneration writes from the program's declarations and which sets the rule and the hooks", au.Name)
 	}
 	ch.didf("%s: the %s auth package (%s), rendered from the skeleton's auth source: the Auth session over tables prefixed %s, the %s permission store, and the methods %s, each in its own file%s", dir, au.Name, strings.Join(authpkg.FileNames(spec), ", "), au.Pascal(), au.Name, strings.Join(described, ", "), rule)
 	switch {

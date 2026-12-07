@@ -176,15 +176,6 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		return nil, errors.Wrap(err, "liveservice.Open()")
 	}
 
-	// The one change signal both engines take, the library's over the live service
-	// (identity.PolicySignal): a policy write on any instance reaches every engine on
-	// every instance through the policy kind of the signals document, and both auths'
-	// engines ride the one listener on the one document the feature flags and the tenant
-	// roster ride.
-	//
-	// Demonstrates: live.signals.
-	policySignal := identity.PolicySignal(liveService)
-
 	// The one mail driver both auths send through: the invitations the crew's generated
 	// management mails, the verification of an address a person adds, and the crew's
 	// sign-up links. Every link leads to the login page of the surface the auth binds
@@ -219,7 +210,16 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 	// the tenants signal.
 	//
 	// Demonstrates: tenancy.invited-tenant.
-	crewAuth, err := openCrewAuth(ctx, db, env, cookieKey, policySignal, sender, app.NewSectorMaker(tenants, liveService))
+	//
+	// The one change signal both engines take is the library's over the live service
+	// (identity.PolicySignal, which each auth's generated opening builds over the live
+	// service handed in as its Signals): a policy write on any instance reaches every
+	// engine on every instance through the policy kind of the signals document, and both
+	// auths' engines ride the one listener on the one document the feature flags and the
+	// tenant roster ride.
+	//
+	// Demonstrates: live.signals.
+	crewAuth, err := openCrewAuth(ctx, db, env, cookieKey, liveService, sender, app.NewSectorMaker(tenants, liveService))
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +237,7 @@ func NewDataConfiguration(ctx context.Context) (*DataConfiguration, error) {
 		live:              liveService,
 	}
 
-	membersAuth, err := openMembersAuth(ctx, db, env, cookieKey, policySignal, sender)
+	membersAuth, err := openMembersAuth(ctx, db, env, cookieKey, liveService, sender)
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +355,7 @@ func (c *DataConfiguration) MembersIdentity() *membersidentity.Client {
 // page for a crew member's approval.
 // The auth opens its stores on the driver's Spanner client: the one vendor-specific
 // seam left in the level, pending the PostgreSQL client.
-func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, policySignal access.ChangeSignal, sender mail.Sender, sectors identity.TenantMaker) (*crew.Auth, error) {
+func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, signals identity.PolicySignals, sender mail.Sender, sectors identity.TenantMaker) (*crew.Auth, error) {
 	crewAuth, err := crew.New(ctx, db.SpannerClient, &crew.Settings{
 		CookieKey:      cookieKey,
 		SessionTimeout: env.SessionTimeout,
@@ -375,8 +375,8 @@ func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, coo
 			ClientID:    env.CrewPersonaClientID,
 			RedirectURL: env.CrewPersonaRedirectURL,
 		},
-		DevicePage:   "/console/device",
-		ChangeSignal: policySignal,
+		DevicePage: "/console/device",
+		Signals:    signals,
 		// The sign-in rule reads what each sector declares about who may enter it in
 		// the sign-in's transaction, through the generated reader; the directory
 		// admission reads what the sectors declare about one directory, with its
@@ -398,7 +398,7 @@ func openCrewAuth(ctx context.Context, db *database.Driver, env *dataConfig, coo
 // and a domain role in every sector, so a client's membership reaches each sector with
 // one row; the portal's grants then narrow by company. The portal's login page is where
 // a refused directory login returns to and where the auth's mailed links lead.
-func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, policySignal access.ChangeSignal, sender mail.Sender) (*members.Auth, error) {
+func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, cookieKey string, signals identity.PolicySignals, sender mail.Sender) (*members.Auth, error) {
 	membersAuth, err := members.New(ctx, db.SpannerClient, &members.Settings{
 		CookieKey:      cookieKey,
 		SessionTimeout: env.SessionTimeout,
@@ -414,7 +414,7 @@ func openMembersAuth(ctx context.Context, db *database.Driver, env *dataConfig, 
 			GroupPrefix:  env.MembersGroupPrefix,
 			GroupLookup:  env.MembersGroupLookup,
 		},
-		ChangeSignal:       policySignal,
+		Signals:            signals,
 		TenantDeclarations: app.NewSectorDeclarationReader(),
 		Mail:               auth.Mail{Sender: sender, LoginURL: env.PublicURL + "/portal/login"},
 	})

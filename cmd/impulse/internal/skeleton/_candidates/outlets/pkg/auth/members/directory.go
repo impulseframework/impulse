@@ -33,7 +33,7 @@ type DirectorySettings struct {
 	RedirectURL string
 }
 
-// registerDirectory hands the directory registration's settings to the session
+// RegisterDirectory hands the directory registration's settings to the session
 // library, before the first request. The library registers the method on the Auth where
 // the registration has a client and registers nothing where it has none (azure.SignIn,
 // on an empty ClientID), and the Auth answers nil handlers under a name nothing is
@@ -52,17 +52,17 @@ type DirectorySettings struct {
 // admitted becomes a user under their user principal name, with no password, linked by
 // the directory's immutable tenant and object ids so a renamed account stays the same
 // person; a user created beforehand under that name is linked and signed in.
-func registerDirectory(authSession *Session, accessClient *access.Client, settings *Settings) {
-	tenants := directorySlot(settings)
+func (s *Settings) RegisterDirectory(authSession *Session, accessClient *access.Client) {
+	tenants := directorySlot(s)
 	_ = accessClient
 
 	azure.SignIn(authSession, DirectoryRegistration, nil, &azure.Config{
 		Tenants:      tenants,
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.Directory.RedirectURL,
+		ClientID:     s.Directory.ClientID,
+		ClientSecret: s.Directory.ClientSecret,
+		RedirectURL:  s.Directory.RedirectURL,
 		RoleSync:     signin.DisableRoleSync(),
-		LoginURL:     settings.LoginURL,
+		LoginURL:     s.LoginURL,
 	})
 }
 

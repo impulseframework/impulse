@@ -321,7 +321,11 @@ func (d *DirectoryStart) writePackage(a *app.App, pkg *app.AuthPackage, auth *ap
 		m := &spec.Methods[i]
 		described = append(described, fmt.Sprintf("%s (%s, %s, role membership the %s's)", m.Name, m.Kind, slotSentence(m), m.Authority))
 	}
-	ch.didf("%s: the %s auth written again with no password method, as %s starts: %s, each in its own file, registered in New (%s); %s removed", pkg.Dir, d.Auth, d.ShapeName, strings.Join(described, ", "), strings.Join(authpkg.FileNames(spec), ", "), strings.Join(removed, " and "))
+	registered := "registered in New"
+	if spec.IdentityDir != "" {
+		registered = "each registered through the Register method its file declares on Settings, which the generated opening calls"
+	}
+	ch.didf("%s: the %s auth written again with no password method, as %s starts: %s, each in its own file, %s (%s); %s removed", pkg.Dir, d.Auth, d.ShapeName, strings.Join(described, ", "), registered, strings.Join(authpkg.FileNames(spec), ", "), strings.Join(removed, " and "))
 	if !d.persona() {
 		return nil
 	}

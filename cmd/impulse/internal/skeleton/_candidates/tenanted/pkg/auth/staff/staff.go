@@ -51,13 +51,10 @@ import (
 	cloudspanner "cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/tenanted/pkg/identity/staffidentity"
 	"github.com/impulseframework/impulse/identity"
-	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/mail"
-	"github.com/impulseframework/impulse/session/sessionstorage"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
@@ -140,6 +137,10 @@ type Settings struct {
 	// to this auth (https://host/login), which every mailed link opens with its token in
 	// the query: the application's public address and the surface's login path.
 	MailLoginURL string
+	// DevicePage is the console page where a signed-in person approves a command-line
+	// client's request to act as them, which the opening reads where a machine outlet
+	// takes the auth's tokens: empty where the application has none, as here.
+	DevicePage string
 	// LoginURL is the browser page a refused or waiting sign-in returns to, with the
 	// reason as a code in the query (?code=, a sessioninfo.LoginRefusalCode, never text, or
 	// ?pending= for a sign-in that waits): the login page of the surface that binds to
@@ -173,8 +174,8 @@ type Settings struct {
 type Signals = identity.PolicySignals
 
 // Session is the auth's session manager: one Auth session over the Spanner store, whose
-// hooks are typed to the store's transaction.
-type Session = session.Auth[session.NoCustomData, session.NoCustomData, *cloudspanner.ReadWriteTransaction]
+// hooks are typed to the store's transaction, as its generated opening builds it.
+type Session = staffidentity.Session
 
 // Auth is the staff auth: its permission store and its session manager with the
 // sign-in methods registered on it.
@@ -189,223 +190,37 @@ type Auth struct {
 // Handlers is the auth's served surface, the shape the generated router names for the
 // outlet bound to it: the Auth's middleware and handlers, what the login page is told,
 // the pending sign-in handlers and each method's handlers, which the Auth answers under
-// the names the router asks for.
-type Handlers struct {
-	*Session
-}
+// the names the router asks for, as its generated opening builds it.
+type Handlers = staffidentity.Handlers
 
-// New opens the auth's permission store and session manager over the database and
-// registers the sign-in methods. The permission engine parses and validates the role file
-// against the collection before it opens, so a release whose default roles are wrong does
-// not start, blocks until its first policy snapshot is loaded, and signals its policy
-// writes through the live service (access.WithChangeSignal over the policy kind), which it
-// refuses to open without. Beside the role file's roles the engine defines one of the
-// framework's in every auth, Super Administrator (accesstypes.SuperAdministrator), held
-// for the whole application alone: its holder gives and takes any role of the auth, enters
-// every tenant, and signs in with a second factor whatever the auth's sign-in
-// setting says.
+// New opens the auth through its generated opening (staffidentity.Open), handing it
+// what the application alone knows: its settings, its role file, the words its mail says
+// and the registrations of its sign-in methods. The opening is written by the generator
+// from the generate program's declarations and is rewritten on every run. A sign-in rule
+// of the application's own is set after the call (SetSignInPolicy on the handlers), where
+// it replaces the opening's.
 func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
-	if access.IsNilCollection(settings.Collection) {
-		return nil, errors.New("staff.Settings.Collection is nil: the permission engine holds every grant to the permission collection the release declares; pass the generated router's Collection(), or where the application has several sites the union of theirs (the configuration's Collection(), over access.UnionCollection)")
-	}
-	if settings.Signals == nil {
-		return nil, errors.New("staff.Settings.Signals is nil: the permission engine signals policy changes through the application's live service, which every application wires")
-	}
-	if settings.Mail == nil {
-		return nil, errors.New("staff.Settings.Mail is nil: the auth mails its invitations and address verifications and its sign-up links through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
-	}
-	if settings.TenantDeclarations == nil {
-		return nil, errors.New("staff.Settings.TenantDeclarations is nil: the sign-in rule reads what each tenant declares about who may enter it through the generated reader (app.NewTenantDeclarationReader), which the data level hands in")
-	}
-	if settings.TenantDirectories == nil {
-		return nil, errors.New("staff.Settings.TenantDirectories is nil: the directory admission reads what the tenants declare about one directory, its default seat included, through the generated reader (app.NewTenantDirectoryReader), which the data level hands in")
-	}
-	if settings.TenantMaker == nil {
-		return nil, errors.New("staff.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the Tenant record (app.NewTenantMaker), which the data level hands in")
-	}
-	// The auth's tables, named from its prefix: the Auth names its own from it
-	// (session.WithTablePrefix), and the auth events and the permission store's audit
-	// records take theirs from here.
-	tables, err := session.TablesWithPrefix(TablePrefix)
+	opened, err := staffidentity.Open(ctx, db, &staffidentity.Opening{
+		Collection:         settings.Collection,
+		Signals:            settings.Signals,
+		Mail:               session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
+		CookieKey:          settings.CookieKey,
+		SessionTimeout:     settings.SessionTimeout,
+		XSRFCookie:         XSRFCookie,
+		Roles:              Roles(),
+		Methods:            settings,
+		DevicePage:         settings.DevicePage,
+		TenantDeclarations: settings.TenantDeclarations,
+		TenantDirectories:  settings.TenantDirectories,
+		TenantMaker:        settings.TenantMaker,
+		Engine:             engineOptions(),
+		Client:             clientOptions(),
+	})
 	if err != nil {
-		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
-	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(tables.AuditRecords))
-	if err != nil {
-		return nil, errors.Wrap(err, "spannerstore.New()")
-	}
-	_, tenantAdministrators := AdministratorRoles()
-	accessClient, err := access.New(store, settings.Collection,
-		access.WithDefaultRoles(Roles(), Name),
-		access.WithChangeSignal(identity.PolicySignal(settings.Signals)),
-		// What no role file takes from a super administrator: the methods that give and
-		// take the auth's roles, as the generated management names them.
-		access.WithSuperAdministratorMethods(staffidentity.SuperAdministratorMethods()...),
-		// Who administers a tenant: a person holding one of these roles in the tenant
-		// itself, by a membership of their own or through the tenant's own group. A
-		// tenant that admits its people through its directory only still admits them,
-		// with a password and a second factor, so its administrators have a way in when
-		// its directory has a problem; the sign-in rule and each request ask the engine.
-		access.WithTenantAdministratorRoles(tenantAdministrators...),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "access.New()")
-	}
-	if err := accessClient.WaitReady(ctx); err != nil {
-		return nil, errors.Wrap(err, "access.Client.WaitReady()")
+		return nil, errors.Wrap(err, "staffidentity.Open()")
 	}
 
-	events, err := sessionstorage.NewAuthEventsTable(tables.AuthEvents)
-	if err != nil {
-		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
-	}
-
-	// One Auth session every method establishes: one cookie, one session table, one
-	// middleware chain. The methods are registered on it below, before the first request.
-	// The Auth is built knowing who holds the Super Administrator role, which is why the
-	// permission engine opens first: a holder signs in with a second factor whatever
-	// the auth's sign-in setting says, held for the mailed code by a rule of the
-	// library's own. The memberships are read outside the sign-in's transaction
-	// (resource.SignInRoles).
-	authSession, err := session.NewAuth[session.NoCustomData, session.NoCustomData](
-		sessionstorage.NewSpannerAuth(db, sessionstorage.WithAuthEvents(events)),
-		settings.CookieKey,
-		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
-		session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
-		session.WithTablePrefix(TablePrefix),
-		session.WithCookieName(Name),
-		session.WithXSRFCookieName(XSRFCookie),
-		session.WithSessionTimeout(settings.SessionTimeout),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "session.NewAuth()")
-	}
-
-	handlers := &Handlers{Session: authSession}
-	registerPassword(authSession)
-	registerGoogle(authSession, accessClient, settings)
-
-	// The sign-in rule: the library's tenant policy. A person's tenants are where they
-	// hold a role (the engine's memberships), and what each tenant admits is its
-	// declaration, read in the sign-in's transaction. A declaration restricts its own
-	// tenant alone: a tenant that is not directory only admits everyone it seats,
-	// however they signed in, and a directory-only tenant admits a sign-in through its
-	// own directory (its method and the connection its identities carry) and nothing
-	// else, so a person is refused only when every tenant that seats them is closed to
-	// the way they signed in; a person who holds a role outside any one
-	// tenant (a global role, or one held in every tenant) is admitted on the library's
-	// checks, and a super administrator before any of it. A directory-only tenant's own
-	// administrator who signs in with a password is not refused either: the sign-in is
-	// held for the mailed code, and the session then enters that tenant
-	// (access.WithTenantAdministratorRoles names the roles).
-	// One part of a declaration reaches past its own tenant: an account that signs in
-	// through a directory-only tenant's directory signs in through that directory
-	// alone, whichever tenants seat the person. Any other sign-in of the account is
-	// refused, a password too, with the two exceptions above: that tenant's own
-	// administrator's password, held for the mailed code, and a super administrator.
-	// A person who holds no tenant is admitted too (signin.AdmitWithoutTenant): a
-	// person who signs up through a sign-in method an administrator opened signs in
-	// first and creates a Tenant of their own, and keeps their account when the method
-	// is made invite only again. Nobody gets an account that way while every method is
-	// invite only, and the create-your-own route refuses while none is open.
-	// Which tenants the session then reaches is decided again, tenant by tenant, where
-	// its tenant list is computed (UserPermissions): a super administrator's session
-	// reaches every tenant, a tenant's own administrator's reaches theirs with a
-	// password and a second factor, and nobody else's reaches one whose declaration
-	// their sign-in does not meet. The memberships are read outside the sign-in's transaction
-	// (resource.SignInRoles): the Spanner client refuses the engine's read under the
-	// transaction's context as a nested transaction. Whether a sign-in the rule admits
-	// is then asked for a second factor is the auth's sign-in setting, which the session
-	// library reads at every sign-in.
-	authSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))
-
-	// The same rule, asked outside a sign-in, says whose password is disabled: a person
-	// the rule would refuse a sign-in with a password as directory only. Their account
-	// page draws no Password line and they are refused a first password
-	// (SetPasswordDisabledCheck). The declarations are read with the sign-in's reader,
-	// each in a transaction of its own (resource.OutsideSignIn).
-	authSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))
-
-	// The auth's identity client (pkg/identity, generated): the rules that manage the
-	// auth's people, over the engine that reads its memberships and the API of the session
-	// manager that signs them in, which makes the link an invitation mails.
-	// The client knows the roles that count as a tenant's administrator's
-	// (identity.WithAdministratorRoles, the ones held in every tenant), so a person who
-	// removes a role from themselves in a tenant is judged by the rule on the tenant's
-	// last administrator. The application's last administrator is its last super
-	// administrator, kept by the client's own rule.
-	// It knows where the first administrator's roles are held, too
-	// (identity.WithFirstAdministratorRoles over FirstAdministratorRoles): that one
-	// invitation is sent for the whole application and gives each role where the
-	// foothold declares it, for the whole application or in every tenant.
-	//
-	// The client makes the tenants too. Nobody creates a Tenant directly: staff invite
-	// one person with the tenant's details, which the client checks against the record's
-	// own create under the sender's grants, and that person's first sign-in makes the
-	// tenant through the generated maker (settings.TenantMaker), seats them with the
-	// roles that administer it and, where they came through an organization's
-	// directory, makes that directory the tenant's own, all in the transaction that
-	// consumes the invitation.
-	identityClient, err := staffidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators))
-	if err != nil {
-		return nil, errors.Wrap(err, "staffidentity.NewClient()")
-	}
-
-	// A role, a place in a group and a group's role may each be given for a period, and
-	// count inside it alone. A row whose period has ended goes when its person next signs
-	// in: the session library calls the identity client's SignedIn once the session is
-	// committed, apart from the sign-in, so a failure is logged and the session stands.
-	// It removes the person's ended roles and places and nothing else, never the
-	// account, and no job runs on a schedule. The same hook announces the sign-in to the
-	// open pages: the session it made, the person's account, and the identities and roles
-	// a sign-in can write, so a list of accounts, a person's page and a tenant's people
-	// show them without a reload. The generated handlers hand the client the live service
-	// to announce through; until they do, nothing is announced.
-	authSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))
-
-	// A person's own tenants, on their account page: the session library asks the
-	// identity client which tenants the person holds something in, with the roles held
-	// in each, and has it take the person out of one at their own word (OwnTenants).
-	// The rules are the identity package's: a tenant's last administrator does not
-	// leave it, and an account left holding nothing stays.
-	authSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))
-
-	// The directory admission: what a person gets when they sign in through a tenant's
-	// directory and hold nothing in the tenant, at every sign-in, before the sign-in
-	// method's own choice is reached. The row of the tenant whose directory the identity
-	// came through decides. A row with a default seat creates a stranger and gives them
-	// that role in the tenant in one transaction (the identity client's DirectorySeated,
-	// which the session library runs inside the sign-in's transaction), and the sign-in
-	// rule then finds the membership; a row with none refuses a stranger (invitation_only)
-	// and no account is created, unless they followed an invitation link, which is the
-	// way in. A person whose account stood before is given the default seat too, at their
-	// next sign-in through the directory, where they hold nothing in the tenant; a role an
-	// administrator removes is given again at the next sign-in, and disabling the account
-	// keeps a person out. A
-	// directory no tenant has falls to the method's choice, which is invite only until an
-	// administrator opens the method to sign-up. The auth's roles are the
-	// application's, so the admission is set here; an auth whose directory writes the
-	// roles sets none.
-	authSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())
-
-	// An accepted invitation gives its roles, in the tenant it names or for the whole
-	// application, in the transaction that consumes the invitation (the identity
-	// client's InvitationAccepted, which the session library runs inside it): the
-	// invitation is spent and its roles given together or neither is, and the sign-in
-	// rule that follows finds the memberships. An invitation that makes a tenant
-	// is accepted there too: the tenant's row, the person's administrator roles and the
-	// tenant's directory are written with the invitation's consumption or not at all.
-	authSession.SetInvitationAccepted(identityClient.InvitationAccepted())
-
-	// A person who signs up through a sign-in method an administrator opened is given
-	// the method's default role in the transaction that makes their account (the
-	// identity client's SignedUp, which the session library runs inside it), so no
-	// account is left holding nothing.
-	// Here a person who signs up holds no role of the whole application: they create a
-	// Tenant of their own, and an open method names no default role.
-	authSession.SetSignUpSeated(identityClient.SignedUp())
-
-	return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil
+	return &Auth{access: opened.Access, handlers: opened.Handlers, identity: opened.Identity}, nil
 }
 
 // Access returns the auth's permission engine: the handlers check against it, and its
@@ -427,7 +242,7 @@ func (a *Auth) Handlers() *Handlers {
 // Identity returns the auth's identity client: what the generated methods that manage
 // the auth's people run over (pkg/identity/staffidentity), on their routes and
 // in a transaction the application opens itself. The roles a sign-in gives are written
-// through the same client, by the hooks New sets.
+// through the same client, by the hooks its opening sets.
 func (a *Auth) Identity() *staffidentity.Client {
 	return a.identity
 }

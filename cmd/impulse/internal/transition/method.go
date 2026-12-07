@@ -3,6 +3,8 @@ package transition
 import (
 	"context"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"regexp"
@@ -143,6 +145,9 @@ func (m *Method) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Cha
 	spec := m.spec()
 	ch := &Change{Command: m.Command()}
 	pkgSpec := &authpkg.Spec{Module: modulePath(a), AuthDir: path.Dir(pkg.Dir), Name: m.Auth, Methods: []authpkg.Method{*spec}}
+	if auth.Opening != "" {
+		pkgSpec.IdentityDir = identityDirOf(a, auth.Opening)
+	}
 	if err := m.writeFile(a, pkg, pkgSpec, ch); err != nil {
 		return nil, err
 	}
@@ -196,7 +201,11 @@ func (m *Method) writeFile(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	} else if s := passwordShape(spec); s != "" {
 		shape = " (" + s + ")"
 	}
-	ch.didf("%s: the %s method%s: its registration constant, its settings, and register%s, which registers it on the Auth", rel, spec.Name, shape, spec.Pascal())
+	registers := "register" + spec.Pascal()
+	if pkgSpec.IdentityDir != "" {
+		registers = "Settings.Register" + spec.Pascal()
+	}
+	ch.didf("%s: the %s method%s: its registration constant, its settings, and %s, which registers it on the Auth", rel, spec.Name, shape, registers)
 
 	return nil
 }
@@ -278,10 +287,15 @@ func slotSentence(m *authpkg.Method) string {
 	}
 }
 
-// editAuth adds the method to the Auth file: the registration in New, a directory
-// method's settings field and the login page for the first directory method. No method
-// keeps a handle: the session library's Auth answers its handlers, a directory method's by
-// its registration's name (session.Auth.SignInHandlers).
+// editAuth adds the method to the Auth file: a directory method's settings field and the
+// login page for the first directory method, each added on the file's syntax tree
+// (app.AddStructField), and the method in the package comment's list. No method keeps a
+// handle: the session library's Auth answers its handlers, a directory method's by its
+// registration's name (session.Auth.SignInHandlers). An auth opened through its generated
+// opening registers the method there, through the Register method the method's file
+// declares on Settings, once go generate has written the opening again from the generate
+// program's declaration; New is left as it is. An auth that opens itself is told what to
+// write by hand.
 func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *Change) error {
 	rel := auth.File
 	edited, mode, err := readFile(a, rel)
@@ -298,41 +312,84 @@ func (m *Method) editAuth(a *app.App, auth *app.Auth, spec *authpkg.Method, ch *
 			return err
 		}
 	}
-	registration := fmt.Sprintf("\tregister%s(authSession)\n", spec.Pascal())
-	if spec.Directory() {
-		registration = fmt.Sprintf("\tregister%s(authSession, accessClient, settings)\n", spec.Pascal())
-	}
-	listed := ""
-	if here := hereRE.FindSubmatchIndex(edited); here != nil {
-		edited = append(edited[:here[3]:here[3]], append([]byte(", "+spec.Name), edited[here[3]:]...)...)
-		listed = ", and the package doc lists it"
-	}
-	if retold, ok := retellPopulation(edited, spec); ok {
-		edited = retold
-		listed += fmt.Sprintf(", and its first sentence says the auth's people also sign in %s", signInHow(spec))
-	}
-	loc := returnAuthRE.FindIndex(edited)
-	if loc == nil {
-		ch.skipf("%s: New does not end in `return &Auth{access: accessClient, handlers: handlers, identity: identityClient}, nil` as the skeleton's does (identity where the application generates the auth's management), so the %s method is not registered; call register%s in New", rel, spec.Name, spec.Pascal())
-	} else {
-		edited = append(edited[:loc[0]:loc[0]], append([]byte(registration), edited[loc[0]:]...)...)
+	edited, listed, err := retellDoc(rel, edited, spec)
+	if err != nil {
+		return err
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: New registers the %s method (register%s)%s%s", rel, spec.Name, spec.Pascal(), settingsNote(spec), listed)
+	if auth.Opening == "" {
+		ch.didf("%s: the %s method%s%s", rel, spec.Name, settingsNote(spec), listed)
+		ch.skipf("%s: New opens the %s auth itself (it calls no generated opening, <name>identity.Open), so the %s method is not registered; register it in New after the Auth is built, before the first request: %s", rel, m.Auth, spec.Name, handRegistration(spec, auth.Var))
+
+		return nil
+	}
+	ch.didf("%s: the generated opening (%s.Open) registers the %s method through Settings.Register%s, which the method's file declares%s%s", rel, path.Base(auth.Opening), spec.Name, spec.Pascal(), settingsNote(spec), listed)
 
 	return nil
 }
 
-// returnAuthRE matches the Auth file's final statement, before which a method's
-// registration goes: the rendered auth packages' return, with the identity client where
-// the application generates the auth's management.
-var returnAuthRE = regexp.MustCompile(`(?m)^\n?\treturn &Auth\{access: accessClient, handlers: handlers(?:, identity: identityClient)?\}, nil`)
+// handRegistration is the call that registers a method on an Auth an application opens
+// itself, as the method's file is written for such an auth: its register function, over
+// the Auth (named as New names it) and, for a directory method, the auth's permission
+// engine and settings.
+func handRegistration(spec *authpkg.Method, session string) string {
+	if session == "" {
+		session = "authSession"
+	}
+	if spec.Directory() {
+		return fmt.Sprintf("register%s(%s, accessClient, settings)", spec.Pascal(), session)
+	}
 
-// hereRE matches the package doc's list of the methods registered on the Auth, which a
-// method added joins.
-var hereRE = regexp.MustCompile(`methods registered on it \(here ([^)]*)\)`)
+	return fmt.Sprintf("register%s(%s)", spec.Pascal(), session)
+}
+
+// identityDirOf is the tree an auth's generated identity package is written into,
+// root-relative, from the package's import path (<module>/<tree>/<name>identity): the
+// IdentityDir the auth package is rendered with, which makes its methods register
+// through the opening.
+func identityDirOf(a *app.App, identityPackage string) string {
+	return strings.TrimPrefix(path.Dir(identityPackage), modulePath(a)+"/")
+}
+
+// The package comment's list of the methods registered on the Auth, which a method added
+// joins: the words that open it and the one that closes it.
+const (
+	hereOpens  = "methods registered on it (here "
+	hereCloses = ")"
+)
+
+// retellDoc changes the auth file's package comment, the node the file's syntax tree
+// holds as its doc, for a method added: the method joins the comment's list of the
+// methods registered on the Auth, and the first sentence says how its people also sign in
+// (retellPopulation). The node is replaced whole, and listed is what the change's did line
+// says of it; a file whose comment says neither is left as it is.
+func retellDoc(rel string, src []byte, spec *authpkg.Method) (out []byte, listed string, err error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.PackageClauseOnly)
+	if err != nil {
+		return nil, "", errors.Wrap(err, "parser.ParseFile()")
+	}
+	if f.Doc == nil {
+		return src, "", nil
+	}
+	start, end := fset.Position(f.Doc.Pos()).Offset, fset.Position(f.Doc.End()).Offset
+	doc := string(src[start:end])
+	if open := strings.Index(doc, hereOpens); open >= 0 {
+		if closes := strings.Index(doc[open+len(hereOpens):], hereCloses); closes >= 0 {
+			at := open + len(hereOpens) + closes
+			doc = doc[:at] + ", " + spec.Name + doc[at:]
+			listed = ", and the package doc lists it"
+		}
+	}
+	if retold, ok := retellPopulation(doc, spec); ok {
+		doc = retold
+		listed += fmt.Sprintf(", and its first sentence says the auth's people also sign in %s", signInHow(spec))
+	}
+
+	return slices.Concat(src[:start], []byte(doc), src[end:]), listed, nil
+}
 
 // signInHow is how the people of an auth sign in through a method, as the package doc's
 // first sentence says it after "the people who sign in to the console": the base's
@@ -393,10 +450,9 @@ const (
 // A sentence that names no way (an auth's generic one, or the application's own words)
 // is left as it is, and so is one that says the way already. The paragraph is wrapped
 // again, since the sentence grew.
-func retellPopulation(src []byte, spec *authpkg.Method) ([]byte, bool) {
-	text := string(src)
+func retellPopulation(text string, spec *authpkg.Method) (string, bool) {
 	if !strings.HasPrefix(text, "// Package ") {
-		return src, false
+		return text, false
 	}
 	// The first paragraph ends at the comment's first empty line, and is looked for in
 	// the comment that opens the file alone: a comment that is one paragraph has none,
@@ -410,7 +466,7 @@ func retellPopulation(src []byte, spec *authpkg.Method) ([]byte, bool) {
 	}
 	end := strings.Index(text[:doc], "\n"+commentMark+"\n")
 	if end < 0 {
-		return src, false
+		return text, false
 	}
 	var words []string
 	for line := range strings.Lines(text[:end+1]) {
@@ -421,7 +477,7 @@ func retellPopulation(src []byte, spec *authpkg.Method) ([]byte, bool) {
 	m := populationRE.FindStringSubmatch(strings.Join(words, " "))
 	how := signInHow(spec)
 	if len(m) != 5 || !strings.Contains(m[3], " with a password") || strings.Contains(m[3], how) {
-		return src, false
+		return text, false
 	}
 	sentence := fmt.Sprintf("Package %s is the %s auth: %s, or %s, who hold their roles in the %s", m[1], m[2], m[3], how, m[4])
 	var b strings.Builder
@@ -435,7 +491,7 @@ func retellPopulation(src []byte, spec *authpkg.Method) ([]byte, bool) {
 	}
 	b.WriteString(line)
 
-	return []byte(b.String() + text[end:]), true
+	return b.String() + text[end:], true
 }
 
 func settingsNote(spec *authpkg.Method) string {

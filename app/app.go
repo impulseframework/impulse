@@ -134,6 +134,12 @@ type App struct {
 	// unattached are the methods the per-file scan could not attach, resolved per package
 	// after the walk.
 	unattached []Method
+	// openings are the generated openings of the auths (<name>identity/open.go), by the
+	// import path of their package, and openingCalls the sources of the files whose New
+	// calls one: an Auth opened that way is read from both after the walk
+	// (resolveOpenings).
+	openings     map[string]generatedOpening
+	openingCalls map[string][]byte
 }
 
 // GoFiles lists the non-test Go files of the application, root-relative.
@@ -225,6 +231,13 @@ type Auth struct {
 	// SuperAdministrators is what the construction tells the Auth about its super
 	// administrators: the argument session.NewAuth takes after the cookie key.
 	SuperAdministrators SuperAdministrators
+	// Opening is the import path of the generated identity package whose Open constructs
+	// the Auth (<name>identity.Open, called from the auth package's New with an Opening
+	// literal), empty for an Auth constructed by hand. Such an Auth is read from the
+	// generated opening as a hand-written construction is, at the call in the auth
+	// package, with the literal's XSRFCookie and its Sessions and Storage options read as
+	// the same options are read on the constructors.
+	Opening string
 	// Methods are the sign-in methods registered on the Auth, in source order: the
 	// password method (session.PasswordSignIn) and the redirect methods (azure.SignIn,
 	// google.SignIn, workos.SignIn, and oidc.SignIn, the persona method) whose first

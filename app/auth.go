@@ -150,6 +150,7 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 	pkg := localImportName(f, sessionImportPath)
 	storage := localImportName(f, sessionStorageImportPath)
 	consts := fileConstStrings(f)
+	imports := fileImports(f)
 	methodPkgs := map[string]string{} // local import name -> method constructors' package path
 	for importPath := range methodConstructors {
 		if local := localImportName(f, importPath); local != "" {
@@ -183,6 +184,23 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 				return true
 			}
 			local, name := pkgIdent.Name, sel.Sel.Name
+			if opening, lit, ok := openingCall(call, imports); ok {
+				// An Auth opened by its generated opening: the call stands for the
+				// construction, read from the opening after the walk (resolveOpenings).
+				auth := Auth{
+					File: rel, Line: fset.Position(call.Pos()).Line, Var: assignedName(call, body), Opening: opening,
+					SessionTable: DefaultSessionTable, UserTable: DefaultUserTable,
+					IdentitiesTable: DefaultIdentitiesTable, PendingTable: DefaultPendingTable,
+					AttemptsTable: DefaultAttemptsTable, SignInMethodsTable: DefaultSignInMethodsTable,
+					SignInSettingsTable: DefaultSignInSettingsTable, AuditRecordsTable: DefaultAuditRecordsTable, MailLinksTable: DefaultMailLinksTable,
+					TokensTable: DefaultTokensTable, DeviceCodesTable: DefaultDeviceCodesTable,
+					FactorCodesTable: DefaultFactorCodesTable, TrustedDevicesTable: DefaultTrustedDevicesTable,
+				}
+				readOpeningLiteral(&auth, lit, pkg, storage, consts, body)
+				auths = append(auths, auth)
+
+				return true
+			}
 			switch {
 			case pkg != "" && local == pkg && name == authConstructor:
 				auth := Auth{
@@ -194,10 +212,11 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 					TokensTable: DefaultTokensTable, DeviceCodesTable: DefaultDeviceCodesTable,
 					FactorCodesTable: DefaultFactorCodesTable, TrustedDevicesTable: DefaultTrustedDevicesTable, OptionsForwarded: call.Ellipsis.IsValid(),
 				}
-				if prefix, ok := tablePrefixArg(call.Args, pkg, consts, body); ok {
+				args := appendedArgs(call.Args)
+				if prefix, ok := tablePrefixArg(args, pkg, consts, body); ok {
 					auth.prefixTables(prefix)
 				}
-				for _, arg := range call.Args {
+				for _, arg := range args {
 					readAuthArg(&auth, arg, pkg, storage, consts, body)
 				}
 				if len(call.Args) > superAdministratorsArg {
@@ -214,6 +233,27 @@ func parseAuths(rel string, src []byte, ownPkg string) (auths []Auth, unattached
 	unattached = attachMethods(auths, methods)
 
 	return auths, unattached, nil
+}
+
+// appendedArgs answers a call's arguments with an option list built by appending to a
+// literal (append([]session.AuthOption{...}, more...)) read as the literal's options in
+// its place, the way a construction that adds a caller's options to its own writes them.
+func appendedArgs(args []ast.Expr) []ast.Expr {
+	var out []ast.Expr
+	for _, arg := range args {
+		if call, ok := arg.(*ast.CallExpr); ok && len(call.Args) > 0 {
+			fun, isIdent := ast.Unparen(call.Fun).(*ast.Ident)
+			lit, isLit := call.Args[0].(*ast.CompositeLit)
+			if isIdent && isLit && fun.Name == appendBuiltin {
+				out = append(out, lit.Elts...)
+
+				continue
+			}
+		}
+		out = append(out, arg)
+	}
+
+	return out
 }
 
 // readMethodCall reads a registration: the method's kind, the Auth it is registered on

@@ -116,6 +116,13 @@ type identityInstance struct {
 	// application issues the auth's people tokens, so the description names the list
 	// of a person's tokens and the method that revokes one, and a page draws them.
 	issuesTokens bool
+	// machineOutlets are the names of the machine outlets that take their tokens from the
+	// auth (Tokens), in declaration order: the opening registers each on the Auth
+	// (identity_open.go).
+	machineOutlets []string
+	// handlerPackage is the name of the application's handler package (GenerateHandlers),
+	// where the readers and the maker the opening takes are generated.
+	handlerPackage string
 	// tenant is the application's tenant record, nil when it declares none: with one
 	// the instance carries the tenant's lists (identity_lists.go).
 	tenant *identityTenant
@@ -316,6 +323,10 @@ func (r *resourceGenerator) identityInstances() ([]*identityInstance, error) {
 		if inst, ok := byPath[outlet.tokenAuth]; ok {
 			inst.issuesTokens = true
 		}
+	}
+	for _, inst := range instances {
+		inst.machineOutlets = r.machineOutletsOf(inst.importPath)
+		inst.handlerPackage = r.handler.Package()
 	}
 	for i, inst := range instances {
 		for _, prior := range instances[:i] {
@@ -760,6 +771,7 @@ func (r *resourceGenerator) writeIdentitySources(inst *identityInstance) error {
 	files = append(files, r.groupListSources(inst)...)
 	files = append(files, []identitySourceFile{
 		{dir: inst.methods, name: "client", template: identityClientTemplate},
+		{dir: inst.methods, name: "open", template: identityOpenTemplate},
 		{dir: inst.methods, name: "store", template: identityStoreTemplate},
 		{dir: inst.methods, name: fileStem("Disable" + inst.auth + "User"), template: identityDisableUserTemplate, needs: []identityTable{identityUsers}},
 		{dir: inst.methods, name: fileStem("Delete" + inst.auth + "User"), template: identityDeleteUserTemplate, needs: []identityTable{identityUsers}},

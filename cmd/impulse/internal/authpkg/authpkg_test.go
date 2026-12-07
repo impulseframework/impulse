@@ -341,9 +341,10 @@ func functionsOf(t *testing.T, src []byte, names ...string) string {
 
 // TestFiles_superAdministrator holds what every auth package writes for the role the
 // framework defines in every auth: the Auth is built told who its super administrators
-// are, so their sign-in carries a second factor whatever the sign-in rule asks; the engine is
-// built with the methods that give and take the auth's roles where the application
-// generates them; the first administrator's invitation gives the role, through the
+// are, so their sign-in carries a second factor whatever the sign-in rule asks, by the
+// package itself where it opens itself and by its generated opening where the
+// application generates its management, which also builds the engine with the methods
+// that give and take the auth's roles (generation's TestIdentityOpen); the first administrator's invitation gives the role, through the
 // identity library, which names the role first (identity.FirstAdministrator.RoleNames);
 // and a persona the cast names a super administrator is seated, by the identity
 // library's seed (identity.CastSeed), in the global partition. An auth whose
@@ -356,11 +357,9 @@ func TestFiles_superAdministrator(t *testing.T) {
 		methods = "access.WithSuperAdministratorMethods(%sidentity.SuperAdministratorMethods()...),"
 		invited = "return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
 		seated  = "return (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)"
-		tenants = "identity.WithAdministratorRoles(tenantAdministrators)"
-		// What the package says of the holder's sign-in: the library's factor where
-		// the application gives the roles, the directory's word where it writes them.
-		factor    = "signs in with a second factor whatever"
-		directory = "the directory decides who is a super administrator"
+		// What a package that opens itself says of the holder's sign-in: the library's
+		// factor where the application gives the roles.
+		factor = "signs in with a second factor whatever"
 	)
 	tests := []struct {
 		name string
@@ -406,25 +405,30 @@ func TestFiles_superAdministrator(t *testing.T) {
 				t.Fatalf("Files(%s) error = %v", tt.spec.Name, err)
 			}
 			auth := string(files[tt.spec.Name+".go"])
-			if !strings.Contains(auth, told) {
-				t.Errorf("%s.go does not tell the Auth who its super administrators are: it lacks %q", tt.spec.Name, told)
+			// An auth with its generated management opens through the generated opening,
+			// which tells the Auth who its super administrators are and hands the engine the
+			// methods (generation's TestIdentityOpen holds it); one with none opens itself.
+			opened := tt.spec.IdentityDir != ""
+			if got := strings.Contains(auth, fmt.Sprintf("\topened, err := %[1]sidentity.Open(ctx, db, &%[1]sidentity.Opening{\n", tt.spec.Name)); got != opened {
+				t.Errorf("%s.go opens through its generated opening = %v, want %v", tt.spec.Name, got, opened)
 			}
-			synced := !tt.wantFoothold
-			if got := strings.Count(auth, factor); (got == 0) != synced {
-				t.Errorf("%s.go promises the library's second factor for a holder %d times, want none = %v", tt.spec.Name, got, synced)
+			if got := strings.Contains(auth, told); got == opened {
+				t.Errorf("%s.go tells the Auth who its super administrators are itself = %v, want %v", tt.spec.Name, got, !opened)
 			}
-			if got := strings.Contains(auth, directory); got != synced {
-				t.Errorf("%s.go says the directory decides who is a super administrator = %v, want %v", tt.spec.Name, got, synced)
+			if !opened {
+				if got := strings.Count(auth, factor); got == 0 {
+					t.Errorf("%s.go promises the library's second factor for a holder %d times, want some", tt.spec.Name, got)
+				}
 			}
-			if got := strings.Contains(auth, fmt.Sprintf(methods, tt.spec.Name)); got != tt.wantMethods {
-				t.Errorf("%s.go hands the engine the methods that give and take the auth's roles = %v, want %v", tt.spec.Name, got, tt.wantMethods)
-			}
-			if got := strings.Contains(auth, tenants); got != (tt.wantMethods && tt.wantFoothold) {
-				t.Errorf("%s.go names the tenant's administrator roles alone to the identity client = %v, want %v", tt.spec.Name, got, tt.wantMethods && tt.wantFoothold)
+			if strings.Contains(auth, fmt.Sprintf(methods, tt.spec.Name)) {
+				t.Errorf("%s.go hands the engine the methods that give and take the auth's roles itself; the opening does", tt.spec.Name)
 			}
 			foothold, ok := files[footholdFile]
 			if ok != tt.wantFoothold {
 				t.Fatalf("Files(%s) wrote a %s = %v, want %v", tt.spec.Name, footholdFile, ok, tt.wantFoothold)
+			}
+			if got := strings.Contains(string(foothold), "identity.WithAdministratorRoles(tenantAdministrators)"); got != (opened && tt.wantFoothold) {
+				t.Errorf("%s names the tenant's administrator roles to the identity client = %v, want %v", footholdFile, got, opened && tt.wantFoothold)
 			}
 			if got := strings.Contains(string(foothold), invited); got != tt.wantInvited {
 				t.Errorf("%s invites the first administrator to the Super Administrator role (%q) = %v, want %v", footholdFile, invited, got, tt.wantInvited)
@@ -687,96 +691,9 @@ func TestMethodFields_clientID(t *testing.T) {
 	}
 }
 
-// TestFiles_signedInHook holds what an auth package sets for a sign-in that stands: the
-// generated identity client's hook, over the application's database, which removes a
-// person's ended roles and announces the sign-in to the open pages, and beside it the
-// identity client's own-tenants hook, which lists a person's tenants and takes them out of
-// one. An auth whose roles the application gives sets both where it has a generated
-// management; one whose directory writes the roles sets the hook alone, which announces
-// the sign-in and removes nothing, and one with no generated management sets neither,
-// having no client to answer them. The comment above the hook says what it does for each
-// kind.
-func TestFiles_signedInHook(t *testing.T) {
-	t.Parallel()
-	const hook = "authSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))"
-	const ownTenants = "authSession.SetOwnTenants(identityClient.OwnTenants(resource.NewSpannerClient(db)))"
-	const (
-		// periods is the comment an auth whose roles the application gives has had above
-		// the hook; announces follows it.
-		periods   = "A role, a place in a group and a group's role may each be given for a period, and count inside it alone. A row whose period has ended goes when its person next signs in: the session library calls the identity client's SignedIn once the session is committed, apart from the sign-in, so a failure is logged and the session stands. It removes the person's ended roles and places and nothing else, never the account, and no job runs on a schedule."
-		announces = periods + " The same hook announces the sign-in to the open pages: the session it made, the person's account, and the identities and roles a sign-in can write, so a list of accounts, a person's page and a tenant's people show them without a reload. The generated handlers hand the client the live service to announce through; until they do, nothing is announced."
-		synced    = "The session library calls the identity client's SignedIn once a sign-in's session is committed, apart from the sign-in, so a failure is logged and the session stands. It announces the sign-in to the open pages: the session it made, the person's account, and the identities and roles a sign-in can write, so a list of accounts, a person's page and a tenant's people show them without a reload. The directory writes this auth's roles, so none is given for a period and the hook removes none."
-	)
-	tests := []struct {
-		name           string
-		spec           *Spec
-		wantHook       bool
-		wantOwnTenants bool
-		// wantComment is the comment above the hook, its lines joined, "" where no hook
-		// is set.
-		wantComment string
-	}{
-		{
-			name: "a password auth with its generated management", wantHook: true, wantOwnTenants: true, wantComment: announces,
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{{Kind: app.MethodPassword}}},
-		},
-		{
-			name: "a directory auth whose roles the application gives", wantHook: true, wantOwnTenants: true, wantComment: announces,
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "members", IdentityDir: "pkg/identity", Methods: []Method{
-				{Kind: app.MethodAzure, Name: "directory", Authority: app.AuthorityApplication},
-			}},
-		},
-		{
-			name: "a directory auth whose roles the directory gives", wantHook: true, wantComment: synced,
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "employees", IdentityDir: "pkg/identity", Methods: []Method{
-				{Kind: app.MethodOIDC, Name: "company-sso", Authority: app.AuthorityDirectory},
-			}},
-		},
-		{
-			name: "a password auth with no generated management",
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{{Kind: app.MethodPassword}}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			files, err := Files(tt.spec)
-			if err != nil {
-				t.Fatalf("Files(%s) error = %v", tt.spec.Name, err)
-			}
-			rendered := string(files[tt.spec.Name+".go"])
-			if got := strings.Contains(rendered, hook); got != tt.wantHook {
-				t.Errorf("%s.go sets the hook for a sign-in that stands = %v, want %v", tt.spec.Name, got, tt.wantHook)
-			}
-			if got := strings.Contains(rendered, ownTenants); got != tt.wantOwnTenants {
-				t.Errorf("%s.go sets the hook that answers a person's own tenants = %v, want %v", tt.spec.Name, got, tt.wantOwnTenants)
-			}
-			if tt.wantComment == "" {
-				return
-			}
-			before, _, found := strings.Cut(rendered, hook)
-			if !found {
-				return
-			}
-			// The comment above the hook, its lines joined as prose.
-			lines := strings.Split(before, "\n")
-			var comment []string
-			for i := len(lines) - 2; i >= 0; i-- {
-				line := strings.TrimSpace(lines[i])
-				text, isComment := strings.CutPrefix(line, "//")
-				if !isComment {
-					break
-				}
-				comment = append([]string{strings.TrimSpace(text)}, comment...)
-			}
-			if got := strings.Join(comment, " "); got != tt.wantComment {
-				t.Errorf("%s.go's comment above the hook = %q, want %q", tt.spec.Name, got, tt.wantComment)
-			}
-		})
-	}
-}
-
-// TestFiles_passwordDisabledCheck holds that an auth package sets the check that says
+// TestFiles_passwordDisabledCheck holds that an auth package that opens itself (one of an
+// application that generates no management; generation's TestIdentityOpen holds the
+// generated opening) sets the check that says
 // whose password the tenants' sign-in settings disable wherever it sets the tenant
 // policy, directly after the policy and over the same reader, with and without tenant
 // directories and with and without AdmitWithoutTenant, and sets none where it sets no
@@ -793,7 +710,7 @@ func TestFiles_passwordDisabledCheck(t *testing.T) {
 		"\tauthSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))\n"
 	tenants := func(directories, admitWithoutTenant bool) *Spec {
 		return &Spec{
-			Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity",
+			Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff",
 			Methods: []Method{
 				{Kind: app.MethodPassword},
 				{Kind: app.MethodGoogle, Name: "google", Slot: SlotAny, Authority: app.AuthorityApplication},
@@ -812,7 +729,7 @@ func TestFiles_passwordDisabledCheck(t *testing.T) {
 		{name: "no tenant directories, a person who holds no tenant refused", spec: tenants(false, false), want: true},
 		{
 			name: "an application without tenants, which sets no sign-in rule",
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{{Kind: app.MethodPassword}}},
+			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{{Kind: app.MethodPassword}}},
 		},
 	}
 	for _, tt := range tests {
@@ -934,76 +851,8 @@ func TestFiles_passwordConfirmation(t *testing.T) {
 	}
 }
 
-// TestFiles_tenantMaker pins which auth is handed what makes a tenant. Nobody creates a
-// tenant directly: staff invite one person, and that person's first sign-in makes the
-// tenant through the generated maker, which the generated identity client of one auth is
-// constructed over. That auth is the one whose people may hold no tenant yet (its
-// outlets serve the tenant record), where the application assigns the roles and
-// generates the auth's management. Its Settings carry the maker, New refuses a nil one
-// with a sentence, and the client is built over it; every other auth carries none of it,
-// since its generated client takes no maker.
-func TestFiles_tenantMaker(t *testing.T) {
-	t.Parallel()
-	carries := []string{
-		"\tTenantMaker identity.TenantMaker\n",
-		"\tif settings.TenantMaker == nil {\n\t\treturn nil, errors.New(\"staff.Settings.TenantMaker is nil: a tenant is made by an invitation's first sign-in, through the generated maker over the Tenant record (app.NewTenantMaker), which the data level hands in\")\n\t}\n",
-		"staffidentity.NewClient(accessClient, authSession.API(), settings.TenantMaker, identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators))",
-	}
-	policy := func(admitWithoutTenant bool) *TenantPolicy {
-		return &TenantPolicy{Record: "Tenant", Reader: "app.NewTenantDeclarationReader", Directories: true, AdmitWithoutTenant: admitWithoutTenant}
-	}
-	tests := []struct {
-		name string
-		spec *Spec
-		want bool
-	}{
-		{
-			name: "the auth whose people may hold no tenant yet, with its generated management", want: true,
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{{Kind: app.MethodPassword}}, TenantPolicy: policy(true)},
-		},
-		{
-			name: "an auth whose people always hold a tenant: another auth's outlets serve the record",
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{{Kind: app.MethodPassword}}, TenantPolicy: policy(false)},
-		},
-		{
-			name: "an auth with no generated management",
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{{Kind: app.MethodPassword}}, TenantPolicy: policy(true)},
-		},
-		{
-			name: "an auth whose roles a directory gives",
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{
-				{Kind: app.MethodOIDC, Name: "company-sso", Authority: app.AuthorityDirectory},
-			}, TenantPolicy: policy(true)},
-		},
-		{
-			name: "an auth of an application without tenants",
-			spec: &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{{Kind: app.MethodPassword}}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tt.spec.MakesTenants(); got != tt.want {
-				t.Errorf("MakesTenants() = %v, want %v", got, tt.want)
-			}
-			files, err := Files(tt.spec)
-			if err != nil {
-				t.Fatalf("Files(%s) error = %v", tt.spec.Name, err)
-			}
-			rendered := string(files[tt.spec.Name+".go"])
-			for _, text := range carries {
-				if got := strings.Contains(rendered, text); got != tt.want {
-					t.Errorf("%s.go holds %q = %v, want %v", tt.spec.Name, text, got, tt.want)
-				}
-			}
-			if !tt.want && strings.Contains(rendered, "TenantMaker") {
-				t.Errorf("%s.go names TenantMaker for an auth a tenant is not made through", tt.spec.Name)
-			}
-		})
-	}
-}
-
-// TestFiles_noSecondFactorRule holds that no auth package the template writes carries a
+// TestFiles_noSecondFactorRule holds that no auth package the template writes for an auth
+// that opens itself (generation's TestIdentityOpen holds the generated opening) carries a
 // sign-in rule of its own for the second factor: whether everyone is asked for one is the
 // auth's sign-in setting, which the session library reads at every sign-in. An auth of an
 // application with tenants sets the tenant policy alone, and one without tenants sets no
@@ -1026,7 +875,7 @@ func TestFiles_noSecondFactorRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			spec := &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", IdentityDir: "pkg/identity", Methods: []Method{{Kind: app.MethodPassword}}, TenantPolicy: tt.policy}
+			spec := &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "staff", Methods: []Method{{Kind: app.MethodPassword}}, TenantPolicy: tt.policy}
 			files, err := Files(spec)
 			if err != nil {
 				t.Fatalf("Files(%s) error = %v", spec.Name, err)
@@ -1051,28 +900,21 @@ func TestFiles_noSecondFactorRule(t *testing.T) {
 // policy over the generated reader, which New still refuses nil.
 func TestFiles_tenantDirectories(t *testing.T) {
 	t.Parallel()
+	// directory is what the settings say of the directory reader where the tenants take
+	// directories; generic, what they say where they take none. The admission and the
+	// rule are the generated opening's (generation's TestIdentityOpen).
 	directory := []string{
-		"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
-		"\tif settings.TenantDirectories == nil {\n",
-		"\tauthSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())\n",
-		"// tenant alone: a tenant that is not directory only admits everyone it seats,\n",
-		"// directory, makes that directory the tenant's own, all in the transaction that\n",
-		"// tenant's directory are written with the invitation's consumption or not at all.\n",
+		"\t// TenantDirectories reads every tenant's declaration of one directory with the\n\t// default seat its row carries, in the sign-in's transaction, which the directory\n\t// admission decides every sign-in through a tenant's directory with: the generated\n\t// reader (app.NewTenantDirectoryReader). Required; New refuses nil.\n",
+	}
+	generic := []string{
+		"empty where it has none, as here.\n\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
+		"\t// ({{reader}}), which reads whether each tenant is disabled and\n\t// nothing else, since the application has no tenant directories. Required; New\n\t// refuses nil.\n",
 	}
 	everywhere := []string{
 		"\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
-		"\tif settings.TenantDeclarations == nil {\n",
-		"\tauthSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations, signin.AdmitWithoutTenant()))\n",
-		"\tauthSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))\n",
+		"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n",
 		"\tTenantMaker identity.TenantMaker\n",
-		"\tauthSession.SetInvitationAccepted(identityClient.InvitationAccepted())\n",
-	}
-	none := []string{
-		"\t// ({{reader}}), which reads whether each tenant is disabled and\n\t// nothing else, since the application has no tenant directories. Required; New\n\t// refuses nil.\n",
-		"\t// directories, so a tenant declares one thing, whether it is disabled, which the\n\t// generated reader reads: a tenant that is not disabled admits everyone it seats,\n",
-		"\t// directory is a way for an invited person to sign in and nothing more.\n",
-		"\t// roles that administer it, in the transaction that consumes the invitation,\n\t// however they signed in: no tenant takes a directory.\n",
-		"\t// is accepted there too: the tenant's row and the person's administrator roles are\n\t// written with the invitation's consumption or not at all.\n",
+		"\t\tTenantDeclarations: settings.TenantDeclarations,\n\t\tTenantDirectories:  settings.TenantDirectories,\n\t\tTenantMaker:        settings.TenantMaker,\n",
 	}
 	spec := func(directories bool) *Spec {
 		return &Spec{
@@ -1116,28 +958,106 @@ func TestFiles_tenantDirectories(t *testing.T) {
 					t.Errorf("staff.go holds %q = %v, want %v", text, got, tt.directories)
 				}
 			}
-			for _, text := range none {
+			for _, text := range generic {
 				text = strings.ReplaceAll(text, "{{reader}}", s.TenantPolicy.Reader)
 				if got := strings.Contains(rendered, text); got == tt.directories {
 					t.Errorf("staff.go holds %q = %v, want %v", text, got, !tt.directories)
 				}
 			}
-			if !tt.directories {
-				for _, word := range []string{"TenantDirectories", "SetDirectoryAdmission", "DirectoryReader", "DirectorySeated"} {
-					if strings.Contains(rendered, word) {
-						t.Errorf("staff.go names %q in an application whose tenants have no directories", word)
-					}
+			for _, word := range []string{"SetDirectoryAdmission", "DirectorySeated", "SetSignInPolicy("} {
+				if strings.Contains(rendered, word) {
+					t.Errorf("staff.go names %q: the generated opening sets the rule and the admission", word)
 				}
 			}
 		})
 	}
 }
 
-// TestFiles_strangerThroughMethod pins what a directory method's file says of a person
-// with no account, in an auth whose methods are never opened to sign-up (another auth's
-// outlets serve the tenant record): with tenant directories a tenant's directory that
-// names a default role is a second way in beside the invitation, and in an application
-// whose tenants have no directories the invitation is the only one.
+// TestFiles_newOpensThroughTheOpening holds the auth package of an application that
+// generates its auths' management to one New in every shape: the one call of the
+// generated opening, handing it the settings, the role file, the words the mail says
+// and the registrations of the sign-in methods, the types the opening declares under the
+// package's own names, a Register method on Settings for each method, and the engine's
+// and the identity client's own options beside the role lists they read.
+func TestFiles_newOpensThroughTheOpening(t *testing.T) {
+	t.Parallel()
+
+	for _, spec := range smokeSpecs() {
+		t.Run(spec.Name, func(t *testing.T) {
+			t.Parallel()
+
+			spec.IdentityDir = "pkg/identity"
+			files, err := Files(spec)
+			if err != nil {
+				t.Fatalf("Files(%s) error = %v", spec.Name, err)
+			}
+			auth := string(files[spec.Name+".go"])
+			want := strings.ReplaceAll(`func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
+	opened, err := NAMEidentity.Open(ctx, db, &NAMEidentity.Opening{
+		Collection:         settings.Collection,
+		Signals:            settings.Signals,
+		Mail:               session.MailSettings{Sender: settings.Mail, Application: Application, LoginURL: settings.MailLoginURL},
+		CookieKey:          settings.CookieKey,
+		SessionTimeout:     settings.SessionTimeout,
+		XSRFCookie:         XSRFCookie,
+		Roles:              Roles(),
+		Methods:            settings,
+		DevicePage:         settings.DevicePage,
+		TenantDeclarations: settings.TenantDeclarations,
+		TenantDirectories:  settings.TenantDirectories,
+		TenantMaker:        settings.TenantMaker,
+		Engine:             engineOptions(),
+		Client:             clientOptions(),
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "NAMEidentity.Open()")
+	}
+
+	return &Auth{access: opened.Access, handlers: opened.Handlers, identity: opened.Identity}, nil
+}
+`, "NAME", spec.Name)
+			if !strings.Contains(auth, want) {
+				t.Errorf("%s.go's New is not the one call:\n%s", spec.Name, auth)
+			}
+			for _, text := range []string{
+				"type Session = " + spec.Name + "identity.Session\n",
+				"type Handlers = " + spec.Name + "identity.Handlers\n",
+				"\tDevicePage string\n", "\tTenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]\n",
+				"\tTenantDirectories signin.DirectoryReader[*cloudspanner.ReadWriteTransaction]\n", "\tTenantMaker identity.TenantMaker\n",
+			} {
+				if !strings.Contains(auth, text) {
+					t.Errorf("%s.go lacks %q", spec.Name, text)
+				}
+			}
+			for _, gone := range []string{"session.NewAuth[", "access.New(", "SetSignInPolicy(", "SetSignedInHook("} {
+				if strings.Contains(auth, gone) {
+					t.Errorf("%s.go holds %q, which the generated opening does", spec.Name, gone)
+				}
+			}
+			options := auth
+			if foothold, ok := files[footholdFile]; ok {
+				options = string(foothold)
+			}
+			for _, text := range []string{"func engineOptions() []access.Option {", "func clientOptions() []identity.Option {"} {
+				if !strings.Contains(options, text) {
+					t.Errorf("the %s auth declares no %q beside its role lists", spec.Name, text)
+				}
+			}
+			for i := range spec.Methods {
+				m := &spec.Methods[i]
+				file := string(files[m.Name+".go"])
+				receiver := "func (s *Settings) Register" + m.Pascal() + "(authSession *Session, accessClient *access.Client) {\n"
+				if !m.Directory() {
+					receiver = "func (*Settings) Register" + m.Pascal() + "(authSession *Session, _ *access.Client) {\n"
+				}
+				if !strings.Contains(file, receiver) {
+					t.Errorf("%s.go declares no %q:\n%s", m.Name, receiver, file)
+				}
+			}
+		})
+	}
+}
+
 func TestFiles_strangerThroughMethod(t *testing.T) {
 	t.Parallel()
 	const second = "the directory of a tenant that names a default role"

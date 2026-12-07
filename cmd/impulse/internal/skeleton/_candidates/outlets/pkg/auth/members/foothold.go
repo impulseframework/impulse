@@ -3,6 +3,7 @@ package members
 import (
 	"context"
 
+	"github.com/impulseframework/impulse/access"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/session"
@@ -61,4 +62,33 @@ func firstAdministrator() *identity.FirstAdministrator {
 	global, everyDomain := FirstAdministratorRoles()
 
 	return &identity.FirstAdministrator{Auth: Name, Variable: AdministratorVariable, Roles: Roles(), Global: global, EveryDomain: everyDomain}
+}
+
+// engineOptions are the auth's own options for its permission engine, beside the
+// opening's (New hands them to membersidentity.Open). Who administers a tenant: a person
+// holding one of the roles AdministratorRoles names for every tenant, in the tenant
+// itself, by a membership of their own or through the tenant's own group. A tenant that
+// admits its people through its directory only still admits them, with a password and a
+// second factor, so its administrators have a way in when its directory has a problem;
+// the sign-in rule and each request ask the engine.
+func engineOptions() []access.Option {
+	_, tenantAdministrators := AdministratorRoles()
+
+	return []access.Option{access.WithTenantAdministratorRoles(tenantAdministrators...)}
+}
+
+// clientOptions are the auth's own options for its identity client, beside the
+// opening's (New hands them to membersidentity.Open). The client knows the roles that
+// count as a tenant's administrator's (identity.WithAdministratorRoles, the ones held in
+// every tenant), so a person who removes a role from themselves in a tenant is judged by
+// the rule on the tenant's last administrator. The application's last administrator is
+// its last super administrator, kept by the client's own rule. It knows where the first
+// administrator's roles are held, too (identity.WithFirstAdministratorRoles over
+// FirstAdministratorRoles): that one invitation is sent for the whole application and
+// gives each role where the foothold declares it, for the whole application or in every
+// tenant.
+func clientOptions() []identity.Option {
+	_, tenantAdministrators := AdministratorRoles()
+
+	return []identity.Option{identity.WithFirstAdministratorRoles(FirstAdministratorRoles()), identity.WithAdministratorRoles(tenantAdministrators)}
 }

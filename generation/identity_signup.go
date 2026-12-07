@@ -326,15 +326,15 @@ func (store) SetSelfServiceReset(_ context.Context, _ resource.ReadWriteTransact
 }
 {{ end }}`
 
-	// identitySignUpClientTemplate is the client's half: the hook the auth's package
-	// sets on its session manager, and what the create-your-tenant route asks.
+	// identitySignUpClientTemplate is the client's half: the hook the auth's generated
+	// opening sets on its session manager, and what the create-your-tenant route asks.
 	identitySignUpClientTemplate = `{{- if not .RolesSynced }}
 
 // SignedUp answers the session library's hook for a sign-up through an open sign-in
 // method (session.Auth.SetSignUpSeated) over the {{ .Auth }} auth's tables: the default
 // role the method's row names is given to the person in the transaction that makes
 // their account, so no account is left holding nothing (identity.Manager.SignedUp). The
-// auth's package sets it where it sets the invitation's.
+// auth's generated opening (Open) sets it where it sets the invitation's.
 func (c *Client) SignedUp() session.SignUpSeatedHook[*spanner.ReadWriteTransaction] {
 	return c.manager.SignedUp("{{ .Auth }}")
 }

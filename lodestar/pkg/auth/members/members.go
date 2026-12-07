@@ -49,13 +49,11 @@ import (
 	cloudspanner "cloud.google.com/go/spanner"
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/access"
-	"github.com/impulseframework/impulse/access/spannerstore"
+	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth"
 	"github.com/impulseframework/impulse/lodestar/pkg/identity/membersidentity"
-	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/google"
-	"github.com/impulseframework/impulse/session/sessionstorage"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
@@ -129,11 +127,12 @@ type Settings struct {
 	// configuration passes it in. Required; New refuses nil, a nil
 	// pointer of a collection's type included (access.IsNilCollection).
 	Collection access.PermissionCollection
-	// ChangeSignal carries the engine's policy-change hints between the application's
-	// instances (identity.PolicySignal over the live service): the engine announces after
-	// every policy write it makes (the directory sync's at login) and rereads on every
-	// hint it receives, the heartbeat left as the backstop. Required.
-	ChangeSignal access.ChangeSignal
+	// Signals is the application's live service, which carries the engine's
+	// policy-change hints between the application's instances (identity.PolicySignal over
+	// it): the engine announces after every policy write it makes (the directory sync's at
+	// login) and rereads on every hint it receives, the heartbeat left as the backstop.
+	// Required.
+	Signals identity.PolicySignals
 	// TenantDeclarations reads what a sector declares about who may enter it, in the
 	// sign-in's transaction: the generated reader over the Sector record and its
 	// directories (app.NewSectorDeclarationReader), which the sign-in rule decides with.
@@ -146,8 +145,8 @@ type Settings struct {
 }
 
 // Session is the auth's session manager: one Auth session over the Spanner store, whose
-// hooks are typed to the store's transaction.
-type Session = session.Auth[session.NoCustomData, session.NoCustomData, *cloudspanner.ReadWriteTransaction]
+// hooks are typed to the store's transaction, as the generated opening builds it.
+type Session = membersidentity.Session
 
 // Auth is the members auth: its permission store and its session manager with the
 // directory registered on it.
@@ -163,161 +162,91 @@ type Auth struct {
 // portal outlet (router.PortalSession): the Auth's middleware and handlers, what the
 // login page is told, the pending sign-in handlers, and the directory's handlers, which
 // the generated router reads from the Auth by the registration's name
-// (session.Auth.SignInHandlers).
-type Handlers struct {
-	*Session
+// (session.Auth.SignInHandlers), as the generated opening builds it.
+type Handlers = membersidentity.Handlers
+
+// New opens the auth through its generated opening (membersidentity.Open), handing it
+// what the application alone knows: its settings, its role file, the words its mail says
+// and the registration of its directory. The opening is written by the generator from the
+// generate program's declarations and is rewritten on every run. A sign-in rule of the
+// application's own is set after the call (SetSignInPolicy on the handlers), where it
+// replaces the opening's; the members set none.
+//
+// The members' engine defines the framework's Super Administrator role as every auth's
+// does, and the generated management names no method that gives a role
+// (membersidentity.SuperAdministratorMethods is empty): the directory's groups name a
+// client's roles, that one among them. The directory decides who is a super
+// administrator of the members, the sync gives the role to a client it names for it and
+// takes it from one it no longer names, and the bootstrap seeds none. The library's own
+// second factor for a holder holds nobody here: every member signs in through the
+// directory, which writes the roles, and there the directory is the authority. While the
+// members' sign-in setting requires a second factor, it is asked of every member.
+//
+// The sign-in rule is the library's tenant policy, the same rule the crew auth's opening
+// sets, so the two populations are admitted alike: a client's sign-in names their roles
+// (the directory's groups), which the rule admits on the library's checks, and a sign-in
+// the directory names no roles for is decided by the client's sectors' declarations. No
+// invitation gives a client a role, so the opening sets no hook that gives one; the one
+// it sets is the sign-in's, which announces the sign-in to the open pages.
+func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
+	opened, err := membersidentity.Open(ctx, db, &membersidentity.Opening{
+		Collection:         settings.Collection,
+		Signals:            settings.Signals,
+		Mail:               session.MailSettings{Sender: settings.Mail.Sender, Application: Application, LoginURL: settings.Mail.LoginURL},
+		CookieKey:          settings.CookieKey,
+		SessionTimeout:     settings.SessionTimeout,
+		XSRFCookie:         XSRFCookie,
+		Roles:              Roles(),
+		Methods:            settings,
+		TenantDeclarations: settings.TenantDeclarations,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "membersidentity.Open()")
+	}
+
+	return &Auth{access: opened.Access, handlers: opened.Handlers, identity: opened.Identity}, nil
 }
 
-// New opens the auth's permission store and session manager over the database. The
-// permission engine validates the role file against the collection and refuses to start
-// on a file that does not parse or grants what the release does not declare; it then
-// blocks until its first policy snapshot is loaded. It announces its policy writes and
-// watches the other instances' through the change signal, which is required.
-func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Auth, error) {
-	if access.IsNilCollection(settings.Collection) {
-		return nil, errors.New("members.Settings.Collection is required: the permission engine holds every grant to the permission collection the release declares; pass the generated router's (router.Collection())")
-	}
-	if settings.ChangeSignal == nil {
-		return nil, errors.New("members.Settings.ChangeSignal is required: the engine announces and watches policy changes through it")
-	}
-	if settings.TenantDeclarations == nil {
-		return nil, errors.New("members.Settings.TenantDeclarations is required: the sign-in rule reads what each sector declares about who may enter it through the generated reader (app.NewSectorDeclarationReader)")
-	}
-	if settings.Mail.Sender == nil {
-		return nil, errors.New("members.Settings.Mail.Sender is required: the auth mails its invitations and address verifications through it (the configuration's driver, or mail.Log in development)")
-	}
-	// The auth's tables, named from its prefix: the Auth names its own from it
-	// (session.WithTablePrefix), and the auth events and the permission store's audit
-	// records take theirs from here.
-	tables, err := session.TablesWithPrefix(TablePrefix)
-	if err != nil {
-		return nil, errors.Wrap(err, "session.TablesWithPrefix()")
-	}
-	store, err := spannerstore.New(db, spannerstore.WithPrefix(TablePrefix), spannerstore.WithAuditRecords(tables.AuditRecords))
-	if err != nil {
-		return nil, errors.Wrap(err, "spannerstore.New()")
-	}
-	// The members' engine defines the framework's Super Administrator role as every
-	// auth's does, and the generated management names no method that gives a role
-	// (membersidentity.SuperAdministratorMethods is empty): the directory's groups name
-	// a client's roles, that one among them. The directory decides who is a super
-	// administrator of the members, the sync gives the role to a client it names for it
-	// and takes it from one it no longer names, and the bootstrap seeds none.
-	accessClient, err := access.New(store, settings.Collection,
-		access.WithDefaultRoles(Roles(), Name),
-		access.WithChangeSignal(settings.ChangeSignal),
-		access.WithSuperAdministratorMethods(membersidentity.SuperAdministratorMethods()...),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "access.New()")
-	}
-	if err := accessClient.WaitReady(ctx); err != nil {
-		return nil, errors.Wrap(err, "access.Client.WaitReady()")
-	}
-
-	events, err := sessionstorage.NewAuthEventsTable(tables.AuthEvents)
-	if err != nil {
-		return nil, errors.Wrap(err, "sessionstorage.NewAuthEventsTable()")
-	}
-
-	// One Auth session the directory establishes, which mails as the fleet
-	// (session.MailSettings): the verification of an address, leading to the portal's
-	// login page with its token in the address's fragment. It is built knowing who holds the Super
-	// Administrator role (session.SuperAdministratorsBy), as every auth with roles is.
-	// The library's own second factor for a holder holds nobody here: every member
-	// signs in through the directory, which writes the roles, and there the directory is
-	// the authority. While the members' sign-in setting requires a second factor, it is
-	// asked of every member.
-	membersSession, err := session.NewAuth[session.NoCustomData, session.NoCustomData](
-		sessionstorage.NewSpannerAuth(db, sessionstorage.WithAuthEvents(events)),
-		settings.CookieKey,
-		session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),
-		session.MailSettings{Sender: settings.Mail.Sender, Application: Application, LoginURL: settings.Mail.LoginURL},
-		session.WithTablePrefix(TablePrefix),
-		session.WithCookieName(Name),
-		session.WithXSRFCookieName(XSRFCookie),
-		session.WithSessionTimeout(settings.SessionTimeout),
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "session.NewAuth()")
-	}
-
-	// The directory's groups are the source of role membership, read through the Cloud
-	// Identity Groups API with the person's own sign-in token, as far as the configured
-	// lookup reaches: the groups they are a direct member of, or with the nested lookup the
-	// groups above those too, level by level. Under the session library's skipAuth build
-	// tag the lookup is simulated: every sign-in is in the groups APP_ROLES names. The
-	// lookup's setting is handed to the library as it is written
-	// (google.GroupLookupSetting), which refuses a value that is neither when it makes the
-	// registration.
-	//
-	// The directory, registered before the first request. The directory is the authority
-	// for role membership: every sign-in reconciles the person's roles to the Google Groups
-	// the directory places them in (those named by the group prefix), removing any it does
-	// not name, and a sign-in naming no known role is refused. A global role is written in
-	// the global partition and a domain role in every sector, so the sync keeps no list of
-	// sectors. Hand-assigned roles do not survive it, so nothing in the application assigns
-	// roles in this store.
-	// The organization slot is the members' one Workspace, named by the connection setting
-	// (the name every link carries) and checked against the hosted domain, declared
-	// attesting where the deployment says the fleet administers it
-	// (auth.Directory.Administered), so a member's sign-in carries the Workspace's second
-	// factor and is never asked for the code. The account rule is the library's standard
-	// one, members of the directory: an identity the directory verifies for the first time
-	// becomes a member under the verified email, with no password (the directory is their
-	// only way in), linked by the directory's immutable subject so a renamed account stays
-	// the same person at the next sign-in. The session library makes the registration only
-	// where the deployment gives it a client: an empty client ID leaves it unregistered,
-	// whatever the directory's other settings hold, so an environment with no client does
-	// not offer it and nothing in the build differs. Nothing here checks for the client.
+// RegisterDirectory registers the members' directory on the Auth, before the first
+// request, under DirectoryRegistration.
+//
+// The directory's groups are the source of role membership, read through the Cloud
+// Identity Groups API with the person's own sign-in token, as far as the configured
+// lookup reaches: the groups they are a direct member of, or with the nested lookup the
+// groups above those too, level by level. Under the session library's skipAuth build
+// tag the lookup is simulated: every sign-in is in the groups APP_ROLES names. The
+// lookup's setting is handed to the library as it is written
+// (google.GroupLookupSetting), which refuses a value that is neither when it makes the
+// registration.
+//
+// The directory, registered before the first request. The directory is the authority
+// for role membership: every sign-in reconciles the person's roles to the Google Groups
+// the directory places them in (those named by the group prefix), removing any it does
+// not name, and a sign-in naming no known role is refused. A global role is written in
+// the global partition and a domain role in every sector, so the sync keeps no list of
+// sectors. Hand-assigned roles do not survive it, so nothing in the application assigns
+// roles in this store.
+// The organization slot is the members' one Workspace, named by the connection setting
+// (the name every link carries) and checked against the hosted domain, declared
+// attesting where the deployment says the fleet administers it
+// (auth.Directory.Administered), so a member's sign-in carries the Workspace's second
+// factor and is never asked for the code. The account rule is the library's standard
+// one, members of the directory: an identity the directory verifies for the first time
+// becomes a member under the verified email, with no password (the directory is their
+// only way in), linked by the directory's immutable subject so a renamed account stays
+// the same person at the next sign-in. The session library makes the registration only
+// where the deployment gives it a client: an empty client ID leaves it unregistered,
+// whatever the directory's other settings hold, so an environment with no client does
+// not offer it and nothing in the build differs. Nothing here checks for the client.
+func (s *Settings) RegisterDirectory(membersSession *Session, engine *access.Client) {
 	google.SignIn(membersSession, DirectoryRegistration, nil, &google.Config{
-		ClientID:     settings.Directory.ClientID,
-		ClientSecret: settings.Directory.ClientSecret,
-		RedirectURL:  settings.Directory.RedirectURL,
-		Workspaces:   settings.Directory.Workspace(),
-		RoleSync:     google.RoleSync(accessClient.UserManager(), settings.Directory.GroupPrefix, google.GroupLookupSetting(settings.Directory.GroupLookup)),
-		LoginURL:     settings.LoginURL,
+		ClientID:     s.Directory.ClientID,
+		ClientSecret: s.Directory.ClientSecret,
+		RedirectURL:  s.Directory.RedirectURL,
+		Workspaces:   s.Directory.Workspace(),
+		RoleSync:     google.RoleSync(engine.UserManager(), s.Directory.GroupPrefix, google.GroupLookupSetting(s.Directory.GroupLookup)),
+		LoginURL:     s.LoginURL,
 	})
-
-	// The sign-in rule: the library's tenant policy, the same rule the crew auth sets,
-	// so the two populations are admitted alike. A client's sign-in names their roles
-	// (the directory's groups), which the rule admits on the library's checks; the rule
-	// decides a sign-in the directory names no roles for by the client's sectors'
-	// declarations, as the crew's. Which sectors the session then reaches is decided
-	// again where its chart is computed (app.UserPermissions): the seed declares the
-	// company directory on every sector. The memberships are read outside the sign-in's
-	// transaction (resource.SignInRoles): the Spanner client refuses the engine's read
-	// under the transaction's context as a nested transaction. Whether a session then
-	// carries a second factor is the auth's sign-in setting (the Sign-in page), which the
-	// session library reads at every sign-in.
-	membersSession.SetSignInPolicy(signin.TenantPolicy(resource.SignInRoles(accessClient.UserManager()), settings.TenantDeclarations))
-
-	// The same rule, asked outside a sign-in, says whose password is disabled: a person
-	// the rule would refuse a sign-in with a password as directory only. Their account
-	// page draws no Password line and they are refused a first password
-	// (SetPasswordDisabledCheck). The declarations are read with the sign-in's reader,
-	// each in a transaction of its own (resource.OutsideSignIn).
-	membersSession.SetPasswordDisabledCheck(signin.PasswordsDisabledByTenants(accessClient.UserManager(), resource.OutsideSignIn(db, settings.TenantDeclarations)))
-
-	// The members' identity client (pkg/identity, generated): the lists of the auth's
-	// people and the methods that act on an account, over the engine that reads their
-	// memberships and the API of the session manager that signs them in. No invitation
-	// gives a client a role: the directory's groups name the roles and the sync removes,
-	// at every sign-in, a role they do not name, so no hook that gives a role is set;
-	// the one hook set is the sign-in's, below.
-	identityClient, err := membersidentity.NewClient(accessClient, membersSession.API())
-	if err != nil {
-		return nil, errors.Wrap(err, "membersidentity.NewClient()")
-	}
-	// The session library calls the identity client's SignedIn once a sign-in's session
-	// is committed, apart from the sign-in, so a failure is logged and the session stands.
-	// It announces the sign-in to the open pages: the session it made, the person's
-	// account, and the identities and roles a sign-in can write, so a list of accounts, a
-	// person's page and a tenant's people show them without a reload. The directory
-	// writes this auth's roles, so none is given for a period and the hook removes none.
-	membersSession.SetSignedInHook(identityClient.SignedIn(resource.NewSpannerClient(db)))
-
-	return &Auth{access: accessClient, handlers: &Handlers{Session: membersSession}, identity: identityClient}, nil
 }
 
 // Access returns the auth's permission engine: the handlers check against it, and its

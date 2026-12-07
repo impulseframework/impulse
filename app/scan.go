@@ -143,6 +143,9 @@ func (a *App) scan() error {
 		g.ReadsWarnings = a.readsWarnings(g)
 	}
 
+	if err := a.resolveOpenings(); err != nil {
+		return err
+	}
 	a.attachPackageMethods()
 
 	return a.authPackages()
@@ -358,13 +361,10 @@ func (a *App) scanGoFile(abs, rel string) error {
 		}
 	}
 
-	if bytes.Contains(data, []byte(sessionImportPath)) {
-		auths, unattached, err := parseAuths(rel, data, a.packagePath(path.Dir(rel)))
-		if err != nil {
-			return err
-		}
-		a.Auths = append(a.Auths, auths...)
-		a.unattached = append(a.unattached, unattached...)
+	// A generated opening is read where an auth package's New calls it, as part of that
+	// auth (resolveOpenings), never as a construction of its own.
+	if opening, err := a.scanAuths(rel, data); err != nil || opening {
+		return err
 	}
 
 	a.goFiles = append(a.goFiles, rel)
@@ -374,6 +374,42 @@ func (a *App) scanGoFile(abs, rel string) error {
 	}
 
 	return a.scanAccess(rel, data)
+}
+
+// scanAuths records one Go file's session Auth constructions, and the calls of a
+// generated opening that stand for one, with the methods registered in the file. It
+// answers true for a generated opening itself, which it keeps for the auth whose New
+// calls it (resolveOpenings) and which the rest of the scan does not read.
+func (a *App) scanAuths(rel string, data []byte) (opening bool, err error) {
+	if isGeneratedOpening(rel, data) {
+		if a.openings == nil {
+			a.openings = map[string]generatedOpening{}
+		}
+		a.openings[a.packagePath(path.Dir(rel))] = generatedOpening{File: rel, Source: data}
+		a.goFiles = append(a.goFiles, rel)
+
+		return true, nil
+	}
+	if !bytes.Contains(data, []byte(sessionImportPath)) {
+		return false, nil
+	}
+	auths, unattached, err := parseAuths(rel, data, a.packagePath(path.Dir(rel)))
+	if err != nil {
+		return false, err
+	}
+	a.Auths = append(a.Auths, auths...)
+	a.unattached = append(a.unattached, unattached...)
+	for i := range auths {
+		if auths[i].Opening == "" {
+			continue
+		}
+		if a.openingCalls == nil {
+			a.openingCalls = map[string][]byte{}
+		}
+		a.openingCalls[rel] = data
+	}
+
+	return false, nil
 }
 
 // The retirement of a version of the application secret, as the scan reads it: the
@@ -677,7 +713,7 @@ func parseEngines(rel string, src []byte) ([]Engine, error) {
 			return true
 		}
 		e := Engine{File: rel, Line: fset.Position(call.Pos()).Line, Package: path.Dir(rel), OptionsForwarded: call.Ellipsis.IsValid()}
-		for _, arg := range call.Args {
+		for _, arg := range appendedArgs(call.Args) {
 			if option, ok := arg.(*ast.CallExpr); ok && isQualified(option.Fun, pkg, changeSignalFunc) {
 				e.ChangeSignal = true
 			}

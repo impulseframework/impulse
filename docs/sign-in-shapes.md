@@ -1389,8 +1389,9 @@ tenant's administrator manages their account. Think of three tenants as three bo
 each holding its own people.
 
 The option `identity.WithOneTenantPerPerson()` holds a person to one tenant. It is an
-option of the framework's package `identity`. An auth's package passes it where it builds
-its identity client, the object that carries out every change to the auth's accounts.
+option of the framework's package `identity`. An auth's package passes it among the options
+of its identity client (`clientOptions`, which `New` hands the generated opening that builds
+the client), the object that carries out every change to the auth's accounts.
 `--one-tenant-per-person` on `impulse new` and `impulse add tenancy` writes it, and so
 does `--shape` with shape 5 or 6. With the option:
 
