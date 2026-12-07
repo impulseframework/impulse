@@ -879,7 +879,7 @@ func TestChangeText(t *testing.T) {
 			},
 			want: "`impulse add tenancy` made these changes and staged them:\n\n- a\n\n" +
 				"It could not make these; they are yours:\n\n- s\n\n" +
-				"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+				"It leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n" +
 				"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n" +
 				"  ```\n  { label: 'Tenants', route: 'tenants' },\n  { label: 'Plans', route: 'plans' },\n  ```\n\n" +
 				"- `README.md`: In the opening paragraph, say the application is tenanted.\n\n" +
@@ -892,7 +892,7 @@ func TestChangeText(t *testing.T) {
 				Handed:  []Handed{{File: "Procfile", What: "After the console's line, add:", Text: "portal: run\n\nportal-web: run\n"}},
 			},
 			want: "`impulse add site portal` made these changes and staged them:\n\n\n" +
-				"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+				"It leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n" +
 				"- `Procfile`: After the console's line, add:\n\n" +
 				"  ```\n  portal: run\n\n  portal-web: run\n  ```\n\n",
 		},

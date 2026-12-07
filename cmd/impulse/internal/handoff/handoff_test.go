@@ -130,7 +130,7 @@ func TestBriefWrite(t *testing.T) {
 			name: "a change that hands an edit to the agent, with a clean check",
 			brief: Brief{
 				Change: "`impulse add tenancy` made these changes and staged them:\n\n- annotated the Tenant record @tenant\n\n" +
-					"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+					"It leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n" +
 					"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n  ```\n  { label: 'Tenants', route: 'tenants' },\n  ```\n\n",
 				Results: []check.Result{optionsPass},
 				Guard:   guard,
@@ -138,7 +138,7 @@ func TestBriefWrite(t *testing.T) {
 			},
 			want: preamble +
 				"## What changed\n\n`impulse add tenancy` made these changes and staged them:\n\n- annotated the Tenant record @tenant\n\n" +
-				"It does not make these edits, since it has no reader for a file of that kind (TypeScript or JavaScript, a stylesheet, a shell command, a comment or a sentence, a lock file). Each names the file, the place and the text. They are yours:\n\n" +
+				"It leaves these edits to you: it did not find the place it writes in, or saw that what it would write is wrong there, or cannot tell from the text what is meant. Each names the file, the place and the text:\n\n" +
 				"- `web/console/src/app/app.menus.ts`: In the menu list, add the Tenants entry after the Users entry:\n\n  ```\n  { label: 'Tenants', route: 'tenants' },\n  ```\n\n" +
 				"## The option set in force\n\nflat layout, 1 site(s); tenanted (record Tenant); no outlets\n- beacon (cmd/generate/main.go): resources pkg/resources, handlers app\n\n" +
 				"This is read from the generator programs, never from a record. It must read the same when you are done.\n\n" +
