@@ -382,10 +382,6 @@ func TestIdentityTokens_revokeBothSides(t *testing.T) {
 	}
 }
 
-// TestIdentityTokens_revokeUserTokens pins the method that revokes every token a person
-// holds, as each side writes it: the whole application's names a row of its list of the
-// accounts, and a tenant's is the tenant's method of the same act, served under the
-// tenant's address, naming a row of the tenant's people and refusing a request made
 // Test_identityInstances_issuesTokensFor pins the machine outlets an auth's opening
 // registers where the program names another program's (IssuesTokensFor): the program's
 // own first, in the order declared, and the named ones after, in the order named, each
@@ -470,6 +466,10 @@ func Test_identityInstances_issuesTokensFor(t *testing.T) {
 	}
 }
 
+// TestIdentityTokens_revokeUserTokens pins the method that revokes every token a person
+// holds, as each side writes it: the whole application's names a row of its list of the
+// accounts, and a tenant's is the tenant's method of the same act, served under the
+// tenant's address, naming a row of the tenant's people and refusing a request made
 // under no tenant.
 func TestIdentityTokens_revokeUserTokens(t *testing.T) {
 	t.Parallel()
