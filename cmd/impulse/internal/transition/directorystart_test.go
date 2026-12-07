@@ -636,7 +636,7 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 
 		taken := map[string][]string{
 			deployFile:      {"Administrator:", "deployment.Administrator", "StaffAdministrator", "InviteAdministrator"},
-			baseDataLevel:   {"StaffAdministrator", "APP_STAFF_ADMINISTRATOR", "first administrator", "The log is no mailbox", "invite its first"},
+			baseDataLevel:   {"StaffAdministrator", "APP_STAFF_ADMINISTRATOR", "first administrator"},
 			baseEnvTemplate: {"APP_STAFF_ADMINISTRATOR", "first administrator"},
 		}
 		for rel, gone := range taken {
@@ -666,7 +666,6 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 			},
 			baseDataLevel: {
 				"MailAppPassword string `env:\"APP_MAIL_APP_PASSWORD\" secret:\"true\"`\n", "StaffGoogleHostedDomain", "func (c *DataConfiguration) Staff() *staff.Auth {",
-				"// application with no mailbox, or with a mailbox and no app password yet, does not\n// start: the links and codes it mails are secrets, and a log is no place for them.\nfunc openMailSender(",
 			},
 		} {
 			text := read(t, a, rel)
@@ -686,7 +685,7 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 		files := strings.Join([]string{deployFile, baseDataLevel, baseEnvTemplate}, ", ")
 		if got := linesWith(ch.Did, files+": what invites a first administrator was taken out, since the staff auth's directory gives every role", []string{
 			"the staff auth's Administrator in the Auths of pkg/deploy's Command",
-			"the data level's address setting (APP_STAFF_ADMINISTRATOR) with its accessor, and what its comment on the mail sender says of an invitation",
+			"the data level's address setting (APP_STAFF_ADMINISTRATOR) with its accessor",
 			"the environment template's variable",
 			"impulse add auth writes the invitation for an auth added later that invites a first administrator",
 		}); len(got) != 1 {

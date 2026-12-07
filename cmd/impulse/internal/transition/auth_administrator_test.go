@@ -71,14 +71,10 @@ const migrateCommandFile = "cmd/deployment/migrate/main.go"
 // The lines impulse add auth says of the partners auth's first administrator.
 const (
 	partnersSettingDid = "pkg/config/data.go: dataConfig reads the address of the partners auth's first administrator from APP_PARTNERS_ADMINISTRATOR, a setting with no secret tag; pkg/config/partners.go: its accessor PartnersAdministrator()"
-	// partnersSettingSaid is the setting's line where the level's comment on its mail
-	// sender had lost what it says of an invitation, and says it again.
-	partnersSettingSaid = "pkg/config/data.go: dataConfig reads the address of the partners auth's first administrator from APP_PARTNERS_ADMINISTRATOR, a setting with no secret tag; the comment on openMailSender says again that the log is no mailbox to invite a first administrator through, so the mailbox comes before the first release; pkg/config/partners.go: its accessor PartnersAdministrator()"
-	mailSenderSaid      = "// start: the links and codes it mails are secrets, and a log is no place for them. The\n// log is no mailbox (mail.Delivers): while nobody of an auth holds the Super\n// Administrator role the migrate command refuses to invite its first administrator\n// through it, since an invitation's link is never written to a log, so the mailbox and\n// its app password come before the first release.\nfunc openMailSender("
-	partnersEnvDid      = ".envrc.template: the partners auth's first administrator's variable (APP_PARTNERS_ADMINISTRATOR), unset: a deployment names the address per environment"
-	partnersDeployDid   = "pkg/deploy/deploy.go: the partners auth joins the Auths of pkg/deploy's Command with its Administrator, so a release checks its roles and invites its first administrator after the others', and the migrate command's -reinvite-administrator takes its name"
-	partnersTestHeld    = "cmd/deployment/migrate/main_test.go: the cases that give the staff auth a holder of the Super Administrator role give the partners auth one too (withPartnersHolder), and expect the line a release prints for each auth, since a release now invites the partners auth's first administrator and stops while nobody of the auth holds the role and APP_PARTNERS_ADMINISTRATOR names no address"
-	partnersTestSaid    = "cmd/deployment/migrate/main_test.go: the case that proved a release invites nobody now proves it stops for the partners auth's first administrator while APP_PARTNERS_ADMINISTRATOR names no address, since the partners auth invites a first administrator and the staff auth's directory gives every role"
+	partnersEnvDid     = ".envrc.template: the partners auth's first administrator's variable (APP_PARTNERS_ADMINISTRATOR), unset: a deployment names the address per environment"
+	partnersDeployDid  = "pkg/deploy/deploy.go: the partners auth joins the Auths of pkg/deploy's Command with its Administrator, so a release checks its roles and invites its first administrator after the others', and the migrate command's -reinvite-administrator takes its name"
+	partnersTestHeld   = "cmd/deployment/migrate/main_test.go: the cases that give the staff auth a holder of the Super Administrator role give the partners auth one too (withPartnersHolder), and expect the line a release prints for each auth, since a release now invites the partners auth's first administrator and stops while nobody of the auth holds the role and APP_PARTNERS_ADMINISTRATOR names no address"
+	partnersTestSaid   = "cmd/deployment/migrate/main_test.go: the case that proved a release invites nobody now proves it stops for the partners auth's first administrator while APP_PARTNERS_ADMINISTRATOR names no address, since the partners auth invites a first administrator and the staff auth's directory gives every role"
 	// partnersIdentityAccessor is the accessor of the auth's identity client the data level
 	// gains beside the accessor of the auth.
 	partnersIdentityAccessor = "\n// PartnersIdentity returns the partners auth's identity client, which the auth built when it\n// opened: what the generated methods that manage the auth's people run over.\nfunc (c *DataConfiguration) PartnersIdentity() *partnersidentity.Client {\n\treturn c.partners.Identity()\n}\n"
@@ -130,9 +126,6 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		if want := "\tStaffAdministrator string `env:\"APP_STAFF_ADMINISTRATOR\"`\n\n\t// PartnersAdministrator is the email address of the partners auth's first administrator\n\t// (partners.AdministratorVariable), which the placement names for each environment:\n\t// while nobody of the auth holds the Super Administrator role the migrate command\n\t// has an invitation mailed there (partners.Auth.InviteAdministrator), and the person\n\t// signs in from its link. It is an address, not a secret, and no password is\n\t// generated for the person. Unset in development, where no release runs and nobody\n\t// is invited.\n\tPartnersAdministrator string `env:\"APP_PARTNERS_ADMINISTRATOR\"`\n}\n"; !strings.Contains(level, want) {
 			t.Errorf("%s does not read the address into its environment struct as %q:\n%s", baseDataLevel, want, level)
 		}
-		if strings.Count(level, mailSenderSaid) != 1 {
-			t.Errorf("%s does not say once on its mail sender what the base says of an invitation:\n%s", baseDataLevel, level)
-		}
 		if accessors := read(t, a, "pkg/config/partners.go"); !strings.HasSuffix(accessors, "func (c *DataConfiguration) Partners() *partners.Auth {\n\treturn c.partners\n}\n"+partnersIdentityAccessor+partnersAccessor) {
 			t.Errorf("pkg/config/partners.go does not end in the accessor of the address:\n%s", accessors)
 		}
@@ -182,10 +175,7 @@ func TestAuth_Apply_invitesAdministrator(t *testing.T) {
 		if template := read(t, a, baseEnvTemplate); !strings.HasSuffix(template, "\n"+partnersEnvBlock) {
 			t.Errorf("%s does not end in the variable's block:\n%s", baseEnvTemplate, template)
 		}
-		if level := read(t, a, baseDataLevel); strings.Count(level, mailSenderSaid) != 1 {
-			t.Errorf("%s does not say once on its mail sender that the log is no mailbox to invite through, as the base says it:\n%s", baseDataLevel, level)
-		}
-		for _, did := range []string{partnersSettingSaid, partnersDeployDid, partnersEnvDid, partnersTestSaid} {
+		for _, did := range []string{partnersSettingDid, partnersDeployDid, partnersEnvDid, partnersTestSaid} {
 			once(t, ch.Did, did)
 		}
 		once(t, ch.Skipped, partnersRolesLeft)

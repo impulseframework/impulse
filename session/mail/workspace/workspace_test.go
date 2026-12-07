@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-playground/errors/v5"
+
 	"github.com/impulseframework/impulse/session/mail"
 )
 
@@ -380,5 +382,71 @@ func TestSender_Send_from(t *testing.T) {
 		if !strings.Contains(r.message, want) {
 			t.Errorf("the message lacks %q:\n%s", want, r.message)
 		}
+	}
+}
+
+// TestOpen opens the mail driver over the three cases an application's data level meets:
+// a mailbox with its app password delivers in every environment; development with no
+// mailbox, or with a mailbox and no app password, takes the log, which delivers nothing;
+// any other environment (none named, production, tst) is refused in those two cases with
+// ErrNoMailbox, whose sentence says why.
+func TestOpen(t *testing.T) {
+	t.Parallel()
+
+	const (
+		mailbox     = "no-reply@example.com"
+		appPassword = "fixture-app-password"
+	)
+	tests := []struct {
+		name        string
+		environment string
+		mailbox     string
+		appPassword string
+		wantRefused bool
+		wantDeliver bool
+	}{
+		{name: "development, both set: the mailbox delivers", environment: "development", mailbox: mailbox, appPassword: appPassword, wantDeliver: true},
+		{name: "no environment named, both set: the mailbox delivers", mailbox: mailbox, appPassword: appPassword, wantDeliver: true},
+		{name: "production, both set: the mailbox delivers", environment: "production", mailbox: mailbox, appPassword: appPassword, wantDeliver: true},
+		{name: "development, no mailbox: the log", environment: "development"},
+		{name: "development, a mailbox and no app password: the log", environment: "development", mailbox: mailbox},
+		{name: "no environment named, no mailbox: refused", wantRefused: true},
+		{name: "no environment named, a mailbox and no app password: refused", mailbox: mailbox, wantRefused: true},
+		{name: "production, no mailbox: refused", environment: "production", wantRefused: true},
+		{name: "production, a mailbox and no app password: refused", environment: "production", mailbox: mailbox, wantRefused: true},
+		{name: "tst, no mailbox: refused", environment: "tst", wantRefused: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sender, err := Open(&Settings{Mailbox: tt.mailbox, AppPassword: tt.appPassword, Name: "Harbor"}, tt.environment)
+			if tt.wantRefused {
+				if !errors.Is(err, ErrNoMailbox) {
+					t.Fatalf("Open() error = %v, want ErrNoMailbox", err)
+				}
+				if !strings.Contains(err.Error(), "does not start") || !strings.Contains(err.Error(), "APP_ENVIRONMENT=development") {
+					t.Errorf("Open() error = %q, want the sentence that says why the application does not start", err)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("Open() error = %v", err)
+			}
+			if got := mail.Delivers(sender); got != tt.wantDeliver {
+				t.Errorf("mail.Delivers(Open()) = %v, want %v", got, tt.wantDeliver)
+			}
+			if tt.wantDeliver {
+				if _, ok := sender.(*Sender); !ok {
+					t.Errorf("Open() = %T, want *Sender", sender)
+				}
+
+				return
+			}
+			if _, isLog := sender.(mail.Log); !isLog {
+				t.Errorf("Open() = %T, want mail.Log", sender)
+			}
+		})
 	}
 }

@@ -31,74 +31,6 @@ const (
 	baseEnvTemplate = ".envrc.template"
 )
 
-// piece is a stretch of a source file that is there for a first administrator alone. It
-// is named by the text that stands before it and the text that stands after it, neither
-// of which names an auth, and carries what stands between the two once the stretch is
-// taken out.
-type piece struct{ before, after, without string }
-
-// stretch finds the piece in a text that holds it: where what follows before begins, and
-// where after begins.
-func (p *piece) stretch(text string) (from, to int, err error) {
-	if strings.Count(text, p.before) != 1 {
-		return 0, 0, errors.Newf("%q is not there once", p.before)
-	}
-	from = strings.Index(text, p.before) + len(p.before)
-	length := strings.Index(text[from:], p.after)
-	if length < 0 {
-		return 0, 0, errors.Newf("%q does not follow %q", p.after, p.before)
-	}
-
-	return from, from + length, nil
-}
-
-// dataLevelDocPiece is what the data level's comment on its mail sender says of the
-// invitation: that the log is no mailbox to invite a first administrator through, so the
-// mailbox comes before the first release.
-var dataLevelDocPiece = piece{
-	before:  "// application with no mailbox, or with a mailbox and no app password yet, does not\n// start: the links and codes it mails are secrets, and a log is no place for them.",
-	after:   "func openMailSender(",
-	without: "\n",
-}
-
-// withoutPieces is a source file with every piece taken out. It refuses a file that does
-// not hold a piece where the base holds it: the file is then not what the caller knows.
-func withoutPieces(src []byte, pieces []piece) ([]byte, error) {
-	text := string(src)
-	for i := range pieces {
-		p := &pieces[i]
-		from, to, err := p.stretch(text)
-		if err != nil {
-			return nil, err
-		}
-		text = text[:from] + p.without + text[to:]
-	}
-
-	return []byte(text), nil
-}
-
-// withPieces is a source file with every piece put back, each as the rendering holds it:
-// the base's file of the same name, rendered for the auth the pieces are to speak of. It
-// refuses a file that does not stand, at a piece's place, as the file stands with the
-// piece taken out.
-func withPieces(src, rendering []byte, pieces []piece) ([]byte, error) {
-	text, rendered := string(src), string(rendering)
-	for i := range pieces {
-		p := &pieces[i]
-		from, to, err := p.stretch(rendered)
-		if err != nil {
-			return nil, errors.Wrap(err, "the base's file")
-		}
-		taken := p.before + p.without + p.after
-		if strings.Count(text, taken) != 1 {
-			return nil, errors.Newf("%q is not there once", taken)
-		}
-		text = strings.Replace(text, taken, p.before+rendered[from:to]+p.after, 1)
-	}
-
-	return []byte(text), nil
-}
-
 // administratorEnvRE matches the block of an environment template that names an auth's
 // first administrator, as the base writes it: its comment and the variable, unset.
 func administratorEnvRE(variable string) *regexp.Regexp {
@@ -244,8 +176,8 @@ type rewritten struct {
 // inviteNobody takes what invites a first administrator out of an application whose
 // first auth invites nobody, since its directory gives every role: the auth's
 // Administrator in the Auths of pkg/deploy's Command, taken out on the file's syntax
-// tree, the data level's address setting with its accessor and what its mail sender's
-// comment says of an invitation, and the variable in the environment template. The auth
+// tree, the data level's address setting with its accessor, and the variable in the
+// environment template. The auth
 // has no foothold to invite through, so the base's deployment package does not compile
 // against it, and code that invites nobody would stand in the application for no auth.
 // It is all taken out or none of it: a file that is not as the base writes it leaves the
@@ -271,7 +203,7 @@ func (d *DirectoryStart) inviteNobody(a *app.App, ch *Change) error {
 	}
 	parts := []string{
 		fmt.Sprintf("the %s auth's Administrator in the Auths of pkg/deploy's Command", d.Auth),
-		fmt.Sprintf("the data level's address setting (%s) with its accessor, and what its comment on the mail sender says of an invitation", variable),
+		fmt.Sprintf("the data level's address setting (%s) with its accessor", variable),
 	}
 	named, err := withoutAdministratorEnv(a, variable, ch)
 	if err != nil {
@@ -317,12 +249,7 @@ func (d *DirectoryStart) withoutAdministrator(a *app.App) (files []rewritten, wh
 				return nil, err
 			}
 
-			out, err = cutField(level, out, accessor)
-			if err != nil {
-				return nil, err
-			}
-
-			return withoutPieces(out, []piece{dataLevelDocPiece})
+			return cutField(level, out, accessor)
 		}},
 	}
 	for _, one := range cuts {

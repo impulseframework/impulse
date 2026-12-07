@@ -92,8 +92,7 @@ func (au Auth) inviteAdministrator(a *app.App, src *authSource, ch *Change) erro
 // administratorSetting plans the address of the auth's first administrator on the data
 // level: a field of the struct the level reads its environment into, under the auth's
 // variable, and an accessor on DataConfiguration in the file the auth's accessor went
-// to. Where a start whose directory gives every role took what the level's comment on
-// its mail sender says of an invitation, the sentence goes back.
+// to.
 func (au Auth) administratorSetting(a *app.App, _ *authSource, plan *administratorPlan) (why string, err error) {
 	rel, data, mode, err := findDeclaringFile(a, "DataConfiguration")
 	if err != nil {
@@ -113,19 +112,6 @@ func (au Auth) administratorSetting(a *app.App, _ *authSource, plan *administrat
 	if err != nil {
 		return "", err
 	}
-	said := ""
-	if rel == baseDataLevel {
-		// A start whose directory gives every role took the sentence out with the rest;
-		// a level that does not stand as that start left it keeps its comment as it is.
-		rendering, err := baseRendering(baseDataLevel, modulePath(a), au.Name)
-		if err != nil {
-			return "", err
-		}
-		if restored, err := withPieces(edited, rendering, []piece{dataLevelDocPiece}); err == nil {
-			edited = restored
-			said = "; the comment on openMailSender says again that the log is no mailbox to invite a first administrator through, so the mailbox comes before the first release"
-		}
-	}
 	// The file the auth's own accessor went to, which the command wrote beside the level
 	// when it constructed the auth there.
 	accessors := path.Join(path.Dir(rel), au.Name+".go")
@@ -144,7 +130,7 @@ func (c *DataConfiguration) %[1]sAdministrator() string {
 	plan.level = rel
 	plan.file(rel, edited, mode)
 	plan.file(accessors, append(held, accessor...), accessorsMode)
-	plan.did = append(plan.did, fmt.Sprintf("%s: %s reads the address of the %s auth's first administrator from %s, a setting with no secret tag%s; %s: its accessor %sAdministrator()", rel, env, au.Name, authpkg.AdministratorVariable(au.Name), said, accessors, au.Pascal()))
+	plan.did = append(plan.did, fmt.Sprintf("%s: %s reads the address of the %s auth's first administrator from %s, a setting with no secret tag; %s: its accessor %sAdministrator()", rel, env, au.Name, authpkg.AdministratorVariable(au.Name), accessors, au.Pascal()))
 
 	return "", nil
 }
