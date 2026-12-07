@@ -43,6 +43,8 @@ refuses the removal: the next deploy's MigrateFeatures deletes the row, and the 
 records stay.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.removing = true
+
 			return runTransition(cmd, &f, transition_.RemoveFeature{Name: args[0]}, "")
 		},
 	}
@@ -69,6 +71,8 @@ the default outlet or leaves the application, a decision about who may reach it)
 to the agent. The auth the outlet was bound to stays.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.removing = true
+
 			return runTransition(cmd, &f, transition_.RemoveOutlet{Name: args[0]}, transition_.ReferenceCandidate)
 		},
 	}
@@ -94,6 +98,8 @@ The integration suite that served the site, the deployment configuration outside
 repository, and the tables only the site's resources declared are handed to the agent.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.removing = true
+
 			return runTransition(cmd, &f, transition_.RemoveSite{Name: args[0]}, transition_.SitesReference)
 		},
 	}

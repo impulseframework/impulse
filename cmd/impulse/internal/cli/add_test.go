@@ -67,6 +67,104 @@ func Test_meaningOf(t *testing.T) {
 // given, a registration named after its kind when a Microsoft, Google or persona method
 // gives none, and an identity provider under the name the application gives it, which has
 // no default.
+// Test_writeTransitionReport holds what add and remove say of a run: the checks that
+// failed or warned, the starting point where --shape named one, and then the sentence that
+// says the command is done where nothing failed and nothing is left, and never the
+// account of the change or a check that passed or was skipped.
+func Test_writeTransitionReport(t *testing.T) {
+	t.Parallel()
+
+	var (
+		passed  = check.Result{Name: "options", Status: check.Pass, Summary: "flat layout"}
+		skipped = check.Result{Name: "regen", Status: check.Skip, Summary: "--skip-generate"}
+		warned  = check.Result{Name: "brand", Status: check.Warn, Summary: "the default palette", Details: []string{"web/console: logo.png"}}
+		failed  = check.Result{Name: "feature-flags", Status: check.Fail, Summary: "1 feature flag problem(s)", Details: []string{"pkg/resources/features.go:13: Reports"}}
+		start   = &startingPoint{shape: *methodsShape(t, "open-sign-up"), says: []string{"The google method admits any Google account."}}
+	)
+	const (
+		warnLines  = "WARN  brand  the default palette\n      web/console: logo.png\n"
+		startLines = "Starting point: 4 Open sign-up.\n  - The google method admits any Google account.\n"
+		wired      = "The check is clean: the option is wired. Review the diff and open the pull request.\n"
+	)
+	tests := []struct {
+		name     string
+		flags    transitionFlags
+		run      transitionRun
+		steps    int
+		wantOut  string
+		wantDone bool
+	}{
+		{
+			name:     "a pass, a skip and a warn, nothing left",
+			run:      transitionRun{results: []check.Result{passed, skipped, warned}},
+			steps:    1,
+			wantOut:  warnLines + "\n" + wired,
+			wantDone: true,
+		},
+		{
+			name:     "a starting point stands between the warn and the sentence",
+			flags:    transitionFlags{start: start},
+			run:      transitionRun{results: []check.Result{passed, skipped, warned}},
+			steps:    1,
+			wantOut:  warnLines + "\n" + startLines + "\n" + wired,
+			wantDone: true,
+		},
+		{
+			name:     "removing",
+			flags:    transitionFlags{removing: true},
+			run:      transitionRun{results: []check.Result{passed, warned}},
+			steps:    1,
+			wantOut:  warnLines + "\nThe check is clean: the option is removed. Review the diff and open the pull request.\n",
+			wantDone: true,
+		},
+		{
+			name:     "two steps",
+			run:      transitionRun{results: []check.Result{passed, warned}},
+			steps:    2,
+			wantOut:  warnLines + "\nThe check is clean: the 2 options are wired. Review the diff and open the pull request.\n",
+			wantDone: true,
+		},
+		{
+			name:    "a failed check: its lines and the starting point, no sentence",
+			flags:   transitionFlags{start: start},
+			run:     transitionRun{results: []check.Result{passed, failed, skipped}},
+			steps:   1,
+			wantOut: "FAIL  feature-flags  1 feature flag problem(s)\n      pkg/resources/features.go:13: Reports\n\n" + startLines,
+		},
+		{
+			name:  "a clean check with an obligation left: no sentence",
+			run:   transitionRun{results: []check.Result{passed}, left: 1},
+			steps: 1,
+		},
+		{
+			name:     "nothing to report and nothing left: the sentence alone",
+			run:      transitionRun{results: []check.Result{passed, skipped}},
+			steps:    1,
+			wantOut:  "\n" + wired,
+			wantDone: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+			done := writeTransitionReport(&out, &tt.flags, &tt.run, tt.steps)
+			if done != tt.wantDone {
+				t.Errorf("writeTransitionReport() = %v, want %v", done, tt.wantDone)
+			}
+			if diff := cmp.Diff(tt.wantOut, out.String()); diff != "" {
+				t.Errorf("writeTransitionReport() mismatch (-want +got):\n%s", diff)
+			}
+			for _, never := range []string{"Changed:", "PASS", "SKIP"} {
+				if strings.Contains(out.String(), never) {
+					t.Errorf("writeTransitionReport() writes %q:\n%s", never, out.String())
+				}
+			}
+		})
+	}
+}
+
 func Test_parseMethods(t *testing.T) {
 	t.Parallel()
 

@@ -1212,11 +1212,18 @@ the brief: what the tool changed (and what it could not), and what the option me
 this framework, alongside a rendered reference application with the option wired.
 
 Where no check fails, `add` says the option is wired and writes no brief, unless the
-change itself lists work the check cannot see: an edit the tool could not make ("Left to
-the agent" on the screen, "they are yours" in the brief), or a line it leaves to the
-author. Then the brief is written with the check clean, and its obligations are the lines
-under "What changed". A new application that passes its checks as `impulse new` makes it
-ends in a brief the same way wherever its start leaves such a line.
+change itself lists work the check cannot see: an edit the tool could not make ("they are
+yours" in the brief), or a line it leaves to the author. Then the brief is written with
+the check clean, and its obligations are the lines under "What changed". A new
+application that passes its checks as `impulse new` makes it ends in a brief the same way
+wherever its start leaves such a line.
+
+What `add` prints is short: the checks that failed or warned, the starting point where
+`--shape` named one, and then either the sentence that says the option is wired, or the
+brief's line and the two steps that follow it (the agent on the brief, then
+`impulse handoff --verify`). What it changed is not printed: `git diff --staged` shows
+it, and where a brief is written the brief holds the account, sentence by sentence, under
+"What changed". `remove` prints the same way.
 
 Every option ends in the one regeneration. `go mod tidy` runs first, so `go.mod` requires
 what the option's new code imports (a directory method's file imports the session
@@ -1298,7 +1305,7 @@ something the auth's `Handlers` holds already (a sign-in method's handle, such a
 does not read as the tool writes it (no `Configurer` interface, an App that holds no
 handlers of the auth, an auth file whose `New` is laid out otherwise, routes that do not
 open the frame's children as the skeletons do, a file of the outlet's name there already),
-nothing is written there and the report lists what is missing under what the command could
+nothing is written there and the brief lists what is missing under what the command could
 not make. The members (`@outlet`), the outlet's own routes and its tests are the agent's,
 and the compiler, `outlet-wired`, `outlet-shape`, and `login-pages` hold the application to
 the rest.
@@ -2194,9 +2201,9 @@ middleware the generated router mounts the scheduled routes behind) and `RPCClie
 is built over (`files *filestore.Mem`, passed as `resource.WithFileStore`), so a file route
 the application declares later is served in the suites. What the application wired already
 (a scheduled method of its own brought the guard, the accessor, the middleware) is left as
-it is: the editors add nothing the code declares, and the report says what was there. Then
-`go generate` emits the method's handler, its route under `/_scheduled` and the router's
-requirement.
+it is: the editors add nothing the code declares, and the account, in the brief where one
+is written, says what was there. Then `go generate` emits the method's handler, its
+route under `/_scheduled` and the router's requirement.
 
 An application already holding an rpc package keeps its `Client`: the method is written
 into the package, and giving the client a `Jobs()` accessor fed from the configuration is
