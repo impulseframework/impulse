@@ -756,7 +756,13 @@ the Go tool's rule about names is no rule of the browser's build.
 | `regen` | `go generate ./...` reproduces the generated files on disk: every `zz_gen` file, and every file under a `GenerateIdentity` tree, which is the generator's whole (content compared before and after, so it holds in untracked trees too). The `Warning:` lines the generate programs printed are listed under the result and counted in its summary; they never fail the check, since the program's warnings test is what gates the accepted set. A run that removes a generated Go file it no longer writes is stopped by the go command at that file, which it listed before the generator ran, though the generation finished; the check, like every `impulse` command that regenerates, runs `go generate ./...` once more in that one case and reads the second run. Needs the Spanner emulator and rewrites the working tree; `--skip-generate` leaves it out. |
 
 Statuses: `PASS`, `FAIL`, `WARN` (reported, does not fail the run), `SKIP` (with the
-reason).
+reason). A run of every check prints the checks that failed or warned, each with its
+lines, and then one line that counts them all
+(`54 checks: 1 warned, 47 passed, 6 skipped.`). With `--only` it prints each check it
+was given, whatever its status, so `impulse check --only <name>` is how a passing
+check's line is read. The commands that run the check as part of their work (`new`,
+`add`, `remove`, `handoff`, `upgrade`) print the checks that failed or warned and no
+others.
 
 ## impulse audit
 

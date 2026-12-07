@@ -302,6 +302,45 @@ func Report(w io.Writer, results []Result) {
 	}
 }
 
+// ReportProblems writes the results that failed or warned, in the order given, each as
+// Report writes it, so a run of every check shows only what the person must act on. The
+// name column is as wide as the longest name among the results it writes; with none to
+// write it writes nothing.
+func ReportProblems(w io.Writer, results []Result) {
+	var problems []Result
+	for _, r := range results {
+		if r.Status == Fail || r.Status == Warn {
+			problems = append(problems, r)
+		}
+	}
+	Report(w, problems)
+}
+
+// Summary answers the one line that counts every result of a run, without a newline: the
+// number of checks, then each status that is not zero in the order failed, warned,
+// passed, skipped ("54 checks: 1 warned, 47 passed, 6 skipped.").
+func Summary(results []Result) string {
+	counts := make(map[Status]int)
+	for _, r := range results {
+		counts[r.Status]++
+	}
+	var parts []string
+	for _, c := range []struct {
+		status Status
+		word   string
+	}{{Fail, "failed"}, {Warn, "warned"}, {Pass, "passed"}, {Skip, "skipped"}} {
+		if n := counts[c.status]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, c.word))
+		}
+	}
+	noun := "checks"
+	if len(results) == 1 {
+		noun = "check"
+	}
+
+	return fmt.Sprintf("%d %s: %s.", len(results), noun, strings.Join(parts, ", "))
+}
+
 // reportLine matches a line Report writes for a result: the status, two spaces, the name,
 // its padding, and the summary.
 var reportLine = regexp.MustCompile(`^(PASS|FAIL|WARN|SKIP) {2}(\S+) *(.*)$`)

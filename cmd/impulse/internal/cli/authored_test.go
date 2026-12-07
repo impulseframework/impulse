@@ -510,10 +510,12 @@ func menuSpecsNameRoutedPages(t *testing.T, made *authoredApplication) {
 // author and its CI run on it, each step leaving the tree as it is committed: go
 // generate writes nothing new, so the application is committed as its generators write
 // it; it builds under the simulated directory's tag as it does under none; impulse
-// check, run as the author runs it, reports no failing check, says each of the lines
-// wanted of the options the start composed, and fixes nothing; and its tests pass under
-// no tag as well, the other way its CI runs them. With what author holds every
-// application to, that is every step.
+// check, run as the author runs it, reports no failing check and fixes nothing; the
+// checks of the options the start composed (checksSaidOfAStart), run by name with
+// --only, since a run of every check prints no line of a check that passed or was
+// skipped, say each of the lines wanted of them; and its tests pass under no tag as
+// well, the other way its CI runs them. With what author holds every application to,
+// that is every step.
 func everyStepAsMade(t *testing.T, made *authoredApplication, wantChecks []string) {
 	t.Helper()
 
@@ -532,16 +534,30 @@ func everyStepAsMade(t *testing.T, made *authoredApplication, wantChecks []strin
 	if err := check.Execute(); err != nil {
 		t.Errorf("impulse check error = %v: the application passes its own check as impulse new made it\n%s", err, said.String())
 	}
+	made.unchanged(t, "impulse check")
+	var named bytes.Buffer
+	check = newCheck()
+	check.SetOut(&named)
+	check.SetErr(&named)
+	check.SetArgs([]string{"--app", made.dir, "--only", strings.Join(checksSaidOfAStart, ",")})
+	if err := check.Execute(); err != nil {
+		t.Errorf("impulse check --only %s error = %v\n%s", strings.Join(checksSaidOfAStart, ","), err, named.String())
+	}
 	for _, want := range wantChecks {
-		if !strings.Contains(said.String(), want) {
-			t.Errorf("impulse check does not say %q of the application:\n%s", want, said.String())
+		if !strings.Contains(named.String(), want) {
+			t.Errorf("impulse check --only %s does not say %q of the application:\n%s", strings.Join(checksSaidOfAStart, ","), want, named.String())
 		}
 	}
-	made.unchanged(t, "impulse check")
 	if out, err := made.run(t, "go", "test", "-count=1", "./..."); err != nil {
 		t.Errorf("go test ./...: %v: an application passes its own tests as impulse new made it\n%s", err, out)
 	}
 }
+
+// checksSaidOfAStart are the checks whose lines everyStepAsMade's callers want of the
+// options a start composed: the layout and the sites, the outlets mounted, the browser
+// applications bound, the tenant records' directories, the first administrator, and the
+// directory methods.
+var checksSaidOfAStart = []string{"options", "outlet-wired", "web-wired", "directory-admission", "first-administrator", "skipauth"}
 
 // holdsNoPassword holds an application that started from a shape with no password
 // sign-in to that: impulse audit reads the staff auth's methods as wanted, each as

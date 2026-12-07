@@ -160,6 +160,73 @@ func TestReportAndFailed(t *testing.T) {
 	}
 }
 
+// TestReportProblems writes only the results that failed or warned, each as Report
+// writes it, with the name column as wide as the longest name among them.
+func TestReportProblems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		results []Result
+		wantOut string
+	}{
+		{name: "no results"},
+		{name: "a pass and a skip", results: []Result{pass("a", "fine"), skip("longer", "nothing to do")}},
+		{
+			name: "a warn and a fail among a pass and a skip with longer names",
+			results: []Result{
+				pass("a-long-passing-name", "fine"),
+				warn("w", "hmm", "d1"),
+				skip("a-long-skipped-name", "nothing to do"),
+				fail("fail", "bad", "d2", "d3"),
+			},
+			wantOut: "WARN  w     hmm\n      d1\nFAIL  fail  bad\n      d2\n      d3\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			ReportProblems(&buf, tt.results)
+			if diff := cmp.Diff(tt.wantOut, buf.String()); diff != "" {
+				t.Errorf("ReportProblems() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestSummary counts every result in one line: the number of checks, then each status
+// that is not zero, in the order failed, warned, passed, skipped.
+func TestSummary(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		results []Result
+		want    string
+	}{
+		{
+			name:    "all four statuses",
+			results: []Result{skip("s1", ""), pass("p1", ""), fail("f1", ""), warn("w1", ""), pass("p2", ""), fail("f2", ""), skip("s2", "")},
+			want:    "7 checks: 2 failed, 1 warned, 2 passed, 2 skipped.",
+		},
+		{name: "passes alone", results: []Result{pass("p1", ""), pass("p2", ""), pass("p3", "")}, want: "3 checks: 3 passed."},
+		{name: "one result", results: []Result{pass("p1", "")}, want: "1 check: 1 passed."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if diff := cmp.Diff(tt.want, Summary(tt.results)); diff != "" {
+				t.Errorf("Summary() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestOutputLines(t *testing.T) {
 	t.Parallel()
 
