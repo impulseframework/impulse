@@ -32,7 +32,7 @@ const preamble = "# Impulse handoff: example.com/acme/beacon\n\n" +
 // follows each.
 const (
 	stagedRule    = "5. Do not stage or commit. Leave your work in the working tree; the pull request is the review.\n"
-	commitWork    = " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- . ':(exclude).impulse-handoff.md'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there.\n"
+	commitWork    = " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- :/ ':(exclude,glob)**/.impulse-handoff.md'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there.\n"
 	committedRule = "5. The command committed its own changes before it wrote this brief, so the working tree was clean when you started." + commitWork
 	cleanTreeRule = "5. The working tree was clean when this brief was written." + commitWork
 )

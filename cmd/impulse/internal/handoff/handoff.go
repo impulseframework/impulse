@@ -197,7 +197,7 @@ func (b *Brief) rules() (rules []string, commitRule int) {
 		if strings.TrimSpace(b.Change) == "" {
 			opening = "The working tree was clean when this brief was written."
 		}
-		commit = opening + " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- . ':(exclude)" + File + "'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there."
+		commit = opening + " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- :/ ':(exclude,glob)**/" + File + "'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there."
 	}
 	rules = append(rules, commit)
 	commitRule = len(rules)
