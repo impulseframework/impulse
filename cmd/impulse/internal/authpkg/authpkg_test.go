@@ -192,8 +192,9 @@ func TestFiles(t *testing.T) {
 
 // TestFiles_firstAdministratorInvited holds how an auth's first administrator comes in:
 // by an invitation mailed to the address the placement names, whichever methods the auth
-// has. The foothold file asks the session library for the invitation
-// (session.AuthAPI.InviteFirstAdministrator) under the convention's variable, hands it
+// has. The foothold file asks the identity library for the invitation
+// (identity.FirstAdministrator.Invite, over session.AuthAPI.InviteFirstAdministrator)
+// under the convention's variable, hands it
 // the user manager of the auth's own permission engine to ask who holds the Super
 // Administrator role, creates no account and no password, and is the same code for a
 // password auth, for a directory of one organization and for a directory method open to
@@ -206,8 +207,8 @@ func TestFiles_firstAdministratorInvited(t *testing.T) {
 	t.Parallel()
 
 	const (
-		invites   = "a.handlers.API().InviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: roles})"
-		reinvites = "a.handlers.API().ReinviteFirstAdministrator(ctx, a.access.UserManager(), &session.FirstAdministratorRequest{Email: email, RoleNames: roles})"
+		invites   = "return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
+		reinvites = "return firstAdministrator().Reinvite(ctx, a.handlers.API(), a.access.UserManager(), email)"
 		variable  = `const AdministratorVariable = "APP_MEMBERS_ADMINISTRATOR"`
 		nobody    = "The deployment invites no first administrator for this auth."
 	)
@@ -292,7 +293,7 @@ func TestFiles_firstAdministratorInvited(t *testing.T) {
 		if !tt.wantInvites {
 			continue
 		}
-		body := functionsOf(t, foothold, "InviteAdministrator", "ReinviteAdministrator", "firstAdministratorRoleNames")
+		body := functionsOf(t, foothold, "InviteAdministrator", "ReinviteAdministrator", "firstAdministrator")
 		if code == "" {
 			code = body
 		}
@@ -342,8 +343,9 @@ func functionsOf(t *testing.T, src []byte, names ...string) string {
 // framework defines in every auth: the Auth is built told who its super administrators
 // are, so their sign-in carries a second factor whatever the sign-in rule asks; the engine is
 // built with the methods that give and take the auth's roles where the application
-// generates them; the first administrator's invitation gives the role; and a persona the
-// cast names a super administrator is seated in the global partition. An auth whose
+// generates them; the first administrator's invitation gives the role, through the
+// identity library, which names the role first (identity.FirstAdministrator.RoleNames);
+// and a persona the cast names a super administrator is seated in the global partition. An auth whose
 // roles the directory writes says the directory decides who is a super administrator,
 // and promises no second factor of the library's own.
 func TestFiles_superAdministrator(t *testing.T) {
@@ -351,7 +353,7 @@ func TestFiles_superAdministrator(t *testing.T) {
 	const (
 		told    = "\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n"
 		methods = "access.WithSuperAdministratorMethods(%sidentity.SuperAdministratorMethods()...),"
-		invited = "names := []string{string(accesstypes.SuperAdministrator)}"
+		invited = "return firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
 		seated  = "case role == accesstypes.SuperAdministrator, definesRole(roles.Roles.Global, role):"
 		tenants = "identity.WithAdministratorRoles(tenantAdministrators)"
 		// What the package says of the holder's sign-in: the library's factor where

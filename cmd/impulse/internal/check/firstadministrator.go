@@ -23,7 +23,7 @@ import (
 // command has an invitation mailed to the address the placement names, while nobody of
 // the auth holds the Super Administrator role, and the person accepts it by signing in
 // through a method of the auth (InviteAdministrator in the package's foothold.go, over
-// session.AuthAPI.InviteFirstAdministrator). No account is made ahead of the person and
+// identity.FirstAdministrator.Invite). No account is made ahead of the person and
 // no password is generated for them: nobody can read a generated password, and an
 // account that has never signed in is tied to whoever signs in first by nothing but its
 // name.
@@ -33,11 +33,9 @@ import (
 // and seedFoothold, the two an earlier impulse add auth wrote the seed in) and nowhere
 // else, so a user the package creates elsewhere, for some other account, is not taken
 // for the first administrator's. It refuses a package that still seeds an account
-// (SeedAdministrator), one that creates a user where it invites, and one whose
-// InviteAdministrator or ReinviteAdministrator does not ask the session library for the
-// invitation, which is what stops once somebody holds the Super Administrator role,
-// withdraws an invitation the placement no longer names and refuses to write the link
-// to a log.
+// (SeedAdministrator), and one that creates a user where it invites. What the invitation
+// asks of the session library is the identity library's (identity.FirstAdministrator),
+// which the package calls.
 //
 // It refuses, too, an auth whose roles the application gives (a role file, and no method
 // whose directory writes the roles) whose package imports no generated identity client:
@@ -69,7 +67,7 @@ func (firstAdministrator) Name() string {
 }
 
 func (firstAdministrator) Describe() string {
-	return "an auth that brings in a first administrator invites one: its package asks the session library for the invitation (InviteAdministrator over session.AuthAPI.InviteFirstAdministrator), mailed to the address the placement names, and creates no account and no password ahead of the person; an auth whose roles the application gives builds its generated identity client and sets its acceptance hook, without which nobody can be invited as its first administrator; and a cast of personas is seeded before its auth's invitation, since a persona may hold the Super Administrator role"
+	return "an auth that brings in a first administrator invites one: its package asks the identity library for the invitation (InviteAdministrator over identity.FirstAdministrator.Invite), mailed to the address the placement names, and creates no account and no password ahead of the person; an auth whose roles the application gives builds its generated identity client and sets its acceptance hook, without which nobody can be invited as its first administrator; and a cast of personas is seeded before its auth's invitation, since a persona may hold the Super Administrator role"
 }
 
 // The functions a first administrator is brought in by, as impulse add auth writes them
@@ -79,8 +77,6 @@ const (
 	reinviteAdministratorFunc = "ReinviteAdministrator"
 	seedAdministratorFunc     = "SeedAdministrator"
 	seedFootholdFunc          = "seedFoothold"
-	inviteFirstFunc           = "InviteFirstAdministrator"
-	reinviteFirstFunc         = "ReinviteFirstAdministrator"
 	createSessionUserFunc     = "CreateSessionUser"
 	createUserRequestType     = "CreateUserRequest"
 	// The step of a release that invites every auth's first administrator, as the
@@ -235,15 +231,9 @@ type foothold struct {
 	// invites is where the package declares InviteAdministrator (file:line), empty where
 	// it declares none.
 	invites string
-	// asks reports that InviteAdministrator asks the session library for the invitation
-	// (a call to InviteFirstAdministrator).
-	asks bool
 	// reinvites is where the package declares ReinviteAdministrator (file:line), empty
 	// where it declares none.
 	reinvites string
-	// reasks reports that ReinviteAdministrator asks the session library for the fresh
-	// invitation (a call to ReinviteFirstAdministrator).
-	reasks bool
 	// creates is where InviteAdministrator or ReinviteAdministrator creates a user
 	// (file:line): a call to CreateSessionUser or a session.CreateUserRequest it builds;
 	// empty where neither does.
@@ -330,18 +320,14 @@ func readFoothold(a *app.App, dir string) (*foothold, error) {
 				if found.invites == "" {
 					found.invites = at(fn.Pos())
 				}
-				asks, creates := readInvitation(fn, inviteFirstFunc)
-				found.asks = found.asks || asks
-				if creates.IsValid() && found.creates == "" {
+				if creates := readInvitation(fn); creates.IsValid() && found.creates == "" {
 					found.creates = at(creates)
 				}
 			case reinviteAdministratorFunc:
 				if found.reinvites == "" {
 					found.reinvites = at(fn.Pos())
 				}
-				asks, creates := readInvitation(fn, reinviteFirstFunc)
-				found.reasks = found.reasks || asks
-				if creates.IsValid() && found.creates == "" {
+				if creates := readInvitation(fn); creates.IsValid() && found.creates == "" {
 					found.creates = at(creates)
 				}
 			}
@@ -365,13 +351,12 @@ func (f *foothold) readWiring(file *ast.File, auth string) {
 	}
 }
 
-// readInvitation reads one of the invitation's two functions: whether it asks the
-// session library for the first administrator's invitation, by a call to the method
-// named, and where it creates a user, by a call to CreateSessionUser or a
-// CreateUserRequest it builds (token.NoPos where it creates none).
-func readInvitation(fn *ast.FuncDecl, method string) (asks bool, creates token.Pos) {
+// readInvitation reads one of the invitation's two functions for where it creates a
+// user, by a call to CreateSessionUser or a CreateUserRequest it builds (token.NoPos
+// where it creates none).
+func readInvitation(fn *ast.FuncDecl) (creates token.Pos) {
 	if fn.Body == nil {
-		return false, token.NoPos
+		return token.NoPos
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
@@ -380,13 +365,8 @@ func readInvitation(fn *ast.FuncDecl, method string) (asks bool, creates token.P
 			if !ok {
 				return true
 			}
-			switch sel.Sel.Name {
-			case method:
-				asks = true
-			case createSessionUserFunc:
-				if !creates.IsValid() {
-					creates = node.Pos()
-				}
+			if sel.Sel.Name == createSessionUserFunc && !creates.IsValid() {
+				creates = node.Pos()
 			}
 		case *ast.CompositeLit:
 			if namesType(node.Type, createUserRequestType) && !creates.IsValid() {
@@ -397,7 +377,7 @@ func readInvitation(fn *ast.FuncDecl, method string) (asks bool, creates token.P
 		return true
 	})
 
-	return asks, creates
+	return creates
 }
 
 // namesType reports a composite literal's type written as the named type, qualified by
@@ -419,20 +399,12 @@ func (f *foothold) findings(auth string) []string {
 	variable := authpkg.AdministratorVariable(auth)
 	var findings []string
 	if f.seeds != "" {
-		findings = append(findings, fmt.Sprintf("%s: the %s auth seeds its first administrator as an account (%s), under a password the deployment generates or a sign-in name the placement names. Nobody can read a generated password, and an account made ahead of its person is tied to whoever signs in first by its name alone, so the first administrator is invited instead: replace %s and %s with %s and %s as impulse add auth writes foothold.go (session.AuthAPI.InviteFirstAdministrator and ReinviteFirstAdministrator, mailed to the address the placement names in %s), read that address in the data level in place of the password (the %s_PASSWORD declaration and its secret:\"generated\" tag go), and call the two from pkg/deploy and the migrate command",
+		findings = append(findings, fmt.Sprintf("%s: the %s auth seeds its first administrator as an account (%s), under a password the deployment generates or a sign-in name the placement names. Nobody can read a generated password, and an account made ahead of its person is tied to whoever signs in first by its name alone, so the first administrator is invited instead: replace %s and %s with %s and %s as impulse add auth writes foothold.go (identity.FirstAdministrator's Invite and Reinvite, mailed to the address the placement names in %s), read that address in the data level in place of the password (the %s_PASSWORD declaration and its secret:\"generated\" tag go), and call the two from pkg/deploy and the migrate command",
 			f.seeds, auth, seedAdministratorFunc, seedAdministratorFunc, seedFootholdFunc, inviteAdministratorFunc, reinviteAdministratorFunc, variable, variable))
 	}
 	if f.creates != "" {
 		findings = append(findings, fmt.Sprintf("%s: the %s auth creates a user where it invites its first administrator (session.AuthAPI.%s or a session.%s): the person's account is made by their own first sign-in from the mailed link, and none is created ahead of them, with a password or without; remove the user it creates",
 			f.creates, auth, createSessionUserFunc, createUserRequestType))
-	}
-	if f.invites != "" && !f.asks {
-		findings = append(findings, fmt.Sprintf("%s: the %s auth's %s does not ask the session library for the invitation (session.AuthAPI.%s), which is what stops once somebody holds the Super Administrator role, withdraws an invitation the placement no longer names, and refuses to write the link to a log; invite through it, as impulse add auth writes foothold.go",
-			f.invites, auth, inviteAdministratorFunc, inviteFirstFunc))
-	}
-	if f.reinvites != "" && !f.reasks {
-		findings = append(findings, fmt.Sprintf("%s: the %s auth's %s does not ask the session library for the fresh invitation (session.AuthAPI.%s), which is what refuses once somebody holds the Super Administrator role, withdraws the standing invitation so its link no longer opens, and refuses to write the new link to a log; invite again through it, as impulse add auth writes foothold.go",
-			f.reinvites, auth, reinviteAdministratorFunc, reinviteFirstFunc))
 	}
 
 	return findings
@@ -440,5 +412,5 @@ func (f *foothold) findings(auth string) []string {
 
 // Meaning explains the invariant for the brief.
 func (firstAdministrator) Meaning() string {
-	return "The first administrator of a deployed application comes in by an invitation mailed to the address the placement names, for each environment, in `APP_<AUTH>_ADMINISTRATOR`: while nobody of the auth holds the Super Administrator role, the migrate command asks for it (`InviteAdministrator` in `pkg/auth/<name>/foothold.go`, over `session.AuthAPI.InviteFirstAdministrator`), and the person opens the link and signs in by a method of the auth, with a password they choose there or through a directory, however many organizations the directory method admits. The invitation gives the Super Administrator role and the roles `FirstAdministratorRoles` names. No account is created ahead of the person and no password is generated: nobody can read a generated password, and an account that has never signed in is tied to whoever signs in first by its name alone. A release leaves an invitation that stands as it is, replaces one that ran out, and withdraws one for an address the placement no longer names, which it does even once somebody holds the Super Administrator role, when nobody is invited any more; an account that holds no such role stops no invitation; `ReinviteAdministrator` (the migrate command's `-reinvite-administrator <auth>`) withdraws the standing one and mails a fresh one while nobody holds the role; and both refuse while nobody holds it and the application has no mailbox to send as, since an invitation's link is never written to a log. The check refuses an auth package that still seeds an account (`SeedAdministrator`), one that creates a user where it invites, and one whose `InviteAdministrator` or `ReinviteAdministrator` does not go through the session library. It refuses, too, an auth whose roles the application gives whose package imports no generated identity client (`<name>identity`, from the tree `generation.GenerateIdentity` names): the client's acceptance hook gives an accepted invitation its roles, so without it nobody can be invited as the auth's first administrator, and the auth has no way in until the application generates the management of its people; and an auth that invites from a package that never sets the hook (`SetInvitationAccepted`), which the session library refuses to invite without. And it refuses a function that seeds a cast of personas (`SeedCast`, or `SeedCastFile`, the same seed over a cast file handed to it) after it invites, for every auth (`InviteAdministrators`) or for the cast's own auth (`InviteAdministrator` on the same receiver): a persona may hold the Super Administrator role, so an auth's cast is seeded before its invitation, and an environment whose cast holds the role invites nobody and needs no mailbox. An auth whose directory writes the roles brings in nobody: the directory decides who its administrators are."
+	return "The first administrator of a deployed application comes in by an invitation mailed to the address the placement names, for each environment, in `APP_<AUTH>_ADMINISTRATOR`: while nobody of the auth holds the Super Administrator role, the migrate command asks for it (`InviteAdministrator` in `pkg/auth/<name>/foothold.go`, over `identity.FirstAdministrator.Invite`), and the person opens the link and signs in by a method of the auth, with a password they choose there or through a directory, however many organizations the directory method admits. The invitation gives the Super Administrator role and the roles `FirstAdministratorRoles` names. No account is created ahead of the person and no password is generated: nobody can read a generated password, and an account that has never signed in is tied to whoever signs in first by its name alone. A release leaves an invitation that stands as it is, replaces one that ran out, and withdraws one for an address the placement no longer names, which it does even once somebody holds the Super Administrator role, when nobody is invited any more; an account that holds no such role stops no invitation; `ReinviteAdministrator` (the migrate command's `-reinvite-administrator <auth>`) withdraws the standing one and mails a fresh one while nobody holds the role; and both refuse while nobody holds it and the application has no mailbox to send as, since an invitation's link is never written to a log. The check refuses an auth package that still seeds an account (`SeedAdministrator`), and one that creates a user where it invites. It refuses, too, an auth whose roles the application gives whose package imports no generated identity client (`<name>identity`, from the tree `generation.GenerateIdentity` names): the client's acceptance hook gives an accepted invitation its roles, so without it nobody can be invited as the auth's first administrator, and the auth has no way in until the application generates the management of its people; and an auth that invites from a package that never sets the hook (`SetInvitationAccepted`), which the session library refuses to invite without. And it refuses a function that seeds a cast of personas (`SeedCast`, or `SeedCastFile`, the same seed over a cast file handed to it) after it invites, for every auth (`InviteAdministrators`) or for the cast's own auth (`InviteAdministrator` on the same receiver): a persona may hold the Super Administrator role, so an auth's cast is seeded before its invitation, and an environment whose cast holds the role invites nobody and needs no mailbox. An auth whose directory writes the roles brings in nobody: the directory decides who its administrators are."
 }

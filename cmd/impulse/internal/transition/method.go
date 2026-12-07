@@ -446,7 +446,6 @@ func settingsNote(spec *authpkg.Method) string {
 	return ", and Settings carries its " + spec.SettingsType() + " and the LoginURL"
 }
 
-
 func lowerFirst(s string) string {
 	if s == "" {
 		return ""
