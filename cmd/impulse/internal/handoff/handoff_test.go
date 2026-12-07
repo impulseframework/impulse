@@ -27,11 +27,14 @@ const preamble = "# Impulse handoff: example.com/acme/beacon\n\n" +
 	"You are working in an Impulse application (Go services built on the Impulse Framework, with its resource package generating the handlers, routes, and browser clients from annotated resource structs; a listed resource declares its order with `@order` on the struct or every page of it names a `sort`, since a paged request with neither is refused). The application root is `/w/beacon`, and it is your working directory.\n\n"
 
 // stagedRule is rule 5 where the change under review is staged or uncommitted;
-// committedRule is rule 5 where the tree at the handoff is a commit. rulesTail follows
-// either.
+// committedRule is rule 5 where the command committed its change and the tree at the
+// handoff is that commit, and cleanTreeRule where the command changed nothing. rulesTail
+// follows each.
 const (
 	stagedRule    = "5. Do not stage or commit. Leave your work in the working tree; the pull request is the review.\n"
-	committedRule = "5. The command committed its own changes before it wrote this brief, so the working tree was clean when you started. When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- . ':(exclude).impulse-handoff.md'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there.\n"
+	commitWork    = " When the check is clean, and not before, commit your work as one commit of its own: stage everything but this brief (`git add -A -- . ':(exclude).impulse-handoff.md'`) and commit with a subject that begins `impulse handoff (agent): ` and says what you did. Do not amend, rebase or reset a commit that is already there.\n"
+	committedRule = "5. The command committed its own changes before it wrote this brief, so the working tree was clean when you started." + commitWork
+	cleanTreeRule = "5. The working tree was clean when this brief was written." + commitWork
 )
 
 const rulesTail = "6. Anything the running release uses is retired in one release and removed in the next, never both at once: a schema object (a column, a table), an environment variable, a secret, a file store. A secret or a file store is retired by naming its variable in `retired` in `infrastructure/terraform.tfvars` while its declaration stays; the next release removes the declaration and the name together. A release that destroys an un-retired one is refused at its plan.\n" +
@@ -175,7 +178,7 @@ func TestBriefWrite(t *testing.T) {
 				"\nThen your work is in a commit of its own, as rule 5 says.\n",
 		},
 		{
-			name:  "a committed brief with no guardrail to name: Done when names the commit rule by its number",
+			name:  "a committed brief where the command changed nothing and no guardrail to name: the rule says the tree was clean, and Done when names it by its number",
 			brief: Brief{Results: []check.Result{tenancy}, Committed: true},
 			want: preamble +
 				"## What changed\n\nNothing was changed by the tool. `impulse check` found the obligations below in the tree as it is.\n\n" +
@@ -187,7 +190,7 @@ func TestBriefWrite(t *testing.T) {
 				"## Rules\n\n" +
 				"1. Run `impulse check` from the application root until it reports no FAIL. The regen check runs go generate, which needs the Spanner emulator through podman or docker; if neither is available, run `impulse check --skip-generate` and say so in your final message.\n" +
 				"2. Do not edit generated files (`zz_gen_*`). Change the source they are generated from and run `go generate ./...`.\n" +
-				"3" + strings.TrimPrefix(committedRule, "5") +
+				"3" + strings.TrimPrefix(cleanTreeRule, "5") +
 				"4. Anything the running release uses is retired in one release and removed in the next, never both at once: a schema object (a column, a table), an environment variable, a secret, a file store. A secret or a file store is retired by naming its variable in `retired` in `infrastructure/terraform.tfvars` while its declaration stays; the next release removes the declaration and the name together. A release that destroys an un-retired one is refused at its plan.\n" +
 				"5. Keep the tests table-driven and the suite passing: `go test ./...`.\n" +
 				"6. Stop when the check is clean. In your final message, say what you changed and what a reviewer should look at.\n" +

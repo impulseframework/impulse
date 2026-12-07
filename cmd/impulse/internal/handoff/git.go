@@ -28,7 +28,7 @@ type Repo struct {
 // Check reports whether the root is inside a git work tree.
 func (r Repo) Check(ctx context.Context) error {
 	if _, err := r.Exec.Run(ctx, r.Root, nil, "git", "rev-parse", "--is-inside-work-tree"); err != nil {
-		return errors.Newf("%s is not in a git repository; the agent's work is verified against the index, so the handoff needs one", r.Root)
+		return errors.Newf("%s is not in a git repository; the agent's work is verified against the commit the handoff started from, or against the index, so the handoff needs one", r.Root)
 	}
 
 	return nil

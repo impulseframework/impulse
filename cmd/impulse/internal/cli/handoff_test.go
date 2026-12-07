@@ -61,7 +61,7 @@ func TestHandoff(t *testing.T) {
 		clear         = "git update-ref -d refs/impulse/handoff"
 		marked        = "git rev-parse --verify --quiet refs/impulse/handoff^{commit}"
 		lint          = "version: '2'\n"
-		committedRule = ". The command committed its own changes before it wrote this brief"
+		cleanTreeRule = ". The working tree was clean when this brief was written. When the check is clean, and not before, commit your work as one commit of its own"
 	)
 	tests := []struct {
 		name  string
@@ -101,7 +101,7 @@ func TestHandoff(t *testing.T) {
 			results:     failing,
 			wantOut:     []string{"Runs the agent on the brief, which commits its work when the check is clean; or read the brief, do the work yourself and commit it."},
 			wantBrief:   true,
-			wantInBrief: committedRule,
+			wantInBrief: cleanTreeRule,
 			wantCalls:   []string{mark},
 		},
 		{
@@ -123,7 +123,7 @@ func TestHandoff(t *testing.T) {
 			answers:   map[string]string{marked: "abc123def4567890\n", "git show abc123def4567890:.golangci.yml": lint, "git show :.golangci.yml": "version: '1'\n"},
 			lint:      lint,
 			results:   passing,
-			wantOut:   []string{"Clean. The work under the brief is committed after the command's own. Review the commits and open the pull request."},
+			wantOut:   []string{"Clean, and nothing is left uncommitted. Review the commits and open the pull request."},
 			wantCalls: []string{marked, "git show abc123def4567890:.golangci.yml", "git status --porcelain --untracked-files=all", clear},
 		},
 		{
@@ -133,7 +133,7 @@ func TestHandoff(t *testing.T) {
 			answers: map[string]string{marked: "abc123def4567890\n", "git show abc123def4567890:.golangci.yml": lint},
 			lint:    lint,
 			results: passing,
-			wantOut: []string{"Clean. 2 path(s) are not committed: commit them as the brief's rule 5 says, then open the pull request."},
+			wantOut: []string{"Clean. 2 path(s) are not committed: commit them in a commit of their own (an agent's with a subject that begins `impulse handoff (agent): `), then open the pull request."},
 		},
 		{
 			name:  "--verify without the mark compares with the index",
@@ -312,7 +312,7 @@ Next steps
 				"  1. " + (&handoff.Agent{}).CommandLine() + "\n" +
 				"     Runs the agent on the brief, which commits its work when the check is clean; or read the brief, do the work yourself and commit it.\n" +
 				"  2. impulse handoff --verify\n" +
-				"     Re-runs the check and compares the generator programs and lint configuration against the index.\n",
+				"     Re-runs the check and compares the generator programs and lint configuration against the commit the handoff started from.\n",
 		},
 		{
 			name:   "git refused the command's commit: the refusal stands on a line of its own",

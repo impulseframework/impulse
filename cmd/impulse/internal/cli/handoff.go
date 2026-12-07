@@ -80,7 +80,7 @@ type handoffFlags struct {
 
 func (f *handoffFlags) bind(cmd *cobra.Command) {
 	f.transitionFlags.bind(cmd)
-	cmd.Flags().BoolVar(&f.verify, "verify", false, "verify a handoff done by hand: re-run the check and compare the guardrails against the index")
+	cmd.Flags().BoolVar(&f.verify, "verify", false, "verify a handoff done by hand: re-run the check and compare the guardrails against the commit the handoff started from (against the index where the change under review is staged)")
 	cmd.Flags().StringVar(&f.reference, "reference", "", "path of a finished application with the same options wired, for the agent to read")
 	cmd.Flags().BoolVar(&f.staged, "staged", false, "the change under review is what is staged in the index: the tree may hold it, and the brief lists its paths")
 	cmd.Flags().StringArrayVar(&f.changes, "change", nil, "with --staged, what was changed, for the brief (repeatable; impulse upgrade passes each recipe's)")
@@ -248,7 +248,7 @@ func launchHandoff(ctx context.Context, out io.Writer, appDir string, env *check
 
 // verifyHandoff re-runs the check (checks, every check in production) and the guardrail
 // comparison and reports both. A clean result removes the brief; where the handoff started
-// from a commit, it says whether the work under the brief is committed.
+// from a commit, it says whether anything is left uncommitted.
 func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base *handoff.Baseline, checks func(ctx context.Context, env *check.Env) []check.Result, out io.Writer) error {
 	results := checks(ctx, env)
 	guard, err := handoff.Verify(ctx, env.App, repo, base)
@@ -268,9 +268,9 @@ func verifyHandoff(ctx context.Context, env *check.Env, repo handoff.Repo, base 
 			return err
 		}
 		if len(dirty) > 0 {
-			fmt.Fprintf(out, "\nClean. %d path(s) are not committed: commit them as the brief's rule 5 says, then open the pull request.\n", len(dirty))
+			fmt.Fprintf(out, "\nClean. %d path(s) are not committed: commit them in a commit of their own (an agent's with a subject that begins `impulse handoff (agent): `), then open the pull request.\n", len(dirty))
 		} else {
-			fmt.Fprintf(out, "\nClean. The work under the brief is committed after the command's own. Review the commits and open the pull request.\n")
+			fmt.Fprintf(out, "\nClean, and nothing is left uncommitted. Review the commits and open the pull request.\n")
 		}
 	} else {
 		fmt.Fprintf(out, "\nClean. Review the diff and open the pull request.\n")
@@ -354,7 +354,11 @@ func (r *handoffReport) steps(list *stepList) {
 		list.notef("Runs the agent on the brief, or read the brief and do the work yourself.")
 	}
 	list.nextf("impulse handoff --verify")
-	list.notef("Re-runs the check and compares the generator programs and lint configuration against the index.")
+	if r.agentCommits {
+		list.notef("Re-runs the check and compares the generator programs and lint configuration against the commit the handoff started from.")
+	} else {
+		list.notef("Re-runs the check and compares the generator programs and lint configuration against the index.")
+	}
 	if r.reference != "" {
 		list.notef("The brief points the agent at %s for the finished shape; delete it when done.", r.reference)
 	}

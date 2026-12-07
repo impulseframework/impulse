@@ -621,9 +621,8 @@ func TestNewComposes(t *testing.T) {
 				t.Fatalf("output holds %d lists of next steps, want 1:\n%s", n, said)
 			}
 			_, list, _ := strings.Cut(said, "Next steps\n")
-			steps := []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "git add -A && git commit", "cp .envrc.template .envrc && direnv allow", "overmind start"}
+			steps := []string{"cd " + dir, (&handoff.Agent{}).CommandLine(), "impulse handoff --verify", "cp .envrc.template .envrc && direnv allow", "overmind start"}
 			if tt.refuse {
-				steps = slices.DeleteFunc(steps, func(s string) bool { return s == "git add -A && git commit" })
 				if strings.Contains(list, ". git add -A && git commit\n") {
 					t.Errorf("the list has a step that commits, and the options were left staged:\n%s", list)
 				}

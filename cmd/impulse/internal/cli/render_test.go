@@ -310,10 +310,7 @@ Next steps
   3. impulse handoff --verify
      Re-runs the check and compares the generator programs and lint configuration against the index.
      The brief points the agent at /tmp/reference for the finished shape; delete it when done.
-  4. git add -A && git commit
-     Once the verification is clean: the agent's work is a commit of its own, on top of the two
-     impulse new made.
-  5. ` + envrc + `  6. overmind start
+  4. ` + envrc + `  5. overmind start
 ` + running,
 		},
 		{
@@ -347,7 +344,7 @@ Next steps
 ` + running,
 		},
 		{
-			name: "composed, the agent launched and its work verified clean: no brief line, and the commit step in the handoff's place",
+			name: "composed, the agent launched and its work verified clean: no brief line, and no handoff step",
 			report: composedReport(&composition{
 				committed: true, launch: true, verified: true,
 				results: results, changes: []*transition_.Change{leftChange}, handoff: brief,
@@ -355,14 +352,11 @@ Next steps
 			want: made + checked + `
 Next steps
   1. cd ../beacon
-  2. git add -A && git commit
-     The agent's work verified clean and is in the working tree: review the diff, then commit
-     it on top of the two impulse new made.
-  3. ` + envrc + `  4. overmind start
+  2. ` + envrc + `  3. overmind start
 ` + running,
 		},
 		{
-			name: "composed, the agent launched and its work not verified: the handoff's steps stay, then the commit step",
+			name: "composed, the agent launched and its work not verified: the handoff's steps stay",
 			report: composedReport(&composition{
 				committed: true, launch: true,
 				results: results, changes: []*transition_.Change{cleanChange}, handoff: brief,
@@ -375,10 +369,7 @@ Next steps
   3. impulse handoff --verify
      Re-runs the check and compares the generator programs and lint configuration against the index.
      The brief points the agent at /tmp/reference for the finished shape; delete it when done.
-  4. git add -A && git commit
-     Once the verification is clean: the agent's work is a commit of its own, on top of the two
-     impulse new made.
-  5. ` + envrc + `  6. overmind start
+  4. ` + envrc + `  5. overmind start
 ` + running,
 		},
 		{
@@ -419,11 +410,8 @@ Wrote the brief to .impulse-handoff.md: 1 obligation(s) under 1 failing check(s)
 				"     Runs the agent on the brief, or read the brief and do the work yourself.\n" +
 				"  \x1b[1m3.\x1b[0m impulse handoff --verify\n" +
 				"     Re-runs the check and compares the generator programs and lint configuration against the index.\n" +
-				"  \x1b[1m4.\x1b[0m git add -A && git commit\n" +
-				"     Once the verification is clean: the agent's work is a commit of its own, on top of the two\n" +
-				"     impulse new made.\n" +
-				"  \x1b[1m5.\x1b[0m " + envrc +
-				"  \x1b[1m6.\x1b[0m overmind start\n" + running,
+				"  \x1b[1m4.\x1b[0m " + envrc +
+				"  \x1b[1m5.\x1b[0m overmind start\n" + running,
 		},
 		{
 			name: "composed, git refused the second commit: the refusal first, and the options staged",
@@ -462,18 +450,15 @@ Next steps
      Runs the agent on the brief, or read the brief and do the work yourself.
   3. impulse handoff --verify
      Re-runs the check and compares the generator programs and lint configuration against the index.
-  4. git add -A && git commit
-     Once the verification is clean: the agent's work is a commit of its own, on top of the two
-     impulse new made.
-  5. ` + envrc + `  6. (cd web && ./weblib.sh local)
+  4. ` + envrc + `  5. (cd web && ./weblib.sh local)
      Once, for the browser apps: builds the framework's web packages, publishes them to the local
      yalc store, links them, and runs bun install. weblib.sh expects the framework checkout beside
      this application as impulse; set IMPULSE otherwise.
-  7. impulse check --only prettier --fix
+  6. impulse check --only prettier --fix
      Once, after the install: holds the browser files to the prettier each web root pins, which
      the install brings, and wraps again any line your names made longer or shorter. Where they
      left every line as it was, it changes nothing; impulse check fails on a file that needs it.
-  8. overmind start
+  7. overmind start
 ` + running,
 		},
 	}

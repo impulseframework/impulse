@@ -1234,8 +1234,8 @@ wherever its start leaves such a line.
 
 What `add` prints is short: the checks that failed or warned, the starting point where
 `--shape` named one, and then either the sentence that says the option is wired, or the
-brief's line and the two steps that follow it (the agent on the brief, then
-`impulse handoff --verify`). What it changed is not printed: where a brief is written the
+line that names the commit it made, the brief's line and the two steps that follow it (the
+agent on the brief, then `impulse handoff --verify`). What it changed is not printed: where a brief is written the
 change is the commit the command made, and the brief holds the account, sentence by
 sentence, under "What changed"; where none is written `git diff --staged` shows it. What a change wrote without reading the code (a copy that still carries
 the original's names, lines rewritten as text) it names under "To read:", above its last
