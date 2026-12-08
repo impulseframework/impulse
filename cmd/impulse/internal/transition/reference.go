@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ettle/strcase"
 	"github.com/go-playground/errors/v5"
 	"golang.org/x/mod/semver"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
@@ -86,7 +86,7 @@ func (r *reference) render(a *app.App, auth string) error {
 
 	p := a.Profile()
 	if len(p.Sites) > 0 && p.Sites[0].Tenanted() {
-		tenancy := Tenancy{Table: recordTable(&p.Sites[0]), NoDirectories: len(a.TenantDirectories) == 0}
+		tenancy := Tenancy{Table: recordTable(&p.Sites[0]), NoDirectories: len(a.TenantDirectories) == 0, recordName: p.Sites[0].TenantRecord.Name}
 		if err := tenancy.lay(rendered, &Change{}); err != nil {
 			return errors.Wrap(err, "Tenancy.lay()")
 		}
@@ -183,10 +183,10 @@ func workspaceManifest(a *app.App) *jsonedit.Doc {
 	return doc
 }
 
-// recordTable is the table of the site's tenant record: the file impulse add tenancy
-// wrote the record into is named for its table in snake case (tenants.go holds Tenants).
+// recordTable is the table of the site's tenant record: the generator's name for the
+// record, from the site program's plural overrides or the generator's plural rule.
 func recordTable(site *app.Site) string {
-	return strcase.ToPascal(strings.TrimSuffix(path.Base(site.TenantRecord.File), ".go"))
+	return check.ResourceOf(site, site.TenantRecord.Name)
 }
 
 // referenceProject is the reference's browser project of its default outlet, with what a

@@ -192,19 +192,20 @@ func TestTenancyNames(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		table, segment, record string
+		table, name, segment, record string
 	}{
-		{"Tenants", "tenants", "Tenant"},
-		{"BusinessUnits", "business-units", "BusinessUnit"},
-		{"Companies", "companies", "Company"},
-		{"Addresses", "addresses", "Address"},
-		{"Branches", "branches", "Branch"},
+		{"Tenants", "", "tenants", "Tenant"},
+		{"BusinessUnits", "", "business-units", "BusinessUnit"},
+		{"Companies", "", "companies", "Company"},
+		{"Addresses", "", "addresses", "Address"},
+		{"Branches", "", "branches", "Branch"},
+		{"People", "Person", "people", "Person"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
 			t.Parallel()
 
-			tn := Tenancy{Table: tt.table}
+			tn := Tenancy{Table: tt.table, recordName: tt.name}
 			if got := tn.Segment(); got != tt.segment {
 				t.Errorf("Segment() = %q, want %q", got, tt.segment)
 			}

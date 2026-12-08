@@ -51,6 +51,10 @@ type Tenancy struct {
 	// it a tenant can have a directory, which its administrator sets from a sign-in
 	// through it.
 	NoDirectories bool
+
+	// recordName is the tenant-record struct where the application declares one, which the
+	// reference rendering lays its tenancy under. Empty, the record is the table's singular.
+	recordName string
 }
 
 // The tenant roster as the application wires it: the accessor the generated contract
@@ -100,8 +104,15 @@ func (tn Tenancy) Command() string {
 // Segment is the domain route segment: the table's kebab-case form.
 func (tn Tenancy) Segment() string { return strcase.ToKebab(tn.Table) }
 
-// Record is the tenant-record struct: the table's singular.
-func (tn Tenancy) Record() string { return singular(tn.Table) }
+// Record is the tenant-record struct: the application's where the transition is given it,
+// otherwise the table's singular.
+func (tn Tenancy) Record() string {
+	if tn.recordName != "" {
+		return tn.recordName
+	}
+
+	return singular(tn.Table)
+}
 
 // Validate checks the transition against the application before anything is changed.
 func (tn Tenancy) Validate(a *app.App) error {

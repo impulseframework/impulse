@@ -14,6 +14,7 @@ import (
 	"github.com/go-playground/errors/v5"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/internal/words"
 )
 
 // directoryAdmission verifies that an application whose tenant record declares
@@ -305,37 +306,16 @@ func grantsMethod(abs, method string) (bool, error) {
 // get wrong.
 const pluralOverridesOption = "WithPluralOverrides"
 
-// resourceOf is a record's resource name as the role files grant it: the plural the
-// generator derives, from the site's WithPluralOverrides when the option names the
-// record, else by the generator's English suffix rules (a consonant and y become ies, a
-// vowel and z double the z, a sibilant ending takes es, and everything else takes s).
-func resourceOf(site *app.Site, name string) string {
+// ResourceOf is a record's resource name as the role files grant it, and its table's: the
+// plural the generator derives (words.Plural), from the site's WithPluralOverrides where the
+// program names the record.
+func ResourceOf(site *app.Site, name string) string {
+	var overrides map[string]string
 	if c, ok := site.Generator.Option(pluralOverridesOption); ok && len(c.Args) == 1 && c.Args[0].Kind == app.ArgStringMap {
-		if plural, ok := c.Args[0].Map[name]; ok {
-			return plural
-		}
+		overrides = c.Args[0].Map
 	}
-	lower := strings.ToLower(name)
-	switch {
-	case strings.HasSuffix(lower, "y") && len(lower) > 1 && !isVowel(lower[len(lower)-2]):
-		return name[:len(name)-1] + "ies"
-	case strings.HasSuffix(lower, "z") && len(lower) > 1 && isVowel(lower[len(lower)-2]):
-		return name + "zes"
-	case strings.HasSuffix(lower, "s"), strings.HasSuffix(lower, "x"), strings.HasSuffix(lower, "z"), strings.HasSuffix(lower, "ch"), strings.HasSuffix(lower, "sh"):
-		return name + "es"
-	default:
-		return name + "s"
-	}
-}
 
-// isVowel reports a vowel, for the plural rules.
-func isVowel(b byte) bool {
-	switch b {
-	case 'a', 'e', 'i', 'o', 'u':
-		return true
-	default:
-		return false
-	}
+	return words.Plural(name, overrides)
 }
 
 // Meaning explains the invariant for the brief.

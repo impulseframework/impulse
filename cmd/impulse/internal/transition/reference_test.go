@@ -2,6 +2,7 @@ package transition
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -139,6 +140,42 @@ func TestReference_tenancy(t *testing.T) {
 				t.Errorf("the reference's site is not tenanted by Tenant: %+v", site.TenantRecord)
 			}
 		})
+	}
+}
+
+// TestReference_tenancyFromTheRecord holds the reference's tenancy to what the application
+// declares: the record's own name, and its table as the generator names the record, wherever
+// the record's file lies and whatever it is called.
+func TestReference_tenancyFromTheRecord(t *testing.T) {
+	t.Parallel()
+
+	a := beacon(t, tenancyWithBrowser(t, nil))
+	if _, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Tenancy.Apply() error = %v", err)
+	}
+	tenanted, err := rediscover(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := tenanted.Profile().Sites[0].TenantRecord.File
+	renamed := path.Join(path.Dir(record), "orgs.go")
+	if err := os.Rename(filepath.Join(a.Root, record), filepath.Join(a.Root, renamed)); err != nil {
+		t.Fatal(err)
+	}
+	if tenanted, err = rediscover(a); err != nil {
+		t.Fatal(err)
+	}
+	if got := tenanted.Profile().Sites[0].TenantRecord.File; got != renamed {
+		t.Fatalf("the record's file is %s, want %s", got, renamed)
+	}
+	ref := openReference(t, tenanted, "")
+
+	if site := ref.app.Profile().Sites[0]; !site.Tenanted() || site.TenantRecord.Name != "Tenant" {
+		t.Errorf("the reference's site is not tenanted by Tenant: %+v", site.TenantRecord)
+	}
+	routes := referenceFile(t, ref, "web/console/src/"+appRoutesFile)
+	if !strings.Contains(routes, "tenants/:tenantID") || strings.Contains(routes, "orgs") {
+		t.Errorf("the reference's routes do not hold the tenants segment alone:\n%s", routes)
 	}
 }
 
