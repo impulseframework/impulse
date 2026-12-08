@@ -251,3 +251,58 @@ func writeFile(t *testing.T, a *app.App, rel, text string) {
 		t.Fatalf("os.WriteFile() error = %v", err)
 	}
 }
+
+// TestAuthApply_constructionOnSites holds the construction impulse add auth writes on an
+// application of several sites to that application's data level: it passes the union the
+// data level reads (collection), and where the application names that otherwise the
+// construction is handed with its text.
+func TestAuthApply_constructionOnSites(t *testing.T) {
+	t.Parallel()
+
+	const rel = "pkg/config/data.go"
+	t.Run("the data level as the commands wrote it: constructed", func(t *testing.T) {
+		t.Parallel()
+
+		a := skeletonSiteApp(t, nil)
+		addPortalSite(t, a)
+		ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+		data := read(t, a, rel)
+		if !strings.Contains(data, "env.partnersSettings(collection,") || strings.Contains(data, "partnersSettings(router.Collection()") {
+			t.Errorf("%s does not construct the partners auth with the union the data level reads:\n%s", rel, data)
+		}
+		wellFormed(t, a, rel)
+		if !slices.ContainsFunc(ch.Did, func(did string) bool {
+			return strings.HasPrefix(did, rel+": the partners auth constructed on DataConfiguration")
+		}) {
+			t.Errorf("no did line says the partners auth is constructed: %q", ch.Did)
+		}
+		for _, h := range ch.Handed {
+			if h.File == rel {
+				t.Errorf("the construction was handed: %+v", h)
+			}
+		}
+	})
+
+	t.Run("the union named otherwise: handed", func(t *testing.T) {
+		t.Parallel()
+
+		a := skeletonSiteApp(t, nil)
+		addPortalSite(t, a)
+		rewriteRooted(t, a.Root, rel, "collection, err := Collection()", "permissions, err := Collection()")
+		rewriteRooted(t, a.Root, rel, "env.staffSettings(collection,", "env.staffSettings(permissions,")
+		ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
+		if !slices.ContainsFunc(ch.Handed, func(h Handed) bool {
+			return h.File == rel && strings.HasPrefix(h.What, "NewDataConfiguration does not declare collection, which the construction of the partners auth reads") && strings.Contains(h.Text, "env.partnersSettings(collection,")
+		}) {
+			t.Errorf("the construction is not handed with its text and the name collection: %+v", ch.Handed)
+		}
+		if !slices.ContainsFunc(ch.Did, func(did string) bool {
+			return strings.HasPrefix(did, rel+": the partners auth declared on DataConfiguration")
+		}) {
+			t.Errorf("no did line says the partners auth is declared: %q", ch.Did)
+		}
+		if data := read(t, a, rel); strings.Contains(data, "partners.New(") {
+			t.Errorf("%s constructs the partners auth:\n%s", rel, data)
+		}
+	})
+}

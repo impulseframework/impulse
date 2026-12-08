@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -238,4 +239,38 @@ func TestReference_close(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the reference's directory is there after close: %v", err)
 	}
+}
+
+// TestReference_sitesTakeTheUnion holds the reference of an application of several sites to
+// the data level such an application has: its auths take the union of the sites'
+// collections (Collection()), not the one router's, while a flat application's reference
+// still hands them the router's.
+func TestReference_sitesTakeTheUnion(t *testing.T) {
+	t.Parallel()
+
+	const rel = "pkg/config/data.go"
+	t.Run("an application of two sites", func(t *testing.T) {
+		t.Parallel()
+
+		a := skeletonSiteApp(t, nil)
+		addPortalSite(t, a)
+		data := referenceFile(t, openReference(t, mustDiscover(t, a.Root), "partners", ""), rel)
+		for _, want := range []string{"collection, err := Collection()", "env.partnersSettings(collection,", "\nfunc Collection() ("} {
+			if !strings.Contains(data, want) {
+				t.Errorf("the reference's %s lacks %q:\n%s", rel, want, data)
+			}
+		}
+		if regexp.MustCompile(`\brouter\.Collection\(\)`).MatchString(data) {
+			t.Errorf("the reference's %s still hands an auth router.Collection():\n%s", rel, data)
+		}
+	})
+
+	t.Run("a flat application", func(t *testing.T) {
+		t.Parallel()
+
+		data := referenceFile(t, openReference(t, skeletonSiteApp(t, nil), "partners", ""), rel)
+		if !strings.Contains(data, "env.partnersSettings(router.Collection(),") || strings.Contains(data, "\nfunc Collection() (") {
+			t.Errorf("the reference's %s does not hand the partners auth router.Collection(), or declares Collection():\n%s", rel, data)
+		}
+	})
 }

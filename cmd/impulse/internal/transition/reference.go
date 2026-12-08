@@ -26,12 +26,13 @@ const referenceSite = "reference"
 
 // reference is the tool's own rendering of an application's shape: the base skeleton
 // rendered as impulse new renders it, for the application's module path, name and an
-// auth's name, with tenancy laid into it where the application has a tenant record and
-// promoted to the sites layout where the application has sites. The commands that add a
-// project to an application write the new project from it, so nothing the author
-// changed in their own files reaches the new one. It reads three declarations of the
-// application and no other file of theirs: go.mod, the package.json of the default
-// outlet's browser workspace, and the profile.
+// auth's name, with tenancy laid into it where the application has a tenant record, and
+// promoted to the sites layout, its auths taking the union of the sites' collections,
+// where the application has sites. The commands that add a project to an application
+// write the new project from it, so nothing the author changed in their own files reaches
+// the new one. It reads three declarations of the application and no other file of
+// theirs: go.mod, the package.json of the default outlet's browser workspace, and the
+// profile.
 type reference struct {
 	// app is the rendering, read as impulse reads any application.
 	app *app.App
@@ -108,8 +109,17 @@ func (r *reference) render(a *app.App, auth, added string) error {
 	}
 	if p.Layout == app.LayoutSites {
 		first := rendered.Profile().Sites[0]
-		if err := (Site{Name: referenceSite, Existing: p.Sites[0].Name}).promote(rendered, &first, &Change{}); err != nil {
+		site := Site{Name: referenceSite, Existing: p.Sites[0].Name}
+		if err := site.promote(rendered, &first, &Change{}); err != nil {
 			return errors.Wrap(err, "Site.promote()")
+		}
+		if rendered, err = rediscover(rendered); err != nil {
+			return err
+		}
+		// The auths of an application of several sites take the union of the sites'
+		// collections, as Site.Apply makes it after the promotion.
+		if err := site.union(rendered, modulePath, p.Sites[0].Name, &Change{}); err != nil {
+			return errors.Wrap(err, "Site.union()")
 		}
 		if rendered, err = rediscover(rendered); err != nil {
 			return err
