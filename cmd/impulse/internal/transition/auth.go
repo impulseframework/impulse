@@ -202,6 +202,9 @@ func (au Auth) Validate(a *app.App) error {
 	if err != nil {
 		return err
 	}
+	if err := au.declaresTenant(a, choice); err != nil {
+		return err
+	}
 
 	return au.keepsManagement(a, choice)
 }
@@ -227,6 +230,22 @@ func (au Auth) keepsManagement(a *app.App, choice *OutletChoice) error {
 	p := a.Profile()
 
 	return errors.Newf("%[1]s: the %[2]s outlet is the only outlet of its program that declares the %[3]s auth, and the program generates the management of that auth's people (generation.GenerateIdentity(%[4]q)), which the %[3]s auth's package builds its identity client from: pointed at the %[5]s auth, the outlet would leave the %[3]s auth nothing to build on, and the application would no longer compile. The command moves no auth's management to another program and takes no auth out; the outlets that can take the %[5]s auth are %[6]s (%[7]s)", choice.Outlet.Pos, choice.Key, authName(a, declared.ImportPath), choice.Site.Generator.IdentityDir(), au.Name, listed(takers), outletAdder(&p))
+}
+
+// declaresTenant refuses an outlet of a site whose resources package declares no tenant
+// record in an application where another site declares one. The new auth's sign-in rule
+// and settings are written for the tenant record of its outlet's site (outletTenant), and
+// every site of an application declares the same record, so the site declares it before an
+// auth is added for it. It is nil where no site declares a tenant record and where the
+// outlet's site declares one.
+func (au Auth) declaresTenant(a *app.App, choice *OutletChoice) error {
+	tenant := tenantSite(a)
+	if tenant == nil || choice.Site.Tenanted() {
+		return nil
+	}
+
+	return errors.Newf("%[1]s: the %[2]s outlet is on the %[3]s site, whose resources package (%[4]s) declares no tenant record, and the application has one: %[5]s, which the %[6]s site declares (%[7]s:%[8]d). An auth's sign-in rule and settings are written for the tenant record of its outlet's site, so the %[9]s auth is not added for a site that has yet to declare it: declare %[5]s in %[4]s as the %[6]s site declares it, regenerate (go generate ./...), and run the command again. impulse check holds every site to the same tenant record (options)",
+		choice.Outlet.Pos, choice.Key, choice.Site.Name, choice.Site.Generator.ResourcePackageDir, tenant.TenantRecord.Name, tenant.Name, tenant.TenantRecord.File, tenant.TenantRecord.Line, au.Name)
 }
 
 // retiredByBinding is the auth a binding of the outlet to another auth would leave with no

@@ -1649,6 +1649,12 @@ its identity client from, and the command moves no auth's management to another 
 and takes no auth out. The refusal lists the outlets that can take the new auth, such as
 one whose auth another outlet of its program declares too, or the outlet of a site
 `add site` laid in, whose program generates no management.
+In an application with a tenant record the command also refuses an outlet of a site whose
+resources package does not declare the record yet, as a site `add site` laid in does not
+until its resources are written: an auth's sign-in rule and settings are written for the
+tenant record of its outlet's site. The refusal names the record and where it is declared;
+declare it in the outlet's site as that site declares it, regenerate, and run the command
+again.
 Where the outlet's program generates each auth's management (`GenerateIdentity`), the
 package opens the auth through its generated opening: `New` calls `Open` of the tree's
 `<name>identity` package, which builds the auth's identity client over its permission
@@ -2209,6 +2215,10 @@ the routes' request for the pages as the agent's. The new site's resources, its 
 application's own titles and pages, and the deployment configuration outside the repository
 (build path filters, source directories, a host) are the agent's; the reference is the
 `sites` skeleton.
+In an application with a tenant record the first of the new site's resources is that
+record: every site's resources package declares it (`impulse check` holds the sites to one
+tenant record, `options`), and `add auth` refuses an outlet of the new site until it does.
+The command says so, with the record's name and where the site that has it declares it.
 
 ```sh
 impulse add site portal --existing console   # promotes a flat application, then adds portal

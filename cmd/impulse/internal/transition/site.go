@@ -191,7 +191,8 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	}
 	// The new site is written from the tool's own rendering, promoted under the first
 	// site's name, so its directories are the first site's.
-	ref, err := newReference(a, &first, tenantSite(a), siteAuth(a, &first), s.Name)
+	tenant := tenantSite(a)
+	ref, err := newReference(a, &first, tenant, siteAuth(a, &first), s.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -209,6 +210,10 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	writeCI(a, ch, fmt.Sprintf("an angular-%s job for %s", s.Name, path.Join(sitesDir, s.Name, "web")))
 	if err := generate(ctx, a, exec, ch, "go generate ./... failed; fix the cause and run it:", fmt.Sprintf("ran go generate ./...: the %s site's generated code, and every site's at its place", s.Name)); err != nil {
 		return nil, err
+	}
+	if tenant != nil {
+		ch.skipf("%[1]s/%[2]s/pkg/resources: the %[2]s site declares no tenant record yet, and the application has one, %[3]s, which the %[4]s site declares (%[5]s:%[6]d); declare %[3]s there as the %[4]s site declares it and regenerate (go generate ./...): impulse check holds every site to the same tenant record (options), and impulse add auth refuses an outlet of the %[2]s site until it is declared",
+			sitesDir, s.Name, tenant.TenantRecord.Name, tenant.Name, tenant.TenantRecord.File, tenant.TenantRecord.Line)
 	}
 	ch.skipf("test/integration serves the %s site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared", first.Name, s.Name)
 	ch.skipf("deployment configuration outside the repository (Cloud Build path filters, Cloud Run source directories) now has %s/%s to build and a host for the %s site to serve", sitesDir, s.Name, s.Name)

@@ -168,9 +168,19 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 			t.Fatalf("Tenancy.Apply() error = %v", err)
 		}
 		a = mustDiscover(t, a.Root)
-		addPortalSite(t, a)
+		ch := addPortalSite(t, a)
 		if got := read(t, a, "cmd/generate/portalgenerator/generator.go"); !strings.Contains(got, "generation.WithConcealedDomains()") || strings.Contains(got, "GenerateIdentity") {
 			t.Errorf("the portal's program is not the tenanted one without the management:\n%s", got)
+		}
+		const start, end = "apps/portal/pkg/resources: the portal site declares no tenant record yet, and the application has one, Tenant, which the console site declares (apps/console/pkg/resources/tenants.go:", "); declare Tenant there as the console site declares it and regenerate (go generate ./...): impulse check holds every site to the same tenant record (options), and impulse add auth refuses an outlet of the portal site until it is declared"
+		var lines []string
+		for _, line := range ch.Skipped {
+			if strings.HasPrefix(line, start) {
+				lines = append(lines, line)
+			}
+		}
+		if len(lines) != 1 || !strings.HasSuffix(lines[0], end) {
+			t.Errorf("the lines that start %q are %q, want one that ends %q", start, lines, end)
 		}
 		routes := read(t, a, "apps/portal/web/portal/src/app/app.routes.ts")
 		if !strings.Contains(routes, "path: DomainRoutePath,") || strings.Contains(routes, "identityRoutes") || strings.Contains(routes, "tenantsRoute") {
@@ -185,8 +195,19 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 		t.Parallel()
 
 		a := adminBeforeConsole(t, skeletonSiteApp(t, nil), nil)
-		if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		ch, err := (Site{Name: "kiosk"}).Apply(t.Context(), a, &fakeExec{})
+		if err != nil {
 			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		const start = "apps/kiosk/pkg/resources: the kiosk site declares no tenant record yet, and the application has one, Tenant, which the console site declares (apps/console/pkg/resources/tenants.go:"
+		var lines []string
+		for _, line := range ch.Skipped {
+			if strings.HasPrefix(line, start) {
+				lines = append(lines, line)
+			}
+		}
+		if len(lines) != 1 {
+			t.Errorf("the lines that start %q are %q, want one", start, lines)
 		}
 		if got := read(t, a, "cmd/generate/kioskgenerator/generator.go"); !strings.Contains(got, "generation.WithConcealedDomains()") || strings.Contains(got, "GenerateIdentity") {
 			t.Errorf("the kiosk's program is not the tenanted one without the management:\n%s", got)
@@ -203,8 +224,14 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 		t.Parallel()
 
 		a := skeletonSiteApp(t, nil)
-		if _, err := (Site{Name: "portal", Existing: "main"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		ch, err := (Site{Name: "portal", Existing: "main"}).Apply(t.Context(), a, &fakeExec{})
+		if err != nil {
 			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		for _, line := range ch.Skipped {
+			if strings.Contains(line, "tenant record") {
+				t.Errorf("a line of an application without tenants names a tenant record: %s", line)
+			}
 		}
 		if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{}); err != nil {
 			t.Fatalf("Site.Apply() error = %v", err)
