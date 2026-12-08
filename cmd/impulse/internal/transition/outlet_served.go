@@ -29,10 +29,6 @@ import (
 // file. An anchor that is not there is left to the author, and the brief says what to
 // write in its place.
 
-// consoleDistAccessor is the accessor the base's configuration serves the console's
-// bundle directory through, which an outlet's is copied from.
-const consoleDistAccessor = "ConsoleDist"
-
 // pascal is the outlet's name as the generated router's identifiers open with it.
 func (o Outlet) pascal() string {
 	return strings.ToUpper(o.Name[:1]) + o.Name[1:]
@@ -275,7 +271,8 @@ func (o Outlet) writeAppMethods(a *app.App, e *sourceEdit, m *appMethods, ch *Ch
 
 // readDist gives the site's configuration the outlet's bundle directory: a field of the
 // site's environment struct, read from the outlet's variable with the project's output
-// as its default, and the accessor the Configurer asks for, copied from the console's.
+// as its default, and the accessor the Configurer asks for, which the command writes
+// itself (distAccessor).
 func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 	pascal, variable := o.pascal(), o.distVariable()
 	rel, src, mode, err := findDeclaringFile(a, siteConfigType)
@@ -290,7 +287,8 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 	edit := &sourceEdit{rel: rel, src: src}
 	field := fmt.Sprintf("// %[1]sDist is the directory holding the %[2]s's built Angular bundle.\n%[1]sDist string `env:\"%[3]s,default=%[4]s\"`", pascal, o.Name, variable, dist)
 	leftField := fmt.Sprintf("the site's environment struct is not built as the base builds it (env := &<type>{}), so %s is not read; read the directory the %s's built bundle is served from, %s by default", variable, o.Name, dist)
-	if env := localStructOf(rel, src, siteConstructor, "env"); env != "" {
+	env := localStructOf(rel, src, siteConstructor, "env")
+	if env != "" {
 		out, err := app.AddStructField(rel, edit.src, env, field)
 		if err := edit.gain(out, err, fmt.Sprintf("%s reads %s (%s by default)", env, variable, dist), leftField); err != nil {
 			return err
@@ -303,17 +301,13 @@ func (o Outlet) readDist(a *app.App, dist string, ch *Change) error {
 		return err
 	}
 	if !slices.Contains(declared, pascal+"Dist") {
-		start, end, declares := methodRange(rel, edit.src, siteConfigType, consoleDistAccessor)
-		switch {
-		case declares && !readsField(string(edit.src[start:end]), consoleDistAccessor):
-			edit.skipped = append(edit.skipped, fmt.Sprintf("%s: %s() reads no field named %s, so %sDist() was not written as its copy; return the %sDist field, the directory the %s's built bundle is served from", rel, consoleDistAccessor, consoleDistAccessor, pascal, pascal, o.Name))
-		default:
-			out, err := app.CopyMethod(rel, edit.src, siteConfigType, consoleDistAccessor, func(text string) string {
-				return copiedDistAccessor(text, pascal+"Dist", o.Name)
-			})
-			if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s declares no %s() to copy, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, consoleDistAccessor, pascal, variable, configurerType)); err != nil {
-				return err
-			}
+		holder := ""
+		if env != "" {
+			holder = fieldOfLocalType(rel, edit.src, siteConfigType, env)
+		}
+		out, err := distAccessor(rel, edit.src, pascal, o.Name, holder)
+		if err := edit.gain(out, err, fmt.Sprintf("%s answers %sDist()", siteConfigType, pascal), fmt.Sprintf("%s holds no field of the environment struct, so %sDist() is not declared; return the directory read from %s, which the app's %s asks for", siteConfigType, pascal, variable, configurerType)); err != nil {
+			return err
 		}
 	}
 	if len(edit.gained) > 0 {
@@ -399,52 +393,48 @@ func lineOpening(l *lines.EnvLine) string {
 	return opening
 }
 
-// readsField reports whether a method's text reads a field of the name: a selector of it.
-func readsField(text, field string) bool {
-	s := parseSnippet(methodHeader, text, "")
-	if s == nil {
-		return false
+// distAccessor writes the outlet's bundle accessor into the site's configuration: a
+// method of SiteConfiguration returning holder's field of the outlet, holder being the
+// configuration's field of the environment struct, after the type's last method (after
+// the type where it has none), its receiver named as the type's first method names its
+// own, c where none does. It answers app.ErrNoAnchor where no holder is given or the
+// file declares no SiteConfiguration. The result is formatted.
+func distAccessor(rel string, src []byte, pascal, outlet, holder string) ([]byte, error) {
+	if holder == "" {
+		return nil, errors.Wrapf(app.ErrNoAnchor, "%s: %s holds no field of the environment struct", rel, siteConfigType)
 	}
-	found := false
-	ast.Inspect(s.file, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == field {
-			found = true
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, errors.Wrapf(err, "parser.ParseFile(): %s", rel)
+	}
+	at, receiver := typeDeclEnd(fset, file, siteConfigType), ""
+	for _, d := range file.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || receiverType(fd) != siteConfigType {
+			continue
 		}
-
-		return !found
-	})
-
-	return found
-}
-
-// copiedDistAccessor is the console's bundle accessor copied for an outlet, on a parse of
-// its text: the method's name, and every selector of the console's field, the outlet's; in
-// its doc comment, and nowhere else, ConsoleDist is the outlet's accessor and "the
-// console's" the outlet's.
-func copiedDistAccessor(text, name, outlet string) string {
-	s := parseSnippet(methodHeader, text, "")
-	if s == nil || len(s.file.Decls) != 1 {
-		return text
-	}
-	fd, ok := s.file.Decls[0].(*ast.FuncDecl)
-	if !ok {
-		return text
-	}
-	s.replace(fd.Name, name)
-	if fd.Doc != nil {
-		// The doc comment is renamed by its text, in the comment alone.
-		doc := s.text[s.off(fd.Doc.Pos()):s.off(fd.Doc.End())]
-		s.replace(fd.Doc, strings.NewReplacer(consoleDistAccessor, name, "the console's", "the "+outlet+"'s").Replace(doc))
-	}
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == consoleDistAccessor {
-			s.replace(sel.Sel, name)
+		if receiver == "" {
+			receiver = "c"
+			if names := fd.Recv.List[0].Names; len(names) == 1 && names[0].Name != "_" {
+				receiver = names[0].Name
+			}
 		}
+		at = fset.Position(fd.End()).Offset
+	}
+	if at < 0 {
+		return nil, errors.Wrapf(app.ErrNoAnchor, "%s declares no %s", rel, siteConfigType)
+	}
+	if receiver == "" {
+		receiver = "c"
+	}
+	method := fmt.Sprintf("\n\n// %[1]sDist returns the directory the %[2]s's built Angular bundle is served from.\nfunc (%[3]s *%[4]s) %[1]sDist() string {\n\treturn %[3]s.%[5]s.%[1]sDist\n}", pascal, outlet, receiver, siteConfigType, holder)
+	out, err := format.Source(slices.Concat(src[:at], []byte(method), src[at:]))
+	if err != nil {
+		return nil, errors.Wrapf(err, "format.Source(): %s after the edit", rel)
+	}
 
-		return true
-	})
-
-	return s.result()
+	return out, nil
 }
 
 // answerNoDist writes the accessor into the configurer's file, answering no directory: on

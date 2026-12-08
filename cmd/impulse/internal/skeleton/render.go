@@ -1,6 +1,7 @@
 package skeleton
 
 import (
+	"cmp"
 	"go/format"
 	"go/parser"
 	"go/token"
@@ -59,6 +60,12 @@ type Options struct {
 	// sends says. Rendering substitutes it in those slots (names.RenameApp) and the
 	// templates name the application nowhere else. Empty keeps the candidate's name.
 	Name string
+	// Title is the name the rendered browser applications, the server's brands package and
+	// the auth packages say where it is not the application's name in display form: Harbor
+	// Portal, for a browser application added to harbor under the name portal. Empty keeps
+	// names.Display(Name). It is written as given into JSON, TypeScript, HTML and Go
+	// strings, so it holds letters, digits and single spaces.
+	Title string
 }
 
 // PlaceholderAuth is the auth every template carries: the name render substitutes when
@@ -164,7 +171,8 @@ func Render(opts *Options) (*Rendered, error) {
 // project a person works in, so it gets the conventional modes: 0755 directories, 0644
 // files, 0755 shell scripts. With Options.Auth, the placeholder auth is renamed in the
 // file's path and its text; with Options.Name, the application name replaces the
-// candidate's in the slots that carry it.
+// candidate's in the slots that carry it, and with Options.Title, the title replaces it in
+// the slots that carry it in display form.
 func renderFile(sub fs.FS, target *os.Root, p string, opts *Options, candidate Candidate) error {
 	src, err := fs.ReadFile(sub, p)
 	if err != nil {
@@ -194,8 +202,8 @@ func renderFile(sub fs.FS, target *os.Root, p string, opts *Options, candidate C
 		case packageJSON:
 			text = strings.ReplaceAll(text, WebVersionPlaceholder, opts.WebVersion)
 		}
-		if opts.Name != "" && opts.Name != candidate.Name {
-			text = names.RenameApp(rel, text, candidate.Name, opts.Name)
+		if name := cmp.Or(opts.Name, candidate.Name); name != candidate.Name || opts.Title != "" {
+			text = names.RenameApp(rel, text, candidate.Name, name, opts.Title)
 		}
 		if rename {
 			text = names.Rename(text, PlaceholderAuth, opts.Auth)

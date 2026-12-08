@@ -124,7 +124,7 @@ func (c packageManager) Run(_ context.Context, env *Env) Result {
 // one alone. An application built against a framework checkout is skipped, as its
 // browser packages are linked from the checkout.
 func (c packageManager) unlocked(a *app.App, details []string) Result {
-	if checkout := frameworkCheckout(a); checkout != "" {
+	if checkout := FrameworkCheckout(a); checkout != "" {
 		return skip(c.Name(), fmt.Sprintf("no browser app has a lockfile; go.mod replaces the framework module with the checkout at %s, whose browser packages the web roots link (weblib.sh local)", checkout))
 	}
 	// The sentence says where the lockfile belongs and leaves the committing to whoever
@@ -141,10 +141,10 @@ func (c packageManager) unlocked(a *app.App, details []string) Result {
 	return fail(c.Name(), fmt.Sprintf("%d browser app(s) have no lockfile, and the workflows install from one: %s", len(details), install), details...)
 }
 
-// frameworkCheckout is the directory go.mod replaces the framework module with, or ""
+// FrameworkCheckout is the directory go.mod replaces the framework module with, or ""
 // when it replaces it with none: the mark of an application rendered against a
 // framework checkout (--dev-root).
-func frameworkCheckout(a *app.App) string {
+func FrameworkCheckout(a *app.App) string {
 	if a.GoMod == nil {
 		return ""
 	}

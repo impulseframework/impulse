@@ -117,7 +117,7 @@ func (s Site) Validate(a *app.App) error {
 		}
 	case app.LayoutSites:
 		if s.Existing != "" {
-			return errors.Newf("--existing is for promotion, and the application already has sites (%s); the new site is copied from %s", siteNames(p), p.Sites[0].Name)
+			return errors.Newf("--existing is for promotion, and the application already has sites (%s); the new site is rendered from the skeleton", siteNames(p))
 		}
 	}
 
@@ -158,6 +158,9 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	ch := &Change{Command: s.Command()}
 	p := a.Profile()
 	first := p.Sites[0]
+	if err := s.askForBun(ctx, a, &first, exec); err != nil {
+		return nil, err
+	}
 	if p.Layout == app.LayoutFlat {
 		if err := s.promote(a, &first, ch); err != nil {
 			return nil, err
@@ -186,8 +189,19 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 		}
 		first = a.Profile().Sites[0]
 	}
-	program, err := s.copySite(a, &first, ch)
+	// The new site is written from the tool's own rendering, promoted under the first
+	// site's name, so its directories are the first site's.
+	tenant := tenantSite(a)
+	ref, err := newReference(a, &first, tenant, siteAuth(a, &first), s.Name)
 	if err != nil {
+		return nil, err
+	}
+	defer ref.close()
+	program, webDir, err := s.copySite(a, ref, &first, ch)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.install(ctx, a, exec, webDir, ch); err != nil {
 		return nil, err
 	}
 	if err := s.generateSite(ctx, a, exec, program, ch); err != nil {
@@ -196,6 +210,10 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	writeCI(a, ch, fmt.Sprintf("an angular-%s job for %s", s.Name, path.Join(sitesDir, s.Name, "web")))
 	if err := generate(ctx, a, exec, ch, "go generate ./... failed; fix the cause and run it:", fmt.Sprintf("ran go generate ./...: the %s site's generated code, and every site's at its place", s.Name)); err != nil {
 		return nil, err
+	}
+	if tenant != nil {
+		ch.skipf("%[1]s/%[2]s/pkg/resources: the %[2]s site declares no tenant record yet, and the application has one, %[3]s, which the %[4]s site declares (%[5]s:%[6]d); declare %[3]s there as the %[4]s site declares it and regenerate (go generate ./...): impulse check holds every site to the same tenant record (options), and impulse add auth refuses an outlet of the %[2]s site until it is declared",
+			sitesDir, s.Name, tenant.TenantRecord.Name, tenant.Name, tenant.TenantRecord.File, tenant.TenantRecord.Line)
 	}
 	ch.skipf("test/integration serves the %s site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared", first.Name, s.Name)
 	ch.skipf("deployment configuration outside the repository (Cloud Build path filters, Cloud Run source directories) now has %s/%s to build and a host for the %s site to serve", sitesDir, s.Name, s.Name)
@@ -1671,14 +1689,27 @@ func (s Site) addDirective(a *app.App, genDir string, ch *Change) error {
 	return nil
 }
 
-// copySite lays in the new site beside the first: its hand-written Go files with the
-// imports renamed, an empty resources package, its browser workspace, its generator and
-// directive, its processes, and its place in the shared generator and the union. Returns
-// the root-relative directory of the site's generate program.
-func (s Site) copySite(a *app.App, first *app.Site, ch *Change) (string, error) {
+// siteAuth is the auth a new site's rendering is made for: the one the first site's default
+// outlet declares, else the application's first auth by name, else none.
+func siteAuth(a *app.App, first *app.Site) string {
+	if first.Default.Auth != nil {
+		return authName(a, first.Default.Auth.ImportPath)
+	}
+
+	return firstAuthPackage(a)
+}
+
+// copySite lays in the new site beside the first, written from the reference rendering's
+// first site (ref), whose directories are the first site's: its hand-written Go files with
+// the imports renamed, an empty resources package, its browser workspace, its generator and
+// directive, and, on the application, its processes and its place in the shared generator
+// and the union. Returns the root-relative directory of the site's generate program, and
+// that of the site's browser workspace where one was written ("" where none was).
+func (s Site) copySite(a *app.App, ref *reference, first *app.Site, ch *Change) (program, webDir string, err error) {
 	modulePath := a.GoMod.Module.Mod.Path
 	from, to := first.Dir, path.Join(sitesDir, s.Name)
-	g := first.Generator
+	model := ref.app.Profile().Sites[0]
+	g := model.Generator
 	rewrites := []rewrite{
 		{`"` + modulePath + "/" + from + "/", `"` + modulePath + "/" + to + "/"},
 		{"the " + first.Name + " site", "the " + s.Name + " site"},
@@ -1687,7 +1718,8 @@ func (s Site) copySite(a *app.App, first *app.Site, ch *Change) (string, error) 
 	// resource belongs to the first site until someone moves it. So does the management of
 	// the auths' people the first site's program generates (GenerateIdentity): an auth's
 	// package builds its identity client from one tree, so one program generates an auth's
-	// management, and the copy is laid in without what names the first site's tree.
+	// management, and the site is laid in without what names the tree the rendering's
+	// program generates, which its own program does not.
 	managed := ""
 	if tree := g.IdentityDir(); tree != "" {
 		managed = modulePath + "/" + tree
@@ -1698,9 +1730,9 @@ func (s Site) copySite(a *app.App, first *app.Site, ch *Change) (string, error) 
 			continue
 		}
 		toDir := strings.Replace(dir, from, to, 1)
-		without, err := copyGoFiles(a, dir, toDir, rewrites, managed)
+		without, err := copyGoFiles(ref.app, a, dir, toDir, rewrites, managed)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		for _, name := range without.Dropped {
 			if !slices.Contains(dropped, name) {
@@ -1727,44 +1759,97 @@ func defaultConfig() resource.Config {
 	}
 }
 `, s.Name)); err != nil {
-		return "", err
+		return "", "", err
 	}
-	ch.didf("%s: the %s site, its main package, handlers, router, and authorization harness copied from the %s site with the imports renamed, and an empty resources package (every resource stays the %s site's until it is moved or declared in both)", to, s.Name, first.Name, first.Name)
-	if managed != "" {
-		s.reportManagement(first, g.IdentityDir(), to, dropped, left, ch)
+	ch.didf("%s: the %s site, its main package, handlers and authorization harness rendered from the skeleton, and an empty resources package (every resource stays the %s site's until it is moved or declared in both)", to, s.Name, first.Name)
+	// The rendering names its program's tree wherever the first site's program has one or
+	// not; the management is reported where the first site's program generates it.
+	if tree := first.Generator.IdentityDir(); tree != "" {
+		s.reportManagement(first, tree, to, dropped, left, ch)
 	}
 
-	// The browser workspace.
-	webDir, project, port := "", "", 0
-	if target := defaultTarget(g); target != nil {
+	// The browser workspace, where the first site has one.
+	firstWeb, project, port := "", "", 0
+	if target := defaultTarget(first.Generator); target != nil {
 		if w, ok := a.WebAppFor(target.Dir); ok {
-			webDir = w.Dir
-			project, port = s.copyWorkspace(a, w.Dir, strings.Replace(w.Dir, from, to, 1), managed != "", ch)
+			firstWeb = w.Dir
+			newWeb := strings.Replace(w.Dir, from, to, 1)
+			if project, port = s.copyWorkspace(ref.app, a, w.Dir, newWeb, ref.title, managed != "", ch); project != "" {
+				webDir = newWeb
+			}
 		}
 	}
 	// The generator.
-	program, err := s.copyGenerator(a, g, from, to, webDir, project, ch)
+	program, err = s.copyGenerator(ref.app, a, g, first, from, to, firstWeb, project, ch)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	// The processes, and the template's word on whose address it exports.
-	s.addProcesses(a, first, from, to, webDir, project, port, ch)
+	s.addProcesses(a, first, from, to, firstWeb, project, port, ch)
 	s.markFirstSiteAddress(a, first, port, ch)
 	// The shared generator's target and the union, when the application had sites already.
 	if shared := a.SharedGenerators(); len(shared) > 0 {
-		if err := s.addSharedTarget(a, shared[0], s.newClientDir(a, g, from, to, webDir, project), ch); err != nil {
-			return "", err
+		if err := s.addSharedTarget(a, shared[0], s.newClientDir(ref.app, g, from, to, firstWeb, project), ch); err != nil {
+			return "", "", err
 		}
 		if err := s.extendUnion(a, modulePath, ch); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	// The retirement of a secret version, which reads the packages it names alone.
 	if err := s.handSecretHolders(a, resourcesDir, s.Name+"resources", ch); err != nil {
-		return "", err
+		return "", "", err
 	}
 
-	return program, nil
+	return program, webDir, nil
+}
+
+// askForBun runs bun --version in the application's root before anything is written, where
+// the command will install the new site's browser packages: the first site's default
+// outlet's client lies in a browser workspace, and the application is not built against a
+// framework checkout. It refuses the command where bun cannot run, as impulse new does.
+func (s Site) askForBun(ctx context.Context, a *app.App, first *app.Site, exec check.Execer) error {
+	target := defaultTarget(first.Generator)
+	if target == nil || check.FrameworkCheckout(a) != "" {
+		return nil
+	}
+	if _, ok := a.WebAppFor(target.Dir); !ok {
+		return nil
+	}
+	if out, err := exec.Run(ctx, a.Root, nil, "bun", "--version"); err != nil {
+		return errors.Newf("bun could not run (bun --version: %s): impulse add site installs the new site's browser packages, so its workspace is committed with the bun.lock the workflows install from; install bun (https://bun.sh) or put it on PATH, and run the command again; nothing was written", strings.TrimSpace(lastLine(out)+" "+errors.Cause(err).Error()))
+	}
+
+	return nil
+}
+
+// install installs the new site's browser packages in its workspace (webDir, root-relative,
+// "" where none was written) with bun install, which writes the bun.lock the workflows
+// install from, as impulse new installs a web root's. A failed install stops the command.
+// An application built against a framework checkout is not installed: its browser packages
+// are the checkout's, which weblib.sh links.
+func (s Site) install(ctx context.Context, a *app.App, exec check.Execer, webDir string, ch *Change) error {
+	if webDir == "" {
+		return nil
+	}
+	if checkout := check.FrameworkCheckout(a); checkout != "" {
+		ch.didf("%s: no browser packages installed and no bun.lock written, since go.mod replaces the framework module with the checkout at %s, whose browser packages a web root links: run ./weblib.sh local there", webDir, checkout)
+
+		return nil
+	}
+	if out, err := exec.Run(ctx, a.Abs(webDir), nil, "bun", "install"); err != nil {
+		return errors.Newf("bun install in %s could not install the %s site's browser packages (%v), and the site is committed with the bun.lock the install writes. Nothing is committed: the tree was clean when the command started, so discard what it wrote, fix the cause and run the command again:\n%s", webDir, s.Name, errors.Cause(err), strings.TrimSpace(string(out)))
+	}
+	ch.didf("%s: bun install installed the %s site's browser packages and wrote bun.lock", webDir, s.Name)
+
+	return nil
+}
+
+// lastLine is the last line of a command's output, with the blanks around it cut.
+func lastLine(out []byte) string {
+	said := strings.Split(strings.TrimSpace(string(out)), "\n")
+
+	return strings.TrimSpace(said[len(said)-1])
 }
 
 // generateSite runs the new site's generate program alone, from the generators'
@@ -1788,8 +1873,9 @@ func (s Site) generateSite(ctx context.Context, a *app.App, exec check.Execer, p
 	return nil
 }
 
-// newClientDir is where the new site's generator writes its TypeScript client: the first
-// site's client directory carried over, with the browser project renamed.
+// newClientDir is where the new site's generator writes its TypeScript client: the client
+// directory of the program it is written from (g, read on src) carried over, with the
+// browser project renamed.
 func (Site) newClientDir(a *app.App, g *app.Generator, from, to, webDir, project string) string {
 	t := defaultTarget(g)
 	if t == nil {
@@ -1840,13 +1926,13 @@ func (s Site) addSharedTarget(a *app.App, shared *app.Generator, clientDir strin
 	return nil
 }
 
-// copyGoFiles copies the hand-written, non-test-generated Go files of one directory to
-// another, rewriting their text, and returns what the copy left out. Where without names
-// a module path, the declarations that name a package imported from under it are not
+// copyGoFiles copies the hand-written, non-test-generated Go files of one directory of src
+// to another of dst, rewriting their text, and returns what the copy left out. Where without
+// names a module path, the declarations that name a package imported from under it are not
 // copied (dropPackages): what the first site's program generates there is not the new
 // site's.
-func copyGoFiles(a *app.App, from, to string, rewrites []rewrite, without string) (*withoutPackages, error) {
-	entries, err := os.ReadDir(a.Abs(from))
+func copyGoFiles(src, dst *app.App, from, to string, rewrites []rewrite, without string) (*withoutPackages, error) {
+	entries, err := os.ReadDir(src.Abs(from))
 	if err != nil {
 		return nil, errors.Wrap(err, "os.ReadDir()")
 	}
@@ -1856,7 +1942,7 @@ func copyGoFiles(a *app.App, from, to string, rewrites []rewrite, without string
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, "zz_gen_") {
 			continue
 		}
-		data, err := os.ReadFile(a.Abs(path.Join(from, name)))
+		data, err := os.ReadFile(src.Abs(path.Join(from, name)))
 		if err != nil {
 			return nil, errors.Wrap(err, "os.ReadFile()")
 		}
@@ -1882,7 +1968,7 @@ func copyGoFiles(a *app.App, from, to string, rewrites []rewrite, without string
 		if err != nil {
 			return nil, err
 		}
-		if err := writeNew(a, path.Join(to, name), string(formatted)); err != nil {
+		if err := writeNew(dst, path.Join(to, name), string(formatted)); err != nil {
 			return nil, err
 		}
 	}
@@ -1894,9 +1980,9 @@ func copyGoFiles(a *app.App, from, to string, rewrites []rewrite, without string
 // auths' people, which stays the first site's, and what is left where hand-written code
 // that was kept still calls for it.
 func (s Site) reportManagement(first *app.Site, tree, to string, dropped, left []string, ch *Change) {
-	what := "nothing of it was named in the copied packages"
+	what := "nothing of it is named in the site's packages"
 	if len(dropped) > 0 {
-		what = "the copy leaves out what names it (" + strings.Join(dropped, ", ") + ")"
+		what = "the site is laid in without what names it (" + strings.Join(dropped, ", ") + ")"
 	}
 	ch.didf("%s: the %s site serves none of the management of the auths' people: the %s site's program generates it into %s, an auth's package builds its identity client from that one tree, and %s. People are managed on the %s site; a site that signs in an auth of its own generates that auth's management in its own program (impulse add auth)", to, s.Name, first.Name, tree, what, first.Name)
 	for _, line := range left {
@@ -1904,20 +1990,30 @@ func (s Site) reportManagement(first *app.Site, tree, to string, dropped, left [
 	}
 }
 
-// copyWorkspace copies the first site's browser workspace to the new site's, renaming
-// its project after the site: the project directory, and the project's name where the
-// workspace configuration spells it. Returns the project's new name and dev port.
-func (s Site) copyWorkspace(a *app.App, from, to string, managed bool, ch *Change) (project string, port int) {
-	projects, err := a.ReadAngular(from)
+// copyWorkspace writes the new site's browser workspace (to, on dst) from the reference
+// rendering's (from, on src), renaming its project after the site: the project directory,
+// and the project's name where the workspace configuration spells it. The rendering's
+// browser application says title. The first site's workspace (first, on dst) is read for
+// its project, which a site without one has none of. No lock file is written: the
+// rendering has none, and the install the command runs writes the workspace's. Returns the
+// project's new name and dev port.
+func (s Site) copyWorkspace(src, dst *app.App, first, to, title string, managed bool, ch *Change) (project string, port int) {
+	from := first
+	if theirs, err := dst.ReadAngular(first); err != nil || len(theirs) == 0 {
+		ch.skipf("%s: no Angular project to model the %s site's on (%v); create its browser workspace at %s", first, s.Name, err, to)
+
+		return "", 0
+	}
+	projects, err := src.ReadAngular(from)
 	if err != nil || len(projects) == 0 {
-		ch.skipf("%s: no Angular project to copy for the %s site (%v); create its browser workspace at %s", from, s.Name, err, to)
+		ch.skipf("%s: no Angular project to model the %s site's on (%v); create its browser workspace at %s", first, s.Name, err, to)
 
 		return "", 0
 	}
 	old := projects[0]
 	port = 0
-	for _, w := range a.WebApps {
-		ps, err := a.ReadAngular(w.Dir)
+	for _, w := range dst.WebApps {
+		ps, err := dst.ReadAngular(w.Dir)
 		if err != nil {
 			continue
 		}
@@ -1928,27 +2024,69 @@ func (s Site) copyWorkspace(a *app.App, from, to string, managed bool, ch *Chang
 	if port > 0 {
 		port++
 	}
-	if err := copyProject(a.Abs(from), a.Abs(to), nil); err != nil {
-		ch.skipf("%s: not copied to %s (%v); create the %s site's browser workspace", from, to, err, s.Name)
+	if err := copyProject(src.Abs(from), dst.Abs(to), nil); err != nil {
+		ch.skipf("%s: not written (%v); create the %s site's browser workspace", to, err, s.Name)
 
 		return "", 0
 	}
+	nameBoundary(src, dst, from, to, ch)
+	s.nameCopiedWorkspace(src, dst, to, ch)
 	// The project takes the site's name: its directory, and its name in the workspace
 	// configuration (not in the sources, where the word may mean something else).
 	project = old.Name
-	if old.Name != s.Name && old.Root != "" && old.Root != "." && s.renameProject(a, to, &old, port, ch) {
+	if old.Name != s.Name && old.Root != "" && old.Root != "." && s.renameProject(dst, to, &old, port, ch) {
 		project = s.Name
 	}
-	still := "its titles and API prefix"
-	if declaresBrand(a, to) {
-		still = fmt.Sprintf("its titles, its brand declaration (%s) and its API prefix", brand.DeclarationFile)
-	}
-	ch.didf("%s: the %s site's browser workspace, a copy of %s with its project named %s on port %d; %s still say what the %s site's do", to, s.Name, from, project, port, still, old.Name)
+	ch.didf("%s: the %s site's browser workspace, rendered from the skeleton under the name %s, with its project named %s on port %d", to, s.Name, title, project, port)
 	if managed {
-		s.dropIdentityPages(a, to, ch)
+		s.dropIdentityPages(dst, to, ch)
 	}
 
 	return project, port
+}
+
+// nameCopiedWorkspace names the new site's browser workspace for the site, as the
+// sites skeleton spells a site's workspace (<app>-<site>-web), where the rendering's
+// is named for the site it was promoted under (<app>-<first>-web). A workspace named
+// another way keeps its name.
+func (s Site) nameCopiedWorkspace(src, dst *app.App, to string, ch *Change) {
+	pkg, _, err := readFile(dst, path.Join(to, "package.json"))
+	if err != nil {
+		return
+	}
+	from := workspaceName(pkg)
+	stem, ok := strings.CutSuffix(from, "-"+src.Profile().Sites[0].Name+"-web")
+	if !ok {
+		return
+	}
+	renameWorkspaceFiles(dst, to, from, stem+"-"+s.Name+"-web", ch)
+}
+
+// nameBoundary names the new workspace's module boundary (its go.mod, there only to keep Go
+// tooling out of node_modules) for the workspace's own path under the application's module,
+// where the rendering named it for the workspace it was rendered at; one named otherwise is
+// listed.
+func nameBoundary(src, dst *app.App, from, to string, ch *Change) {
+	rel := path.Join(to, "go.mod")
+	if !exists(dst, rel) {
+		return // no boundary module: nothing to name
+	}
+	data, mode, err := readFile(dst, rel)
+	if err != nil {
+		ch.skipf("%s: not read (%v); name its module %s", rel, err, dst.GoMod.Module.Mod.Path+"/"+to)
+
+		return
+	}
+	was, now := src.GoMod.Module.Mod.Path+"/"+from, dst.GoMod.Module.Mod.Path+"/"+to
+	f, unread := modfile.Parse(rel, data, nil)
+	if unread != nil || f.Module == nil || f.Module.Mod.Path != was {
+		ch.skipf("%s: its module line is not %s, so it was left as it is; name the module %s", rel, was, now)
+
+		return
+	}
+	if err := writeModuleLine(dst, rel, f, now, mode); err != nil {
+		ch.skipf("%s: its module line was not written (%v); name the module %s", rel, err, now)
+	}
 }
 
 // declaresBrand reports whether a browser workspace carries a brand declaration: in the
@@ -1963,10 +2101,10 @@ func declaresBrand(a *app.App, webDir string) bool {
 	return err == nil && len(inProjects) > 0
 }
 
-// dropIdentityPages takes the pages of the auths' generated management out of the copied
+// dropIdentityPages takes the pages of the auths' generated management out of the new site's
 // workspace's routes and menu file: the new site's program generates none, so its API
 // description names no such page. A project they were taken out of loses the test of its
-// menu file that expected them. The projects are read again, since the copy renamed one.
+// menu file that expected them. The projects are read again, since the rename moved one.
 func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 	projects, err := a.ReadAngular(webDir)
 	if err != nil {
@@ -1992,7 +2130,7 @@ func (s Site) dropIdentityPages(a *app.App, webDir string, ch *Change) {
 	}
 }
 
-// dropInviteTest takes out of the copy's test of the dialogs its test of the dialog that
+// dropInviteTest takes out of the new site's test of the dialogs its test of the dialog that
 // invites a person, which asks the library for the pages of an auth's management and names
 // a method of it: the new site's program generates no management. Where nobody edited the
 // file since the skeleton rendered it for the auth it names, it is written as the outlets
@@ -2188,7 +2326,7 @@ func withWorkspaceName(data []byte, from, to string) ([]byte, error) {
 	return data, nil
 }
 
-// renamedPackage answers a copied workspace's package.json with the project renamed where
+// renamedPackage answers a new site's workspace's package.json with the project renamed where
 // it names it: each part of its name between hyphens that is the old project's name, the
 // key of each script that ends :<old>, and in each script's value each word, between
 // blanks, that is the old name or ends :<old>. Nothing else in the file is read.
@@ -2255,7 +2393,7 @@ func renameScriptWords(script, from, to string) string {
 	return b.String()
 }
 
-// renamedIgnore answers a copied workspace's .prettierignore with each line whose first
+// renamedIgnore answers a new site's workspace's .prettierignore with each line whose first
 // path segment is the old project's name led by the new one.
 func renamedIgnore(data []byte, from, to string) []byte {
 	ignore := lines.ReadIgnore(string(data))
@@ -2285,17 +2423,15 @@ func workspaceName(pkg []byte) string {
 	return manifest.Name
 }
 
-// renameProject moves the copied project's directory to the site's name and renames the
+// renameProject moves the new site's project's directory to the site's name and renames the
 // project where the workspace configuration spells it, with the next dev port in
 // angular.json, and reports whether the move succeeded; an angular.json it could not edit
-// is listed. The lockfile spells the workspace name too, and only there does the word mean
-// the workspace (a dependency named like the site keeps its name), so it follows
-// package.json's name rather than the word.
+// is listed. The workspace holds no lockfile: the install the command runs writes one under
+// the name package.json then carries.
 func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port int, ch *Change) bool {
 	if err := moveTree(a, path.Join(to, old.Root), path.Join(to, s.Name)); err != nil {
 		return false
 	}
-	pkgBefore, _, _ := readFile(a, path.Join(to, "package.json"))
 	if rel := path.Join(to, "angular.json"); exists(a, rel) {
 		if err := s.renameInAngular(a, rel, old, port); err != nil {
 			ch.skipf("%s: the %s project was not renamed %s there (%v); rename it by hand", rel, old.Name, s.Name, errors.Cause(err))
@@ -2335,27 +2471,11 @@ func (s Site) renameProject(a *app.App, to string, old *app.AngularProject, port
 		}
 		ch.skipf("%s: it names the %s project, and the command does not edit a file of this kind; rename it to %s where it means the project, yourself: the handoff's verification refuses an agent's change of a lint configuration", rel, old.Name, s.Name)
 	}
-	pkgAfter, _, err := readFile(a, path.Join(to, "package.json"))
-	if err != nil {
-		return true
-	}
-	if wsFrom, wsTo := workspaceName(pkgBefore), workspaceName(pkgAfter); wsFrom != "" && wsFrom != wsTo {
-		rel := path.Join(to, "bun.lock")
-		if lock, mode, err := readFile(a, rel); err == nil {
-			edited := names.RenameWorkspace(string(lock), wsFrom, wsTo)
-			switch err := os.WriteFile(a.Abs(rel), []byte(edited), mode); {
-			case err != nil:
-				ch.skipf("%s: not written (%v); name the workspace %s", rel, err, wsTo)
-			case !regexp.MustCompile(`"name":\s*"` + regexp.QuoteMeta(wsTo) + `"`).MatchString(edited):
-				ch.handf(rel, "", "it records the workspace under the name `%s`, and `package.json` now names it `%s`: run `bun install` in `%s`, which writes the lock again.", wsFrom, wsTo, to)
-			}
-		}
-	}
 
 	return true
 }
 
-// renameInAngular renames the project in the copied workspace's angular.json, with its
+// renameInAngular renames the project in the new site's workspace's angular.json, with its
 // development server on the next port.
 func (s Site) renameInAngular(a *app.App, rel string, old *app.AngularProject, port int) error {
 	data, mode, err := readFile(a, rel)
@@ -2373,14 +2493,16 @@ func (s Site) renameInAngular(a *app.App, rel string, old *app.AngularProject, p
 	return nil
 }
 
-// copyGenerator writes the new site's generator program as a copy of the first site's
-// with the site's directories, and runs it from the directive. Returns the program's
-// root-relative directory.
-func (s Site) copyGenerator(a *app.App, g *app.Generator, from, to, webDir, project string, ch *Change) (string, error) {
-	modulePath := a.GoMod.Module.Mod.Path
+// copyGenerator writes the new site's generator program from the program the reference
+// rendering's first site has (g, read on src) with the site's directories, into dst, and
+// runs it from the directive. Of the first site's program (first's, on dst) it takes the
+// schema, the emulator and the default outlet's auth (fitProgram), and nothing else.
+// Returns the program's root-relative directory.
+func (s Site) copyGenerator(src, dst *app.App, g *app.Generator, first *app.Site, from, to, webDir, project string, ch *Change) (string, error) {
+	modulePath := dst.GoMod.Module.Mod.Path
 	var oldRoot, newWeb string
 	if webDir != "" && project != "" {
-		oldProjects, err := a.ReadAngular(webDir)
+		oldProjects, err := src.ReadAngular(webDir)
 		if err == nil && len(oldProjects) > 0 && oldProjects[0].Root != "" && oldProjects[0].Root != project {
 			oldRoot = oldProjects[0].Root
 			newWeb = strings.Replace(webDir, from, to, 1)
@@ -2398,9 +2520,9 @@ func (s Site) copyGenerator(a *app.App, g *app.Generator, from, to, webDir, proj
 	}
 
 	// The program is its directory: the declaration, the runner beside it, and the
-	// warnings test, every one copied with the same rewrite.
+	// warnings test, every one written with the same rewrite.
 	srcDir := path.Dir(g.File)
-	entries, err := os.ReadDir(a.Abs(srcDir))
+	entries, err := os.ReadDir(src.Abs(srcDir))
 	if err != nil {
 		return "", errors.Wrap(err, "os.ReadDir()")
 	}
@@ -2410,7 +2532,7 @@ func (s Site) copyGenerator(a *app.App, g *app.Generator, from, to, webDir, proj
 		if entry.IsDir() {
 			continue
 		}
-		data, _, err := readFile(a, path.Join(srcDir, entry.Name()))
+		data, _, err := readFile(src, path.Join(srcDir, entry.Name()))
 		if err != nil {
 			return "", err
 		}
@@ -2421,17 +2543,110 @@ func (s Site) copyGenerator(a *app.App, g *app.Generator, from, to, webDir, proj
 				return "", err
 			}
 		}
-		if err := writeNew(a, path.Join(dstDir, entry.Name()), rewrite(string(data))); err != nil {
+		if err := writeNew(dst, path.Join(dstDir, entry.Name()), rewrite(string(data))); err != nil {
 			return "", err
 		}
 	}
 	file := path.Join(dstDir, path.Base(g.File))
-	if err := s.addDirective(a, genDir, ch); err != nil {
+	if err := fitProgram(dst, file, first); err != nil {
 		return "", err
 	}
-	ch.didf("%s: the %s site's generator, a copy of %s reading and writing under %s", file, s.Name, g.File, to)
+	if err := s.addDirective(dst, genDir, ch); err != nil {
+		return "", err
+	}
+	ch.didf("%s: the %s site's generator, rendered from the skeleton, reading and writing under %s, with the schema, the emulator and the %s auth's sign-in methods as %s declares them", file, s.Name, to, siteAuth(dst, first), first.Generator.File)
 
 	return dstDir, nil
+}
+
+// fitProgram gives a new site's program (file, on a) what it takes from the first site's,
+// each on the program's syntax tree: the migration sources NewResourceGenerator reads, as
+// the first program writes them; WithSpannerEmulatorVersion's version, where the first
+// program has the option; and the default outlet's Auth, written from the first site's
+// declaration, so the new site signs in the same people by the same methods.
+func fitProgram(a *app.App, file string, first *app.Site) error {
+	src, mode, err := readFile(a, file)
+	if err != nil {
+		return err
+	}
+	firstSrc, _, err := readFile(a, first.Generator.File)
+	if err != nil {
+		return err
+	}
+	theirs := generatorParts(first.Generator.File, firstSrc)
+	ours := generatorParts(file, src)
+	if theirs == nil || ours == nil {
+		return errors.Newf("%s or %s makes no NewResourceGenerator call the tool reads", file, first.Generator.File)
+	}
+	// The two ranges are replaced from the last, so the first's offsets hold.
+	out := slices.Clone(src)
+	if theirs.emulator != "" && ours.emulator != "" {
+		out = slices.Concat(out[:ours.emulatorAt[0]], []byte(theirs.emulator), out[ours.emulatorAt[1]:])
+	}
+	if theirs.migrations != "" && ours.migrations != "" {
+		out = slices.Concat(out[:ours.migrationsAt[0]], []byte(theirs.migrations), out[ours.migrationsAt[1]:])
+	}
+	if out, err = format.Source(out); err != nil {
+		return errors.Wrapf(err, "format.Source(): %s after the first site's schema and emulator", file)
+	}
+	if first.Default.Auth != nil {
+		if out, _, err = app.BindOutletAuth(file, out, app.DefaultOutletName, authDeclaration(first.Default.Auth)); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(a.Abs(file), out, mode); err != nil {
+		return errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return nil
+}
+
+// generatorCall is what fitProgram reads of a program's NewResourceGenerator call: the
+// text of its migration sources (its positional argument after the resource package's
+// directory, app.Generator.MigrationSources) and of WithSpannerEmulatorVersion's
+// argument, with their byte ranges, empty where the call has none.
+type generatorCall struct {
+	migrations, emulator     string
+	migrationsAt, emulatorAt [2]int
+}
+
+// generatorParts reads a program's NewResourceGenerator call, nil where the file does not
+// parse or makes no such call.
+func generatorParts(rel string, src []byte) *generatorCall {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	var call *ast.CallExpr
+	ast.Inspect(file, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok && call == nil && calledName(c.Fun) == "NewResourceGenerator" {
+			call = c
+		}
+
+		return call == nil
+	})
+	if call == nil {
+		return nil
+	}
+	span := func(e ast.Expr) (string, [2]int) {
+		at := [2]int{fset.Position(e.Pos()).Offset, fset.Position(e.End()).Offset}
+
+		return string(src[at[0]:at[1]]), at
+	}
+	// The arguments are ctx, the resource package's directory and the migration sources,
+	// then the options.
+	parts := &generatorCall{}
+	if len(call.Args) > 2 {
+		parts.migrations, parts.migrationsAt = span(call.Args[2])
+	}
+	for _, arg := range call.Args {
+		if option, ok := arg.(*ast.CallExpr); ok && calledName(option.Fun) == "WithSpannerEmulatorVersion" && len(option.Args) == 1 {
+			parts.emulator, parts.emulatorAt = span(option.Args[0])
+		}
+	}
+
+	return parts
 }
 
 // addProcesses adds the new site's serve process and browser process to the Procfile,
@@ -2715,7 +2930,7 @@ func (s Site) Meaning() string {
 	items := []string{
 		fmt.Sprintf("Give the %s site its resources. Declare what it serves in `apps/%s/pkg/resources` (a resource another site serves too is declared identically in both; a type every site's pages spell the same way moves to `pkg/sharedresources`), and regenerate.", s.Name, s.Name),
 		fmt.Sprintf("Serve it in the integration suite: `test/integration` serves the first site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared.", s.Name),
-		fmt.Sprintf("Make the %s site's browser application its own: its titles, its pages, and the API prefix it proxies still say what the first site's do. Where it carries a brand declaration (`brand.json`), that is the first site's too: give it the site's own name, logo and colors and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the site's brand to the maintenance page in its main (`maintenance.Brands`).", s.Name),
+		fmt.Sprintf("Make the %s site's browser application its own: it is the skeleton's, named for the application and the site (the application's name, then %s), in its titles and in the brand declaration it carries (`brand.json`). Give it the site's own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the site's brand to the maintenance page in its main (`maintenance.Brands`).", s.Name, titleWords(s.Name)),
 		fmt.Sprintf("Register it outside the repository: the deployment's build (Cloud Build path filters, Cloud Run source directories) has `apps/%s` to build and a host for the %s site to serve%s. The CI workflow needs nothing: it is rendered from the code, and its `angular-%s` job builds, lints and tests the site's browser workspace.", s.Name, s.Name, s.deployNote(), s.Name),
 	}
 	for i, item := range items {

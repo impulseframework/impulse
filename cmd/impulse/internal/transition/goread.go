@@ -296,3 +296,57 @@ func fieldSelector(expr ast.Expr, last string) (x, field string) {
 
 	return id.Name, inner.Sel.Name
 }
+
+// fieldOfLocalType reads the struct the file declares under structName and answers the name
+// of its first named field whose type is the file's own type typeName or a pointer to it;
+// "" where there is none or the file does not parse.
+func fieldOfLocalType(rel string, src []byte, structName, typeName string) string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return ""
+	}
+	for _, d := range file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			ts, ok := spec.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != structName {
+				continue
+			}
+			st, ok := ts.Type.(*ast.StructType)
+			if !ok {
+				return ""
+			}
+			for _, f := range st.Fields.List {
+				if len(f.Names) > 0 && receiverTypeName(f.Type) == typeName {
+					return f.Names[0].Name
+				}
+			}
+
+			return ""
+		}
+	}
+
+	return ""
+}
+
+// typeDeclEnd answers the offset where the declaration of the named type ends, -1 where the
+// file declares no such type.
+func typeDeclEnd(fset *token.FileSet, file *ast.File, name string) int {
+	for _, d := range file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.Name == name {
+				return fset.Position(gd.End()).Offset
+			}
+		}
+	}
+
+	return -1
+}

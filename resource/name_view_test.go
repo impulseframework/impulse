@@ -347,8 +347,8 @@ func TestNameView_statement(t *testing.T) {
 			reads:  1,
 			target: "/?columns=id&filter=squadronName:eq:Red&sort=id&limit=2",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM "+labelsFrom(SpannerDBType, "ca1")+" WHERE `ca1`.`SectorId` = @domain AND `Label` = @_p1)",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM `+labelsFrom(PostgresDBType, "ca1")+` WHERE "ca1"."SectorId" = @domain AND "Label" = @_p1)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM "+labelsFrom(SpannerDBType, "ca1")+" WHERE `ca1`.`SectorId` = @domain AND `Label` = @_p1))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM `+labelsFrom(PostgresDBType, "ca1")+` WHERE "ca1"."SectorId" = @domain AND "Label" = @_p1))`,
 			),
 		},
 		{
@@ -356,8 +356,8 @@ func TestNameView_statement(t *testing.T) {
 			reads:  1,
 			target: "/?columns=id&filter=squadronName:isnotnull&sort=id&limit=2",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM "+labelsFrom(SpannerDBType, "ca1")+" WHERE `ca1`.`SectorId` = @domain AND `Label` IS NOT NULL)",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM `+labelsFrom(PostgresDBType, "ca1")+` WHERE "ca1"."SectorId" = @domain AND "Label" IS NOT NULL)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM "+labelsFrom(SpannerDBType, "ca1")+" WHERE `ca1`.`SectorId` = @domain AND `Label` IS NOT NULL))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM `+labelsFrom(PostgresDBType, "ca1")+` WHERE "ca1"."SectorId" = @domain AND "Label" IS NOT NULL))`,
 			),
 		},
 		{
@@ -365,8 +365,8 @@ func TestNameView_statement(t *testing.T) {
 			reads:  1,
 			target: "/?columns=id&filter=squadronName:isnull&sort=id&limit=2",
 			want: bothDatabases(
-				"WHERE (`SquadronId` IS NULL OR `SquadronId` NOT IN (SELECT `ca1`.`Id` FROM "+labelsFrom(SpannerDBType, "ca1")+" WHERE `ca1`.`SectorId` = @domain AND `Label` IS NOT NULL))",
-				`WHERE ("SquadronId" IS NULL OR "SquadronId" NOT IN (SELECT "ca1"."Id" FROM `+labelsFrom(PostgresDBType, "ca1")+` WHERE "ca1"."SectorId" = @domain AND "Label" IS NOT NULL))`,
+				"WHERE ((`SquadronId` IS NULL OR `SquadronId` NOT IN (SELECT `ca1`.`Id` FROM "+labelsFrom(SpannerDBType, "ca1")+" WHERE `ca1`.`SectorId` = @domain AND `Label` IS NOT NULL)))",
+				`WHERE (("SquadronId" IS NULL OR "SquadronId" NOT IN (SELECT "ca1"."Id" FROM `+labelsFrom(PostgresDBType, "ca1")+` WHERE "ca1"."SectorId" = @domain AND "Label" IS NOT NULL)))`,
 			),
 		},
 		{
@@ -374,8 +374,8 @@ func TestNameView_statement(t *testing.T) {
 			reads:  2,
 			target: "/?columns=id,squadronName&filter=squadronName:eq:Red&sort=id&limit=2",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca2`.`Id` FROM "+labelsFrom(SpannerDBType, "ca2")+" WHERE `ca2`.`SectorId` = @domain AND `Label` = @_p1)",
-				`WHERE "SquadronId" IN (SELECT "ca2"."Id" FROM `+labelsFrom(PostgresDBType, "ca2")+` WHERE "ca2"."SectorId" = @domain AND "Label" = @_p1)`,
+				"WHERE (`SquadronId` IN (SELECT `ca2`.`Id` FROM "+labelsFrom(SpannerDBType, "ca2")+" WHERE `ca2`.`SectorId` = @domain AND `Label` = @_p1))",
+				`WHERE ("SquadronId" IN (SELECT "ca2"."Id" FROM `+labelsFrom(PostgresDBType, "ca2")+` WHERE "ca2"."SectorId" = @domain AND "Label" = @_p1))`,
 			),
 		},
 	}

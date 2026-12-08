@@ -1,12 +1,8 @@
 package transition
 
 import (
-	"slices"
 	"strings"
 	"testing"
-
-	"github.com/impulseframework/impulse/app"
-	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 )
 
 // dataLevel wraps a constructor's body in a data level.
@@ -56,42 +52,23 @@ func TestAuthCopyConstruction(t *testing.T) {
 
 // TestAuthCopyMethodKeepsValues holds a settings method's copy to its names: a value that
 // happens to be the first auth's name, and a field of the environment named for it, are
-// copied as they are; the doc comment names the new auth.
+// copied as they are, and so is the doc comment, word for word: no text is renamed.
 func TestAuthCopyMethodKeepsValues(t *testing.T) {
 	t.Parallel()
 
 	const method = "// staffSettings builds the staff auth's settings.\nfunc (env *dataConfig) staffSettings(cookieKey string) *staff.Settings {\n\treturn &staff.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
 	got := (&authCopy{from: "staff", pkg: "staff", to: "members", makes: true}).method(method)
-	want := "// membersSettings builds the members auth's settings.\nfunc (env *dataConfig) membersSettings(cookieKey string) *members.Settings {\n\treturn &members.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
+	want := "// staffSettings builds the staff auth's settings.\nfunc (env *dataConfig) membersSettings(cookieKey string) *members.Settings {\n\treturn &members.Settings{\n\t\tCookieKey:   cookieKey,\n\t\tDefaultRole: \"staff\",\n\t\tRegion:      env.StaffRegion,\n\t}\n}"
 	if got != want {
 		t.Errorf("method() = %q, want %q", got, want)
 	}
 }
 
-// TestMethodSettingsKeepsAValueWithAComma holds the inline Settings literal a directory auth's
-// construction is given to its elements whole: one whose value holds a comma stays one.
-func TestMethodSettingsKeepsAValueWithAComma(t *testing.T) {
-	t.Parallel()
-
-	au := Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "google", Authority: AuthorityApplication}}}
-	statements := "partnersAuth, err := partners.New(ctx, client, &partners.Settings{CookieKey: cookieKey, Label: \"a, b\"})\nif err != nil {\n\treturn nil, err\n}"
-	var ch Change
-	got, _, err := au.methodSettings("data.go", dataLevel(""), statements, &authpkg.Spec{Methods: au.Methods}, "/login", &ch)
-	if err != nil {
-		t.Fatalf("methodSettings() error = %v", err)
-	}
-	want := "partnersAuth, err := partners.New(ctx, client, &partners.Settings{\n\tCookieKey: cookieKey,\n\tLabel: \"a, b\",\n\tLoginURL: \"/login\",\n})\nif err != nil {\n\treturn nil, err\n}"
-	if got != want {
-		t.Errorf("methodSettings() = %q, want %q", got, want)
-	}
-}
-
-// TestAuthApplyRenamesTheCopiedComment holds a settings method copied over an application
-// as the skeleton writes it to its comment: the comment names the new auth, and nothing is
-// handed for it; that the copy's values were copied as they are is said under "To read".
-// What is left is the two lines the command lists on such an application (the first
-// administrator's roles, Close).
-func TestAuthApplyRenamesTheCopiedComment(t *testing.T) {
+// TestAuthApplyWritesTheSkeletonsComment holds the settings method written over an
+// application as the skeleton writes it to its comment: the skeleton's for the new auth,
+// and nothing is handed for it or given to read. What is left is the two lines the
+// command lists on such an application (the first administrator's roles, Close).
+func TestAuthApplyWritesTheSkeletonsComment(t *testing.T) {
 	t.Parallel()
 
 	a := newBase(t, "staff")
@@ -99,15 +76,11 @@ func TestAuthApplyRenamesTheCopiedComment(t *testing.T) {
 		t.Fatalf("the outlet the auth is added to left %d obligation(s): %+v", och.Obligations(), och)
 	}
 	ch := added(t, mustDiscover(t, a.Root), &Auth{Name: "partners", Outlet: "portal"})
-	if len(ch.Handed) != 0 || len(ch.Left) != 0 {
-		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
+	if len(ch.Handed) != 0 || len(ch.Left) != 0 || len(ch.ToRead) != 0 {
+		t.Errorf("Handed = %+v, Left = %q, ToRead = %q, want none", ch.Handed, ch.Left, ch.ToRead)
 	}
 	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "pkg/auth/partners/foothold.go: the first administrator the migrate command invites") || ch.Skipped[1] != "pkg/config/data.go: Close releases the staff auth only; release the partners auth too" {
 		t.Errorf("Skipped = %q, want the two lines the command lists on such an application", ch.Skipped)
-	}
-	wantToRead := "pkg/config/data.go: partnersSettings is a copy of staffSettings; a value in it that names the staff auth, or reads a setting of its own from the environment, was copied as it is"
-	if !slices.Contains(ch.ToRead, wantToRead) {
-		t.Errorf("ToRead lacks %q:\n%q", wantToRead, ch.ToRead)
 	}
 	data := read(t, a, baseDataLevel)
 	if want := "// partnersSettings builds the partners auth's settings: the generated collection its default\n"; !strings.Contains(data, want) {

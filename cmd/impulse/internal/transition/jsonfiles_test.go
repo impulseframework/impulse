@@ -9,19 +9,20 @@ import (
 )
 
 // TestPackageScriptsByKey holds the edits of a workspace's package.json scripts to their
-// keys and their segments: the copy of a start script that is the last of its object leaves
-// JSON, and a removal takes the removed project's segments and scripts whole, and no
-// segment of a project whose name begins the same.
+// keys and their segments: a start script added after the last of its object leaves JSON,
+// and a removal takes the removed project's segments and scripts whole, and no segment of
+// a project whose name begins the same.
 func TestPackageScriptsByKey(t *testing.T) {
 	t.Parallel()
 
 	const last = "{\n  \"name\": \"beacon-web\",\n  \"scripts\": {\n    \"build\": \"ng build console\",\n    \"start:console\": \"ng serve console --no-hmr\"\n  }\n}\n"
 	a := beacon(t, map[string]string{"web/package.json": last})
 	var ch Change
-	Outlet{Name: "portal"}.registerScripts(a, "web", "console", &ch)
+	source := &referenceProject{name: "console", start: "ng serve console --no-hmr", flags: map[string]string{"build": ""}}
+	Outlet{Name: "portal"}.registerScripts(a, "web", "console", source, &ch)
 	got := read(t, a, "web/package.json")
 	if want := "{\n  \"name\": \"beacon-web\",\n  \"scripts\": {\n    \"build\": \"ng build console && ng build portal\",\n    \"start:console\": \"ng serve console --no-hmr\",\n    \"start:portal\": \"ng serve portal --no-hmr\"\n  }\n}\n"; got != want {
-		t.Errorf("package.json after the copy:\n%s\nwant:\n%s", got, want)
+		t.Errorf("package.json after the addition:\n%s\nwant:\n%s", got, want)
 	}
 
 	const shared = "{\n  \"scripts\": {\n    \"start:portal\": \"ng serve portal\",\n    \"build:portal\": \"ng build portal --define \\\"APP_VERSION='${VERSION:-dev}'\\\"\",\n    \"build\": \"ng build portal && ng build portal-lib\",\n    \"lint\": \"ng lint console && ng lint portal-lib && ng lint portal\"\n  }\n}\n"
@@ -34,6 +35,24 @@ func TestPackageScriptsByKey(t *testing.T) {
 	}
 	if want := []string{"web/package.json: removed the portal project's scripts and its part of build and lint"}; !cmp.Equal(want, ch.Did) {
 		t.Errorf("Did = %q, want %q", ch.Did, want)
+	}
+}
+
+// TestRegisterScripts_noScripts holds what the change says of a package.json that holds no
+// scripts: the file was read, so the line says what it lacks, and the file stays as it is.
+func TestRegisterScripts_noScripts(t *testing.T) {
+	t.Parallel()
+
+	const bare = "{\n  \"name\": \"beacon-web\"\n}\n"
+	a := beacon(t, map[string]string{"web/package.json": bare})
+	var ch Change
+	source := &referenceProject{name: "console", start: "ng serve console --no-hmr", flags: map[string]string{"build": ""}}
+	Outlet{Name: "portal"}.registerScripts(a, "web", "console", source, &ch)
+	if got := read(t, a, "web/package.json"); got != bare {
+		t.Errorf("package.json changed:\n%s", got)
+	}
+	if want := []string{"web/package.json: it holds no scripts; add start:portal, build, and lint scripts for the portal project"}; !cmp.Equal(want, ch.Skipped) {
+		t.Errorf("Skipped = %q, want %q", ch.Skipped, want)
 	}
 }
 

@@ -247,11 +247,13 @@ func (d *DirectoryStart) Apply(ctx context.Context, a *app.App, exec check.Exece
 	if err != nil {
 		return nil, err
 	}
-	if err := d.editMenuSpec(a, ch); err != nil {
-		return nil, err
-	}
-	if err := d.writeDialogsSpec(a, ch); err != nil {
-		return nil, err
+	if d.syncsRoles() {
+		if err := d.editMenuSpec(a, ch, menuSpec); err != nil {
+			return nil, err
+		}
+		if err := d.writeDialogsSpec(a, ch, dialogsSpec); err != nil {
+			return nil, err
+		}
 	}
 	if !settled[integrationHarness] || !settled[migrateTest] {
 		// The tests were not written for the methods, so what each registration

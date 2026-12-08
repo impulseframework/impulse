@@ -143,7 +143,7 @@ func Test_QueryClause(t *testing.T) {
 			name:    "AND has higher precedence than OR spanner",
 			dbType:  SpannerDBType,
 			filter:  newTestQuery().Where(newTestQueryFilter().ID().NotEqual(1).Or().ID().GreaterThan(1).And().Name().Equal("test")),
-			wantSQL: "`ID` <> @_p1 OR `ID` > @_p2 AND `Name` = @_p3",
+			wantSQL: "`ID` <> @_p1 OR (`ID` > @_p2 AND `Name` = @_p3)",
 			wantParams: map[string]any{
 				"_p1": 1,
 				"_p2": 1,
@@ -165,11 +165,58 @@ func Test_QueryClause(t *testing.T) {
 			name:    "multiple AND's has higher precedence as OR spanner",
 			dbType:  SpannerDBType,
 			filter:  newTestQuery().Where(newTestQueryFilter().ID().Equal(10).And().Name().Equal("test").Or().ID().GreaterThan(2)),
-			wantSQL: "`ID` = @_p1 AND `Name` = @_p2 OR `ID` > @_p3",
+			wantSQL: "(`ID` = @_p1 AND `Name` = @_p2) OR `ID` > @_p3",
 			wantParams: map[string]any{
 				"_p1": 10,
 				"_p2": "test",
 				"_p3": 2,
+			},
+		},
+		{
+			name:    "AND after AND binds to the right side of OR spanner",
+			dbType:  SpannerDBType,
+			filter:  newTestQuery().Where(newTestQueryFilter().ID().Equal(1).Or().ID().GreaterThan(2).And().Name().Equal("test").And().Name().IsNotNull()),
+			wantSQL: "`ID` = @_p1 OR (`ID` > @_p2 AND `Name` = @_p3 AND `Name` IS NOT NULL)",
+			wantParams: map[string]any{
+				"_p1": 1,
+				"_p2": 2,
+				"_p3": "test",
+			},
+		},
+		{
+			name:    "AND on both sides of OR spanner",
+			dbType:  SpannerDBType,
+			filter:  newTestQuery().Where(newTestQueryFilter().ID().Equal(1).And().Name().Equal("a").Or().ID().GreaterThan(2).And().Name().Equal("b")),
+			wantSQL: "(`ID` = @_p1 AND `Name` = @_p2) OR (`ID` > @_p3 AND `Name` = @_p4)",
+			wantParams: map[string]any{
+				"_p1": 1,
+				"_p2": "a",
+				"_p3": 2,
+				"_p4": "b",
+			},
+		},
+		{
+			name:    "AND on both sides of OR pg",
+			dbType:  PostgresDBType,
+			filter:  newTestQuery().Where(newTestQueryFilter().ID().Equal(1).And().Name().Equal("a").Or().ID().GreaterThan(2).And().Name().Equal("b")),
+			wantSQL: `("ID" = @_p1 AND "Name" = @_p2) OR ("ID" > @_p3 AND "Name" = @_p4)`,
+			wantParams: map[string]any{
+				"_p1": 1,
+				"_p2": "a",
+				"_p3": 2,
+				"_p4": "b",
+			},
+		},
+		{
+			name:    "AND after two ORs binds to the last condition spanner",
+			dbType:  SpannerDBType,
+			filter:  newTestQuery().Where(newTestQueryFilter().ID().Equal(1).Or().ID().Equal(2).Or().ID().GreaterThan(3).And().Name().Equal("test")),
+			wantSQL: "`ID` = @_p1 OR `ID` = @_p2 OR (`ID` > @_p3 AND `Name` = @_p4)",
+			wantParams: map[string]any{
+				"_p1": 1,
+				"_p2": 2,
+				"_p3": 3,
+				"_p4": "test",
 			},
 		},
 		{
@@ -366,6 +413,37 @@ func Test_QueryClause(t *testing.T) {
 				}
 			default:
 				t.Fatalf("unsupported database type: %s", tt.dbType)
+			}
+		})
+	}
+}
+
+func TestQueryClause_usedTwice(t *testing.T) {
+	t.Parallel()
+
+	q := newTestQueryFilter().ID().Equal(1).Or().ID().Equal(2)
+	withName := q.And().Name().Equal("test")
+	withNull := q.And().Name().IsNull()
+
+	tests := []struct {
+		name    string
+		clause  testQueryExpr
+		wantSQL string
+	}{
+		{name: "the first chain from it", clause: withName, wantSQL: "`ID` = @_p1 OR (`ID` = @_p2 AND `Name` = @_p3)"},
+		{name: "the second chain from it", clause: withNull, wantSQL: "`ID` = @_p1 OR (`ID` = @_p2 AND `Name` IS NULL)"},
+		{name: "the clause itself", clause: q, wantSQL: "`ID` = @_p1 OR `ID` = @_p2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gotSQL, _, err := NewSpannerGenerator().GenerateSQL(tt.clause.expr.tree)
+			if err != nil {
+				t.Fatalf("GenerateSQL() error = %v", err)
+			}
+			if gotSQL != tt.wantSQL {
+				t.Errorf("GenerateSQL() = %q, want %q", gotSQL, tt.wantSQL)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-playground/errors/v5"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/spf13/cobra"
 
 	"github.com/impulseframework/impulse/app"
@@ -308,6 +309,10 @@ func Test_methodSpec_shape(t *testing.T) {
 	}
 }
 
+// equateTenancy compares a tenancy whole, the unexported field the reference rendering sets
+// included.
+var equateTenancy = cmpopts.EquateComparable(transition_.Tenancy{})
+
 // Test_settleShape composes tenancy into impulse new from each shape it offers, and
 // settles the tenants' choices: the two tenant-owned shapes hold a person to one
 // tenant, the two invite-only shapes leave the tenants without directories, and the
@@ -368,7 +373,7 @@ func Test_settleShape(t *testing.T) {
 					},
 				}}, want...)
 			}
-			if diff := cmp.Diff(want, transitions); diff != "" {
+			if diff := cmp.Diff(want, transitions, equateTenancy); diff != "" {
 				t.Errorf("the composed transitions mismatch (-want +got):\n%s", diff)
 			}
 			says := strings.Join(nf.opts.startingPoint(start).says, " ")
@@ -573,7 +578,7 @@ func Test_settleStart_directoryRoles(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The directory's method stands alone, and the application has no tenants.
-			if diff := cmp.Diff([]transition{&tt.want}, transitions); diff != "" {
+			if diff := cmp.Diff([]transition{&tt.want}, transitions, equateTenancy); diff != "" {
 				t.Errorf("the composed transitions mismatch (-want +got):\n%s", diff)
 			}
 			if got := nf.opts.describe(); got != tt.wantDescribe {
@@ -661,7 +666,7 @@ func Test_settleStart_directoryRolesAsked(t *testing.T) {
 			if err != nil {
 				t.Fatalf("settleStart() with %q error = %v", tt.sameAs, err)
 			}
-			if diff := cmp.Diff(want, got); diff != "" {
+			if diff := cmp.Diff(want, got, equateTenancy); diff != "" {
 				t.Errorf("the transitions the answers composed mismatch the ones %q compose (-want +got):\n%s", tt.sameAs, diff)
 			}
 		})
@@ -869,7 +874,7 @@ func Test_tenancyAsked(t *testing.T) {
 			if err != nil {
 				t.Fatalf("tenancyAsked() error = %v", err)
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, equateTenancy); diff != "" {
 				t.Errorf("the step asked for mismatch (-want +got):\n%s", diff)
 			}
 			key := ""

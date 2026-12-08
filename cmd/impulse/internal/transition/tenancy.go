@@ -51,6 +51,10 @@ type Tenancy struct {
 	// it a tenant can have a directory, which its administrator sets from a sign-in
 	// through it.
 	NoDirectories bool
+
+	// recordName is the tenant-record struct where the application declares one, which the
+	// reference rendering lays its tenancy under. Empty, the record is the table's singular.
+	recordName string
 }
 
 // The tenant roster as the application wires it: the accessor the generated contract
@@ -100,8 +104,15 @@ func (tn Tenancy) Command() string {
 // Segment is the domain route segment: the table's kebab-case form.
 func (tn Tenancy) Segment() string { return strcase.ToKebab(tn.Table) }
 
-// Record is the tenant-record struct: the table's singular.
-func (tn Tenancy) Record() string { return singular(tn.Table) }
+// Record is the tenant-record struct: the application's where the transition is given it,
+// otherwise the table's singular.
+func (tn Tenancy) Record() string {
+	if tn.recordName != "" {
+		return tn.recordName
+	}
+
+	return singular(tn.Table)
+}
 
 // Validate checks the transition against the application before anything is changed.
 func (tn Tenancy) Validate(a *app.App) error {
@@ -132,51 +143,10 @@ func (tn Tenancy) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Ch
 		return nil, err
 	}
 	ch := &Change{Command: tn.Command()}
-	site := &a.Profile().Sites[0]
-	g := site.Generator
-
-	if err := tn.editProgram(a, g, ch); err != nil {
+	if err := tn.lay(a, ch); err != nil {
 		return nil, err
 	}
-	migrations := strings.TrimPrefix(g.MigrationSources[0], "file://")
-	if err := tn.writeMigration(a, migrations, ch); err != nil {
-		return nil, err
-	}
-	if err := tn.writeSeed(a, path.Join(path.Dir(migrations), "devseed"), ch); err != nil {
-		return nil, err
-	}
-	if err := tn.writeRecord(a, g.ResourcePackageDir, ch); err != nil {
-		return nil, err
-	}
-	if !tn.NoDirectories {
-		if err := tn.writeDirectoryRecord(a, g.ResourcePackageDir, ch); err != nil {
-			return nil, err
-		}
-	}
-	early, err := tn.editConfig(a, site, g, ch)
-	if err != nil {
-		return nil, err
-	}
-	if err := tn.editAuths(a, site, g, early, ch); err != nil {
-		return nil, err
-	}
-	if tn.OneTenantPerPerson {
-		if err := tn.declareOneTenant(a, ch); err != nil {
-			return nil, err
-		}
-	}
-	if err := tn.editApp(a, ch); err != nil {
-		return nil, err
-	}
-	if err := tn.writeBrowser(a, site, ch); err != nil {
-		return nil, err
-	}
-	if err := tn.writeSuites(a, ch); err != nil {
-		return nil, err
-	}
-	if err := tn.retellReadme(a, ch); err != nil {
-		return nil, err
-	}
+	g := a.Profile().Sites[0].Generator
 
 	emitted := fmt.Sprintf("the %s and %s resources", tn.Record(), tn.DirectoryRecord())
 	if tn.NoDirectories {
@@ -197,6 +167,58 @@ func (tn Tenancy) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Ch
 	}
 
 	return ch, nil
+}
+
+// lay writes the transition's files before the regeneration: the generator program's
+// options, the tenant table's migration and seed, the records, the configuration, the
+// auths, the App, the browser, the suites and the README. Apply lays them and then
+// regenerates; the reference rendering (reference.go) lays them alone, into the tool's
+// own copy of an application's shape.
+func (tn Tenancy) lay(a *app.App, ch *Change) error {
+	site := &a.Profile().Sites[0]
+	g := site.Generator
+
+	if err := tn.editProgram(a, g, ch); err != nil {
+		return err
+	}
+	migrations := strings.TrimPrefix(g.MigrationSources[0], "file://")
+	if err := tn.writeMigration(a, migrations, ch); err != nil {
+		return err
+	}
+	if err := tn.writeSeed(a, path.Join(path.Dir(migrations), "devseed"), ch); err != nil {
+		return err
+	}
+	if err := tn.writeRecord(a, g.ResourcePackageDir, ch); err != nil {
+		return err
+	}
+	if !tn.NoDirectories {
+		if err := tn.writeDirectoryRecord(a, g.ResourcePackageDir, ch); err != nil {
+			return err
+		}
+	}
+	early, err := tn.editConfig(a, site, g, ch)
+	if err != nil {
+		return err
+	}
+	if err := tn.editAuths(a, site, g, early, ch); err != nil {
+		return err
+	}
+	if tn.OneTenantPerPerson {
+		if err := tn.declareOneTenant(a, ch); err != nil {
+			return err
+		}
+	}
+	if err := tn.editApp(a, ch); err != nil {
+		return err
+	}
+	if err := tn.writeBrowser(a, site, ch); err != nil {
+		return err
+	}
+	if err := tn.writeSuites(a, ch); err != nil {
+		return err
+	}
+
+	return tn.retellReadme(a, ch)
 }
 
 // managementHandlers lists the generated handler files of each auth's management, by

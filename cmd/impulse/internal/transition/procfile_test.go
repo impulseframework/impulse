@@ -28,9 +28,10 @@ func candidateFile(t *testing.T, candidate, rel string) string {
 }
 
 // TestProcfileEdits holds the three edits of the Procfile by its processes and their
-// commands' words: an outlet's process copied from the console's, a removed outlet's
-// process taken out, and a removed site's two processes taken out; a script or a process
-// whose name only begins as the one meant is left as it is.
+// commands' words: an outlet's process written as the skeleton's browser process, after
+// the console's whatever the console's runs, a removed outlet's process taken out, and a
+// removed site's two processes taken out; a script or a process whose name only begins as
+// the one meant is left as it is.
 func TestProcfileEdits(t *testing.T) {
 	t.Parallel()
 
@@ -42,6 +43,7 @@ func TestProcfileEdits(t *testing.T) {
 	portal := "portal:" + strings.Replace(strings.TrimPrefix(console, "console:"), "bun run start:console", "bun run start:portal", 1)
 	admin := "portalAdmin:" + strings.Replace(strings.TrimPrefix(console, "console:"), "bun run start:console", "bun run start:portalAdmin", 1)
 	both := strings.Replace(base, "bun run start:console'", "bun run start:console-admin && bun run start:console'", 1)
+	source := &referenceProject{name: "console", process: strings.TrimPrefix(console, "console:")}
 	sites := candidateFile(t, "sites", "Procfile")
 	var sitesWithoutPortal []string
 	for line := range strings.Lines(sites) {
@@ -57,22 +59,41 @@ func TestProcfileEdits(t *testing.T) {
 		wantDid  []string
 	}{
 		{
-			name:     "an outlet's process copied from the console's, in the skeleton's Procfile",
+			name:     "an outlet's process as the skeleton's browser process, in the skeleton's Procfile",
 			procfile: base,
 			edit: func(ch *Change, a *app.App) {
-				Outlet{Name: "portal"}.registerProcess(a, "console", ch)
+				Outlet{Name: "portal"}.registerProcess(a, "console", source, ch)
 			},
 			want:    base + portal + "\n",
-			wantDid: []string{"Procfile: added the portal process, a copy of console running start:portal"},
+			wantDid: []string{"Procfile: added the portal process, running start:portal as the skeleton's browser process does"},
 		},
 		{
-			name:     "an outlet's process copied from a console that also runs a script whose name begins the same",
+			name:     "an outlet's process after a console that runs another command: the skeleton's command, not the console's",
 			procfile: both,
 			edit: func(ch *Change, a *app.App) {
-				Outlet{Name: "portal"}.registerProcess(a, "console", ch)
+				Outlet{Name: "portal"}.registerProcess(a, "console", source, ch)
 			},
-			want:    both + "portal:" + strings.Replace(strings.TrimPrefix(console, "console:"), "bun run start:console'", "bun run start:console-admin && bun run start:portal'", 1) + "\n",
-			wantDid: []string{"Procfile: added the portal process, a copy of console running start:portal"},
+			want:    both + portal + "\n",
+			wantDid: []string{"Procfile: added the portal process, running start:portal as the skeleton's browser process does"},
+		},
+		{
+			name:     "an outlet's process where no process is named for the console: at the end",
+			procfile: "server: go run .",
+			edit: func(ch *Change, a *app.App) {
+				Outlet{Name: "portal"}.registerProcess(a, "console", source, ch)
+			},
+			want:    "server: go run .\n" + portal + "\n",
+			wantDid: []string{"Procfile: added the portal process, running start:portal as the skeleton's browser process does"},
+		},
+		{
+			name:     "the skeleton's command with a script whose name begins as the start script's: the start script's word alone is renamed",
+			procfile: base,
+			edit: func(ch *Change, a *app.App) {
+				both := &referenceProject{name: "console", process: strings.Replace(source.process, "bun run start:console'", "bun run start:console-admin && bun run start:console'", 1)}
+				Outlet{Name: "portal"}.registerProcess(a, "console", both, ch)
+			},
+			want:    base + "portal:" + strings.Replace(strings.TrimPrefix(console, "console:"), "bun run start:console'", "bun run start:console-admin && bun run start:portal'", 1) + "\n",
+			wantDid: []string{"Procfile: added the portal process, running start:portal as the skeleton's browser process does"},
 		},
 		{
 			name:     "a removed outlet's process taken out, and not the process of an outlet whose name begins the same",

@@ -76,8 +76,8 @@ func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "test/integration serves the console site only") || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
 		t.Errorf("Skipped = %q, want the two lines the promotion lists on such an application", ch.Skipped)
 	}
-	if got := read(t, a, "pkg/config/site.go"); strings.Contains(got, "ConsoleDist") || strings.Contains(got, "consoleDist") || !strings.Contains(got, "// Dist returns the directory") {
-		t.Errorf("pkg/config/site.go still names the old accessor, or its comment was not renamed:\n%s", got)
+	if got := read(t, a, "pkg/config/site.go"); strings.Contains(got, "ConsoleDist") || strings.Contains(got, "consoleDist") || !strings.Contains(got, "// Dist returns the directory the default outlet's built Angular bundle is served from.\n") {
+		t.Errorf("pkg/config/site.go still names the old accessor, or its comment was not renamed to the skeleton's words for any site:\n%s", got)
 	}
 }
 

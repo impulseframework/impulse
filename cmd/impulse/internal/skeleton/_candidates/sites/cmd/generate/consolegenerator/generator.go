@@ -31,21 +31,21 @@ func newGenerator(ctx context.Context) (generation.Generator, error) {
 		// program owns a tree: the console is the site the application manages its people
 		// on, so the option is set here and not on the portal's generator.
 		generation.GenerateIdentity("apps/console/pkg/identity"),
-		// The router is generated from the outlet declarations: the console is the default
-		// outlet, the staff auth's password sessions under /api with its browser application
-		// at /.
+		// The router is generated from the outlet declarations: the default outlet carries
+		// the staff auth's password sessions under /api, with its browser application at /.
 		generation.GenerateRouter(),
 		generation.GenerateRoutes("apps/console/pkg/router", "api",
 			generation.Auth("github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/sites/pkg/auth/staff", generation.PasswordMethod()),
 			generation.WebApp("/"),
-			// The oldest release of the console this outlet still answers. The console sends the
-			// release it was built from in X-Api-Version, and the server answers releases from
-			// this one up to its own (APP_VERSION) and refuses the rest with 412, which the
-			// console turns into a reload onto the current build. The first release is the
-			// default, written out so the option is seen: raise it to the release that removed
-			// what older builds of the console still read (a field, a method, a former name kept
-			// by @formerly), and ThisRelease answers the server's own release alone, for a
-			// release deployed inside a maintenance window.
+			// The oldest release of the browser application this outlet still answers. The
+			// browser application sends the release it was built from in X-Api-Version, and the
+			// server answers releases from this one up to its own (APP_VERSION) and refuses the
+			// rest with 412, which the browser application turns into a reload onto the current
+			// build. The first release is the default, written out so the option is seen: raise
+			// it to the release that removed what older builds of the browser application still
+			// read (a field, a method, a former name kept by @formerly), and ThisRelease answers
+			// the server's own release alone, for a release deployed inside a maintenance
+			// window.
 			generation.OldestAnswered("0.0.1"),
 		),
 		generation.GenerateHandlerTests("apps/console/test/authz"),

@@ -45,47 +45,9 @@ const smallAngular = `{
 }
 `
 
-func TestCloneAngularProject(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		data     string
-		from, to string
-		port     int
-		want     string
-		wantErr  string
-	}{
-		{
-			name: "a copy after the source project",
-			data: smallAngular, from: "console", to: "portal", port: 4302,
-			want: `{
-  "version": 1,
-  "projects": {
-    "console": {
-      "root": "console",
-      "architect": {
-        "build": {
-          "options": {
-            "outputPath": "dist/console",
-            "index": "console/src/index.html"
-          }
-        },
-        "serve": {
-          "options": {
-            "servePath": "/",
-            "proxyConfig": "console/proxy.conf.js"
-          },
-          "configurations": {
-            "development": {
-              "port": 4300,
-              "buildTarget": "console:build:development"
-            }
-          }
-        }
-      }
-    },
-    "portal": {
+// portalEntry is smallAngular's console entry added as the portal project, served under
+// /portal on port 4302.
+const portalEntry = `{
       "root": "portal",
       "architect": {
         "build": {
@@ -108,22 +70,42 @@ func TestCloneAngularProject(t *testing.T) {
           }
         }
       }
-    },
-    "other": {
-      "root": "other"
-    }
-  }
-}
-`,
+    }`
+
+func TestCloneAngularProject(t *testing.T) {
+	t.Parallel()
+
+	const consoleEnd, otherEnd = "    },\n    \"other\": {", "      \"root\": \"other\"\n    }"
+	// changed is the workspace with its console project changed since the skeleton
+	// declared it: another output path and port. The project added follows the entry it
+	// is given, never the console's.
+	changed := strings.Replace(strings.Replace(smallAngular, `"outputPath": "dist/console"`, `"outputPath": "dist/own"`, 1), `"port": 4300`, `"port": 4310`, 1)
+	tests := []struct {
+		name            string
+		data            string
+		from, after, to string
+		port            int
+		want            string
+		wantErr         string
+	}{
+		{
+			name: "after the named project",
+			data: smallAngular, from: "console", after: "console", to: "portal", port: 4302,
+			want: strings.Replace(smallAngular, consoleEnd, "    },\n    \"portal\": "+portalEntry+",\n    \"other\": {", 1),
 		},
 		{
-			name: "the source project is missing",
-			data: smallAngular, from: "admin", to: "portal",
-			wantErr: `project "admin" not found`,
+			name: "from the entry given, whatever the workspace's own project holds",
+			data: changed, from: "console", after: "console", to: "portal", port: 4311,
+			want: strings.Replace(changed, consoleEnd, "    },\n    \"portal\": "+strings.Replace(portalEntry, "4302", "4311", 1)+",\n    \"other\": {", 1),
+		},
+		{
+			name: "after the last project where the named one is missing",
+			data: smallAngular, from: "console", after: "admin", to: "portal", port: 4302,
+			want: strings.Replace(smallAngular, otherEnd, otherEnd+",\n    \"portal\": "+portalEntry, 1),
 		},
 		{
 			name: "the target project exists",
-			data: smallAngular, from: "console", to: "other",
+			data: smallAngular, from: "console", after: "console", to: "other",
 			wantErr: `project "other" already exists`,
 		},
 	}
@@ -131,7 +113,7 @@ func TestCloneAngularProject(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := cloneAngularProject([]byte(tt.data), tt.from, tt.to, tt.port)
+			got, err := cloneAngularProject([]byte(tt.data), angularEntry(t, smallAngular, tt.from), tt.from, tt.after, tt.to, tt.port)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("cloneAngularProject() error = %v, want %q", err, tt.wantErr)
@@ -147,6 +129,18 @@ func TestCloneAngularProject(t *testing.T) {
 			}
 		})
 	}
+}
+
+// angularEntry is the entry of the named project in an angular.json, as written.
+func angularEntry(t *testing.T, data, name string) []byte {
+	t.Helper()
+
+	_, _, member, err := angularProject([]byte(data), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return []byte(data)[member.Value.Start:member.Value.End]
 }
 
 func TestRemoveAngularProject(t *testing.T) {
@@ -340,7 +334,7 @@ func TestAngularProjectRightWhereWrong(t *testing.T) {
   }
 }
 `
-	got, err := cloneAngularProject([]byte(prefixed), "console", "portal", 4302)
+	got, err := cloneAngularProject([]byte(prefixed), angularEntry(t, prefixed, "console"), "console", "console", "portal", 4302)
 	if err != nil {
 		t.Fatalf("cloneAngularProject() error = %v", err)
 	}

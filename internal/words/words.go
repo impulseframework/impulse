@@ -1,5 +1,5 @@
-// Package words holds the one rule the library spells a code name by in a sentence a
-// person reads.
+// Package words holds the rules the library spells a code name by: its words in a sentence a
+// person reads, and the plural a record's table and resource are named by.
 package words
 
 import (
@@ -103,6 +103,40 @@ func article(word string) string {
 		return articleAn
 	default:
 		return articleA
+	}
+}
+
+// Plural is the name of a record's table and resource: the override where one is given for
+// the name, otherwise the English suffix rules. A consonant and y become ies, a vowel and z
+// double the z (Quizzes), a sibilant ending (s, x, z, ch, sh) takes es, and everything else
+// takes s. It reads the map and writes nothing, so it is safe to call from concurrent
+// generation phases.
+func Plural(name string, overrides map[string]string) string {
+	if plural, ok := overrides[name]; ok {
+		return plural
+	}
+
+	toLower := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(toLower, "y") && len(toLower) > 1 && !isVowel(toLower[len(toLower)-2]):
+		return name[:len(name)-1] + "ies"
+	case strings.HasSuffix(toLower, "z") && len(toLower) > 1 && isVowel(toLower[len(toLower)-2]):
+		return name + "zes"
+	case strings.HasSuffix(toLower, "s"), strings.HasSuffix(toLower, "x"), strings.HasSuffix(toLower, "z"),
+		strings.HasSuffix(toLower, "ch"), strings.HasSuffix(toLower, "sh"):
+		return name + "es"
+	default:
+		return name + "s"
+	}
+}
+
+// isVowel reports a lower-case vowel, for the plural rules.
+func isVowel(b byte) bool {
+	switch b {
+	case 'a', 'e', 'i', 'o', 'u':
+		return true
+	default:
+		return false
 	}
 }
 

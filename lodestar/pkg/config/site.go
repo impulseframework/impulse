@@ -87,7 +87,7 @@ func (c *SiteConfiguration) Validator() *validator.Validate {
 	return c.validator
 }
 
-// ConsoleDist returns the directory the console's built Angular bundle is served from.
+// ConsoleDist returns the directory the default outlet's built Angular bundle is served from.
 func (c *SiteConfiguration) ConsoleDist() string {
 	return c.env.ConsoleDist
 }
@@ -122,7 +122,7 @@ type siteConfig struct {
 	// Port is the TCP port the server listens on.
 	Port string `env:"PORT,default=8080"`
 
-	// ConsoleDist is the directory holding the console's built Angular bundle.
+	// ConsoleDist is the directory holding the default outlet's built Angular bundle.
 	ConsoleDist string `env:"APP_CONSOLE_DIST,default=web/dist/console"`
 
 	// PortalDist is the directory holding the portal's built Angular bundle.

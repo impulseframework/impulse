@@ -282,12 +282,30 @@ func (s *sqlGenerator) generateLogicalOpSQL(ln *LogicalOpNode) (string, []QueryP
 		return "", nil, errors.Wrapf(ErrUnsupportedOperator, "logical operator: %s", ln.Operator)
 	}
 
+	// A side that is itself the other operator keeps the tree's grouping: the
+	// parser groups "," and "|" to the right with one precedence, and SQL
+	// binds AND tighter than OR.
+	if mixesWith(ln.Left, ln.Operator) {
+		leftSQL = "(" + leftSQL + ")"
+	}
+	if mixesWith(ln.Right, ln.Operator) {
+		rightSQL = "(" + rightSQL + ")"
+	}
+
 	combinedSQL := fmt.Sprintf("%s %s %s", leftSQL, sqlOperator, rightSQL)
 	allParams := make([]QueryParam, 0, len(leftParams)+len(rightParams))
 	allParams = append(allParams, leftParams...)
 	allParams = append(allParams, rightParams...)
 
 	return combinedSQL, allParams, nil
+}
+
+// mixesWith reports whether side is a logical operation of another operator
+// than operator, which its parent writes in parentheses.
+func mixesWith(side ExpressionNode, operator LogicalOperator) bool {
+	op, ok := side.(*LogicalOpNode)
+
+	return ok && op.Operator != operator
 }
 
 func (s *sqlGenerator) generateGroupSQL(gn *GroupNode) (string, []QueryParam, error) {

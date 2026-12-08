@@ -151,6 +151,9 @@ func TestAcrossTenants_onSpanner(t *testing.T) {
 					}
 				}
 				forward = append(forward, rows)
+				if len(forward) > acrossWalkPages {
+					t.Fatalf("the walk read more than %d pages without ending: %v", acrossWalkPages, forward)
+				}
 				prevs = append(prevs, links["prev"])
 				next, more := links["next"]
 				if !more {

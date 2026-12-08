@@ -108,3 +108,39 @@ func TestWithArticle(t *testing.T) {
 		})
 	}
 }
+
+// TestPlural holds the plural rule to the generator's cases (Test_client_pluralize), which
+// call it through the generator's client.
+func TestPlural(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		value     string
+		overrides map[string]string
+		want      string
+	}{
+		{name: "default rule", value: "Book", want: "Books"},
+		{name: "consonant y suffix", value: "City", want: "Cities"},
+		{name: "vowel y suffix", value: "Day", want: "Days"},
+		{name: "s suffix", value: "Class", want: "Classes"},
+		{name: "x suffix", value: "Box", want: "Boxes"},
+		{name: "vowel z suffix doubles", value: "Quiz", want: "Quizzes"},
+		{name: "consonant z suffix", value: "Waltz", want: "Waltzes"},
+		{name: "zz suffix", value: "Buzz", want: "Buzzes"},
+		{name: "ch suffix", value: "LenderBranch", want: "LenderBranches"},
+		{name: "sh suffix", value: "Flash", want: "Flashes"},
+		{name: "the table of each domain's users", value: "CrewDomainUser", want: "CrewDomainUsers"},
+		{name: "override", value: "Person", overrides: map[string]string{"Person": "People"}, want: "People"},
+		{name: "an override for another name", value: "Tenant", overrides: map[string]string{"Person": "People"}, want: "Tenants"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := Plural(tt.value, tt.overrides); got != tt.want {
+				t.Errorf("Plural(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
