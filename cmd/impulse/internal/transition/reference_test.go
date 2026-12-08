@@ -12,9 +12,10 @@ import (
 
 // renderedApp renders a candidate as impulse new renders it, under the module path, name
 // and auth given, lets edit change its files, and reads it as an application.
-func renderedApp(t *testing.T, opts skeleton.Options, edit func(root string)) *app.App {
+func renderedApp(t *testing.T, options *skeleton.Options, edit func(root string)) *app.App {
 	t.Helper()
 
+	opts := *options
 	opts.Dir = filepath.Join(t.TempDir(), "app")
 	opts.Version, opts.WebVersion = "v0.1.0", "0.1.0"
 	if _, err := skeleton.Render(&opts); err != nil {
@@ -64,7 +65,7 @@ func referenceFile(t *testing.T, ref *reference, rel string) string {
 func TestReference_renderedForTheApplication(t *testing.T) {
 	t.Parallel()
 
-	a := renderedApp(t, skeleton.Options{Candidate: skeleton.Base, ModulePath: "example.com/acme/lighthouse", Name: "beacon", Auth: "members"}, func(root string) {
+	a := renderedApp(t, &skeleton.Options{Candidate: skeleton.Base, ModulePath: "example.com/acme/lighthouse", Name: "beacon", Auth: "members"}, func(root string) {
 		write := func(rel, text string) {
 			if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)), []byte(text), 0o644); err != nil {
 				t.Fatal(err)
@@ -144,7 +145,7 @@ func TestReference_tenancy(t *testing.T) {
 func TestReference_sites(t *testing.T) {
 	t.Parallel()
 
-	a := renderedApp(t, skeleton.Options{Candidate: "sites", ModulePath: "example.com/acme/harbor"}, nil)
+	a := renderedApp(t, &skeleton.Options{Candidate: "sites", ModulePath: "example.com/acme/harbor"}, nil)
 	first := a.Profile().Sites[0].Name
 	ref := openReference(t, a, "")
 

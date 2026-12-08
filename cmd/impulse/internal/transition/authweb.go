@@ -46,8 +46,9 @@ const (
 )
 
 // rebindWeb binds the browser application the outlet serves to the new auth, in either
-// layout: an outlet's browser application starts as a copy of the console's, bound to
-// the console's auth, so its HttpClient echoes that auth's XSRF cookie, and its routes
+// layout: an outlet's browser application is bound to the auth it was written for (the
+// console's in a site's first project), so its HttpClient echoes that auth's XSRF
+// cookie, and its routes
 // may ask the library for the pages of that auth's management, which the API description
 // no longer carries once the outlet names another auth (the library refuses the request
 // when the application loads, which no build sees). managed says whether the outlet's
@@ -137,6 +138,28 @@ func (au Auth) webBaseAuth(a *app.App, choice *OutletChoice, source string, src 
 // person asks for those pages too (rebindDialogsSpec), and the application configuration's
 // XSRF lines alone, since the rest of that file is the application's own providers.
 func (au Auth) rebindProject(a *app.App, source, base string, managed bool, ch *Change) error {
+	if err := au.rebindPagesAndTests(a, source, base, managed, ch); err != nil {
+		return err
+	}
+
+	// The configuration carries the application's name (the frame's), so it is never the
+	// skeleton's template byte for byte: its XSRF lines are rewritten in place.
+	configRel := path.Join(source, appConfigFile)
+	outcome, err := rewriteFile(a, configRel, base, au.Name, xsrfRewrite)
+	if err != nil {
+		return err
+	}
+	au.reportAppConfig(configRel, base, outcome, ch)
+
+	return nil
+}
+
+// rebindPagesAndTests rebinds a project's routes, its menu file and their tests from the
+// base auth to the new one, as rebindProject does, and leaves its application
+// configuration as it is. impulse add outlet calls it, with the auth as its own base, for
+// a project it wrote from the skeleton for a program that generates no management of the
+// auth.
+func (au Auth) rebindPagesAndTests(a *app.App, source, base string, managed bool, ch *Change) error {
 	templates, err := skeleton.FS(skeleton.Base)
 	if err != nil {
 		return err
@@ -159,20 +182,8 @@ func (au Auth) rebindProject(a *app.App, source, base string, managed bool, ch *
 			return err
 		}
 	}
-	if err := au.rebindDialogsSpec(a, templates, source, base, managed, ch); err != nil {
-		return err
-	}
 
-	// The configuration carries the application's name (the frame's), so it is never the
-	// skeleton's template byte for byte: its XSRF lines are rewritten in place.
-	configRel := path.Join(source, appConfigFile)
-	outcome, err := rewriteFile(a, configRel, base, au.Name, xsrfRewrite)
-	if err != nil {
-		return err
-	}
-	au.reportAppConfig(configRel, base, outcome, ch)
-
-	return nil
+	return au.rebindDialogsSpec(a, templates, source, base, managed, ch)
 }
 
 // dropUnplacedTest takes out of a project's test of its menu file the test of a page the

@@ -11,37 +11,50 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 )
 
-// cloneAngularProject returns angular.json with the project named to added as a copy of
-// the project named from: every string that names the source project names the copy, the
-// dev server takes the port and serves under /to, and the build gets the matching base
-// href. The edits are made where the values stand, so the file keeps its layout.
-func cloneAngularProject(data []byte, from, to string, port int) ([]byte, error) {
-	doc, projects, source, err := angularProject(data, from)
+// cloneAngularProject returns angular.json with the project named to added from entry,
+// another workspace's entry of the project named from (the skeleton's browser project, as
+// the reference rendering declares it): every string that names the source project names
+// the new one, the dev server takes the port and serves under /to, and the build gets the
+// matching base href. It follows the member of projects named after, or the last member
+// where none is. The edits are made where the values stand, so the file keeps its layout.
+func cloneAngularProject(data, entry []byte, from, after, to string, port int) ([]byte, error) {
+	doc, err := jsonedit.Parse(data)
 	if err != nil {
 		return nil, err
+	}
+	projects := doc.At("projects")
+	if projects == nil || projects.Kind != jsonedit.Object || len(projects.Members) == 0 {
+		return nil, errors.New("angular.json has no projects")
 	}
 	if projects.Member(to) != nil {
 		return nil, errors.Newf("project %q already exists", to)
 	}
+	anchor := projects.Member(after)
+	if anchor == nil {
+		anchor = &projects.Members[len(projects.Members)-1]
+	}
 
-	// The copy is the source's object with the edits made inside it.
-	entry, err := jsonedit.Parse(data[source.Value.Start:source.Value.End])
+	// The new project is the entry with the edits made inside it.
+	source, err := jsonedit.Parse(entry)
 	if err != nil {
 		return nil, err
 	}
-	set := renamedStrings(entry.Root, from, to)
-	if serve := entry.At("architect", "serve"); serve != nil && port > 0 {
+	if source.Root.Kind != jsonedit.Object {
+		return nil, errors.Newf("project %q is not an object", from)
+	}
+	set := renamedStrings(source.Root, from, to)
+	if serve := source.At("architect", "serve"); serve != nil && port > 0 {
 		for _, n := range numbersAt(serve, "port") {
 			set[n] = strconv.Itoa(port)
 		}
 	}
-	inserts := mountEdits(entry.Root, "/"+to, set)
-	clone, err := entry.Apply(append(setEdits(set), inserts...)...)
+	inserts := mountEdits(source.Root, "/"+to, set)
+	clone, err := source.Apply(append(setEdits(set), inserts...)...)
 	if err != nil {
 		return nil, err
 	}
 
-	return doc.Apply(jsonedit.InsertMemberAfter(projects, source, to, string(clone)))
+	return doc.Apply(jsonedit.InsertMemberAfter(projects, anchor, to, string(clone)))
 }
 
 // renameAngularProject returns angular.json with the project named from renamed to: its

@@ -3,6 +3,7 @@ package transition
 import (
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/ettle/strcase"
@@ -12,6 +13,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
@@ -185,4 +187,131 @@ func workspaceManifest(a *app.App) *jsonedit.Doc {
 // wrote the record into is named for its table in snake case (tenants.go holds Tenants).
 func recordTable(site *app.Site) string {
 	return strcase.ToPascal(strings.TrimSuffix(path.Base(site.TenantRecord.File), ".go"))
+}
+
+// referenceProject is the reference's browser project of its default outlet, with what a
+// command that writes a new browser project from it reads of it.
+type referenceProject struct {
+	// dir is the project's directory, absolute, under the reference's workspace, which is
+	// root-relative.
+	dir, workspace string
+	// name is the project's name in the workspace's angular.json, root its directory in
+	// the workspace, and sources its source root within that directory (src).
+	name, root, sources string
+	// prefix and mount are the API prefix and the mount path of the outlet it is served
+	// on: the default outlet.
+	prefix, mount string
+	// entry is the project's entry in the workspace's angular.json, as written.
+	entry []byte
+	// start is the package script that serves the project, and flags what the project's
+	// segment of each workspace script carries after its first three words, by script.
+	start string
+	flags map[string]string
+	// process is the command of the Procfile process that serves the project.
+	process string
+}
+
+// browserProject reads the reference's browser project of its default outlet: where its
+// files are and how the reference's workspace and Procfile declare it.
+func (r *reference) browserProject() (*referenceProject, error) {
+	site := r.app.Profile().Sites[0]
+	g := site.Generator
+	target := defaultTarget(g)
+	if target == nil {
+		return nil, errors.Newf("the reference rendering's %s declares no browser client", g.File)
+	}
+	w, ok := r.app.WebAppFor(target.Dir)
+	if !ok {
+		return nil, errors.Newf("no browser workspace of the reference rendering holds %s", target.Dir)
+	}
+	projects, err := r.app.ReadAngular(w.Dir)
+	if err != nil {
+		return nil, err
+	}
+	project, ok := app.ProjectFor(projects, strings.TrimPrefix(strings.TrimPrefix(target.Dir, w.Dir), "/"))
+	if !ok || project.Root == "" {
+		return nil, errors.Newf("the reference rendering's %s/angular.json has no project holding %s", w.Dir, target.Dir)
+	}
+	source := &referenceProject{
+		dir:       r.app.Abs(path.Join(w.Dir, project.Root)),
+		workspace: w.Dir,
+		name:      project.Name,
+		root:      project.Root,
+		sources:   "src",
+		mount:     consoleMount(&site),
+		flags:     map[string]string{},
+	}
+	if rest, ok := strings.CutPrefix(project.SourceRoot, project.Root+"/"); ok {
+		source.sources = rest
+	}
+	if routes, ok := g.Option("GenerateRoutes"); ok && len(routes.Args) >= 2 {
+		source.prefix = routes.Args[1].Str
+	}
+	if err := source.readWorkspace(r.app); err != nil {
+		return nil, err
+	}
+	if err := source.readProcess(r.app); err != nil {
+		return nil, err
+	}
+
+	return source, nil
+}
+
+// readWorkspace reads the project's entry in the workspace's angular.json and its scripts
+// in the workspace's package.json.
+func (p *referenceProject) readWorkspace(a *app.App) error {
+	data, _, err := readFile(a, path.Join(p.workspace, "angular.json"))
+	if err != nil {
+		return err
+	}
+	_, _, member, err := angularProject(data, p.name)
+	if err != nil {
+		return err
+	}
+	p.entry = data[member.Value.Start:member.Value.End]
+
+	data, _, err = readFile(a, path.Join(p.workspace, "package.json"))
+	if err != nil {
+		return err
+	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return err
+	}
+	start := doc.At("scripts", "start:"+p.name)
+	if start == nil || start.Kind != jsonedit.String {
+		return errors.Newf("the reference rendering's %s/package.json has no start:%s script", p.workspace, p.name)
+	}
+	p.start = start.Str
+	for _, script := range workspaceScripts {
+		value := doc.At("scripts", script)
+		if value == nil || value.Kind != jsonedit.String {
+			continue
+		}
+		for segment := range strings.SplitSeq(value.Str, " && ") {
+			if runsProject(segment, script, p.name) {
+				p.flags[script] = segmentFlags(segment)
+			}
+		}
+	}
+
+	return nil
+}
+
+// readProcess reads the command of the Procfile process that serves the project: the
+// process named for it that runs its start script.
+func (p *referenceProject) readProcess(a *app.App) error {
+	data, _, err := readFile(a, "Procfile")
+	if err != nil {
+		return err
+	}
+	for _, entry := range lines.ReadProcfile(string(data)).Entries() {
+		if entry.Name == p.name && slices.Contains(lines.CommandWords(entry.Command), "start:"+p.name) {
+			p.process = entry.Command
+
+			return nil
+		}
+	}
+
+	return errors.Newf("the reference rendering's Procfile has no %s process running start:%s", p.name, p.name)
 }

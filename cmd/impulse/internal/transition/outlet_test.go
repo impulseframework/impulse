@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -338,6 +340,23 @@ func TestOutletApply(t *testing.T) {
 			"\t\t\tgeneration.GeneratePermissions(),\n"+
 			"\t\t\tgeneration.GenerateEnums(),\n"+
 			"\t\t),\n\t)\n", 1)
+	// sessionDid is what a session outlet on the fixture does: its browser project is the
+	// skeleton's, rendered for the placeholder auth since the fixture has none, and its
+	// program generates no management of an auth, so the project's pages of that
+	// management are taken out.
+	sessionDid := []string{
+		`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.ServesSessions())`,
+		`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/portal/src/app/core/service", ForOutlet("portal"), ...) with the default target's options`,
+		"web/portal: the portal browser project, rendered from the skeleton under the application's name, with its API at /portal/api and its pages under /portal/",
+		"web/portal/src/app/app.routes.ts: without the pages of the staff auth's management (the identityRoutes spreads and what they alone used): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+		"web/portal/src/app/app.menus.ts: without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+		"web/portal/src/app/app.menus.spec.ts: without its test of a page the routes carry and no menu places: it expected pages of the staff auth's management, which were taken out of the routes and the menu file; its test that every page the routes carry is placed stays",
+		"web/portal/src/app/app.dialogs.spec.ts: written again without its test of the dialog that invites a person: the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one",
+		"web/angular.json: added the portal project as the skeleton declares its browser project, serving under /portal on port 4301",
+		"web/package.json: added start:portal and extended build, lint, and test to the portal project",
+		"Procfile: added the portal process, running start:portal as the skeleton's browser process does",
+		"ran go generate ./..., which emitted the portal outlet's routes and handlers and its browser client",
+	}
 	machinesProgram := strings.Replace(beaconProgram,
 		"\t\tgeneration.GenerateRoutes(\"pkg/router\", \"api\"),\n",
 		"\t\tgeneration.GenerateRoutes(\"pkg/router\", \"api\"),\n\t\tgeneration.WithRouterOutlet(\"machines\", \"machines\"),\n", 1)
@@ -358,35 +377,35 @@ func TestOutletApply(t *testing.T) {
 		check        func(t *testing.T, a *app.App)
 	}{
 		{
-			name:        "a session outlet whose console declares a brand: the copy's brand declaration is to be read too",
-			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
-			files:       map[string]string{"web/console/brand.json": "{\n  \"name\": \"Beacon\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#005cbb\"\n}\n"},
-			wantProgram: sessionsProgram,
-			wantDid: []string{
-				`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.ServesSessions())`,
-				`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/portal/src/app/core/service", ForOutlet("portal"), ...) with the default target's options`,
-				"copied the console browser project to web/portal, rewriting its API prefix (/api to /portal/api), base path (/portal/), and output paths; its titles and its brand declaration (brand.json) still say console",
-				"web/angular.json: added the portal project as a copy of console, serving under /portal on port 4301",
-				"web/package.json: added start:portal and extended build, lint, and test to the portal project",
-				"Procfile: added the portal process, a copy of console running start:portal",
-				"ran go generate ./..., which emitted the portal outlet's routes and handlers and its browser client",
+			// The console's brand, title, component and start script are its own: none
+			// reaches the new project or its registrations.
+			name:   "a session outlet beside a console of its own: nothing of the console's is carried",
+			outlet: Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
+			files: map[string]string{
+				"web/console/brand.json":                  "{\n  \"name\": \"Harbor Lights\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#aa0000\"\n}\n",
+				"web/console/src/app/harbor.component.ts": "export class HarborComponent {}\n",
+				"web/console/src/index.html":              "<html>\n  <head>\n    <title>Harbor Lights</title>\n    <base href=\"/\" />\n  </head>\n</html>\n",
 			},
-			wantToRead: []string{"web/portal is a copy of the console browser project: its titles and its brand declaration (brand.json) still say console"},
+			wantProgram: sessionsProgram,
+			wantDid:     sessionDid,
+			check: func(t *testing.T, a *app.App) {
+				t.Helper()
+				if got := read(t, a, "web/portal/brand.json"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "\"name\": \"Beacon\"") {
+					t.Errorf("the portal's brand.json is not the skeleton's under the application's name:\n%s", got)
+				}
+				if got := read(t, a, "web/portal/src/index.html"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "<title>Beacon</title>") {
+					t.Errorf("the portal's index.html is not the skeleton's under the application's name:\n%s", got)
+				}
+				if _, err := os.Stat(a.Abs("web/portal/src/app/harbor.component.ts")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the console's component reached the portal: %v", err)
+				}
+			},
 		},
 		{
 			name:        "a session outlet",
 			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true},
 			wantProgram: sessionsProgram,
-			wantDid: []string{
-				`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.ServesSessions())`,
-				`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/portal/src/app/core/service", ForOutlet("portal"), ...) with the default target's options`,
-				"copied the console browser project to web/portal, rewriting its API prefix (/api to /portal/api), base path (/portal/), and output paths; its titles still say console",
-				"web/angular.json: added the portal project as a copy of console, serving under /portal on port 4301",
-				"web/package.json: added start:portal and extended build, lint, and test to the portal project",
-				"Procfile: added the portal process, a copy of console running start:portal",
-				"ran go generate ./..., which emitted the portal outlet's routes and handlers and its browser client",
-			},
-			wantToRead: []string{"web/portal is a copy of the console browser project: its titles still say console"},
+			wantDid:     sessionDid,
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				if got := read(t, a, "web/portal/proxy.conf.js"); !strings.Contains(got, "'/portal/api/': {") {
@@ -401,12 +420,12 @@ func TestOutletApply(t *testing.T) {
 				if got := read(t, a, "web/portal/tsconfig.app.json"); !strings.Contains(got, "out-tsc/portal") {
 					t.Errorf("tsconfig.app.json = %q", got)
 				}
-				// The spec tsconfig and the specs ride along: the copied project tests as the console does.
-				if got := read(t, a, "web/portal/tsconfig.spec.json"); !strings.Contains(got, "./tsconfig.app.json") {
+				// The spec tsconfig and the specs are the skeleton's: the project tests as the skeleton's does.
+				if got := read(t, a, "web/portal/tsconfig.spec.json"); !strings.Contains(got, "./tsconfig.app.json") || !strings.Contains(got, "out-tsc/spec/portal") {
 					t.Errorf("tsconfig.spec.json = %q", got)
 				}
 				if _, err := os.Stat(a.Abs("web/portal/src/app/app.component.spec.ts")); err != nil {
-					t.Errorf("the console's spec was not copied: %v", err)
+					t.Errorf("the skeleton's spec was not written: %v", err)
 				}
 				if got := read(t, a, "web/portal/src/app/core/api/api.ts"); !strings.Contains(got, "zz_gen_api") {
 					t.Errorf("api.ts = %q", got)
@@ -453,7 +472,7 @@ func TestOutletApply(t *testing.T) {
 					} `json:"projects"`
 				}
 				if err := json.Unmarshal([]byte(read(t, a, "web/angular.json")), &workspace); err != nil {
-					t.Fatalf("angular.json after the copy is not JSON: %v", err)
+					t.Fatalf("angular.json after the addition is not JSON: %v", err)
 				}
 				portal, ok := workspace.Projects["portal"]
 				if !ok {
@@ -487,7 +506,7 @@ func TestOutletApply(t *testing.T) {
 						t.Errorf("package.json lacks %q:\n%s", want, pkg)
 					}
 				}
-				if got := read(t, a, "Procfile"); !strings.Contains(got, "console: bash -c 'cd web && bun install && API_PORT=${PORT} env -u PORT bun run start:console'\nportal: bash -c 'cd web && bun install && API_PORT=${PORT} env -u PORT bun run start:portal'\n") {
+				if got := read(t, a, "Procfile"); !strings.Contains(got, "console: bash -c 'cd web && bun install && API_PORT=${PORT} env -u PORT bun run start:console'\nportal: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/${PORT}) >/dev/null 2>&1 && break || sleep 0.5; done; cd web && bun install && API_PORT=${PORT} env -u PORT bun run start:portal'\n") {
 					t.Errorf("Procfile = %q", got)
 				}
 			},
@@ -604,10 +623,9 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 		`app/assets.go:11: the App builds the console's served browser app under /console, where the generated router mounts it now: NewBrowserApp(..., "/console") in place of "/"`,
 		"the console's API was under /api and is under /console/api, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: Procfile:2; README.md:3, 5; test/integration/login_test.go:5, 9",
 	}
-	// What a move wrote without reading the code: the portal, a copy of the console that
-	// still carries its titles, and the lines that named the old prefix, rewritten as text.
+	// What a move wrote without reading the code: the lines that named the old prefix,
+	// rewritten as text. The portal is the skeleton's, so nothing of it is to be read.
 	moveToRead := []string{
-		"web/portal is a copy of the console browser project: its titles still say console",
 		"5 line(s) that named /api were rewritten as text to name /console/api; read them (git show): Procfile; README.md; test/integration/login_test.go",
 	}
 	// What the fixture leaves for the agent: a login page named outside the settings of
@@ -649,6 +667,10 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 		wantProgram []string
 		wantAbsent  []string
 		wantCookie  string
+		// refuse is a word no file of the outlet's browser project holds.
+		refuse []string
+		// edit changes the fixture's files before the command.
+		edit func(files map[string]string)
 	}{
 		{
 			name:        "a session outlet on the console's auth",
@@ -682,6 +704,22 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			wantHanded:  moveHanded,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
 			wantCookie:  "cookieName: 'members-xsrf'",
+			refuse:      []string{"staff", "Staff"},
+		},
+		{
+			name:        "a session outlet bound to an auth whose construction names a cookie of its own",
+			outlet:      Outlet{Name: "portal", Prefix: "portal/api", Sessions: true, Auth: "members", Fresh: true},
+			wantCommand: "impulse add outlet portal --prefix portal/api --auth members",
+			wantDid:     `cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.Auth("example.com/acme/beacon/pkg/auth/members", generation.PasswordMethod()), generation.WebApp("/portal"))`,
+			wantMoved:   true,
+			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "members")},
+			wantToRead:  moveToRead,
+			wantHanded:  moveHanded,
+			wantCookie:  "cookieName: 'members-token'",
+			refuse:      []string{"members-xsrf", "staff"},
+			edit: func(files map[string]string) {
+				files["pkg/auth/members/members.go"] = strings.Replace(files["pkg/auth/members/members.go"], `XSRFCookie = Name + "-xsrf"`, `XSRFCookie = "members-token"`, 1)
+			},
 		},
 		{
 			name:    "a session outlet bound to an auth the application lacks",
@@ -722,6 +760,9 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			files["test/integration/login_test.go"] = "package integration\n\nimport \"testing\"\n\nconst session = \"/api/user/session\"\n\nfunc TestLogin(t *testing.T) {\n\tt.Log(session)\n\tt.Log(\"/api/permission-digest\")\n}\n"
 			files["pkg/router/zz_gen_router.go"] = "package router\n\nconst prefix = \"/api/\"\n"
 			files["README.md"] = "# beacon\n\nThe console on `/api`.\n\nRoutes under `/api/tenants/{tenantID}/`; the portal on `/portal/api`; the Go API package google.golang.org/api is not it.\n"
+			if tt.edit != nil {
+				tt.edit(files)
+			}
 			a := beacon(t, files)
 			ch, err := tt.outlet.Apply(t.Context(), a, &fakeExec{})
 			if tt.wantErr != "" {
@@ -743,6 +784,13 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			if tt.wantCookie != "" {
 				if got := read(t, a, "web/"+tt.outlet.Name+"/src/app/app.config.ts"); !strings.Contains(got, tt.wantCookie) {
 					t.Errorf("app.config.ts = %q, want %q", got, tt.wantCookie)
+				}
+			}
+			for _, word := range tt.refuse {
+				for rel, text := range projectFiles(t, a, "web/"+tt.outlet.Name) {
+					if strings.Contains(text, word) {
+						t.Errorf("%s holds %q", rel, word)
+					}
 				}
 			}
 			var wantMoveDid []string
@@ -927,11 +975,11 @@ func TestChangeText(t *testing.T) {
 	}
 }
 
-// TestOutletApplyConsoleUnderPath pins the copy from a console that already lives under
-// its own path, the shape every browser outlet takes once there are two: the new outlet's
-// project reads its own prefix and base path in place of the console's, and the console,
-// off the root already, does not move. The console declares a brand, so the report says
-// the copy still declares it.
+// TestOutletApplyConsoleUnderPath pins the project written beside a console that already
+// lives under its own path, the shape every browser outlet takes once there are two: the
+// new outlet's project reads its own prefix and base path, from the skeleton's and not
+// from the console's, and the console, off the root already, does not move. The console
+// declares a brand of its own, which the new project does not carry.
 func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	t.Parallel()
 
@@ -946,7 +994,7 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	files["web/console/src/index.html"] = "<html>\n  <head>\n    <base href=\"/console/\" />\n  </head>\n</html>\n"
 	files["web/console/src/environments/environment.ts"] = "export const environment = {\n  production: false,\n  baseUrl: '/console/',\n  apiUrl: '/console/api',\n};\n"
 	files["web/console/public/manifest.webmanifest"] = "{\n  \"name\": \"Beacon\",\n  \"id\": \"/console/\",\n  \"scope\": \"./\",\n  \"start_url\": \"./\"\n}\n"
-	files["web/console/brand.json"] = "{\n  \"name\": \"Beacon\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#005cbb\"\n}\n"
+	files["web/console/brand.json"] = "{\n  \"name\": \"Harbor Lights\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#005cbb\"\n}\n"
 	files["app/assets.go"] = "package app\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/jtwatson/spaassets\"\n)\n\nfunc (a *App) DeepLink(next http.Handler) http.Handler { return spaassets.DeepLink(next, \"/console/\") }\n"
 	a := beacon(t, files)
 
@@ -957,10 +1005,14 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	wantDid := []string{
 		`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("kiosk", "kiosk/api", generation.Auth("example.com/acme/beacon/pkg/auth/staff", generation.PasswordMethod()), generation.WebApp("/kiosk"))`,
 		`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/kiosk/src/app/core/service", ForOutlet("kiosk"), ...) with the default target's options`,
-		"copied the console browser project to web/kiosk, rewriting its API prefix (/console/api to /kiosk/api), base path (/kiosk/), and output paths; its titles and its brand declaration (brand.json) still say console",
-		"web/angular.json: added the kiosk project as a copy of console, serving under /kiosk on port 4301",
+		"web/kiosk: the kiosk browser project, rendered from the skeleton for the staff auth under the application's name, with its API at /kiosk/api and its pages under /kiosk/",
+		"web/kiosk/src/app/app.routes.ts: without the pages of the staff auth's management (the identityRoutes spreads and what they alone used): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+		"web/kiosk/src/app/app.menus.ts: without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
+		"web/kiosk/src/app/app.menus.spec.ts: without its test of a page the routes carry and no menu places: it expected pages of the staff auth's management, which were taken out of the routes and the menu file; its test that every page the routes carry is placed stays",
+		"web/kiosk/src/app/app.dialogs.spec.ts: written again without its test of the dialog that invites a person: the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one",
+		"web/angular.json: added the kiosk project as the skeleton declares its browser project, serving under /kiosk on port 4301",
 		"web/package.json: added start:kiosk and extended build, lint, and test to the kiosk project",
-		"Procfile: added the kiosk process, a copy of console running start:kiosk",
+		"Procfile: added the kiosk process, running start:kiosk as the skeleton's browser process does",
 		"ran go generate ./..., which emitted the kiosk outlet's routes and handlers and its browser client",
 	}
 	if diff := cmp.Diff(wantDid, ch.Did); diff != "" {
@@ -972,9 +1024,9 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	if diff := cmp.Diff(wantSkipped, ch.Skipped); diff != "" {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
 	}
-	// The console does not move, so the copy alone is to be read.
-	wantToRead := []string{"web/kiosk is a copy of the console browser project: its titles and its brand declaration (brand.json) still say console"}
-	if diff := cmp.Diff(wantToRead, ch.ToRead); diff != "" {
+	// The console does not move, and the kiosk's project is the skeleton's: nothing is to
+	// be read.
+	if diff := cmp.Diff([]string(nil), ch.ToRead); diff != "" {
 		t.Errorf("ToRead mismatch (-want +got):\n%s", diff)
 	}
 	for rel, want := range map[string]string{
@@ -1060,14 +1112,46 @@ func TestOutletMeaningSaysWhoRenamesTheOldPath(t *testing.T) {
 }
 
 // TestOutletMeaningSaysToBrand holds the brief of a session outlet to saying what to do
-// about the brand the copied browser application still declares.
+// about the skeleton's brand the new browser application declares.
 func TestOutletMeaningSaysToBrand(t *testing.T) {
 	t.Parallel()
 
 	meaning := Outlet{Name: "portal", Prefix: "portal/api", Sessions: true}.Meaning()
-	for _, want := range []string{"carries a brand declaration (`brand.json` in its directory), it is the console's", "run `impulse brand`", "(`maintenance.Brands`, under `/portal`)"} {
+	for _, want := range []string{"carries the skeleton's brand declaration (`brand.json` in its directory) under the application's name", "run `impulse brand`", "(`maintenance.Brands`, under `/portal`)"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
 		}
 	}
+}
+
+// projectFiles reads every file of a browser project by its root-relative path.
+func projectFiles(t *testing.T, a *app.App, dir string) map[string]string {
+	t.Helper()
+
+	root, err := os.OpenRoot(a.Abs(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	files := map[string]string{}
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, err := root.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path.Join(dir, p)] = string(data)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files
 }
