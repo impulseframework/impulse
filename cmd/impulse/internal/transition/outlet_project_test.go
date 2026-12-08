@@ -104,6 +104,9 @@ func TestOutletRendersTheSkeletonsProject(t *testing.T) {
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("the portal project is not the skeleton's console with the outlet's names (-want +got):\n%s", diff)
 		}
+		if got := read(t, a, "web/portal/src/styles.scss"); !strings.Contains(got, "/* Global styles for this browser application. */") {
+			t.Errorf("the portal's global styles do not say they are this browser application's:\n%s", got)
+		}
 		word := regexp.MustCompile(`\bconsole\b`)
 		for rel, text := range got {
 			for _, line := range strings.Split(text, "\n") {

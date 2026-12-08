@@ -2024,6 +2024,7 @@ func (s Site) copyWorkspace(src, dst *app.App, first, to, title string, managed 
 
 		return "", 0
 	}
+	nameBoundary(src, dst, from, to, ch)
 	// The project takes the site's name: its directory, and its name in the workspace
 	// configuration (not in the sources, where the word may mean something else).
 	project = old.Name
@@ -2036,6 +2037,33 @@ func (s Site) copyWorkspace(src, dst *app.App, first, to, title string, managed 
 	}
 
 	return project, port
+}
+
+// nameBoundary names the new workspace's module boundary (its go.mod, there only to keep Go
+// tooling out of node_modules) for the workspace's own path under the application's module,
+// where the rendering named it for the workspace it was rendered at; one named otherwise is
+// listed.
+func nameBoundary(src, dst *app.App, from, to string, ch *Change) {
+	rel := path.Join(to, "go.mod")
+	if !exists(dst, rel) {
+		return // no boundary module: nothing to name
+	}
+	data, mode, err := readFile(dst, rel)
+	if err != nil {
+		ch.skipf("%s: not read (%v); name its module %s", rel, err, dst.GoMod.Module.Mod.Path+"/"+to)
+
+		return
+	}
+	was, now := src.GoMod.Module.Mod.Path+"/"+from, dst.GoMod.Module.Mod.Path+"/"+to
+	f, unread := modfile.Parse(rel, data, nil)
+	if unread != nil || f.Module == nil || f.Module.Mod.Path != was {
+		ch.skipf("%s: its module line is not %s, so it was left as it is; name the module %s", rel, was, now)
+
+		return
+	}
+	if err := writeModuleLine(dst, rel, f, now, mode); err != nil {
+		ch.skipf("%s: its module line was not written (%v); name the module %s", rel, err, now)
+	}
 }
 
 // declaresBrand reports whether a browser workspace carries a brand declaration: in the

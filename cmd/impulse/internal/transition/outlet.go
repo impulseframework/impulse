@@ -519,13 +519,12 @@ func fitProject(a *app.App, g *app.Generator, sources, authName string, auth *ap
 
 // projectRewrites are the substitutions that name a browser project written from another
 // where the skeleton spells its project's name: the output directories of its build and
-// its tests, its brand declaration's path, and its global styles' comment.
+// its tests, and its brand declaration's path.
 func projectRewrites(workspace, from, to string) []rewrite {
 	return []rewrite{
 		{"out-tsc/spec/" + from, "out-tsc/spec/" + to},
 		{"out-tsc/" + from, "out-tsc/" + to},
 		{path.Join(workspace, from, brand.DeclarationFile), path.Join(workspace, to, brand.DeclarationFile)},
-		{"styles for the " + from + ".", "styles for the " + to + "."},
 	}
 }
 

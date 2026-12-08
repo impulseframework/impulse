@@ -228,7 +228,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	}
 	wantHolds(t, a, "app/app.go",
 		"\tConsoleDist() string\n\tPortalDist() string\n}\n",
-		"\t// console serves the console's built bundle under /console: the resource package's served\n",
+		"\t// console serves the default outlet's built bundle under /console: the resource package's served\n",
 		"\t// portalApp serves the portal's built bundle under /portal, as the console's is served: the\n\t// resource package's served browser app holds the deep-link rewrite, the prefix strip,\n\t// and the two cache classes a service worker needs.\n\tportalApp *resource.BrowserApp\n}\n",
 		"\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n",
 		"\t\tportalApp:     resource.NewBrowserApp(cfg.PortalDist(), \"/portal\"),\n\t}\n",
@@ -248,7 +248,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		`API: "/console/api", SessionCookie: staff.Name`,
 	)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
-		"\t\t// outlet, the staff auth's password sessions under /console/api with its browser application\n\t\t// at /console.\n",
+		"\t\t// the staff auth's password sessions under /console/api, with its browser application at /console.\n",
 	)
 	wantHolds(t, a, "README.md", "`GET /console/api/features` lists what is on", "proxying `/console/api` to the server.")
 	wantHolds(t, a, "Procfile", "then ng serve with /console/api proxied to it.")
@@ -322,9 +322,9 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 		}
 	}
 	// What moves with the console moves as it does inside impulse new.
-	wantHolds(t, a, "app/app.go", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n", "\t// console serves the console's built bundle under /console: the resource package's served\n")
+	wantHolds(t, a, "app/app.go", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n", "\t// console serves the default outlet's built bundle under /console: the resource package's served\n")
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n")
-	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go", "browser application\n\t\t// at /console.\n")
+	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go", "browser application at /console.\n")
 	wantHolds(t, a, "web/console/src/index.html", `<base href="/console/" />`)
 	for _, line := range ch.ToRead {
 		if strings.Contains(line, "were rewritten as text") {

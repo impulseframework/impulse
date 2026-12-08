@@ -21,28 +21,28 @@ func newGenerator(ctx context.Context) (generation.Generator, error) {
 		// generator owns: resources over the staff auth's own tables (its accounts, their
 		// sessions and sign-in identities, the mailed links, the role memberships) and the
 		// methods that change them (invite an address, give and take a role, mail a password
-		// reset link), served on the console's outlet behind the role file's grants, and
+		// reset link), served on the default outlet behind the role file's grants, and
 		// callable in a transaction of the application's own. The application
 		// has a tenant record, so the auth also gets the lists a tenant keeps of its people,
 		// served under the tenant's address (the tenant's people, the roles held there, its
 		// invitations and its people's sign-in identities), the methods a tenant changes
 		// them through, each naming a row of one of the lists, and the roles a tenant gives.
 		generation.GenerateIdentity("pkg/identity"),
-		// The router is generated from the outlet declarations: the console is the default
-		// outlet, the staff auth's password sessions under /api with its browser application
-		// at /.
+		// The router is generated from the outlet declarations: the default outlet carries
+		// the staff auth's password sessions under /api, with its browser application at /.
 		generation.GenerateRouter(),
 		generation.GenerateRoutes("pkg/router", "api",
 			generation.Auth("github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/_candidates/tenanted/pkg/auth/staff", generation.PasswordMethod(), generation.GoogleMethod("google")),
 			generation.WebApp("/"),
-			// The oldest release of the console this outlet still answers. The console sends the
-			// release it was built from in X-Api-Version, and the server answers releases from
-			// this one up to its own (APP_VERSION) and refuses the rest with 412, which the
-			// console turns into a reload onto the current build. The first release is the
-			// default, written out so the option is seen: raise it to the release that removed
-			// what older builds of the console still read (a field, a method, a former name kept
-			// by @formerly), and ThisRelease answers the server's own release alone, for a
-			// release deployed inside a maintenance window.
+			// The oldest release of the browser application this outlet still answers. The
+			// browser application sends the release it was built from in X-Api-Version, and the
+			// server answers releases from this one up to its own (APP_VERSION) and refuses the
+			// rest with 412, which the browser application turns into a reload onto the current
+			// build. The first release is the default, written out so the option is seen: raise
+			// it to the release that removed what older builds of the browser application still
+			// read (a field, a method, a former name kept by @formerly), and ThisRelease answers
+			// the server's own release alone, for a release deployed inside a maintenance
+			// window.
 			generation.OldestAnswered("0.0.1"),
 		),
 		generation.GenerateHandlerTests("test/authz"),

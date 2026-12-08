@@ -1,6 +1,9 @@
 package transition
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,4 +149,54 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 			t.Errorf("the portal's App is not the tenanted one:\n%s", got)
 		}
 	})
+}
+
+// TestSiteApplyCallsNothingOfTheSiteTheConsole holds a new site to the skeleton's words
+// for any site: no comment of its main package, of the hand-written files of its App and
+// its authorization suite, or of its generator program calls its browser application the
+// console, and its browser workspace's module boundary, library script and global styles
+// do not name the console at all: the boundary is named for the site's own workspace.
+func TestSiteApplyCallsNothingOfTheSiteTheConsole(t *testing.T) {
+	t.Parallel()
+
+	a := skeletonSiteApp(t, nil)
+	addPortalSite(t, a)
+	for _, dir := range []string{"apps/portal", "apps/portal/app", "apps/portal/test/authz", "cmd/generate/portalgenerator"} {
+		entries, err := os.ReadDir(a.Abs(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		handWritten := 0
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+				continue
+			}
+			rel := dir + "/" + e.Name()
+			f, err := parser.ParseFile(token.NewFileSet(), a.Abs(rel), nil, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ast.IsGenerated(f) {
+				continue
+			}
+			handWritten++
+			for _, cg := range f.Comments {
+				text := strings.ToLower(strings.Join(strings.Fields(cg.Text()), " "))
+				if strings.Contains(text, "the console") || strings.Contains(text, "console's") {
+					t.Errorf("a comment of %s calls the site's browser application the console: %q", rel, cg.Text())
+				}
+			}
+		}
+		if handWritten == 0 {
+			t.Errorf("%s holds no hand-written Go file to read", dir)
+		}
+	}
+	for _, rel := range []string{"apps/portal/web/go.mod", "apps/portal/web/weblib.sh", "apps/portal/web/portal/src/styles.scss"} {
+		if got := read(t, a, rel); strings.Contains(strings.ToLower(got), "console") {
+			t.Errorf("%s names the console:\n%s", rel, got)
+		}
+	}
+	if got := read(t, a, "apps/portal/web/go.mod"); !strings.Contains(got, "\nmodule example.com/acme/beacon/apps/portal/web\n") {
+		t.Errorf("the portal's module boundary is not named for its own workspace:\n%s", got)
+	}
 }

@@ -1,5 +1,5 @@
-// main serves the application: the generated resource API behind browser sessions, and the
-// console's built Angular bundle for everything else.
+// main serves the application: the generated resource API behind browser sessions, and its
+// built Angular bundle for everything else.
 package main
 
 import (
@@ -18,8 +18,8 @@ func main() {
 	// A maintenance revision serves the maintenance page in place of the application, which
 	// server.Main asks for before it calls open: no database, no sessions, no secrets are
 	// opened. The deploy pipeline starts one before a release that replaces or interrupts
-	// the database. The page says the console's name and shows its logo, which impulse brand
-	// writes into pkg/brand from the console's brand.json.
+	// the database. The page says the name and shows the logo of the brand it is handed,
+	// which impulse brand writes into pkg/brand from a browser application's brand.json.
 	server.Main(maintenance.Brands{"/": brand.Console()}, open)
 }
 

@@ -34,7 +34,7 @@ import (
 
 // Configurer carries the dependencies for an App: the database client, the permission
 // engine the handlers check against, the session manager, the request validator, the
-// log exporter, and where the console's built bundle lives.
+// log exporter, and where the default outlet's built bundle lives.
 type Configurer interface {
 	ResourceClient() resource.Client
 	// CursorKey seals the cursors every paged list issues: one key per application,

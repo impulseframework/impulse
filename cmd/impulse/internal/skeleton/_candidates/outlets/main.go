@@ -1,5 +1,5 @@
-// main serves the application: the generated resource API behind browser sessions, and the
-// console's built Angular bundle for everything else.
+// main serves the application: the generated resource API behind browser sessions, and its
+// built Angular bundle for everything else.
 package main
 
 import (
