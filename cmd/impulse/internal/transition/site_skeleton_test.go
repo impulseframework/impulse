@@ -68,6 +68,37 @@ func addPortalSite(t *testing.T, a *app.App) *Change {
 	return ch
 }
 
+// adminBeforeConsole makes, of a flat application, the application of two sites whose
+// first site in the profile's order declares no tenant record: tenancy laid in, desk (when
+// given) applied to the flat application, then the site admin added with the existing site
+// named console, and the application read again. It holds the result to that shape (the
+// sites admin then console, admin with no tenant record and console with the record
+// Tenant), and fails the test where it does not read so.
+func adminBeforeConsole(t *testing.T, a *app.App, desk func(t *testing.T, a *app.App) *app.App) *app.App {
+	t.Helper()
+
+	if _, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Tenancy.Apply() error = %v", err)
+	}
+	a = mustDiscover(t, a.Root)
+	if desk != nil {
+		a = desk(t, a)
+	}
+	if _, err := (Site{Name: "admin", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+		t.Fatalf("Site.Apply() error = %v", err)
+	}
+	a = mustDiscover(t, a.Root)
+	p := a.Profile()
+	if got := siteNames(p); got != "admin, console" {
+		t.Fatalf("the profile's sites are %s, want admin, console", got)
+	}
+	if p.Sites[0].Tenanted() || !p.Sites[1].Tenanted() || p.Sites[1].TenantRecord.Name != "Tenant" {
+		t.Fatalf("admin declares a tenant record (%v), or console does not declare Tenant (%+v)", p.Sites[0].Tenanted(), p.Sites[1].TenantRecord)
+	}
+
+	return a
+}
+
 // TestSiteApplyRendersTheSkeletonsSite pins the new site impulse add site writes: the base
 // skeleton's site under the first site's names, with nothing of what the first site's own
 // code added, and of the first site's program the schema, the emulator and the shared
@@ -147,6 +178,24 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 		}
 		if got := read(t, a, "apps/portal/app/app.go"); !strings.Contains(got, "TenantRoster") {
 			t.Errorf("the portal's App is not the tenanted one:\n%s", got)
+		}
+	})
+
+	t.Run("a tenanted application whose first site declares no tenant record: the next site is the tenanted one", func(t *testing.T) {
+		t.Parallel()
+
+		a := adminBeforeConsole(t, skeletonSiteApp(t, nil), nil)
+		if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		if got := read(t, a, "cmd/generate/kioskgenerator/generator.go"); !strings.Contains(got, "generation.WithConcealedDomains()") || strings.Contains(got, "GenerateIdentity") {
+			t.Errorf("the kiosk's program is not the tenanted one without the management:\n%s", got)
+		}
+		if routes := read(t, a, "apps/kiosk/web/kiosk/src/app/app.routes.ts"); !strings.Contains(routes, "path: DomainRoutePath,") {
+			t.Errorf("the kiosk's routes are not the tenanted ones:\n%s", routes)
+		}
+		if got := read(t, a, "apps/kiosk/app/app.go"); !strings.Contains(got, "TenantRoster") {
+			t.Errorf("the kiosk's App is not the tenanted one:\n%s", got)
 		}
 	})
 }

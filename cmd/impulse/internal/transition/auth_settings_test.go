@@ -306,3 +306,80 @@ func TestAuthApply_constructionOnSites(t *testing.T) {
 		}
 	})
 }
+
+// TestAuthApply_tenantedSettingsOnSites holds the new auth's settings on an application of
+// several sites to its outlet's site: the tenant readers are written where that site declares
+// the tenant record, whichever site sorts first, and not where it declares none, so the
+// settings and the package the command writes agree.
+func TestAuthApply_tenantedSettingsOnSites(t *testing.T) {
+	t.Parallel()
+
+	const readers = "TenantDeclarations: app.NewTenantDeclarationReader(),"
+	t.Run("an auth on the site that declares the tenant record, another site sorting first", func(t *testing.T) {
+		t.Parallel()
+
+		a := adminBeforeConsole(t, newBase(t, "staff"), withDeskOutlet)
+		added(t, a, &Auth{Name: "partners", Outlet: "console/desk"})
+		method := methodText(t, read(t, a, baseDataLevel), "partnersSettings")
+		for _, want := range []string{"\t\t" + readers + "\n", "\t\tTenantDirectories:  app.NewTenantDirectoryReader(),\n"} {
+			if !strings.Contains(method, want) {
+				t.Errorf("partnersSettings lacks %q:\n%s", want, method)
+			}
+		}
+		if strings.Contains(method, "TenantMaker") {
+			t.Errorf("partnersSettings names the maker:\n%s", method)
+		}
+		wellFormed(t, a, baseDataLevel)
+	})
+
+	t.Run("an auth on a site that declares none, beside a tenanted first site", func(t *testing.T) {
+		t.Parallel()
+
+		a := skeletonSiteApp(t, nil)
+		if _, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Tenancy.Apply() error = %v", err)
+		}
+		a = mustDiscover(t, a.Root)
+		addPortalSite(t, a)
+		a = mustDiscover(t, a.Root)
+		if p := a.Profile(); siteNames(p) != "console, portal" || !p.Sites[0].Tenanted() || p.Sites[1].Tenanted() {
+			t.Fatalf("the profile's sites are %s, want console with the tenant record, then portal with none", siteNames(p))
+		}
+		added(t, a, &Auth{Name: "partners", Outlet: "portal"})
+		method := methodText(t, read(t, a, baseDataLevel), "partnersSettings")
+		for _, refused := range []string{"TenantDeclarations", "TenantDirectories", "TenantMaker"} {
+			if strings.Contains(method, refused) {
+				t.Errorf("partnersSettings names %s:\n%s", refused, method)
+			}
+		}
+		wellFormed(t, a, baseDataLevel)
+	})
+
+	// The second review's case: the site added sorts after the tenanted one and declares no
+	// record, and the auth package and its settings are held to each other: the package has no
+	// tenant sign-in rule (its Settings keep the TenantDeclarations field, empty, as the
+	// template writes it beside an identity package), and the settings set no reader.
+	t.Run("an auth on the site that sorts second and declares none: the package and the settings agree", func(t *testing.T) {
+		t.Parallel()
+
+		a := newBase(t, "staff")
+		if _, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Tenancy.Apply() error = %v", err)
+		}
+		a = withDeskOutlet(t, mustDiscover(t, a.Root))
+		if _, err := (Site{Name: "zeta", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		a = mustDiscover(t, a.Root)
+		if p := a.Profile(); siteNames(p) != "console, zeta" || !p.Sites[0].Tenanted() || p.Sites[1].Tenanted() {
+			t.Fatalf("the profile's sites are %s, want console with the tenant record, then zeta with none", siteNames(p))
+		}
+		added(t, a, &Auth{Name: "partners", Outlet: "zeta"})
+		if method := methodText(t, read(t, a, baseDataLevel), "partnersSettings"); strings.Contains(method, "TenantDeclarations") {
+			t.Errorf("partnersSettings names TenantDeclarations:\n%s", method)
+		}
+		if got := read(t, a, "pkg/auth/partners/partners.go"); strings.Contains(got, "signin.TenantPolicy(") {
+			t.Errorf("pkg/auth/partners/partners.go has a tenant sign-in rule:\n%s", got)
+		}
+	})
+}

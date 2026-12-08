@@ -40,7 +40,7 @@ func renderedApp(t *testing.T, options *skeleton.Options, edit func(root string)
 func openReference(t *testing.T, a *app.App, auth, added string) *reference {
 	t.Helper()
 
-	ref, err := newReference(a, auth, added)
+	ref, err := newReference(a, &a.Profile().Sites[0], tenantSite(a), auth, added)
 	if err != nil {
 		t.Fatalf("newReference() error = %v", err)
 	}
@@ -227,7 +227,8 @@ func TestReference_sites(t *testing.T) {
 func TestReference_close(t *testing.T) {
 	t.Parallel()
 
-	ref, err := newReference(beacon(t, nil), "", "")
+	a := beacon(t, nil)
+	ref, err := newReference(a, &a.Profile().Sites[0], tenantSite(a), "", "")
 	if err != nil {
 		t.Fatalf("newReference() error = %v", err)
 	}
@@ -271,6 +272,65 @@ func TestReference_sitesTakeTheUnion(t *testing.T) {
 		data := referenceFile(t, openReference(t, skeletonSiteApp(t, nil), "partners", ""), rel)
 		if !strings.Contains(data, "env.partnersSettings(router.Collection(),") || strings.Contains(data, "\nfunc Collection() (") {
 			t.Errorf("the reference's %s does not hand the partners auth router.Collection(), or declares Collection():\n%s", rel, data)
+		}
+	})
+}
+
+// TestReference_standsForTheSiteNamed holds the reference of an application of several sites
+// to the site it is rendered for: its one site takes that site's name, and its tenancy is the
+// tenant site given, not the site whose name sorts first.
+func TestReference_standsForTheSiteNamed(t *testing.T) {
+	t.Parallel()
+
+	a := adminBeforeConsole(t, newBase(t, "staff"), nil)
+	p := a.Profile()
+	admin, console := &p.Sites[0], &p.Sites[1]
+	rendered := func(t *testing.T, site, tenant *app.Site) *reference {
+		t.Helper()
+
+		ref, err := newReference(a, site, tenant, "partners", "")
+		if err != nil {
+			t.Fatalf("newReference() error = %v", err)
+		}
+		t.Cleanup(ref.close)
+
+		return ref
+	}
+
+	t.Run("for console, tenanted by its own record", func(t *testing.T) {
+		t.Parallel()
+
+		ref := rendered(t, console, console)
+		one := ref.app.Profile().Sites[0]
+		if one.Name != "console" || !one.Tenanted() || one.TenantRecord.Name != "Tenant" {
+			t.Errorf("the reference's site is %s, tenanted by %+v; want console tenanted by Tenant", one.Name, one.TenantRecord)
+		}
+		if method := methodText(t, referenceFile(t, ref, baseDataLevel), "partnersSettings"); !strings.Contains(method, "TenantDeclarations:") {
+			t.Errorf("the reference's partnersSettings sets no TenantDeclarations:\n%s", method)
+		}
+	})
+
+	t.Run("for admin, with no tenant site", func(t *testing.T) {
+		t.Parallel()
+
+		ref := rendered(t, admin, nil)
+		one := ref.app.Profile().Sites[0]
+		if one.Name != "admin" || one.Tenanted() {
+			t.Errorf("the reference's site is %s, tenanted: %v; want admin, not tenanted", one.Name, one.Tenanted())
+		}
+		if method := methodText(t, referenceFile(t, ref, baseDataLevel), "partnersSettings"); strings.Contains(method, "TenantDeclarations") {
+			t.Errorf("the reference's partnersSettings sets TenantDeclarations:\n%s", method)
+		}
+	})
+
+	t.Run("the application's tenant site", func(t *testing.T) {
+		t.Parallel()
+
+		if got := tenantSite(a); got == nil || got.Name != "console" {
+			t.Errorf("tenantSite() = %+v, want console", got)
+		}
+		if got := tenantSite(newBase(t, "staff")); got != nil {
+			t.Errorf("tenantSite() of an application with no tenancy = %+v, want nil", got)
 		}
 	})
 }

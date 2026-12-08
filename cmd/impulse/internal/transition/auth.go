@@ -320,6 +320,17 @@ func (au Auth) target(a *app.App) (*OutletChoice, error) {
 	return nil, errors.Newf("no %s outlet for the %s auth to serve; the outlets are %s (%s)", au.Outlet, au.Name, sessionOutletKeys(choices), outletAdder(&p))
 }
 
+// outletTenant is the site whose tenant record the rendering a new auth is written from is
+// laid with: the outlet's own site, which the auth package's sign-in rule is read from, nil
+// where that site declares no tenant record.
+func outletTenant(outlet *OutletChoice) *app.Site {
+	if outlet.Site.Tenanted() {
+		return &outlet.Site
+	}
+
+	return nil
+}
+
 // outletAdder names the command that adds an outlet: impulse add outlet, except in the
 // sites layout, where impulse add outlet refuses and an outlet comes with a site.
 func outletAdder(p *app.Profile) string {
@@ -387,7 +398,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	// The new auth's construction and settings are written from the tool's own rendering,
 	// made before anything is written, so a rendering that fails refuses the command with
 	// nothing changed.
-	ref, err := newReference(a, au.Name, "")
+	ref, err := newReference(a, &outlet.Site, outletTenant(outlet), au.Name, "")
 	if err != nil {
 		return nil, err
 	}

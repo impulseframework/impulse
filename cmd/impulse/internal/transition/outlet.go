@@ -247,7 +247,7 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 	// is written, so a rendering that fails refuses the command with nothing changed.
 	var source *referenceProject
 	if o.Sessions {
-		ref, err := newReference(a, o.projectAuth(a), o.Name)
+		ref, err := newReference(a, site, tenantSite(a), o.projectAuth(a), o.Name)
 		if err != nil {
 			return nil, err
 		}

@@ -26,13 +26,13 @@ const referenceSite = "reference"
 
 // reference is the tool's own rendering of an application's shape: the base skeleton
 // rendered as impulse new renders it, for the application's module path, name and an
-// auth's name, with tenancy laid into it where the application has a tenant record, and
-// promoted to the sites layout, its auths taking the union of the sites' collections,
-// where the application has sites. The commands that add a project to an application
-// write the new project from it, so nothing the author changed in their own files reaches
-// the new one. It reads three declarations of the application and no other file of
-// theirs: go.mod, the package.json of the default outlet's browser workspace, and the
-// profile.
+// auth's name, standing for one site of the application: with tenancy laid into it where
+// the caller names the site whose tenant record it takes, and promoted to the sites layout
+// under that one site's name, its auths taking the union of the sites' collections, where
+// the application has sites. The commands that add a project to an application write the
+// new project from it, so nothing the author changed in their own files reaches the new
+// one. It reads three declarations of the application and no other file of theirs: go.mod,
+// the package.json of the browser workspace of that site's default outlet, and the profile.
 type reference struct {
 	// app is the rendering, read as impulse reads any application.
 	app *app.App
@@ -47,15 +47,20 @@ type reference struct {
 // newReference renders the reference for the application, the auth's name and the name
 // given to the command that adds a project (an outlet's, a site's); an empty auth keeps
 // the skeleton's placeholder auth, and an empty added name renders the browser application
-// under the application's name. A failure is the tool's, not the application's, and leaves
-// no directory behind. The caller closes the reference.
-func newReference(a *app.App, auth, added string) (*reference, error) {
+// under the application's name. site is the site of the application the rendering stands
+// for: the site of the outlet an auth is added for, or the site a new site or browser
+// project is modeled on. tenant is the site whose tenant record the rendering is laid with,
+// nil for none: the outlet's own site for an auth, whose package takes its sign-in rule
+// from that site, and the application's (tenantSite) for a new site or browser project. A
+// failure is the tool's, not the application's, and leaves no directory behind. The
+// caller closes the reference.
+func newReference(a *app.App, site, tenant *app.Site, auth, added string) (*reference, error) {
 	dir, err := os.MkdirTemp("", "impulse-reference-")
 	if err != nil {
 		return nil, errors.Wrap(err, "os.MkdirTemp()")
 	}
 	ref := &reference{dir: dir}
-	if err := ref.render(a, auth, added); err != nil {
+	if err := ref.render(a, site, tenant, auth, added); err != nil {
 		ref.close()
 
 		return nil, err
@@ -70,12 +75,12 @@ func (r *reference) close() {
 }
 
 // render writes the rendering into the reference's directory and reads it.
-func (r *reference) render(a *app.App, auth, added string) error {
+func (r *reference) render(a *app.App, site, tenant *app.Site, auth, added string) error {
 	if auth == "" {
 		auth = skeleton.PlaceholderAuth
 	}
 	modulePath := modulePath(a)
-	webVersion, name := referenceWorkspace(a, modulePath)
+	webVersion, name := referenceWorkspace(a, site, modulePath)
 	if added != "" {
 		r.title = addedTitle(cmp.Or(name, skeleton.Base), added)
 	}
@@ -97,9 +102,8 @@ func (r *reference) render(a *app.App, auth, added string) error {
 		return errors.Wrap(err, "app.Discover()")
 	}
 
-	p := a.Profile()
-	if len(p.Sites) > 0 && p.Sites[0].Tenanted() {
-		tenancy := Tenancy{Table: recordTable(&p.Sites[0]), NoDirectories: len(a.TenantDirectories) == 0, recordName: p.Sites[0].TenantRecord.Name}
+	if tenant != nil {
+		tenancy := Tenancy{Table: recordTable(tenant), NoDirectories: len(a.TenantDirectories) == 0, recordName: tenant.TenantRecord.Name}
 		if err := tenancy.lay(rendered, &Change{}); err != nil {
 			return errors.Wrap(err, "Tenancy.lay()")
 		}
@@ -107,10 +111,10 @@ func (r *reference) render(a *app.App, auth, added string) error {
 			return err
 		}
 	}
-	if p.Layout == app.LayoutSites {
+	if a.Profile().Layout == app.LayoutSites {
 		first := rendered.Profile().Sites[0]
-		site := Site{Name: referenceSite, Existing: p.Sites[0].Name}
-		if err := site.promote(rendered, &first, &Change{}); err != nil {
+		promotion := Site{Name: referenceSite, Existing: site.Name}
+		if err := promotion.promote(rendered, &first, &Change{}); err != nil {
 			return errors.Wrap(err, "Site.promote()")
 		}
 		if rendered, err = rediscover(rendered); err != nil {
@@ -118,7 +122,7 @@ func (r *reference) render(a *app.App, auth, added string) error {
 		}
 		// The auths of an application of several sites take the union of the sites'
 		// collections, as Site.Apply makes it after the promotion.
-		if err := site.union(rendered, modulePath, p.Sites[0].Name, &Change{}); err != nil {
+		if err := promotion.union(rendered, modulePath, site.Name, &Change{}); err != nil {
 			return errors.Wrap(err, "Site.union()")
 		}
 		if rendered, err = rediscover(rendered); err != nil {
@@ -145,18 +149,18 @@ func referenceVersion(a *app.App) string {
 }
 
 // referenceWorkspace reads the browser packages' version and the application's name from
-// the package.json of the workspace holding the default outlet's project: the version the
-// first browser package is pinned at, as written, and the workspace's name without its
-// -web, and in the sites layout without the first site's name before it, as impulse new
-// and the promotion wrote it. Where the workspace has no pin the version is the
-// skeleton's placeholder; where its name is not of that form the name is the module
-// path's last segment, and where that is no application name either, the skeleton's own.
-func referenceWorkspace(a *app.App, modulePath string) (webVersion, name string) {
+// the package.json of the workspace holding the site's default outlet's project: the
+// version the first browser package is pinned at, as written, and the workspace's name
+// without its -web, and in the sites layout without the site's name before it, as impulse
+// new and the promotion wrote it. Where the workspace has no pin the version is the
+// skeleton's placeholder; where its name is not of that form the name is the module path's
+// last segment, and where that is no application name either, the skeleton's own.
+func referenceWorkspace(a *app.App, site *app.Site, modulePath string) (webVersion, name string) {
 	webVersion, name = skeleton.WebVersionPlaceholder, names.App(modulePath)
 	if names.ValidateApp(name) != nil {
 		name = ""
 	}
-	doc := workspaceManifest(a)
+	doc := workspaceManifest(a, site)
 	if doc == nil {
 		return webVersion, name
 	}
@@ -168,8 +172,8 @@ func referenceWorkspace(a *app.App, modulePath string) (webVersion, name string)
 		return webVersion, name
 	}
 	stem, ok := strings.CutSuffix(workspace.Str, "-web")
-	if p := a.Profile(); ok && p.Layout == app.LayoutSites {
-		stem, ok = strings.CutSuffix(stem, "-"+p.Sites[0].Name)
+	if ok && a.Profile().Layout == app.LayoutSites {
+		stem, ok = strings.CutSuffix(stem, "-"+site.Name)
 	}
 	if ok && names.ValidateApp(stem) == nil {
 		name = stem
@@ -178,14 +182,10 @@ func referenceWorkspace(a *app.App, modulePath string) (webVersion, name string)
 	return webVersion, name
 }
 
-// workspaceManifest reads the package.json of the workspace holding the first site's
-// default outlet's browser project, nil where there is none or it is not JSON.
-func workspaceManifest(a *app.App) *jsonedit.Doc {
-	p := a.Profile()
-	if len(p.Sites) == 0 {
-		return nil
-	}
-	target := defaultTarget(p.Sites[0].Generator)
+// workspaceManifest reads the package.json of the workspace holding the site's default
+// outlet's browser project, nil where there is none or it is not JSON.
+func workspaceManifest(a *app.App, site *app.Site) *jsonedit.Doc {
+	target := defaultTarget(site.Generator)
 	if target == nil {
 		return nil
 	}
@@ -222,6 +222,20 @@ func titleWords(name string) string {
 	}
 
 	return strings.Join(spelled, " ")
+}
+
+// tenantSite is the first of the application's sites, in the profile's order, that
+// declares a tenant record: the site whose tenancy a new site or browser project takes. Nil
+// where no site declares one.
+func tenantSite(a *app.App) *app.Site {
+	p := a.Profile()
+	for i := range p.Sites {
+		if p.Sites[i].Tenanted() {
+			return &p.Sites[i]
+		}
+	}
+
+	return nil
 }
 
 // recordTable is the table of the site's tenant record: the generator's name for the
