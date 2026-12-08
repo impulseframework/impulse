@@ -3,6 +3,7 @@ package transition
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,10 +45,13 @@ func TestAuthApply_settingsFromTheSkeleton(t *testing.T) {
 		want, refuse []string
 		// wantHanded is the text of the statement handed, empty where none is.
 		wantHanded string
+		// wantDid is the data level's did line, by its opening words.
+		wantDid string
 	}{
 		{
-			name: "an application as impulse new writes it",
-			want: []string{partnersMethod, partnersConstruction, "\t\tpartners:          partnersAuth,\n"},
+			name:    "an application as impulse new writes it",
+			want:    []string{partnersMethod, partnersConstruction, "\t\tpartners:          partnersAuth,\n"},
+			wantDid: "pkg/config/data.go: the partners auth constructed on DataConfiguration beside the staff auth (field, construction, import), ",
 		},
 		{
 			name: "the first auth's settings the author changed: none of it reaches the new auth",
@@ -81,6 +85,7 @@ func TestAuthApply_settingsFromTheSkeleton(t *testing.T) {
 			want:       []string{partnersMethod, " *partners.Auth\n"},
 			refuse:     []string{"partnersAuth, err := partners.New(", "partners:          partnersAuth"},
 			wantHanded: strings.ReplaceAll(strings.TrimSuffix(partnersConstruction, "\n"), "\n\t", "\n")[1:],
+			wantDid:    "pkg/config/data.go: the partners auth declared on DataConfiguration beside the staff auth (field, import), ",
 		},
 	}
 	for _, tt := range tests {
@@ -118,6 +123,9 @@ func TestAuthApply_settingsFromTheSkeleton(t *testing.T) {
 			}
 			if len(ch.ToRead) > 0 {
 				t.Errorf("ToRead = %q, want nothing", ch.ToRead)
+			}
+			if tt.wantDid != "" && !slices.ContainsFunc(ch.Did, func(did string) bool { return strings.HasPrefix(did, tt.wantDid) }) {
+				t.Errorf("Did lacks a line opening %q; got:\n%s", tt.wantDid, strings.Join(ch.Did, "\n"))
 			}
 			wellFormed(t, a, baseDataLevel)
 		})

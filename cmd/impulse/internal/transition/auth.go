@@ -881,6 +881,9 @@ func (au Auth) editConfig(a *app.App, ref *reference, src *authSource, spec *aut
 		return err
 	}
 	constructs := func(stmt ast.Stmt) bool { return written.constructs(stmt) != "" }
+	// constructed says whether the construction's statements were written into
+	// NewDataConfiguration, which the did line says.
+	constructed := false
 	if missing := undeclaredNames(refRel, refData, rel, data, statements, constructs); len(missing) > 0 {
 		ch.handf(rel, statements, "NewDataConfiguration does not declare %s, which the construction of the %s auth reads as the skeleton writes it, so the auth is declared on DataConfiguration and not constructed: write the construction with the application's own names, before the DataConfiguration is built, and set the field. The skeleton's:", joinAnd(missing), au.Name)
 	} else {
@@ -889,17 +892,18 @@ func (au Auth) editConfig(a *app.App, ref *reference, src *authSource, spec *aut
 		}
 		// An anchor miss leaves the file as edited so far: the working copy is only
 		// replaced by a result the editor produced.
-		constructed, err := app.AddStatementsBeforeConstruction(rel, edited, "NewDataConfiguration", "DataConfiguration", statements)
+		withConstruction, err := app.AddStatementsBeforeConstruction(rel, edited, "NewDataConfiguration", "DataConfiguration", statements)
 		switch {
 		case errors.Is(err, app.ErrNoAnchor):
 			ch.skipf("%s: NewDataConfiguration builds no &DataConfiguration{...} literal, so the %s auth is declared but not constructed; construct it beside the %s auth and set the field", rel, au.Name, src.Name)
 		case err != nil:
 			return err
 		default:
-			edited, err = app.AddLiteralElement(rel, constructed, "NewDataConfiguration", "DataConfiguration", au.Name+": "+au.Name+"Auth")
+			edited, err = app.AddLiteralElement(rel, withConstruction, "NewDataConfiguration", "DataConfiguration", au.Name+": "+au.Name+"Auth")
 			if err != nil {
 				return err
 			}
+			constructed = true
 		}
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
@@ -922,7 +926,11 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 `, pkg, pkgPath, au.Pascal(), au.Name)); err != nil {
 		return err
 	}
-	ch.didf("%s: the %s auth constructed on DataConfiguration beside the %s auth (field, construction, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
+	if constructed {
+		ch.didf("%s: the %s auth constructed on DataConfiguration beside the %s auth (field, construction, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
+	} else {
+		ch.didf("%s: the %s auth declared on DataConfiguration beside the %s auth (field, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
+	}
 	ch.skipf("%s: Close releases the %s auth only; release the %s auth too", rel, src.Name, au.Name)
 	if !au.reportSiteAddress(data, edited, src, page, addresses, ch) {
 		au.reportLoginPage(rel, data, edited, src, page, ch)

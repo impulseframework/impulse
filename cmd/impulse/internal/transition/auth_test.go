@@ -599,6 +599,10 @@ func TestAuthApply(t *testing.T) {
 	const rolesDid = "pkg/auth/partners/roles.json: the partners auth's role file, empty: author its roles when its surfaces are bound"
 	const configDid = "pkg/config/data.go: the partners auth constructed on DataConfiguration beside the staff auth (field, construction, import); pkg/config/partners.go: its accessor Partners()"
 	const configSettingsDid = "pkg/config/data.go: the partners auth constructed on DataConfiguration beside the staff auth (field, construction, import), its settings built by dataConfig.partnersSettings, as the skeleton writes an auth's; pkg/config/partners.go: its accessor Partners()"
+	// declaredDid and declaredSettingsDid are the data level's did lines where the
+	// construction was not written: handed, or no literal to set the field in.
+	const declaredDid = "pkg/config/data.go: the partners auth declared on DataConfiguration beside the staff auth (field, import); pkg/config/partners.go: its accessor Partners()"
+	const declaredSettingsDid = "pkg/config/data.go: the partners auth declared on DataConfiguration beside the staff auth (field, import), its settings built by dataConfig.partnersSettings, as the skeleton writes an auth's; pkg/config/partners.go: its accessor Partners()"
 
 	// The data level in the skeleton's shape after add auth: the construction and the
 	// settings method the skeleton writes for the partners auth, the method after the staff
@@ -636,7 +640,8 @@ func TestAuthApply(t *testing.T) {
 		{
 			name:       "a password auth written beside staff",
 			auth:       Auth{Name: "partners", Outlet: "default"},
-			wantDid:    []string{packageDid, migrationsDid, rolesDid, configDid, "ran go generate ./..."},
+			wantDid:    []string{packageDid, migrationsDid, rolesDid, declaredDid, "ran go generate ./..."},
+			neverDid:   []string{"constructed on DataConfiguration"},
 			wantHanded: []string{handedConstruction},
 			wantSkipped: []string{
 				notInvited,
@@ -858,10 +863,11 @@ func TestAuthApply(t *testing.T) {
 			},
 		},
 		{
-			name:    "a constructor that builds no literal keeps the file and its earlier edits",
-			auth:    Auth{Name: "partners", Outlet: "default"},
-			extra:   map[string]string{"pkg/config/data.go": builtElsewhereConfig},
-			wantDid: []string{packageDid, migrationsDid, rolesDid, configSettingsDid, "ran go generate ./..."},
+			name:     "a constructor that builds no literal keeps the file and its earlier edits",
+			auth:     Auth{Name: "partners", Outlet: "default"},
+			extra:    map[string]string{"pkg/config/data.go": builtElsewhereConfig},
+			wantDid:  []string{packageDid, migrationsDid, rolesDid, declaredSettingsDid, "ran go generate ./..."},
+			neverDid: []string{"constructed on DataConfiguration"},
 			wantSkipped: []string{
 				"pkg/config/data.go: NewDataConfiguration builds no &DataConfiguration{...} literal, so the partners auth is declared but not constructed; construct it beside the staff auth and set the field",
 				"pkg/config/data.go: Close releases the staff auth only; release the partners auth too",
