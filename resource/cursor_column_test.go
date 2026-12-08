@@ -263,9 +263,9 @@ func TestQuerySet_stmt_positionalMasking(t *testing.T) {
 			// No sort and no declared order, so the whole list: the statement carries
 			// no ORDER BY and no LIMIT.
 			wantSpanner: "SELECT Id FROM projectionResources " +
-				"WHERE `Fee` > @_p1 AND (`projectionResources`.`Station` = @domain)",
+				"WHERE (`Fee` > @_p1) AND (`projectionResources`.`Station` = @domain)",
 			wantPostgres: `SELECT "Id" FROM projectionResources ` +
-				`WHERE "Fee" > @_p1 AND ("projectionResources"."Station" = @domain)`,
+				`WHERE ("Fee" > @_p1) AND ("projectionResources"."Station" = @domain)`,
 			wantParams: map[string]any{"domain": "testDomain", "_p1": 5},
 		},
 		{

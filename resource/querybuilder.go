@@ -9,6 +9,7 @@ import (
 // PartialQueryClause represents an incomplete query clause, typically the left-hand side of a logical operation.
 type PartialQueryClause struct {
 	tree            ExpressionNode
+	pending         *LogicalOpNode // the node whose right side the next condition or group becomes
 	hasIndexedField bool
 }
 
@@ -23,14 +24,10 @@ func (p PartialQueryClause) Group(qc QueryClause) QueryClause {
 	if p.tree == nil {
 		return QueryClause{tree: groupedExpr, hasIndexedField: qc.hasIndexedField}
 	}
-	logicalNode, ok := p.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", p.tree))
-	}
-	logicalNode.Right = groupedExpr
+	p.pending.Right = groupedExpr
 	finalHasIndexedField := p.hasIndexedField || qc.hasIndexedField
 
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return QueryClause{tree: p.tree, hasIndexedField: finalHasIndexedField}
 }
 
 // QueryClause represents a complete, valid query expression that can be part of a WHERE clause.
@@ -49,25 +46,27 @@ func (qc QueryClause) Validate() error {
 }
 
 // And starts a logical AND operation, returning a PartialQueryClause to which the right-hand side can be appended.
+// AND binds tighter than OR, as in SQL: a.Or().b.And().c is a OR (b AND c). Group makes the other reading.
 func (qc QueryClause) And() PartialQueryClause {
-	return PartialQueryClause{
-		tree: &LogicalOpNode{
-			Left:     qc.tree,
-			Operator: OperatorAnd,
-		},
-		hasIndexedField: qc.hasIndexedField,
+	if or, ok := qc.tree.(*LogicalOpNode); ok && or.Operator == OperatorOr {
+		and := &LogicalOpNode{Left: or.Right, Operator: OperatorAnd}
+
+		return PartialQueryClause{
+			tree:            &LogicalOpNode{Left: or.Left, Operator: OperatorOr, Right: and},
+			pending:         and,
+			hasIndexedField: qc.hasIndexedField,
+		}
 	}
+	and := &LogicalOpNode{Left: qc.tree, Operator: OperatorAnd}
+
+	return PartialQueryClause{tree: and, pending: and, hasIndexedField: qc.hasIndexedField}
 }
 
 // Or starts a logical OR operation, returning a PartialQueryClause to which the right-hand side can be appended.
 func (qc QueryClause) Or() PartialQueryClause {
-	return PartialQueryClause{
-		tree: &LogicalOpNode{
-			Left:     qc.tree,
-			Operator: OperatorOr,
-		},
-		hasIndexedField: qc.hasIndexedField,
-	}
+	or := &LogicalOpNode{Left: qc.tree, Operator: OperatorOr}
+
+	return PartialQueryClause{tree: or, pending: or, hasIndexedField: qc.hasIndexedField}
 }
 
 // Ident represents a database column identifier in a query, typed to ensure compile-time correctness of comparisons.
@@ -89,13 +88,9 @@ func (p PartialQueryClause) join(node ExpressionNode, indexed bool) QueryClause 
 	if p.tree == nil {
 		return QueryClause{tree: node, hasIndexedField: hasIndexedField}
 	}
-	logicalNode, ok := p.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", p.tree))
-	}
-	logicalNode.Right = node
+	p.pending.Right = node
 
-	return QueryClause{tree: logicalNode, hasIndexedField: hasIndexedField}
+	return QueryClause{tree: p.tree, hasIndexedField: hasIndexedField}
 }
 
 // TextIdent is a text column's identifier with the search vocabulary its schema gives it,
@@ -218,19 +213,7 @@ func (i Ident[T]) Equal(v ...T) QueryClause {
 		}
 	}
 
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // NotEqual creates a not-equal (`<>`) or `NOT IN` condition.
@@ -258,19 +241,7 @@ func (i Ident[T]) NotEqual(v ...T) QueryClause {
 		}
 	}
 
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // IsNull creates an `IS NULL` condition.
@@ -282,19 +253,7 @@ func (i Ident[T]) IsNull() QueryClause {
 			IsNullOp: true,
 		},
 	}
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // IsNotNull creates an `IS NOT NULL` condition.
@@ -306,19 +265,7 @@ func (i Ident[T]) IsNotNull() QueryClause {
 			IsNullOp: true,
 		},
 	}
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // GreaterThan creates a `>` condition.
@@ -330,19 +277,7 @@ func (i Ident[T]) GreaterThan(v T) QueryClause {
 			Value:    v,
 		},
 	}
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // GreaterThanEq creates a `>=` condition.
@@ -354,19 +289,7 @@ func (i Ident[T]) GreaterThanEq(v T) QueryClause {
 			Value:    v,
 		},
 	}
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // LessThan creates a `<` condition.
@@ -378,19 +301,7 @@ func (i Ident[T]) LessThan(v T) QueryClause {
 			Value:    v,
 		},
 	}
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
 // LessThanEq creates a `<=` condition.
@@ -402,17 +313,5 @@ func (i Ident[T]) LessThanEq(v T) QueryClause {
 			Value:    v,
 		},
 	}
-	finalHasIndexedField := i.partialExpr.hasIndexedField || i.indexed
-
-	if i.partialExpr.tree == nil {
-		return QueryClause{tree: conditionNode, hasIndexedField: finalHasIndexedField}
-	}
-
-	logicalNode, ok := i.partialExpr.tree.(*LogicalOpNode)
-	if !ok {
-		panic(fmt.Sprintf("Expected LogicalOpNode, got %T", i.partialExpr.tree))
-	}
-	logicalNode.Right = conditionNode
-
-	return QueryClause{tree: logicalNode, hasIndexedField: finalHasIndexedField}
+	return i.partialExpr.join(conditionNode, i.indexed)
 }

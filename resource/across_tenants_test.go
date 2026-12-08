@@ -214,6 +214,25 @@ func TestAcrossTenants_rendering(t *testing.T) {
 			wantParams:   map[string]any{"domains": []string{"east", "north"}},
 		},
 		{
+			// "," and "|" group to the right: the OR is the AND's right side, and
+			// the whole filter is one term ahead of the tenancy.
+			name:   "a filter that mixes AND and OR keeps its grouping and sits whole ahead of the tenancy",
+			target: "/crates?columns=id,weight&filter=weight:lte:20,owner:eq:erin|label:eq:pear",
+			perms: func() *acrossPermissions {
+				return &acrossPermissions{
+					reach:  []accesstypes.Domain{"east", "north"},
+					grants: map[accesstypes.Domain]accesstypes.Decisions{"north": everyGrant(), "east": everyGrant()},
+				}
+			},
+			wantSpanner: "SELECT Id, Weight, `Crates`.`Yard` AS zzTenant FROM Crates " +
+				"WHERE (`Weight` <= @_p1 AND (`Owner` = @_p2 OR `Label` = @_p3)) AND (`Crates`.`Yard` IN UNNEST(@domains)) " +
+				"ORDER BY `Weight` ASC, `Id` ASC LIMIT 4",
+			wantPostgres: `SELECT "Id", "Weight", "Crates"."Yard" AS "zzTenant" FROM Crates ` +
+				`WHERE ("Weight" <= @_p1 AND ("Owner" = @_p2 OR "Label" = @_p3)) AND ("Crates"."Yard" = ANY(@domains)) ` +
+				`ORDER BY "Weight" ASC, "Id" ASC LIMIT 4`,
+			wantParams: map[string]any{"domains": []string{"east", "north"}, "_p1": 20, "_p2": "erin", "_p3": "pear"},
+		},
+		{
 			name:   "several tenants with the same conditional role are one group: its condition once, with no branch",
 			target: "/crates",
 			perms: func() *acrossPermissions {
@@ -275,10 +294,10 @@ func TestAcrossTenants_rendering(t *testing.T) {
 			target: "/crates?columns=id,weight&filter=value:gte:100",
 			perms:  differingRoles,
 			wantSpanner: "SELECT Id, Weight, `Crates`.`Yard` AS zzTenant FROM Crates " +
-				"WHERE CASE WHEN " + spannerValueShown + " THEN `Value` END >= @_p1 AND (`Crates`.`Yard` IN UNNEST(@domains)) AND " + spannerRows + " " +
+				"WHERE (CASE WHEN " + spannerValueShown + " THEN `Value` END >= @_p1) AND (`Crates`.`Yard` IN UNNEST(@domains)) AND " + spannerRows + " " +
 				"ORDER BY `Weight` ASC, `Id` ASC LIMIT 4",
 			wantPostgres: `SELECT "Id", "Weight", "Crates"."Yard" AS "zzTenant" FROM Crates ` +
-				`WHERE CASE WHEN ` + postgresValueShown + ` THEN "Value" END >= @_p1 AND ("Crates"."Yard" = ANY(@domains)) AND ` + postgresRows + ` ` +
+				`WHERE (CASE WHEN ` + postgresValueShown + ` THEN "Value" END >= @_p1) AND ("Crates"."Yard" = ANY(@domains)) AND ` + postgresRows + ` ` +
 				`ORDER BY "Weight" ASC, "Id" ASC LIMIT 4`,
 			wantParams: map[string]any{
 				"domains": []string{"east", "north", "south"}, "subject": "erin", "_p1": 100,
@@ -479,11 +498,11 @@ func TestAcrossTenants_searchBox(t *testing.T) {
 			"AND ((`CrateTags`.`Yard` IN UNNEST(@_c1) AND " + spannerTagCrews + ") OR `CrateTags`.`Yard` IN UNNEST(@_c2)) AND SEARCH_SUBSTRING(`Name_Search`, @_p2)" +
 			") AS zzSearchKey1 JOIN Crates ON `Crates`.`Id` = zzSearchKey1.zzSearchKey " +
 			"WHERE (`Crates`.`Yard` IN UNNEST(@domains)) ORDER BY `Weight` ASC, `Id` ASC LIMIT 4",
-		PostgresDBType: `SELECT "Id", "Weight", "Crates"."Yard" AS "zzTenant" FROM Crates WHERE (` +
+		PostgresDBType: `SELECT "Id", "Weight", "Crates"."Yard" AS "zzTenant" FROM Crates WHERE ((` +
 			`(("Crates"."Yard" = ANY(@_c1) OR "Crates"."Yard" = ANY(@_c2)) AND "Label" ILIKE @_p1) ` +
 			`OR EXISTS (SELECT 1 FROM "CrateTags" WHERE "CrateTags"."CrateId" = "Crates"."Id" AND "CrateTags"."Yard" = ANY(@domains) ` +
 			`AND ((("CrateTags"."Yard" = ANY(@_c1) AND ` + postgresTagCrews + `) OR "CrateTags"."Yard" = ANY(@_c2)) AND "Name" ILIKE @_p2))` +
-			`) AND ("Crates"."Yard" = ANY(@domains)) ORDER BY "Weight" ASC, "Id" ASC LIMIT 4`,
+			`)) AND ("Crates"."Yard" = ANY(@domains)) ORDER BY "Weight" ASC, "Id" ASC LIMIT 4`,
 	}
 	terms := map[DBType]string{SpannerDBType: "ap", PostgresDBType: "%ap%"}
 	for dbType, want := range wants {
@@ -528,10 +547,10 @@ func TestAcrossTenants_positionalSearch(t *testing.T) {
 			south: hiddenInSouth,
 			wants: map[DBType]string{
 				SpannerDBType: "SELECT Id, CASE WHEN `Bins`.`Yard` IN UNNEST(@_c1) THEN `Code` END AS zzCursorCode, `Bins`.`Yard` AS zzTenant FROM Bins " +
-					"WHERE (`Bins`.`Yard` IN UNNEST(@_c1) AND SEARCH_SUBSTRING(`Code_Search`, @_p1)) AND (`Bins`.`Yard` IN UNNEST(@domains)) " +
+					"WHERE ((`Bins`.`Yard` IN UNNEST(@_c1) AND SEARCH_SUBSTRING(`Code_Search`, @_p1))) AND (`Bins`.`Yard` IN UNNEST(@domains)) " +
 					"ORDER BY CASE WHEN `Bins`.`Yard` IN UNNEST(@_c1) THEN `Code` END ASC, `Id` ASC LIMIT 4",
 				PostgresDBType: `SELECT "Id", CASE WHEN "Bins"."Yard" = ANY(@_c1) THEN "Code" END AS "zzCursorCode", "Bins"."Yard" AS "zzTenant" FROM Bins ` +
-					`WHERE ("Bins"."Yard" = ANY(@_c1) AND "Code" ILIKE @_p1) AND ("Bins"."Yard" = ANY(@domains)) ` +
+					`WHERE (("Bins"."Yard" = ANY(@_c1) AND "Code" ILIKE @_p1)) AND ("Bins"."Yard" = ANY(@domains)) ` +
 					`ORDER BY CASE WHEN "Bins"."Yard" = ANY(@_c1) THEN "Code" END ASC, "Id" ASC LIMIT 4`,
 			},
 			params: map[string]any{"domains": []string{"north", "south"}, "_c1": []string{"north"}},
@@ -542,10 +561,10 @@ func TestAcrossTenants_positionalSearch(t *testing.T) {
 			south: hiddenInSouth,
 			wants: map[DBType]string{
 				SpannerDBType: "SELECT Id, CASE WHEN `Bins`.`Yard` IN UNNEST(@_c2) THEN `Code` END AS zzCursorCode, `Bins`.`Yard` AS zzTenant FROM Bins " +
-					"WHERE (`Bins`.`Yard` IN UNNEST(@_c2) AND SEARCH_SUBSTRING(`Code_Search`, @_p1)) AND (`Bins`.`Yard` IN UNNEST(@domains)) " +
+					"WHERE ((`Bins`.`Yard` IN UNNEST(@_c2) AND SEARCH_SUBSTRING(`Code_Search`, @_p1))) AND (`Bins`.`Yard` IN UNNEST(@domains)) " +
 					"ORDER BY CASE WHEN `Bins`.`Yard` IN UNNEST(@_c2) THEN `Code` END ASC, `Id` ASC LIMIT 4",
 				PostgresDBType: `SELECT "Id", CASE WHEN "Bins"."Yard" = ANY(@_c2) THEN "Code" END AS "zzCursorCode", "Bins"."Yard" AS "zzTenant" FROM Bins ` +
-					`WHERE ("Bins"."Yard" = ANY(@_c2) AND "Code" ILIKE @_p1) AND ("Bins"."Yard" = ANY(@domains)) ` +
+					`WHERE (("Bins"."Yard" = ANY(@_c2) AND "Code" ILIKE @_p1)) AND ("Bins"."Yard" = ANY(@domains)) ` +
 					`ORDER BY CASE WHEN "Bins"."Yard" = ANY(@_c2) THEN "Code" END ASC, "Id" ASC LIMIT 4`,
 			},
 			// The condition's literal is bound for the cell's projection, which
@@ -558,9 +577,9 @@ func TestAcrossTenants_positionalSearch(t *testing.T) {
 			south: everyGrant(),
 			wants: map[DBType]string{
 				SpannerDBType: "SELECT Id, Code AS zzCursorCode, `Bins`.`Yard` AS zzTenant FROM Bins " +
-					"WHERE SEARCH_SUBSTRING(`Code_Search`, @_p1) AND (`Bins`.`Yard` IN UNNEST(@domains)) ORDER BY `Code` ASC, `Id` ASC LIMIT 4",
+					"WHERE (SEARCH_SUBSTRING(`Code_Search`, @_p1)) AND (`Bins`.`Yard` IN UNNEST(@domains)) ORDER BY `Code` ASC, `Id` ASC LIMIT 4",
 				PostgresDBType: `SELECT "Id", "Code" AS "zzCursorCode", "Bins"."Yard" AS "zzTenant" FROM Bins ` +
-					`WHERE "Code" ILIKE @_p1 AND ("Bins"."Yard" = ANY(@domains)) ORDER BY "Code" ASC, "Id" ASC LIMIT 4`,
+					`WHERE ("Code" ILIKE @_p1) AND ("Bins"."Yard" = ANY(@domains)) ORDER BY "Code" ASC, "Id" ASC LIMIT 4`,
 			},
 			params: map[string]any{"domains": []string{"north", "south"}},
 		},

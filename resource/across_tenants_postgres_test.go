@@ -219,6 +219,9 @@ func walkOnPostgres[Resource Resourcer, Request any](
 			rows = rows[:qSet.page.size]
 		}
 		pages = append(pages, rows)
+		if len(pages) > acrossWalkPages {
+			t.Fatalf("the walk of %s read more than %d pages without ending: %v", target, acrossWalkPages, pages)
+		}
 		if !more {
 			return pages, fields, total
 		}

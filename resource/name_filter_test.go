@@ -218,8 +218,8 @@ func TestNameFilter_statement(t *testing.T) {
 			name:   "eq on a tenant's row's name",
 			filter: "squadronName:eq:Red",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1)",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1))`,
 			),
 			wantParams: map[DBType]map[string]any{SpannerDBType: {"_p1": "Red"}, PostgresDBType: {"_p1": "Red"}},
 		},
@@ -227,8 +227,8 @@ func TestNameFilter_statement(t *testing.T) {
 			name:   "in",
 			filter: "squadronName:in:(Red,Green)",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` IN (@_p1, @_p2))",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" IN (@_p1, @_p2))`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` IN (@_p1, @_p2)))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" IN (@_p1, @_p2)))`,
 			),
 			wantParams: map[DBType]map[string]any{SpannerDBType: {"_p1": "Red", "_p2": "Green"}, PostgresDBType: {"_p1": "Red", "_p2": "Green"}},
 		},
@@ -236,8 +236,8 @@ func TestNameFilter_statement(t *testing.T) {
 			name:   "contains, through the pointed-to table's token column",
 			filter: "squadronName:contains:ed",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND SEARCH_SUBSTRING(`Name_Search`, @_p1))",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" ILIKE @_p1)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND SEARCH_SUBSTRING(`Name_Search`, @_p1)))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" ILIKE @_p1))`,
 			),
 			wantParams: map[DBType]map[string]any{SpannerDBType: {"_p1": "ed"}, PostgresDBType: {"_p1": "%ed%"}},
 		},
@@ -245,32 +245,32 @@ func TestNameFilter_statement(t *testing.T) {
 			name:   "isnotnull",
 			filter: "squadronName:isnotnull",
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` IS NOT NULL)",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" IS NOT NULL)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` IS NOT NULL))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" IS NOT NULL))`,
 			),
 		},
 		{
 			name:   "isnull: no id, or no name shown for it",
 			filter: "squadronName:isnull",
 			want: bothDatabases(
-				"WHERE (`SquadronId` IS NULL OR `SquadronId` NOT IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` IS NOT NULL))",
-				`WHERE ("SquadronId" IS NULL OR "SquadronId" NOT IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" IS NOT NULL))`,
+				"WHERE ((`SquadronId` IS NULL OR `SquadronId` NOT IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` IS NOT NULL)))",
+				`WHERE (("SquadronId" IS NULL OR "SquadronId" NOT IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" IS NOT NULL)))`,
 			),
 		},
 		{
 			name:   "an enumeration table's name: no tenant test",
 			filter: "levelName:eq:Visit",
 			want: bothDatabases(
-				"WHERE `LevelId` IN (SELECT `ca1`.`Id` FROM `PassLevels` `ca1` WHERE `Description` = @_p1)",
-				`WHERE "LevelId" IN (SELECT "ca1"."Id" FROM "PassLevels" "ca1" WHERE "Description" = @_p1)`,
+				"WHERE (`LevelId` IN (SELECT `ca1`.`Id` FROM `PassLevels` `ca1` WHERE `Description` = @_p1))",
+				`WHERE ("LevelId" IN (SELECT "ca1"."Id" FROM "PassLevels" "ca1" WHERE "Description" = @_p1))`,
 			),
 		},
 		{
 			name:   "a row that reaches its tenant through another table",
 			filter: "crewName:eq:Bravo",
 			want: bothDatabases(
-				"WHERE `CrewId` IN (SELECT `ca1`.`Id` FROM `Crews` `ca1` WHERE (SELECT `ca2`.`SectorId` FROM `Wings` `ca2` WHERE `ca2`.`Id` = `ca1`.`WingId`) = @domain AND `Name` = @_p1)",
-				`WHERE "CrewId" IN (SELECT "ca1"."Id" FROM "Crews" "ca1" WHERE (SELECT "ca2"."SectorId" FROM "Wings" "ca2" WHERE "ca2"."Id" = "ca1"."WingId") = @domain AND "Name" = @_p1)`,
+				"WHERE (`CrewId` IN (SELECT `ca1`.`Id` FROM `Crews` `ca1` WHERE (SELECT `ca2`.`SectorId` FROM `Wings` `ca2` WHERE `ca2`.`Id` = `ca1`.`WingId`) = @domain AND `Name` = @_p1))",
+				`WHERE ("CrewId" IN (SELECT "ca1"."Id" FROM "Crews" "ca1" WHERE (SELECT "ca2"."SectorId" FROM "Wings" "ca2" WHERE "ca2"."Id" = "ca1"."WingId") = @domain AND "Name" = @_p1))`,
 			),
 		},
 		{
@@ -285,8 +285,8 @@ func TestNameFilter_statement(t *testing.T) {
 			name:   "the same name twice, in a group",
 			filter: "levelName:eq:Visit,(squadronName:eq:Red%7CsquadronName:eq:Green)",
 			want: bothDatabases(
-				"WHERE `LevelId` IN (SELECT `ca1`.`Id` FROM `PassLevels` `ca1` WHERE `Description` = @_p1) AND (`SquadronId` IN (SELECT `ca2`.`Id` FROM `Squadrons` `ca2` WHERE `ca2`.`SectorId` = @domain AND `Name` = @_p2) OR `SquadronId` IN (SELECT `ca3`.`Id` FROM `Squadrons` `ca3` WHERE `ca3`.`SectorId` = @domain AND `Name` = @_p3))",
-				`WHERE "LevelId" IN (SELECT "ca1"."Id" FROM "PassLevels" "ca1" WHERE "Description" = @_p1) AND ("SquadronId" IN (SELECT "ca2"."Id" FROM "Squadrons" "ca2" WHERE "ca2"."SectorId" = @domain AND "Name" = @_p2) OR "SquadronId" IN (SELECT "ca3"."Id" FROM "Squadrons" "ca3" WHERE "ca3"."SectorId" = @domain AND "Name" = @_p3))`,
+				"WHERE (`LevelId` IN (SELECT `ca1`.`Id` FROM `PassLevels` `ca1` WHERE `Description` = @_p1) AND (`SquadronId` IN (SELECT `ca2`.`Id` FROM `Squadrons` `ca2` WHERE `ca2`.`SectorId` = @domain AND `Name` = @_p2) OR `SquadronId` IN (SELECT `ca3`.`Id` FROM `Squadrons` `ca3` WHERE `ca3`.`SectorId` = @domain AND `Name` = @_p3)))",
+				`WHERE ("LevelId" IN (SELECT "ca1"."Id" FROM "PassLevels" "ca1" WHERE "Description" = @_p1) AND ("SquadronId" IN (SELECT "ca2"."Id" FROM "Squadrons" "ca2" WHERE "ca2"."SectorId" = @domain AND "Name" = @_p2) OR "SquadronId" IN (SELECT "ca3"."Id" FROM "Squadrons" "ca3" WHERE "ca3"."SectorId" = @domain AND "Name" = @_p3)))`,
 			),
 		},
 	}
@@ -333,7 +333,7 @@ func TestNameFilter_statement(t *testing.T) {
 		if err != nil {
 			t.Fatalf("stmt() error = %v", err)
 		}
-		want := "WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1)"
+		want := "WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1))"
 		if sql := oneLine(stmt.SQL); !strings.Contains(sql, want) {
 			t.Errorf("statement =\n%s\nwant it to contain:\n%s", sql, want)
 		}
@@ -439,8 +439,8 @@ func TestNameFilter_grants(t *testing.T) {
 				{scope: inSector1, perm: accesstypes.List, res: squadronNameGrant}: conditionalOn(squadronNameGrant, "rank = 1"),
 			}},
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND (`ca1`.`Rank` = @_c1) AND `Name` = @_p1)",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND ("ca1"."Rank" = @_c1) AND "Name" = @_p1)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND (`ca1`.`Rank` = @_c1) AND `Name` = @_p1))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND ("ca1"."Rank" = @_c1) AND "Name" = @_p1))`,
 			),
 			wantParams: map[string]any{"_c1": int64(1), "_p1": "Red"},
 		},
@@ -450,8 +450,8 @@ func TestNameFilter_grants(t *testing.T) {
 				{scope: inSector1, perm: accesstypes.List, res: "HangarPasses.squadronId"}: conditionalOn("HangarPasses.squadronId", "level = 'visit'"),
 			}},
 			want: bothDatabases(
-				"WHERE CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `SquadronId` END IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1)",
-				`WHERE CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "SquadronId" END IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1)`,
+				"WHERE (CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `SquadronId` END IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1))",
+				`WHERE (CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "SquadronId" END IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1))`,
 			),
 			wantParams: map[string]any{"_c1": "visit", "_p1": "Red"},
 		},
@@ -503,8 +503,8 @@ func TestNameFilter_positionalID(t *testing.T) {
 
 	const target = "/?columns=id&filter=squadronName:eq:Red,squadronId:eq:s1&sort=id&limit=2"
 	for dbType, want := range bothDatabases(
-		"WHERE CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `SquadronId` END IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1) AND `SquadronId` = @_p2",
-		`WHERE CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "SquadronId" END IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1) AND "SquadronId" = @_p2`,
+		"WHERE (CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `SquadronId` END IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1) AND `SquadronId` = @_p2)",
+		`WHERE (CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "SquadronId" END IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1) AND "SquadronId" = @_p2)`,
 	) {
 		resSet, err := NewSet[lookupPass, positionalPassRequest](accesstypes.List)
 		if err != nil {
@@ -645,8 +645,8 @@ func TestNameFilter_spaced(t *testing.T) {
 				{scope: inSector1, perm: accesstypes.List, res: "HangarPasses.squadronId"}: conditionalOn("HangarPasses.squadronId", "level = 'visit'"),
 			}},
 			want: bothDatabases(
-				"WHERE CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `SquadronId` END = @_p1",
-				`WHERE CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "SquadronId" END = @_p1`,
+				"WHERE (CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `SquadronId` END = @_p1)",
+				`WHERE (CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "SquadronId" END = @_p1)`,
 			),
 		},
 		{
@@ -657,8 +657,8 @@ func TestNameFilter_spaced(t *testing.T) {
 				{scope: inSector1, perm: accesstypes.List, res: "HangarPasses.levelId"}: conditionalOn("HangarPasses.levelId", "level = 'visit'"),
 			}},
 			want: bothDatabases(
-				"WHERE CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `LevelId` END IN (SELECT `ca1`.`Id` FROM `PassLevels` `ca1` WHERE `Description` = @_p1)",
-				`WHERE CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "LevelId" END IN (SELECT "ca1"."Id" FROM "PassLevels" "ca1" WHERE "Description" = @_p1)`,
+				"WHERE (CASE WHEN `HangarPasses`.`LevelId` = @_c1 THEN `LevelId` END IN (SELECT `ca1`.`Id` FROM `PassLevels` `ca1` WHERE `Description` = @_p1))",
+				`WHERE (CASE WHEN "HangarPasses"."LevelId" = @_c1 THEN "LevelId" END IN (SELECT "ca1"."Id" FROM "PassLevels" "ca1" WHERE "Description" = @_p1))`,
 			),
 		},
 		{
@@ -667,8 +667,8 @@ func TestNameFilter_spaced(t *testing.T) {
 			unpadded: "squadronName:eq:Red",
 			perms:    &nameGrantPermissions{},
 			want: bothDatabases(
-				"WHERE `SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1)",
-				`WHERE "SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1)`,
+				"WHERE (`SquadronId` IN (SELECT `ca1`.`Id` FROM `Squadrons` `ca1` WHERE `ca1`.`SectorId` = @domain AND `Name` = @_p1))",
+				`WHERE ("SquadronId" IN (SELECT "ca1"."Id" FROM "Squadrons" "ca1" WHERE "ca1"."SectorId" = @domain AND "Name" = @_p1))`,
 			),
 		},
 	}

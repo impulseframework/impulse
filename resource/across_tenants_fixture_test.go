@@ -468,6 +468,19 @@ func noListInSouth() *acrossPermissions {
 	}
 }
 
+// ownRowsInSouth is a person whose session reaches south alone, where their
+// role reads the crates they own and names no field: every field is granted
+// outright, and the row grant's condition holds the rows of a list that asks
+// for the key alone.
+func ownRowsInSouth() *acrossPermissions {
+	return &acrossPermissions{
+		reach: []accesstypes.Domain{"south"},
+		grants: map[accesstypes.Domain]accesstypes.Decisions{
+			"south": {acrossCrates: conditionalOn(acrossCrates, "owner = subject")},
+		},
+	}
+}
+
 // acrossAnswer is one row of a list across tenants as a page shows it: its key,
 // the tenant it says it is in, and its value cell ("masked" where the cell is
 // masked, "null" where it is shown and holds no value, "" where the request did
@@ -477,6 +490,10 @@ type acrossAnswer struct {
 	Tenant accesstypes.Domain
 	Value  string
 }
+
+// acrossWalkPages bounds a walk on a database: no walk of the fixture reads
+// more pages, so one that does has a page whose cursor does not move it on.
+const acrossWalkPages = 10
 
 // acrossWalk is one list across tenants walked page by page on a database.
 type acrossWalk struct {
@@ -662,6 +679,39 @@ func acrossWalks() []acrossWalk {
 				{{"s2", south, ""}},
 			},
 			total: 3,
+		},
+		{
+			// weight:lte:20,(owner:eq:erin|label:eq:pear): n1 alone in north. s1
+			// and w1 meet the AND, and pear (n2) is heavier than 20.
+			name:   "a filter that mixes AND and OR stays inside the one tenant asked for",
+			target: "/crates?count=true&domains=north&filter=weight:lte:20,owner:eq:erin|label:eq:pear",
+			perms:  differingRoles,
+			pages:  [][]acrossAnswer{{{"n1", north, "100"}}},
+			total:  1,
+		},
+		{
+			// weight:gte:20,(team:eq:red|label:eq:plum) in south: s1 and s3 are
+			// hers; s2 meets the filter and is omar's. The key alone is asked
+			// for, so the row grant's condition stands for the rows, and the
+			// filter's fields are plain columns.
+			name:   "a filter that mixes AND and OR shows no row the read rules hide",
+			target: "/crates?columns=id&count=true&domains=south&filter=weight:gte:20,team:eq:red|label:eq:plum",
+			perms:  ownRowsInSouth,
+			pages:  [][]acrossAnswer{{{"s1", south, ""}, {"s3", south, ""}}},
+			total:  2,
+		},
+		{
+			// weight:gte:10,(owner:eq:erin|team:eq:blue) over the three yards the
+			// session reaches: w1 is erin's and in west.
+			name:   "a filter that mixes AND and OR pages across tenants without repeating a row or leaving the set",
+			target: "/crates?count=true&filter=weight:gte:10,owner:eq:erin|team:eq:blue",
+			perms:  sameRoles,
+			pages: [][]acrossAnswer{
+				{{"n1", north, "100"}, {"s1", south, "200"}, {"n2", north, "300"}},
+				{{"e2", east, "350"}, {"e3", east, "450"}, {"n3", north, "null"}},
+				{{"s3", south, "600"}},
+			},
+			total: 7,
 		},
 	}
 }
