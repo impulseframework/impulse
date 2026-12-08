@@ -2025,6 +2025,7 @@ func (s Site) copyWorkspace(src, dst *app.App, first, to, title string, managed 
 		return "", 0
 	}
 	nameBoundary(src, dst, from, to, ch)
+	s.nameCopiedWorkspace(src, dst, to, ch)
 	// The project takes the site's name: its directory, and its name in the workspace
 	// configuration (not in the sources, where the word may mean something else).
 	project = old.Name
@@ -2037,6 +2038,23 @@ func (s Site) copyWorkspace(src, dst *app.App, first, to, title string, managed 
 	}
 
 	return project, port
+}
+
+// nameCopiedWorkspace names the new site's browser workspace for the site, as the
+// sites skeleton spells a site's workspace (<app>-<site>-web), where the rendering's
+// is named for the site it was promoted under (<app>-<first>-web). A workspace named
+// another way keeps its name.
+func (s Site) nameCopiedWorkspace(src, dst *app.App, to string, ch *Change) {
+	pkg, _, err := readFile(dst, path.Join(to, "package.json"))
+	if err != nil {
+		return
+	}
+	from := workspaceName(pkg)
+	stem, ok := strings.CutSuffix(from, "-"+src.Profile().Sites[0].Name+"-web")
+	if !ok {
+		return
+	}
+	renameWorkspaceFiles(dst, to, from, stem+"-"+s.Name+"-web", ch)
 }
 
 // nameBoundary names the new workspace's module boundary (its go.mod, there only to keep Go

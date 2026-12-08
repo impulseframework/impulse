@@ -198,6 +198,24 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 			t.Errorf("the kiosk's App is not the tenanted one:\n%s", got)
 		}
 	})
+
+	t.Run("a first site not named console: each workspace is named for its own site", func(t *testing.T) {
+		t.Parallel()
+
+		a := skeletonSiteApp(t, nil)
+		if _, err := (Site{Name: "portal", Existing: "main"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		if _, err := (Site{Name: "kiosk"}).Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{}); err != nil {
+			t.Fatalf("Site.Apply() error = %v", err)
+		}
+		for _, site := range []string{"main", "portal", "kiosk"} {
+			want := `"name": "beacon-` + site + `-web"`
+			if got := read(t, a, "apps/"+site+"/web/package.json"); !strings.Contains(got, want) {
+				t.Errorf("apps/%s/web/package.json lacks %s:\n%s", site, want, got)
+			}
+		}
+	})
 }
 
 // TestSiteApplyCallsNothingOfTheSiteTheConsole holds a new site to the skeleton's words
