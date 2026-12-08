@@ -172,8 +172,11 @@ func newAddSite() *cobra.Command {
 		Short: "Add a site: a stand-alone application on a host of its own under apps/<name>/",
 		Long: `site adds a site, a stand-alone application on a host of its own: its own main package,
 handlers, router, resources (empty to start), authorization suite, and browser workspace
-under apps/<name>/, copied from the first site with the imports renamed; its generator
-program and directive; its serve and browser processes on the next ports, the serve
+under apps/<name>/, rendered from the skeleton under the application's name, with nothing
+added to the first site carried (pages, styles, a brand, build options and hand-written Go
+added to the first are not in the new one; bring over what it should share); its generator
+program, which takes of the first site's the schema, the emulator version and the sign-in
+methods of the shared auth, and its directive; its serve and browser processes on the next ports, the serve
 process with the site's own address (APP_PUBLIC_URL, the development server of its browser
 application), so that the links the site mails in development open that site (a copy that
 would run the first site's program, or wait on no port, is not written, and the brief hands
@@ -299,9 +302,12 @@ func newAddOutlet() *cobra.Command {
 		Long: `outlet adds a router outlet to a flat application. A session outlet (--auth <name>) is a
 second browser surface bound to the named auth package, pkg/auth/<name>: the generator
 program gains WithRouterOutlet with that auth's Auth and WebApp("/<name>") and a
-GenerateTypescript target for the outlet, and the console's browser project is copied to
-web/<name> with its API prefix, base path, and ports rewritten and registered in
-angular.json, the package scripts, and the Procfile. A console that was alone at / moves
+GenerateTypescript target for the outlet, and the outlet's browser project is rendered from
+the skeleton into web/<name>, under the application's name and for the auth, with its API
+prefix, base path and port its own, and registered in angular.json, the package scripts,
+and the Procfile as the skeleton registers its browser project; nothing added to the
+console is carried (pages, styles, a brand, build options and hand-written code added to
+the console are not in the new project; bring over what it should share). A console that was alone at / moves
 to /console with its API at /console/api, since no browser application is mounted at /
 beside another (an installed application's scope is every URL under its start), and the
 regenerated router answers the root alone with a redirect there; the App's served browser
