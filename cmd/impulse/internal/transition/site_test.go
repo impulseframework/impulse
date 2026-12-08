@@ -172,6 +172,9 @@ func flatSiteFiles(t *testing.T) map[string]string {
 	return files
 }
 
+// lockHanded is what add site hands where the first site's packages are not the skeleton's.
+const lockHanded = "the portal site's packages are the skeleton's, and the console site's lock file lists others, so no bun.lock was written here: run bun install in this directory and commit the lock file it writes"
+
 // siteRegenerated is the command sequence add site runs: the new site's generate program
 // alone, so its router package exists, then the module is made whole, then everything is
 // regenerated.
@@ -254,8 +257,8 @@ func TestSiteApplyPromotes(t *testing.T) {
 	}
 	for _, rel := range []string{
 		"apps/console/main.go", "apps/console/app/app.go", "apps/console/pkg/router/router.go", "apps/console/test/authz/harness_test.go",
-		"apps/portal/main.go", "apps/portal/app/app.go", "apps/portal/pkg/router/router.go", "apps/portal/test/authz/harness_test.go",
-		"cmd/generate/consolegenerator/main.go", "pkg/config/data.go", "pkg/deploy/deploy.go",
+		"apps/portal/main.go", "apps/portal/app/app.go", "apps/portal/test/authz/harness_test.go",
+		"cmd/generate/consolegenerator/main.go", "cmd/generate/portalgenerator/generator.go", "pkg/config/data.go", "pkg/deploy/deploy.go",
 	} {
 		assertFormatted(t, a, rel)
 	}
@@ -304,8 +307,8 @@ func TestSiteApplyPromotes(t *testing.T) {
 		}
 	}
 
-	// The portal site.
-	for _, rel := range []string{"apps/portal/main.go", "apps/portal/app/app.go", "apps/portal/pkg/router/router.go", "apps/portal/pkg/resources/resources.go", "apps/portal/test/authz/harness_test.go", "apps/portal/web/angular.json", "apps/portal/web/portal/src/main.ts", "cmd/generate/portalgenerator/main.go", "apps/portal/web/portal/src/app/core/service/shared"} {
+	// The portal site, the skeleton's: its router is generated code alone.
+	for _, rel := range []string{"apps/portal/main.go", "apps/portal/app/app.go", "apps/portal/pkg/resources/resources.go", "apps/portal/test/authz/harness_test.go", "apps/portal/web/angular.json", "apps/portal/web/portal/src/main.ts", "cmd/generate/portalgenerator/main.go", "cmd/generate/portalgenerator/generator.go", "apps/portal/web/portal/src/app/core/service/shared"} {
 		if _, err := os.Stat(a.Abs(rel)); err != nil {
 			t.Errorf("%s: missing", rel)
 		}
@@ -322,7 +325,7 @@ func TestSiteApplyPromotes(t *testing.T) {
 	if got := read(t, a, "apps/portal/pkg/resources/resources.go"); !strings.Contains(got, "the portal site") || !strings.Contains(got, "func defaultConfig() resource.Config") {
 		t.Errorf("portal resources.go = %q", got)
 	}
-	portalGen := read(t, a, "cmd/generate/portalgenerator/main.go")
+	portalGen := read(t, a, "cmd/generate/portalgenerator/generator.go")
 	for _, want := range []string{`"apps/portal/pkg/resources"`, `GenerateHandlers("apps/portal/app")`, `GenerateTypescript("apps/portal/web/portal/src/app/core/service"`} {
 		if !strings.Contains(portalGen, want) {
 			t.Errorf("portalgenerator lacks %q:\n%s", want, portalGen)
@@ -345,16 +348,23 @@ func TestSiteApplyPromotes(t *testing.T) {
 	if _, err := os.Stat(a.Abs("apps/portal/web/portal/tsconfig.spec.json")); err != nil {
 		t.Errorf("the portal site's spec tsconfig: %v", err)
 	}
-	// Each site's workspace is named for it, in the manifest and the lockfile alike.
+	// Each site's workspace is named for it, in the manifest and the lockfile alike. The
+	// console's packages are not the skeleton's, so the portal takes no lock file of its
+	// console's, and installing its packages is handed.
 	for rel, want := range map[string]string{
 		"apps/console/web/package.json": `"name": "beacon-console-web"`,
 		"apps/console/web/bun.lock":     `"name": "beacon-console-web"`,
 		"apps/portal/web/package.json":  `"name": "beacon-portal-web"`,
-		"apps/portal/web/bun.lock":      `"name": "beacon-portal-web"`,
 	} {
 		if got := read(t, a, rel); !strings.Contains(got, want) {
 			t.Errorf("%s lacks %s:\n%s", rel, want, got)
 		}
+	}
+	if exists(a, "apps/portal/web/bun.lock") {
+		t.Error("apps/portal/web/bun.lock was written from a console whose packages are not the skeleton's")
+	}
+	if want := (Handed{File: "apps/portal/web", What: lockHanded}); !slices.Contains(ch.Handed, want) {
+		t.Errorf("Handed lacks %+v: %+v", want, ch.Handed)
 	}
 
 	// The processes and the environment.
@@ -467,23 +477,23 @@ func TestSiteApplyPromotesIdentityTree(t *testing.T) {
 			t.Errorf("%s: laid into the new site, which serves none of the management", rel)
 		}
 	}
-	program := read(t, a, "cmd/generate/portalgenerator/main.go")
+	program := read(t, a, "cmd/generate/portalgenerator/generator.go")
 	if strings.Contains(program, "GenerateIdentity") || strings.Contains(program, "The management of the auth's people.") {
 		t.Errorf("the portal site's program still generates the management, or keeps the option's comment:\n%s", program)
 	}
 	if !strings.Contains(program, `generation.GenerateHandlers("apps/portal/app"),`) {
 		t.Errorf("the portal site's program lost an option beside the one removed:\n%s", program)
 	}
-	if got, want := read(t, a, "apps/portal/web/portal/src/app/app.routes.ts"), "export const routes = [\n  { path: '**', redirectTo: 'dashboard' },\n];\n"; got != want {
-		t.Errorf("the portal site's routes =\n%s\nwant\n%s", got, want)
-	}
-	// The group the spread emptied goes, then the menu, and the array is written empty.
-	if got, want := read(t, a, "apps/portal/web/portal/src/app/app.menus.ts"), "export const appMenus = [];\n"; got != want {
-		t.Errorf("the portal site's menu file =\n%s\nwant\n%s", got, want)
+	// The portal's routes and menu file are the skeleton's, without the pages of the
+	// management, whatever the console's place.
+	for rel, refused := range map[string]string{"apps/portal/web/portal/src/app/app.routes.ts": "identityRoutes", "apps/portal/web/portal/src/app/app.menus.ts": "identityMenuPages"} {
+		if got := read(t, a, rel); strings.Contains(got, refused) || strings.Contains(got, "@impulseframework/resource-angular/identity-pages") {
+			t.Errorf("%s asks for the management's pages:\n%s", rel, got)
+		}
 	}
 	did := strings.Join(ch.Did, "\n")
 	for _, want := range []string{
-		"apps/portal: the portal site serves none of the management of the auths' people: the console site's program generates it into apps/console/pkg/identity, an auth's package builds its identity client from that one tree, and the copy leaves out what names it (StaffIdentity)",
+		"apps/portal: the portal site serves none of the management of the auths' people: the console site's program generates it into apps/console/pkg/identity, an auth's package builds its identity client from that one tree, and the site is laid in without what names it (StaffIdentity)",
 		"apps/portal/web/portal/src/app/app.routes.ts: without the pages of the auths' generated management (the identityRoutes spreads",
 		"apps/portal/web/portal/src/app/app.menus.ts: without the pages of the auths' generated management (the identityMenuPages spreads",
 	} {
@@ -570,12 +580,13 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 		portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty), which the portal site does not serve",
 	}
 	const (
-		dialogsDid     = portal + appDialogsSpecFile + ": written again without its test of the dialog that invites a person: the portal site's program generates no management, so its API description names no such page, and the library refuses a request for one"
-		dialogsSkipped = portal + appDialogsSpecFile + " was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of an auth's management (identityPages), which the portal site's API description does not carry, since the site's program generates no management; take the test of those pages out: the web-wired check refuses the application until then"
+		dialogsDid = portal + appDialogsSpecFile + ": written again without its test of the dialog that invites a person: the portal site's program generates no management, so its API description names no such page, and the library refuses a request for one"
 	)
 	tests := []struct {
-		name    string
-		web     func(t *testing.T) map[string]string
+		name string
+		web  func(t *testing.T) map[string]string
+		// tenants marks an application with a tenant record, whose new site is written
+		// tenanted.
 		tenants bool
 		wantDid []string
 		// wantDialogs is the portal's test of the dialogs, from the console's; the did or
@@ -616,15 +627,16 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 			wantDialogs: asItWas,
 		},
 		{
+			// The portal's test is the skeleton's, whatever the console's holds.
 			name: "a console whose test of the dialogs was edited",
 			web: baseWeb(func(t *testing.T) string {
 				t.Helper()
 
 				return skeletonWeb(t, appDialogsSpecFile) + "// edited\n"
 			}),
-			wantDid:        baseDid,
-			wantDialogs:    asItWas,
-			dialogsSkipped: dialogsSkipped,
+			wantDid:     baseDid,
+			wantDialogs: reference("staff"),
+			dialogsDid:  dialogsDid,
 		},
 		{
 			name: "a console whose test of the dialogs the skeleton rendered for another auth",
@@ -634,7 +646,7 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 				return forAuth(skeletonWeb(t, appDialogsSpecFile), "members")
 			}),
 			wantDid:     baseDid,
-			wantDialogs: reference("members"),
+			wantDialogs: reference("staff"),
 			dialogsDid:  dialogsDid,
 		},
 	}
@@ -646,6 +658,11 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 			files := managedSiteFiles(t)
 			for rel, text := range web {
 				files["web/console/src/"+rel] = text
+			}
+			if tt.tenants {
+				// The records impulse add tenancy writes: the tenant record and its directories.
+				files["pkg/resources/tenants.go"] = "package resources\n\ntype (\n\t// Tenant is the tenant record.\n\t//\n\t// @resource\n\t// @tenant\n\tTenant struct {\n\t\tID string `spanner:\"Id\"`\n\t}\n)\n"
+				files["pkg/resources/tenant_directories.go"] = "package resources\n\ntype (\n\t// @resource\n\t// @permissionScope(domain)\n\t// @tenantDirectory\n\tTenantDirectory struct {\n\t\t// @domain\n\t\tTenantID string `spanner:\"TenantId\"`\n\t\t// @directoryMethod\n\t\tMethod string `spanner:\"Method\"`\n\t\t// @directoryConnection\n\t\tConnection string `spanner:\"Connection\"`\n\t}\n)\n"
 			}
 			a := beacon(t, files)
 			ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
@@ -742,10 +759,10 @@ func TestSiteApplyWebAsksForNoManagedPage(t *testing.T) {
 }
 
 // TestSiteApplyHandsWhatItCouldNotTakeOut holds a second site made beside a console whose
-// program generates the management to what the copy's drop could not take out: a call for
-// the pages that shares its line with other code is left, and so is a test of a page no
-// menu places laid out otherwise than the skeleton writes it, and each is handed to the
-// agent.
+// program generates the management, and whose routes and menu test are laid out otherwise
+// than the skeleton writes them, to the skeleton's browser files: the drop takes the pages
+// and their test out of those whole, and nothing of the console's is carried, so nothing is
+// handed.
 func TestSiteApplyHandsWhatItCouldNotTakeOut(t *testing.T) {
 	t.Parallel()
 
@@ -772,34 +789,33 @@ func TestSiteApplyHandsWhatItCouldNotTakeOut(t *testing.T) {
 		t.Fatalf("Apply() error = %v", err)
 	}
 
-	if got := read(t, a, portal+appRoutesFile); !strings.Contains(got, "...identityRoutes(apiDescriptor, resourceMeta, { auth: 'Staff', scope: 'global' }), { path: 'orders', redirectTo: 'dashboard' },\n") {
-		t.Errorf("the portal site's routes lost the call the drop leaves:\n%s", got)
+	if got := read(t, a, portal+appRoutesFile); strings.Contains(got, "identityRoutes") || strings.Contains(got, "'orders'") {
+		t.Errorf("the portal site's routes carry the console's or the management's:\n%s", got)
 	}
-	if got := read(t, a, portal+appMenusSpecFile); got != quoted {
-		t.Errorf("the portal site's menu spec =\n%s\nwant it as the console's", got)
+	if got := read(t, a, portal+appMenusSpecFile); strings.Contains(got, unplacedTestName) {
+		t.Errorf("the portal site's menu spec keeps the test of a page no menu places:\n%s", got)
 	}
-	want := []Handed{
-		{File: portal + appRoutesFile, What: "still calls identityRoutes where the tool does not rewrite it (a call that shares its line with other code); take it out, since the portal site's program generates no management and its API description names no such page"},
-		{File: portal + appMenusSpecFile, What: "its test named 'names a page the routes carry and no menu places' is not laid out as the skeleton writes it, so it was left: take it out, since the routes carry no such page now."},
-	}
-	portalHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, portal) })
-	if diff := cmp.Diff(want, portalHanded); diff != "" {
-		t.Errorf("the portal site's handed edits mismatch (-want +got):\n%s", diff)
-	}
-	for _, line := range append(slices.Clone(ch.Did), ch.Skipped...) {
-		if strings.HasPrefix(line, portal+appRoutesFile) || strings.HasPrefix(line, portal+appMenusSpecFile) {
-			t.Errorf("a line speaks of a file whose edit is handed: %q", line)
+	for _, h := range ch.Handed {
+		if strings.HasPrefix(h.File, portal) {
+			t.Errorf("the portal site's file is handed: %+v", h)
 		}
 	}
-	if did := strings.Join(ch.Did, "\n"); !strings.Contains(did, portal+appMenusFile+": without the pages of the auths' generated management (the identityMenuPages spreads") {
-		t.Errorf("Did lacks the menu file's drop:\n%s", did)
+	did := strings.Join(ch.Did, "\n")
+	for _, want := range []string{
+		portal + appRoutesFile + ": without the pages of the auths' generated management (the identityRoutes spreads",
+		portal + appMenusFile + ": without the pages of the auths' generated management (the identityMenuPages spreads",
+		portal + appMenusSpecFile + ": without its test of a page the routes carry and no menu places",
+	} {
+		if !strings.Contains(did, want) {
+			t.Errorf("Did lacks %q:\n%s", want, did)
+		}
 	}
 }
 
 // TestSiteApplyUnmanagedWebAsItWas holds a second site made beside a console whose
-// program generates no management to a copy of the console's browser files as they were:
-// nothing was taken out of the routes or the menu file, so the menu file's test is not
-// touched either, and nothing is said of it.
+// program generates no management: the site's browser files are the skeleton's without
+// the pages of the management, which its program does not generate either, and nothing
+// says the console's program generates it.
 func TestSiteApplyUnmanagedWebAsItWas(t *testing.T) {
 	t.Parallel()
 
@@ -813,14 +829,14 @@ func TestSiteApplyUnmanagedWebAsItWas(t *testing.T) {
 		t.Fatalf("Apply() error = %v", err)
 	}
 
-	for _, rel := range siteWebFiles {
-		if got, want := read(t, a, "apps/portal/web/portal/src/"+rel), read(t, a, "apps/console/web/console/src/"+rel); got != want {
-			t.Errorf("the portal site's %s =\n%s\nwant the console's\n%s", rel, got, want)
+	for _, rel := range []string{appRoutesFile, appMenusFile} {
+		if got := read(t, a, "apps/portal/web/portal/src/"+rel); strings.Contains(got, "identity-pages") {
+			t.Errorf("the portal site's %s asks for the management's pages:\n%s", rel, got)
 		}
 	}
-	for _, line := range append(slices.Clone(ch.Did), ch.Skipped...) {
-		if strings.Contains(line, "apps/portal/web/portal/src/"+appMenusSpecFile) {
-			t.Errorf("a line names the portal site's %s, which nothing changed: %q", appMenusSpecFile, line)
+	for _, line := range ch.Did {
+		if strings.Contains(line, "serves none of the management") {
+			t.Errorf("a line speaks of the console's management, which its program does not generate: %q", line)
 		}
 	}
 }
@@ -883,8 +899,12 @@ func TestSiteApplyAddsToSites(t *testing.T) {
 	if got := read(t, promoted, "apps/kiosk/web/package.json"); !strings.Contains(got, `"name": "beacon-kiosk-web"`) {
 		t.Errorf("kiosk package.json is not named for the site:\n%s", got)
 	}
-	if got := read(t, promoted, "apps/kiosk/web/bun.lock"); !strings.Contains(got, `"name": "beacon-kiosk-web"`) {
-		t.Errorf("kiosk bun.lock is not named for the site:\n%s", got)
+	// The console's packages are not the skeleton's, so the kiosk takes no lock file of it.
+	if exists(promoted, "apps/kiosk/web/bun.lock") {
+		t.Error("apps/kiosk/web/bun.lock was written from a console whose packages are not the skeleton's")
+	}
+	if want := (Handed{File: "apps/kiosk/web", What: strings.Replace(lockHanded, "the portal site's", "the kiosk site's", 1)}); !slices.Contains(ch.Handed, want) {
+		t.Errorf("Handed lacks %+v: %+v", want, ch.Handed)
 	}
 	if got := read(t, promoted, ".github/workflows/ci.yml"); !strings.Contains(got, "\n  angular-kiosk:\n") || !strings.Contains(got, "working-directory: apps/kiosk/web\n") {
 		t.Errorf("ci.yml lacks the kiosk site's job:\n%s", got)
@@ -945,7 +965,8 @@ func TestSiteApplyPromotedProcfileHeldToWhatItWrote(t *testing.T) {
 			if diff := cmp.Diff([]string{tt.wantDid}, promoted); diff != "" {
 				t.Errorf("the promotion's did line mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantHanded, ch.Handed, cmpopts.EquateEmpty()); diff != "" {
+			procfileHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return h.File != "Procfile" })
+			if diff := cmp.Diff(tt.wantHanded, procfileHanded, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("Handed mismatch (-want +got):\n%s", diff)
 			}
 			if got := read(t, a, "Procfile"); !strings.Contains(got, "\nconsole-web: bash -c 'for i in {1..600}; do (echo > /dev/tcp/127.0.0.1/8090) >/dev/null 2>&1 && break || sleep 0.5; done; cd apps/console/web && bun install && API_PORT=8090 env -u PORT bun run start:console'\n") {
@@ -1053,10 +1074,11 @@ func TestSiteApplyLaterProcessesHeldToWhatTheyWrite(t *testing.T) {
 	}
 }
 
-// TestSiteApplyWorkspaceFilesItDoesNotEdit holds the copy of a workspace to the files it
-// edits: a lock file whose workspace name the rename does not find is left, and running bun
-// install in the copy is handed to the agent; a TypeScript or lint configuration that names
-// the first site's project is copied as it was, and a skipped line says to rename it.
+// TestSiteApplyWorkspaceFilesItDoesNotEdit holds the new site's workspace to the
+// skeleton's files where the first site's workspace holds its own: its lock file, its
+// TypeScript configuration and its lint configuration are not carried. The first site's
+// packages are not the skeleton's, so no lock file is written, and running bun install in
+// the new workspace is handed to the agent.
 func TestSiteApplyWorkspaceFilesItDoesNotEdit(t *testing.T) {
 	t.Parallel()
 
@@ -1074,22 +1096,22 @@ func TestSiteApplyWorkspaceFilesItDoesNotEdit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
-	for rel, want := range map[string]string{"apps/portal/web/bun.lock": lock, "apps/portal/web/tsconfig.json": tsconfig, "apps/portal/web/eslint.config.js": eslint} {
-		if got := read(t, a, rel); got != want {
-			t.Errorf("%s = %q, want it as the console's", rel, got)
+	if exists(a, "apps/portal/web/bun.lock") {
+		t.Error("apps/portal/web/bun.lock was written from a console whose packages are not the skeleton's")
+	}
+	for rel, theirs := range map[string]string{"apps/portal/web/tsconfig.json": tsconfig, "apps/portal/web/eslint.config.js": eslint} {
+		if got := read(t, a, rel); got == theirs {
+			t.Errorf("%s is the console's", rel)
 		}
 	}
-	wantHanded := []Handed{{File: "apps/portal/web/bun.lock", What: "it records the workspace under the name `beacon-console-web`, and `package.json` now names it `beacon-portal-web`: run `bun install` in `apps/portal/web`, which writes the lock again."}}
-	gotHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, "apps/portal/web/") })
+	wantHanded := []Handed{{File: "apps/portal/web", What: lockHanded}}
+	gotHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, "apps/portal/web") })
 	if diff := cmp.Diff(wantHanded, gotHanded); diff != "" {
-		t.Errorf("the copy's handed edits mismatch (-want +got):\n%s", diff)
+		t.Errorf("the new workspace's handed edits mismatch (-want +got):\n%s", diff)
 	}
-	for _, want := range []string{
-		"apps/portal/web/tsconfig.json: it names the console project, and the command does not edit a file of this kind; rename it to portal where it means the project",
-		"apps/portal/web/eslint.config.js: it names the console project, and the command does not edit a file of this kind; rename it to portal where it means the project, yourself: the handoff's verification refuses an agent's change of a lint configuration",
-	} {
-		if !slices.Contains(ch.Skipped, want) {
-			t.Errorf("Skipped lacks %q:\n%s", want, strings.Join(ch.Skipped, "\n"))
+	for _, skipped := range ch.Skipped {
+		if strings.HasPrefix(skipped, "apps/portal/web/") {
+			t.Errorf("a skipped line names the new workspace: %q", skipped)
 		}
 	}
 }
@@ -1595,15 +1617,15 @@ func Test_withPublicURL(t *testing.T) {
 	}
 }
 
-// TestSiteApplyCopiesTheBrandDeclaration holds the report and the brief of a new site to
-// the brand: the site's browser workspace is a copy of the first site's, brand declaration
-// and all, so the report says the declaration still says what the first site's does, and
-// the brief says what to do about it.
-func TestSiteApplyCopiesTheBrandDeclaration(t *testing.T) {
+// TestSiteApplyWritesTheSkeletonsBrandDeclaration holds the brief of a new site to the
+// brand: the site's browser workspace is the skeleton's under the application's name, so its
+// brand declaration is the skeleton's whatever the first site's declares, and the brief says
+// what to do about it.
+func TestSiteApplyWritesTheSkeletonsBrandDeclaration(t *testing.T) {
 	t.Parallel()
 
 	files := flatSiteFiles(t)
-	files["web/console/brand.json"] = "{\n  \"name\": \"Beacon\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#005cbb\"\n}\n"
+	files["web/console/brand.json"] = "{\n  \"name\": \"Harbor Lights\",\n  \"logo\": \"logo.png\",\n  \"primaryColor\": \"#aa0000\"\n}\n"
 	a := beacon(t, files)
 	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
 		t.Fatalf("promotion: %v", err)
@@ -1613,15 +1635,14 @@ func TestSiteApplyCopiesTheBrandDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := Site{Name: "kiosk"}
-	ch, err := site.Apply(t.Context(), promoted, &fakeExec{})
-	if err != nil {
+	if _, err := site.Apply(t.Context(), promoted, &fakeExec{}); err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
-	if want := "its titles, its brand declaration (brand.json) and its API prefix still say what the "; !strings.Contains(strings.Join(ch.Did, "\n"), want) {
-		t.Errorf("Did lacks %q:\n%s", want, strings.Join(ch.Did, "\n"))
+	if got := read(t, promoted, "apps/kiosk/web/kiosk/brand.json"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "\"name\": \"Beacon\"") {
+		t.Errorf("the kiosk site's brand.json is not the skeleton's under the application's name:\n%s", got)
 	}
 	meaning := site.Meaning()
-	for _, want := range []string{"Where it carries a brand declaration (`brand.json`), that is the first site's too", "run `impulse brand`", "(`maintenance.Brands`)"} {
+	for _, want := range []string{"It carries the skeleton's brand declaration (`brand.json`): give it the site's own name, logo and colors", "run `impulse brand`", "(`maintenance.Brands`)"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
 		}

@@ -401,6 +401,13 @@ func (o Outlet) projectAuth(a *app.App) string {
 	if o.Auth != "" {
 		return o.Auth
 	}
+
+	return firstAuthPackage(a)
+}
+
+// firstAuthPackage is the name of the application's first auth package by name, empty
+// where it has none.
+func firstAuthPackage(a *app.App) string {
 	names := make([]string, 0, len(a.AuthPackages))
 	for i := range a.AuthPackages {
 		names = append(names, a.AuthPackages[i].Name)
