@@ -889,7 +889,14 @@ func (w *authWiring) answerNone(h *harness, e *sourceEdit, donor *harnessSource)
 		copied, built = false, &donation{unserved: true, wantsMaker: true}
 	}
 	if copied {
-		if err := e.apply(app.CopyMethod(h.file, e.src, h.typeName, w.src.Pascal+"Identity", w.copiedBuilder)); err != nil {
+		f, err := parser.ParseFile(token.NewFileSet(), h.file, e.src, parser.ImportsOnly)
+		if err != nil {
+			return nil, errors.Wrap(err, "parser.ParseFile()")
+		}
+		imports := w.builderImports(f)
+		if err := e.apply(app.CopyMethod(h.file, e.src, h.typeName, w.src.Pascal+"Identity", func(text string) string {
+			return w.copiedBuilder(text, imports)
+		})); err != nil {
 			return nil, err
 		}
 	}
@@ -1096,14 +1103,16 @@ func singleTypeName(d *ast.GenDecl) (string, bool) {
 	return ts.Name.Name, true
 }
 
-// copiedTexts are the copied declarations' texts, the builder's renamed, and the imports
-// of the donor's file they use that the configurer's file lacks. ok is false where a name
-// of the donor's file they use is neither copied nor declared in the configurer's file,
-// or an import would take a name the file gives another path, or the file imports a path
-// they use under another name.
+// copiedTexts are the copied declarations' texts, the builder's as copiedBuilder writes it
+// for the added auth, and the imports of the donor's file they use that the configurer's
+// file lacks, but for the first auth's two packages, which the builder's copy no longer
+// selects from. ok is false where a name of the donor's file they use is neither copied nor
+// declared in the configurer's file, or an import would take a name the file gives another
+// path, or the file imports a path they use under another name.
 func (w *authWiring) copiedTexts(h *harness, c *builderCopy) (texts []string, added []*ast.ImportSpec, ok bool) {
 	declared, ownDeclared := packageNames(c.df), packageNames(c.own)
 	donorImports, ownImports := importsByName(c.df), importsByName(c.own)
+	first := w.builderImports(c.df)
 	ownPaths := map[string]string{}
 	for local, spec := range ownImports {
 		if importPath, err := strconv.Unquote(spec.Path.Value); err == nil {
@@ -1118,7 +1127,7 @@ func (w *authWiring) copiedTexts(h *harness, c *builderCopy) (texts []string, ad
 		}
 		for local := range selectedNames(d) {
 			spec := donorImports[local]
-			if spec == nil || (d == c.builder && w.renamed(local) != local) {
+			if spec == nil || (d == c.builder && (local == first.auth || local == first.identity)) {
 				continue
 			}
 			importPath, _ := strconv.Unquote(spec.Path.Value)
@@ -1142,7 +1151,7 @@ func (w *authWiring) copiedTexts(h *harness, c *builderCopy) (texts []string, ad
 		}
 		text := string(c.donor.src[c.fset.Position(start).Offset:c.fset.Position(d.End()).Offset])
 		if d == c.builder {
-			text = w.copiedBuilder(text)
+			text = w.copiedBuilder(text, first)
 		}
 		texts = append(texts, text)
 	}
@@ -1306,9 +1315,32 @@ func declDoc(d ast.Decl) *ast.CommentGroup {
 	return nil
 }
 
-// renamed is a method written for the first auth as the added auth's copy reads.
-func (w *authWiring) renamed(text string) string {
-	return names.Rename(text, w.src.Name, w.au.Name)
+// builderImports are the names a test configurer's file imports the first auth's two
+// packages under, which the builder of the first auth's identity client selects from: the
+// auth's package (auth) and its identity package (identity), empty where the file imports
+// none.
+type builderImports struct {
+	auth, identity string
+}
+
+// builderImports reads the names from the file's import declarations: the import of the
+// first auth's package (srcPath), and the import in the application's module whose path
+// ends in /<first>identity.
+func (w *authWiring) builderImports(f *ast.File) builderImports {
+	module := strings.TrimSuffix(w.srcPath, "/"+w.src.Dir)
+	var first builderImports
+	for local, spec := range importsByName(f) {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		switch {
+		case err != nil:
+		case importPath == w.srcPath:
+			first.auth = local
+		case strings.HasPrefix(importPath, module+"/") && strings.HasSuffix(importPath, "/"+w.src.Name+"identity"):
+			first.identity = local
+		}
+	}
+
+	return first
 }
 
 // makesTenants reports whether a tenant is made through the added auth, whose generated
@@ -1334,34 +1366,58 @@ func (w *authWiring) wantsMaker(builder []byte) bool {
 }
 
 // copiedBuilder is the text of the first auth's identity builder, its doc comment
-// included, as the added auth's copy reads: renamed, and, where it hands NewClient the
-// maker of a tenant and no tenant is made through the added auth, whose NewClient takes
-// none, without that argument and under a doc comment that says so. Nothing else of the
-// body changes.
-func (w *authWiring) copiedBuilder(text string) string {
-	fset := token.NewFileSet()
-	fd := parsedMethodIn(fset, text)
-	if fd == nil || w.makesTenants() {
-		return w.renamed(text)
+// included, as the added auth's copy reads, written on its syntax tree: the method is named
+// for the added auth, and every selector of its signature and body whose left side is the
+// name the builder's file imports the first auth's package under (first.auth) or its
+// identity package under (first.identity) selects from the added auth's package of the
+// kind; no string, comment or other name changes. Where it hands NewClient the maker of a
+// tenant and no tenant is made through the added auth, whose NewClient takes none, the
+// argument is taken out. The doc comment is the command's own.
+func (w *authWiring) copiedBuilder(text string, first builderImports) string {
+	s := parseSnippet(methodHeader, text, "")
+	if s == nil || len(s.file.Decls) != 1 {
+		return text
 	}
-	client, at := tenantMaker(fd)
-	if at < 0 {
-		return w.renamed(text)
+	fd, isFunc := s.file.Decls[0].(*ast.FuncDecl)
+	if !isFunc {
+		return text
 	}
-	offset := func(pos token.Pos) int {
-		return fset.Position(pos).Offset - len(methodHeader)
-	}
-	from, to := offset(client.Args[at].Pos()), offset(client.Args[at].End())
-	switch {
-	case at > 0:
-		from = offset(client.Args[at-1].End())
-	case len(client.Args) > 1:
-		to = offset(client.Args[1].Pos())
-	}
-	body := text[offset(fd.Type.Func):from] + text[to:]
-	doc := fmt.Sprintf("// %[1]sIdentity is the %[2]s auth's identity client, built as %[3]sIdentity builds the\n// %[4]s auth's but without what makes a tenant: no tenant is made through the %[2]s auth.\n", w.au.Pascal(), w.au.Name, w.src.Pascal, w.src.Name)
+	s.replace(fd.Name, w.au.Pascal()+"Identity")
+	ast.Inspect(fd, func(n ast.Node) bool {
+		sel, isSel := n.(*ast.SelectorExpr)
+		if !isSel {
+			return true
+		}
+		if id, isIdent := sel.X.(*ast.Ident); isIdent {
+			switch id.Name {
+			case first.auth:
+				s.replace(id, w.au.Name)
+			case first.identity:
+				s.replace(id, w.au.Name+"identity")
+			}
+		}
 
-	return doc + w.renamed(body)
+		return true
+	})
+	doc := fmt.Sprintf("// %[1]sIdentity is the %[2]s auth's identity client, built as %[3]sIdentity builds the\n// %[4]s auth's.", w.au.Pascal(), w.au.Name, w.src.Pascal, w.src.Name)
+	if client, at := tenantMaker(fd); at >= 0 && !w.makesTenants() {
+		from, to := s.off(client.Args[at].Pos()), s.off(client.Args[at].End())
+		switch {
+		case at > 0:
+			from = s.off(client.Args[at-1].End())
+		case len(client.Args) > 1:
+			to = s.off(client.Args[1].Pos())
+		}
+		s.cut(from, to)
+		doc = fmt.Sprintf("// %[1]sIdentity is the %[2]s auth's identity client, built as %[3]sIdentity builds the\n// %[4]s auth's but without what makes a tenant: no tenant is made through the %[2]s auth.", w.au.Pascal(), w.au.Name, w.src.Pascal, w.src.Name)
+	}
+	if fd.Doc != nil {
+		s.replace(fd.Doc, doc)
+
+		return s.result()
+	}
+
+	return doc + "\n" + s.result()
 }
 
 // methodHeader opens the file a method's text is parsed in on its own.

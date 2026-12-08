@@ -168,7 +168,7 @@ func siteRecords(a *app.App, sites []*app.Site) (map[string]bool, error) {
 			return nil, err
 		}
 		for name := range structs {
-			records[strings.ToLower(resourceOf(site, name))] = true
+			records[strings.ToLower(ResourceOf(site, name))] = true
 		}
 	}
 

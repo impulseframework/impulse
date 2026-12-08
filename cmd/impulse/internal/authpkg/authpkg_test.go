@@ -190,6 +190,24 @@ func TestFiles(t *testing.T) {
 	requireImportsNamed(t, rendered)
 }
 
+// TestFiles_applicationIsALiteral holds the Application constant to a Go string literal of
+// the name the spec gives, whatever the name holds: a double quote or a backslash in it is
+// escaped, as impulse brand writes the constant, and the package still renders.
+func TestFiles_applicationIsALiteral(t *testing.T) {
+	t.Parallel()
+
+	const name = `The "Best" Shop \ Co`
+	spec := smokeSpecs()[0]
+	spec.Application = name
+	files, err := Files(spec)
+	if err != nil {
+		t.Fatalf("Files() error = %v", err)
+	}
+	if want := "\tApplication = " + strconv.Quote(name) + "\n"; !strings.Contains(string(files[spec.Name+".go"]), want) {
+		t.Errorf("%s.go does not declare %q", spec.Name, want)
+	}
+}
+
 // TestFiles_firstAdministratorInvited holds how an auth's first administrator comes in:
 // by an invitation mailed to the address the placement names, whichever methods the auth
 // has. The foothold file asks the identity library for the invitation

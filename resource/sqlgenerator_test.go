@@ -160,6 +160,53 @@ func TestSQLGenerator_GenerateSQL(t *testing.T) {
 			wantParams:   map[string]any{"_p1": "John", "_p2": "Jane", "_p3": 30},
 		},
 
+		// name:eq:John,age:gte:30|status:eq:active: "," and "|" group to the
+		// right, so the OR is the AND's right side and keeps its parentheses.
+		{
+			name:         "name:eq:John,age:gte:30|status:eq:active pg",
+			filterString: "name:eq:John,age:gte:30|status:eq:active",
+			dialect:      PostgreSQL,
+			wantSQL:      `"Name" = @_p1 AND ("Age" >= @_p2 OR "Status" = @_p3)`,
+			wantParams:   map[string]any{"_p1": "John", "_p2": 30, "_p3": "active"},
+		},
+		{
+			name:         "name:eq:John,age:gte:30|status:eq:active spanner",
+			filterString: "name:eq:John,age:gte:30|status:eq:active",
+			dialect:      Spanner,
+			wantSQL:      "`Name` = @_p1 AND (`Age` >= @_p2 OR `Status` = @_p3)",
+			wantParams:   map[string]any{"_p1": "John", "_p2": 30, "_p3": "active"},
+		},
+		// name:eq:John|age:gte:30,status:eq:active
+		{
+			name:         "name:eq:John|age:gte:30,status:eq:active pg",
+			filterString: "name:eq:John|age:gte:30,status:eq:active",
+			dialect:      PostgreSQL,
+			wantSQL:      `"Name" = @_p1 OR ("Age" >= @_p2 AND "Status" = @_p3)`,
+			wantParams:   map[string]any{"_p1": "John", "_p2": 30, "_p3": "active"},
+		},
+		{
+			name:         "name:eq:John|age:gte:30,status:eq:active spanner",
+			filterString: "name:eq:John|age:gte:30,status:eq:active",
+			dialect:      Spanner,
+			wantSQL:      "`Name` = @_p1 OR (`Age` >= @_p2 AND `Status` = @_p3)",
+			wantParams:   map[string]any{"_p1": "John", "_p2": 30, "_p3": "active"},
+		},
+		// name:eq:John,age:gte:30|status:eq:active,rating:gt:4
+		{
+			name:         "name:eq:John,age:gte:30|status:eq:active,rating:gt:4 pg",
+			filterString: "name:eq:John,age:gte:30|status:eq:active,rating:gt:4",
+			dialect:      PostgreSQL,
+			wantSQL:      `"Name" = @_p1 AND ("Age" >= @_p2 OR ("Status" = @_p3 AND "Rating" > @_p4))`,
+			wantParams:   map[string]any{"_p1": "John", "_p2": 30, "_p3": "active", "_p4": 4},
+		},
+		{
+			name:         "name:eq:John,age:gte:30|status:eq:active,rating:gt:4 spanner",
+			filterString: "name:eq:John,age:gte:30|status:eq:active,rating:gt:4",
+			dialect:      Spanner,
+			wantSQL:      "`Name` = @_p1 AND (`Age` >= @_p2 OR (`Status` = @_p3 AND `Rating` > @_p4))",
+			wantParams:   map[string]any{"_p1": "John", "_p2": 30, "_p3": "active", "_p4": 4},
+		},
+
 		// category:in:(books,movies)
 		{
 			name:         "category:in:(books,movies) pg",

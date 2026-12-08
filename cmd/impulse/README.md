@@ -707,7 +707,7 @@ the Go tool's rule about names is no rule of the browser's build.
 | `outlet-wired` | Every outlet a program declares (the default from `GenerateRoutes` and each `WithRouterOutlet`) has its generated routes mounted: by the generated router (`GenerateRouter`) from the declaration itself, or, in an application that kept a hand-written router, by a hand-written file in the router package calling `generated<Outlet>Routes`. A session-serving outlet has a `GenerateTypescript` target naming it, and that browser project's development proxy forwards the outlet's prefix. An outlet with no `@outlet` members yet is noted, not failed. Each session outlet's line says `live` when the site's App wires the live service (its `LiveService` returns more than nil), since the generated router mounts the live routes on every session outlet; an App whose `LiveService` returns nil fails: every session outlet serves the live routes, and the live service is required in every application. |
 | `outlet-shape` | Every session outlet serving a browser application (`WebApp`) has its API prefix under the application's mount path: `<mount>/api`, `api` for an application at `/`. That is the one shape the skeletons carry, so each application's scope covers its own API, login, and callback routes; an outlet shaped otherwise works and the generator accepts it, so the check warns, naming the outlet, its prefix, and its mount path. The mount rule itself is the generator's: a browser application at `/` beside another is refused at generation, since an installed application's scope is every URL under its start. |
 | `sites-wired` | In the sites layout, every site has a main package under `apps/<site>/`, a process in the Procfile or process-compose file running it on its own `PORT`, and every site's router is imported by some package passing a collection to `access.New` (the data level, or the callers of an auth package that makes the call itself), so the collection the permission engine holds the roles and every grant to (the union, or one per auth) knows the site's resources. Every call of `access.New` outside tests counts, whichever engine it builds: a second engine in a tool or another main package that imports a site's router covers the site as the served auth's engine would. |
-| `web-wired` | Every browser application bound to a session outlet is bound to the outlet's auth: every `Resources.<Name>` its hand-written TypeScript takes from the generated constants is one its generated client exports; every request it makes for the pages of an auth's generated management (`identityRoutes`, `identityPages` or `identityMenuPages` naming `auth: '<Auth>'` and a `scope`, and the tenant pages `tenantsRoute`, `tenantsPage`, `inviteTenantAction`, `tenantSignInRoute` and `tenantSignInPage` naming `auth: '<Auth>'` alone) names an auth and a side the outlet's generated API description carries (`zz_gen_api.ts`, its `identity` entries, which a program without `GenerateIdentity` leaves empty); and the cookie its `withXsrfConfiguration` names is the XSRF cookie the outlet's auth issues (`<auth>-xsrf`, as `pkg/auth/<auth>` declares it; every auth's under a hand-written router). A site's browser application starts as a copy of the console's, bound to the console's auth; a stale resource name fails the browser's own build (TS2339), which no Go build sees, a request for pages the description does not carry is refused by the library when the application loads, which no build sees at all, and a stale cookie has the server refuse every mutating request. `impulse add auth --outlet <site>` rewrites the routes and the cookie in the sites layout, and each line under the check names the file, what it carries, and what to write. |
+| `web-wired` | Every browser application bound to a session outlet is bound to the outlet's auth: every `Resources.<Name>` its hand-written TypeScript takes from the generated constants is one its generated client exports; every request it makes for the pages of an auth's generated management (`identityRoutes`, `identityPages` or `identityMenuPages` naming `auth: '<Auth>'` and a `scope`, and the tenant pages `tenantsRoute`, `tenantsPage`, `inviteTenantAction`, `tenantSignInRoute` and `tenantSignInPage` naming `auth: '<Auth>'` alone) names an auth and a side the outlet's generated API description carries (`zz_gen_api.ts`, its `identity` entries, which a program without `GenerateIdentity` leaves empty); and the cookie its `withXsrfConfiguration` names is the XSRF cookie the outlet's auth issues (`<auth>-xsrf`, as `pkg/auth/<auth>` declares it; every auth's under a hand-written router). A site's browser application starts as the skeleton's, bound to the first site's auth; a stale resource name fails the browser's own build (TS2339), which no Go build sees, a request for pages the description does not carry is refused by the library when the application loads, which no build sees at all, and a stale cookie has the server refuse every mutating request. `impulse add auth --outlet <site>` rewrites the routes and the cookie in the sites layout, and each line under the check names the file, what it carries, and what to write. |
 | `login-pages` | Every auth bound to a browser outlet (an outlet declaring `Auth(...)` and `WebApp("<mount>")`) returns a refused or waiting sign-in to that outlet's login page: the `LoginURL` its settings construction on the data level names (`<auth>.Settings{...}`, outside tests) is the mount path joined with `/login` (`/login` at the root, `/console/login`, `/portal/login`), the session library's default `/login` standing for a construction naming none when the outlet declares a directory method (the password method answers its own post and sends nobody anywhere, so a password-only auth's construction may name none), and where the construction names `MailLoginURL` (`env.PublicURL + "<path>"`) the quoted path is the same page, so every mailed link opens it. In an application of several sites the address before the path is held too: an auth every site signs in may take the sending process's own (`env.PublicURL`, `APP_PUBLIC_URL`), and an auth that only some of the sites sign in takes the address of one of its own sites (`env.PublicURLPortal`, `APP_PUBLIC_URL_PORTAL`), so a link opens that site whichever process mails it; an address the check cannot read is not held. The library sends a refused directory sign-in (`?code=`) and a sign-in waiting for its confirmation (`?pending=`) to `LoginURL`; a console moved from `/` to `/console/` that kept `/login` sends both to a page nothing serves, which no build or generation sees. When a machine outlet carries the auth's tokens (`Tokens("<module>/pkg/auth/<name>")`), the construction's `DevicePage` is the mount path joined with `/device` (`/console/device`), the page a device authorization sends a command-line client's person to for approval, the library's default `/device` standing for a construction naming none; a construction naming a `DevicePage` is held to the page whether or not a machine outlet carries the auth's tokens. A mismatch fails naming the file, the auth, what it holds and the outlet's page, with the value to set; a value that is not a string literal fails too, since the check cannot read it. An auth bound to no browser outlet is passed over with a reason, an auth whose settings no file outside tests builds warns, and an application whose outlets serve no browser application is skipped. |
 | `login-held` | Every login page rendering the library's login component (`<impulse-login-methods>`) holds its card back while the component's arrival reads are in flight: the page gives the component a template reference (`<impulse-login-methods #methods ...>`), reads its arriving signal (`methods.arriving()`, the component's word that the methods the server lists and the session are still being read), and, where the read binds a class on the card (`[class.arriving]="methods.arriving()"` on the `<mat-card class="login-card">`), a stylesheet of the page (the ones the component names in `styleUrl`/`styleUrls`, its inline `styles`, or the template's sibling) hides it (`.login-card.arriving { visibility: hidden }`); a page reading the signal another way (`@if`, `[hidden]`) holds its card as well. The component renders nothing while it is arriving, so a page that does not hold its card shows an empty card and then fills it, where a page shows nothing until it knows what it renders and then renders whole, the way a page loads, with no progress bar on every load. The skeletons' login pages carry the shape; an application's own login page takes it by hand, which no build or generation sees. A browser application rendering the component nowhere is a warning, since the check cannot read a login page of the application's own making. |
 | `maintenance-switch` | A site's main serves through `server.Main`, which asks for the maintenance page before anything is opened, or asks `maintenance.Requested()` itself before it builds the configuration (`config.NewSiteConfiguration`). Either way the maintenance page (`maintenance.Serve(ctx, brands)`) is served when it is set, with the brands of the browser applications it serves by mount path (`pkg/brand`, which `impulse brand` writes), so the page says whose it is: the deploy pipeline starts a maintenance revision of the application's own image with `APP_MAINTENANCE` set before a release that replaces or interrupts the database, and that revision must open no database, session store or secret. A main that builds the configuration first, or checks the switch after it, fails, as does one that builds it in the function that hands `open` to `server.Main` or `server.Run`; a main that builds no site configuration is a warning, since the check cannot tell where the switch belongs. |
@@ -1028,7 +1028,7 @@ declaration where it sits: a browser application lies under the web workspace's 
 refuses a file of another module. So the declaration stays in the browser application,
 where a designer changes a color without touching Go, and `brand` carries the name and
 the logo into the module. A brand no main hands to the maintenance page yet (the brand of
-a browser application `impulse add outlet` or `impulse add site` copied in) is named at
+a browser application `impulse add outlet` or `impulse add site` wrote) is named at
 the end of the run, with the line to add.
 
 The palette's generator needs the workspace's packages installed. Where they are not,
@@ -1278,12 +1278,16 @@ impulse add outlet machines --prefix machines --tokens staff
 auth, and `--auth <name>` says which: the generator program gains `WithRouterOutlet(name,
 prefix, Auth(<pkg/auth/name>, <its methods>), WebApp("/<name>"))` after `GenerateRoutes`
 and a `GenerateTypescript` target for the outlet copied from the default target's, and the
-console's browser project is copied to `web/<name>` with its API prefix, base path, and
-compiler output rewritten (and its XSRF cookie, when the auth is not the console's) and
-registered in `angular.json` (serving under `/<name>` on the next port), the package
-scripts, and the Procfile. The copy carries the console's brand declaration where the
-console has one (`brand.json`), which the report says: the brief names giving the new
-application its own and running `impulse brand`.
+outlet's browser project is rendered from the skeleton into `web/<name>`, for the auth
+(its XSRF cookie the one the auth's construction
+names), with its API prefix, base path and compiler output its own, and registered in
+`angular.json` (serving under `/<name>` on the next port), the package scripts, and the
+Procfile as the skeleton registers its browser project. Nothing added to the console is
+carried: pages, styles, a brand, build options and hand-written code added to the console
+are not in the new project; bring over what it should share. It starts out named for the
+application and the outlet: Harbor Portal, for a portal added to harbor. It carries the
+skeleton's brand declaration (`brand.json`), and the brief names giving the new application its own
+and running `impulse brand`.
 A console that was alone at `/` moves when the second browser
 application arrives, since the generator refuses an application at `/` beside another (an
 installed application's scope is every URL under its start): it goes to `/console`, the
@@ -1627,9 +1631,12 @@ prefix, the access tables as the permission store declares them and the session 
 the session library declares them, at the version of the framework the tool was built
 with; and the data level constructs
 it beside that auth, its settings built by a function of its own on the environment
-struct (`<name>Settings`, copied from the auth it is written beside, so the constructor
-stays one call per auth; a directory registration of that auth's stays behind, and the new
-auth's own join the copy), with an accessor in a new file. The package carries the engine's
+struct (`<name>Settings`, as the skeleton writes an auth's for the new auth's name, so the
+constructor stays one call per auth; nothing of the auth it is written beside is carried,
+and the new auth's own directory registrations join it), with an accessor in a new file.
+Where the data level does not declare a name the skeleton's construction reads, the
+construction is handed to the agent with its text. A value set by hand in the first auth's
+settings is not in the new auth's; set it there where it should hold too. The package carries the engine's
 change signal over the live service as the skeletons' auths do (`access.WithChangeSignal`
 from `Settings.Signals`), so the `change-signal` check passes for it. The outlet the auth
 serves is pointed at it: its declaration in the generator program gains
@@ -1642,6 +1649,12 @@ its identity client from, and the command moves no auth's management to another 
 and takes no auth out. The refusal lists the outlets that can take the new auth, such as
 one whose auth another outlet of its program declares too, or the outlet of a site
 `add site` laid in, whose program generates no management.
+In an application with a tenant record the command also refuses an outlet of a site whose
+resources package does not declare the record yet, as a site `add site` laid in does not
+until its resources are written: an auth's sign-in rule and settings are written for the
+tenant record of its outlet's site. The refusal names the record and where it is declared;
+declare it in the outlet's site as that site declares it, regenerate, and run the command
+again.
 Where the outlet's program generates each auth's management (`GenerateIdentity`), the
 package opens the auth through its generated opening: `New` calls `Open` of the tree's
 `<name>identity` package, which builds the auth's identity client over its permission
@@ -1717,8 +1730,8 @@ Google Workspace SMTP relay where the deployment names a mailbox, `APP_MAIL_MAIL
 its app password `APP_MAIL_APP_PASSWORD` and, where the mail is from an alias of that
 account rather than the account itself, `APP_MAIL_FROM`) and the login page (`MailLoginURL`, the
 application's public address `APP_PUBLIC_URL` and the surface's login path); the settings
-copied from the source auth carry both, and the command names the login page of the new
-auth's outlet in the copy (`<mount>/login`), so the invitation a release mails to the
+the skeleton writes carry both, and the command names the login page of the new auth's
+outlet in them (`<mount>/login`), so the invitation a release mails to the
 auth's first administrator opens where the auth's people sign in. In an application of
 several sites `APP_PUBLIC_URL` is the address of the site a process serves, and the first
 site's on the migrate command and on a job, so the command gives the new auth its outlet's
@@ -1845,14 +1858,14 @@ Under a hand-written router the program declares no Auth to point, and the brief
 mount the auth's session group in the router. In a tenanted application the new auth's
 generated opening sets the sign-in rule over the tenant record's declaration, as the staff auth's does
 (`signin.TenantPolicy` through the reader its settings carry, `TenantDeclarations`, which
-the settings copied from the source auth pass in); the auth whose session outlets serve
+the settings the skeleton writes pass in); the auth whose session outlets serve
 the tenant record, and whose roles the application assigns, has the rule admit a person
 who holds no tenant yet (`signin.AdmitWithoutTenant`), since a person who signs up through
 it creates a tenant of their own. That auth is the one a tenant is made through, so its
 `Settings` carry `TenantMaker` and its generated opening passes it to the identity client; the
-construction copied from the source auth carries the maker only where the source is that
-auth too, an auth a tenant is not made through leaves it behind, and an auth that takes
-the default outlet over is handed none, which the brief records as the agent's.
+construction the skeleton writes carries the maker only where a tenant is made through
+the new auth, an auth a tenant is not made through has none, and a construction that
+hands none to an auth a tenant is made through is recorded as the agent's.
 
 `--shape <name>` starts the auth from a sign-in shape by name (section impulse audit
 lists the eight) and fills in each method's choices. `add auth` and `add method` take the
@@ -2132,10 +2145,18 @@ impulse add method staff azure entra --shape open-sign-up
 
 `add site <name>` adds a site: a stand-alone application on a host of its own under
 `apps/<name>/`, with its own main package, handlers, router, resources (empty to start),
-authorization suite, and browser workspace, copied from the first site with the imports
-renamed (its brand declaration with it, `brand.json`, which the brief says, and names
-giving a brand of its own);
-its generator program and directive; its serve and browser processes on the next ports,
+authorization suite, and browser workspace, rendered from the skeleton (its brand
+declaration the skeleton's, `brand.json`, and the brief names giving a brand of its own);
+nothing added to the first site is carried: pages, styles, a brand, build options and
+hand-written Go added to the first are not in the new one; bring over what it should share.
+Its browser application starts out named for the application and the site: Harbor Portal,
+for a portal added to harbor. The command installs the new site's browser packages
+(`bun install` in `apps/<name>/web`, which writes the `bun.lock` the workflows install
+from), so it needs `bun` and the network, as `impulse new` does. An application built
+against a framework checkout links the checkout's packages (`weblib.sh local`) and is not
+installed. The site also has
+its generator program, which takes of the first site's the schema, the emulator version and
+the sign-in methods of the shared auth, and its directive; its serve and browser processes on the next ports,
 the serve process with the site's own address (`APP_PUBLIC_URL`, the development server of
 its browser application), so that the links the site mails in development open that site
 (a copy that would run the first site's program, or wait on no port, is not written, and
@@ -2158,7 +2179,7 @@ version reads every resources package the command adds (their `SecretHolders()` 
 `SecretHolders` of `pkg/deploy`'s `Command`), and a shared generator is laid in over an empty
 `pkg/sharedresources`. The Procfile's serve and browser processes become the existing
 site's; where one is not as the skeleton writes it (a process the author renamed), the
-brief hands the agent making it the site's. The new site's router package is generated code alone, so the copy lays nothing in it: the site's generate program runs first, from
+brief hands the agent making it the site's. The new site's router package is generated code alone, so the command lays nothing in it: the site's generate program runs first, from
 `cmd/generate` as its directive runs it, and the package exists before `go mod tidy` reads
 the site's imports of it; the regeneration then runs every program. The CI workflow is
 rewritten from the code, since impulse owns it: an `angular-<name>` job builds, lints and
@@ -2194,10 +2215,14 @@ the routes' request for the pages as the agent's. The new site's resources, its 
 application's own titles and pages, and the deployment configuration outside the repository
 (build path filters, source directories, a host) are the agent's; the reference is the
 `sites` skeleton.
+In an application with a tenant record the first of the new site's resources is that
+record: every site's resources package declares it (`impulse check` holds the sites to one
+tenant record, `options`), and `add auth` refuses an outlet of the new site until it does.
+The command says so, with the record's name and where the site that has it declares it.
 
 ```sh
 impulse add site portal --existing console   # promotes a flat application, then adds portal
-impulse add site kiosk                    # a third site, copied from the first
+impulse add site kiosk                    # a third site, rendered from the skeleton
 ```
 
 ### add feature

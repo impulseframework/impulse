@@ -24,7 +24,7 @@ import (
 
 // Configurer carries the dependencies for an App: the database client, the permission
 // engine the handlers check against, the tenant roster, the session manager, the request
-// validator, the log exporter, and where the console's built bundle lives. Tenant
+// validator, the log exporter, and where the default outlet's built bundle lives. Tenant
 // existence is concealed (generation.WithConcealedDomains): the generated DomainGuard
 // asks the roster whether the tenant exists and the session's permissions whether the
 // caller holds at least one grant in it, in the store of the auth the request came
@@ -188,9 +188,10 @@ func (a *App) DeepLink(next http.Handler) http.Handler {
 	return a.consoleApp.DeepLink(next)
 }
 
-// Assets serves the console's built Angular application: a hashed file is immutable for
-// a year, every other file (the entry document, the worker files, the manifest, the icons)
-// is revalidated on each use, which is what the service worker needs under any cache.
+// Assets serves the default outlet's built Angular application: a hashed file is immutable
+// for a year, every other file (the entry document, the worker files, the manifest, the
+// icons) is revalidated on each use, which is what the service worker needs under any
+// cache.
 func (a *App) Assets() http.HandlerFunc {
 	return a.consoleApp.Assets()
 }

@@ -68,14 +68,14 @@ type siteAddresses struct {
 
 // configureWithAddresses constructs the new auth on the data level (editConfig) with the
 // addresses of an application of several sites: an auth that only some of the sites
-// sign in takes one of its own sites' addresses, read before the copy, which gives the
-// new auth its site's, and finished after it (giveSiteAddresses).
-func (au Auth) configureWithAddresses(a *app.App, src *authSource, spec *authpkg.Spec, outlet *OutletChoice, ch *Change) error {
+// sign in takes one of its own sites' addresses, read before the construction is written,
+// which gives the new auth its site's, and finished after it (giveSiteAddresses).
+func (au Auth) configureWithAddresses(a *app.App, ref *reference, src *authSource, spec *authpkg.Spec, outlet *OutletChoice, ch *Change) error {
 	addresses, err := siteAddressesOf(a, outlet)
 	if err != nil {
 		return err
 	}
-	if err := au.editConfig(a, src, spec, outletLoginPage(&outlet.Outlet), addresses, ch); err != nil {
+	if err := au.editConfig(a, ref, src, spec, outletLoginPage(&outlet.Outlet), addresses, ch); err != nil {
 		return err
 	}
 
@@ -247,7 +247,7 @@ func (sa *siteAddresses) field(site string) string {
 	return sitePublicURLField + names.Pascal(site)
 }
 
-// newAuthField is the field the new auth's copied MailLoginURL reads: its site's, empty
+// newAuthField is the field the new auth's MailLoginURL reads: its site's, empty
 // where it takes none (outside an application of several sites, where the outlet serves
 // no browser application, and where no environment struct can declare it).
 func (sa *siteAddresses) newAuthField() string {
@@ -278,8 +278,8 @@ func (sa *siteAddresses) siteNamed(name string) *app.Site {
 }
 
 // reportSiteAddress says where the links the new auth mails open in an application of
-// several sites: under its site's own address, where the copy was given it, in place of
-// the line reportLoginPage says, which it reports it said. Where the copy was not given
+// several sites: under its site's own address, where its settings were given it, in place
+// of the line reportLoginPage says, which it reports it said. Where they were not given
 // it, the line that says what to do leads what is left, and reportLoginPage says the rest.
 func (au Auth) reportSiteAddress(before, after []byte, src *authSource, page string, sa *siteAddresses, ch *Change) bool {
 	if sa == nil || sa.site == "" || page == "" {
@@ -330,7 +330,7 @@ func siteList(sites []string) string {
 	return strings.Join(sites[:len(sites)-1], ", ") + " and " + sites[len(sites)-1]
 }
 
-// giveSiteAddresses finishes what the new auth's copy began: the auth the outlet declared
+// giveSiteAddresses finishes what the new auth's settings began: the auth the outlet declared
 // before is given the address of the first of the sites that still sign it in, where its
 // settings no longer hold, and each site an auth was given the address of is declared on
 // the data level, in the environment template and in the migrate command's test.

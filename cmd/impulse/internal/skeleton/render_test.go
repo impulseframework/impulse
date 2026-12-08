@@ -508,6 +508,41 @@ func TestRender_lintConfigUnderOrg(t *testing.T) {
 	}
 }
 
+// TestRenderTitle holds a rendering given a title to it: the browser project's six places
+// that say the application's name, the server's brands package and the auth package say the
+// title, and the places that hold the name as written keep the name.
+func TestRenderTitle(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "beacon")
+	if _, err := Render(&Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: Base, Dir: dir, ModulePath: targetModule, Name: "beacon", Title: "Beacon Portal"}); err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	slots := map[string][]string{
+		"web/console/brand.json":                                    {`"name": "Beacon Portal",`},
+		"web/console/public/manifest.webmanifest":                   {`"name": "Beacon Portal"`, `"short_name": "Beacon Portal"`},
+		"web/console/src/index.html":                                {"<title>Beacon Portal</title>"},
+		"web/console/src/app/app.component.ts":                      {"title = 'Beacon Portal';"},
+		"web/console/src/app/brand.ts":                              {"export const brandName = 'Beacon Portal';"},
+		"web/console/src/app/components/login/login.component.html": {"<mat-card-title>Beacon Portal</mat-card-title>"},
+		"pkg/auth/staff/staff.go":                                   {"\tApplication = \"Beacon Portal\"\n"},
+		"pkg/brand/brand.go":                                        {"const ConsoleName = \"Beacon Portal\"\n"},
+		"web/package.json":                                          {`"name": "beacon-web"`},
+		".envrc.template":                                           {"export APP_SERVICE_NAME=beacon\n", "export GOOGLE_CLOUD_SPANNER_PROJECT=beacon-dev\n"},
+	}
+	for rel, wants := range slots {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("%s lacks %q", rel, want)
+			}
+		}
+	}
+}
+
 func TestRenderName(t *testing.T) {
 	t.Parallel()
 

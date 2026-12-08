@@ -814,6 +814,48 @@ func TestCopyMethod(t *testing.T) {
 	}
 }
 
+func TestInsertMethod(t *testing.T) {
+	t.Parallel()
+
+	const method = "// partnersSettings builds the partners auth's settings.\nfunc (env *dataConfig) partnersSettings() *partners.Settings {\n\treturn &partners.Settings{}\n}"
+	const added = "\n// partnersSettings builds the partners auth's settings.\nfunc (env *dataConfig) partnersSettings() *partners.Settings {\n\treturn &partners.Settings{}\n}\n"
+	// noMethods is the source with the type's methods taken out and a function after the type.
+	typeOnly, _, _ := strings.Cut(settingsSource, "// staffSettings")
+	noMethods := typeOnly + "func open() {}\n"
+	tests := []struct {
+		name   string
+		source string
+		after  string
+		want   string
+	}{
+		{
+			name: "after the named method", source: settingsSource, after: "staffSettings",
+			want: strings.Replace(settingsSource, "SessionTimeout: env.SessionTimeout}\n}\n", "SessionTimeout: env.SessionTimeout}\n}\n"+added, 1),
+		},
+		{
+			name: "after the type's last method where the named one is not declared", source: settingsSource, after: "membersSettings",
+			want: settingsSource + added,
+		},
+		{
+			name: "at the end of the file where the type has no method", source: noMethods, after: "staffSettings",
+			want: noMethods + added,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := InsertMethod("data.go", []byte(tt.source), "dataConfig", tt.after, method)
+			if err != nil {
+				t.Fatalf("InsertMethod() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // harnessSource is a test file that builds the auth's settings twice, once on one line
 // and once over lines, and once more with the element set already.
 const harnessSource = `package integration

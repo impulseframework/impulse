@@ -306,7 +306,7 @@ func TestQuerySet_countStmt(t *testing.T) {
 		t.Fatalf("countStmt() error = %v", err)
 	}
 	got := strings.TrimSpace(collapseWhitespace.ReplaceAllString(stmt.SQL, " "))
-	want := "SELECT COUNT(*) FROM cursorTestResources WHERE `Hazard` > @_p1"
+	want := "SELECT COUNT(*) FROM cursorTestResources WHERE (`Hazard` > @_p1)"
 	if got != want {
 		t.Errorf("countStmt() SQL = %q, want %q", got, want)
 	}

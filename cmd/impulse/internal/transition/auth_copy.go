@@ -8,12 +8,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
-// The names a copy of an auth's wiring reads: its Settings type and the keys of the pages
-// its people sign in on.
+// The names an auth's wiring as the skeleton writes it reads: its Settings type and the
+// keys of the pages its people sign in on.
 const (
 	settingsName    = "Settings"
 	loginURLKey     = "LoginURL"
@@ -117,20 +115,23 @@ func (s *snippet) result() string {
 	return b.String()
 }
 
-// authCopy is how the first auth's wiring is copied for the new auth: the first auth's name
-// and the name the data level imports its package under, the new auth's name, whether a
-// tenant is made through the new auth, its login page and the field of its site's address.
+// authCopy is how an auth's wiring on a data level is written for the new auth: impulse
+// add auth reads it from the reference rendering's data level, where the skeleton writes
+// it for the new auth, so the auth it is read from (from), the name the data level imports
+// that auth's package under (pkg) and the new auth (to) are one name. With them come
+// whether a tenant is made through the new auth, its login page and the field of its
+// site's address.
 type authCopy struct {
 	from, pkg, to string
 	makes         bool
 	page, address string
 }
 
-// construction finds the first auth's construction in the data level's
+// construction finds the construction of the auth (from) in the data level's
 // NewDataConfiguration, "<v>, err := <pkg>.New(...)" and the "if err != nil" directly
 // after it, statements of the function's own block, and answers its text as the new auth's
-// copy reads, and the variable a call of the first auth's settings method is made on among
-// New's arguments ("" where it makes none). It answers false where there is no such pair.
+// reads, and the variable a call of the auth's settings method is made on among New's
+// arguments ("" where it makes none). It answers false where there is no such pair.
 func (c *authCopy) construction(rel string, src []byte) (text, receiver string, ok bool) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
@@ -217,12 +218,12 @@ func checksErr(stmt ast.Stmt) bool {
 	return xOK && yOK && x.Name == "err" && y.Name == nilValue
 }
 
-// method answers the copy of the first auth's settings method, its doc comment kept word
-// for word, as the new auth's reads: its name, the package's name in every selector, the
-// maker of a tenant's parameter and element cut where no tenant is made through the new
-// auth, the first auth's directory registrations and their login page cut from the Settings
-// literal, and the mailed links' page and address. The text comes back as it is where it
-// does not parse.
+// method answers the auth's (from) settings method as the new auth's reads, its doc
+// comment kept word for word but for the maker's paragraph (comment): its name, the
+// package's name in every selector, the maker of a tenant's parameter and element cut where
+// no tenant is made through the new auth, the directory registrations and their login page
+// cut from the Settings literal, and the mailed links' page and address. The text comes
+// back as it is where it does not parse.
 func (c *authCopy) method(text string) string {
 	s := parseSnippet(methodHeader, text, "")
 	if s == nil || len(s.file.Decls) != 1 {
@@ -248,11 +249,10 @@ func (c *authCopy) method(text string) string {
 // with every comment line after it, as the skeletons write it.
 var makerCommentRE = regexp.MustCompile(`(?m)^//\n// tenants is what makes a tenant[^\n]*\n(?://[^\n]*\n)*`)
 
-// comment is the copied settings method's doc comment, renamed for the new auth: the first
-// auth's name is the new auth's, and, where no tenant is made through the new auth, its
-// paragraph on the maker of a tenant is cut with the comment lines after it.
+// comment is the settings method's doc comment for the new auth: as written, and, where no
+// tenant is made through the new auth, without its paragraph on the maker of a tenant and
+// the comment lines after it.
 func (c *authCopy) comment(doc string) string {
-	doc = names.Rename(doc, c.from, c.to)
 	if c.makes {
 		return doc
 	}
@@ -260,12 +260,12 @@ func (c *authCopy) comment(doc string) string {
 	return strings.TrimSuffix(makerCommentRE.ReplaceAllString(doc+"\n", ""), "\n")
 }
 
-// edit makes the edits a copy of the first auth's wiring takes, everywhere in the snippet:
+// edit makes the edits the auth's wiring takes for the new auth, everywhere in the snippet:
 // the variable named the new auth's (where one is given), the package's name in every
 // selector, the error's "<from>.New()", the settings method's call, the maker of a tenant
 // cut where no tenant is made through the new auth, and, in a Settings literal, the login
 // page and the site's address. It answers the variable the settings method is called on, ""
-// where it is not called. In a settings method's copy (method), the first auth's directory
+// where it is not called. In a settings method (method), the auth's directory
 // registrations and their login page are cut from the Settings literal too.
 func (c *authCopy) edit(s *snippet, variable string, method bool) (receiver string) {
 	selected := map[*ast.Ident]bool{}
@@ -298,7 +298,7 @@ func (c *authCopy) edit(s *snippet, variable string, method bool) (receiver stri
 	return receiver
 }
 
-// call renames a call of the first auth's settings method and answers the variable it is
+// call renames a call of the auth's (from) settings method and answers the variable it is
 // called on, and cuts the maker of a tenant from the call's arguments where no tenant is
 // made through the new auth.
 func (c *authCopy) call(s *snippet, call *ast.CallExpr, receiver string) string {
@@ -319,8 +319,8 @@ func (c *authCopy) call(s *snippet, call *ast.CallExpr, receiver string) string 
 	return receiver
 }
 
-// settingsLiteral makes the edits of the first auth's Settings literal: the maker of a
-// tenant cut where no tenant is made through the new auth, and in a settings method's copy
+// settingsLiteral makes the edits of the auth's Settings literal: the maker of a
+// tenant cut where no tenant is made through the new auth, and in a settings method
 // the directory registrations and their login page, all in one cut so neighbors join
 // right; the login page its people sign in on as LoginURL and as the path the mailed links
 // open, and the field of its site's address as the address those links are joined to.
@@ -354,7 +354,7 @@ func (c *authCopy) settingsLiteral(s *snippet, lit *ast.CompositeLit, method boo
 	}
 }
 
-// isRegistration reports whether a Settings element's value is one of the first auth's
+// isRegistration reports whether a Settings element's value is one of the auth's
 // directory registrations: a literal, or its address, of a type <pkg>.<X>Settings.
 func (c *authCopy) isRegistration(value ast.Expr) bool {
 	if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
@@ -391,4 +391,114 @@ func keyName(kv *ast.KeyValueExpr) string {
 	}
 
 	return ""
+}
+
+// undeclaredNames lists, in the order the statements first read them, the names the
+// construction statements read that the reference's NewDataConfiguration (refRel, refData)
+// declares before its construction of the auth, the statement constructs says is one (a
+// parameter, or the left side of a := or a var among the function's own statements), and
+// the application's (rel, data) does not declare before it builds the DataConfiguration.
+// Nil where the statements do not parse.
+func undeclaredNames(refRel string, refData []byte, rel string, data []byte, statements string, constructs func(ast.Stmt) bool) []string {
+	s := parseSnippet("package p\n\nfunc _() {\n", statements, "\n}\n")
+	if s == nil {
+		return nil
+	}
+	declared := declaredBefore(refRel, refData, constructs)
+	held := declaredBefore(rel, data, func(stmt ast.Stmt) bool {
+		found := false
+		ast.Inspect(stmt, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.CompositeLit); ok && receiverTypeName(lit.Type) == "DataConfiguration" {
+				found = true
+			}
+
+			return !found
+		})
+
+		return found
+	})
+	var missing []string
+	selected := map[*ast.Ident]bool{}
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			selected[n.Sel] = true
+		case *ast.KeyValueExpr:
+			if key, ok := n.Key.(*ast.Ident); ok {
+				selected[key] = true
+			}
+		case *ast.Ident:
+			if !selected[n] && declared[n.Name] && !held[n.Name] && !slices.Contains(missing, n.Name) {
+				missing = append(missing, n.Name)
+			}
+		}
+
+		return true
+	})
+
+	return missing
+}
+
+// declaredBefore answers the names NewDataConfiguration declares before the first of its
+// own statements that stops says stops: its parameters, and the left sides of the := and
+// the var declarations among its statements before that one. Nil where the file does not
+// parse or declares no such function.
+func declaredBefore(rel string, src []byte, stops func(ast.Stmt) bool) map[string]bool {
+	fd := topLevelFunc(rel, src, dataConstructor)
+	if fd == nil || fd.Body == nil {
+		return nil
+	}
+	names := map[string]bool{}
+	for _, field := range fd.Type.Params.List {
+		for _, name := range field.Names {
+			names[name.Name] = true
+		}
+	}
+	for _, stmt := range fd.Body.List {
+		if stops(stmt) {
+			break
+		}
+		switch stmt := stmt.(type) {
+		case *ast.AssignStmt:
+			if stmt.Tok == token.DEFINE {
+				for _, lhs := range stmt.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok {
+						names[id.Name] = true
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			if gd, ok := stmt.Decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+				for _, spec := range gd.Specs {
+					if vs, ok := spec.(*ast.ValueSpec); ok {
+						for _, name := range vs.Names {
+							names[name.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return names
+}
+
+// withReceiverType is a method's text with its receiver's type the named one, a pointer
+// staying a pointer; the text as it is where it does not parse.
+func withReceiverType(text, typeName string) string {
+	s := parseSnippet(methodHeader, text, "")
+	if s == nil || len(s.file.Decls) != 1 {
+		return text
+	}
+	fd, ok := s.file.Decls[0].(*ast.FuncDecl)
+	if !ok || fd.Recv == nil || len(fd.Recv.List) != 1 {
+		return text
+	}
+	recv := fd.Recv.List[0].Type
+	if star, ok := recv.(*ast.StarExpr); ok {
+		recv = star.X
+	}
+	s.replace(recv, typeName)
+
+	return s.result()
 }

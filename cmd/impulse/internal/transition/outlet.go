@@ -23,6 +23,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/htmledit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
 )
 
 // Outlet adds a router outlet to a flat application: a second URL space on the same
@@ -94,7 +95,7 @@ func (o Outlet) Validate(a *app.App) error {
 		}
 	}
 	if o.Sessions && defaultTarget(g) == nil {
-		return errors.Newf("%s: a session outlet's browser project is copied from the default outlet's, but no GenerateTypescript target without ForOutlet names one", g.File)
+		return errors.Newf("%s: a session outlet's client is declared beside the default outlet's, but no GenerateTypescript target without ForOutlet names one", g.File)
 	}
 	if o.Sessions || o.Auth != "" || site.GeneratedRouter {
 		if _, _, err := o.binding(a, site); err != nil {
@@ -212,9 +213,10 @@ func authNames(a *app.App) string {
 }
 
 // Apply makes the deterministic half of the transition: the generator program gains the
-// outlet and, for a session outlet, a generated client; the browser project is copied
-// from the console's with its prefix, base path, and ports rewritten and registered in
-// the workspace and the Procfile; a console that was alone at the root moves under its
+// outlet and, for a session outlet, a generated client; the browser project is written
+// from the skeleton's, rendered for the application's names and the outlet's auth, with
+// its prefix, base path and port its own, and registered in the workspace and the
+// Procfile as the skeleton registers its browser project; a console that was alone at the root moves under its
 // own path, since no browser application is mounted at / beside another, and the
 // application's own sources follow it; go generate emits the outlet's routes, handlers,
 // and client; and, under the generated router, the App answers what the regenerated
@@ -241,16 +243,25 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 	}
 	ch := &Change{Command: o.Command()}
 
+	// The browser project is written from the tool's own rendering, made before anything
+	// is written, so a rendering that fails refuses the command with nothing changed.
+	var source *referenceProject
+	if o.Sessions {
+		ref, err := newReference(a, site, tenantSite(a), o.projectAuth(a), o.Name)
+		if err != nil {
+			return nil, err
+		}
+		defer ref.close()
+		if source, err = ref.browserProject(); err != nil {
+			return nil, err
+		}
+	}
 	if err := o.editProgram(a, site, auth, ch); err != nil {
 		return nil, err
 	}
 	var moved *consoleLines
 	if o.Sessions {
-		consoleAuth := ""
-		if site.Default.Auth != nil {
-			consoleAuth = authName(a, site.Default.Auth.ImportPath)
-		}
-		if err := o.cloneProject(a, g, consoleMount(site), consoleAuth, ch); err != nil {
+		if err := o.renderProject(a, g, source, auth, ch); err != nil {
 			return nil, err
 		}
 		var err error
@@ -383,16 +394,43 @@ func defaultTarget(g *app.Generator) *app.TSTarget {
 // generated client, which go generate writes for the new target.
 var skippedNames = map[string]bool{"node_modules": true, "dist": true, ".angular": true, ".yalc": true}
 
-// cloneProject copies the default outlet's browser project to the outlet's, rewrites the
-// API prefix, base path (from the console's mount path, mount), and output paths in the
-// copy (and the XSRF cookie it names, when the outlet binds to an auth other than the
-// console's, consoleAuth), and registers the project in angular.json, the package
-// scripts, and the Procfile. Each registration it cannot make is recorded as skipped.
-func (o Outlet) cloneProject(a *app.App, g *app.Generator, mount, consoleAuth string, ch *Change) error {
+// projectAuth is the auth the outlet's browser project is written for: the one the
+// outlet binds to, else the application's first auth by name, else none, which keeps the
+// skeleton's placeholder auth.
+func (o Outlet) projectAuth(a *app.App) string {
+	if o.Auth != "" {
+		return o.Auth
+	}
+
+	return firstAuthPackage(a)
+}
+
+// firstAuthPackage is the name of the application's first auth package by name, empty
+// where it has none.
+func firstAuthPackage(a *app.App) string {
+	names := make([]string, 0, len(a.AuthPackages))
+	for i := range a.AuthPackages {
+		names = append(names, a.AuthPackages[i].Name)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+
+	return slices.Min(names)
+}
+
+// renderProject writes the outlet's browser project from the skeleton's (source, the
+// reference rendering's browser project) into the workspace that holds the default
+// outlet's client, with its API prefix, base path and names its own, and registers it in
+// angular.json, the package scripts, and the Procfile as the skeleton registers its
+// browser project. Nothing is read from the console's files. The project is fitted to the
+// program and the auth (fitProject). Each registration it cannot make is recorded as
+// skipped.
+func (o Outlet) renderProject(a *app.App, g *app.Generator, source *referenceProject, auth *app.OutletAuth, ch *Change) error {
 	target := defaultTarget(g)
 	w, ok := a.WebAppFor(target.Dir)
 	if !ok {
-		ch.skipf("no browser workspace (angular.json) holds %s, so no browser project was copied for %s; create one", target.Dir, o.Name)
+		ch.skipf("no browser workspace (angular.json) holds %s, so no browser project was written for %s; create one", target.Dir, o.Name)
 
 		return nil
 	}
@@ -403,25 +441,22 @@ func (o Outlet) cloneProject(a *app.App, g *app.Generator, mount, consoleAuth st
 	rel := strings.TrimPrefix(strings.TrimPrefix(target.Dir, w.Dir), "/")
 	project, ok := app.ProjectFor(projects, rel)
 	if !ok || project.Root == "" {
-		ch.skipf("%s/angular.json has no project rooted at a directory holding %s, so no browser project was copied for %s; create one", w.Dir, rel, o.Name)
+		ch.skipf("%s/angular.json has no project rooted at a directory holding %s, so no browser project was written for %s; create one", w.Dir, rel, o.Name)
 
 		return nil
 	}
-	oldRoot, newRoot := project.Root, o.Name
+	newRoot := o.Name
 	if _, err := os.Stat(a.Abs(path.Join(w.Dir, newRoot))); err == nil {
-		return errors.Newf("%s/%s already exists; the %s browser project would be copied there", w.Dir, newRoot, o.Name)
+		return errors.Newf("%s/%s already exists; the %s browser project would be written there", w.Dir, newRoot, o.Name)
 	}
-	oldPrefix := ""
-	if routes, ok := g.Option("GenerateRoutes"); ok && len(routes.Args) >= 2 {
-		oldPrefix = routes.Args[1].Str
+	authName := o.projectAuth(a)
+	rewrites := append(moveRewrites(source.prefix, source.mount, o.Prefix, "/"+o.Name), projectRewrites(source.workspace, source.root, newRoot)...)
+	if cookie := declaredXSRFCookie(a, authName); cookie != "" && cookie != authName+"-xsrf" {
+		// The skeleton names the cookie its auth issues by the auth's name; this auth's
+		// construction names another.
+		rewrites = append(rewrites, rewrite{"cookieName: '" + authName + "-xsrf'", "cookieName: '" + cookie + "'"})
 	}
-	rewrites := append(moveRewrites(oldPrefix, mount, o.Prefix, "/"+o.Name), rewrite{"out-tsc/" + oldRoot, "out-tsc/" + o.Name})
-	rebound := o.Auth != "" && consoleAuth != "" && o.Auth != consoleAuth
-	if rebound {
-		// The copy echoes the console auth's XSRF cookie; the outlet's auth issues its own.
-		rewrites = append(rewrites, rewrite{"cookieName: '" + consoleAuth + "-xsrf'", "cookieName: '" + o.Auth + "-xsrf'"})
-	}
-	if err := copyProject(a.Abs(path.Join(w.Dir, oldRoot)), a.Abs(path.Join(w.Dir, newRoot)), rewrites); err != nil {
+	if err := copyProject(source.dir, a.Abs(path.Join(w.Dir, newRoot)), rewrites); err != nil {
 		return err
 	}
 	// The generator opens the client directory before it writes, and the copy left it
@@ -429,14 +464,14 @@ func (o Outlet) cloneProject(a *app.App, g *app.Generator, mount, consoleAuth st
 	if err := os.MkdirAll(a.Abs(o.clientDir(a, target.Dir)), 0o755); err != nil {
 		return errors.Wrap(err, "os.MkdirAll()")
 	}
-	still := "its titles still say " + oldRoot
-	if exists(a, path.Join(w.Dir, newRoot, brand.DeclarationFile)) {
-		still = fmt.Sprintf("its titles and its brand declaration (%s) still say %s", brand.DeclarationFile, oldRoot)
+	forAuth := ""
+	if authName != "" {
+		forAuth = "for the " + authName + " auth "
 	}
-	ch.didf("copied the %s browser project to %s/%s, rewriting its API prefix (/%s to /%s), base path (/%s/), and output paths; %s", oldRoot, w.Dir, newRoot, oldPrefix, o.Prefix, o.Name, still)
-	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%s/%s is a copy of the %s browser project: %s", w.Dir, newRoot, oldRoot, still))
-	if rebound {
-		ch.didf("%s/%s: its HttpClient names the %s auth's XSRF cookie (%s-xsrf) in place of the %s auth's", w.Dir, newRoot, o.Auth, o.Auth, consoleAuth)
+	ch.didf("%s/%s: the %s browser project, rendered from the skeleton %sunder the name %s, with its API at /%s and its pages under /%s/", w.Dir, newRoot, o.Name, forAuth, source.title, o.Prefix, o.Name)
+
+	if err := fitProject(a, g, path.Join(w.Dir, newRoot, source.sources), authName, auth, ch); err != nil {
+		return err
 	}
 
 	port := 0
@@ -446,13 +481,69 @@ func (o Outlet) cloneProject(a *app.App, g *app.Generator, mount, consoleAuth st
 	if port > 0 {
 		port++
 	}
-	if err := o.registerProject(a, w.Dir, project.Name, port, ch); err != nil {
+	if err := o.registerProject(a, w.Dir, project.Name, source, port, ch); err != nil {
 		return err
 	}
-	o.registerScripts(a, w.Dir, project.Name, ch)
-	o.registerProcess(a, project.Name, ch)
+	o.registerScripts(a, w.Dir, project.Name, source, ch)
+	o.registerProcess(a, project.Name, source, ch)
 
 	return nil
+}
+
+// fitProject fits a browser project written from the skeleton for the auth (sources, its
+// source root) to the program and the auth it serves: where the program generates no
+// management of the auth, the project's pages of that management and their tests are
+// taken out, as impulse add auth leaves an outlet's project for such a program; where the
+// auth's directory gives every role, its test of the dialogs and its menu test are
+// written as a Directory roles start writes the console's.
+func fitProject(a *app.App, g *app.Generator, sources, authName string, auth *app.OutletAuth, ch *Change) error {
+	bound := authName
+	if bound == "" {
+		bound = skeleton.PlaceholderAuth
+	}
+	if g.IdentityDir() == "" {
+		if err := (Auth{Name: bound}).rebindPagesAndTests(a, sources, bound, false, ch); err != nil {
+			return err
+		}
+	}
+	if auth == nil || !slices.ContainsFunc(auth.Methods, func(m app.AuthMethodArg) bool { return m.SyncsRoles }) {
+		return nil
+	}
+	start := &DirectoryStart{Auth: bound}
+	if err := start.editMenuSpec(a, ch, path.Join(sources, appMenusSpecFile)); err != nil {
+		return err
+	}
+
+	return start.writeDialogsSpec(a, ch, path.Join(sources, appDialogsSpecFile))
+}
+
+// projectRewrites are the substitutions that name a browser project written from another
+// where the skeleton spells its project's name: the output directories of its build and
+// its tests, and its brand declaration's path.
+func projectRewrites(workspace, from, to string) []rewrite {
+	return []rewrite{
+		{"out-tsc/spec/" + from, "out-tsc/spec/" + to},
+		{"out-tsc/" + from, "out-tsc/" + to},
+		{path.Join(workspace, from, brand.DeclarationFile), path.Join(workspace, to, brand.DeclarationFile)},
+	}
+}
+
+// declaredXSRFCookie is the XSRF cookie the named auth's own construction names
+// (session.WithXSRFCookieName), empty where it names none or the auth is not read.
+func declaredXSRFCookie(a *app.App, name string) string {
+	for i := range a.AuthPackages {
+		pkg := &a.AuthPackages[i]
+		if pkg.Name != name {
+			continue
+		}
+		for j := range a.Auths {
+			if path.Dir(a.Auths[j].File) == pkg.Dir {
+				return a.Auths[j].XSRFCookieName
+			}
+		}
+	}
+
+	return ""
 }
 
 // moveRewrites are the textual substitutions that move a browser project from one API
@@ -627,31 +718,34 @@ func copyProject(src, dst string, rewrites []rewrite) error {
 	return nil
 }
 
-// registerProject adds the outlet's project to angular.json as a copy of the default
-// project's entry, serving under the outlet's base path on the next free port.
-func (o Outlet) registerProject(a *app.App, webDir, from string, port int, ch *Change) error {
+// registerProject adds the outlet's project to angular.json as the skeleton declares its
+// browser project (source's entry), serving under the outlet's base path on the next free
+// port, after the default outlet's project (after).
+func (o Outlet) registerProject(a *app.App, webDir, after string, source *referenceProject, port int, ch *Change) error {
 	rel := path.Join(webDir, "angular.json")
 	data, mode, err := readFile(a, rel)
 	if err != nil {
 		return err
 	}
-	out, err := cloneAngularProject(data, from, o.Name, port)
+	out, err := cloneAngularProject(data, source.entry, source.name, after, o.Name, port)
 	if err != nil {
-		ch.skipf("%s: the %s project could not be copied to %s (%v); add the project by hand, serving under /%s with proxyConfig %s/proxy.conf.js", rel, from, o.Name, err, o.Name, o.Name)
+		ch.skipf("%s: the %s project could not be added (%v); add the project by hand, serving under /%s with proxyConfig %s/proxy.conf.js", rel, o.Name, err, o.Name, o.Name)
 
 		return nil
 	}
 	if err := os.WriteFile(a.Abs(rel), out, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: added the %s project as a copy of %s, serving under /%s on port %d", rel, o.Name, from, o.Name, port)
+	ch.didf("%s: added the %s project as the skeleton declares its browser project, serving under /%s on port %d", rel, o.Name, o.Name, port)
 
 	return nil
 }
 
-// registerScripts adds a start script for the outlet and extends the build and lint
-// scripts, following the default project's lines.
-func (o Outlet) registerScripts(a *app.App, webDir, from string, ch *Change) {
+// registerScripts adds a start script for the outlet, the skeleton's for its browser
+// project, after the default outlet project's (after) where the file has one, and
+// extends the build, lint and test scripts the file has with the outlet's segment, which
+// carries the flags of the skeleton's segment for its project.
+func (o Outlet) registerScripts(a *app.App, webDir, after string, source *referenceProject, ch *Change) {
 	rel := path.Join(webDir, "package.json")
 	data, mode, err := readFile(a, rel)
 	if err != nil {
@@ -666,29 +760,25 @@ func (o Outlet) registerScripts(a *app.App, webDir, from string, ch *Change) {
 		return
 	}
 	scripts := doc.At("scripts")
-	var start *jsonedit.Member
-	if scripts != nil {
-		start = scripts.Member("start:" + from)
-	}
-	serve := "ng serve " + from
-	if start == nil || start.Value.Kind != jsonedit.String || !strings.HasPrefix(start.Value.Str, serve) {
-		ch.skipf("%s: no \"start:%s\" script to copy; add start:%s, build, and lint scripts for the %s project", rel, from, o.Name, o.Name)
+	if scripts == nil || scripts.Kind != jsonedit.Object || len(scripts.Members) == 0 {
+		ch.skipf("%s: it holds no scripts; add start:%s, build, and lint scripts for the %s project", rel, o.Name, o.Name)
 
 		return
 	}
-	edits := []jsonedit.Edit{jsonedit.InsertMemberAfter(scripts, start, "start:"+o.Name, quoteJSON("ng serve "+o.Name+strings.TrimPrefix(start.Value.Str, serve)))}
+	anchor := scripts.Member("start:" + after)
+	if anchor == nil {
+		anchor = &scripts.Members[len(scripts.Members)-1]
+	}
+	serve := "ng serve " + source.name
+	start := "ng serve " + o.Name + strings.TrimPrefix(source.start, serve)
+	edits := []jsonedit.Edit{jsonedit.InsertMemberAfter(scripts, anchor, "start:"+o.Name, quoteJSON(start))}
 	var extended []string
 	for _, script := range workspaceScripts {
 		m := scripts.Member(script)
-		if m == nil || m.Value.Kind != jsonedit.String {
+		flags, declared := source.flags[script]
+		if m == nil || m.Value.Kind != jsonedit.String || !declared {
 			continue
 		}
-		segments := strings.Split(m.Value.Str, " && ")
-		i := slices.IndexFunc(segments, func(segment string) bool { return runsProject(segment, script, from) })
-		if i < 0 {
-			continue
-		}
-		flags := segmentFlags(segments[i])
 		edits = append(edits, jsonedit.SetString(m.Value, m.Value.Str+" && ng "+script+" "+o.Name+flags))
 		extended = append(extended, script)
 	}
@@ -758,38 +848,40 @@ func joinAnd(words []string) string {
 	}
 }
 
-// registerProcess adds a Procfile process for the outlet's dev server, copied from the
-// default project's.
-func (o Outlet) registerProcess(a *app.App, from string, ch *Change) {
+// registerProcess adds a Procfile process for the outlet's dev server, the skeleton's
+// process for its browser project running the outlet's start script, after the process
+// named for the default outlet's project (after) where the file has one, else at its end.
+func (o Outlet) registerProcess(a *app.App, after string, source *referenceProject, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
 	if err != nil {
 		ch.skipf("Procfile: not read (%v); add a process running the %s dev server", err, o.Name)
 
 		return
 	}
+	command := commandWithWord(source.process, "start:"+source.name, "start:"+o.Name)
 	procfile := lines.ReadProcfile(string(data))
-	script := "start:" + from
-	added := false
+	text := ""
 	for _, entry := range procfile.Entries() {
-		if entry.Name != from || !slices.Contains(lines.CommandWords(entry.Command), script) {
-			continue
+		if entry.Name == after {
+			procfile.InsertAfter(entry.Index, o.Name, command)
+			text = procfile.String()
+
+			break
 		}
-		procfile.InsertAfter(entry.Index, o.Name, commandWithWord(entry.Command, script, "start:"+o.Name))
-		added = true
-
-		break
 	}
-	if !added {
-		ch.skipf("Procfile: no %s process running start:%s to copy; add a process running the %s dev server", from, from, o.Name)
-
-		return
+	if text == "" {
+		text = string(data)
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		text += o.Name + ":" + command + "\n"
 	}
-	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
+	if err := os.WriteFile(a.Abs("Procfile"), []byte(text), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
 
 		return
 	}
-	ch.didf("Procfile: added the %s process, a copy of %s running start:%s", o.Name, from, o.Name)
+	ch.didf("Procfile: added the %s process, running start:%s as the skeleton's browser process does", o.Name, o.Name)
 }
 
 // commandWithWord is a process's command with each of its words that is word written as
@@ -1225,7 +1317,7 @@ func (o Outlet) Meaning() string {
 		if o.Auth != "" {
 			auth = "the " + o.Auth + " auth"
 		}
-		fmt.Fprintf(&b, "This is a session outlet: a browser surface bound to %s (the program declares it with that auth's `Auth` and `WebApp(\"/%s\")`), so its people sign in under `/%s/user/login` and the generated router serves its browser application from `/%s/`. Under the generated router the command gives the App what the generated `Handlers` now requires, in a new file of the App's package (`%s_outlet.go`): `%s()` returning the auth's session handlers (an auth's embedded session manager satisfies its handler interface, so the method returns it), and the `%sDeepLink` and `%sAssets` pair serving the outlet's built bundle through the resource package's served browser app, like the console's. The bundle's directory comes from configuration: the `Configurer` gains `%sDist()`, the site configuration reads it from `APP_%s_DIST` with the outlet's directory under the web workspace's `dist` as the default (`web/dist/%s`), the environment template names the variable, and the test configurers answer it with no directory, as they answer the console's. Where the application's own files do not read as the skeletons write them (no `Configurer` interface, an App that holds no handlers of the auth), the command writes nothing there, and the changes list what is missing under what it could not make; the compiler holds the App to it. A route of the outlet's own goes in the `%s` field of the application's `Hooks`, inside the outlet's guards. Decide which resources the %s outlet serves and annotate them; then run `go generate ./...`. Extend the integration tests: sign in under `/%s/user/login` and read `user-domains` and the permission digest there, and show a resource that is not a member answers not found under the prefix. If the outlet's audience is another population, add an auth for it (`impulse add auth`), point the outlet's `Auth` at it, and add its development login to the bootstrap identities. Where the copied browser application carries a brand declaration (`brand.json` in its directory), it is the console's: give it its own name, logo and colors and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the brand to the maintenance page in the main (`maintenance.Brands`, under `/%s`).\n\n", auth, o.Name, o.Prefix, o.Name, o.Name, pascal, pascal, pascal, pascal, upper, o.Name, pascal, o.Name, o.Prefix, o.Name)
+		fmt.Fprintf(&b, "This is a session outlet: a browser surface bound to %s (the program declares it with that auth's `Auth` and `WebApp(\"/%s\")`), so its people sign in under `/%s/user/login` and the generated router serves its browser application from `/%s/`. Under the generated router the command gives the App what the generated `Handlers` now requires, in a new file of the App's package (`%s_outlet.go`): `%s()` returning the auth's session handlers (an auth's embedded session manager satisfies its handler interface, so the method returns it), and the `%sDeepLink` and `%sAssets` pair serving the outlet's built bundle through the resource package's served browser app, like the console's. The bundle's directory comes from configuration: the `Configurer` gains `%sDist()`, the site configuration reads it from `APP_%s_DIST` with the outlet's directory under the web workspace's `dist` as the default (`web/dist/%s`), the environment template names the variable, and the test configurers answer it with no directory, as they answer the console's. Where the application's own files do not read as the skeletons write them (no `Configurer` interface, an App that holds no handlers of the auth), the command writes nothing there, and the changes list what is missing under what it could not make; the compiler holds the App to it. A route of the outlet's own goes in the `%s` field of the application's `Hooks`, inside the outlet's guards. Decide which resources the %s outlet serves and annotate them; then run `go generate ./...`. Extend the integration tests: sign in under `/%s/user/login` and read `user-domains` and the permission digest there, and show a resource that is not a member answers not found under the prefix. If the outlet's audience is another population, add an auth for it (`impulse add auth`), point the outlet's `Auth` at it, and add its development login to the bootstrap identities. The new browser application is named for the application and the outlet (the application's name, then %s), in its titles and in the skeleton's brand declaration it carries (`brand.json` in its directory): give it its own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the brand to the maintenance page in the main (`maintenance.Brands`, under `/%s`).\n\n", auth, o.Name, o.Prefix, o.Name, o.Name, pascal, pascal, pascal, pascal, upper, o.Name, pascal, o.Name, o.Prefix, titleWords(o.Name), o.Name)
 		fmt.Fprintf(&b, "The outlet serves the live routes (`/%s/live/renew`, `/%s/live/unsubscribe`, `/%s/live/token`) through the App's one `LiveService`, the live service the data level opens over the application's Firestore database, so it needs no live wiring of its own; its browser application's list and record pages opt in through the client packages' live option as the console's do.\n\n", o.Prefix, o.Prefix, o.Prefix)
 		moved, renamed := "(the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element)", "The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list. "
 		if !o.Fresh {

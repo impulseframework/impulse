@@ -32,6 +32,7 @@ import (
 	"github.com/impulseframework/impulse/generation/parser"
 	"github.com/impulseframework/impulse/generation/parser/genlang"
 	"github.com/impulseframework/impulse/internal/apptree"
+	"github.com/impulseframework/impulse/internal/words"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
 	"golang.org/x/tools/go/packages"
@@ -1042,37 +1043,12 @@ func (c *client) enumerationOf(tableName string) (string, bool) {
 }
 
 // pluralize returns the plural form of value: an explicit override if one is
-// configured (see WithPluralOverrides), otherwise standard English suffix rules —
-// consonant+y becomes "ies", vowel+z doubles the z ("Quizzes"), a sibilant ending
-// (s, x, z, ch, sh) takes "es", and everything else takes "s". Names these rules
-// get wrong belong in the project's WithPluralOverrides. It is read-only and safe
-// to call from concurrent generation phases.
+// configured (see WithPluralOverrides), otherwise standard English suffix rules
+// (words.Plural). Names these rules get wrong belong in the project's
+// WithPluralOverrides. It is read-only and safe to call from concurrent generation
+// phases.
 func (c *client) pluralize(value string) string {
-	if plural, ok := c.pluralOverrides[value]; ok {
-		return plural
-	}
-
-	toLower := strings.ToLower(value)
-	switch {
-	case strings.HasSuffix(toLower, "y") && len(toLower) > 1 && !isVowel(toLower[len(toLower)-2]):
-		return value[:len(value)-1] + "ies"
-	case strings.HasSuffix(toLower, "z") && len(toLower) > 1 && isVowel(toLower[len(toLower)-2]):
-		return value + "zes"
-	case strings.HasSuffix(toLower, "s"), strings.HasSuffix(toLower, "x"), strings.HasSuffix(toLower, "z"),
-		strings.HasSuffix(toLower, "ch"), strings.HasSuffix(toLower, "sh"):
-		return value + "es"
-	default:
-		return value + "s"
-	}
-}
-
-func isVowel(b byte) bool {
-	switch b {
-	case 'a', 'e', 'i', 'o', 'u':
-		return true
-	default:
-		return false
-	}
+	return words.Plural(value, c.pluralOverrides)
 }
 
 // removeGeneratedFiles removes the previous run's stale output from directory: the

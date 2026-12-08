@@ -256,17 +256,15 @@ var directoryRolesAbsentPages = []absentPage{
 }
 
 // editMenuSpec takes the pages a Directory roles start's routes do not carry out of the
-// menu file's test, where the test names each on a line of its own as the base's does.
+// menu file's test at rel (the console's, or the one of a browser project impulse add
+// outlet wrote for an auth whose directory gives every role), where the test names each on a line of its own as the base's does.
 // The test pins the pages the routes carry and no menu places, and it runs in the
 // application's browser tests, so the base's list would fail there as the application
 // was made. A test that names such a page some other way is left as it is, and taking the
 // page out is handed to the agent. A test that names none of them, and
 // an application with no such test, are left without a word.
-func (d *DirectoryStart) editMenuSpec(a *app.App, ch *Change) error {
-	if !d.syncsRoles() {
-		return nil
-	}
-	data, mode, err := readFile(a, menuSpec)
+func (d *DirectoryStart) editMenuSpec(a *app.App, ch *Change, rel string) error {
+	data, mode, err := readFile(a, rel)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -283,7 +281,7 @@ func (d *DirectoryStart) editMenuSpec(a *app.App, ch *Change) error {
 		line := regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(quoted) + `,\n`)
 		edited := line.ReplaceAllString(text, "")
 		if strings.Contains(edited, quoted) {
-			ch.handf(menuSpec, "", "names the %s page, which the application's routes do not carry (%s): take the page out of the ones the test expects", page.label, page.why)
+			ch.handf(rel, "", "names the %s page, which the application's routes do not carry (%s): take the page out of the ones the test expects", page.label, page.why)
 
 			continue
 		}
@@ -293,36 +291,34 @@ func (d *DirectoryStart) editMenuSpec(a *app.App, ch *Change) error {
 	if len(gone) == 0 {
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(menuSpec), []byte(text), mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), []byte(text), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: the pages the menu file's test expects of the routes lose the ones the %s auth has no route for: %s", menuSpec, d.Auth, strings.Join(gone, "; "))
+	ch.didf("%s: the pages the menu file's test expects of the routes lose the ones the %s auth has no route for: %s", rel, d.Auth, strings.Join(gone, "; "))
 
 	return nil
 }
 
-// writeDialogsSpec writes the test of the dialogs again without its test of the dialog
-// that invites a person, where the directory gives every role and the application's test
-// is the base's still. The generator writes no invite method for such an auth, and the
+// writeDialogsSpec writes the test of the dialogs at rel (the console's, or the one of a
+// browser project impulse add outlet wrote) again without its test of the dialog that
+// invites a person, where the directory gives every role and the application's test is
+// the base's console's still. The generator writes no invite method for such an auth, and the
 // base's test names the auth's, so it would not compile in the application's browser
 // tests as the application was made. It is written as the outlets reference's, which
 // holds every generated method's dialog and invites nobody. A test somebody changed that
 // still names the invite method is left as it is, and the change lists it among what is
 // left; any other, and an application with no such test, are left without a word.
-func (d *DirectoryStart) writeDialogsSpec(a *app.App, ch *Change) error {
-	if !d.syncsRoles() {
-		return nil
-	}
-	data, mode, err := readFile(a, dialogsSpec)
+func (d *DirectoryStart) writeDialogsSpec(a *app.App, ch *Change, rel string) error {
+	data, mode, err := readFile(a, rel)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if !asTheBaseRenders(a, dialogsSpec, d.Auth) {
+	if !asTheBaseRendersAt(a, rel, dialogsSpec, d.Auth) {
 		if strings.Contains(string(data), "Invite"+names.Pascal(d.Auth)+"User") {
-			ch.Left = append(ch.Left, fmt.Sprintf("%s names the %s auth's invite method (Invite%sUser), which the generator does not write where the directory gives every role: take the test of the dialog that invites a person out of it", dialogsSpec, d.Auth, names.Pascal(d.Auth)))
+			ch.Left = append(ch.Left, fmt.Sprintf("%s names the %s auth's invite method (Invite%sUser), which the generator does not write where the directory gives every role: take the test of the dialog that invites a person out of it", rel, d.Auth, names.Pascal(d.Auth)))
 		}
 
 		return nil
@@ -331,10 +327,10 @@ func (d *DirectoryStart) writeDialogsSpec(a *app.App, ch *Change) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(a.Abs(dialogsSpec), []byte(forAuth(reference, d.Auth)), mode); err != nil {
+	if err := os.WriteFile(a.Abs(rel), []byte(forAuth(reference, d.Auth)), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	ch.didf("%s: written again without its test of the dialog that invites a person: the %s auth's directory gives every role, so the generator writes no method that invites a person, and the base's test names one", dialogsSpec, d.Auth)
+	ch.didf("%s: written again without its test of the dialog that invites a person: the %s auth's directory gives every role, so the generator writes no method that invites a person, and the base's test names one", rel, d.Auth)
 
 	return nil
 }
@@ -444,11 +440,18 @@ func baseRendering(rel, module, auth string) ([]byte, error) {
 // asTheBaseRenders reports whether a test of the application is the base's still, byte
 // for byte: one the command may write again or take out without losing anybody's work.
 func asTheBaseRenders(a *app.App, rel, auth string) bool {
+	return asTheBaseRendersAt(a, rel, rel, auth)
+}
+
+// asTheBaseRendersAt reports whether the application's file at rel is the base's file at
+// templateRel still, byte for byte: a browser project written from the console's template
+// at another place is held to the console's file.
+func asTheBaseRendersAt(a *app.App, rel, templateRel, auth string) bool {
 	held, err := os.ReadFile(a.Abs(rel))
 	if err != nil {
 		return false
 	}
-	rendered, err := baseRendering(rel, modulePath(a), auth)
+	rendered, err := baseRendering(templateRel, modulePath(a), auth)
 
 	return err == nil && bytes.Equal(held, rendered)
 }

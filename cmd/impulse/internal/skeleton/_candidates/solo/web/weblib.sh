@@ -12,7 +12,8 @@ set -euo pipefail
 #
 #   weblib.sh local     build the packages, publish them to the local yalc store, attach, bun install
 #   weblib.sh push      rebuild the packages and update every attached consumer; then restart the
-#                       dev server (`overmind restart console`), which does not watch node_modules
+#                       dev server (`overmind restart` and the name of this workspace's process in the
+#                       Procfile), which does not watch node_modules
 #   weblib.sh restore   detach and reinstall the pinned registry versions
 
 GUI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,7 +59,7 @@ case "${1:-}" in
     # The dev server bundles the packages with the application code (angular.json's serve
     # options keep them out of Vite's prebundle), so a restart is all a push still needs: no
     # cache to clear, and a plain reload in the browser shows the new build.
-    echo "weblib.sh: packages pushed; restart the dev server to pick them up: overmind restart console"
+    echo "weblib.sh: packages pushed; restart this workspace's dev server to pick them up: overmind restart and the name of its process in the Procfile"
     ;;
   restore)
     cd "$GUI_DIR"

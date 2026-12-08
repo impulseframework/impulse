@@ -45,7 +45,7 @@ type Change struct {
 	Left     []string
 	LeftNote string
 	// ToRead lists what the change wrote without reading the code, so that the author is
-	// to read it: a copy that still carries the original's names, lines rewritten as text.
+	// to read it: the lines the console's move rewrote as text (impulse add outlet).
 	// They are not obligations: Obligations does not count them, and Text does not list
 	// them, since the sentences of Did say both in full. The command names them on the
 	// terminal, above its last line.

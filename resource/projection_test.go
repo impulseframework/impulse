@@ -113,10 +113,10 @@ func TestQuerySet_stmt_visibleProjection(t *testing.T) {
 				projectedResource + ".note": conditionalOn(projectedResource+".note", "owner = subject"),
 			},
 			wantSpanner: "SELECT Id, Name, Fee, Note FROM projectionResources " +
-				"WHERE `Fee` > @_p1 AND (`projectionResources`.`Station` = @domain) AND (`projectionResources`.`Owner` = @subject) " +
+				"WHERE (`Fee` > @_p1) AND (`projectionResources`.`Station` = @domain) AND (`projectionResources`.`Owner` = @subject) " +
 				"ORDER BY `Fee` ASC, `Id` ASC LIMIT 51",
 			wantPostgres: `SELECT "Id", "Name", "Fee", "Note" FROM projectionResources ` +
-				`WHERE "Fee" > @_p1 AND ("projectionResources"."Station" = @domain) AND ("projectionResources"."Owner" = @subject) ` +
+				`WHERE ("Fee" > @_p1) AND ("projectionResources"."Station" = @domain) AND ("projectionResources"."Owner" = @subject) ` +
 				`ORDER BY "Fee" ASC, "Id" ASC LIMIT 51`,
 			wantParams: map[string]any{"subject": "u1", "domain": "testDomain", "_p1": 5},
 		},
@@ -130,9 +130,9 @@ func TestQuerySet_stmt_visibleProjection(t *testing.T) {
 			// No sort and no declared order, so the whole list: the statement carries
 			// no ORDER BY and no LIMIT.
 			wantSpanner: "SELECT Id, Name FROM projectionResources " +
-				"WHERE CASE WHEN `projectionResources`.`Owner` = @subject THEN `Fee` END > @_p1 AND (`projectionResources`.`Station` = @domain)",
+				"WHERE (CASE WHEN `projectionResources`.`Owner` = @subject THEN `Fee` END > @_p1) AND (`projectionResources`.`Station` = @domain)",
 			wantPostgres: `SELECT "Id", "Name" FROM projectionResources ` +
-				`WHERE CASE WHEN "projectionResources"."Owner" = @subject THEN "Fee" END > @_p1 AND ("projectionResources"."Station" = @domain)`,
+				`WHERE (CASE WHEN "projectionResources"."Owner" = @subject THEN "Fee" END > @_p1) AND ("projectionResources"."Station" = @domain)`,
 			wantParams: map[string]any{"subject": "u1", "domain": "testDomain", "_p1": 5},
 		},
 		{
@@ -140,9 +140,9 @@ func TestQuerySet_stmt_visibleProjection(t *testing.T) {
 			target:    "/?filter=fee:isnull&columns=id&limit=all",
 			decisions: accesstypes.Decisions{projectedResource + ".fee": feeOwner},
 			wantSpanner: "SELECT Id FROM projectionResources " +
-				"WHERE CASE WHEN `projectionResources`.`Owner` = @subject THEN `Fee` END IS NULL AND (`projectionResources`.`Station` = @domain)",
+				"WHERE (CASE WHEN `projectionResources`.`Owner` = @subject THEN `Fee` END IS NULL) AND (`projectionResources`.`Station` = @domain)",
 			wantPostgres: `SELECT "Id" FROM projectionResources ` +
-				`WHERE CASE WHEN "projectionResources"."Owner" = @subject THEN "Fee" END IS NULL AND ("projectionResources"."Station" = @domain)`,
+				`WHERE (CASE WHEN "projectionResources"."Owner" = @subject THEN "Fee" END IS NULL) AND ("projectionResources"."Station" = @domain)`,
 			wantParams: map[string]any{"subject": "u1", "domain": "testDomain"},
 		},
 		{

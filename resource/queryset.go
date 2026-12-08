@@ -1315,13 +1315,10 @@ func (q *QuerySet[Resource]) astWhereClause(dbType DBType, filterAst ExpressionN
 		params[param.Name] = param.Value
 	}
 	if sql != "" {
-		// A filter whose top level is an OR is parenthesized: the tenancy, the
-		// row-condition and the cursor predicates are appended with AND, which
-		// would otherwise bind to its last alternative alone.
-		if op, ok := residual.(*LogicalOpNode); ok && op.Operator == OperatorOr {
-			sql = "(" + sql + ")"
-		}
-		sql = "WHERE " + sql
+		// The whole filter is parenthesized: the tenancy, the read rules' row
+		// predicate and the cursor's position are appended with AND and must
+		// hold for every row the filter admits.
+		sql = "WHERE (" + sql + ")"
 	}
 
 	return &Statement{SQL: sql, Params: params}, from, nil

@@ -19,7 +19,9 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -155,8 +157,9 @@ func (au Auth) methods() []authpkg.Method {
 	return methods
 }
 
-// authSource is the auth the new one is written beside: the one whose access tables are
-// copied and whose construction on the data level is the model.
+// authSource is the auth the new one is written beside: the first auth by name, whose
+// package's directory the new package goes beside and whose settings method on the data
+// level the new auth's follows.
 type authSource struct {
 	// Name and Pascal are the source auth's name and table prefix.
 	Name, Pascal string
@@ -199,6 +202,9 @@ func (au Auth) Validate(a *app.App) error {
 	if err != nil {
 		return err
 	}
+	if err := au.declaresTenant(a, choice); err != nil {
+		return err
+	}
 
 	return au.keepsManagement(a, choice)
 }
@@ -224,6 +230,22 @@ func (au Auth) keepsManagement(a *app.App, choice *OutletChoice) error {
 	p := a.Profile()
 
 	return errors.Newf("%[1]s: the %[2]s outlet is the only outlet of its program that declares the %[3]s auth, and the program generates the management of that auth's people (generation.GenerateIdentity(%[4]q)), which the %[3]s auth's package builds its identity client from: pointed at the %[5]s auth, the outlet would leave the %[3]s auth nothing to build on, and the application would no longer compile. The command moves no auth's management to another program and takes no auth out; the outlets that can take the %[5]s auth are %[6]s (%[7]s)", choice.Outlet.Pos, choice.Key, authName(a, declared.ImportPath), choice.Site.Generator.IdentityDir(), au.Name, listed(takers), outletAdder(&p))
+}
+
+// declaresTenant refuses an outlet of a site whose resources package declares no tenant
+// record in an application where another site declares one. The new auth's sign-in rule
+// and settings are written for the tenant record of its outlet's site (outletTenant), and
+// every site of an application declares the same record, so the site declares it before an
+// auth is added for it. It is nil where no site declares a tenant record and where the
+// outlet's site declares one.
+func (au Auth) declaresTenant(a *app.App, choice *OutletChoice) error {
+	tenant := tenantSite(a)
+	if tenant == nil || choice.Site.Tenanted() {
+		return nil
+	}
+
+	return errors.Newf("%[1]s: the %[2]s outlet is on the %[3]s site, whose resources package (%[4]s) declares no tenant record, and the application has one: %[5]s, which the %[6]s site declares (%[7]s:%[8]d). An auth's sign-in rule and settings are written for the tenant record of its outlet's site, so the %[9]s auth is not added for a site that has yet to declare it: declare %[5]s in %[4]s as the %[6]s site declares it, regenerate (go generate ./...), and run the command again. impulse check holds every site to the same tenant record (options)",
+		choice.Outlet.Pos, choice.Key, choice.Site.Name, choice.Site.Generator.ResourcePackageDir, tenant.TenantRecord.Name, tenant.Name, tenant.TenantRecord.File, tenant.TenantRecord.Line, au.Name)
 }
 
 // retiredByBinding is the auth a binding of the outlet to another auth would leave with no
@@ -317,6 +339,17 @@ func (au Auth) target(a *app.App) (*OutletChoice, error) {
 	return nil, errors.Newf("no %s outlet for the %s auth to serve; the outlets are %s (%s)", au.Outlet, au.Name, sessionOutletKeys(choices), outletAdder(&p))
 }
 
+// outletTenant is the site whose tenant record the rendering a new auth is written from is
+// laid with: the outlet's own site, which the auth package's sign-in rule is read from, nil
+// where that site declares no tenant record.
+func outletTenant(outlet *OutletChoice) *app.Site {
+	if outlet.Site.Tenanted() {
+		return &outlet.Site
+	}
+
+	return nil
+}
+
 // outletAdder names the command that adds an outlet: impulse add outlet, except in the
 // sites layout, where impulse add outlet refuses and an outlet comes with a site.
 func outletAdder(p *app.Profile) string {
@@ -381,6 +414,14 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 		return nil, err
 	}
 	ch := &Change{Command: au.Command()}
+	// The new auth's construction and settings are written from the tool's own rendering,
+	// made before anything is written, so a rendering that fails refuses the command with
+	// nothing changed.
+	ref, err := newReference(a, &outlet.Site, outletTenant(outlet), au.Name, "")
+	if err != nil {
+		return nil, err
+	}
+	defer ref.close()
 	// The tree the site's generator program writes its auths' management into: the auth
 	// builds its identity client from the tree's package for it, which the regeneration
 	// below writes. A program that generates none gains a tree for the new auth where the
@@ -394,7 +435,14 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if identityDir == "" && module != "" {
 		identityDir = ownTree(outlet)
 	}
-	spec := &authpkg.Spec{Module: module, AuthDir: src.AuthDir, Name: au.Name, Methods: au.methods(), TenantPolicy: tenantPolicy(a, &outlet.Site, !au.rolesSynced() && servesTenantRecord(a, &outlet.Site, &outlet.Outlet)), Application: applicationName(a, src), IdentityDir: identityDir}
+	application, err := outletApplication(a, outlet)
+	if err != nil {
+		return nil, err
+	}
+	if application == "" {
+		application = applicationName(a, src)
+	}
+	spec := &authpkg.Spec{Module: module, AuthDir: src.AuthDir, Name: au.Name, Methods: au.methods(), TenantPolicy: tenantPolicy(a, &outlet.Site, !au.rolesSynced() && servesTenantRecord(a, &outlet.Site, &outlet.Outlet)), Application: application, IdentityDir: identityDir}
 	if err := au.writePackage(a, src, spec, ch); err != nil {
 		return nil, err
 	}
@@ -404,7 +452,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if err := au.writeRoles(a, src, ch); err != nil {
 		return nil, err
 	}
-	if err := au.configureWithAddresses(a, src, spec, outlet, ch); err != nil {
+	if err := au.configureWithAddresses(a, ref, src, spec, outlet, ch); err != nil {
 		return nil, err
 	}
 	if authpkg.InvitesAdministrator(spec) {
@@ -423,19 +471,8 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if err := au.rebindWeb(a, outlet, src, spec.IdentityDir != "", ch); err != nil {
 		return nil, err
 	}
-	if au.directory() {
-		if err := tagProcfile(a, au.Name, ch); err != nil {
-			return nil, err
-		}
-		for i := range spec.Methods {
-			if spec.Methods[i].Directory() {
-				if err := writeMethodEnv(a, au.Name, &spec.Methods[i], outletCallback(a, &outlet.Site, &outlet.Outlet, spec.Methods[i].Name), ch); err != nil {
-					return nil, err
-				}
-				slotHandoff(ch, servedElsewhere(a, []app.Site{outlet.Site}), au.Name, &spec.Methods[i])
-				declarationHandoff(ch, a, &spec.Methods[i])
-			}
-		}
+	if err := au.developDirectories(a, outlet, spec, ch); err != nil {
+		return nil, err
 	}
 	// An auth rendered with its identity client imports a package the regeneration
 	// writes, so the generators run before the module is held whole.
@@ -448,6 +485,29 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	}
 
 	return ch, nil
+}
+
+// developDirectories gives an auth with directory methods its development environment:
+// the Procfile's go run commands build with the simulated directory, and each directory
+// method's variables are named, with what is left of its slot and its declaration.
+func (au Auth) developDirectories(a *app.App, outlet *OutletChoice, spec *authpkg.Spec, ch *Change) error {
+	if !au.directory() {
+		return nil
+	}
+	if err := tagProcfile(a, au.Name, ch); err != nil {
+		return err
+	}
+	for i := range spec.Methods {
+		if spec.Methods[i].Directory() {
+			if err := writeMethodEnv(a, au.Name, &spec.Methods[i], outletCallback(a, &outlet.Site, &outlet.Outlet, spec.Methods[i].Name), ch); err != nil {
+				return err
+			}
+			slotHandoff(ch, servedElsewhere(a, []app.Site{outlet.Site}), au.Name, &spec.Methods[i])
+			declarationHandoff(ch, a, &spec.Methods[i])
+		}
+	}
+
+	return nil
 }
 
 // ownTree is the tree the outlet's program gains for the management of the new auth's
@@ -545,6 +605,54 @@ func (au Auth) bindOutlet(a *app.App, choice *OutletChoice, spec *authpkg.Spec, 
 	return nil
 }
 
+// outletApplication is the name the browser application of the outlet declares, which an
+// auth serving the outlet mails under: the name of the brand declaration (brand.json) in
+// the directory of the browser project that holds the first of the outlet's generated
+// clients, with the blanks around it cut. impulse brand writes the same name into the
+// auth's Application constant. "" where the outlet's site has no generator, no browser
+// project holds a client of the outlet, or the project declares no name.
+func outletApplication(a *app.App, outlet *OutletChoice) (string, error) {
+	if outlet.Site.Generator == nil {
+		return "", nil
+	}
+	for _, t := range outletTargets(outlet.Site.Generator, &outlet.Outlet) {
+		w, ok := a.WebAppFor(t.Dir)
+		if !ok {
+			continue
+		}
+		projects, err := a.ReadAngular(w.Dir)
+		if err != nil {
+			return "", err
+		}
+		project, ok := app.ProjectFor(projects, strings.TrimPrefix(strings.TrimPrefix(t.Dir, w.Dir), "/"))
+		if !ok {
+			continue
+		}
+
+		return declaredName(a, path.Join(w.Dir, project.Root, brand.DeclarationFile)), nil
+	}
+
+	return "", nil
+}
+
+// declaredName is the name the application's brand declaration at rel declares, with the
+// blanks around it cut: "" where the file cannot be read, is not JSON, or names nothing.
+func declaredName(a *app.App, rel string) string {
+	data, err := os.ReadFile(a.Abs(rel))
+	if err != nil {
+		return ""
+	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return ""
+	}
+	if name := doc.At("name"); name != nil && name.Kind == jsonedit.String {
+		return strings.TrimSpace(name.Str)
+	}
+
+	return ""
+}
+
 // applicationName is the application's name as its mail says it: what the source auth's
 // Application constant holds, so every auth of the application mails under one name, or
 // empty for the rendering's default (the module path's last element) where the source
@@ -607,7 +715,7 @@ func modulePath(a *app.App) string {
 // writePackage renders the auth package: the Auth file and one file per method.
 // tenantPolicy is the sign-in rule of an auth serving a tenanted site: the library's
 // tenant policy over the site's tenant record's declaration, read through the generated
-// reader the data level hands in (the settings copied from the source auth carry it),
+// reader the data level hands in (the settings the skeleton writes carry it),
 // admitting a person who holds no tenant where the auth's people create a tenant of
 // their own (admitWithoutTenant): a person who signs up through a method an
 // administrator opened signs in first and creates one. The policy says whether the
@@ -764,11 +872,13 @@ func (au Auth) writeRoles(a *app.App, src *authSource, ch *Change) error {
 }
 
 // editConfig constructs the auth on the data level beside the source auth: an import, a
-// field, the construction before the return, and the literal element. An accessor goes
-// in a new file. Each directory method's settings are read from the environment under
-// the registration's variables. In an application of several sites the copied
-// MailLoginURL reads the address of the auth's site (addresses).
-func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page string, addresses *siteAddresses, ch *Change) error {
+// field, the construction before the return, the literal element, and the settings
+// method, the construction and the method as the skeleton writes them for the auth (the
+// reference's data level). An accessor goes in a new file. Each directory method's
+// settings are read from the environment under the registration's variables. In an
+// application of several sites the MailLoginURL reads the address of the auth's site
+// (addresses).
+func (au Auth) editConfig(a *app.App, ref *reference, src *authSource, spec *authpkg.Spec, page string, addresses *siteAddresses, ch *Change) error {
 	rel, data, mode, err := findDeclaringFile(a, "DataConfiguration")
 	if err != nil {
 		return err
@@ -777,6 +887,15 @@ func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page 
 		ch.skipf("no file declares a DataConfiguration struct, so the %s auth is not constructed anywhere; construct it where the %s auth is and hand its session manager and store to the surface that binds to it", au.Name, src.Name)
 
 		return nil
+	}
+	refRel, refData, _, err := findDeclaringFile(ref.app, "DataConfiguration")
+	if err != nil {
+		return err
+	}
+	written := &authCopy{from: au.Name, pkg: au.Name, to: au.Name, makes: spec.MakesTenants(), page: page, address: addresses.newAuthField()}
+	statements, receiver, ok := written.construction(refRel, refData)
+	if !ok || receiver == "" {
+		return errors.Newf("the reference rendering's %s constructs no %s.New(...) reading its settings method", refRel, au.Name)
 	}
 	pkgPath := path.Join(modulePath(a), src.AuthDir, au.Name)
 	edited, err := app.AddImport(rel, data, pkgPath)
@@ -787,39 +906,34 @@ func (au Auth) editConfig(a *app.App, src *authSource, spec *authpkg.Spec, page 
 	if err != nil {
 		return err
 	}
-	local, err := app.ImportName(rel, data, path.Join(modulePath(a), src.Dir))
+	settings, edited, err := au.writeSettings(rel, edited, refRel, refData, src, receiver, written, spec, page, ch)
 	if err != nil {
 		return err
 	}
-	if local == "" {
-		local = src.Name
-	}
-	copied := &authCopy{from: src.Name, pkg: local, to: au.Name, makes: spec.MakesTenants(), page: page, address: addresses.newAuthField()}
-	statements, receiver, ok := copied.construction(rel, data)
-	settings := ""
-	if !ok {
-		ch.skipf("%s: NewDataConfiguration constructs no %s.New(...) to copy, so the %s auth is declared on DataConfiguration but not constructed; construct it beside the %s auth and set the field", rel, src.Name, au.Name, src.Name)
+	constructs := func(stmt ast.Stmt) bool { return written.constructs(stmt) != "" }
+	// constructed says whether the construction's statements were written into
+	// NewDataConfiguration, which the did line says.
+	constructed := false
+	if missing := undeclaredNames(refRel, refData, rel, data, statements, constructs); len(missing) > 0 {
+		ch.handf(rel, statements, "NewDataConfiguration does not declare %s, which the construction of the %s auth reads as the skeleton writes it, so the auth is declared on DataConfiguration and not constructed: write the construction with the application's own names, before the DataConfiguration is built, and set the field. The skeleton's:", joinAnd(missing), au.Name)
 	} else {
-		statements, settings, edited, err = au.copySettings(rel, edited, src, statements, receiver, copied, spec, page, ch)
-		if err != nil {
-			return err
-		}
 		if spec.MakesTenants() && !strings.Contains(statements, "Maker(") {
-			ch.skipf("%s: a tenant is made through the %s auth, whose outlet serves the %s record, and the construction copied from the %s auth hands it nothing to make one with, so it refuses to start (%s.Settings.%s is nil); build the roster before the auth and pass %s(<the roster>, <the live service>) in its Settings", rel, au.Name, spec.TenantPolicy.Record, src.Name, au.Name, makerAccessor, spec.TenantPolicy.Maker())
+			ch.skipf("%s: a tenant is made through the %s auth, whose outlet serves the %s record, and the construction as the skeleton writes it hands it nothing to make one with, so it refuses to start (%s.Settings.%s is nil); build the roster before the auth and pass %s(<the roster>, <the live service>) in its Settings", rel, au.Name, spec.TenantPolicy.Record, au.Name, makerAccessor, spec.TenantPolicy.Maker())
 		}
 		// An anchor miss leaves the file as edited so far: the working copy is only
 		// replaced by a result the editor produced.
-		constructed, err := app.AddStatementsBeforeConstruction(rel, edited, "NewDataConfiguration", "DataConfiguration", statements)
+		withConstruction, err := app.AddStatementsBeforeConstruction(rel, edited, "NewDataConfiguration", "DataConfiguration", statements)
 		switch {
 		case errors.Is(err, app.ErrNoAnchor):
 			ch.skipf("%s: NewDataConfiguration builds no &DataConfiguration{...} literal, so the %s auth is declared but not constructed; construct it beside the %s auth and set the field", rel, au.Name, src.Name)
 		case err != nil:
 			return err
 		default:
-			edited, err = app.AddLiteralElement(rel, constructed, "NewDataConfiguration", "DataConfiguration", au.Name+": "+au.Name+"Auth")
+			edited, err = app.AddLiteralElement(rel, withConstruction, "NewDataConfiguration", "DataConfiguration", au.Name+": "+au.Name+"Auth")
 			if err != nil {
 				return err
 			}
+			constructed = true
 		}
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
@@ -842,103 +956,60 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 `, pkg, pkgPath, au.Pascal(), au.Name)); err != nil {
 		return err
 	}
-	ch.didf("%s: the %s auth constructed on DataConfiguration beside the %s auth (field, construction, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
+	if constructed {
+		ch.didf("%s: the %s auth constructed on DataConfiguration beside the %s auth (field, construction, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
+	} else {
+		ch.didf("%s: the %s auth declared on DataConfiguration beside the %s auth (field, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
+	}
 	ch.skipf("%s: Close releases the %s auth only; release the %s auth too", rel, src.Name, au.Name)
-	if ok && !au.reportSiteAddress(data, edited, src, page, addresses, ch) {
+	if !au.reportSiteAddress(data, edited, src, page, addresses, ch) {
 		au.reportLoginPage(rel, data, edited, src, page, ch)
 	}
 
 	return nil
 }
 
-// copySettings gives the copied construction the new auth's settings. A construction
-// reading the source auth's settings from its settings function on the environment
-// struct (env.<src>Settings(...), the skeleton's shape; receiver names the variable) has
-// had the call renamed in the copy, and the function is copied for the new auth after the
-// source auth's (authCopy.method): under the new auth's name, without the source auth's
-// directory registrations, and, unless a tenant is made through the new auth too, without
-// the maker of an invited tenant; its doc comment names the new auth, without its
-// paragraph on the maker where the maker went (authCopy.comment), and its values are
-// named under To read. A construction carrying the Settings literal inline (an
-// application composed before the function) keeps the literal in the copy. The directory
-// methods' settings then go where the literal is. It returns the construction, the words
-// the did line names the settings by, and the file.
-func (au Auth) copySettings(rel string, edited []byte, src *authSource, statements, receiver string, copied *authCopy, spec *authpkg.Spec, page string, ch *Change) (construction, settings string, file []byte, err error) {
-	if receiver == "" {
-		statements, edited, err = au.methodSettings(rel, edited, statements, spec, page, ch)
-		if err != nil {
-			return "", "", nil, err
-		}
-
-		return statements, ", its settings in the construction's literal as the " + src.Name + " auth's are (an application composed before the " + src.Name + "Settings method)", edited, nil
-	}
+// writeSettings writes the new auth's settings method into the application's data level,
+// as the skeleton writes it for the auth (the reference's, read from refData, the
+// construction calling it on receiver): under the auth's name, without a directory
+// registration of the skeleton's, and, unless a tenant is made through the auth, without
+// the maker of an invited tenant and its doc comment's paragraph on the maker
+// (authCopy.method), its receiver's type the application's environment struct, after the
+// source auth's method (app.InsertMethod). The directory methods' settings then join its
+// literal. It returns the words the did line names the settings by, and the file.
+func (au Auth) writeSettings(rel string, edited []byte, refRel string, refData []byte, src *authSource, receiver string, written *authCopy, spec *authpkg.Spec, page string, ch *Change) (settings string, file []byte, err error) {
 	srcMethod, method := src.Name+"Settings", au.Name+"Settings"
 	structName := localStructOf(rel, edited, dataConstructor, receiver)
 	if structName == "" {
-		ch.skipf("%s: the construction reads the %s auth's settings from %s.%s(...), but no %s := &T{} names the struct the method is declared on, so %s was not copied; write it for the %s auth beside %s, and pass the %s auth's directory registrations in it", rel, src.Name, receiver, srcMethod, receiver, method, au.Name, srcMethod, au.Name)
+		ch.skipf("%s: the construction reads the %s auth's settings from %s.%s(...), but no %s := &T{} names the struct the method is declared on, so %s was not written; write it for the %s auth beside %s, and pass the %s auth's directory registrations in it", rel, au.Name, receiver, method, receiver, method, au.Name, srcMethod, au.Name)
 
-		return statements, "", edited, nil
+		return "", edited, nil
 	}
-	edited, err = app.CopyMethod(rel, edited, structName, srcMethod, copied.method)
+	refStruct := localStructOf(refRel, refData, dataConstructor, receiver)
+	start, end, ok := methodRange(refRel, refData, refStruct, method)
+	if !ok {
+		return "", nil, errors.Newf("the reference rendering's %s declares no %s of %s", refRel, method, refStruct)
+	}
+	text := written.method(string(refData[start:end]))
+	if structName != refStruct {
+		text = withReceiverType(text, structName)
+	}
+	edited, err = app.InsertMethod(rel, edited, structName, srcMethod, text)
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, err
 	}
-	ch.ToRead = append(ch.ToRead, fmt.Sprintf("%s: %s is a copy of %s; a value in it that names the %s auth, or reads a setting of its own from the environment, was copied as it is", rel, method, srcMethod, src.Name))
 	fields, edited, err := au.directoryFields(rel, edited, structName, spec, page, ch)
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, err
 	}
 	for _, field := range fields {
 		edited, err = app.AddMethodLiteralElement(rel, edited, structName, method, au.Name+".Settings", field)
 		if err != nil {
-			return "", "", nil, err
+			return "", nil, err
 		}
 	}
 
-	return statements, fmt.Sprintf(", its settings built by %s.%s, copied from %s", structName, method, srcMethod), edited, nil
-}
-
-// methodSettings extends a copied construction carrying its Settings literal inline with
-// the directory methods' settings: the literal gains the login page and one settings
-// literal per directory method, and the environment struct gains each method's
-// variables. Without an environment struct to read them from, the registrations are
-// left to the agent.
-func (au Auth) methodSettings(rel string, edited []byte, statements string, spec *authpkg.Spec, page string, ch *Change) (extended string, file []byte, err error) {
-	if !au.directory() {
-		return statements, edited, nil
-	}
-	s := parseSnippet("package p\n\nfunc _() {\n", statements, "\n}\n")
-	var lit *ast.CompositeLit
-	if s != nil {
-		ast.Inspect(s.file, func(n ast.Node) bool {
-			if found, ok := n.(*ast.CompositeLit); ok && lit == nil && isSettingsOf(found.Type, au.Name) {
-				lit = found
-			}
-
-			return lit == nil
-		})
-	}
-	if lit == nil {
-		ch.skipf("%s: the copied construction has no %s.Settings literal to extend, so the %s auth's directory registrations are not read from the environment; pass them in %s.Settings", rel, au.Name, au.Name, au.Name)
-
-		return statements, edited, nil
-	}
-	fields := make([]string, 0, len(lit.Elts))
-	for _, elt := range lit.Elts {
-		fields = append(fields, statements[s.off(elt.Pos()):s.off(elt.End())])
-	}
-	structName := localStructOf(rel, edited, dataConstructor, "env")
-	if structName == "" {
-		ch.skipf("%s: no environment struct (env := &T{}) to add the %s auth's registration variables to; read them and pass them in %s.Settings", rel, au.Name, au.Name)
-	}
-	added, edited, err := au.directoryFields(rel, edited, structName, spec, page, ch)
-	if err != nil {
-		return "", nil, err
-	}
-	fields = append(fields, added...)
-	s.replace(lit, au.Name+".Settings{\n\t"+strings.Join(fields, ",\n\t")+",\n}")
-
-	return s.result(), edited, nil
+	return fmt.Sprintf(", its settings built by %s.%s, as the skeleton writes an auth's", structName, method), edited, nil
 }
 
 // outletLoginPage is the login page of the browser application the outlet serves, as the
@@ -953,11 +1024,11 @@ func outletLoginPage(o *app.Outlet) string {
 }
 
 // reportLoginPage says where the links the added auth mails open. Where the outlet
-// serves a browser application the copied settings name its login page, and the change
-// says so. Where they do not, because the outlet serves none or the copied settings name
-// no page, the line leads what is left: the invitation the next release mails to the
-// auth's first administrator opens the first auth's login page, which refuses it, until
-// the setting names the page that signs the auth's people in.
+// serves a browser application the auth's settings name its login page, and the change
+// says so. Where they do not, because the outlet serves none or the settings method
+// was not written, the line leads what is left: the invitation the next release mails
+// to the auth's first administrator opens no page that signs the auth's people in,
+// until the setting names one.
 func (au Auth) reportLoginPage(rel string, before, after []byte, src *authSource, page string, ch *Change) {
 	quoted := []byte(`"` + page + `"`)
 	if page != "" && bytes.Count(after, quoted) > bytes.Count(before, quoted) {
@@ -967,9 +1038,9 @@ func (au Auth) reportLoginPage(rel string, before, after []byte, src *authSource
 	}
 	why := fmt.Sprintf("the %s outlet serves no browser application, so the auth has no login page of its own", au.Outlet)
 	if page != "" {
-		why = fmt.Sprintf("the settings copied from the %s auth name no MailLoginURL to point at the %s outlet's login page (%s)", src.Name, au.Outlet, page)
+		why = fmt.Sprintf("its settings method was not written, so nothing names the %s outlet's login page (%s)", au.Outlet, page)
 	}
-	line := fmt.Sprintf("%[1]s: the %[2]s auth's Mail and MailLoginURL are the %[3]s auth's (the application's one sender, and the %[3]s auth's login page): %[4]s. Set MailLoginURL in the %[2]s auth's settings (%[2]s.Settings.MailLoginURL) before the next release: the invitation that release mails to the auth's first administrator will not open until the setting names the page that signs the %[2]s auth's people in, the application's public address (APP_PUBLIC_URL) and that page's path", rel, au.Name, src.Name, why)
+	line := fmt.Sprintf("%[1]s: the %[2]s auth's MailLoginURL does not open a page that signs the %[2]s auth's people in: %[3]s. Set MailLoginURL in the %[2]s auth's settings (%[2]s.Settings.MailLoginURL) before the next release: the invitation that release mails to the auth's first administrator will not open until the setting names the page that signs the %[2]s auth's people in, the application's public address (APP_PUBLIC_URL) and that page's path", rel, au.Name, why)
 	ch.Skipped = append([]string{line}, ch.Skipped...)
 }
 
