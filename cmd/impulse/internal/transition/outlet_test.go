@@ -347,7 +347,7 @@ func TestOutletApply(t *testing.T) {
 	sessionDid := []string{
 		`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.ServesSessions())`,
 		`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/portal/src/app/core/service", ForOutlet("portal"), ...) with the default target's options`,
-		"web/portal: the portal browser project, rendered from the skeleton under the application's name, with its API at /portal/api and its pages under /portal/",
+		"web/portal: the portal browser project, rendered from the skeleton under the name Beacon Portal, with its API at /portal/api and its pages under /portal/",
 		"web/portal/src/app/app.routes.ts: without the pages of the staff auth's management (the identityRoutes spreads and what they alone used): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
 		"web/portal/src/app/app.menus.ts: without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
 		"web/portal/src/app/app.menus.spec.ts: without its test of a page the routes carry and no menu places: it expected pages of the staff auth's management, which were taken out of the routes and the menu file; its test that every page the routes carry is placed stays",
@@ -390,11 +390,11 @@ func TestOutletApply(t *testing.T) {
 			wantDid:     sessionDid,
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
-				if got := read(t, a, "web/portal/brand.json"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "\"name\": \"Beacon\"") {
-					t.Errorf("the portal's brand.json is not the skeleton's under the application's name:\n%s", got)
+				if got := read(t, a, "web/portal/brand.json"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "\"name\": \"Beacon Portal\"") {
+					t.Errorf("the portal's brand.json is not the skeleton's under the name Beacon Portal:\n%s", got)
 				}
-				if got := read(t, a, "web/portal/src/index.html"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "<title>Beacon</title>") {
-					t.Errorf("the portal's index.html is not the skeleton's under the application's name:\n%s", got)
+				if got := read(t, a, "web/portal/src/index.html"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "<title>Beacon Portal</title>") {
+					t.Errorf("the portal's index.html is not the skeleton's under the name Beacon Portal:\n%s", got)
 				}
 				if _, err := os.Stat(a.Abs("web/portal/src/app/harbor.component.ts")); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("the console's component reached the portal: %v", err)
@@ -1005,7 +1005,7 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	wantDid := []string{
 		`cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("kiosk", "kiosk/api", generation.Auth("example.com/acme/beacon/pkg/auth/staff", generation.PasswordMethod()), generation.WebApp("/kiosk"))`,
 		`cmd/generate/resourcegenerator/main.go: added GenerateTypescript("web/kiosk/src/app/core/service", ForOutlet("kiosk"), ...) with the default target's options`,
-		"web/kiosk: the kiosk browser project, rendered from the skeleton for the staff auth under the application's name, with its API at /kiosk/api and its pages under /kiosk/",
+		"web/kiosk: the kiosk browser project, rendered from the skeleton for the staff auth under the name Beacon Kiosk, with its API at /kiosk/api and its pages under /kiosk/",
 		"web/kiosk/src/app/app.routes.ts: without the pages of the staff auth's management (the identityRoutes spreads and what they alone used): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
 		"web/kiosk/src/app/app.menus.ts: without the pages of the staff auth's management (the identityMenuPages spreads and what they alone used, and the groups and menus that were left empty): the outlet's program generates no management of the staff auth, so its API description names no such page, and the library refuses a request for one when the application loads",
 		"web/kiosk/src/app/app.menus.spec.ts: without its test of a page the routes carry and no menu places: it expected pages of the staff auth's management, which were taken out of the routes and the menu file; its test that every page the routes carry is placed stays",
@@ -1033,7 +1033,7 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 		"web/kiosk/proxy.conf.js":                     "'/kiosk/api/': {",
 		"web/kiosk/src/index.html":                    `<base href="/kiosk/" />`,
 		"web/kiosk/public/manifest.webmanifest":       "\"id\": \"/kiosk/\",\n  \"scope\": \"./\",\n  \"start_url\": \"./\"",
-		"web/kiosk/brand.json":                        "\"name\": \"Beacon\",",
+		"web/kiosk/brand.json":                        "\"name\": \"Beacon Kiosk\",",
 		"web/kiosk/src/environments/environment.ts":   "baseUrl: '/kiosk/',\n  apiUrl: '/kiosk/api',",
 		"web/console/src/environments/environment.ts": "baseUrl: '/console/',\n  apiUrl: '/console/api',",
 		"cmd/generate/resourcegenerator/main.go":      "\t\tgeneration.GenerateRoutes(\"pkg/router\", \"console/api\",\n",
@@ -1117,7 +1117,7 @@ func TestOutletMeaningSaysToBrand(t *testing.T) {
 	t.Parallel()
 
 	meaning := Outlet{Name: "portal", Prefix: "portal/api", Sessions: true}.Meaning()
-	for _, want := range []string{"carries the skeleton's brand declaration (`brand.json` in its directory) under the application's name", "run `impulse brand`", "(`maintenance.Brands`, under `/portal`)"} {
+	for _, want := range []string{"is named for the application and the outlet (the application's name, then Portal), in its titles and in the skeleton's brand declaration it carries (`brand.json` in its directory)", "another name where it should have one", "run `impulse brand`", "(`maintenance.Brands`, under `/portal`)"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
 		}

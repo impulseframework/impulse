@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"cmp"
 	"os"
 	"path"
 	"path/filepath"
@@ -33,12 +34,12 @@ func renderedApp(t *testing.T, options *skeleton.Options, edit func(root string)
 	return a
 }
 
-// openReference renders the reference of the application for the auth, and closes it when
-// the test ends.
-func openReference(t *testing.T, a *app.App, auth string) *reference {
+// openReference renders the reference of the application for the auth and the name added,
+// and closes it when the test ends.
+func openReference(t *testing.T, a *app.App, auth, added string) *reference {
 	t.Helper()
 
-	ref, err := newReference(a, auth)
+	ref, err := newReference(a, auth, added)
 	if err != nil {
 		t.Fatalf("newReference() error = %v", err)
 	}
@@ -79,7 +80,7 @@ func TestReference_renderedForTheApplication(t *testing.T) {
 		}
 		write("web/console/src/index.html", strings.Replace(string(index), "<title>Beacon</title>", "<title>Harbor Lights</title>", 1))
 	})
-	ref := openReference(t, a, "members")
+	ref := openReference(t, a, "members", "")
 
 	if got := modulePath(ref.app); got != "example.com/acme/lighthouse" {
 		t.Errorf("the reference's module path = %q, want example.com/acme/lighthouse", got)
@@ -97,6 +98,29 @@ func TestReference_renderedForTheApplication(t *testing.T) {
 	index := referenceFile(t, ref, "web/console/src/index.html")
 	if strings.Contains(index, "Harbor Lights") || !strings.Contains(index, "<title>Beacon</title>") {
 		t.Errorf("the reference's index.html is not the skeleton's for beacon:\n%s", index)
+	}
+}
+
+func TestReference_titledForTheAddedName(t *testing.T) {
+	t.Parallel()
+
+	a := renderedApp(t, &skeleton.Options{Candidate: skeleton.Base, ModulePath: "example.com/acme/beacon", Name: "beacon"}, nil)
+	tests := []struct {
+		added, want string
+	}{
+		{added: "portal", want: "<title>Beacon Portal</title>"},
+		{added: "fieldOps", want: "<title>Beacon Field Ops</title>"},
+		{added: "", want: "<title>Beacon</title>"},
+	}
+	for _, tt := range tests {
+		t.Run(cmp.Or(tt.added, "none"), func(t *testing.T) {
+			t.Parallel()
+
+			ref := openReference(t, a, "", tt.added)
+			if index := referenceFile(t, ref, "web/console/src/index.html"); !strings.Contains(index, tt.want) {
+				t.Errorf("the reference's index.html lacks %s:\n%s", tt.want, index)
+			}
+		})
 	}
 }
 
@@ -123,7 +147,7 @@ func TestReference_tenancy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ref := openReference(t, tenanted, "")
+			ref := openReference(t, tenanted, "", "")
 
 			routes := referenceFile(t, ref, "web/console/src/"+appRoutesFile)
 			for _, w := range tt.want {
@@ -168,7 +192,7 @@ func TestReference_tenancyFromTheRecord(t *testing.T) {
 	if got := tenanted.Profile().Sites[0].TenantRecord.File; got != renamed {
 		t.Fatalf("the record's file is %s, want %s", got, renamed)
 	}
-	ref := openReference(t, tenanted, "")
+	ref := openReference(t, tenanted, "", "")
 
 	if site := ref.app.Profile().Sites[0]; !site.Tenanted() || site.TenantRecord.Name != "Tenant" {
 		t.Errorf("the reference's site is not tenanted by Tenant: %+v", site.TenantRecord)
@@ -184,7 +208,7 @@ func TestReference_sites(t *testing.T) {
 
 	a := renderedApp(t, &skeleton.Options{Candidate: "sites", ModulePath: "example.com/acme/harbor"}, nil)
 	first := a.Profile().Sites[0].Name
-	ref := openReference(t, a, "")
+	ref := openReference(t, a, "", "")
 
 	p := ref.app.Profile()
 	if p.Layout != app.LayoutSites || len(p.Sites) != 1 || p.Sites[0].Name != first {
@@ -202,7 +226,7 @@ func TestReference_sites(t *testing.T) {
 func TestReference_close(t *testing.T) {
 	t.Parallel()
 
-	ref, err := newReference(beacon(t, nil), "")
+	ref, err := newReference(beacon(t, nil), "", "")
 	if err != nil {
 		t.Fatalf("newReference() error = %v", err)
 	}

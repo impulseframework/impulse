@@ -819,7 +819,7 @@ func TestComposedOptions(t *testing.T) {
 			case err != nil:
 				t.Fatalf("transitions() error = %v", err)
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, equateTenancy); diff != "" {
 				t.Errorf("transitions() mismatch (-want +got):\n%s", diff)
 			}
 			if d := tt.opts.describe(); d != tt.wantDescribe {

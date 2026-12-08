@@ -2,6 +2,7 @@ package transition
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -158,6 +159,78 @@ func TestAuthApply_tenantedSettingsFromTheSkeleton(t *testing.T) {
 				t.Errorf("partnersSettings names the maker: %v, want %v:\n%s", got, tt.maker, method)
 			}
 			wellFormed(t, a, baseDataLevel)
+		})
+	}
+}
+
+// TestAuthApply_mailsUnderTheOutletsApplication pins the name the new auth's mail says (the
+// Application constant of its package): the name the brand declaration of the browser
+// application of the outlet it serves declares, else the first auth's.
+func TestAuthApply_mailsUnderTheOutletsApplication(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		outlet string
+		// edit changes the application after the portal is added.
+		edit func(t *testing.T, a *app.App)
+		want string
+	}{
+		{name: "an auth for the portal mails under the portal's name", outlet: "portal", want: "Beacon Portal"},
+		{
+			name:   "the portal's brand declaration names it otherwise",
+			outlet: "portal",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				rewriteOnce(t, a, "web/portal/brand.json", `"name": "Beacon Portal"`, `"name": " Dockside "`)
+			},
+			want: "Dockside",
+		},
+		{
+			name:   "an auth for the default outlet mails under the console's name",
+			outlet: app.DefaultOutletName,
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				rewriteOnce(t, a, "web/console/brand.json", `"name": "Beacon"`, `"name": "Harbor Lights"`)
+			},
+			want: "Harbor Lights",
+		},
+		{
+			name:   "a portal with no brand declaration: the first auth's name",
+			outlet: "portal",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				if err := os.Remove(a.Abs("web/portal/brand.json")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "Beacon",
+		},
+		{
+			name:   "a brand declaration that names nothing: the first auth's name",
+			outlet: "portal",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				rewriteOnce(t, a, "web/portal/brand.json", `"name": "Beacon Portal"`, `"name": "  "`)
+			},
+			want: "Beacon",
+		},
+	}
+	constant := regexp.MustCompile(`\bApplication\s*=\s*"([^"]*)"`)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a, _ := addPortal(t, renderedApp(t, &beaconOptions, nil), portalOutlet)
+			a = mustDiscover(t, a.Root)
+			if tt.edit != nil {
+				tt.edit(t, a)
+			}
+			added(t, a, &Auth{Name: "members", Outlet: tt.outlet})
+			m := constant.FindStringSubmatch(read(t, a, "pkg/auth/members/members.go"))
+			if len(m) < 2 || m[1] != tt.want {
+				t.Errorf("pkg/auth/members/members.go: Application = %q, want %q", m, tt.want)
+			}
 		})
 	}
 }

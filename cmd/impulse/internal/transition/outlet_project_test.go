@@ -1,10 +1,12 @@
 package transition
 
 import (
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,8 +84,11 @@ func TestOutletRendersTheSkeletonsProject(t *testing.T) {
 		t.Parallel()
 
 		a, _ := addPortal(t, renderedApp(t, &beaconOptions, nil), portalOutlet)
-		// The skeleton's console as impulse new renders it for the application's names.
-		skeletonApp := renderedApp(t, &beaconOptions, nil)
+		// The skeleton's console as impulse new renders it for the application's names,
+		// titled for the application and the outlet.
+		titled := beaconOptions
+		titled.Title = "Beacon Portal"
+		skeletonApp := renderedApp(t, &titled, nil)
 		rewrites := append(moveRewrites("api", "/", "portal/api", "/portal"), projectRewrites("web", "console", "portal")...)
 		want := map[string]string{}
 		for rel, text := range projectFiles(t, skeletonApp, "web/console") {
@@ -106,6 +111,36 @@ func TestOutletRendersTheSkeletonsProject(t *testing.T) {
 					t.Errorf("%s names the console: %s", rel, line)
 				}
 			}
+		}
+	})
+
+	t.Run("the project is named for the application and the outlet, and the console keeps its name", func(t *testing.T) {
+		t.Parallel()
+
+		a, ch := addPortal(t, renderedApp(t, &beaconOptions, nil), portalOutlet)
+		slots := map[string]string{
+			"brand.json":                                    `"name": "%s",`,
+			"public/manifest.webmanifest":                   `"short_name": "%s"`,
+			"src/index.html":                                "<title>%s</title>",
+			"src/app/app.component.ts":                      "title = '%s';",
+			"src/app/brand.ts":                              "export const brandName = '%s';",
+			"src/app/components/login/login.component.html": "<mat-card-title>%s</mat-card-title>",
+		}
+		for rel, slot := range slots {
+			if got, want := read(t, a, "web/portal/"+rel), fmt.Sprintf(slot, "Beacon Portal"); !strings.Contains(got, want) {
+				t.Errorf("web/portal/%s lacks %s:\n%s", rel, want, got)
+			}
+			if got, want := read(t, a, "web/console/"+rel), fmt.Sprintf(slot, "Beacon"); !strings.Contains(got, want) {
+				t.Errorf("web/console/%s lacks %s:\n%s", rel, want, got)
+			}
+		}
+		if got := read(t, a, "web/portal/public/manifest.webmanifest"); !strings.Contains(got, `"name": "Beacon Portal"`) {
+			t.Errorf("the portal's manifest is not named Beacon Portal:\n%s", got)
+		}
+		if !slices.ContainsFunc(ch.Did, func(did string) bool {
+			return strings.HasPrefix(did, "web/portal: ") && strings.Contains(did, "under the name Beacon Portal,")
+		}) {
+			t.Errorf("no did line names the portal project Beacon Portal: %q", ch.Did)
 		}
 	})
 

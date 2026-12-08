@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"cmp"
 	"os"
 	"path"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/internal/words"
 )
 
 // referenceSite is the name the reference's sites layout is promoted under: the
@@ -35,18 +37,24 @@ type reference struct {
 	app *app.App
 	// dir is the temporary directory the rendering is in; close removes it.
 	dir string
+	// title is the name the rendering's browser application says, where the reference is
+	// rendered for a name added to the application: the application's name, then the added
+	// name (Harbor Portal). Empty, it says the application's name.
+	title string
 }
 
-// newReference renders the reference for the application and the auth's name; an empty
-// auth keeps the skeleton's placeholder auth. A failure is the tool's, not the
-// application's, and leaves no directory behind. The caller closes the reference.
-func newReference(a *app.App, auth string) (*reference, error) {
+// newReference renders the reference for the application, the auth's name and the name
+// given to the command that adds a project (an outlet's, a site's); an empty auth keeps
+// the skeleton's placeholder auth, and an empty added name renders the browser application
+// under the application's name. A failure is the tool's, not the application's, and leaves
+// no directory behind. The caller closes the reference.
+func newReference(a *app.App, auth, added string) (*reference, error) {
 	dir, err := os.MkdirTemp("", "impulse-reference-")
 	if err != nil {
 		return nil, errors.Wrap(err, "os.MkdirTemp()")
 	}
 	ref := &reference{dir: dir}
-	if err := ref.render(a, auth); err != nil {
+	if err := ref.render(a, auth, added); err != nil {
 		ref.close()
 
 		return nil, err
@@ -61,12 +69,15 @@ func (r *reference) close() {
 }
 
 // render writes the rendering into the reference's directory and reads it.
-func (r *reference) render(a *app.App, auth string) error {
+func (r *reference) render(a *app.App, auth, added string) error {
 	if auth == "" {
 		auth = skeleton.PlaceholderAuth
 	}
 	modulePath := modulePath(a)
 	webVersion, name := referenceWorkspace(a, modulePath)
+	if added != "" {
+		r.title = addedTitle(cmp.Or(name, skeleton.Base), added)
+	}
 	opts := &skeleton.Options{
 		Candidate:  skeleton.Base,
 		Dir:        r.dir,
@@ -75,6 +86,7 @@ func (r *reference) render(a *app.App, auth string) error {
 		WebVersion: webVersion,
 		Auth:       auth,
 		Name:       name,
+		Title:      r.title,
 	}
 	if _, err := skeleton.Render(opts); err != nil {
 		return errors.Wrap(err, "skeleton.Render()")
@@ -183,6 +195,25 @@ func workspaceManifest(a *app.App) *jsonedit.Doc {
 	return doc
 }
 
+// addedTitle is the name of a browser application added to the application named name
+// under the name added: the application's name in display form, then the added name's
+// words, each with its first letter in upper case (Harbor Portal, Harbor Field Ops for
+// fieldOps).
+func addedTitle(name, added string) string {
+	return names.Display(name) + " " + titleWords(added)
+}
+
+// titleWords spells a name given to a command as the words of a title: its words, each
+// with its first letter in upper case (Portal, Field Ops for fieldOps).
+func titleWords(name string) string {
+	spelled := strings.Fields(words.InWords(name))
+	for i, w := range spelled {
+		spelled[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+
+	return strings.Join(spelled, " ")
+}
+
 // recordTable is the table of the site's tenant record: the generator's name for the
 // record, from the site program's plural overrides or the generator's plural rule.
 func recordTable(site *app.Site) string {
@@ -209,6 +240,9 @@ type referenceProject struct {
 	flags map[string]string
 	// process is the command of the Procfile process that serves the project.
 	process string
+	// title is the name the project says in its titles and its brand declaration: the
+	// reference's title (Harbor Portal).
+	title string
 }
 
 // browserProject reads the reference's browser project of its default outlet: where its
@@ -240,6 +274,7 @@ func (r *reference) browserProject() (*referenceProject, error) {
 		sources:   "src",
 		mount:     consoleMount(&site),
 		flags:     map[string]string{},
+		title:     r.title,
 	}
 	if rest, ok := strings.CutPrefix(project.SourceRoot, project.Root+"/"); ok {
 		source.sources = rest

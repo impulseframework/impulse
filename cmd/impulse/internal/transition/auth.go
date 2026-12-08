@@ -19,7 +19,9 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/names"
 )
 
@@ -385,7 +387,7 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	// The new auth's construction and settings are written from the tool's own rendering,
 	// made before anything is written, so a rendering that fails refuses the command with
 	// nothing changed.
-	ref, err := newReference(a, au.Name)
+	ref, err := newReference(a, au.Name, "")
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +405,14 @@ func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chang
 	if identityDir == "" && module != "" {
 		identityDir = ownTree(outlet)
 	}
-	spec := &authpkg.Spec{Module: module, AuthDir: src.AuthDir, Name: au.Name, Methods: au.methods(), TenantPolicy: tenantPolicy(a, &outlet.Site, !au.rolesSynced() && servesTenantRecord(a, &outlet.Site, &outlet.Outlet)), Application: applicationName(a, src), IdentityDir: identityDir}
+	application, err := outletApplication(a, outlet)
+	if err != nil {
+		return nil, err
+	}
+	if application == "" {
+		application = applicationName(a, src)
+	}
+	spec := &authpkg.Spec{Module: module, AuthDir: src.AuthDir, Name: au.Name, Methods: au.methods(), TenantPolicy: tenantPolicy(a, &outlet.Site, !au.rolesSynced() && servesTenantRecord(a, &outlet.Site, &outlet.Outlet)), Application: application, IdentityDir: identityDir}
 	if err := au.writePackage(a, src, spec, ch); err != nil {
 		return nil, err
 	}
@@ -564,6 +573,54 @@ func (au Auth) bindOutlet(a *app.App, choice *OutletChoice, spec *authpkg.Spec, 
 	}
 
 	return nil
+}
+
+// outletApplication is the name the browser application of the outlet declares, which an
+// auth serving the outlet mails under: the name of the brand declaration (brand.json) in
+// the directory of the browser project that holds the first of the outlet's generated
+// clients, with the blanks around it cut. impulse brand writes the same name into the
+// auth's Application constant. "" where the outlet's site has no generator, no browser
+// project holds a client of the outlet, or the project declares no name.
+func outletApplication(a *app.App, outlet *OutletChoice) (string, error) {
+	if outlet.Site.Generator == nil {
+		return "", nil
+	}
+	for _, t := range outletTargets(outlet.Site.Generator, &outlet.Outlet) {
+		w, ok := a.WebAppFor(t.Dir)
+		if !ok {
+			continue
+		}
+		projects, err := a.ReadAngular(w.Dir)
+		if err != nil {
+			return "", err
+		}
+		project, ok := app.ProjectFor(projects, strings.TrimPrefix(strings.TrimPrefix(t.Dir, w.Dir), "/"))
+		if !ok {
+			continue
+		}
+
+		return declaredName(a, path.Join(w.Dir, project.Root, brand.DeclarationFile)), nil
+	}
+
+	return "", nil
+}
+
+// declaredName is the name the application's brand declaration at rel declares, with the
+// blanks around it cut: "" where the file cannot be read, is not JSON, or names nothing.
+func declaredName(a *app.App, rel string) string {
+	data, err := os.ReadFile(a.Abs(rel))
+	if err != nil {
+		return ""
+	}
+	doc, err := jsonedit.Parse(data)
+	if err != nil {
+		return ""
+	}
+	if name := doc.At("name"); name != nil && name.Kind == jsonedit.String {
+		return strings.TrimSpace(name.Str)
+	}
+
+	return ""
 }
 
 // applicationName is the application's name as its mail says it: what the source auth's

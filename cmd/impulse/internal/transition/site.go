@@ -188,7 +188,7 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	}
 	// The new site is written from the tool's own rendering, promoted under the first
 	// site's name, so its directories are the first site's.
-	ref, err := newReference(a, siteAuth(a, &first))
+	ref, err := newReference(a, siteAuth(a, &first), "")
 	if err != nil {
 		return nil, err
 	}

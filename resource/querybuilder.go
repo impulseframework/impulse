@@ -253,6 +253,7 @@ func (i Ident[T]) IsNull() QueryClause {
 			IsNullOp: true,
 		},
 	}
+
 	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
@@ -265,6 +266,7 @@ func (i Ident[T]) IsNotNull() QueryClause {
 			IsNullOp: true,
 		},
 	}
+
 	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
@@ -277,6 +279,7 @@ func (i Ident[T]) GreaterThan(v T) QueryClause {
 			Value:    v,
 		},
 	}
+
 	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
@@ -289,6 +292,7 @@ func (i Ident[T]) GreaterThanEq(v T) QueryClause {
 			Value:    v,
 		},
 	}
+
 	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
@@ -301,6 +305,7 @@ func (i Ident[T]) LessThan(v T) QueryClause {
 			Value:    v,
 		},
 	}
+
 	return i.partialExpr.join(conditionNode, i.indexed)
 }
 
@@ -313,5 +318,6 @@ func (i Ident[T]) LessThanEq(v T) QueryClause {
 			Value:    v,
 		},
 	}
+
 	return i.partialExpr.join(conditionNode, i.indexed)
 }

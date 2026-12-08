@@ -130,16 +130,20 @@ func Display(name string) string {
 // Portal), the name of each browser application's brand declaration (brand.json) and of
 // the server's brands package written from it (pkg/brand/brand.go), and the auth
 // packages' Application constant, the name the mail an auth sends says (Solo, Solo
-// Portal). rel is the file's path in the tree and text its content; a file outside those
-// slots comes back unchanged. Nowhere else: the candidate names are English words (sites,
-// outlets), so a template's prose says "the application" rather than naming it.
-func RenameApp(rel, text, from, to string) string {
+// Portal). title, where it is not empty, is written in the display slots in place of the
+// application's name in display form (Harbor Portal, for a browser application added to
+// harbor under the name portal); the workspace, the environment template and the README
+// take to whatever the title. rel is the file's path in the tree and text its content; a
+// file outside those slots comes back unchanged. Nowhere else: the candidate names are
+// English words (sites, outlets), so a template's prose says "the application" rather
+// than naming it.
+func RenameApp(rel, text, from, to, title string) string {
 	base := path.Base(rel)
 	switch {
 	case base == webManifest, base == brandDeclaration:
 		// The manifest names the installed application in display form, alone or with the
 		// project's suffix (Solo Portal), and the brand declaration names it the same way.
-		fromTitle, toTitle := Display(from), Display(to)
+		fromTitle, toTitle := Display(from), titleFor(to, title)
 
 		return manifestNameRE.ReplaceAllStringFunc(text, func(m string) string {
 			sub := manifestNameRE.FindStringSubmatch(m)
@@ -151,7 +155,7 @@ func RenameApp(rel, text, from, to string) string {
 			return sub[1] + toTitle + strings.TrimPrefix(name, fromTitle) + `"`
 		})
 	case brandSource(rel):
-		fromTitle, toTitle := Display(from), Display(to)
+		fromTitle, toTitle := Display(from), titleFor(to, title)
 
 		return brandNameConstRE.ReplaceAllStringFunc(text, func(m string) string {
 			sub := brandNameConstRE.FindStringSubmatch(m)
@@ -165,7 +169,7 @@ func RenameApp(rel, text, from, to string) string {
 	case authSource(rel):
 		// An auth's mail says the name of the browser application its people sign in to,
 		// the application's alone or with the project's suffix (Solo Portal).
-		fromTitle, toTitle := Display(from), Display(to)
+		fromTitle, toTitle := Display(from), titleFor(to, title)
 
 		return applicationConstRE.ReplaceAllStringFunc(text, func(m string) string {
 			sub := applicationConstRE.FindStringSubmatch(m)
@@ -216,16 +220,28 @@ func RenameApp(rel, text, from, to string) string {
 		// title, the component's title field, the login card's heading, the name the
 		// frame draws. The candidate's name stands there in display form (Solo), as a
 		// whole HTML text or string, alone or with the project's suffix (Solo Portal).
-		fromTitle, toTitle := Display(from), Display(to)
+		fromTitle, toTitle := Display(from), titleFor(to, title)
+		// The suffixed form is replaced first, so a title that itself ends in the suffix is
+		// written once.
 		for _, q := range [][2]string{{">", "<"}, {"'", "'"}, {`"`, `"`}} {
-			text = strings.ReplaceAll(text, q[0]+fromTitle+q[1], q[0]+toTitle+q[1])
 			text = strings.ReplaceAll(text, q[0]+fromTitle+" Portal"+q[1], q[0]+toTitle+" Portal"+q[1])
+			text = strings.ReplaceAll(text, q[0]+fromTitle+q[1], q[0]+toTitle+q[1])
 		}
 
 		return text
 	default:
 		return text
 	}
+}
+
+// titleFor is the name the display slots take: the title where one is given, otherwise the
+// application's name in display form.
+func titleFor(to, title string) string {
+	if title != "" {
+		return title
+	}
+
+	return Display(to)
 }
 
 // RenameWorkspace renames a browser workspace where package.json and bun.lock spell its
