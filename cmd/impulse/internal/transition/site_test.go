@@ -1606,9 +1606,9 @@ func Test_withPublicURL(t *testing.T) {
 }
 
 // TestSiteApplyWritesTheSkeletonsBrandDeclaration holds the brief of a new site to the
-// brand: the site's browser workspace is the skeleton's under the application's name, so its
-// brand declaration is the skeleton's whatever the first site's declares, and the brief says
-// what to do about it.
+// brand: the site's browser workspace is the skeleton's, named for the application and the
+// site, so its brand declaration is the skeleton's whatever the first site's declares, and the
+// brief says what to do about it.
 func TestSiteApplyWritesTheSkeletonsBrandDeclaration(t *testing.T) {
 	t.Parallel()
 

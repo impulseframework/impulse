@@ -1278,14 +1278,15 @@ impulse add outlet machines --prefix machines --tokens staff
 auth, and `--auth <name>` says which: the generator program gains `WithRouterOutlet(name,
 prefix, Auth(<pkg/auth/name>, <its methods>), WebApp("/<name>"))` after `GenerateRoutes`
 and a `GenerateTypescript` target for the outlet copied from the default target's, and the
-outlet's browser project is rendered from the skeleton into `web/<name>`, under the
-application's name and for the auth (its XSRF cookie the one the auth's construction
+outlet's browser project is rendered from the skeleton into `web/<name>`, for the auth
+(its XSRF cookie the one the auth's construction
 names), with its API prefix, base path and compiler output its own, and registered in
 `angular.json` (serving under `/<name>` on the next port), the package scripts, and the
 Procfile as the skeleton registers its browser project. Nothing added to the console is
 carried: pages, styles, a brand, build options and hand-written code added to the console
-are not in the new project; bring over what it should share. It carries the skeleton's
-brand declaration (`brand.json`), and the brief names giving the new application its own
+are not in the new project; bring over what it should share. It starts out named for the
+application and the outlet: Harbor Portal, for a portal added to harbor. It carries the
+skeleton's brand declaration (`brand.json`), and the brief names giving the new application its own
 and running `impulse brand`.
 A console that was alone at `/` moves when the second browser
 application arrives, since the generator refuses an application at `/` beside another (an
@@ -2138,13 +2139,16 @@ impulse add method staff azure entra --shape open-sign-up
 
 `add site <name>` adds a site: a stand-alone application on a host of its own under
 `apps/<name>/`, with its own main package, handlers, router, resources (empty to start),
-authorization suite, and browser workspace, rendered from the skeleton under the
-application's name and the first site's (its brand declaration the skeleton's, `brand.json`,
-and the brief names giving a brand of its own); nothing added to the first site is carried:
-pages, styles, a brand, build options and hand-written Go added to the first are not in the
-new one; bring over what it should share. Its browser workspace takes the first site's lock
-file where the first site's packages are the skeleton's, and the brief hands installing
-them where they are not;
+authorization suite, and browser workspace, rendered from the skeleton (its brand
+declaration the skeleton's, `brand.json`, and the brief names giving a brand of its own);
+nothing added to the first site is carried: pages, styles, a brand, build options and
+hand-written Go added to the first are not in the new one; bring over what it should share.
+Its browser application starts out named for the application and the site: Harbor Portal,
+for a portal added to harbor. The command installs the new site's browser packages
+(`bun install` in `apps/<name>/web`, which writes the `bun.lock` the workflows install
+from), so it needs `bun` and the network, as `impulse new` does. An application built
+against a framework checkout links the checkout's packages (`weblib.sh local`) and is not
+installed. The site also has
 its generator program, which takes of the first site's the schema, the emulator version and
 the sign-in methods of the shared auth, and its directive; its serve and browser processes on the next ports,
 the serve process with the site's own address (`APP_PUBLIC_URL`, the development server of
