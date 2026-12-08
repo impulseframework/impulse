@@ -1006,10 +1006,10 @@ func outletLoginPage(o *app.Outlet) string {
 
 // reportLoginPage says where the links the added auth mails open. Where the outlet
 // serves a browser application the auth's settings name its login page, and the change
-// says so. Where they do not, because the outlet serves none or the settings name no
-// page, the line leads what is left: the invitation the next release mails to the
-// auth's first administrator opens the first auth's login page, which refuses it, until
-// the setting names the page that signs the auth's people in.
+// says so. Where they do not, because the outlet serves none or the settings method
+// was not written, the line leads what is left: the invitation the next release mails
+// to the auth's first administrator opens no page that signs the auth's people in,
+// until the setting names one.
 func (au Auth) reportLoginPage(rel string, before, after []byte, src *authSource, page string, ch *Change) {
 	quoted := []byte(`"` + page + `"`)
 	if page != "" && bytes.Count(after, quoted) > bytes.Count(before, quoted) {
@@ -1019,9 +1019,9 @@ func (au Auth) reportLoginPage(rel string, before, after []byte, src *authSource
 	}
 	why := fmt.Sprintf("the %s outlet serves no browser application, so the auth has no login page of its own", au.Outlet)
 	if page != "" {
-		why = fmt.Sprintf("the settings the skeleton writes name no MailLoginURL to point at the %s outlet's login page (%s)", au.Outlet, page)
+		why = fmt.Sprintf("its settings method was not written, so nothing names the %s outlet's login page (%s)", au.Outlet, page)
 	}
-	line := fmt.Sprintf("%[1]s: the %[2]s auth's Mail and MailLoginURL are the %[3]s auth's (the application's one sender, and the %[3]s auth's login page): %[4]s. Set MailLoginURL in the %[2]s auth's settings (%[2]s.Settings.MailLoginURL) before the next release: the invitation that release mails to the auth's first administrator will not open until the setting names the page that signs the %[2]s auth's people in, the application's public address (APP_PUBLIC_URL) and that page's path", rel, au.Name, src.Name, why)
+	line := fmt.Sprintf("%[1]s: the %[2]s auth's MailLoginURL does not open a page that signs the %[2]s auth's people in: %[3]s. Set MailLoginURL in the %[2]s auth's settings (%[2]s.Settings.MailLoginURL) before the next release: the invitation that release mails to the auth's first administrator will not open until the setting names the page that signs the %[2]s auth's people in, the application's public address (APP_PUBLIC_URL) and that page's path", rel, au.Name, why)
 	ch.Skipped = append([]string{line}, ch.Skipped...)
 }
 

@@ -406,12 +406,17 @@ func TestAuth_reportLoginPage_noPageOfItsOwn(t *testing.T) {
 	settings := []byte(`MailLoginURL: env.PublicURL + "/console/login",`)
 	Auth{Name: "partners", Outlet: "machines"}.reportLoginPage("pkg/config/data.go", settings, settings, &authSource{Name: "staff", Pascal: "Staff"}, "", ch)
 
-	want := "pkg/config/data.go: the partners auth's Mail and MailLoginURL are the staff auth's (the application's one sender, and the staff auth's login page): the machines outlet serves no browser application, so the auth has no login page of its own. Set MailLoginURL in the partners auth's settings (partners.Settings.MailLoginURL) before the next release: the invitation that release mails to the auth's first administrator will not open until the setting names the page that signs the partners auth's people in, the application's public address (APP_PUBLIC_URL) and that page's path"
+	want := "pkg/config/data.go: the partners auth's MailLoginURL does not open a page that signs the partners auth's people in: the machines outlet serves no browser application, so the auth has no login page of its own. Set MailLoginURL in the partners auth's settings (partners.Settings.MailLoginURL) before the next release: the invitation that release mails to the auth's first administrator will not open until the setting names the page that signs the partners auth's people in, the application's public address (APP_PUBLIC_URL) and that page's path"
 	if len(ch.Skipped) != 2 || ch.Skipped[0] != want {
 		t.Errorf("Skipped = %q, want it led by %q", ch.Skipped, want)
 	}
 	if len(ch.Did) != 0 {
 		t.Errorf("Did = %q, want nothing", ch.Did)
+	}
+	ch = &Change{}
+	Auth{Name: "partners", Outlet: "desk"}.reportLoginPage("pkg/config/data.go", settings, settings, &authSource{Name: "staff", Pascal: "Staff"}, "/desk/login", ch)
+	if reason := "its settings method was not written, so nothing names the desk outlet's login page (/desk/login)"; len(ch.Skipped) != 1 || !strings.Contains(ch.Skipped[0], reason) {
+		t.Errorf("Skipped = %q, want one line holding %q", ch.Skipped, reason)
 	}
 }
 
