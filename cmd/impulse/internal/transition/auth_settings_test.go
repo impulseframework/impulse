@@ -355,7 +355,7 @@ func TestAuthApply_tenantedSettingsOnSites(t *testing.T) {
 		wellFormed(t, a, baseDataLevel)
 	})
 
-	// The second review's case: the site added sorts after the tenanted one and declares no
+	// Here the site added sorts after the tenanted one and declares no
 	// record, and the auth package and its settings are held to each other: the package has no
 	// tenant sign-in rule (its Settings keep the TenantDeclarations field, empty, as the
 	// template writes it beside an identity package), and the settings set no reader.
