@@ -761,7 +761,7 @@ func (o Outlet) registerScripts(a *app.App, webDir, after string, source *refere
 	}
 	scripts := doc.At("scripts")
 	if scripts == nil || scripts.Kind != jsonedit.Object || len(scripts.Members) == 0 {
-		ch.skipf("%s: not read (%v); add start:%s, build, and lint scripts for the %s project", rel, errors.New("no scripts"), o.Name, o.Name)
+		ch.skipf("%s: it holds no scripts; add start:%s, build, and lint scripts for the %s project", rel, o.Name, o.Name)
 
 		return
 	}

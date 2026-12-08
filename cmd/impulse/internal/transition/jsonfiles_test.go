@@ -38,6 +38,24 @@ func TestPackageScriptsByKey(t *testing.T) {
 	}
 }
 
+// TestRegisterScripts_noScripts holds what the change says of a package.json that holds no
+// scripts: the file was read, so the line says what it lacks, and the file stays as it is.
+func TestRegisterScripts_noScripts(t *testing.T) {
+	t.Parallel()
+
+	const bare = "{\n  \"name\": \"beacon-web\"\n}\n"
+	a := beacon(t, map[string]string{"web/package.json": bare})
+	var ch Change
+	source := &referenceProject{name: "console", start: "ng serve console --no-hmr", flags: map[string]string{"build": ""}}
+	Outlet{Name: "portal"}.registerScripts(a, "web", "console", source, &ch)
+	if got := read(t, a, "web/package.json"); got != bare {
+		t.Errorf("package.json changed:\n%s", got)
+	}
+	if want := []string{"web/package.json: it holds no scripts; add start:portal, build, and lint scripts for the portal project"}; !cmp.Equal(want, ch.Skipped) {
+		t.Errorf("Skipped = %q, want %q", ch.Skipped, want)
+	}
+}
+
 // TestRenamedPackage holds a site's copy of package.json to the places that name the
 // project: its name's part, a script's key and the words of a script, and no dependency
 // whose name holds the project's word.
