@@ -172,14 +172,11 @@ func flatSiteFiles(t *testing.T) map[string]string {
 	return files
 }
 
-// lockHanded is what add site hands where the first site's packages are not the skeleton's.
-const lockHanded = "the portal site's packages are the skeleton's, and the console site's lock file lists others, so no bun.lock was written here: run bun install in this directory and commit the lock file it writes"
-
-// siteRegenerated is the command sequence add site runs: the new site's generate program
-// alone, so its router package exists, then the module is made whole, then everything is
-// regenerated.
+// siteRegenerated is the command sequence add site runs: bun asked for, the new site's
+// browser packages installed, the new site's generate program alone, so its router package
+// exists, then the module is made whole, then everything is regenerated.
 func siteRegenerated(site string) []string {
-	return append([]string{"go run ./" + site + "generator"}, regenerated...)
+	return append([]string{"bun --version", "bun install", "go run ./" + site + "generator"}, regenerated...)
 }
 
 func TestSiteValidate(t *testing.T) {
@@ -349,8 +346,7 @@ func TestSiteApplyPromotes(t *testing.T) {
 		t.Errorf("the portal site's spec tsconfig: %v", err)
 	}
 	// Each site's workspace is named for it, in the manifest and the lockfile alike. The
-	// console's packages are not the skeleton's, so the portal takes no lock file of its
-	// console's, and installing its packages is handed.
+	// portal takes no lock file of its console's: the install writes its own.
 	for rel, want := range map[string]string{
 		"apps/console/web/package.json": `"name": "beacon-console-web"`,
 		"apps/console/web/bun.lock":     `"name": "beacon-console-web"`,
@@ -361,10 +357,7 @@ func TestSiteApplyPromotes(t *testing.T) {
 		}
 	}
 	if exists(a, "apps/portal/web/bun.lock") {
-		t.Error("apps/portal/web/bun.lock was written from a console whose packages are not the skeleton's")
-	}
-	if want := (Handed{File: "apps/portal/web", What: lockHanded}); !slices.Contains(ch.Handed, want) {
-		t.Errorf("Handed lacks %+v: %+v", want, ch.Handed)
+		t.Error("apps/portal/web/bun.lock was written, and no install wrote it")
 	}
 
 	// The processes and the environment.
@@ -899,12 +892,9 @@ func TestSiteApplyAddsToSites(t *testing.T) {
 	if got := read(t, promoted, "apps/kiosk/web/package.json"); !strings.Contains(got, `"name": "beacon-kiosk-web"`) {
 		t.Errorf("kiosk package.json is not named for the site:\n%s", got)
 	}
-	// The console's packages are not the skeleton's, so the kiosk takes no lock file of it.
+	// The kiosk takes no lock file of the console's: the install writes its own.
 	if exists(promoted, "apps/kiosk/web/bun.lock") {
-		t.Error("apps/kiosk/web/bun.lock was written from a console whose packages are not the skeleton's")
-	}
-	if want := (Handed{File: "apps/kiosk/web", What: strings.Replace(lockHanded, "the portal site's", "the kiosk site's", 1)}); !slices.Contains(ch.Handed, want) {
-		t.Errorf("Handed lacks %+v: %+v", want, ch.Handed)
+		t.Error("apps/kiosk/web/bun.lock was written, and no install wrote it")
 	}
 	if got := read(t, promoted, ".github/workflows/ci.yml"); !strings.Contains(got, "\n  angular-kiosk:\n") || !strings.Contains(got, "working-directory: apps/kiosk/web\n") {
 		t.Errorf("ci.yml lacks the kiosk site's job:\n%s", got)
@@ -1076,9 +1066,8 @@ func TestSiteApplyLaterProcessesHeldToWhatTheyWrite(t *testing.T) {
 
 // TestSiteApplyWorkspaceFilesItDoesNotEdit holds the new site's workspace to the
 // skeleton's files where the first site's workspace holds its own: its lock file, its
-// TypeScript configuration and its lint configuration are not carried. The first site's
-// packages are not the skeleton's, so no lock file is written, and running bun install in
-// the new workspace is handed to the agent.
+// TypeScript configuration and its lint configuration are not carried, and nothing of the
+// new workspace is handed to the agent.
 func TestSiteApplyWorkspaceFilesItDoesNotEdit(t *testing.T) {
 	t.Parallel()
 
@@ -1097,16 +1086,15 @@ func TestSiteApplyWorkspaceFilesItDoesNotEdit(t *testing.T) {
 		t.Fatalf("Apply() error = %v", err)
 	}
 	if exists(a, "apps/portal/web/bun.lock") {
-		t.Error("apps/portal/web/bun.lock was written from a console whose packages are not the skeleton's")
+		t.Error("apps/portal/web/bun.lock was written, and no install wrote it")
 	}
 	for rel, theirs := range map[string]string{"apps/portal/web/tsconfig.json": tsconfig, "apps/portal/web/eslint.config.js": eslint} {
 		if got := read(t, a, rel); got == theirs {
 			t.Errorf("%s is the console's", rel)
 		}
 	}
-	wantHanded := []Handed{{File: "apps/portal/web", What: lockHanded}}
 	gotHanded := slices.DeleteFunc(slices.Clone(ch.Handed), func(h Handed) bool { return !strings.HasPrefix(h.File, "apps/portal/web") })
-	if diff := cmp.Diff(wantHanded, gotHanded); diff != "" {
+	if diff := cmp.Diff([]Handed(nil), gotHanded); diff != "" {
 		t.Errorf("the new workspace's handed edits mismatch (-want +got):\n%s", diff)
 	}
 	for _, skipped := range ch.Skipped {
@@ -1445,7 +1433,7 @@ func TestSiteApplyGeneratesRouterFirst(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("Apply() error = %v, want %q", err, tt.wantErr)
 				}
-				if want := []string{"go run ./" + tt.site.Name + "generator"}; !slices.Equal(want, exec.calls) {
+				if want := []string{"bun --version", "bun install", "go run ./" + tt.site.Name + "generator"}; !slices.Equal(want, exec.calls) {
 					t.Errorf("exec calls = %q, want %q: a failed program refuses the transition before the tidy", exec.calls, want)
 				}
 
@@ -1638,11 +1626,11 @@ func TestSiteApplyWritesTheSkeletonsBrandDeclaration(t *testing.T) {
 	if _, err := site.Apply(t.Context(), promoted, &fakeExec{}); err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
-	if got := read(t, promoted, "apps/kiosk/web/kiosk/brand.json"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "\"name\": \"Beacon\"") {
-		t.Errorf("the kiosk site's brand.json is not the skeleton's under the application's name:\n%s", got)
+	if got := read(t, promoted, "apps/kiosk/web/kiosk/brand.json"); strings.Contains(got, "Harbor Lights") || !strings.Contains(got, "\"name\": \"Beacon Kiosk\"") {
+		t.Errorf("the kiosk site's brand.json is not the skeleton's under the name Beacon Kiosk:\n%s", got)
 	}
 	meaning := site.Meaning()
-	for _, want := range []string{"It carries the skeleton's brand declaration (`brand.json`): give it the site's own name, logo and colors", "run `impulse brand`", "(`maintenance.Brands`)"} {
+	for _, want := range []string{"named for the application and the site (the application's name, then Kiosk), in its titles and in the brand declaration it carries (`brand.json`). Give it the site's own logo and colors, and another name where it should have one", "run `impulse brand`", "(`maintenance.Brands`)"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
 		}

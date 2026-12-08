@@ -207,8 +207,13 @@ func beacon(t *testing.T, extra map[string]string) *app.App {
 // does; go generate prints out, or fails with err and its output.
 type fakeExec struct {
 	calls []string
-	out   string
-	err   error
+	// dirs are the directories the calls ran in, by the calls' order.
+	dirs []string
+	out  string
+	err  error
+	// bun stands in for bun, run in dir with args; where it is nil bun succeeds and
+	// writes nothing.
+	bun func(dir string, args []string) ([]byte, error)
 	// tidy stands in for go mod tidy's edit of go.mod, or its failure.
 	tidy func() error
 	// program stands in for what a site's generate program writes when it runs alone,
@@ -219,9 +224,17 @@ type fakeExec struct {
 	tolerant func() error
 }
 
-func (f *fakeExec) Run(_ context.Context, _ string, _ []string, name string, args ...string) ([]byte, error) {
+func (f *fakeExec) Run(_ context.Context, dir string, _ []string, name string, args ...string) ([]byte, error) {
 	call := name + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, call)
+	f.dirs = append(f.dirs, dir)
+	if name == "bun" {
+		if f.bun != nil {
+			return f.bun(dir, args)
+		}
+
+		return []byte{}, nil
+	}
 	if call == "go mod tidy" {
 		if f.tidy != nil {
 			if err := f.tidy(); err != nil {

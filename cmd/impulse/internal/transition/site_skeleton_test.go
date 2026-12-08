@@ -3,7 +3,6 @@ package transition
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -74,21 +73,6 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 	t.Parallel()
 
 	const program = "cmd/generate/resourcegenerator/generator.go"
-	t.Run("an untouched application: the first site's lock file, renamed", func(t *testing.T) {
-		t.Parallel()
-
-		a := skeletonSiteApp(t, nil)
-		ch := addPortalSite(t, a)
-		if got := read(t, a, "apps/portal/web/bun.lock"); !strings.Contains(got, `"name": "beacon-portal-web"`) {
-			t.Errorf("apps/portal/web/bun.lock is not the console's renamed for the portal:\n%s", got)
-		}
-		for _, h := range ch.Handed {
-			if strings.HasPrefix(h.File, "apps/portal/web") {
-				t.Errorf("the portal's workspace is handed: %+v", h)
-			}
-		}
-	})
-
 	t.Run("a first site the author changed: none of it reaches the new site", func(t *testing.T) {
 		t.Parallel()
 
@@ -101,7 +85,7 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 			rewriteRooted(t, root, "web/package.json", "\"dependencies\": {\n", "\"dependencies\": {\n    \"harbor-charts\": \"1.0.0\",\n")
 			rewriteRooted(t, root, program, "\t\tgeneration.WithSpannerEmulatorVersion(", "\t\tgeneration.WithPluralOverrides(map[string]string{\"Harbor\": \"Harbors\"}),\n\t\tgeneration.WithSpannerEmulatorVersion(")
 		})
-		ch := addPortalSite(t, a)
+		addPortalSite(t, a)
 		for _, rel := range []string{"apps/portal/app/harbor.go", "apps/portal/web/portal/src/app/harbor", "apps/portal/web/bun.lock"} {
 			if exists(a, rel) {
 				t.Errorf("%s was written: the console's own", rel)
@@ -116,9 +100,6 @@ func TestSiteApplyRendersTheSkeletonsSite(t *testing.T) {
 			if got := read(t, a, rel); strings.Contains(got, refused) {
 				t.Errorf("%s holds the console's %s", rel, refused)
 			}
-		}
-		if want := (Handed{File: "apps/portal/web", What: lockHanded}); !slices.Contains(ch.Handed, want) {
-			t.Errorf("Handed lacks %+v: %+v", want, ch.Handed)
 		}
 	})
 
