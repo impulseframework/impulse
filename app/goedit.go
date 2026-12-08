@@ -892,6 +892,29 @@ func CopyMethod(rel string, src []byte, recvType, name string, rename func(text 
 	return p.splice(rel, end, end, "\n\n"+rename(string(p.src[start:end])))
 }
 
+// InsertMethod adds a method, written as text with its doc comment, to the file: after the
+// method after of recvType (a pointer or a value receiver) where the file declares it,
+// else after the type's last method, else at the end of the file. The result is formatted.
+func InsertMethod(rel string, src []byte, recvType, after, text string) ([]byte, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, err
+	}
+	at := len(src)
+	if fd := p.methodDecl(recvType, after); fd != nil {
+		at = p.offset(fd.End())
+	} else {
+		for _, d := range p.file.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if ok && fd.Recv != nil && len(fd.Recv.List) == 1 && exprName(fd.Recv.List[0].Type) == recvType {
+				at = p.offset(fd.End())
+			}
+		}
+	}
+
+	return p.splice(rel, at, at, "\n\n"+text)
+}
+
 // ExtendCall appends arguments to the first call to callee, a dotted name as the source
 // writes it, inside the named function. The result is formatted.
 func ExtendCall(rel string, src []byte, funcName, callee, arguments string) ([]byte, error) {

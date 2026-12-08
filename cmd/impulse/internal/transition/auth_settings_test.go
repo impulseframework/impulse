@@ -1,0 +1,172 @@
+package transition
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/impulseframework/impulse/app"
+)
+
+// partnersMethod is the partners auth's settings method as the base skeleton writes it
+// for an auth of that name, its comment, its receiver and its literal.
+const partnersMethod = "// partnersSettings builds the partners auth's settings: the generated collection its default\n" +
+	"// roles validate against, the live service its engine signals policy changes through, the\n" +
+	"// cookie key its sessions are signed with, the session timeout, and the sender its mail\n" +
+	"// goes through with the login page its links open. A directory registration's settings\n" +
+	"// join the literal here (impulse add method), read from the environment under the\n" +
+	"// registration's variables, so the constructor stays one call per auth.\n" +
+	"func (env *dataConfig) partnersSettings(collection access.PermissionCollection, signals partners.Signals, cookieKey string, sender mail.Sender) *partners.Settings {\n" +
+	"\treturn &partners.Settings{\n" +
+	"\t\tCollection:     collection,\n" +
+	"\t\tSignals:        signals,\n" +
+	"\t\tCookieKey:      cookieKey,\n" +
+	"\t\tSessionTimeout: env.SessionTimeout,\n" +
+	"\t\tMail:           sender,\n" +
+	"\t\tMailLoginURL:   env.PublicURL + \"/login\",\n" +
+	"\t}\n}\n"
+
+// partnersConstruction is the partners auth's construction as the base skeleton writes it.
+const partnersConstruction = "\tpartnersAuth, err := partners.New(ctx, db.SpannerClient, env.partnersSettings(router.Collection(), liveService, cookieKey, sender))\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"partners.New()\")\n\t}\n"
+
+// TestAuthApply_settingsFromTheSkeleton pins the new auth's settings method and
+// construction on the data level: the base skeleton's for the new auth, whatever the
+// first auth's hold, beside the first auth's own.
+func TestAuthApply_settingsFromTheSkeleton(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// edit changes the application's data level before the command.
+		edit func(t *testing.T, a *app.App)
+		// want are texts the data level holds after the command, refuse texts it does not.
+		want, refuse []string
+		// wantHanded is the text of the statement handed, empty where none is.
+		wantHanded string
+	}{
+		{
+			name: "an application as impulse new writes it",
+			want: []string{partnersMethod, partnersConstruction, "\t\tpartners:          partnersAuth,\n"},
+		},
+		{
+			name: "the first auth's settings the author changed: none of it reaches the new auth",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				rewriteOnce(t, a, baseDataLevel, "\t\tSessionTimeout: env.SessionTimeout,\n\t\tMail:           sender,\n", "\t\tSessionTimeout: env.SessionTimeout / 2,\n\t\tMail:           sender,\n\t\tLabel:          \"harbor\",\n")
+				rewriteOnce(t, a, baseDataLevel, "cookieKey string, sender mail.Sender) *staff.Settings {", "cookieKey string, sender mail.Sender, region string) *staff.Settings {")
+				rewriteOnce(t, a, baseDataLevel, "env.staffSettings(router.Collection(), liveService, cookieKey, sender))", "env.staffSettings(router.Collection(), liveService, cookieKey, sender, \"us\"))")
+			},
+			want:   []string{partnersMethod, partnersConstruction},
+			refuse: []string{"partners.Settings{\n\t\tCollection:     collection,\n\t\tSignals:        signals,\n\t\tCookieKey:      cookieKey,\n\t\tSessionTimeout: env.SessionTimeout / 2", "sender, \"us\"))\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, \"partners.New()\")", "sender mail.Sender, region string) *partners.Settings"},
+		},
+		{
+			name: "an environment struct of another name: the method's receiver follows",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				text := strings.ReplaceAll(read(t, a, baseDataLevel), "dataConfig", "levelEnv")
+				writeFile(t, a, baseDataLevel, text)
+			},
+			want: []string{strings.Replace(partnersMethod, "func (env *dataConfig) ", "func (env *levelEnv) ", 1), partnersConstruction},
+		},
+		{
+			name: "a sender of another name: the construction is handed, and the method is written",
+			edit: func(t *testing.T, a *app.App) {
+				t.Helper()
+				text := read(t, a, baseDataLevel)
+				text = strings.Replace(text, "\tsender, err := workspace.Open(", "\tmailer, err := workspace.Open(", 1)
+				text = strings.Replace(text, "env.staffSettings(router.Collection(), liveService, cookieKey, sender))", "env.staffSettings(router.Collection(), liveService, cookieKey, mailer))", 1)
+				writeFile(t, a, baseDataLevel, text)
+			},
+			want:       []string{partnersMethod, " *partners.Auth\n"},
+			refuse:     []string{"partnersAuth, err := partners.New(", "partners:          partnersAuth"},
+			wantHanded: strings.ReplaceAll(strings.TrimSuffix(partnersConstruction, "\n"), "\n\t", "\n")[1:],
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := withDeskOutlet(t, newBase(t, "staff"))
+			if tt.edit != nil {
+				tt.edit(t, a)
+				a = mustDiscover(t, a.Root)
+			}
+			ch := added(t, a, &Auth{Name: "partners", Outlet: "desk"})
+			level := read(t, a, baseDataLevel)
+			for _, want := range tt.want {
+				if !strings.Contains(level, want) {
+					t.Errorf("%s lacks\n%s\nin\n%s", baseDataLevel, want, level)
+				}
+			}
+			for _, refuse := range tt.refuse {
+				if strings.Contains(level, refuse) {
+					t.Errorf("%s holds\n%s", baseDataLevel, refuse)
+				}
+			}
+			var handed []Handed
+			for _, h := range ch.Handed {
+				if h.File == baseDataLevel {
+					handed = append(handed, h)
+				}
+			}
+			switch {
+			case tt.wantHanded == "" && len(handed) > 0:
+				t.Errorf("Handed = %+v, want nothing of %s", handed, baseDataLevel)
+			case tt.wantHanded != "" && (len(handed) != 1 || handed[0].Text != tt.wantHanded || handed[0].What != "NewDataConfiguration does not declare sender, which the construction of the partners auth reads as the skeleton writes it, so the auth is declared on DataConfiguration and not constructed: write the construction with the application's own names, before the DataConfiguration is built, and set the field. The skeleton's:"):
+				t.Errorf("Handed = %+v, want the construction %q", handed, tt.wantHanded)
+			}
+			if len(ch.ToRead) > 0 {
+				t.Errorf("ToRead = %q, want nothing", ch.ToRead)
+			}
+			wellFormed(t, a, baseDataLevel)
+		})
+	}
+}
+
+// TestAuthApply_tenantedSettingsFromTheSkeleton pins the new auth's settings in a tenanted
+// application: the tenant's declarations and directories read, as the skeleton writes an
+// auth's once tenancy is laid in, and the maker of a tenant only where a tenant is made
+// through the new auth.
+func TestAuthApply_tenantedSettingsFromTheSkeleton(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		outlet string
+		maker  bool
+	}{
+		{name: "an auth on an outlet that does not serve the tenant record", outlet: "desk"},
+		{name: "an auth on the outlet that serves the tenant record", outlet: app.DefaultOutletName, maker: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newBase(t, "staff")
+			if _, err := (Tenancy{Table: "Tenants"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+				t.Fatalf("Tenancy.Apply() error = %v", err)
+			}
+			a = withDeskOutlet(t, mustDiscover(t, a.Root))
+			added(t, a, &Auth{Name: "partners", Outlet: tt.outlet})
+			method := methodText(t, read(t, a, baseDataLevel), "partnersSettings")
+			for _, want := range []string{"\t\tTenantDeclarations: app.NewTenantDeclarationReader(),\n", "\t\tTenantDirectories:  app.NewTenantDirectoryReader(),\n"} {
+				if !strings.Contains(method, want) {
+					t.Errorf("partnersSettings lacks %q:\n%s", want, method)
+				}
+			}
+			if got := strings.Contains(method, "TenantMaker"); got != tt.maker {
+				t.Errorf("partnersSettings names the maker: %v, want %v:\n%s", got, tt.maker, method)
+			}
+			wellFormed(t, a, baseDataLevel)
+		})
+	}
+}
+
+// writeFile writes an application's file.
+func writeFile(t *testing.T, a *app.App, rel, text string) {
+	t.Helper()
+
+	if err := os.WriteFile(a.Abs(rel), []byte(text), 0o644); err != nil {
+		t.Fatalf("os.WriteFile() error = %v", err)
+	}
+}
