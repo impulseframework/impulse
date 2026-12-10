@@ -25,7 +25,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
-// candidates are the embedded skeletons, each rendered once per test that needs the tree.
+// candidates are the embedded skeletons, each rendered once for the tests that need the tree.
 var candidates = []string{"solo", "tenanted", "outlets", "sites"}
 
 // update rewrites the candidates' committed workflows from the render instead of

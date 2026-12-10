@@ -14,8 +14,8 @@ var referenceTrees treetest.Cache[referenceTree]
 
 // rememberedReferenceTree fills dir with the tree: written by the tree's own write the first
 // time an equal tree is asked for, copied every other time.
-func rememberedReferenceTree(tree referenceTree, dir string) error {
-	return referenceTrees.Fill(tree, dir, tree.write)
+func rememberedReferenceTree(tree *referenceTree, dir string) error {
+	return referenceTrees.Fill(*tree, dir, tree.write)
 }
 
 // TestMain has each reference tree written once for the package's tests and copied for
@@ -101,7 +101,7 @@ func TestRememberedReferenceTree(t *testing.T) {
 			}
 			for _, name := range []string{"b", "c"} {
 				dir := filepath.Join(root, name)
-				if err := rememberedReferenceTree(tree, dir); err != nil {
+				if err := rememberedReferenceTree(&tree, dir); err != nil {
 					t.Fatalf("rememberedReferenceTree() error = %v", err)
 				}
 				got, err := treetest.Read(dir)

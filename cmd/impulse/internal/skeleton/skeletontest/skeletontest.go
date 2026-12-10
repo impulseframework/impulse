@@ -11,8 +11,9 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/treetest"
 )
 
-// renderings holds each rendering made, by its options with Dir emptied.
-var renderings treetest.Cache[skeleton.Options] //nolint:gochecknoglobals // one rendering of each skeleton for the whole test process is what this package is for
+// renderings holds each rendering made, by its options with Dir emptied: one rendering of
+// each skeleton for the whole test process is what this package is for.
+var renderings treetest.Cache[skeleton.Options]
 
 // Render writes into opts.Dir what skeleton.Render(opts) writes there, and where the
 // rendering fails, fails the test. It renders once for each Options value: the key is

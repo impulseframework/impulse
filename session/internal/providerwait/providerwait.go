@@ -11,8 +11,10 @@ import (
 // Default is the limit a real provider is held to.
 const Default = 5 * time.Second
 
-// raised is the longest limit Raise was given, zero until Raise is first called.
-var raised atomic.Int64 //nolint:gochecknoglobals // one limit for the process: the waits it bounds are made where no test can hand a value in, so a test's own provider raises it here
+// raised is the longest limit Raise was given, zero until Raise is first called. It is one
+// limit for the process: the waits it bounds are made where no test can hand a value in, so
+// a test's own provider raises it here.
+var raised atomic.Int64
 
 // Limit is the limit in force: Default, unless a test raised it.
 func Limit() time.Duration {

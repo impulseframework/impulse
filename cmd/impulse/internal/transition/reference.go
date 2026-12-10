@@ -78,7 +78,7 @@ func (r *reference) close() {
 func (r *reference) render(a *app.App, site, tenant *app.Site, auth, added string) error {
 	tree := newReferenceTree(a, site, tenant, auth, added)
 	r.title = tree.options.Title
-	if err := writeReferenceTree(tree, r.dir); err != nil {
+	if err := writeReferenceTree(&tree, r.dir); err != nil {
 		return err
 	}
 	var err error
@@ -138,7 +138,7 @@ func newReferenceTree(a *app.App, site, tenant *app.Site, auth, added string) re
 // write writes the tree into dir: the base skeleton rendered with the options, the tenancy
 // laid into it, and the promotion to the sites layout under the site, its auths taking the
 // union of the sites' collections. It reads what it wrote and nothing else.
-func (rt referenceTree) write(dir string) error {
+func (rt *referenceTree) write(dir string) error {
 	opts := rt.options
 	opts.Dir = dir
 	if _, err := skeleton.Render(&opts); err != nil {
@@ -183,8 +183,9 @@ func (rt referenceTree) write(dir string) error {
 
 // writeReferenceTree writes a reference's tree into a directory. It is
 // referenceTree.write; a variable so that the package's tests, which render the same
-// reference hundreds of times, write each tree once.
-var writeReferenceTree = referenceTree.write //nolint:gochecknoglobals // the package's tests point it at a writer that remembers each tree: the commands render the reference inside themselves, where a test can hand nothing in
+// reference hundreds of times, write each tree once: the commands render the reference
+// inside themselves, where a test can hand nothing in.
+var writeReferenceTree = (*referenceTree).write
 
 // referenceVersion is the framework version the application's go.mod requires, or the
 // skeleton's placeholder where it requires none or the version is not one.
