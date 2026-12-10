@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/treetest"
 )
 
 // browserPackages are the three packages weblib.sh attaches, in the order it names them.
@@ -131,6 +132,55 @@ type weblibApp struct {
 	standIns string
 }
 
+// One rendering of each candidate for the tests that run a script in a rendered
+// application; each test is handed a copy of its own.
+var weblibRenderings treetest.Cache[Options]
+
+// renderWeblibCandidate puts the candidate, rendered as a weblib test's application is,
+// into dir: rendered the first time the candidate is asked for, copied every other time.
+func renderWeblibCandidate(t *testing.T, candidate, dir string) {
+	t.Helper()
+
+	key := Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, ModulePath: targetModule}
+	err := weblibRenderings.Fill(key, dir, func(dir string) error {
+		opts := key
+		opts.Dir = dir
+		_, err := Render(&opts)
+
+		return err
+	})
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+}
+
+// TestWeblibRendering_isTheCandidateRendered holds the copy a weblib test is handed equal to
+// the candidate rendered into the test's own directory.
+func TestWeblibRendering_isTheCandidateRendered(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	rendered := filepath.Join(root, "a")
+	if _, err := Render(&Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: Base, Dir: rendered, ModulePath: targetModule}); err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	want, err := treetest.Read(rendered)
+	if err != nil {
+		t.Fatalf("treetest.Read() error = %v", err)
+	}
+	for _, name := range []string{"b", "c"} {
+		dir := filepath.Join(root, name)
+		renderWeblibCandidate(t, Base, dir)
+		got, err := treetest.Read(dir)
+		if err != nil {
+			t.Fatalf("treetest.Read() error = %v", err)
+		}
+		if diff := want.Differences(got); len(diff) != 0 {
+			t.Errorf("the candidate rendered and the copy in %s differ: %q", name, diff)
+		}
+	}
+}
+
 // newWeblibApp renders the root's candidate, lets edit change the web root before
 // everything is committed (edit may be nil), and makes the checkout and the stand-ins.
 func newWeblibApp(t *testing.T, root weblibRoot, edit func(webDir string)) *weblibApp {
@@ -138,9 +188,7 @@ func newWeblibApp(t *testing.T, root weblibRoot, edit func(webDir string)) *webl
 
 	a := &weblibApp{t: t, web: root.web}
 	a.dir = filepath.Join(resolvedTempDir(t), "beacon")
-	if _, err := Render(&Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: root.candidate, Dir: a.dir, ModulePath: targetModule}); err != nil {
-		t.Fatalf("Render() error = %v", err)
-	}
+	renderWeblibCandidate(t, root.candidate, a.dir)
 	if edit != nil {
 		edit(a.webDir())
 	}

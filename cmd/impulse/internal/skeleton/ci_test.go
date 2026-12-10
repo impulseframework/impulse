@@ -22,9 +22,10 @@ import (
 	"github.com/impulseframework/impulse/ci"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
-// candidates are the embedded skeletons, each rendered once per test that needs the tree.
+// candidates are the embedded skeletons, each rendered once for the tests that need the tree.
 var candidates = []string{"solo", "tenanted", "outlets", "sites"}
 
 // update rewrites the candidates' committed workflows from the render instead of
@@ -55,9 +56,7 @@ func renderCandidate(t *testing.T, name string) *app.App {
 		t.Fatalf("no candidate %q", name)
 	}
 	dir := t.TempDir()
-	if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: name, Dir: dir, ModulePath: modulePath}); err != nil {
-		t.Fatalf("skeleton.Render(%s) error = %v", name, err)
-	}
+	skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: name, Dir: dir, ModulePath: modulePath})
 	a, err := app.Discover(dir)
 	if err != nil {
 		t.Fatalf("app.Discover() error = %v", err)

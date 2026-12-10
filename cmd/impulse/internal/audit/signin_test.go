@@ -14,6 +14,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
 // rendered renders a skeleton candidate into a temporary directory, applies the edits to
@@ -23,9 +24,7 @@ func rendered(t *testing.T, candidate string, edits map[string]func(text string)
 	t.Helper()
 
 	dir := filepath.Join(t.TempDir(), candidate)
-	if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, Dir: dir, ModulePath: "example.com/acme/" + candidate}); err != nil {
-		t.Fatalf("skeleton.Render() error = %v", err)
-	}
+	skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, Dir: dir, ModulePath: "example.com/acme/" + candidate})
 	for rel, edit := range edits {
 		file := filepath.Join(dir, filepath.FromSlash(rel))
 		if edit == nil {

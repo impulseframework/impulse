@@ -41,6 +41,7 @@ import (
 	"github.com/impulseframework/impulse/session/sessionstorage"
 	"github.com/impulseframework/impulse/session/signin"
 	gomock "go.uber.org/mock/gomock"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // mockTx is the transaction type the mocked store is generic over. The hooks an Auth
@@ -496,6 +497,24 @@ func hashed(t *testing.T, password string) *securehash.Hash {
 	}
 
 	return hash
+}
+
+// outdatedHash is a hash of the password by another algorithm than the password method's,
+// bcrypt: one to upgrade. It is made at bcrypt's lowest cost: its algorithm is what makes it
+// outdated, and every sign-in in these tests compares against it.
+func outdatedHash(t *testing.T, password string) *securehash.Hash {
+	t.Helper()
+
+	text, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hash securehash.Hash
+	if err := hash.UnmarshalText(text); err != nil {
+		t.Fatal(err)
+	}
+
+	return &hash
 }
 
 // createSession expects one CreateSession call: a session the application or a user

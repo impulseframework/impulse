@@ -15,6 +15,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/shape"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 	transition_ "github.com/impulseframework/impulse/cmd/impulse/internal/transition"
 )
 
@@ -607,9 +608,7 @@ func renderSolo(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: skeleton.Base, Dir: dir, ModulePath: "example.com/acme/beacon"}); err != nil {
-		t.Fatalf("skeleton.Render() error = %v", err)
-	}
+	skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: skeleton.Base, Dir: dir, ModulePath: "example.com/acme/beacon"})
 
 	return dir
 }

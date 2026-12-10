@@ -2,6 +2,8 @@ package securehash
 
 import (
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func newHash(b string) *Hash {
@@ -11,6 +13,19 @@ func newHash(b string) *Hash {
 	}
 
 	return h
+}
+
+// bcryptText is a bcrypt hash of the plaintext at the cost, as text, for a case whose point
+// is not the cost.
+func bcryptText(t *testing.T, plaintext string, cost int) string {
+	t.Helper()
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), cost)
+	if err != nil {
+		t.Fatalf("bcrypt.GenerateFromPassword() error = %v", err)
+	}
+
+	return string(hash)
 }
 
 func TestSecureHasher_Compare(t *testing.T) {
@@ -48,12 +63,11 @@ func TestSecureHasher_Compare(t *testing.T) {
 		{
 			name: "bcrypt match, upgrade cost",
 			fields: fields{
-				bcrypt: &BcryptOptions{cost: 10},
+				bcrypt: &BcryptOptions{cost: bcrypt.MinCost},
 			},
 			args: args{
-				// A fixed bcrypt hash of a test password, kept as a test fixture; it guards nothing.
-				// nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
-				hash:      newHash("$2a$15$lNp5edkiKI3BoUguAhJLnu4Ge26n7SZS.F6kTGIDnjNpMOinzYSbK"),
+				// The stored cost is above the hasher's: a cost that differs either way is one to upgrade.
+				hash:      newHash(bcryptText(t, "password", bcrypt.MinCost+1)),
 				plaintext: "password",
 			},
 			want:    true,
@@ -65,9 +79,7 @@ func TestSecureHasher_Compare(t *testing.T) {
 				bcrypt: Bcrypt(),
 			},
 			args: args{
-				// A fixed bcrypt hash of a test password, kept as a test fixture; it guards nothing.
-				// nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
-				hash:      newHash("$2a$15$lNp5edkiKI3BoUguAhJLnu4Ge26n7SZS.F6kTGIDnjNpMOinzYSbK"),
+				hash:      newHash(bcryptText(t, "password", bcrypt.MinCost)),
 				plaintext: "wrongpassword",
 			},
 			want:    false,
@@ -79,9 +91,7 @@ func TestSecureHasher_Compare(t *testing.T) {
 				argon2: Argon2(),
 			},
 			args: args{
-				// A fixed bcrypt hash of a test password, kept as a test fixture; it guards nothing.
-				// nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
-				hash:      newHash("$2a$15$lNp5edkiKI3BoUguAhJLnu4Ge26n7SZS.F6kTGIDnjNpMOinzYSbK"),
+				hash:      newHash(bcryptText(t, "password", bcrypt.MinCost)),
 				plaintext: "password",
 			},
 			want:    true,

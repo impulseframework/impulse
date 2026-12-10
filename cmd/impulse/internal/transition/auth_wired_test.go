@@ -15,6 +15,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/treetest"
 )
 
 // partnersOutlet is the base with a second session outlet laid in for the staff auth and
@@ -495,18 +496,53 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 	})
 }
 
+// portalBases holds the base promoted with a second site that baseWithPortal hands out.
+var portalBases treetest.Cache[struct{}]
+
 // baseWithPortal is the real base, its first auth staff, promoted to the sites layout
 // with a second site, portal: what "impulse new --site console --site portal" leaves,
-// without the regeneration.
+// without the regeneration. It is made once for the package's tests; each caller is
+// handed a copy of its own.
 func baseWithPortal(t *testing.T) *app.App {
 	t.Helper()
+
+	dir := t.TempDir()
+	err := portalBases.Fill(struct{}{}, dir, func(dir string) error {
+		a := newBaseIn(t, dir, "staff")
+		if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Site.Apply() error = %v", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("treetest.Cache.Fill() error = %v", err)
+	}
+
+	return mustDiscover(t, dir)
+}
+
+// TestBaseWithPortal_isTheBasePromoted holds baseWithPortal's copy equal to the base
+// promoted the old way, in the test's own directory: the tree does not depend on the
+// directory it was made in.
+func TestBaseWithPortal_isTheBasePromoted(t *testing.T) {
+	t.Parallel()
 
 	a := newBase(t, "staff")
 	if _, err := (Site{Name: "portal", Existing: "console"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
 		t.Fatalf("Site.Apply() error = %v", err)
 	}
-
-	return mustDiscover(t, a.Root)
+	want, err := treetest.Read(a.Root)
+	if err != nil {
+		t.Fatalf("treetest.Read() error = %v", err)
+	}
+	got, err := treetest.Read(baseWithPortal(t).Root)
+	if err != nil {
+		t.Fatalf("treetest.Read() error = %v", err)
+	}
+	if diff := want.Differences(got); len(diff) != 0 {
+		t.Errorf("the base promoted here and baseWithPortal's differ: %q", diff)
+	}
 }
 
 // TestAuth_Apply_wiresTheOutletsSite holds an auth added to the second site's outlet to

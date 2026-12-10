@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/impulseframework/impulse/session/internal/providerwait"
 )
 
 // entraTemplatedIssuer is the issuer the shared endpoints' documents name: a
@@ -27,6 +29,7 @@ func NewFakeEntra(t *testing.T, clientID string) *FakeIDP {
 	t.Helper()
 
 	f := &FakeIDP{keys: []signingKey{{kid: "test-key", key: NewKey(t)}}, clientID: clientID}
+	providerwait.Raise(ProviderWait)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
