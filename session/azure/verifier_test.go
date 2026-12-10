@@ -138,6 +138,10 @@ func TestOIDC_Verify(t *testing.T) {
 	}
 	goodClaims := claimsOf(tenantLake, nil)
 
+	// The key no provider published is made here, before any sign-in starts: made inside the
+	// provider's token request, it took the exchange's time.
+	rogue := oidctest.NewKey(t)
+
 	tests := []struct {
 		name string
 		// tenants is the registration's slot; the zero value stands for one tenant,
@@ -227,7 +231,7 @@ func TestOIDC_Verify(t *testing.T) {
 		{
 			name:        "a token signed with a key the provider never published fails verification",
 			tokenClaims: goodClaims,
-			mint:        func(c map[string]any) string { return oidctest.SignedBy(oidctest.NewKey(t), "rogue-key", c) },
+			mint:        func(c map[string]any) string { return oidctest.SignedBy(rogue, "rogue-key", c) },
 			wantErr:     true,
 			wantErrPart: "Failed to verify ID token",
 			wantCode:    sessioninfo.RefusedIDTokenVerification,
