@@ -18,7 +18,13 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	internalcookie "github.com/impulseframework/impulse/session/internal/cookie"
+	"github.com/impulseframework/impulse/session/internal/providerwait"
 )
+
+// ProviderWait is how long a sign-in waits for one answer from a fake
+// provider. The fakes raise the library's limit to it (providerwait.Raise) when they start,
+// since a fake answers from the test's own process and is as slow as the machine is busy.
+const ProviderWait = time.Minute
 
 // FakeIDP is a minimal OIDC provider: discovery, JWKS, and a token endpoint that
 // returns an ID token built per request by the test case. NewFakeIDP serves them at
@@ -71,6 +77,7 @@ func NewFakeIDP(t *testing.T, clientID string) *FakeIDP {
 	t.Helper()
 
 	f := &FakeIDP{keys: []signingKey{{kid: "test-key", key: NewKey(t)}}, clientID: clientID}
+	providerwait.Raise(ProviderWait)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
