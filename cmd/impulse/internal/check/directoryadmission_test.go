@@ -12,6 +12,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
 const (
@@ -354,9 +355,7 @@ type candidateEdit struct {
 func renderCandidate(t *testing.T, candidate string, edits ...candidateEdit) *app.App {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "beacon")
-	if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, Dir: dir, ModulePath: "example.com/acme/beacon"}); err != nil {
-		t.Fatalf("skeleton.Render() error = %v", err)
-	}
+	skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, Dir: dir, ModulePath: "example.com/acme/beacon"})
 	for _, e := range edits {
 		p := filepath.Join(dir, filepath.FromSlash(e.file))
 		data, err := os.ReadFile(p)
