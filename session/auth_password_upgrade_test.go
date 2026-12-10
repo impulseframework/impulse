@@ -22,10 +22,7 @@ func TestAuth_HashUpgradeFollowsTheProof(t *testing.T) {
 
 	userID := impulse.Must(impulse.NewUUID())
 	// A hash of another algorithm than the password method's is one to upgrade.
-	outdated, err := securehash.New(securehash.Bcrypt()).Hash("pw")
-	if err != nil {
-		t.Fatal(err)
-	}
+	outdated := outdatedHash(t, "pw")
 	pat := func() *sessionstorage.SessionUser {
 		return &sessionstorage.SessionUser{ID: userID, Username: "pat", PasswordHash: outdated}
 	}
