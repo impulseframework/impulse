@@ -337,10 +337,7 @@ func TestSealedStorage_mocksWriteNothing(t *testing.T) {
 func TestSealedStorage_nothingExportedReachesTheWrite(t *testing.T) {
 	t.Parallel()
 
-	loaded, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps}, "./...")
-	if err != nil {
-		t.Fatalf("packages.Load(./...) error = %v", err)
-	}
+	loaded := loadLibrary(t)
 
 	walk := newSealWalk()
 	for _, pkg := range loaded {
