@@ -44,8 +44,11 @@ jobs:
     # which is the module the reusable workflow discovers. Lodestar (lodestar/) is a nested
     # module the workflow does not see; the lodestar-go jobs below cover it, its lint among
     # them (lodestar-go-lint, which installs the golangci-lint named here).
-    # A called workflow gets no more than its caller grants: the scans upload their findings
-    # to code scanning (security-events) and read the run they belong to (actions).
+    # A called workflow gets no more than its caller grants, so the permissions here are
+    # the ones its jobs declare. Three of them (the vulnerability check, the Semgrep scan
+    # and the lint) declare security-events and actions for the upload of their findings
+    # to code scanning, which this call leaves off (upload-sarif): the findings are in
+    # each job's log and nowhere else.
     # Not in a run for a release, which does the released skeleton legs alone.
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     permissions:
