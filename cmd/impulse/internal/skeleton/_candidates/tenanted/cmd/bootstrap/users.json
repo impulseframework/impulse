@@ -3,6 +3,8 @@
     {
       "user": "admin",
       "password": "open-the-console-first",
+      "name": "Development Administrator",
+      "email": "admin@example.com",
       "roles": {
         "global": [
           "SuperAdministrator",
@@ -18,6 +20,8 @@
     {
       "user": "member",
       "password": "open-the-console-first",
+      "name": "Development Member",
+      "email": "member@example.com",
       "roles": {
         "global": [],
         "everyDomain": [],
@@ -31,6 +35,8 @@
     {
       "user": "newcomer",
       "password": "open-the-console-first",
+      "name": "Development Newcomer",
+      "email": "newcomer@example.com",
       "roles": {
         "global": [],
         "everyDomain": [],

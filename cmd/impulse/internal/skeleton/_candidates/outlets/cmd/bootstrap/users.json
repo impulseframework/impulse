@@ -3,17 +3,23 @@
     {
       "user": "admin",
       "password": "open-the-console-first",
+      "name": "Development Administrator",
+      "email": "admin@example.com",
       "roles": { "global": ["SuperAdministrator", "Administrator", "FeatureAdministrator"], "everyDomain": ["TenantAdministrator"], "domains": {} }
     },
     {
       "user": "member",
       "password": "open-the-console-first",
+      "name": "Development Member",
+      "email": "member@example.com",
       "roles": { "global": [], "everyDomain": [], "domains": { "North": ["TenantAdministrator", "DeviceOperator"] } }
     }
   ],
   "members": [
     {
       "user": "client",
+      "name": "Development Client",
+      "email": "client@example.com",
       "roles": { "global": [], "everyDomain": [], "domains": { "North": ["TenantAdministrator"] } }
     }
   ]
