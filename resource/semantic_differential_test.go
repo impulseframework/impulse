@@ -1,6 +1,6 @@
 package resource
 
-// The semantic differential (design plan §11, backlog #52): the rendered SQL
+// The semantic differential: the rendered SQL
 // must mean what the condition text says. A seeded property draws random
 // conditional grants and random rows, writes the rows to the Spanner
 // emulator, runs the read statement, the write check-SELECT, and the
@@ -14,7 +14,7 @@ package resource
 // Decisions are stubbed the way the engine folds: a grant whose condition
 // folds TRUE against the request's facts is Granted, FALSE is Denied,
 // anything else is Conditional carrying the residue. One database serves the
-// run and each case owns one partition, so nothing is ever deleted. The
+// run; each case owns one partition and removes its rows when it is done. The
 // generators are seeded; a failure prints the seed, the case, the policy, the
 // statement and its parameters, and the row with expected and actual answers.
 
