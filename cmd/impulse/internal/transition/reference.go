@@ -76,44 +76,95 @@ func (r *reference) close() {
 
 // render writes the rendering into the reference's directory and reads it.
 func (r *reference) render(a *app.App, site, tenant *app.Site, auth, added string) error {
+	tree := newReferenceTree(a, site, tenant, auth, added)
+	r.title = tree.options.Title
+	if err := writeReferenceTree(tree, r.dir); err != nil {
+		return err
+	}
+	var err error
+	if r.app, err = app.Discover(r.dir); err != nil {
+		return errors.Wrap(err, "app.Discover()")
+	}
+
+	return nil
+}
+
+// referenceTree is what decides the files of a reference: the base skeleton's options, the
+// tenancy laid into it, and the site it is promoted under. Two applications that give equal
+// values are given equal trees, since write is handed nothing else.
+type referenceTree struct {
+	options  skeleton.Options // the base skeleton's, Dir empty
+	tenanted bool             // tenancy is laid into the rendering
+	tenancy  Tenancy          // what is laid; the zero value when not tenanted
+	site     string           // the site the rendering is promoted under; empty for a flat application
+}
+
+// newReferenceTree is the tree of the reference newReference renders for the application,
+// the auth's name and the added name: the base skeleton's options for the application's
+// module path, versions and name, the tenancy of the tenant site when there is one, and the
+// site's name when the application has sites.
+func newReferenceTree(a *app.App, site, tenant *app.Site, auth, added string) referenceTree {
 	if auth == "" {
 		auth = skeleton.PlaceholderAuth
 	}
 	modulePath := modulePath(a)
 	webVersion, name := referenceWorkspace(a, site, modulePath)
+	var title string
 	if added != "" {
-		r.title = addedTitle(cmp.Or(name, skeleton.Base), added)
+		title = addedTitle(cmp.Or(name, skeleton.Base), added)
 	}
-	opts := &skeleton.Options{
-		Candidate:  skeleton.Base,
-		Dir:        r.dir,
-		ModulePath: modulePath,
-		Version:    referenceVersion(a),
-		WebVersion: webVersion,
-		Auth:       auth,
-		Name:       name,
-		Title:      r.title,
+	tree := referenceTree{
+		options: skeleton.Options{
+			Candidate:  skeleton.Base,
+			ModulePath: modulePath,
+			Version:    referenceVersion(a),
+			WebVersion: webVersion,
+			Auth:       auth,
+			Name:       name,
+			Title:      title,
+		},
 	}
-	if _, err := skeleton.Render(opts); err != nil {
+	if tenant != nil {
+		tree.tenanted = true
+		tree.tenancy = Tenancy{Table: recordTable(tenant), NoDirectories: len(a.TenantDirectories) == 0, recordName: tenant.TenantRecord.Name}
+	}
+	if a.Profile().Layout == app.LayoutSites {
+		tree.site = site.Name
+	}
+
+	return tree
+}
+
+// write writes the tree into dir: the base skeleton rendered with the options, the tenancy
+// laid into it, and the promotion to the sites layout under the site, its auths taking the
+// union of the sites' collections. It reads what it wrote and nothing else.
+func (rt referenceTree) write(dir string) error {
+	opts := rt.options
+	opts.Dir = dir
+	if _, err := skeleton.Render(&opts); err != nil {
 		return errors.Wrap(err, "skeleton.Render()")
 	}
-	rendered, err := app.Discover(r.dir)
+	if !rt.tenanted && rt.site == "" {
+		return nil
+	}
+	rendered, err := app.Discover(dir)
 	if err != nil {
 		return errors.Wrap(err, "app.Discover()")
 	}
 
-	if tenant != nil {
-		tenancy := Tenancy{Table: recordTable(tenant), NoDirectories: len(a.TenantDirectories) == 0, recordName: tenant.TenantRecord.Name}
-		if err := tenancy.lay(rendered, &Change{}); err != nil {
+	if rt.tenanted {
+		if err := rt.tenancy.lay(rendered, &Change{}); err != nil {
 			return errors.Wrap(err, "Tenancy.lay()")
 		}
-		if rendered, err = rediscover(rendered); err != nil {
-			return err
+		if rt.site != "" {
+			if rendered, err = rediscover(rendered); err != nil {
+				return err
+			}
 		}
 	}
-	if a.Profile().Layout == app.LayoutSites {
+	if rt.site != "" {
 		first := rendered.Profile().Sites[0]
-		promotion := Site{Name: referenceSite, Existing: site.Name}
+		promotion := Site{Name: referenceSite, Existing: rt.site}
 		if err := promotion.promote(rendered, &first, &Change{}); err != nil {
 			return errors.Wrap(err, "Site.promote()")
 		}
@@ -122,17 +173,18 @@ func (r *reference) render(a *app.App, site, tenant *app.Site, auth, added strin
 		}
 		// The auths of an application of several sites take the union of the sites'
 		// collections, as Site.Apply makes it after the promotion.
-		if err := promotion.union(rendered, modulePath, site.Name, &Change{}); err != nil {
+		if err := promotion.union(rendered, rt.options.ModulePath, rt.site, &Change{}); err != nil {
 			return errors.Wrap(err, "Site.union()")
 		}
-		if rendered, err = rediscover(rendered); err != nil {
-			return err
-		}
 	}
-	r.app = rendered
 
 	return nil
 }
+
+// writeReferenceTree writes a reference's tree into a directory. It is
+// referenceTree.write; a variable so that the package's tests, which render the same
+// reference hundreds of times, write each tree once.
+var writeReferenceTree = referenceTree.write //nolint:gochecknoglobals // the package's tests point it at a writer that remembers each tree: the commands render the reference inside themselves, where a test can hand nothing in
 
 // referenceVersion is the framework version the application's go.mod requires, or the
 // skeleton's placeholder where it requires none or the version is not one.
