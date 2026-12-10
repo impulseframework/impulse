@@ -2,28 +2,115 @@ package session
 
 import (
 	"go/types"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/go-playground/errors/v5"
 	"golang.org/x/tools/go/packages"
 )
 
+// The programs kept for the type checker to refuse, as loadTypes is asked for them. A new
+// one is added here.
+var typeCheckedPrograms = []string{
+	"./testdata/handbuilt",
+	"../testdata/sealedstorage",
+	"../testdata/sealedwrapper",
+	"../testdata/sealedfromnothing",
+	"../testdata/opaqueoption",
+}
+
+// typeChecked type-checks, once for the test run, the session library's packages and the
+// programs kept beside them, each with everything it imports, from source. Every test that
+// asks the type checker a question reads this one load: loading again for each was most
+// of the package's test time.
+var typeChecked = sync.OnceValues(func() ([]*packages.Package, error) {
+	loaded, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps}, append([]string{"./..."}, typeCheckedPrograms...)...)
+	if err != nil {
+		return nil, errors.Wrap(err, "packages.Load()")
+	}
+
+	return loaded, nil
+})
+
 // loadTypes type-checks the one package pattern names, from the session package's
-// directory, and returns it with whatever errors the type checker found.
+// directory, and returns it with whatever errors the type checker found. The package is
+// read from the shared load (typeChecked), which holds the session package and every
+// program typeCheckedPrograms names.
 func loadTypes(t *testing.T, pattern string) *packages.Package {
 	t.Helper()
 
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps}, pattern)
+	loaded, err := typeChecked()
 	if err != nil {
 		t.Fatalf("packages.Load(%s) error = %v", pattern, err)
+	}
+	want := path.Join(reflect.TypeFor[Impersonations]().PkgPath(), pattern)
+	var pkgs []*packages.Package
+	for _, pkg := range loaded {
+		if pkg.PkgPath == want {
+			pkgs = append(pkgs, pkg)
+		}
 	}
 	if len(pkgs) != 1 {
 		t.Fatalf("packages.Load(%s) loaded %d packages, want 1", pattern, len(pkgs))
 	}
 
 	return pkgs[0]
+}
+
+// loadLibrary answers the shared load's packages other than the programs', in the load's
+// order: what ./... names from the session package's directory, the session library's
+// packages.
+func loadLibrary(t *testing.T) []*packages.Package {
+	t.Helper()
+
+	loaded, err := typeChecked()
+	if err != nil {
+		t.Fatalf("packages.Load(./...) error = %v", err)
+	}
+	root := reflect.TypeFor[Impersonations]().PkgPath()
+	programs := make(map[string]bool, len(typeCheckedPrograms))
+	for _, pattern := range typeCheckedPrograms {
+		programs[path.Join(root, pattern)] = true
+	}
+	library := make([]*packages.Package, 0, len(loaded))
+	for _, pkg := range loaded {
+		if !programs[pkg.PkgPath] {
+			library = append(library, pkg)
+		}
+	}
+
+	return library
+}
+
+// TestLoadLibrary_isEveryPackageOfThePattern holds loadLibrary to the packages ./... names:
+// a load of the pattern alone, names only, gives the same packages.
+func TestLoadLibrary_isEveryPackageOfThePattern(t *testing.T) {
+	t.Parallel()
+
+	named, err := packages.Load(&packages.Config{Mode: packages.NeedName}, "./...")
+	if err != nil {
+		t.Fatalf("packages.Load(./...) error = %v", err)
+	}
+	pkgPaths := func(pkgs []*packages.Package) []string {
+		paths := make([]string, 0, len(pkgs))
+		for _, pkg := range pkgs {
+			paths = append(paths, pkg.PkgPath)
+		}
+		slices.Sort(paths)
+
+		return paths
+	}
+	want, got := pkgPaths(named), pkgPaths(loadLibrary(t))
+	if !slices.Contains(want, reflect.TypeFor[Impersonations]().PkgPath()) {
+		t.Fatalf("packages.Load(./...) = %v, want the session package among them", want)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("loadLibrary() = %v, want the packages ./... names: %v", got, want)
+	}
 }
 
 // TestImpersonationRequest_noFieldAnApplicationCanSet pins the shape that makes the

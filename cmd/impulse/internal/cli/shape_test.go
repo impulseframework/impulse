@@ -18,6 +18,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/shape"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 	transition_ "github.com/impulseframework/impulse/cmd/impulse/internal/transition"
 )
 
@@ -897,9 +898,7 @@ func renderedDir(t *testing.T, candidate string) string {
 	t.Helper()
 
 	dir := filepath.Join(t.TempDir(), candidate)
-	if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, Dir: dir, ModulePath: "example.com/acme/" + candidate}); err != nil {
-		t.Fatalf("skeleton.Render() error = %v", err)
-	}
+	skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: candidate, Dir: dir, ModulePath: "example.com/acme/" + candidate})
 
 	return dir
 }

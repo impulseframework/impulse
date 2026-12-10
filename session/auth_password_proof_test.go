@@ -98,10 +98,7 @@ func TestAuth_PasswordProof_Login(t *testing.T) {
 	t.Run("after a hash upgrade, the proof is of the hash the upgrade wrote", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixture(t, gomock.NewController(t))
-		outdated, err := securehash.New(securehash.Bcrypt()).Hash("pw")
-		if err != nil {
-			t.Fatal(err)
-		}
+		outdated := outdatedHash(t, "pw")
 		f.store.EXPECT().UserByUserName(gomock.Any(), "pat").Return(&sessionstorage.SessionUser{ID: userID, Username: "pat", PasswordHash: outdated}, nil)
 		var written *securehash.Hash
 		f.store.EXPECT().UpgradeUserPasswordHash(gomock.Any(), userID, outdated, gomock.Not(gomock.Nil())).
@@ -123,10 +120,7 @@ func TestAuth_PasswordProof_Login(t *testing.T) {
 	t.Run("an upgrade that finds the password changed refuses the login, and no sign-in reaches the store", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixture(t, gomock.NewController(t))
-		outdated, err := securehash.New(securehash.Bcrypt()).Hash("pw")
-		if err != nil {
-			t.Fatal(err)
-		}
+		outdated := outdatedHash(t, "pw")
 		f.store.EXPECT().UserByUserName(gomock.Any(), "pat").Return(&sessionstorage.SessionUser{ID: userID, Username: "pat", PasswordHash: outdated}, nil)
 		f.store.EXPECT().UpgradeUserPasswordHash(gomock.Any(), userID, outdated, gomock.Not(gomock.Nil())).Return(passwordChanged())
 

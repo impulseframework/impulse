@@ -17,6 +17,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
 // byDirectoryStart is the start of Tenant-owned users, by directory, as impulse new
@@ -60,10 +61,14 @@ func providerStart(issuer string) DirectoryStart {
 func newBase(t *testing.T, auth string) *app.App {
 	t.Helper()
 
-	dir := t.TempDir()
-	if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: skeleton.Base, Dir: dir, ModulePath: "example.com/acme/depot", Auth: auth}); err != nil {
-		t.Fatalf("skeleton.Render() error = %v", err)
-	}
+	return newBaseIn(t, t.TempDir(), auth)
+}
+
+// newBaseIn is newBase in the directory given.
+func newBaseIn(t *testing.T, dir, auth string) *app.App {
+	t.Helper()
+
+	skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: skeleton.Base, Dir: dir, ModulePath: "example.com/acme/depot", Auth: auth})
 	a, err := app.Discover(dir)
 	if err != nil {
 		t.Fatalf("app.Discover() error = %v", err)

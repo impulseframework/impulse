@@ -6,10 +6,10 @@ package oidc
 import (
 	"context"
 	"sync"
-	"time"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/session/internal/providerwait"
 	"golang.org/x/oauth2"
 )
 
@@ -101,7 +101,7 @@ func (l *loader) LoginURL() string {
 }
 
 func (l *loader) newProvider(ctx context.Context) error {
-	expire, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("gooidc.NewProvider() timeout"))
+	expire, cancel := context.WithTimeoutCause(ctx, providerwait.Limit(), errors.New("gooidc.NewProvider() timeout"))
 	defer cancel()
 
 	if l.sharedEndpoint {

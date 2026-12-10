@@ -11,6 +11,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
 // renderedApp renders a candidate as impulse new renders it, under the module path, name
@@ -21,9 +22,7 @@ func renderedApp(t *testing.T, options *skeleton.Options, edit func(root string)
 	opts := *options
 	opts.Dir = filepath.Join(t.TempDir(), "app")
 	opts.Version, opts.WebVersion = "v0.1.0", "0.1.0"
-	if _, err := skeleton.Render(&opts); err != nil {
-		t.Fatalf("skeleton.Render() error = %v", err)
-	}
+	skeletontest.Render(t, &opts)
 	if edit != nil {
 		edit(opts.Dir)
 	}

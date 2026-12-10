@@ -10,6 +10,7 @@ import (
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
 // tenancyOverTheBase applies the tenancy step over the base skeleton's own auth
@@ -543,9 +544,7 @@ func Test_tenantPolicy_directoriesAreTheApplications(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "sites")
-			if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: "sites", Dir: dir, ModulePath: "example.com/acme/sites"}); err != nil {
-				t.Fatalf("skeleton.Render() error = %v", err)
-			}
+			skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: "sites", Dir: dir, ModulePath: "example.com/acme/sites"})
 			if tt.without != "" {
 				if err := os.Remove(filepath.Join(dir, filepath.FromSlash(tt.without))); err != nil {
 					t.Fatal(err)

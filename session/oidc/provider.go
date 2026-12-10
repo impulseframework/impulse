@@ -2,10 +2,10 @@ package oidc
 
 import (
 	"context"
-	"time"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/session/internal/providerwait"
 	"golang.org/x/oauth2"
 )
 
@@ -26,7 +26,7 @@ func (o *provider) AuthCodeURL(state string, opts ...oauth2.AuthCodeOption) stri
 
 // Exchange exchanges the authorization code for an OAuth2 token.
 func (o *provider) Exchange(ctx context.Context, code string, opts ...oauth2.AuthCodeOption) (*oauth2.Token, error) {
-	expire, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("oauth2.Config.Exchange() timeout"))
+	expire, cancel := context.WithTimeoutCause(ctx, providerwait.Limit(), errors.New("oauth2.Config.Exchange() timeout"))
 	defer cancel()
 
 	t, err := o.config.Exchange(expire, code, opts...)
@@ -40,7 +40,7 @@ func (o *provider) Exchange(ctx context.Context, code string, opts ...oauth2.Aut
 // Verify verifies the OIDC ID Token: its signature, audience and expiry, and its
 // issuer unless the provider was read from a shared endpoint, whose caller checks it.
 func (o *provider) Verify(ctx context.Context, rawIDToken string) (*gooidc.IDToken, error) {
-	expire, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("oidc.IDTokenVerifier.Verify() timeout"))
+	expire, cancel := context.WithTimeoutCause(ctx, providerwait.Limit(), errors.New("oidc.IDTokenVerifier.Verify() timeout"))
 	defer cancel()
 
 	token, err := o.provider.Verifier(&gooidc.Config{ClientID: o.config.ClientID, SkipIssuerCheck: o.skipIssuerCheck}).Verify(expire, rawIDToken)

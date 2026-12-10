@@ -191,10 +191,7 @@ func TestOpaqueOption_sessionMadeByReflectionWritesNothing(t *testing.T) {
 func TestOpaqueOption_nothingExportedHandsOutTheSession(t *testing.T) {
 	t.Parallel()
 
-	loaded, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps}, "./...")
-	if err != nil {
-		t.Fatalf("packages.Load(./...) error = %v", err)
-	}
+	loaded := loadLibrary(t)
 
 	walk := reachWalk{seen: map[types.Type]bool{}, inside: reflect.TypeFor[basesession.BaseSession]().PkgPath()}
 	walked := 0

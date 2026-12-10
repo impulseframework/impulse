@@ -10,6 +10,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton/skeletontest"
 )
 
 // TestBrandIcons holds the reminder to the skeleton's icon: a freshly rendered
@@ -72,9 +73,7 @@ func TestBrandIcons(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "beacon")
-			if _, err := skeleton.Render(&skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: tt.candidate, Dir: dir, ModulePath: "example.com/acme/beacon"}); err != nil {
-				t.Fatalf("skeleton.Render() error = %v", err)
-			}
+			skeletontest.Render(t, &skeleton.Options{Version: "v0.1.0", WebVersion: "0.1.0", Candidate: tt.candidate, Dir: dir, ModulePath: "example.com/acme/beacon"})
 			for _, rel := range tt.replace {
 				if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(rel)), []byte(own), 0o600); err != nil {
 					t.Fatal(err)
