@@ -206,10 +206,19 @@ func semanticFactCollection(t *testing.T, drawnWhere string) *GeneratedCollectio
 }
 
 // factTally counts what checkSubjectFacts compared, so the suite can refuse a run
-// in which the facts never decided a row either way.
+// in which the facts never decided a row either way. A count added to the tally is
+// added in add.
 type factTally struct {
 	sets, values  int
 	shown, hidden int
+}
+
+// add adds what another part counted.
+func (f *factTally) add(other *factTally) {
+	f.sets += other.sets
+	f.values += other.values
+	f.shown += other.shown
+	f.hidden += other.hidden
 }
 
 // checkSubjectFacts holds the facts read from the database to the fixture's own
