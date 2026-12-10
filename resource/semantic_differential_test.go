@@ -13,8 +13,9 @@ package resource
 //
 // Decisions are stubbed the way the engine folds: a grant whose condition
 // folds TRUE against the request's facts is Granted, FALSE is Denied,
-// anything else is Conditional carrying the residue. One database serves the
-// run; each case owns one partition and removes its rows when it is done. The
+// anything else is Conditional carrying the residue. The cases run in parts,
+// side by side, each part in an emulator database of its own and one case at a
+// time; each case owns one partition and removes its rows when it is done. The
 // generators are seeded; a failure prints the seed, the case, the policy, the
 // statement and its parameters, and the row with expected and actual answers.
 
@@ -40,6 +41,7 @@ import (
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/accesstypes/condition"
 	"github.com/impulseframework/impulse/accesstypes/condition/conditiontest"
+	initiator "github.com/impulseframework/impulse/db"
 	"github.com/shopspring/decimal"
 )
 
@@ -48,6 +50,11 @@ const (
 	semanticCases       uint64 = 100
 	semanticRowsPerCase        = 64
 	semanticWriteSample        = 6
+	// semanticParts is the number of parts the cases run in, side by side: case i
+	// runs in part i modulo semanticParts, in order, and each part has an emulator
+	// database of its own. The emulator serves the parts' databases at once, so the
+	// test takes about as long as its longest part.
+	semanticParts uint64 = 4
 )
 
 // semanticPools are the stored-value pools, overlapping the generator's
@@ -876,7 +883,8 @@ func permits(t *testing.T, res accesstypes.Resource, decision accesstypes.Decisi
 }
 
 // semanticTally counts what the run compared, reported at the end so a reader
-// can see the differential exercised every answer it claims to.
+// can see the differential exercised every answer it claims to. A count added to
+// the tally is added in add.
 type semanticTally struct {
 	rows, maskedCells, visibleCells      int
 	sortShapes, filterShapes             int
@@ -893,6 +901,28 @@ type semanticTally struct {
 	// And the cells a condition that names one of those sets decided, each way.
 	partMembers, partViaSet, partFiltered int
 	partShown, partMasked                 int
+}
+
+// add adds what another part counted.
+func (s *semanticTally) add(other *semanticTally) {
+	s.rows += other.rows
+	s.maskedCells += other.maskedCells
+	s.visibleCells += other.visibleCells
+	s.sortShapes += other.sortShapes
+	s.filterShapes += other.filterShapes
+	s.updateGroups += other.updateGroups
+	s.insertGroups += other.insertGroups
+	s.deleteGroups += other.deleteGroups
+	s.forbiddenGates += other.forbiddenGates
+	s.capabilityUpdates += other.capabilityUpdates
+	s.capabilityDeletes += other.capabilityDeletes
+	s.listShown += other.listShown
+	s.listMasked += other.listMasked
+	s.partMembers += other.partMembers
+	s.partViaSet += other.partViaSet
+	s.partFiltered += other.partFiltered
+	s.partShown += other.partShown
+	s.partMasked += other.partMasked
 }
 
 // semanticHarness holds what every case shares: the client, the collection,
@@ -987,14 +1017,56 @@ func (c *semanticCase) report() string {
 		semanticSeed, w.index, w.depot, w.requester, w.now.Format(time.RFC3339), w.zone, c.drawnWhere, c.policy)
 }
 
-// TestSemanticDifferential runs the differential over the seeded cases, each
-// in its own partition of one emulator database.
-func TestSemanticDifferential(t *testing.T) {
+// TestSemanticDifferential runs the differential over the seeded cases, in
+// semanticParts parts side by side, each case in its own partition of its part's
+// emulator database. What the parts counted is added up and judged when the last
+// has ended.
+func TestSemanticDifferential(t *testing.T) { //nolint:tparallel // the group of parts runs to its end before the counts are judged
 	t.Parallel()
 
 	container := spannerEmulator(t)
+	tallies := make([]semanticTally, semanticParts)
+	factTallies := make([]factTally, semanticParts)
+	// The group ends when every part has ended, so what the parts counted is judged
+	// after it.
+	t.Run("parts", func(t *testing.T) {
+		for part := range semanticParts {
+			t.Run(fmt.Sprintf("part %d of %d", part+1, semanticParts), func(t *testing.T) {
+				t.Parallel()
+
+				tallies[part], factTallies[part] = runSemanticPart(t, container, part)
+			})
+		}
+	})
+	if t.Failed() {
+		return
+	}
+	var tally semanticTally
+	var facts factTally
+	for part := range semanticParts {
+		tally.add(&tallies[part])
+		facts.add(&factTallies[part])
+	}
+
+	t.Logf("compared %+v", tally)
+	t.Logf("facts about the caller: %+v", facts)
+	if facts.sets == 0 || facts.values == 0 || facts.shown == 0 || facts.hidden == 0 {
+		t.Errorf("the facts about the caller read %d set members and %d values, and decided %d rows shown and %d hidden: the suite has to see them read and decide both ways", facts.sets, facts.values, facts.shown, facts.hidden)
+	}
+	if tally.listShown == 0 || tally.listMasked == 0 {
+		t.Errorf("conditions that read the list attribute showed %d cells and masked %d: the differential has to see the list decide both ways", tally.listShown, tally.listMasked)
+	}
+	if tally.partMembers == 0 || tally.partViaSet == 0 || tally.partFiltered == 0 || tally.partShown == 0 || tally.partMasked == 0 {
+		t.Errorf("the subject sets that write a who: or a where: part held %d members, took %d rows through another set alone and dropped %d by a where:, and conditions that name them showed %d cells and masked %d: the differential has to see both parts decide, both ways",
+			tally.partMembers, tally.partViaSet, tally.partFiltered, tally.partShown, tally.partMasked)
+	}
+}
+
+// runSemanticPart runs the part's cases, one at a time, in an emulator database
+// of the part's own, and answers what it counted.
+func runSemanticPart(t *testing.T, container *initiator.SpannerContainer, part uint64) (semanticTally, factTally) {
 	ctx := context.Background()
-	db, err := container.CreateDatabase(ctx, "semantic-differential")
+	db, err := container.CreateDatabase(ctx, fmt.Sprintf("semantic-differential-%d", part+1))
 	if err != nil {
 		t.Fatalf("initiator.SpannerContainer.CreateDatabase() error = %v", err)
 	}
@@ -1017,9 +1089,11 @@ func TestSemanticDifferential(t *testing.T) {
 	// take it minutes per read. One world at a time keeps a case under a
 	// second; the partition predicate still isolates the case's rows, and the
 	// requester's membership in another partition still has to be excluded.
+	// Each part has a database of its own, so one part's rows are never beside
+	// another's.
 	h := newSemanticHarness(t, db.Client)
 	var facts factTally
-	for i := range semanticCases {
+	for i := part; i < semanticCases; i += semanticParts {
 		c := h.drawCase(t, i)
 		h.useCase(c)
 		if _, err := h.client.Apply(ctx, c.world.mutations()); err != nil {
@@ -1037,18 +1111,7 @@ func TestSemanticDifferential(t *testing.T) {
 		}
 	}
 
-	t.Logf("compared %+v", h.tally)
-	t.Logf("facts about the caller: %+v", facts)
-	if facts.sets == 0 || facts.values == 0 || facts.shown == 0 || facts.hidden == 0 {
-		t.Errorf("the facts about the caller read %d set members and %d values, and decided %d rows shown and %d hidden: the suite has to see them read and decide both ways", facts.sets, facts.values, facts.shown, facts.hidden)
-	}
-	if h.tally.listShown == 0 || h.tally.listMasked == 0 {
-		t.Errorf("conditions that read the list attribute showed %d cells and masked %d: the differential has to see the list decide both ways", h.tally.listShown, h.tally.listMasked)
-	}
-	if h.tally.partMembers == 0 || h.tally.partViaSet == 0 || h.tally.partFiltered == 0 || h.tally.partShown == 0 || h.tally.partMasked == 0 {
-		t.Errorf("the subject sets that write a who: or a where: part held %d members, took %d rows through another set alone and dropped %d by a where:, and conditions that name them showed %d cells and masked %d: the differential has to see both parts decide, both ways",
-			h.tally.partMembers, h.tally.partViaSet, h.tally.partFiltered, h.tally.partShown, h.tally.partMasked)
-	}
+	return h.tally, facts
 }
 
 // readsPartSet reports whether a Conditional decision's condition names one of
