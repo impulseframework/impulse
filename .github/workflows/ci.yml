@@ -52,7 +52,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: impulseframework/workflows/.github/workflows/golang-ci.yml@a6352c7191cacb89c40cd9775ab653e881b4bb43 # v0.1.1
+    uses: impulseframework/workflows/.github/workflows/golang-ci.yml@e4f839b157cf6886a9d07aae09388e81a385e18f # v0.1.2
     with:
       build-tags: '["", "dev"]'
       golangci-lint-version: 'v2.14.0'
@@ -94,7 +94,7 @@ jobs:
   semantic-titles:
     permissions:
       pull-requests: read
-    uses: impulseframework/workflows/.github/workflows/semantic-pull-request-title.yml@a6352c7191cacb89c40cd9775ab653e881b4bb43 # v0.1.1
+    uses: impulseframework/workflows/.github/workflows/semantic-pull-request-title.yml@e4f839b157cf6886a9d07aae09388e81a385e18f # v0.1.2
   changes:
     # Which parts of the tree the pull request touches, for the jobs below: the diff against
     # the merge base with the base branch, as golang-ci's detect-modules does for the Go

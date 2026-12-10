@@ -22,17 +22,24 @@ import (
 
 // IdentitiesFile is an application's development identities, which the bootstrap reads
 // from the application's root: one list per Logins under its Key, each entry a login
-// ("user"), its password where the list carries passwords ("password"), and its roles
+// ("user"), its password where the list carries passwords ("password"), its person's
+// name ("name") and email address ("email") where the entry gives them, and its roles
 // ("roles") by where each is held, mirroring accesstypes.PolicyScope: the global
 // partition ("global"), every tenant domain ("everyDomain", one membership that reaches
 // every tenant, the seeded ones and those created later), and single domains
 // ("domains", by the tenant's name where the list has Tenants, else by the domain
-// itself). Development only: a deployed application's membership comes from its
-// identity provider or its administration surface.
+// itself). The name and the address are optional in every list, with passwords or
+// without, and the account is created with them as the entry gives them
+// (session.CreateUserRequest): the name is what a page shows in place of the login, and
+// the address is written unconfirmed, so a sign-in that waits for a mailed code sends it
+// there without asking the person for an address, and the code confirms it. Development
+// only: a deployed application's membership comes from its identity provider or its
+// administration surface.
 const IdentitiesFile = "cmd/bootstrap/users.json"
 
 // LoginAccounts is what creating a development login asks of an auth's session API
-// (session.AuthAPI): an account under the login, with its password where it has one.
+// (session.AuthAPI): an account under the login, with its password where it has one and
+// its person's name and email address where its entry gives them.
 type LoginAccounts interface {
 	// CreateSessionUser creates an account under the request's username.
 	CreateSessionUser(ctx context.Context, req *session.CreateUserRequest, customData ...*session.NoCustomData) (impulse.UUID, error)
@@ -257,10 +264,14 @@ func (b *Bootstrap[D]) prepareDatabase(ctx context.Context, s *steps, out io.Wri
 
 // devLogin is one entry of a list of the identities file: User is its login, and its
 // roles are held by the id of the account the bootstrap creates under it, which is how
-// the permission store names a person.
+// the permission store names a person. Name and Email are its person's name and email
+// address, nil where the entry gives none: the account is created with them as the
+// entry gives them, and the session library's own rules judge them.
 type devLogin struct {
 	User     string   `json:"user"`
 	Password string   `json:"password"`
+	Name     *string  `json:"name"`
+	Email    *string  `json:"email"`
 	Roles    devRoles `json:"roles"`
 }
 
@@ -291,7 +302,8 @@ func (b *Bootstrap[D]) readIdentities() (map[string][]devLogin, error) {
 }
 
 // create creates each entry's login on the list's auth, with its password where the list
-// carries passwords, and gives it its roles.
+// carries passwords and with the name and the email address the entry gives, and gives
+// it its roles.
 func (l *Logins[D]) create(ctx context.Context, data D, entries []devLogin, out io.Writer) error {
 	if len(entries) == 0 {
 		return nil
@@ -309,7 +321,7 @@ func (l *Logins[D]) create(ctx context.Context, data D, entries []devLogin, out 
 		if l.Passwords {
 			password = &entry.Password
 		}
-		req := &session.CreateUserRequest{ID: impulse.NullUUID{UUID: impulse.NilUUID, Valid: false}, Username: entry.User, Password: password, Disabled: false, Email: nil, Name: nil}
+		req := &session.CreateUserRequest{ID: impulse.NullUUID{UUID: impulse.NilUUID, Valid: false}, Username: entry.User, Password: password, Disabled: false, Email: entry.Email, Name: entry.Name}
 		id, err := accounts.CreateSessionUser(ctx, req)
 		if err != nil {
 			return errors.Wrapf(err, "session.AuthAPI.CreateSessionUser(): %s %s", l.Named, entry.User)

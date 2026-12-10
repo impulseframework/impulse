@@ -3,6 +3,8 @@
     {
       "user": "admin",
       "password": "open-the-console-first",
+      "name": "Development Administrator",
+      "email": "admin@example.com",
       "roles": {
         "global": [
           "SuperAdministrator",
