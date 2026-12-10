@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/session/internal/oidctest"
 	"golang.org/x/oauth2"
 )
@@ -29,7 +30,12 @@ func (d *deadlineTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	d.mu.Unlock()
 
-	return http.DefaultTransport.RoundTrip(r)
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		return nil, errors.Wrap(err, "http.DefaultTransport.RoundTrip()")
+	}
+
+	return resp, nil
 }
 
 // TestProvider_waitsAMinuteForATestsOwnProvider proves that a sign-in against a fake
