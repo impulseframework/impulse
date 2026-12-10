@@ -22,18 +22,25 @@ import (
 )
 
 // recordedAccounts records each login a list creates, with whether it was handed a
-// password, on the command's calls.
+// password, and the name and the email address where it was handed them (quoted, so an
+// empty one shows), on the command's calls.
 type recordedAccounts struct {
 	r    *recordedCommand
 	auth string
 }
 
 func (a *recordedAccounts) CreateSessionUser(_ context.Context, req *session.CreateUserRequest, _ ...*session.NoCustomData) (impulse.UUID, error) {
-	password := "no password"
+	given := []string{"no password"}
 	if req.Password != nil {
-		password = "password " + *req.Password
+		given[0] = "password " + *req.Password
 	}
-	a.r.calls = append(a.r.calls, fmt.Sprintf("create %s %s (%s)", a.auth, req.Username, password))
+	if req.Name != nil {
+		given = append(given, fmt.Sprintf("name %q", *req.Name))
+	}
+	if req.Email != nil {
+		given = append(given, fmt.Sprintf("email %q", *req.Email))
+	}
+	a.r.calls = append(a.r.calls, fmt.Sprintf("create %s %s (%s)", a.auth, req.Username, strings.Join(given, ", ")))
 
 	id, err := impulse.NewUUID()
 	if err != nil {
@@ -206,6 +213,56 @@ func TestBootstrap_Run(t *testing.T) {
 		"Assigned [Reader] to client in domain d-7",
 	}, lines); diff != "" {
 		t.Errorf("the bootstrap's lines (-want +got):\n%s", diff)
+	}
+}
+
+// TestBootstrap_Run_namesAndAddresses holds the bootstrap to creating each login with the
+// name and the email address its entry gives, in a list with passwords and in one
+// without: each as the file writes it, an empty one and one with space around it too,
+// and none where the entry leaves the member out or gives it as null.
+func TestBootstrap_Run_namesAndAddresses(t *testing.T) {
+	t.Parallel()
+
+	r, b, _ := newRecordedBootstrap(t, nil)
+	b.identities = filepath.Join(t.TempDir(), "users.json")
+	if err := os.WriteFile(b.identities, []byte(`{
+  "users": [
+    {"user": "ada", "password": "first-run", "name": "Ada Lovelace", "email": "ada@example.com"},
+    {"user": "grace", "password": "first-run", "name": "Grace Hopper"},
+    {"user": "alan", "password": "first-run", "email": "alan@example.com"},
+    {"user": "edsger", "password": "first-run"},
+    {"user": "dennis", "password": "first-run", "name": null, "email": null},
+    {"user": "blank", "password": "first-run", "name": "", "email": ""},
+    {"user": "barbara", "password": "first-run", "name": "  Barbara Liskov  ", "email": " barbara@example.com "}
+  ],
+  "members": [
+    {"user": "hedy", "name": "Hedy Lamarr", "email": "hedy@example.com"}
+  ]
+}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Run(t.Context()); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	var created []string
+	for _, call := range r.calls {
+		if strings.HasPrefix(call, "create staff ") || strings.HasPrefix(call, "create members ") {
+			created = append(created, call)
+		}
+	}
+	want := []string{
+		`create staff ada (password first-run, name "Ada Lovelace", email "ada@example.com")`,
+		`create staff grace (password first-run, name "Grace Hopper")`,
+		`create staff alan (password first-run, email "alan@example.com")`,
+		`create staff edsger (password first-run)`,
+		`create staff dennis (password first-run)`,
+		`create staff blank (password first-run, name "", email "")`,
+		`create staff barbara (password first-run, name "  Barbara Liskov  ", email " barbara@example.com ")`,
+		`create members hedy (no password, name "Hedy Lamarr", email "hedy@example.com")`,
+	}
+	if diff := cmp.Diff(want, created); diff != "" {
+		t.Errorf("the accounts the bootstrap created (-want +got):\n%s", diff)
 	}
 }
 
