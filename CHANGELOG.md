@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/impulseframework/impulse/compare/v0.7.1...v0.7.2) (2026-12-11)
+
+
+### Code Upgrade
+
+* **deps:** impulse builds on Go 1.27.5 and golang.org/x/net v0.64.0, which fix GO-2026-7052 and five more advisories, and a new application starts on them ([#64](https://github.com/impulseframework/impulse/issues/64)) ([95c740b](https://github.com/impulseframework/impulse/commit/95c740bccaac7cc85fcb378506b13d382f1c9120))
+
 ## [0.7.1](https://github.com/impulseframework/impulse/compare/v0.7.0...v0.7.1) (2026-12-10)
 
 
