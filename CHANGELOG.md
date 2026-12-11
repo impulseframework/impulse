@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/impulseframework/impulse/compare/v0.7.0...v0.7.1) (2026-12-10)
+
+
+### Features
+
+* a development login in `cmd/bootstrap/users.json` can carry its person's name and email address (`name`, `email`), which the bootstrap gives the account it creates ([#61](https://github.com/impulseframework/impulse/issues/61)) ([baff61f](https://github.com/impulseframework/impulse/commit/baff61f0b8d677e6c176af1d6b02f88427758ed5))
+* a new application's development logins come with a name and an email address, so their first sign-in goes straight to the code screen ([#61](https://github.com/impulseframework/impulse/issues/61)) ([baff61f](https://github.com/impulseframework/impulse/commit/baff61f0b8d677e6c176af1d6b02f88427758ed5))
+
 ## [0.7.0](https://github.com/impulseframework/impulse/compare/v0.6.0...v0.7.0) (2026-12-08)
 
 
