@@ -782,6 +782,33 @@ jobs:
         if: ${{ env.RUN == 'true' && steps.release.outputs.released != 'false' && env.BROWSER_PART == 'true' }}
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Wait until npm serves the release's browser packages
+        # npm answers a publish before it serves the version ("Your package is being processed
+        # and may take a few minutes to become available"), and the npm publish workflow that
+        # starts a release's run ends on that answer: at 0.6.0 and 0.7.1 an install a few
+        # minutes later was told the version did not exist. Each package is asked for, by the
+        # metadata an install reads, until npm lists the release's version, as the module
+        # proxy is asked for the release above.
+        if: ${{ env.RUN == 'true' && matrix.framework == 'pins' && steps.release.outputs.released == 'true' && env.BROWSER_PART == 'true' }}
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [ "$VERSION" = latest ]; then exit 0; fi
+          v=${VERSION#v}
+          for p in resource resource-angular resource-firestore; do
+            for attempt in $(seq 1 40); do
+              if curl -sS -H 'Accept: application/vnd.npm.install-v1+json' "https://registry.npmjs.org/@impulseframework/$p" | jq -e --arg v "$v" '.versions[$v] != null' > /dev/null; then
+                echo "npm serves @impulseframework/$p@$v"
+                break
+              fi
+              if [ "$attempt" = 40 ]; then
+                echo "::error::npm did not serve @impulseframework/$p@$v within twenty minutes"
+                exit 1
+              fi
+              echo "npm does not list @impulseframework/$p@$v yet (attempt $attempt of 40); asking again in 30 seconds"
+              sleep 30
+            done
+          done
       - name: Build the browser packages at this commit
         # The head leg's browser apps install the three packages built from this commit,
         # packed, in place of the published versions their package.json pins: the
