@@ -143,7 +143,7 @@ func (o *harnessOpening) statements(w *authWiring, mailPackage string) string {
 		}
 	}
 	elements = append(elements, "Mail: "+name+"Sent")
-	if value, ok := o.settings["MailLoginURL"]; ok {
+	if value, ok := o.settings[mailLoginURLKey]; ok {
 		elements = append(elements, "MailLoginURL: "+pageOf(value, w.page))
 	}
 	if w.au.directory() {

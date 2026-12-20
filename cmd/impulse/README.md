@@ -1299,12 +1299,17 @@ the agent the project's proxy and environments, which name the old prefix and th
 command follows the move through the application's own files and reports each by file and
 line: the App's served browser app is built under `/console` (`NewBrowserApp(..., "/console")`),
 and the console's auth is told its pages there (`LoginURL`, `MailLoginURL` and `DevicePage` of
-the auth's `Settings`, where the application builds them outside its tests). The brief hands
+the auth's `Settings`, where the application builds them outside its tests). In the tests'
+constructions of the auth's `Settings` the page a mailed link opens moves there too, with the
+test's own scheme and host (`MailLoginURL: "http://solo.test/login"` becomes
+`"http://solo.test/console/login"`); the tests' `LoginURL` stays, since the suites expect a
+refused sign-in to return to it. The brief hands
 the agent the hand-written Go (tests included), the README, the process files and the
 environment template that name `/api`, each line by file and number, to name `/console/api`
 where the line means the console's API. A path after a host's port (`http://127.0.0.1:8090/api`), a
-login page named outside the auth's settings or as a whole address, a `DevicePage` a test's
-settings name, and a test that asks for a page at the root are left as they are. For a
+login page named outside the auth's settings, or as a whole address outside the tests, a
+`LoginURL` or `DevicePage` a test's settings name, and a test that asks for a page at the
+root are left as they are. For a
 machine outlet (`--tokens
 <name>`) the program gains `WithRouterOutlet(name, prefix, Tokens("<module>/pkg/auth/<name>"))`,
 naming the auth whose Auth issues the outlet's tokens: the generated router composes the

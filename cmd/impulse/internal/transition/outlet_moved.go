@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,8 +28,9 @@ import (
 // mounted it, mailed links to a login page that was gone, and failed its own tests on
 // every path under the old prefix. The command rewrites what it can read for certain:
 // the App's served browser app built at the root, the login pages the default outlet's
-// auth is told, and the old prefix where the application's Go and prose name it as a
-// path. What it cannot read is listed for the author as before.
+// auth is told, the page the tests' mail links open, and the old prefix where the
+// application's Go and prose name it as a path. What it cannot read is listed for the
+// author as before.
 
 // programAtRootRE matches the generator program's comment saying where the default
 // outlet's browser application is, as the base writes it.
@@ -247,12 +249,15 @@ func inTestFile(file string) bool {
 // The settings of an auth that name a page of the browser application that binds to it:
 // the login page a refused sign-in returns to, the login page a mailed link opens, and
 // the device page.
-var pageSettings = []string{"LoginURL", "MailLoginURL", "DevicePage"}
+var pageSettings = []string{loginURLKey, mailLoginURLKey, "DevicePage"}
 
 // moveLoginPages moves the pages the default outlet's auth is told under the console's
 // mount path, in every construction of the auth's settings outside the tests: the login
-// page a refused sign-in returns to, the one a mailed link opens, and the device page.
-// The tests' constructions name addresses of their own, which no browser opens.
+// page a refused sign-in returns to, the one a mailed link opens, and the device page. In
+// the application's own tests it moves the page a mailed link opens alone, in the test's
+// own address as in a path, so a suite that follows a mailed link reaches the login page
+// where it is now; the login page a refused sign-in returns to stays as the suites expect
+// it, and so does the device page (nameDevicePage names it where a machine outlet asks).
 func moveLoginPages(a *app.App, site *app.Site, mount string, ch *Change) error {
 	if site.Default.Auth == nil {
 		return nil
@@ -279,7 +284,32 @@ func moveLoginPages(a *app.App, site *app.Site, mount string, ch *Change) error 
 		ch.didf("%s: the %s auth is told the console's pages where they are now, under %s: %s", rel, pkg.Name, mount, joinAnd(moved))
 	}
 
-	return nil
+	return moveMailPagesInTests(a, pkg, mount, ch)
+}
+
+// moveMailPagesInTests moves the page a mailed link opens under the mount path in every
+// construction of the auth's settings in the application's own tests (mailPagesUnder).
+func moveMailPagesInTests(a *app.App, pkg *app.AuthPackage, mount string, ch *Change) error {
+	return walkOwnSources(a, func(root *os.Root, rel string, mode fs.FileMode, isGo, _ bool) error {
+		if !isGo || !inTestFile(rel) {
+			return nil
+		}
+		local := filepath.FromSlash(rel)
+		src, err := root.ReadFile(local)
+		if err != nil {
+			return errors.Wrap(err, "os.Root.ReadFile()")
+		}
+		out, moved, err := mailPagesUnder(rel, src, pkg.Path, mount)
+		if err != nil || len(moved) == 0 {
+			return err
+		}
+		if err := root.WriteFile(local, out, mode); err != nil {
+			return errors.Wrap(err, "os.Root.WriteFile()")
+		}
+		ch.didf("%s: the %s auth's links in the tests' mail open the console's login page where it is now, under %s: %s", rel, pkg.Name, mount, joinAnd(moved))
+
+		return nil
+	})
 }
 
 // pagesUnder rewrites the pages an auth's settings name, in every literal of the settings
@@ -288,6 +318,47 @@ func moveLoginPages(a *app.App, site *app.Site, mount string, ch *Change) error 
 // address a mailed link's page is joined to stays as it is. A page under the mount path
 // already, and a value that ends in no string or in a whole address, are left alone.
 func pagesUnder(rel string, src []byte, authPath, mount string) (out []byte, moved []string, err error) {
+	return settingsPagesUnder(rel, src, authPath, pageSettings, func(named string) (string, bool) {
+		return pathUnder(named, mount)
+	})
+}
+
+// mailPagesUnder rewrites the page a mailed link opens, MailLoginURL, in every literal of
+// the auth's settings a test builds, to the same page under the mount path: the string
+// that ends the setting's value, a path as pagesUnder reads one, or a whole address of the
+// test's own, whose scheme and host stay (http://solo.test/login becomes
+// http://solo.test/console/login). A page under the mount path already, and an address
+// with no path, are left alone.
+func mailPagesUnder(rel string, src []byte, authPath, mount string) (out []byte, moved []string, err error) {
+	return settingsPagesUnder(rel, src, authPath, []string{mailLoginURLKey}, func(named string) (string, bool) {
+		u, err := url.Parse(named)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return pathUnder(named, mount)
+		}
+		page, ok := pathUnder(u.Path, mount)
+		if !ok {
+			return "", false
+		}
+		u.Path = page
+
+		return u.String(), true
+	})
+}
+
+// pathUnder is a page under the mount path, and false for a page that is no path or is
+// under the mount path already.
+func pathUnder(page, mount string) (string, bool) {
+	if !strings.HasPrefix(page, "/") || page == mount || strings.HasPrefix(page, mount+"/") {
+		return "", false
+	}
+
+	return mount + page, true
+}
+
+// settingsPagesUnder rewrites the string that ends each of the keys' values in every
+// literal of the auth's settings the file builds to what under says, where it says one:
+// the rewrite pagesUnder and mailPagesUnder make. moved names each value written.
+func settingsPagesUnder(rel string, src []byte, authPath string, keys []string, under func(named string) (string, bool)) (out []byte, moved []string, err error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
@@ -313,7 +384,7 @@ func pagesUnder(rel string, src []byte, authPath, mount string) (out []byte, mov
 				continue
 			}
 			key, ok := kv.Key.(*ast.Ident)
-			if !ok || !slices.Contains(pageSettings, key.Name) {
+			if !ok || !slices.Contains(keys, key.Name) {
 				continue
 			}
 			value := lastString(kv.Value)
@@ -321,11 +392,15 @@ func pagesUnder(rel string, src []byte, authPath, mount string) (out []byte, mov
 				continue
 			}
 			named, err := strconv.Unquote(value.Value)
-			if err != nil || !strings.HasPrefix(named, "/") || named == mount || strings.HasPrefix(named, mount+"/") {
+			if err != nil {
 				continue
 			}
-			pages = append(pages, page{fset.Position(value.Pos()).Offset, fset.Position(value.End()).Offset, strconv.Quote(mount + named)})
-			moved = append(moved, fmt.Sprintf("%s %q", key.Name, mount+named))
+			written, ok := under(named)
+			if !ok {
+				continue
+			}
+			pages = append(pages, page{fset.Position(value.Pos()).Offset, fset.Position(value.End()).Offset, strconv.Quote(written)})
+			moved = append(moved, fmt.Sprintf("%s %q", key.Name, written))
 		}
 
 		return true

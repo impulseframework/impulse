@@ -240,13 +240,14 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	wantHolds(t, a, ".envrc.template", "# export APP_CONSOLE_DIST=web/dist/console\n# export APP_PORTAL_DIST=web/dist/portal\n")
 	wantHolds(t, a, "test/authz/harness_test.go", "func (c *testConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *testConfigurer) PortalDist() string { return \"\" }\n")
 	// The login page a mailed link opens moves with the console where the server builds
-	// the auth's settings; the harness's own address, which no browser opens, stays.
+	// the auth's settings, and in the harness's, whose host stays its own.
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n")
 	wantHolds(t, a, "test/integration/harness_test.go",
 		"func (c *servedConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *servedConfigurer) PortalDist() string { return \"\" }\n",
-		"MailLoginURL: \"http://solo.test/login\"",
+		"MailLoginURL: \"http://solo.test/console/login\"",
 		`API: "/console/api", SessionCookie: staff.Name`,
 	)
+	wantDid(t, ch, `test/integration/harness_test.go: the staff auth's links in the tests' mail open the console's login page where it is now, under /console: MailLoginURL "http://solo.test/console/login"`)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// the staff auth's password sessions under /console/api, with its browser application at /console.\n",
 	)
@@ -324,6 +325,7 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 	// What moves with the console moves as it does inside impulse new.
 	wantHolds(t, a, "app/app.go", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n", "\t// console serves the default outlet's built bundle under /console: the resource package's served\n")
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n")
+	wantHolds(t, a, harness, "MailLoginURL: \"http://solo.test/console/login\"")
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go", "browser application at /console.\n")
 	wantHolds(t, a, "web/console/src/index.html", `<base href="/console/" />`)
 	for _, line := range ch.ToRead {
@@ -811,6 +813,46 @@ func settings(public string) (*staff.Settings, *members.Settings, *staff.Setting
 	wantMoved := []string{`LoginURL "/console/login"`, `MailLoginURL "/console/login"`, `DevicePage "/console/device"`}
 	if diff := cmp.Diff(wantMoved, moved); diff != "" {
 		t.Errorf("moved mismatch (-want +got):\n%s", diff)
+	}
+
+	// In a test only the page a mailed link opens moves, in an address of the test's own
+	// as in a path: a refused sign-in in the suites returns where LoginURL names, which
+	// they expect, and an address under the mount already is left.
+	const harness = `package integration
+
+import "example.com/acme/depot/pkg/auth/staff"
+
+func settings(public string) []*staff.Settings {
+	return []*staff.Settings{
+		&staff.Settings{LoginURL: "/login", MailLoginURL: "http://solo.test/login", DevicePage: "/device"},
+		&staff.Settings{MailLoginURL: public + "/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test/console/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test"},
+	}
+}
+`
+	const harnessWant = `package integration
+
+import "example.com/acme/depot/pkg/auth/staff"
+
+func settings(public string) []*staff.Settings {
+	return []*staff.Settings{
+		&staff.Settings{LoginURL: "/login", MailLoginURL: "http://solo.test/console/login", DevicePage: "/device"},
+		&staff.Settings{MailLoginURL: public + "/console/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test/console/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test"},
+	}
+}
+`
+	got, moved, err = mailPagesUnder("test/integration/harness_test.go", []byte(harness), "example.com/acme/depot/pkg/auth/staff", "/console")
+	if err != nil {
+		t.Fatalf("mailPagesUnder() error = %v", err)
+	}
+	if diff := cmp.Diff(harnessWant, string(got)); diff != "" {
+		t.Errorf("mailPagesUnder() mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{`MailLoginURL "http://solo.test/console/login"`, `MailLoginURL "/console/login"`}, moved); diff != "" {
+		t.Errorf("mailPagesUnder() moved mismatch (-want +got):\n%s", diff)
 	}
 
 	// A file that does not import the auth builds none of its settings.
